@@ -1575,6 +1575,20 @@ impl RootView {
         cx.notify();
     }
 
+    /// Starts the workspaces a sign-in saved. The last one started is shown:
+    /// `reauth`, the workspace the user signed in to again, when it is there.
+    fn start_accounts(
+        &mut self,
+        mut keys: Vec<WorkspaceKey>,
+        reauth: Option<&WorkspaceKey>,
+        cx: &mut Context<Self>,
+    ) {
+        keys.sort_by_key(|k| Some(k) == reauth);
+        for ws in keys {
+            self.start_account(ws, cx);
+        }
+    }
+
     /// The error shown in the window, if any.
     pub fn error_banner(&self, cx: &App) -> Option<String> {
         match (&self.phase, &self.ready) {
@@ -1944,7 +1958,7 @@ impl RootView {
             self.show_sign_in(true, window, cx);
             return;
         }
-        self.open_sign_in_window(true, cx);
+        self.open_sign_in_window(true, None, cx);
     }
 
     /// `auth::SignInAgain`: opens the sign-in screen for the expired account,
@@ -1957,7 +1971,7 @@ impl RootView {
             self.show_sign_in(true, window, cx);
             return;
         }
-        self.open_sign_in_window(false, cx);
+        self.open_sign_in_window(false, self.account.clone(), cx);
     }
 
     /// A click on an expired-session notification: bring the workspace whose
@@ -1965,7 +1979,7 @@ impl RootView {
     /// "Sign in again" button uses.
     pub fn sign_in_again_for(&mut self, ws: &WorkspaceKey, cx: &mut Context<Self>) {
         self.workspaces.update(cx, |w, cx| w.activate(ws, cx));
-        self.open_sign_in_window(false, cx);
+        self.open_sign_in_window(false, Some(ws.clone()), cx);
     }
 
     /// What a sign-in screen of the add-workspace window does when it ends.
@@ -1974,13 +1988,12 @@ impl RootView {
         screen: &Entity<SignInScreen>,
         cx: &mut Context<Self>,
     ) -> Subscription {
-        cx.subscribe(screen, |this, _, ev: &SignInEvent, cx| {
+        cx.subscribe(screen, |this, screen, ev: &SignInEvent, cx| {
             match ev {
                 SignInEvent::SignedIn(ws) => this.start_account(ws.clone(), cx),
                 SignInEvent::Added(keys) => {
-                    for ws in keys {
-                        this.start_account(ws.clone(), cx);
-                    }
+                    let reauth = screen.read(cx).reauth().cloned();
+                    this.start_accounts(keys.clone(), reauth.as_ref(), cx);
                 }
                 SignInEvent::Cancelled => {}
             }
@@ -2020,8 +2033,14 @@ impl RootView {
 
     /// Opens the add-workspace window, behind the Welcome and provider screens
     /// with `welcome`; an open one is brought to the front. No first sync or
-    /// tour follows: the workspace joins the main window.
-    fn open_sign_in_window(&mut self, welcome: bool, cx: &mut Context<Self>) {
+    /// tour follows: the workspace joins the main window. `reauth` is the
+    /// workspace to sign in to again, if it is not for a new one.
+    fn open_sign_in_window(
+        &mut self,
+        welcome: bool,
+        reauth: Option<WorkspaceKey>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(open) = &self.sign_in_window {
             let _ = open
                 .handle
@@ -2051,7 +2070,7 @@ impl RootView {
             cx,
             welcome,
             move |_window, cx| {
-                let screen = cx.new(|cx| SignInScreen::new(signin, cx));
+                let screen = cx.new(|cx| SignInScreen::new(signin, cx).for_reauth(reauth));
                 let ob = welcome.then(|| {
                     let ob = cx.new(|cx| {
                         Onboarding::new(providers, screen.clone(), cx).for_added_workspace()
@@ -2093,7 +2112,13 @@ impl RootView {
                 cx.subscribe(ob, |this, _, ev: &OnboardingEvent, cx| match ev {
                     OnboardingEvent::ProviderChosen(i) => this.choose_window_provider(*i, cx),
                     OnboardingEvent::LanguageChosen(l) => Self::write_locale(l.clone(), cx),
-                    OnboardingEvent::Dismissed => this.close_sign_in_window(cx),
+                    OnboardingEvent::Dismissed => {
+                        if let Some(screen) = this.sign_in_window.as_ref().map(|w| w.screen.clone())
+                        {
+                            this.start_saved(&screen, cx);
+                        }
+                        this.close_sign_in_window(cx);
+                    }
                     OnboardingEvent::Finished => {}
                 }),
             );
@@ -2101,10 +2126,7 @@ impl RootView {
         // Closing the window by hand ends the flow too.
         subs.push(cx.observe_release(&view, |this, _, cx| {
             if let Some(open) = this.sign_in_window.take() {
-                let reported = open.screen.update(cx, |s, _| s.take_reported_refresh());
-                for ws in reported {
-                    this.start_account(ws, cx);
-                }
+                this.start_saved(&open.screen, cx);
             }
             cx.notify();
         }));
@@ -2116,6 +2138,14 @@ impl RootView {
             _subs: subs,
         });
         cx.activate(true);
+    }
+
+    /// Starts what `screen` saved before its flow was closed without an event.
+    fn start_saved(&mut self, screen: &Entity<SignInScreen>, cx: &mut Context<Self>) {
+        let (saved, reauth) = screen.update(cx, |s, cx| {
+            (s.take_reported_refresh(cx), s.reauth().cloned())
+        });
+        self.start_accounts(saved, reauth.as_ref(), cx);
     }
 
     fn close_sign_in_window(&mut self, cx: &mut Context<Self>) {
@@ -7711,22 +7741,6 @@ impl Render for RootView {
             )
             // Below the columns so it never sits under the traffic lights.
             .children(banner_el)
-            .children(crate::mcp_status::McpStatus::text(cx).map(|text| {
-                div()
-                    .id("mcp-status")
-                    .debug_selector(|| "mcp-status".into())
-                    .px_3()
-                    .py_0p5()
-                    .text_xs()
-                    .text_color(colors.text_muted)
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .cursor_pointer()
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::actions::OpenAuditLog), cx)
-                    })
-                    .child(text)
-            }))
             .children(self.menu.as_ref().map(|m| {
                 gpui::deferred(
                     gpui::anchored()

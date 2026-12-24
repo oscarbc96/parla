@@ -22,6 +22,10 @@
 //! - The document is served from memory under a scheme of its own
 //!   ([`serves`]), into a store that is dropped with the view, with no
 //!   script bridge, no injected script, no file panel and no context menu.
+//!
+//! The reader can ask for the remote images, style sheets and fonts of one
+//! file ([`RemoteContent::Allowed`]). Only the policy header and the content
+//! rules change, and only for those three; every other layer stays as it is.
 
 use url::Url;
 
@@ -36,6 +40,17 @@ pub const SCHEME: &str = "parla-preview";
 /// The one URL that loads.
 pub const DOCUMENT_URL: &str = "parla-preview://document/";
 
+/// Whether the page may load pictures, style sheets and fonts from the web.
+/// Loading them tells their server the reader's address and that the file was
+/// opened, so nothing but the reader's own request allows them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RemoteContent {
+    #[default]
+    Blocked,
+    /// `http` and `https` images, style sheets and fonts; nothing else.
+    Allowed,
+}
+
 /// WebKit content rules: block every URL, except the document and `data:`.
 pub const CONTENT_RULES: &str = r#"[
 {"trigger":{"url-filter":".*"},"action":{"type":"block"}},
@@ -43,19 +58,48 @@ pub const CONTENT_RULES: &str = r#"[
 {"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}}
 ]"#;
 
+/// [`CONTENT_RULES`], and web images, style sheets and fonts.
+const CONTENT_RULES_REMOTE: &str = r#"[
+{"trigger":{"url-filter":".*"},"action":{"type":"block"}},
+{"trigger":{"url-filter":"^parla-preview://document/$"},"action":{"type":"ignore-previous-rules"}},
+{"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}},
+{"trigger":{"url-filter":"^https?://","resource-type":["image","style-sheet","font"]},"action":{"type":"ignore-previous-rules"}}
+]"#;
+
+/// The rules a page is shown under, and the name WebKit compiles them by.
+/// Each list has its own: WebKit keeps compiled lists on disk by name.
+pub const fn content_rules(remote: RemoteContent) -> (&'static str, &'static str) {
+    match remote {
+        RemoteContent::Blocked => (SCHEME, CONTENT_RULES),
+        RemoteContent::Allowed => ("parla-preview-remote", CONTENT_RULES_REMOTE),
+    }
+}
+
+const POLICY: &str = "default-src 'none'; script-src 'none'; connect-src 'none'; frame-src 'none'; \
+     child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; \
+     style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src 'none'; \
+     form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-popups";
+
+/// [`POLICY`] with web sources for styles, images and fonts.
+const POLICY_REMOTE: &str = "default-src 'none'; script-src 'none'; connect-src 'none'; frame-src 'none'; \
+     child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; \
+     style-src 'unsafe-inline' data: http: https:; img-src data: http: https:; \
+     font-src data: http: https:; media-src 'none'; \
+     form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-popups";
+
 /// The headers the document is served with. The policy header binds the page
 /// before its first byte is parsed, so nothing in the page can loosen it.
 /// `allow-popups` lets a click on a `target=_blank` link reach [`decide`]; no
 /// window is ever made.
-pub const fn response_headers() -> &'static [(&'static str, &'static str)] {
-    &[
+pub const fn response_headers(remote: RemoteContent) -> [(&'static str, &'static str); 6] {
+    [
         ("Content-Type", "text/html; charset=utf-8"),
         (
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'none'; connect-src 'none'; frame-src 'none'; \
-             child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; \
-             style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src 'none'; \
-             form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-popups",
+            match remote {
+                RemoteContent::Blocked => POLICY,
+                RemoteContent::Allowed => POLICY_REMOTE,
+            },
         ),
         ("X-DNS-Prefetch-Control", "off"),
         ("X-Content-Type-Options", "nosniff"),

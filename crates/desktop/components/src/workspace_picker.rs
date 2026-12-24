@@ -50,6 +50,9 @@ pub struct WorkspacePicker {
     pending: Option<Vec<WorkspaceKey>>,
     /// Already-added workspaces refreshed by this sign-in; always reported.
     refreshed: Vec<WorkspaceKey>,
+    /// The workspace the user is signing in to again: once it is refreshed and
+    /// the background refresh ended, the list closes by itself.
+    reauth: Option<WorkspaceKey>,
     /// Receives Escape; focused on the first render.
     focus: FocusHandle,
     focus_pending: bool,
@@ -75,9 +78,23 @@ impl WorkspacePicker {
             error: None,
             pending: None,
             refreshed,
+            reauth: None,
             focus: cx.focus_handle(),
             focus_pending: true,
         }
+    }
+
+    /// The list belongs to a sign-in again to `key`: nothing has to be chosen,
+    /// so it closes when that workspace is refreshed.
+    pub fn for_reauth(mut self, key: Option<WorkspaceKey>) -> Self {
+        self.reauth = key;
+        self
+    }
+
+    /// Every workspace saved so far (refreshed, or added and held back by a
+    /// partial add), for a host that ends the list without an event.
+    pub fn saved(&self) -> Vec<WorkspaceKey> {
+        self.with_refreshed(self.pending.clone().unwrap_or_default())
     }
 
     fn ensure_refresh_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -96,6 +113,7 @@ impl WorkspacePicker {
                 this.update(cx, |this, cx| this.refresh_progress(step, cx))
                     .ok();
             }
+            this.update(cx, |this, cx| this.refresh_ended(cx)).ok();
         }));
     }
 
@@ -111,6 +129,18 @@ impl WorkspacePicker {
             RefreshOutcome::Failed => self.model.refresh_failed(&step.id),
         }
         cx.notify();
+    }
+
+    /// The background refresh is over. A sign-in again that got its workspace
+    /// back is done, unless the user started adding others meanwhile.
+    fn refresh_ended(&mut self, cx: &mut Context<Self>) {
+        let done = self
+            .reauth
+            .as_ref()
+            .is_some_and(|key| self.refreshed.contains(key));
+        if done && self.running.is_none() && self.pending.is_none() {
+            cx.emit(WorkspacePickerEvent::Added(self.refreshed.clone()));
+        }
     }
 
     pub fn model(&self) -> &WorkspacePickerModel {
@@ -535,16 +565,39 @@ impl Render for WorkspacePicker {
         let closing = self.pending.is_some();
         let (hover, text) = (colors.element_hover, colors.text);
         let add_label = self.model.confirm_label(&loc);
-        // Board footer: Back, a ghost "Use another account", the count, then the
-        // primary Add with a trailing arrow.
+        // Board footer: Back, "Use another account" as a link, then the count
+        // and the primary Add with a trailing arrow at the right. When a
+        // translation or a narrow window leaves no room for one row, Add goes
+        // alone on top at full width: `wrap_reverse` puts the wrapped item
+        // above, and the left group's far larger grow factor leaves Add at its
+        // own width while the two share a line.
+        const LEFT_GROW: f32 = 10_000.0;
         let mut footer = div()
             .flex()
-            .flex_wrap()
+            .flex_wrap_reverse()
             .items_center()
-            .gap(metrics::LAYOUT_TIGHT_GAP)
+            .justify_end()
+            .gap(metrics::SPACE_4)
             .mt(metrics::SPACE_2);
-        if !closing {
-            footer = footer
+        if closing {
+            footer = footer.child(on_activate(
+                arrow(
+                    "close",
+                    sign_in_api::picker::close_label(&loc),
+                    ButtonKind::Primary,
+                    true,
+                    None,
+                ),
+                cx,
+                |this, _, cx| this.close(cx),
+            ));
+        } else {
+            let left = div()
+                .flex()
+                .items_center()
+                .flex_grow(LEFT_GROW)
+                .min_w_0()
+                .gap(metrics::SPACE_4)
                 .child(on_activate(
                     arrow(
                         "back",
@@ -566,50 +619,44 @@ impl Render for WorkspacePicker {
                         true,
                         None,
                     )
-                    // Board `.btn-ghost`: no border or fill, muted label;
-                    // the hover fill and full-strength label.
+                    // A link: no border, fill or button padding, muted
+                    // label; the hover fill and full-strength label. It alone
+                    // gives way (ellipsis) if the row is still too narrow.
+                    .ellipsize()
+                    .px(metrics::SPACE_1)
+                    .text_size(metrics::FONT_SIZE_SM)
                     .border_color(gpui::transparent_black())
                     .bg(gpui::transparent_black())
                     .text_color(colors.text_muted)
                     .hover(move |d| d.bg(hover).text_color(text)),
                     cx,
                     |this, _, cx| this.cancel(cx),
-                ));
-        }
-        footer = footer.child(div().flex_1());
-        if closing {
-            footer = footer.child(on_activate(
-                arrow(
-                    "close",
-                    sign_in_api::picker::close_label(&loc),
-                    ButtonKind::Primary,
-                    true,
-                    None,
-                ),
-                cx,
-                |this, _, cx| this.close(cx),
-            ));
-        } else {
-            footer = footer.child(
-                div()
-                    .debug_selector(|| "workspace-picker-selected".into())
-                    .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(themes::parla_tokens(cx.theme()).text_subtle)
-                    .child(t!(cx, "workspace-picker-selected", count = selected).into_owned()),
-            );
+                ))
+                .child(
+                    div()
+                        .debug_selector(|| "workspace-picker-selected".into())
+                        .ml_auto()
+                        .flex_none()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(themes::parla_tokens(cx.theme()).text_subtle)
+                        .child(t!(cx, "workspace-picker-selected", count = selected).into_owned()),
+                );
+            footer = footer.child(left);
             if selected > 0 {
-                footer = footer.child(on_activate(
-                    arrow(
-                        "add",
-                        add_label,
-                        ButtonKind::Primary,
-                        !adding,
-                        Some((IconName::ArrowRight, false)),
-                    ),
-                    cx,
-                    |this, window, cx| this.add(window, cx),
-                ));
+                footer = footer.child(
+                    on_activate(
+                        arrow(
+                            "add",
+                            add_label,
+                            ButtonKind::Primary,
+                            !adding,
+                            Some((IconName::ArrowRight, false)),
+                        ),
+                        cx,
+                        |this, window, cx| this.add(window, cx),
+                    )
+                    .flex_grow(1.0),
+                );
             }
         }
 

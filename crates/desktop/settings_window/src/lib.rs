@@ -226,9 +226,12 @@ impl Page {
                 "settings-gif-providers-title",
             ],
             Page::Mcp => &[
+                "settings-mcp-shared-title",
                 "settings-mcp-workspaces-title",
                 "settings-mcp-tools-title",
                 "settings-mcp-audit-title",
+                "settings-mcp-server-title",
+                "settings-mcp-cli-title",
             ],
             Page::Advanced => &[
                 "settings-memory-title",
@@ -267,7 +270,7 @@ impl Page {
             Page::Keymap => IconName::Keyboard,
             Page::Workspaces => IconName::Layers,
             Page::Privacy => IconName::Shield,
-            Page::Calls => IconName::Headphones,
+            Page::Calls => IconName::Phone,
             Page::Ai => IconName::Zap,
             Page::Plugins => IconName::Plug,
             Page::Mcp => IconName::Server,

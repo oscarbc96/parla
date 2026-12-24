@@ -46,15 +46,15 @@
       "scenario": "live_call_awareness",
       "appearance": "light",
       "source": "crates/desktop/ui_testing/baselines/macos/components/live_call_awareness@2x-light.png",
-      "hash": "2f8cb3cc6d2e96f02f72995b70fb055d35625ce826e4eb9cfe43972ff58d469f",
-      "bytes": 46874
+      "hash": "f6ab0010ae3d2a8ac9b7a8572947dfda53671b5266a6728a00de3a947ca8cc48",
+      "bytes": 46890
     },
     "live-call-dark.webp": {
       "scenario": "live_call_awareness",
       "appearance": "dark",
       "source": "crates/desktop/ui_testing/baselines/macos/components/live_call_awareness@2x-dark.png",
-      "hash": "b0acf8dc19a496589f8369bfc73d1b2cce875bd52567cd4ca59701dd569f9e26",
-      "bytes": 46696
+      "hash": "c635226b4165b3450c29e6fe144ed3a5a2786d19a5b7acb1d49c0c24106135a2",
+      "bytes": 46582
     }
   }
 }

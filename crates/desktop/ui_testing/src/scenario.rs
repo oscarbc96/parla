@@ -68,6 +68,8 @@ pub struct Draft {
     pub snippet_paste: Option<String>,
     /// With `snippet_paste`, its language list is open too.
     pub snippet_languages: bool,
+    /// The language list of the first code block is open, filtered by this.
+    pub code_language_search: Option<&'static str>,
     /// The composer has a clip recorder backend, staged in this state.
     pub clip: Option<ClipStage>,
     /// A plugin's pre-send check found these in the draft: the strip shows.
@@ -411,6 +413,8 @@ pub struct Scenario {
     pub sign_in_form: bool,
     /// With `sign_in`: a sign-in ran and failed, so the error shows.
     pub sign_in_error: bool,
+    /// With `sign_in`: the provider's page is open, under the browser bar.
+    pub sign_in_waiting: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -677,6 +681,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in: false,
         sign_in_form: false,
         sign_in_error: false,
+        sign_in_waiting: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1875,6 +1880,13 @@ fn sign_in_error() -> Scenario {
     let mut s = scenario("sign_in_error", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_error = true;
+    s
+}
+
+fn sign_in_waiting() -> Scenario {
+    let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_waiting = true;
     s
 }
 
@@ -4084,9 +4096,9 @@ fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
-/// Conversation, Commits, Checks and Files, each with its body, and the diff
-/// view control at the right end of the tab row.
-fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
+/// Conversation, Commits, Checks and Files, each with its body, and on Files the
+/// diff view control at the right end of the tab row.
+fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
         "Conversation".into(),
         "Commits".into(),
@@ -4342,47 +4354,49 @@ fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
         );
     }
 
-    // The diff view control, drawn at the right end of the tab row.
-    t.id(
-        0,
-        "diff-mode",
-        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-            label: "Diff view".into(),
-            options: vec![
-                client_plugin_view::Choice {
-                    value: "unified".into(),
-                    label: "Unified".into(),
-                },
-                client_plugin_view::Choice {
-                    value: "split".into(),
-                    label: "Split".into(),
-                },
-            ],
-            value: Some(if split_diff { "split" } else { "unified" }.into()),
-        }),
-    );
+    if files_tab {
+        // The diff view control, drawn at the right end of the tab row.
+        t.id(
+            0,
+            "diff-mode",
+            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+                label: "Diff view".into(),
+                options: vec![
+                    client_plugin_view::Choice {
+                        value: "unified".into(),
+                        label: "Unified".into(),
+                    },
+                    client_plugin_view::Choice {
+                        value: "split".into(),
+                        label: "Split".into(),
+                    },
+                ],
+                value: Some(if split_diff { "split" } else { "unified" }.into()),
+            }),
+        );
+    }
     t.arc_with_header(github_pr_window_header())
 }
 
 /// The window's Files tab (tab 3).
 pub fn github_pr_window_files_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, true)
 }
 
 /// The window's Conversation tab with the More menu open (tab 0; the test
 /// opens the menu).
 pub fn github_pr_window_conversation_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Commits tab (tab 1).
 pub fn github_pr_window_commits_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Checks tab (tab 2).
 pub fn github_pr_window_checks_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider
@@ -6684,6 +6698,19 @@ fn composer_code_blocks() -> Scenario {
     )
 }
 
+/// The language list of a code block, filtered by what was typed.
+fn composer_code_language_search() -> Scenario {
+    composer(
+        "composer_code_language_search",
+        Some(Draft {
+            text: "```javascript\nconst shipped = true;\n```".into(),
+            markup: true,
+            code_language_search: Some("java"),
+            ..Default::default()
+        }),
+    )
+}
+
 /// A draft taller than the composer, scrolled to its caret with the scrollbar.
 fn composer_scrolled() -> Scenario {
     let text = (1..=24)
@@ -8021,6 +8048,7 @@ pub fn all() -> Vec<Scenario> {
         sign_in(),
         sign_in_form(),
         sign_in_error(),
+        sign_in_waiting(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8170,6 +8198,7 @@ pub fn all() -> Vec<Scenario> {
         composer_custom_emoji(),
         composer_live_formatting(),
         composer_code_blocks(),
+        composer_code_language_search(),
         composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),

@@ -1,4 +1,4 @@
-//! The settings page's MCP section stays in step with the server: every tool is
+//! The settings page's External AI integrations section stays in step with the server: every tool is
 //! listed in every language and the examples name no provider.
 
 use std::path::{Path, PathBuf};
@@ -9,9 +9,9 @@ fn docs_dir() -> PathBuf {
 
 fn pages() -> Vec<(String, String)> {
     [
-        ("settings.mdx", "## AI and MCP"),
-        ("settings.es.mdx", "## IA y MCP"),
-        ("settings.ca.mdx", "## IA i MCP"),
+        ("settings.mdx", "## External AI integrations"),
+        ("settings.es.mdx", "## Integraciones de IA externas"),
+        ("settings.ca.mdx", "## Integracions d'IA externes"),
     ]
     .into_iter()
     .map(|(file, heading)| {

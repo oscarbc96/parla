@@ -837,7 +837,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 d.child(crate::controls::on_activate(
                     action(
                         "details-quick-live-call",
-                        IconName::Headphones,
+                        IconName::Phone,
                         t!(l, "details-quick-live-call").into_owned(),
                         false,
                     ),

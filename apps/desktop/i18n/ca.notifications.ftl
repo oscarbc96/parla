@@ -95,12 +95,4 @@ tray-tooltip-mentions =
 action-mcp-open-audit-log = Obre el registre d'auditoria de MCP
 action-ai-ask = Pregunta sobre les teves converses…
 
-## MCP status
-mcp-status-off = MCP: desactivat
-mcp-status-on =
-    { $count ->
-        [0] MCP: activat, sense clients
-        [one] MCP: activat, { $count } client
-       *[other] MCP: activat, { $count } clients
-    }
 call-share-region-stopped = S'ha aturat la compartició: la pantalla ja no està disponible

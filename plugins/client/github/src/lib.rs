@@ -764,6 +764,9 @@ fn window_event(view: &str, event: Event) -> Result<(), Error> {
                     w.tab = WindowTab::from_index(tab.index);
                 }
             });
+            // Before the read, which blocks: the tab row's control is the
+            // new tab's while it loads.
+            redraw_window(view)?;
             load_needed(view);
             redraw_window(view)
         }

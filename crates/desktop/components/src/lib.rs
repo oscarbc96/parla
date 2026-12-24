@@ -340,6 +340,13 @@ pub fn catalog() -> &'static i18n::Catalog {
     &CATALOG
 }
 
+/// The bindings focused controls need whatever the keymap says: call it again
+/// after clearing and rebinding the key bindings.
+pub fn bind_focus_keys(cx: &mut gpui::App) {
+    composer::bind_focus_keys(cx);
+    text_input::bind_focus_keys(cx);
+}
+
 /// Registers the default key bindings of every component. Also installs a
 /// source-language localizer when the host has not set one up (tests, tools);
 /// the app installs its own, with the user's language, before calling this.

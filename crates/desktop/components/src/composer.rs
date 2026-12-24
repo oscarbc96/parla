@@ -330,8 +330,19 @@ const MAX_TAB_STOPS: usize = 256;
 /// the keyboard: Enter then activates the control instead of sending the draft.
 pub(crate) const BUTTON_CONTEXT: &str = "ComposerButton";
 
+/// Enter on a focused control of the composer reaches its own key handler
+/// instead of sending: deeper than the Composer bindings (these and the keymap's).
+pub(crate) fn bind_focus_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(
+        "enter",
+        gpui::NoAction,
+        Some(BUTTON_CONTEXT),
+    )]);
+}
+
 /// Registers the default composer key bindings.
 pub fn init(cx: &mut App) {
+    bind_focus_keys(cx);
     let not_cmd = format!("!{CMD_ENTER_CONTEXT}");
     let enter_sends = [KEY_CONTEXT, "&&", not_cmd.as_str()].join(" ");
     let cmd_enter_sends = [KEY_CONTEXT, "&&", CMD_ENTER_CONTEXT].join(" ");
@@ -341,9 +352,6 @@ pub fn init(cx: &mut App) {
         "ctrl"
     };
     let keys = [
-        // Deeper than the Composer bindings (these and the keymap's): Enter on
-        // a focused control reaches its own key handler instead of sending.
-        KeyBinding::new("enter", gpui::NoAction, Some(BUTTON_CONTEXT)),
         KeyBinding::new("enter", Send, Some(&enter_sends)),
         KeyBinding::new("enter", PlainEnter, Some(&cmd_enter_sends)),
         binding(

@@ -23,7 +23,7 @@ fn mise_has_ui_tasks() {
         assert!(tasks.contains_key(name), "missing mise task {name}");
     }
     let run = |n: &str| tasks[n]["run"].as_str().unwrap_or_default().to_string();
-    assert!(run("test:visual").contains("--features visual"));
+    assert!(run("test:visual").contains("--features ui_testing/visual"));
     assert!(
         !run("test").contains("--features"),
         "`test` must stay feature-free"

@@ -77,7 +77,7 @@ fn the_page_list_and_the_header_are_named(cx: &mut TestAppContext) {
         "Calls",
         "AI",
         "Plugins",
-        "MCP",
+        "External AI integrations",
         "Advanced",
     ] {
         node(&nodes, "Tab", label);
