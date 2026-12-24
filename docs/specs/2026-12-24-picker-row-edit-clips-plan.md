@@ -155,9 +155,24 @@ Acceptance:
 
 Files: `components/src/{timeline,message_row}.rs`,
 `apps/desktop/src/root_view/chat_pane.rs`, `apps/desktop/src/popout.rs`,
-`apps/web/src/shell/message_actions.rs`, catalogs, `messaging` docs.
+`apps/web/src/shell/{message_actions,pane}.rs`, `ui_testing/src/stage.rs`,
+catalogs, `messaging` docs.
+
+Every test this slice breaks is rewritten here, so it lands green. They assert
+that the menu or Up edits in the composer:
+
+- `components/tests/composer.rs`: the tests that start from `EditLast` (with Q1
+  "no" these stay as they are).
+- `apps/desktop/tests/send_shows.rs`: `up_edits_the_last_message_in_the_composer`.
+- `apps/web/tests/message_actions.rs`: Up, edit request, Escape and changing
+  conversation during an edit.
+
+Tests that call the composer's edit mode directly stay green, as threads still
+use it. They move in E4.
 
 Acceptance:
+- [ ] The tests named above now assert editing in the row, none is deleted, and
+      `mise run test` passes on this slice alone.
 - [ ] A test per row of the table above, in the timeline.
 - [ ] Test: a draft with an attachment is identical before, during and after an
       edit.
@@ -166,7 +181,8 @@ Acceptance:
 - [ ] Pop-out and browser tests: open, save, cancel.
 - [ ] The editor has a role and a label, and Tab goes text, toolbar, Cancel,
       Save.
-- [ ] Baselines, light and dark: editing, completion open, save failed.
+- [ ] Baselines, light and dark: editing (replaces `composer_editing`),
+      completion open, save failed.
 - [ ] `perf:suite` numbers for idle, scroll and scroll-input.
 
 Until E3 lands, threads keep editing in the composer.
@@ -176,23 +192,43 @@ Until E3 lands, threads keep editing in the composer.
 `components/src/thread_panel.rs` has its own list and rows and has never had an
 inline host. The first message of a thread can be edited there too.
 
+Rewritten here, for the same reason as in E2: `components/tests/thread_panel.rs`
+(`up_in_the_thread_composer_edits_the_last_own_reply`) and
+`apps/web/tests/threads.rs` (`escape_ends_a_composer_edit_before_the_thread`).
+
 Acceptance:
+- [ ] Both tests assert editing in the row, and `mise run test` passes on this
+      slice alone.
 - [ ] The E2 tests, in the thread panel, for a reply and the first message.
 - [ ] Test: the channel and the open thread can each hold one edit.
 - [ ] Desktop, pop-out and browser.
 
 ### E4. Remove the composer's edit mode
 
-Only if Q1 is "yes". Remove `begin_edit`, `ComposerEvent::SubmitEdit`, the
-"Editing message" strip, the draft set-aside, `InlineEditor`, their strings and
-the `composer_editing` baselines.
+Only if Q1 is "yes". After E3 nothing reaches it. Remove `Composer::begin_edit`,
+`ComposerEvent::SubmitEdit` and `EditingChanged`, the "Editing message" strip,
+the draft set-aside, `InlineEditor` with its timeline host, and their strings.
+
+Hosts to clean up: `apps/desktop/src/root_view/chat_pane.rs`,
+`apps/desktop/src/popout.rs`, `apps/web/src/shell/pane.rs`,
+`components/src/thread_panel.rs`, `ui_testing/src/stage.rs`.
+
+Tests that call the edit mode directly move to the edit core, keeping what they
+check (formatting, completion, external editor, no typing notice). All are in
+`components/tests/`: `composer.rs`, `composer_extras.rs`, `composer_typing.rs`,
+`composer_external_editor.rs`, `composer_live_format.rs`, `completion.rs`.
+
+The scheduled message and reminder editors have their own `begin_edit`
+(`scheduled_view.rs`, `reminders_view.rs`). They are unrelated and stay.
 
 Acceptance:
-- [ ] `rg "begin_edit|SubmitEdit|InlineEditor"` finds nothing.
-- [ ] Tests that assert the old behaviour are rewritten, not deleted:
-      `components/tests/{composer,composer_extras}.rs`,
-      `apps/web/tests/{message_actions,threads}.rs`,
-      `apps/desktop/tests/send_shows.rs`.
+- [ ] `rg -w "SubmitEdit|EditingChanged|InlineEditor|inline_editor|set_inline_editor" crates apps -g '*.rs'`
+      finds nothing. The word match leaves out the "InlineEditors" board named in
+      comments.
+- [ ] `rg "fn begin_edit" crates/desktop/components/src/composer.rs crates/desktop/components/src/composer`
+      finds nothing.
+- [ ] No test in the six files is deleted without its check living on in the
+      edit core's tests; the PR lists where each went.
 - [ ] `docs/design/README.md` records the decision and that it replaces PAR-036.
 
 ## Ticket T: trim a clip
