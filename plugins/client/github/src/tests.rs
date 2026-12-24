@@ -2919,6 +2919,68 @@ fn window_header_same_on_every_tab() {
 }
 
 #[test]
+fn window_diff_toggle_only_on_the_files_tab() {
+    let fake = host();
+    let data = window_data(&fake);
+    for tab in TABS {
+        let tree = window_of(&data, tab, false);
+        view::validate(&tree).unwrap();
+        let toggles = tree
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, NodeKind::Segmented(_)))
+            .count();
+        let expected = usize::from(tab == window::WindowTab::Files);
+        assert_eq!(toggles, expected, "{tab:?}");
+    }
+}
+
+#[test]
+fn window_diff_toggle_leaves_before_the_next_tab_loads() {
+    let fake = Rc::new(host());
+    // Failed checks have a job, so the Checks tab has something to read.
+    on_api(&fake, failed_checks_api);
+    click(&fake, VIEW, "open-window|northwind/parla|385").unwrap();
+    let (window, _) = opened_window(&fake);
+    let toggles = |tree: &ViewTree| {
+        tree.nodes
+            .iter()
+            .filter(|n| matches!(n.kind, NodeKind::Segmented(_)))
+            .count()
+    };
+    // What the window shows while each read of a first load is in flight.
+    let shown: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let (probe, seen, view) = (Rc::downgrade(&fake), shown.clone(), window.clone());
+    on_api(&fake, move |request| {
+        let fake = probe.upgrade().expect("the host");
+        let tree = fake.view_tree(&view).expect("a tree");
+        seen.borrow_mut().push(toggles(&tree));
+        failed_checks_api(request)
+    });
+    let pick = |index| {
+        fake.set_invocation(Invocation::UserAction);
+        GithubPreviewer::view_event(
+            window.clone(),
+            Event::Tab(IndexEvent {
+                node: "tab|northwind/parla|385".into(),
+                index,
+            }),
+        )
+        .unwrap();
+    };
+    // Commits, then Checks, each straight from Files.
+    for tab in [1, 2] {
+        pick(3);
+        assert_eq!(toggles(&fake.view_tree(&window).unwrap()), 1);
+        shown.borrow_mut().clear();
+        pick(tab);
+        let shown = shown.borrow();
+        assert!(!shown.is_empty(), "tab {tab} read nothing");
+        assert!(shown.iter().all(|n| *n == 0), "tab {tab}: {shown:?}");
+    }
+}
+
+#[test]
 fn merge_disabled_when_blocked() {
     let fake = host();
     let mut data = window_data(&fake);
@@ -3020,6 +3082,15 @@ fn diff_mode_persists() {
         NodeKind::Diff(d) => !d.split,
         _ => true,
     }));
+    // The control is on the Files tab only.
+    GithubPreviewer::view_event(
+        window.clone(),
+        Event::Tab(IndexEvent {
+            node: "tab|northwind/parla|385".into(),
+            index: 3,
+        }),
+    )
+    .unwrap();
     fake.set_invocation(Invocation::UserAction);
     GithubPreviewer::view_event(
         window.clone(),

@@ -4096,9 +4096,9 @@ fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
-/// Conversation, Commits, Checks and Files, each with its body, and the diff
-/// view control at the right end of the tab row.
-fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
+/// Conversation, Commits, Checks and Files, each with its body, and on Files the
+/// diff view control at the right end of the tab row.
+fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
         "Conversation".into(),
         "Commits".into(),
@@ -4354,47 +4354,49 @@ fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
         );
     }
 
-    // The diff view control, drawn at the right end of the tab row.
-    t.id(
-        0,
-        "diff-mode",
-        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-            label: "Diff view".into(),
-            options: vec![
-                client_plugin_view::Choice {
-                    value: "unified".into(),
-                    label: "Unified".into(),
-                },
-                client_plugin_view::Choice {
-                    value: "split".into(),
-                    label: "Split".into(),
-                },
-            ],
-            value: Some(if split_diff { "split" } else { "unified" }.into()),
-        }),
-    );
+    if files_tab {
+        // The diff view control, drawn at the right end of the tab row.
+        t.id(
+            0,
+            "diff-mode",
+            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+                label: "Diff view".into(),
+                options: vec![
+                    client_plugin_view::Choice {
+                        value: "unified".into(),
+                        label: "Unified".into(),
+                    },
+                    client_plugin_view::Choice {
+                        value: "split".into(),
+                        label: "Split".into(),
+                    },
+                ],
+                value: Some(if split_diff { "split" } else { "unified" }.into()),
+            }),
+        );
+    }
     t.arc_with_header(github_pr_window_header())
 }
 
 /// The window's Files tab (tab 3).
 pub fn github_pr_window_files_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, true)
 }
 
 /// The window's Conversation tab with the More menu open (tab 0; the test
 /// opens the menu).
 pub fn github_pr_window_conversation_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Commits tab (tab 1).
 pub fn github_pr_window_commits_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Checks tab (tab 2).
 pub fn github_pr_window_checks_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider
