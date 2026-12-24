@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.0.31](https://github.com/oscarbc96/parla/compare/web-v0.0.30...web-v0.0.31) (2026-12-24)
+
+
+### Features
+
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+* **search:** jump anywhere from the quick switcher and search on a full screen ([#915](https://github.com/oscarbc96/parla/issues/915)) ([2f3d08a](https://github.com/oscarbc96/parla/commit/2f3d08ac36c02a307ce98cbaf4a62b3e2a71d2c5))
+* **web:** colour pull request diffs by their file's language ([#923](https://github.com/oscarbc96/parla/issues/923)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** drafts and sending for the phone composer ([#858](https://github.com/oscarbc96/parla/issues/858)) ([d602d72](https://github.com/oscarbc96/parla/commit/d602d72b42319cf29d67c2b8ed3e447fc83a4fb4))
+* **web:** install an agent skill for the parla command from Settings ([#919](https://github.com/oscarbc96/parla/issues/919)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** language label, colours and copy button on code blocks ([#907](https://github.com/oscarbc96/parla/issues/907)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** menus and popovers can extend past the window edge like native ones ([#930](https://github.com/oscarbc96/parla/issues/930)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** open links and mentions from messages ([#861](https://github.com/oscarbc96/parla/issues/861)) ([cb64750](https://github.com/oscarbc96/parla/commit/cb6475054237c7c3d8ea31147563398507539524))
+* **web:** open links to other signed-in workspaces ([#875](https://github.com/oscarbc96/parla/issues/875)) ([82c0b38](https://github.com/oscarbc96/parla/commit/82c0b3820849ee17e6efd28486ec9e8469ead100))
+* **web:** phone apps get a ready-to-draw conversation timeline ([#853](https://github.com/oscarbc96/parla/issues/853)) ([53abb52](https://github.com/oscarbc96/parla/commit/53abb528030a1c6c783ce9239ff197007d1dcbca))
+* **web:** phone conversations open with the right intro, and the demo workspace has messages ([#856](https://github.com/oscarbc96/parla/issues/856)) ([00d943f](https://github.com/oscarbc96/parla/commit/00d943f188c0c0cbf5d6b546640ecd155a1d0f0e))
+* **web:** preview HTML files in a locked-down page on macOS ([#922](https://github.com/oscarbc96/parla/issues/922)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** read and reply in threads ([#866](https://github.com/oscarbc96/parla/issues/866)) ([0fc43eb](https://github.com/oscarbc96/parla/commit/0fc43eb9ca91915512673b188ff69796dd190a35))
+* **web:** read PDF files inside the file viewer ([#917](https://github.com/oscarbc96/parla/issues/917)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** scroll a long message with the wheel, trackpad or scrollbar ([#909](https://github.com/oscarbc96/parla/issues/909)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** show a grouped message's time on hover ([#910](https://github.com/oscarbc96/parla/issues/910)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** show a person's profile ([#871](https://github.com/oscarbc96/parla/issues/871)) ([4de0944](https://github.com/oscarbc96/parla/commit/4de094406ab9a23398dee19a4f01507aad2a1f27))
+* **web:** show several attachments as a horizontal strip ([#916](https://github.com/oscarbc96/parla/issues/916)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+
+
+### Fixes
+
+* **desktop:** toasts sit bottom right above the message box, not over it ([#908](https://github.com/oscarbc96/parla/issues/908)) ([e99fb05](https://github.com/oscarbc96/parla/commit/e99fb053d751a9bc15a7f46c30357f57d17d92e0))
+* **web:** calls show a phone handset instead of headphones ([#938](https://github.com/oscarbc96/parla/issues/938)) ([c658bd8](https://github.com/oscarbc96/parla/commit/c658bd83ef9500923aab240c79a08e12020d16ca))
+* **web:** debug builds reopen their own cache; Settings shows when it is not open ([#899](https://github.com/oscarbc96/parla/issues/899)) ([6fb5ebd](https://github.com/oscarbc96/parla/commit/6fb5ebdb5cb6f2047da349748abf0c8db02a0efb))
+* **web:** draw the hover toolbar above audio players and theme them ([#901](https://github.com/oscarbc96/parla/issues/901)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** emoji and GIF buttons open with VoiceOver ([#885](https://github.com/oscarbc96/parla/issues/885)) ([830efbd](https://github.com/oscarbc96/parla/commit/830efbda79755fdbc12733e83c863fbbfe4ac9ef))
+* **web:** even margins and one control height in the sign-in toolbar ([#932](https://github.com/oscarbc96/parla/issues/932)) ([c658bd8](https://github.com/oscarbc96/parla/commit/c658bd83ef9500923aab240c79a08e12020d16ca))
+* **web:** float the code language label and filter the language list by typing ([#942](https://github.com/oscarbc96/parla/issues/942)) ([c658bd8](https://github.com/oscarbc96/parla/commit/c658bd83ef9500923aab240c79a08e12020d16ca))
+* **web:** keep the workspace picker footer on one row or stack it cleanly ([#934](https://github.com/oscarbc96/parla/issues/934)) ([c658bd8](https://github.com/oscarbc96/parla/commit/c658bd83ef9500923aab240c79a08e12020d16ca))
+* **web:** label each code block with its own language ([#927](https://github.com/oscarbc96/parla/issues/927)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** menu items are announced by name ([#900](https://github.com/oscarbc96/parla/issues/900)) ([6fb5ebd](https://github.com/oscarbc96/parla/commit/6fb5ebdb5cb6f2047da349748abf0c8db02a0efb))
+* **web:** message search keeps avatars in the accessibility tree ([#886](https://github.com/oscarbc96/parla/issues/886)) ([35fad0c](https://github.com/oscarbc96/parla/commit/35fad0c85a44223187537e749ea04461a0b03f77))
+* **web:** open the message menu at the pointer ([#913](https://github.com/oscarbc96/parla/issues/913)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** screen readers can use every control in Settings ([#849](https://github.com/oscarbc96/parla/issues/849)) ([6bb8a65](https://github.com/oscarbc96/parla/commit/6bb8a65a8f42e19a663ef1466c8648895941b921))
+* **web:** screen readers find the sidebar, workspace rail and search field ([#842](https://github.com/oscarbc96/parla/issues/842)) ([93c3cb1](https://github.com/oscarbc96/parla/commit/93c3cb131c9aa370dfea272e6439dd9b6280359c))
+* **web:** Send later opens above its chevron with full labels ([#925](https://github.com/oscarbc96/parla/issues/925)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** show app pictures and clickable card titles ([#928](https://github.com/oscarbc96/parla/issues/928)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** store sign-ins under the shared keychain name; sign in to Slack once more after this update ([#929](https://github.com/oscarbc96/parla/issues/929)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** the panel's pop-out button no longer looks like open in browser ([#902](https://github.com/oscarbc96/parla/issues/902)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** the side panel resizes by its edge and the sidebar stays resizable beside it ([#903](https://github.com/oscarbc96/parla/issues/903)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** the slash command list floats above the composer, and highlights are rounded ([#906](https://github.com/oscarbc96/parla/issues/906)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** threads can be opened with a screen reader or the keyboard ([#911](https://github.com/oscarbc96/parla/issues/911)) ([71fe0c3](https://github.com/oscarbc96/parla/commit/71fe0c3c1b6838327dc8a116dc045cd45fd78261))
+* **web:** typing redraws only the message box again ([#926](https://github.com/oscarbc96/parla/issues/926)) ([e48d5fb](https://github.com/oscarbc96/parla/commit/e48d5fb130baad9c24c3705283aad5909d3125a0))
+* **web:** use the code language list from the keyboard ([#936](https://github.com/oscarbc96/parla/issues/936)) ([c658bd8](https://github.com/oscarbc96/parla/commit/c658bd83ef9500923aab240c79a08e12020d16ca))
+
+
+### Performance
+
+* **web:** skip the empty code header on every redraw ([#924](https://github.com/oscarbc96/parla/issues/924)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** stop the settings file watcher waking an idle app twice a second ([#854](https://github.com/oscarbc96/parla/issues/854)) ([91b2e08](https://github.com/oscarbc96/parla/commit/91b2e0851fd797d40cf7c23fab7ecbe012e1d541))
+* **web:** typing redraws only the message box ([#920](https://github.com/oscarbc96/parla/issues/920)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+* **web:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([f75a634](https://github.com/oscarbc96/parla/commit/f75a6346b25f3caadf2f48436b018a3e08df7b65))
+* **web:** use less memory after browsing and closing pop-outs ([#921](https://github.com/oscarbc96/parla/issues/921)) ([36cdcec](https://github.com/oscarbc96/parla/commit/36cdcec20aab9d5990cc09d7cccde64507fb62b6))
+
+
+### Docs
+
+* **web:** motion plan ([#890](https://github.com/oscarbc96/parla/issues/890)) ([e4c098b](https://github.com/oscarbc96/parla/commit/e4c098b27841c0cb2ce41599982773bfdc99685d))
+* **web:** show the logo without a background in the README ([#888](https://github.com/oscarbc96/parla/issues/888)) ([3ba6dd8](https://github.com/oscarbc96/parla/commit/3ba6dd8a8ea15826eaa90e4d79be736c047b6800))
+
 ## [0.0.30](https://github.com/oscarbc96/parla/compare/web-v0.0.29...web-v0.0.30) (2026-12-19)
 
 
