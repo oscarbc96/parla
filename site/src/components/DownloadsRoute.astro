@@ -140,14 +140,14 @@ const platformScript = `(function(){var list=document.querySelector("[data-platf
                       <div class="signature group-data-[rank=secondary]:hidden" aria-hidden="true">
                         <span></span><span></span><span></span>
                       </div>
-                      <div class="flex flex-col gap-6 p-5 sm:p-8 group-data-[rank=secondary]:gap-3 group-data-[rank=secondary]:sm:p-[26px]">
+                      <div class="flex flex-col gap-6 p-5 sm:p-8 group-data-[rank=secondary]:gap-3">
                         <div class="flex flex-wrap items-center gap-4">
                           <span class="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-parla-sunken text-parla-text group-data-[rank=secondary]:hidden">
                             <Monitor size={26} aria-hidden="true" />
                           </span>
                           <div class="min-w-[200px] flex-1">
                             <div class="flex flex-wrap items-center gap-2.5">
-                              <h2 id={`${platform.os}-title`} class="parla-h2 group-data-[rank=secondary]:text-base">{platform.title}</h2>
+                              <h2 id={`${platform.os}-title`} class="parla-h2">{platform.title}</h2>
                               <span class="chip chip-soft h-[22px]">{t.latest} · {release.version}</span>
                               {platform.signed ? (
                                 <span class="chip h-[22px] border-transparent bg-parla-success-soft text-parla-success">
