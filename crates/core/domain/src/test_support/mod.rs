@@ -1,6 +1,7 @@
 //! Test support for core crates: shared builders and an in-memory
 //! [`ChatProvider`]. Compiled only with the `test-support` feature.
 
+pub mod demo;
 pub mod fixture;
 
 mod catalog;
@@ -861,6 +862,9 @@ pub fn fake_channel_name(typed: &str) -> crate::ChannelName {
 pub struct FakeProvider {
     key: WorkspaceKey,
     caps: Capabilities,
+    /// `history` leaves out thread replies that were not also sent to the
+    /// conversation.
+    threaded_history: bool,
     inner: Mutex<Inner>,
 }
 
@@ -869,6 +873,7 @@ impl FakeProvider {
         Self {
             key: WorkspaceKey::new("fake", workspace_id),
             caps: Capabilities::default(),
+            threaded_history: false,
             inner: Mutex::new(Inner {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
@@ -897,6 +902,13 @@ impl FakeProvider {
 
     pub fn with_capabilities(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
+        self
+    }
+
+    /// Makes `history` leave out thread replies that were not also sent to the
+    /// conversation, as a real provider does. By default it returns them all.
+    pub fn with_threaded_history(mut self) -> Self {
+        self.threaded_history = true;
         self
     }
 
@@ -1575,6 +1587,11 @@ impl ChatProvider for FakeProvider {
                 let older: Vec<&Message> = all
                     .iter()
                     .filter(|m| before.as_ref().is_none_or(|b| m.id.ts < *b))
+                    .filter(|m| {
+                        !self.threaded_history
+                            || m.broadcast
+                            || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts)
+                    })
                     .collect();
                 let keep = (limit as usize).min(older.len());
                 let start = older.len() - keep;
@@ -3664,11 +3681,13 @@ impl ChatProvider for FakeProvider {
     }
 }
 
-/// [`ProviderFactory`] for the fake: display name `"Fake"`, no ext codec,
+/// [`ProviderFactory`] for the fake: display name `"Fake"` (or the one set with
+/// [`with_display_name`](Self::with_display_name)), no ext codec,
 /// plain-text parser. `start` hands out the provider set with
 /// [`with_provider`](Self::with_provider).
 pub struct FakeFactory {
     id: ProviderId,
+    display_name: &'static str,
     /// One per account; `with_provider` may be called several times.
     providers: Vec<Arc<FakeProvider>>,
     /// Message markup parser (plain text by default).
@@ -3690,6 +3709,7 @@ impl Default for FakeFactory {
     fn default() -> Self {
         Self {
             id: ProviderId("fake".into()),
+            display_name: "Fake",
             providers: Vec::new(),
             parser: None,
             accounts: Mutex::new(None),
@@ -3703,6 +3723,12 @@ impl Default for FakeFactory {
 }
 
 impl FakeFactory {
+    /// The provider's name as the app shows it.
+    pub fn with_display_name(mut self, name: &'static str) -> Self {
+        self.display_name = name;
+        self
+    }
+
     /// The saved web origin of `ws` (`account_web_origin`).
     pub fn with_account_origin(mut self, ws: WorkspaceKey, origin: &str) -> Self {
         self.account_origins.push((ws, origin.to_string()));
@@ -3765,7 +3791,7 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn display_name(&self) -> &str {
-        "Fake"
+        self.display_name
     }
 
     fn accounts(&self) -> Vec<WorkspaceKey> {
