@@ -435,7 +435,7 @@ async fn audio_host() -> AudioHost {
                                     tracks.push(SdkTrackMapping {
                                         stream_id: Some(id),
                                         ssrc: Some(*tx.ssrc()),
-                                        ..Default::default()
+                                        track_label: Some(format!("video-{id}")),
                                     });
                                 }
                             }
