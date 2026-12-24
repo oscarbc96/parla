@@ -63,7 +63,7 @@ const url = (n: number) => localePath(locale, pagePath(n));
         latest.length > 0 && (
           <section aria-labelledby="latest-title">
             <h2 id="latest-title" class="parla-h3">{t.latestHeading}</h2>
-            <ul class="mt-3 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
+            <ul class="mt-3 grid list-none grid-cols-1 gap-3 p-0 lg:grid-cols-3">
               {latest.map((release) => (
                 <li class="card flex flex-col gap-1 p-4">
                   <span class="text-sm text-parla-muted">{productNames[release.product]}</span>

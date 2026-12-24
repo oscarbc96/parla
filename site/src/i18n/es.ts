@@ -35,7 +35,7 @@ export const es: Ui = {
   home: {
     title: "Parla: un cliente de chat de escritorio nativo y rápido",
     description:
-      "Cliente de chat de escritorio libre y de código abierto que funciona con Slack y con Parla Server. Poca memoria, varios espacios, teclado primero y servidor MCP local.",
+      "Cliente de chat libre y de código abierto que funciona con Slack y con Parla Server. Poca memoria, varios espacios, teclado primero y servidor MCP local.",
     kicker: "Chat de escritorio de código abierto",
     heading: "El chat de tu equipo.",
     headingAccent: "Slack o tu propio servidor.",

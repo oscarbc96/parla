@@ -266,7 +266,7 @@ export const ca: Ui = {
     apps: {
       title: "Aplicacions | Parla",
       description:
-        "On funciona Parla avui: versions per a macOS, Windows i Linux, una aplicació web en previsualització per a Parla Server i aplicacions mòbils en desenvolupament inicial.",
+        "On funciona Parla avui: versions per a macOS, Windows i Linux, una aplicació web en previsualització per a Parla Server i apps mòbils en desenvolupament inicial.",
       label: "Aplicacions",
       heading: "On funciona Parla.",
       lede: "Les aplicacions d'escriptori estan publicades. L'aplicació web és una previsualització. Les de mòbil no estan publicades.",

@@ -43,12 +43,12 @@ const href = (link: string) => (link.startsWith("/") ? localePath(locale, link) 
     <div class="mx-auto w-full max-w-[1160px] px-5 pt-14 pb-16 sm:px-6 sm:pt-16 sm:pb-24">
       <header>
         <p class="parla-caps text-parla-signal-text">{t.label}</p>
-        <h1 class="mt-2.5 max-w-3xl text-[clamp(32px,4.4vw,48px)] leading-[1.08] font-extrabold tracking-[-0.03em]">{t.heading}</h1>
+        <h1 class="mt-2.5 max-w-[680px] text-[clamp(32px,4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.03em]">{t.heading}</h1>
         <p class="mt-4 max-w-[680px] text-base leading-[1.65] text-parla-muted">{t.lede}</p>
       </header>
       {
         t.sections.map((section, i) => (
-          <section class="mt-14" aria-labelledby={`section-${i}`}>
+          <section class="mt-10" aria-labelledby={`section-${i}`}>
             <h2 id={`section-${i}`} class="parla-h2">{section.heading}</h2>
             <ul class="mt-5 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
               {section.items.map((item, j) => {
