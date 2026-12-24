@@ -109,6 +109,7 @@ icons! {
     Message => "message",
     Mic => "mic",
     MicOff => "mic-off",
+    Minus => "minus",
     Monitor => "monitor",
     Moon => "moon",
     More => "more",
