@@ -789,6 +789,16 @@ impl TextInput {
         self.apply(Edit::Other, cx, |b| b.replace(r, s));
     }
 
+    /// Puts `code` over the selection as a code block of the fence language `lang`.
+    pub fn insert_code_block(
+        &mut self,
+        code: &str,
+        lang: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply(Edit::Other, cx, |b| b.insert_code_block(code, lang));
+    }
+
     /// Commits a composition in progress, keeping what was typed.
     pub fn commit_composition(&mut self, cx: &mut Context<Self>) {
         if self.buf.marked().is_some() {
