@@ -692,6 +692,7 @@ impl Render for RegionOverlay {
                     .cursor(gpui_cursor(h.cursor()))
                     .child(
                         div()
+                            .debug_selector(move || format!("region-dot-{h:?}"))
                             .size(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_XS)
                             .border_1()
