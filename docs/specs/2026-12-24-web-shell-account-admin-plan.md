@@ -266,9 +266,10 @@ passes, existing clients keep working. This plan does not write them again. Slic
 6 adds the browser's side: its "every route" tests walk the scope table with a
 real `parla-web` session and with the administration token. The table alone would
 miss the 14 operations it does not mark `admin`, so the tests also walk the
-inventory PAR-272 leaves behind. In the app: a member never sees Administration, opening its address
-directly shows a refusal and sends no administration request, and the token is
-never written to `sessionStorage`, `localStorage` or IndexedDB.
+inventory PAR-272 leaves behind. In the app: a member never sees
+Administration, opening its address directly shows a refusal and sends no
+administration request, and the token is never written to `sessionStorage`,
+`localStorage` or IndexedDB.
 
 ## Layout
 
