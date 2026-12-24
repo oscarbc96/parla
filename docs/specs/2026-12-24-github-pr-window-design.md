@@ -10,14 +10,15 @@ The owner decided to build all of it. This plan splits the work into slices,
 names every plugin API addition and the new network permission, and says
 where only the board changes.
 
-Findings were re-checked in the source at `fd434adbe`. "Measured" below means
+Findings were re-checked in the source at `fd434adbe`; those on tabs, icons,
+avatars and the window title at `bd16e8065`. "Measured" below means
 run against the GitHub API on 2026-12-24; "unproven" means exactly that.
 
 ## Decisions to approve
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Plugin API: 0.3, or more additive functions on 0.2? | One 0.3 that carries every addition below |
+| Q1 | Plugin API: 0.3, or more additive functions on 0.2? | One 0.3 that carries every addition below, now with reveal, header title and icon names |
 | Q2 | How does the job log reach its host? | A redirect-only permission with a number pattern (see Job log) |
 | Q3 | "Rendered by Parla from the plugin's view tree" footer (D3-25) | Remove it for every plugin; the shield stays and the board gains it |
 | Q4 | Tab name "Files" or "Files changed" (D4-36) | Keep "Files"; update the board |
@@ -33,13 +34,13 @@ Slices 1 to 5 need none of Q1 and Q2 and can start on approval of the split.
 | D3-23 | Build: diff head with counts, change bar, copy path, open in browser, collapse | 7, 8 |
 | D3-24 | Build: word marks (host only); expandable lines, Reply in browser | 5, 7, 8 |
 | D3-25 | Footer: build (remove it). Shield: **board only**, nothing built | 5, 12 |
-| D4-28 | Build: one-line window header | 5 |
+| D4-28 | Build: one-line window header; the host draws it, the plugin supplies title and subtitle | 5, 7, 8 |
 | D4-29 | Build: opened-by, role and failed-check text first, then rail and icons | 3, 9 |
 | D4-30 | Bug: past reviewers. Then assignee, milestone, linked issue, label colours | 1, 3, 9 |
 | D4-31 | Build: merge summary, also when the pull request can merge | 3 |
 | D4-32 | **Board only**, nothing built: the reply box is a core feature and stays | 12 |
-| D4-33 | Build: two-line commit rows, time, Latest, files of a commit, open | 4 |
-| D4-34 | Build: workflow groups, durations, totals; status icons | 4 |
+| D4-33 | Build: two-line commit rows, time, Latest, files of a commit, open; avatars are initials | 4 |
+| D4-34 | Build: workflow groups, durations, totals; status icons, the skipped one with the new names | 4, 10 |
 | D4-35 | Build: job log | 10 |
 | D4-36 | Build the counts and summary; failed count in the danger tone; the "Files" label is **board only** | 2, 11, 12 |
 | D4-37 | Build: position, totals, Viewed beside the picker, hint; chevrons | 2, 8 |
@@ -58,6 +59,15 @@ cover these three.
   already fetches `/pulls/{n}/reviews`, so the fix needs no new request.
 - **Hidden lines never show.** `parse_diff` in `src/panel.rs` always sets
   `hidden_before: 0`, so even the plain "N hidden lines" row is not drawn.
+- **A plugin cannot switch a tab or scroll.** The selected tab is host state
+  that only the user's click changes (`ViewUi::select_tab`), and `ui.wit` has
+  no call for either. The job log's "Show in Files" needs both (slice 7).
+- **Plugins cannot name a chevron.** The app has the art (`chev-left` and so
+  on), but `icon_named` in `plugin_view.rs` does not map it, and an unknown
+  name draws the generic plug icon.
+- **The window's title is set only when it opens.** `window-spec` has a title,
+  `header-spec` has none. Today the plugin passes "#385" there and draws the
+  title and repository as two lines of the body.
 - **Much is data the plugin already has.** The pull request response carries
   `commits`, `additions`, `deletions`, `changed_files`, assignees and
   milestone counts.
@@ -79,18 +89,18 @@ otherwise, and one ticket.
 | 2 | Header text, counts, totals, panel Files tab | GitHub plugin | PAR-255 |
 | 3 | Conversation side column and merge summary | GitHub plugin | 1 |
 | 4 | Commits and Checks tabs | GitHub plugin | none |
-| 5 | Word marks, one-line window header, footer | host | PAR-255 |
+| 5 | Word marks, one-line window header, footer | host, GitHub plugin | PAR-255 |
 | 6 | Ask before an API-bump reinstall adds permissions | host | none |
 | 7 | Plugin API 0.3, all plugins moved to it | API, host, SDK, plugins | 5, 6, Q1, Q2 |
 | 8 | Diff tools in the plugin | GitHub plugin | 7 |
 | 9 | Timeline rail, role chips, coloured labels | GitHub plugin | 3, 7 |
-| 10 | Job log | GitHub plugin | 4, 7 |
+| 10 | Job log | GitHub plugin | 4, 7, 8 |
 | 11 | Failed-check count in the danger tone | GitHub plugin | 2, 7 |
 | 12 | Boards: shield, reply box, "Files" | design boards, `docs/design` | Q3, Q4 |
 
 PAR-255 redraws the GitHub fixtures and baselines, so slices that change
 those pictures wait for it. Slices 11 and 12 are small and can go as soon as
-what they depend on is there. Slices 1 to 4 edit neighbouring files of one
+what they depend on is there. Slices 1 to 5 edit neighbouring files of one
 plugin: run them one after another.
 
 ### 1. Past reviewers
@@ -151,33 +161,48 @@ Acceptance:
 ### 4. Commits and Checks tabs
 
 Commits: two-line rows with avatar, relative time, a Latest badge, SHA, Copy
-and Open in browser. "Files" on a commit reads
-`GET /repos/{slug}/commits/{sha}` and shows that commit in the Files tab under
-a line "Files of abc1234 · Show all"; Viewed boxes are hidden there because
-GitHub records them for the whole pull request.
+and Open in browser. The host draws every plugin avatar as initials and
+ignores its URL; that stays. "Files" on a commit reads
+`GET /repos/{slug}/commits/{sha}` and shows that commit's file tree and diff
+**inside the Commits tab**, in place of the list, under a line "Files of
+abc1234" with a "Back to commits" button. It does not switch to the Files tab:
+a plugin cannot on 0.2, and this way the Files tab keeps its place. There are
+no Viewed boxes there because GitHub records them for the whole pull request.
 
 Checks: a summary "1 failing, 5 successful, 1 skipped", rows grouped by
 workflow, durations on jobs and steps, and status icons using the existing
-`icon` node. The workflow name comes from the jobs response
-(`workflow_name`); `checks()` hard-codes it empty today. Checks that are not
+`icon` node and names (`success`, `error`, `running`, `clock`). Skipped has no
+icon name on 0.2, so it shows the word only until slice 10. The workflow name comes
+from the jobs response (`workflow_name`); `checks()` hard-codes it empty today. Checks that are not
 from Actions sit under their app's name.
 
 Acceptance:
 - One commit read per opened commit, reused from the cache on reopening.
+- Tree tests: opening a commit's files replaces the list, Back restores it,
+  and the Files tab's tree is the same before and after.
 - Durations are tested for running, finished and missing times.
 - A list of 100 checks and 60 commits stays under 2,000 nodes and 256 KB.
 - Grouping makes at most one jobs read per run and stays under the 4
   concurrent and 120 per minute request limits.
 
-### 5. Host: word marks, window header, footer
+### 5. Word marks, window header, footer
 
 - **Word marks.** `diff_rows.rs` already pairs removed and added runs. Compare
   each pair word by word and draw the changed ranges with a stronger tint.
-  Skip a pair that is over 500 characters or mostly different. Computed for
-  visible rows only and cached with the row. Every plugin's diffs gain it.
-- **Window header.** One 52 px line for a plugin window: badge, title,
-  subtitle, actions. The plugin name moves to the shield's popover. The
-  workspace name goes from the window header only. The panel keeps its header.
+  Skip a pair that is over 500 characters or mostly different. The host draws
+  every row of a diff, visible or not, so the ranges are computed once per
+  tree and cached, not on each frame. Every plugin's diffs gain it.
+- **Window header, host half.** One 52 px line for a plugin window: badge,
+  title (from `window-spec`), subtitle, actions. The host truncates the title.
+  The plugin name moves to the shield's popover. The workspace name goes from
+  the window header only. The panel keeps its header.
+- **Window header, GitHub plugin half.** `window_spec` passes the pull
+  request's title and number, cut to the 100-byte limit on a character
+  boundary with the number kept whole. `window::build` drops its `heading`
+  (title) and `caption` (repository) lines, and the repository joins the
+  window's subtitle. The panel's own two lines stay. A window that opened with
+  a load error has no title to pass, so it keeps "#385" in the header and the
+  body heading after Retry; slice 8 removes that exception.
 - **Footer.** Removed from panel and window (Q3), with its text in every
   locale. The shield button is unchanged.
 
@@ -186,6 +211,9 @@ Acceptance:
   `parla.tokens.json` first if missing.
 - Visual scenarios in light and dark, unified and split, plus a long title and
   the minimum window width (the title truncates, the actions do not).
+- Plugin tests: title and repository appear once each, in the header and not
+  in the body; a title over 100 bytes with multi-byte characters opens; a
+  window opened with an error shows the title after Retry.
 - `mise run test:perf` and the scroll scenarios within budget.
 - The plugin's name is still reachable by keyboard and screen reader.
 
@@ -208,8 +236,8 @@ Everything in "Plugin API additions", with host drawing, SDK builders,
 validation, vectors, and all plugins and examples moved to `api = "0.3"` in
 the same pull request. No plugin's behaviour or permissions change here: the
 redirect permission exists, but no plugin asks for it yet. It is the largest
-slice; it may be reviewed as a stack (permission, view nodes, plugin moves)
-that lands together.
+slice; it may be reviewed as a stack (one pull request per step) that lands
+together.
 
 Steps, each with its own tests:
 1. Redirect permission.
@@ -217,12 +245,27 @@ Steps, each with its own tests:
 3. **Tab count and tone.** `tabs` takes only plain strings today and the host
    colours a tab only by selection, so a danger-tone count is not possible
    on 0.2.
-4. New nodes: timeline, label, change bar; icon button, first line number.
-5. All plugins, examples and fixtures moved to 0.3.
+4. **Reveal.** `ui.reveal` selects a tab, or scrolls to a diff line and marks
+   it. The host keeps owning the selection: it applies the request once, and
+   later tree updates keep whatever tab the user is on. Needs a scroll handle
+   on the plugin body, which has none today.
+5. **Icon set.** Map `chevron-left`, `chevron-right`, `chevron-up` and
+   `chevron-down` to the existing `chev-*` art, `skipped` to `minus`, `person`
+   to `user` and `edit` to `pencil`. Add three new drawings, `commit`, `merge`
+   and `tag`, in the style of the set; `merge` draws the layers icon today.
+   The full list of names goes into `view.wit`, where none is written.
+6. New nodes: timeline, label, change bar; icon button, first line number,
+   header title.
+7. All plugins, examples and fixtures moved to 0.3.
 
 Acceptance:
 - Each addition has a WIT test, a view-tree vector, a validation test for its
   limits and a visual scenario in light and dark.
+- Reveal, host tests: it selects the tab and scrolls to the line; an update
+  after it keeps the tab the user then picked; it is refused outside a user
+  action and for another plugin's view; an unknown node, tab or line returns
+  `not-found` and moves nothing.
+- Icons: a test fails for a name in `view.wit` that draws the plug icon.
 - Redirect permission, host tests: the allowed redirect works; a direct fetch,
   a POST, a second redirect, letters in place of digits, a longer name and a
   different `from` are refused; headers are dropped; the URL is absent from
@@ -240,7 +283,10 @@ Fill in the new diff fields. Expanding reads the file at the head commit with
 the existing `file_at_ref`, once per file, and adds up to 100 lines per click
 as context. The change bar goes beside the totals in the tab row, and in each
 diff head. "Reply in browser" opens the comment's `html_url`. The panel's
-Previous and Next become chevron buttons.
+Previous and Next become chevron buttons (`chevron-left`, `chevron-right`
+from slice 7). The window passes its title in `header-spec.title`, so it also
+follows Retry and a renamed pull request, and the body heading kept for a
+failed open goes.
 
 Acceptance:
 - A test proves line numbers stay right after expanding above, between and
@@ -253,8 +299,10 @@ Acceptance:
 
 ### 9. Timeline rail, role chips, coloured labels
 
-Conversation events move to the new `timeline` nodes with an icon per event,
-including "1 check failed" from the checks already read. Review comments quote
+Conversation events move to the new `timeline` nodes with an icon per event
+(`commit`, `review`, `comment`, `merge`, `tag`, `person`, `edit`, `x-circle`;
+any other event uses `info`), including "1 check failed" from the checks
+already read. Review comments quote
 their code with `code` and real line numbers. Labels use `label`.
 
 Acceptance:
@@ -358,13 +406,17 @@ update waits for the user. Until then the installed version keeps working.
 - Strip timestamps, ANSI codes and `##[...]` markers. Draw as plain text,
   never as Markdown. Copy log copies what is shown.
 - "Show in Files" appears when an annotation, or a `path:line` in the log,
-  names a changed file; it selects that file and line.
+  names a changed file. The plugin puts that file in the Files tab, then calls
+  `ui.reveal` for the tab and the line. A line outside the shown hunks is
+  expanded first (slice 8); if that is not possible, the file opens at its top.
 - Logs can hold secrets that GitHub failed to mask: memory only, gone when
   the window closes, never in the plugin's storage or Parla's log.
 
 Acceptance:
 - Plugin tests from synthetic logs: one failure, several, none, over 512 KB,
   cut in the middle of a character, ANSI codes, 404.
+- Plugin tests for "Show in Files": a line in a hunk, a line that needs
+  expanding, and a file too large to expand. Skipped steps draw `skipped`.
 - An update from the previous version waits for consent, and the old version
   keeps working until then.
 
@@ -387,13 +439,16 @@ unproven by a test).
 | Label | node `label { text, swatch: option<tuple<u8, u8, u8>> }` | D4-30 |
 | Icon button | `button-block.icon: option<string>`; `label` becomes its accessible name | D4-33, D4-37 |
 | First line number | `code-block.first-line: u32` | D4-29, D4-35 |
+| Reveal | function `ui.reveal(view, target) -> result<_, error>` with `reveal-target { tab(tuple<node-id, u32>), diff-line(tuple<node-id, u32>) }`: tab index, or new-side line number. Only while handling a user action, on the plugin's own view | D4-35 |
+| Header title | `header-spec.title: option<string>`, at most 300 bytes; replaces the title given at opening | D4-28 |
+| Icon names | `chevron-left`, `chevron-right`, `chevron-up`, `chevron-down`, `skipped`, `person`, `edit`, and new art `commit`, `merge`, `tag` | D4-29, D4-34, D4-37 |
 | Redirect permission | manifest `[[capabilities.network_redirects]]` | D4-35 |
 
 Drawn by the host with no API: copy path and collapse in the diff head (copy
 is the user's own click; collapse is view state), and word marks.
 
-URLs follow the rules of `ui.open-url`. Icon names come from the existing
-list; an unknown one draws nothing. `mise run i18n:check` covers the new host
+URLs follow the rules of `ui.open-url`. An unknown icon name draws the generic
+plug icon, as today. `mise run i18n:check` covers the new host
 strings.
 
 ### Why 0.3 and not more functions on 0.2
@@ -402,6 +457,8 @@ strings.
 plugins ignore. The same could be done here with a `ui.decorate(view, ...)`
 call beside the tree, but the tree and its decorations could then disagree,
 `ui.patch` would need a second path, and the new nodes would not fit at all.
+`ui.reveal` and the icon names alone could ship on 0.2; they are here because
+only slices that need 0.3 anyway use them.
 
 The cost of 0.3: the host loads only its exact minor while the major is 0, so
 all plugins move at once. Official ones are reinstalled automatically at
@@ -422,6 +479,7 @@ though slice 10 uses it later.
 
 ## Not in this plan
 
+- Avatar pictures: the host draws initials for every plugin.
 - The setup popover on the board (D4-38): done in PAR-266.
 - GitHub fixtures (D4-39): PAR-255.
 - Replying to a review comment inside Parla, live logs of a running job, and
