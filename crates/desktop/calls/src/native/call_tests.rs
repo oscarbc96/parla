@@ -357,10 +357,13 @@ async fn audio_host() -> AudioHost {
                             && let Some(index) = video_mids.iter().position(|m| *m == r.mid)
                             && let Some(&id) = section_ids.get(index).filter(|id| **id != 0)
                         {
-                            sections
+                            let send = sections
                                 .entry(r.mid)
-                                .or_insert_with(|| HostSend::new(r.mid, id))
-                                .write(&mut rtc, Instant::now());
+                                .or_insert_with(|| HostSend::new(r.mid, id));
+                            // A request is answered with a keyframe, whatever
+                            // was sent before it.
+                            send.frames = 0;
+                            send.write(&mut rtc, Instant::now());
                         }
                     }
                     Ok(RtcOutput::Event(RtcEvent::MediaData(d))) => {
