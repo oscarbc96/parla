@@ -43,8 +43,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::media::KeyframeRequestKind;
-use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid, Pt};
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid, Pt, Rid};
 use str0m::net::{Protocol, Receive};
+use str0m::rtp::Ssrc;
 use str0m::{
     Candidate, Event as RtcEvent, IceConnectionState, Input as RtcInput, Output as RtcOutput, Rtc,
 };
@@ -1295,43 +1296,41 @@ impl Engine {
                         None => std::future::pending().await,
                     }
                 }, if content.is_some() => {
-                    match event {
+                    // A share asked to stop has been reported already: only
+                    // its end matters, for the share that waits for it.
+                    let stopping = content.as_ref().is_some_and(|c| c.call.is_none());
+                    let ended = match event {
                         Some(CallEvent::LocalVideo { kind: VideoKind::Camera, state }) => {
-                            let ended = !matches!(state, LocalVideoState::On);
-                            if ended {
-                                content = None;
-                                if !self.start_pending_screen(video, &mut content) {
-                                    self.emit(CallEvent::LocalVideo {
-                                        kind: VideoKind::Screen,
-                                        state,
-                                    });
+                            if !stopping {
+                                // A capture that ended still has to leave.
+                                if !matches!(state, LocalVideoState::On)
+                                    && let Some(c) = content.as_mut()
+                                {
+                                    c.stop();
                                 }
-                            } else if self.pending_screen.is_none() {
                                 self.emit(CallEvent::LocalVideo {
                                     kind: VideoKind::Screen,
                                     state,
                                 });
                             }
+                            None
                         }
                         Some(CallEvent::Failed { reason, .. }) => {
-                            content = None;
-                            if !self.start_pending_screen(video, &mut content) {
-                                self.emit(CallEvent::LocalVideo {
-                                    kind: VideoKind::Screen,
-                                    state: LocalVideoState::Failed(reason),
-                                });
-                            }
+                            Some(LocalVideoState::Failed(reason))
                         }
                         Some(CallEvent::Left | CallEvent::Dropped { .. }) | None => {
-                            content = None;
-                            if !self.start_pending_screen(video, &mut content) {
-                                self.emit(CallEvent::LocalVideo {
-                                    kind: VideoKind::Screen,
-                                    state: LocalVideoState::Off,
-                                });
-                            }
+                            Some(LocalVideoState::Off)
                         }
-                        Some(_) => {}
+                        Some(_) => None,
+                    };
+                    if let Some(state) = ended {
+                        content = None;
+                        if !self.start_pending_screen(video, &mut content) && !stopping {
+                            self.emit(CallEvent::LocalVideo {
+                                kind: VideoKind::Screen,
+                                state,
+                            });
+                        }
                     }
                 }
                 () = self.shared.wake.notified() => {}
@@ -1514,7 +1513,11 @@ impl Engine {
                 }
                 None => {
                     self.pending_screen = None;
-                    *content = None;
+                    // The stopped share is kept until it has left: the next
+                    // one joins as the same attendee and must wait for that.
+                    if let Some(c) = content.as_mut() {
+                        c.stop();
+                    }
                     self.emit(CallEvent::LocalVideo {
                         kind: VideoKind::Screen,
                         state: LocalVideoState::Off,
@@ -2069,6 +2072,16 @@ struct Rtp {
     peer_keyframe: Option<Mid>,
     /// The last ack's stream id to SSRC list.
     tracks: Vec<chime_signal::Track>,
+    /// The source each receive section is registered for.
+    sources: std::collections::HashMap<Mid, Ssrc>,
+}
+
+/// The name str0m keeps a section's source under. Its reorder buffer is per
+/// section and name, and drops packets numbered below the last one it passed
+/// on: a source that takes a section over needs its own, or everything it
+/// sends can look late.
+fn source_name(ssrc: Ssrc) -> Rid {
+    Rid::from(format!("{:08x}", *ssrc).as_str())
 }
 
 impl Rtp {
@@ -2109,31 +2122,46 @@ impl Rtp {
             video_rx: None,
             peer_keyframe: None,
             tracks: Vec::new(),
+            sources: std::collections::HashMap::new(),
         })
     }
 
     /// Tells the peer which SSRC belongs to which receive section. The
     /// service's answer carries neither `a=ssrc` lines nor the mid header
     /// extension for the sections it sends on, so the ack's track list is the
-    /// only mapping there is.
+    /// only mapping there is. A section's previous source is forgotten, or a
+    /// keyframe request could go to it instead.
     fn expect_tracks(&mut self) {
-        let tracks = std::mem::take(&mut self.tracks);
-        for track in &tracks {
+        let mut changed = Vec::new();
+        for track in &self.tracks {
             let mid = self
                 .video_keys
                 .iter()
                 .find(|(_, (_, id))| *id == track.stream_id)
                 .map(|(mid, _)| *mid);
+            let ssrc = Ssrc::from(track.ssrc);
             if let Some(mid) = mid
                 && track.ssrc != 0
                 && self.rtc.media(mid).is_some()
+                && self.sources.get(&mid) != Some(&ssrc)
             {
-                self.rtc
-                    .direct_api()
-                    .expect_stream_rx(track.ssrc.into(), None, mid, None);
+                changed.push((mid, ssrc));
             }
         }
-        self.tracks = tracks;
+        let mut api = self.rtc.direct_api();
+        // A source can move to another section, and stays on its first one
+        // unless it is removed: all old ones go before any is added.
+        self.sources
+            .retain(|_, ssrc| !changed.iter().any(|(_, new)| new == ssrc));
+        for (mid, ssrc) in &changed {
+            api.remove_stream_rx(*ssrc);
+            if let Some(old) = self.sources.insert(*mid, *ssrc) {
+                api.remove_stream_rx(old);
+            }
+        }
+        for (mid, ssrc) in changed {
+            api.expect_stream_rx(ssrc, None, mid, Some(source_name(ssrc)));
+        }
     }
 
     fn accept_answer(&mut self, sdp: &str) -> Result<(), String> {
@@ -2203,9 +2231,10 @@ impl Rtp {
     /// Asks the peer for a keyframe on `mid` (a PLI). False when the section
     /// has no known source to ask.
     fn request_keyframe(&mut self, mid: Mid) -> bool {
+        let source = self.sources.get(&mid).map(|ssrc| source_name(*ssrc));
         self.rtc
             .writer(mid)
-            .is_some_and(|mut w| w.request_keyframe(None, KeyframeRequestKind::Pli).is_ok())
+            .is_some_and(|mut w| w.request_keyframe(source, KeyframeRequestKind::Pli).is_ok())
     }
 
     /// Remembers the sections the peer accepted: which mid carries which
@@ -2776,7 +2805,7 @@ struct Content {
 
 impl Content {
     /// Asks the child to leave but keeps its events: the parent waits for
-    /// `Left` (or the end of the stream) before starting a replacement.
+    /// `Left` (or the end of the stream) before starting another share.
     fn stop(&mut self) {
         if let Some(call) = self.call.take() {
             call.leave_detached();
