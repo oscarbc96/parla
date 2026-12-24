@@ -46,6 +46,8 @@ export const USAGE = `usage: mise run app:shot -- [options]
   --no-build               skip the incremental build of the default binary
   --env KEY=VAL            environment for Parla, repeatable
   --fixture                shorthand for --env PARLA_FIXTURE=perf
+                           (PARLA_FIXTURE=demo: the English product demo;
+                           PARLA_DEMO_VIEW=conversation|thread|switcher|search)
   --attach                 capture an already running parla instead of launching
   --appearance light|dark|both   theme mode (launched runs only)
   --timeout <ms>           give up waiting after this long (default 60000)`;
@@ -140,6 +142,16 @@ export function outputs(out: string, appearance: Appearance | null): [string | n
   const dot = out.lastIndexOf(".");
   const [stem, ext] = dot > 0 ? [out.slice(0, dot), out.slice(dot)] : [out, ".png"];
   return [["light", `${stem}-light${ext}`], ["dark", `${stem}-dark${ext}`]];
+}
+
+/**
+ * The settings a scratch run starts with, or null for none. The demo workspace
+ * is English whatever the system language, and shows no update notice.
+ */
+export function scratchSettings(mode: string | null, fixture: string | undefined): object | null {
+  const theme = mode ? { theme: { mode } } : {};
+  if (fixture === "demo") return { ...theme, locale: "en", updates: { check: false } };
+  return mode ? theme : null;
 }
 
 /** Masks tokens and cookies in a log line. */
@@ -241,14 +253,15 @@ async function main(argv: string[]): Promise<number> {
         env.PARLA_DATA_DIR ??= join(scratch, "data");
         env.PARLA_CACHE_DIR ??= join(scratch, "cache");
       }
-      if (mode) {
+      const initial = scratchSettings(mode, o.env.PARLA_FIXTURE);
+      if (initial) {
         const cfg = env.PARLA_CONFIG_DIR ?? join(scratch, "config");
         env.PARLA_CONFIG_DIR = cfg;
         mkdirSync(cfg, { recursive: true });
         const settings = join(cfg, "settings.json");
         if (!existsSync(settings))
-          writeFileSync(settings, JSON.stringify({ theme: { mode } }));
-        else note += `kept existing ${settings}; --appearance not applied\n`;
+          writeFileSync(settings, JSON.stringify(initial));
+        else note += `kept existing ${settings}; --appearance and the demo settings not applied\n`;
       }
       logFile = join(env.PARLA_DATA_DIR ?? join(homedir(), "Library/Application Support/parla"), "parla.log");
       const c = spawn(bin, [], { env, stdio: ["ignore", "ignore", "pipe"] });

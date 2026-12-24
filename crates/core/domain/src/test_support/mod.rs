@@ -1,6 +1,7 @@
 //! Test support for core crates: shared builders and an in-memory
 //! [`ChatProvider`]. Compiled only with the `test-support` feature.
 
+pub mod demo;
 pub mod fixture;
 
 mod catalog;
