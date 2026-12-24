@@ -39,10 +39,10 @@ export const es: Ui = {
     docsButton: "Documentación",
     sourceButton: "Código en GitHub",
     status: "En desarrollo",
-    statusText: "Compilaciones autofirmadas de macOS en GitHub Releases.",
+    statusText: "Compilaciones para macOS, Windows y Linux en GitHub Releases.",
     statusLink: "Compílalo desde el código fuente",
     platform:
-      "macOS 14 o posterior, Apple silicon e Intel. Windows y Linux: compílalo desde el código fuente, los instaladores llegarán más adelante.",
+      "macOS 14 o posterior (Apple silicon e Intel), Windows (x64 y ARM64) y Linux (x86_64 y arm64).",
     heroCaption:
       "Un hilo abierto junto a su conversación, con la barra lateral a la izquierda.",
     featuresLabel: "Qué se propone Parla",
@@ -89,13 +89,13 @@ export const es: Ui = {
       },
       {
         title: "Código abierto",
-        text: "MPL-2.0, un único repositorio. Las compilaciones autofirmadas de macOS están en GitHub Releases. El SDK de plugins es Apache-2.0 OR MIT.",
+        text: "MPL-2.0, un único repositorio. Las compilaciones para macOS, Windows y Linux están en GitHub Releases. El SDK de plugins es Apache-2.0 OR MIT.",
         linkText: "Leer el código",
       },
     ],
-    downloadHeading: "Prueba Parla en tu Mac.",
+    downloadHeading: "Prueba Parla en tu ordenador.",
     downloadText:
-      "La primera versión es para macOS: un dmg universal autofirmado en GitHub Releases. Después llegan Windows y Linux. También puedes compilarlo desde el código fuente.",
+      "Hay compilaciones para macOS, Windows y Linux en GitHub Releases. También puedes compilarlo desde el código fuente.",
     themesLabel: "Hazlo tuyo",
     themesTitle: "Tus colores, en un archivo que puedes compartir.",
     themesTextBefore:
@@ -111,10 +111,10 @@ export const es: Ui = {
     extLabel: "Amplíalo",
     extTitle: "Amplíalo sin entregar tu sesión.",
     extText:
-      "Previsto: plugins que se ejecutan como WebAssembly en un entorno aislado con los permisos que declaran y nunca ven el token de tu sesión. Un servidor MCP local permite que los agentes de IA de esta máquina lean y escriban solo después de que lo confirmes.",
+      "Los plugins se ejecutan como WebAssembly en un entorno aislado con los permisos que declaran y nunca ven el token de tu sesión. Un servidor MCP local permite que los agentes de IA de este equipo lean, y escriban solo después de que lo confirmes.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Previsto: comandos, comandos con barra, acciones de mensaje, paneles y ventanas, dibujados con componentes nativos. SDK bajo Apache-2.0 OR MIT.",
+      "Los plugins oficiales añaden búsqueda de GIF, vistas previas de enlaces de GitHub, Linear, Jira y Notion, y pizarras de Excalidraw. Instálalos desde Ajustes. SDK bajo Apache-2.0 OR MIT.",
     extMcpTitle: "Servidor MCP local",
     extMcpText:
       "Desactivado por defecto y solo local. Cada escritura se confirma por defecto y queda registrada en un registro de auditoría.",
@@ -155,8 +155,7 @@ export const es: Ui = {
     connectBullet1:
       "Almacén local cifrado y una caché con el tamaño que elijas",
     connectBullet2: "Credenciales en el llavero del sistema",
-    connectBullet3:
-      "MPL-2.0, un solo repositorio y versiones autofirmadas en GitHub",
+    connectBullet3: "MPL-2.0, un solo repositorio y versiones en GitHub",
     connectSignIn: "Leer la guía de inicio de sesión",
     connectPrivacy: "Notas de privacidad",
   },
@@ -185,9 +184,9 @@ export const es: Ui = {
   downloads: {
     title: "Descargas | Parla",
     description:
-      "Descarga la compilación autofirmada para macOS o compila Parla desde el código fuente. Después llegan Windows y Linux.",
+      "Descarga Parla para macOS, Windows o Linux, o compílalo desde el código fuente.",
     heading: "Descargas",
-    lede: "Descarga la compilación autofirmada para macOS o compila Parla desde el código fuente.",
+    lede: "Descarga Parla para macOS, Windows o Linux, o compílalo desde el código fuente.",
     macTitle: "macOS",
     downloadMac: "Descargar para macOS",
     downloadMacArm: "Descargar para Apple silicon",
@@ -203,7 +202,7 @@ export const es: Ui = {
     copied: "Copiado",
     checksumLink: "Suma de comprobación (SHA256SUMS)",
     attestationLabel: "Verificar la descarga",
-    installTitle: "Instalar",
+    installTitle: "Instalar en macOS",
     installStep1: {
       title: "Abre el .dmg",
       text: "Arrastra Parla a Aplicaciones.",
@@ -222,9 +221,23 @@ export const es: Ui = {
     },
     installLink: "Guía de instalación",
     otherPlatformsTitle: "Windows y Linux",
-    otherPlatformsText:
-      "Compilar desde el código fuente; instaladores más adelante.",
-    later: "Más adelante",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 y ARM64",
+    windowsHint:
+      "El instalador no tiene firma de código, así que Windows SmartScreen avisa en la primera ejecución: pulsa Más información y después Ejecutar de todas formas.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 o posterior, x86_64 y arm64",
+    linuxHint:
+      "Usa el .deb en Debian y Ubuntu y el AppImage en el resto. Estas compilaciones no tienen firma de código.",
+    unsigned: "Sin firma de código",
+    packageLabels: {
+      windowsX64: "Windows (x64)",
+      windowsArm64: "Windows (ARM64)",
+      debX64: "Linux .deb (x86_64)",
+      debArm64: "Linux .deb (arm64)",
+      appImageX64: "Linux AppImage (x86_64)",
+      appImageArm64: "Linux AppImage (arm64)",
+    },
     noRelease: "Todavía no hay ninguna versión",
     noReleaseText: "Aún no hay ninguna versión publicada para descargar.",
     releasesLink: "Versiones en GitHub",

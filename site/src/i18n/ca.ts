@@ -39,10 +39,10 @@ export const ca: Ui = {
     docsButton: "Documentació",
     sourceButton: "Codi a GitHub",
     status: "En desenvolupament",
-    statusText: "Compilacions autosignades de macOS a GitHub Releases.",
+    statusText: "Compilacions per a macOS, Windows i Linux a GitHub Releases.",
     statusLink: "Compila'l des del codi font",
     platform:
-      "macOS 14 o posterior, Apple silicon i Intel. Windows i Linux: compila'l des del codi font, els instal·ladors arribaran més endavant.",
+      "macOS 14 o posterior (Apple silicon i Intel), Windows (x64 i ARM64) i Linux (x86_64 i arm64).",
     heroCaption:
       "Un fil obert al costat de la seva conversa, amb la barra lateral a l'esquerra.",
     featuresLabel: "Què es proposa Parla",
@@ -89,13 +89,13 @@ export const ca: Ui = {
       },
       {
         title: "Codi obert",
-        text: "MPL-2.0, un únic repositori. Les compilacions autosignades de macOS són a GitHub Releases. El SDK de connectors és Apache-2.0 OR MIT.",
+        text: "MPL-2.0, un únic repositori. Les compilacions per a macOS, Windows i Linux són a GitHub Releases. L'SDK de connectors és Apache-2.0 OR MIT.",
         linkText: "Llegeix el codi",
       },
     ],
-    downloadHeading: "Prova Parla al teu Mac.",
+    downloadHeading: "Prova Parla al teu ordinador.",
     downloadText:
-      "La primera versió és per a macOS: un dmg universal autosignat a GitHub Releases. Després arriben Windows i Linux. També el pots compilar des del codi font.",
+      "Hi ha compilacions per a macOS, Windows i Linux a GitHub Releases. També el pots compilar des del codi font.",
     themesLabel: "Fes-lo teu",
     themesTitle: "Els teus colors, en un fitxer que pots compartir.",
     themesTextBefore:
@@ -111,10 +111,10 @@ export const ca: Ui = {
     extLabel: "Amplia'l",
     extTitle: "Amplia'l sense lliurar la teva sessió.",
     extText:
-      "Previst: connectors que s'executen com a WebAssembly en un entorn aïllat amb els permisos que declaren i mai veuen el token de la teva sessió. Un servidor MCP local permet que els agents d'IA d'aquesta màquina llegeixin i escriguin només després que ho confirmis.",
+      "Els connectors s'executen com a WebAssembly en un entorn aïllat amb els permisos que declaren i mai veuen el token de la teva sessió. Un servidor MCP local permet que els agents d'IA d'aquest equip llegeixin, i escriguin només després que ho confirmis.",
     extPluginsTitle: "Connectors",
     extPluginsText:
-      "Previst: ordres, ordres amb barra, accions de missatge, panells i finestres, dibuixats amb components natius. SDK sota Apache-2.0 OR MIT.",
+      "Els connectors oficials afegeixen cerca de GIF, previsualitzacions d'enllaços de GitHub, Linear, Jira i Notion, i pissarres d'Excalidraw. Instal·la'ls des de la configuració. SDK sota Apache-2.0 OR MIT.",
     extMcpTitle: "Servidor MCP local",
     extMcpText:
       "Desactivat per defecte i només local. Cada escriptura es confirma per defecte i queda registrada en un registre d'auditoria.",
@@ -155,8 +155,7 @@ export const ca: Ui = {
     connectBullet1:
       "Magatzem local xifrat i una memòria cau amb la mida que triïs",
     connectBullet2: "Credencials al clauer del sistema",
-    connectBullet3:
-      "MPL-2.0, un sol repositori i versions autosignades a GitHub",
+    connectBullet3: "MPL-2.0, un sol repositori i versions a GitHub",
     connectSignIn: "Llegeix la guia d'inici de sessió",
     connectPrivacy: "Notes de privadesa",
   },
@@ -185,9 +184,9 @@ export const ca: Ui = {
   downloads: {
     title: "Baixades | Parla",
     description:
-      "Baixa la compilació autosignada per a macOS o compila Parla des del codi font. Després arriben Windows i Linux.",
+      "Baixa Parla per a macOS, Windows o Linux, o compila'l des del codi font.",
     heading: "Baixades",
-    lede: "Baixa la compilació autosignada per a macOS o compila Parla des del codi font.",
+    lede: "Baixa Parla per a macOS, Windows o Linux, o compila'l des del codi font.",
     macTitle: "macOS",
     downloadMac: "Baixa per a macOS",
     downloadMacArm: "Baixa per a Apple silicon",
@@ -203,7 +202,7 @@ export const ca: Ui = {
     copied: "Copiat",
     checksumLink: "Suma de comprovació (SHA256SUMS)",
     attestationLabel: "Verifica la baixada",
-    installTitle: "Instal·lar",
+    installTitle: "Instal·la a macOS",
     installStep1: {
       title: "Obre el .dmg",
       text: "Arrossega Parla a Aplicacions.",
@@ -222,9 +221,23 @@ export const ca: Ui = {
     },
     installLink: "Guia d'instal·lació",
     otherPlatformsTitle: "Windows i Linux",
-    otherPlatformsText:
-      "Compilar des del codi font; instal·ladors més endavant.",
-    later: "Més endavant",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 i ARM64",
+    windowsHint:
+      "L'instal·lador no té signatura de codi, així que Windows SmartScreen avisa en la primera execució: fes clic a Més informació i després a Executa igualment.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 o posterior, x86_64 i arm64",
+    linuxHint:
+      "Fes servir el .deb a Debian i Ubuntu i l'AppImage a la resta. Aquestes compilacions no tenen signatura de codi.",
+    unsigned: "Sense signatura de codi",
+    packageLabels: {
+      windowsX64: "Windows (x64)",
+      windowsArm64: "Windows (ARM64)",
+      debX64: "Linux .deb (x86_64)",
+      debArm64: "Linux .deb (arm64)",
+      appImageX64: "Linux AppImage (x86_64)",
+      appImageArm64: "Linux AppImage (arm64)",
+    },
     noRelease: "Encara no hi ha cap versió",
     noReleaseText: "Encara no hi ha cap versió publicada per baixar.",
     releasesLink: "Versions a GitHub",

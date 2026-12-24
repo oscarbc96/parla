@@ -157,9 +157,16 @@ export interface Ui {
     installStep4: { title: string; text: string };
     installLink: string;
     otherPlatformsTitle: string;
-    otherPlatformsText: string;
-    /** Tag next to Windows and Linux. */
-    later: string;
+    windowsTitle: string;
+    windowsRequirements: string;
+    windowsHint: string;
+    linuxTitle: string;
+    linuxRequirements: string;
+    linuxHint: string;
+    /** Badge next to Windows and Linux. */
+    unsigned: string;
+    /** Download buttons of the Windows installers and Linux packages. */
+    packageLabels: Record<import("@/lib/release").PackageKind, string>;
     noRelease: string;
     noReleaseText: string;
     releasesLink: string;
