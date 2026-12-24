@@ -21,8 +21,6 @@ export interface Ui {
   };
   footer: {
     license: string;
-    /** The provider disclaimer, as in the README. */
-    disclaimer: string;
     source: string;
     privacy: string;
     codeSigning: string;

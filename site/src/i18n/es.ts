@@ -20,8 +20,6 @@ export const es: Ui = {
   footer: {
     license:
       "Parla es código abierto bajo MPL-2.0. Parla Server usa Elastic-2.0; la API de plugins, el SDK y el protocolo, Apache-2.0 OR MIT; la documentación, CC-BY-4.0.",
-    disclaimer:
-      "No lo ha creado Slack Technologies, LLC, no está afiliado a ella ni cuenta con su soporte.",
     source: "Código en GitHub",
     privacy: "Privacidad",
     codeSigning: "Política de firma de código",

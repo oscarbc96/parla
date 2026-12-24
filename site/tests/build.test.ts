@@ -325,7 +325,7 @@ describe("mobile menu", () => {
 describe("site chrome", () => {
   const read = (file: string) => Bun.file(`dist/${file}`).text();
 
-  test("footer names every licence and keeps the Slack disclaimer", async () => {
+  test("footer names every licence", async () => {
     for (const file of ["index.html", "es/index.html", "ca/index.html"]) {
       const html = await read(file);
       const footer = html.slice(html.indexOf("<footer"));
@@ -337,7 +337,6 @@ describe("site chrome", () => {
       ]) {
         expect(footer).toContain(licence);
       }
-      expect(footer).toContain("Slack Technologies, LLC");
     }
   });
 
