@@ -29,23 +29,24 @@ Slices 1 to 5 need none of Q1 and Q2 and can start on approval of the split.
 | ID | Outcome | Slice |
 |---|---|---|
 | D3-21 | Build: author, commit count, base and head in the header | 2, 5 |
-| D3-22 | Build: tab counts, viewed progress, added and removed totals | 2 |
-| D3-23 | Build: diff head with counts, copy path, open in browser, collapse | 7, 8 |
+| D3-22 | Build: tab counts, viewed progress, added and removed totals; change bar in the tab row | 2, 8 |
+| D3-23 | Build: diff head with counts, change bar, copy path, open in browser, collapse | 7, 8 |
 | D3-24 | Build: word marks (host only); expandable lines, Reply in browser | 5, 7, 8 |
-| D3-25 | Footer: build (remove it). Shield: **board only**, nothing built | 5 |
+| D3-25 | Footer: build (remove it). Shield: **board only**, nothing built | 5, 12 |
 | D4-28 | Build: one-line window header | 5 |
 | D4-29 | Build: opened-by, role and failed-check text first, then rail and icons | 3, 9 |
 | D4-30 | Bug: past reviewers. Then assignee, milestone, linked issue, label colours | 1, 3, 9 |
 | D4-31 | Build: merge summary, also when the pull request can merge | 3 |
-| D4-32 | **Board only**, nothing built: the reply box is a core feature and stays | none |
+| D4-32 | **Board only**, nothing built: the reply box is a core feature and stays | 12 |
 | D4-33 | Build: two-line commit rows, time, Latest, files of a commit, open | 4 |
 | D4-34 | Build: workflow groups, durations, totals; status icons | 4 |
 | D4-35 | Build: job log | 10 |
-| D4-36 | Build the counts and summary; the "Files" label is **board only** | 2 |
+| D4-36 | Build the counts and summary; failed count in the danger tone; the "Files" label is **board only** | 2, 11, 12 |
 | D4-37 | Build: position, totals, Viewed beside the picker, hint; chevrons | 2, 8 |
 
-The board changes (shield, reply box, "Files") go to PAR-266, which owns
-boards that must match the code.
+The board changes (shield, reply box, "Files") are slice 12 of this plan.
+PAR-266 matched other boards to the code and is merged (#956); it did not
+cover these three.
 
 ## Evidence that shapes the plan
 
@@ -84,9 +85,12 @@ otherwise, and one ticket.
 | 8 | Diff tools in the plugin | GitHub plugin | 7 |
 | 9 | Timeline rail, role chips, coloured labels | GitHub plugin | 3, 7 |
 | 10 | Job log | GitHub plugin | 4, 7 |
+| 11 | Failed-check count in the danger tone | GitHub plugin | 2, 7 |
+| 12 | Boards: shield, reply box, "Files" | design boards, `docs/design` | Q3, Q4 |
 
 PAR-255 redraws the GitHub fixtures and baselines, so slices that change
-those pictures wait for it. Slices 1 to 4 edit neighbouring files of one
+those pictures wait for it. Slices 11 and 12 are small and can go as soon as
+what they depend on is there. Slices 1 to 4 edit neighbouring files of one
 plugin: run them one after another.
 
 ### 1. Past reviewers
@@ -107,8 +111,9 @@ Acceptance:
 
 Header subtitle: "octo wants to merge 4 commits into main from topic", short
 form when merged or closed. Counts on all four tabs; Checks keeps showing the
-failed count in the danger tone when there is one. At the right of the Files
-tab: "3 / 14 viewed", +142 −37 and the existing Unified and Split control.
+failed count, as plain text like today (its colour is slice 11). At the right of the Files
+tab: "3 / 14 viewed", +142 −37 and the existing Unified and Split control (the change bar beside
+the totals needs a new node and is slice 8).
 Panel Files tab: "1 of 14", totals, Viewed beside the picker, and the hint
 that split view opens in the window.
 
@@ -119,7 +124,9 @@ text says "at least".
 Acceptance:
 - Tree tests assert each string for open, merged and closed states, for one
   commit (singular), and for a pull request with more than 100 files.
-- Counts come from the head response, before a tab is opened.
+- Conversation, Commits and Files counts show before their tab is opened. The
+  failed-check count comes with the second read and the viewed count with the
+  GraphQL read; until then those two are absent, not zero.
 - A user without sign-in sees no viewed progress.
 
 ### 3. Conversation side column and merge summary
@@ -186,12 +193,14 @@ Acceptance:
 
 `reinstall` compares the staged manifest with the stored grant, as the
 automatic update does. Same or fewer permissions: reinstall as today. More:
-leave the plugin off and raise the existing "needs consent" notice.
+leave the plugin off and raise the existing "needs consent" notice. `migrate`,
+which moves a renamed plugin to its new id, commits the same way and gets the
+same check.
 
 Acceptance: a test in `apps/desktop/tests/plugins_versions.rs` installs an
 old-API plugin, publishes a build that asks for one more host, and fails
 before the change because the plugin is installed without consent. The
-existing reinstall tests still pass.
+existing reinstall tests still pass. A second test does the same for a rename.
 
 ### 7. Plugin API 0.3
 
@@ -201,6 +210,15 @@ the same pull request. No plugin's behaviour or permissions change here: the
 redirect permission exists, but no plugin asks for it yet. It is the largest
 slice; it may be reviewed as a stack (permission, view nodes, plugin moves)
 that lands together.
+
+Steps, each with its own tests:
+1. Redirect permission.
+2. Diff fields, with the change bar drawn in the diff head from the counts.
+3. **Tab count and tone.** `tabs` takes only plain strings today and the host
+   colours a tab only by selection, so a danger-tone count is not possible
+   on 0.2.
+4. New nodes: timeline, label, change bar; icon button, first line number.
+5. All plugins, examples and fixtures moved to 0.3.
 
 Acceptance:
 - Each addition has a WIT test, a view-tree vector, a validation test for its
@@ -220,7 +238,8 @@ Acceptance:
 
 Fill in the new diff fields. Expanding reads the file at the head commit with
 the existing `file_at_ref`, once per file, and adds up to 100 lines per click
-as context. "Reply in browser" opens the comment's `html_url`. The panel's
+as context. The change bar goes beside the totals in the tab row, and in each
+diff head. "Reply in browser" opens the comment's `html_url`. The panel's
 Previous and Next become chevron buttons.
 
 Acceptance:
@@ -228,6 +247,8 @@ Acceptance:
   below hunks, for renamed and added files.
 - Expanding stops with "Open in browser" when the file is over 1 MB, is
   binary, or the view would pass its size limits.
+- Tree tests assert the change bar's numbers in the tab row and the counts of
+  each file, and that a pull request with no changed lines draws no bar.
 - `parse_diff` tests assert the hidden count between hunks.
 
 ### 9. Timeline rail, role chips, coloured labels
@@ -246,6 +267,28 @@ Acceptance:
 
 See the next section. Last on purpose: its new permission makes every user
 confirm the plugin update, and must not hold back slices 8 and 9.
+
+### 11. Failed-check count in the danger tone
+
+The Checks tab passes its failed count with the danger tone through the new
+tab fields. Other counts stay neutral. All tabs move from counts inside the
+label to the count field.
+
+Acceptance:
+- Tree tests: failed checks give a danger count, none gives no tone.
+- Visual scenario, light and dark, with the tab selected and not selected.
+- The screen reader name says what the number is ("Checks, 1 failed"), so
+  colour is not the only signal.
+
+### 12. Boards
+
+Nothing is built. On the pull request boards: add the shield button and leave
+the footer out (D3-25), add the reply box at the end of Conversation (D4-32),
+and name the tab "Files" (D4-36). Record in `docs/design/README.md` any
+difference that stays.
+
+Acceptance: the three boards show each item, checked against the current
+baselines, and D3-25, D4-32 and D4-36 are named in the pull request.
 
 ## Job log
 
@@ -333,7 +376,9 @@ unproven by a test).
 
 | Addition | Shape | Used by |
 |---|---|---|
-| Diff counts | `diff-block.counts: option<tuple<u32, u32>>` | D3-23 |
+| Tab count and tone | `tabs(list<tab-label>)` with `tab-label { text, count: option<u32>, tone: option<tone>, count-label: option<string> }`; was `list<string>` | D4-36, slice 11 |
+| Diff counts | `diff-block.counts: option<tuple<u32, u32>>`; the host draws the numbers and the change bar | D3-23 |
+| Change bar | node `change-bar { additions, deletions }`, for the tab row | D3-22 |
 | Diff file link | `diff-block.url: option<string>`: Open in browser button | D3-23 |
 | Hidden lines at the end | `diff-block.hidden-after: u32` | D3-24 |
 | Expandable lines | `diff-block.expandable: bool`; sends the existing `expand` event with the hunk index, or the hunk count for the end | D3-24 |
@@ -371,13 +416,13 @@ though slice 10 uses it later.
 - User docs `plugins/github-previews` in en, es and ca, plugin strings in the
   same locales, and the plugin changelog through the release flow.
 - Before and after pictures, light and dark, from `FakeProvider` scenarios.
-- `design-reviewer` on slices 2 to 5 and 7 to 10.
+- `design-reviewer` on slices 2 to 5 and 7 to 12.
 - Limits hold: 2,000 nodes, 256 KB per tree, 6 header actions, 120 requests a
   minute. No polling, no timer.
 
 ## Not in this plan
 
-- The setup popover on the board (D4-38): board only, PAR-266.
+- The setup popover on the board (D4-38): done in PAR-266.
 - GitHub fixtures (D4-39): PAR-255.
 - Replying to a review comment inside Parla, live logs of a running job, and
   logs of other CI services.
