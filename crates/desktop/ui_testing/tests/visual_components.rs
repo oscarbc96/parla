@@ -576,6 +576,7 @@ plain_tests!(
     timeline_system_line,
     timeline_states,
     timeline_selected,
+    timeline_enter_hint,
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,

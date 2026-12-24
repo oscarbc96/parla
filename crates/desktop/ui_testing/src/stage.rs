@@ -852,6 +852,10 @@ impl Stage {
             };
             timeline.update(cx, |t, cx| t.select(Some(id), cx));
         }
+        if s.focus_timeline {
+            let handle = gpui::Focusable::focus_handle(timeline.read(cx), cx);
+            window.focus(&handle, cx);
+        }
         if let Some(ts) = &s.hovered {
             let id = MessageId {
                 conversation: open.clone(),
