@@ -131,6 +131,9 @@ pub fn registry<C: CredentialBackend + native::SecretStore + 'static>(
         // The fixture's messages are written in the Slack provider's markup.
         let mut f =
             domain::test_support::FakeFactory::default().with_parser(Arc::new(slack::SlackParser));
+        if std::env::var("PARLA_FIXTURE").is_ok_and(|kind| kind == "demo") {
+            f = f.with_display_name(domain::test_support::demo::NAME);
+        }
         for p in all {
             f = f.with_provider(p);
         }

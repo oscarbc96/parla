@@ -3665,11 +3665,13 @@ impl ChatProvider for FakeProvider {
     }
 }
 
-/// [`ProviderFactory`] for the fake: display name `"Fake"`, no ext codec,
+/// [`ProviderFactory`] for the fake: display name `"Fake"` (or the one set with
+/// [`with_display_name`](Self::with_display_name)), no ext codec,
 /// plain-text parser. `start` hands out the provider set with
 /// [`with_provider`](Self::with_provider).
 pub struct FakeFactory {
     id: ProviderId,
+    display_name: &'static str,
     /// One per account; `with_provider` may be called several times.
     providers: Vec<Arc<FakeProvider>>,
     /// Message markup parser (plain text by default).
@@ -3691,6 +3693,7 @@ impl Default for FakeFactory {
     fn default() -> Self {
         Self {
             id: ProviderId("fake".into()),
+            display_name: "Fake",
             providers: Vec::new(),
             parser: None,
             accounts: Mutex::new(None),
@@ -3704,6 +3707,12 @@ impl Default for FakeFactory {
 }
 
 impl FakeFactory {
+    /// The provider's name as the app shows it.
+    pub fn with_display_name(mut self, name: &'static str) -> Self {
+        self.display_name = name;
+        self
+    }
+
     /// The saved web origin of `ws` (`account_web_origin`).
     pub fn with_account_origin(mut self, ws: WorkspaceKey, origin: &str) -> Self {
         self.account_origins.push((ws, origin.to_string()));
@@ -3766,7 +3775,7 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn display_name(&self) -> &str {
-        "Fake"
+        self.display_name
     }
 
     fn accounts(&self) -> Vec<WorkspaceKey> {

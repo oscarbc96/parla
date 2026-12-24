@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use domain::test_support::cid;
-use domain::test_support::demo::{CONVERSATION, SEARCH, demo_workspace, thread_root};
-use domain::{ChatProvider, ConversationKind};
+use domain::test_support::demo::{CONVERSATION, NAME, SEARCH, demo_workspace, thread_root};
+use domain::test_support::{FakeFactory, cid};
+use domain::{ChatProvider, ConversationKind, ProviderFactory};
 use futures::executor::block_on;
 
 const NOW: u64 = 1_750_000_000;
@@ -52,6 +52,13 @@ fn open_conversation_shows_reactions_code_and_a_thread() {
         .count();
     assert!(count >= 3);
     assert_eq!(root.reply_count as usize, count);
+}
+
+#[test]
+fn the_factory_shows_the_company_name() {
+    assert_eq!(FakeFactory::default().display_name(), "Fake");
+    let f = FakeFactory::default().with_display_name(NAME);
+    assert_eq!(f.display_name(), "Tidewick");
 }
 
 #[test]

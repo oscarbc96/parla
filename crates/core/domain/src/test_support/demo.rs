@@ -11,6 +11,8 @@ use crate::{
     MessageHit, MessageId, MessageTs, ProviderEvent, Reaction, UserId,
 };
 
+/// The company, also the name the demo's provider goes by.
+pub const NAME: &str = "Tidewick";
 /// The conversation a screenshot opens.
 pub const CONVERSATION: &str = "C-mobile";
 /// The query the scripted search results answer.
@@ -212,12 +214,12 @@ const ROOMS: &[Room] = &[
             (
                 31,
                 "jonas",
-                "This is the check I have now:\n```\nfunc canDownload(_ region: Region) -> Bool {\n    let needed = region.byteCount + reserve\n    return disk.freeBytes > needed\n}\n```",
+                "This is the check in the shared core:\n```\nfn can_download(region: &Region, disk: &Disk) -> bool {\n    let needed = region.byte_count + RESERVE;\n    disk.free_bytes > needed\n}\n```",
             ),
             (
                 28,
                 "leo",
-                "Same rule on Android, with a reserve of `200 MB`.",
+                "Works on Android too, with a `RESERVE` of 200 MB.",
             ),
             (
                 12,
@@ -451,7 +453,7 @@ pub fn demo_workspace(now: u64) -> FakeProvider {
         saved: true,
         ..Capabilities::default()
     });
-    p.set_workspace_name("Tidewick");
+    p.set_workspace_name(NAME);
     for (id, name, title) in PEOPLE {
         let mut m = member(id, name);
         m.title = Some(Arc::from(*title));

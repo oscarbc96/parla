@@ -5,13 +5,16 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use domain::test_support::{cid, demo};
-use gpui::{App, WindowHandle};
+use gpui::{App, Pixels, Size, WindowHandle, px, size};
 
 use crate::root_view::{Phase, RootView};
 
 /// Environment variable naming the view: `conversation` (the default),
 /// `thread`, `switcher` or `search`.
 const VIEW: &str = "PARLA_DEMO_VIEW";
+
+/// Wide enough for the sidebar, a conversation and a side panel together.
+const WINDOW: Size<Pixels> = size(px(1360.), px(860.));
 
 /// How often, and how many times, the workspace is checked while it loads.
 const WAIT: Duration = Duration::from_millis(50);
@@ -29,6 +32,9 @@ pub fn now() -> u64 {
 
 /// Shows the view once the workspace has loaded.
 pub fn open(window: WindowHandle<RootView>, cx: &mut App) {
+    if let Err(error) = window.update(cx, |_, window, _| window.resize(WINDOW)) {
+        crate::log::info(&format!("could not size the demo window: {error:#}"));
+    }
     cx.spawn(async move |cx| {
         let conversation = cid(demo::CONVERSATION);
         for step in [select as Step, show] {
