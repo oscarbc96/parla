@@ -334,6 +334,7 @@ async fn audio_host() -> AudioHost {
         let mut next_audio = tokio::time::Instant::now();
         let mut next_video = tokio::time::Instant::now();
         let mut buf = vec![0u8; 2_048];
+        let mut answered: Option<(String, oneshot::Sender<HostAnswer>)> = None;
         loop {
             let deadline = loop {
                 match rtc.poll_output() {
@@ -377,6 +378,23 @@ async fn audio_host() -> AudioHost {
                     Err(_) => return,
                 }
             };
+            // Only now has `MediaAdded` told of the sections the offer added.
+            if let Some((sdp, reply)) = answered.take() {
+                let mut tracks = Vec::new();
+                for (index, mid) in video_mids.iter().enumerate().skip(1) {
+                    let id = section_ids.get(index).copied().unwrap_or(0);
+                    if id != 0
+                        && let Some(tx) = rtc.direct_api().stream_tx_by_mid(*mid, None)
+                    {
+                        tracks.push(SdkTrackMapping {
+                            stream_id: Some(id),
+                            ssrc: Some(*tx.ssrc()),
+                            track_label: Some(format!("video-{id}")),
+                        });
+                    }
+                }
+                let _ = reply.send((without_video_sources(&sdp), tracks));
+            }
             let connected = task_stats.connected.load(Ordering::Relaxed);
             let still = task_stats.still.load(Ordering::Relaxed);
             let sending = connected && task_stats.sending.load(Ordering::Relaxed);
@@ -426,22 +444,8 @@ async fn audio_host() -> AudioHost {
                                     sections.insert(*mid, send);
                                 }
                             }
-                            let mut tracks = Vec::new();
-                            for (index, mid) in video_mids.iter().enumerate().skip(1) {
-                                let id = ids.get(index).copied().unwrap_or(0);
-                                if id != 0
-                                    && let Some(tx) = rtc.direct_api().stream_tx_by_mid(*mid, None)
-                                {
-                                    tracks.push(SdkTrackMapping {
-                                        stream_id: Some(id),
-                                        ssrc: Some(*tx.ssrc()),
-                                        track_label: Some(format!("video-{id}")),
-                                    });
-                                }
-                            }
                             section_ids = ids;
-                            let sdp = without_video_sources(&answer.to_sdp_string());
-                            let _ = reply.send((sdp, tracks));
+                            answered = Some((answer.to_sdp_string(), reply));
                         }
                         Err(e) => {
                             eprintln!("host: accept_offer failed: {e}");
