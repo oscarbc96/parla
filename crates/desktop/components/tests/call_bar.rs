@@ -344,6 +344,14 @@ fn the_picker_is_keyboard_operable(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     vcx.simulate_keystrokes("enter");
     assert_eq!(seen.lock().unwrap()[2], CallBarEvent::PickInput(None));
+    // The pick hands the focus back to the chevron: Enter opens the list again.
+    b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&CallBarEvent::ToggleDevices(DevicePanel::Audio))
+    );
     // Escape closes.
     b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
     b.update(vcx, |b, cx| b.set_model(picker_model(true), cx));
@@ -352,6 +360,14 @@ fn the_picker_is_keyboard_operable(cx: &mut TestAppContext) {
     assert_eq!(
         seen.lock().unwrap().last(),
         Some(&CallBarEvent::CloseDevices)
+    );
+    // And so does Escape.
+    b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&CallBarEvent::ToggleDevices(DevicePanel::Audio))
     );
 }
 

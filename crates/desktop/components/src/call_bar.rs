@@ -448,6 +448,9 @@ pub struct CallBar {
     open_at_down: Option<DevicePanel>,
     /// The picker's first row, focused when the picker opens.
     first_row: FocusHandle,
+    /// The chevrons (microphone, camera): a pick or Escape hands the focus
+    /// back to the one that opened the list.
+    chevrons: [FocusHandle; 2],
     /// Move the focus into the picker on the next paint.
     focus_picker: bool,
     /// The one-shot that repaints the elapsed time at the next whole second.
@@ -719,6 +722,10 @@ impl CallBar {
             model,
             open_at_down: None,
             first_row: cx.focus_handle().tab_stop(true),
+            chevrons: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
             focus_picker: false,
             tick: None,
             tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
@@ -1016,6 +1023,7 @@ impl CallBar {
         // above its button there.
         let above = self.model.in_window;
         let first = self.first_row.clone();
+        let chevron = self.chevrons[panel as usize].clone();
         let row = |id: (&'static str, usize), r: &DeviceRow| {
             let el = div()
                 .id(id)
@@ -1032,6 +1040,13 @@ impl CallBar {
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
                 .focus_visible(focus_style(&colors))
+                .role(gpui::Role::MenuItemRadio)
+                .aria_label(r.label.clone())
+                .aria_toggled(if r.selected {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
                 .when(r.selected, |d| d.bg(colors.element_selected))
                 .child(div().min_w_0().truncate().child(r.label.clone()))
                 // A fixed slot, so labels line up whether checked or not.
@@ -1056,6 +1071,11 @@ impl CallBar {
         let mut list = div()
             .id("call-bar-device-menu")
             .debug_selector(|| "call-bar-device-menu".to_string())
+            .role(gpui::Role::Menu)
+            .aria_label(match panel {
+                DevicePanel::Audio => t!(l, "call-bar-mic-devices").into_owned(),
+                DevicePanel::Camera => t!(l, "call-bar-camera-devices").into_owned(),
+            })
             .flex()
             .flex_col()
             .w(metrics::LAYOUT_POPOVER_SM)
@@ -1067,10 +1087,14 @@ impl CallBar {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_devices(cx)))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    this.close_devices(cx);
-                    cx.stop_propagation();
+            .on_key_down(cx.listener({
+                let chevron = chevron.clone();
+                move |this, e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" {
+                        window.focus(&chevron, cx);
+                        this.close_devices(cx);
+                        cx.stop_propagation();
+                    }
                 }
             }));
         match panel {
@@ -1078,31 +1102,37 @@ impl CallBar {
                 list = list.child(heading(t!(l, "call-bar-device-input").into_owned()));
                 for (i, r) in menu.inputs.iter().enumerate() {
                     let device = r.device.clone();
-                    list = list.child(on_activate(
-                        row(("call-bar-input", i), r),
-                        cx,
-                        move |this, _, cx| this.pick_input(device.clone(), cx),
-                    ));
+                    list = list.child(on_activate(row(("call-bar-input", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_input(device.clone(), cx)
+                        }
+                    }));
                 }
                 list = list.child(heading(t!(l, "call-bar-device-output").into_owned()));
                 for (i, r) in menu.outputs.iter().enumerate() {
                     let device = r.device.clone();
-                    list = list.child(on_activate(
-                        row(("call-bar-output", i), r),
-                        cx,
-                        move |this, _, cx| this.pick_output(device.clone(), cx),
-                    ));
+                    list = list.child(on_activate(row(("call-bar-output", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_output(device.clone(), cx)
+                        }
+                    }));
                 }
             }
             DevicePanel::Camera => {
                 list = list.child(heading(t!(l, "call-bar-device-camera").into_owned()));
                 for (i, r) in menu.cameras.iter().enumerate() {
                     let device = r.device.clone();
-                    list = list.child(on_activate(
-                        row(("call-bar-video-input", i), r),
-                        cx,
-                        move |this, _, cx| this.pick_camera(device.clone(), cx),
-                    ));
+                    list = list.child(on_activate(row(("call-bar-video-input", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_camera(device.clone(), cx)
+                        }
+                    }));
                 }
             }
         }
@@ -1346,9 +1376,12 @@ impl Render for CallBar {
             };
         // The narrow second segment of a split button: opens the device list
         // of the control beside it.
+        let open_panel = self.open_panel();
+        let chevrons = self.chevrons.clone();
         let chevron_control =
             |id: &'static str, label: String, panel: DevicePanel, cx: &Context<Self>| {
                 let colors = theme_colors;
+                let open = open_panel == Some(panel);
                 div()
                     .id(id)
                     .debug_selector(move || id.to_string())
@@ -1360,13 +1393,17 @@ impl Render for CallBar {
                     .h(control)
                     .rounded_r(radius)
                     .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
+                    .track_focus(&chevrons[panel as usize])
                     .focus_visible(focus_style(&colors))
                     .tooltip(tooltip_shared(label.clone().into()))
                     .role(gpui::Role::Button)
                     .aria_label(label)
-                    .bg(tokens.sidebar_hover)
+                    .aria_expanded(open)
+                    .bg(if open {
+                        tokens.sidebar_active
+                    } else {
+                        tokens.sidebar_hover
+                    })
                     .hover(move |s| s.bg(tokens.sidebar_active))
                     .child(
                         Icon::new(IconName::ChevDown)
