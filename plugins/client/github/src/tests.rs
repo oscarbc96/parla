@@ -797,7 +797,7 @@ fn issue_card_opens_the_issue_in_the_browser() {
     assert_eq!(list.id.as_deref(), Some(id.as_str()));
     select_card(&fake, &id).unwrap();
     assert!(
-        fake.calls()
+        fake.ui_calls()
             .iter()
             .any(|c| matches!(c, UiCall::OpenUrl { url } if url == ISSUE_URL))
     );
