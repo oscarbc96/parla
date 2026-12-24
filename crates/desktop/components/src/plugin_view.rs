@@ -504,6 +504,19 @@ pub fn render_tree(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    render(tree, None, ui, on_event, window, cx)
+}
+
+/// [`render_tree`], drawing the list at node `framed` as plain rows: the frame
+/// around the tree selects it.
+fn render(
+    tree: &ViewTree,
+    framed: Option<usize>,
+    ui: &ViewUi,
+    on_event: OnViewEvent,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let Some(kids) = children(tree) else {
         return div().into_any_element();
     };
@@ -520,6 +533,7 @@ pub fn render_tree(
         code_font: crate::live_settings::code_font(cx),
         l: i18n::gpui::localizer(cx),
         theme,
+        framed,
     };
     let root = r
         .node(0, 0, Place::Column, None, window, cx)
@@ -551,6 +565,41 @@ struct Renderer<'a> {
     tokens: ParlaTokens,
     code_font: SharedString,
     l: std::sync::Arc<i18n::Localizer>,
+    /// The list whose one row the surrounding frame selects.
+    framed: Option<usize>,
+}
+
+/// [`on_activate_app`] whose click stops here, so a control inside a
+/// clickable link preview card does not also open the card.
+fn activate(el: Stateful<Div>, f: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
+    on_activate_app(el, move |window, cx| {
+        cx.stop_propagation();
+        f(window, cx)
+    })
+}
+
+/// The text drawn under node `ix`, in order, for a row's accessible name.
+fn row_text<'t>(
+    tree: &'t ViewTree,
+    kids: &[Vec<usize>],
+    ix: usize,
+    depth: usize,
+    out: &mut Vec<&'t str>,
+) {
+    let Some(node) = tree.nodes.get(ix).filter(|_| depth <= MAX_DEPTH) else {
+        return;
+    };
+    match &node.kind {
+        NodeKind::Heading(s) | NodeKind::Label(s) | NodeKind::Caption(s) | NodeKind::Chip(s) => {
+            out.push(s)
+        }
+        NodeKind::Badge(b) => out.push(&b.text),
+        NodeKind::Text(spans) => out.extend(spans.iter().map(|s| s.text.as_str())),
+        _ => {}
+    }
+    for &k in &kids[ix] {
+        row_text(tree, kids, k, depth + 1, out);
+    }
 }
 
 /// The debug selector of the node `id`: `pv-<id>`.
@@ -696,7 +745,15 @@ impl Renderer<'_> {
             NodeKind::Diff(diff) => block(self.diff(ix, id, diff)).into_any_element(),
             NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
             NodeKind::List(list) => {
-                let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
+                // Each row with its node, so a row the host drops keeps the
+                // names of the others right.
+                let rows = self.kids[ix]
+                    .iter()
+                    .filter_map(|&k| {
+                        let row = self.node(k, depth + 1, Place::Column, form, window, cx)?;
+                        Some((k, row))
+                    })
+                    .collect();
                 block(self.list(ix, id, list, rows)).into_any_element()
             }
             NodeKind::Tree(tree) => {
@@ -860,7 +917,7 @@ impl Renderer<'_> {
                 .role(Role::Tab)
                 .aria_selected(on)
                 .child(SharedString::from(label.clone()));
-            strip = strip.child(on_activate_app(tab, move |window, cx| {
+            strip = strip.child(activate(tab, move |window, cx| {
                 ui.select_tab(node.clone(), i);
                 ui.changed(window, cx);
                 on_event(
@@ -946,6 +1003,7 @@ impl Renderer<'_> {
         let ui = self.ui.clone();
         InteractiveText::new(("pv-text", ix), styled)
             .on_click(ranges, move |i, window, cx| {
+                cx.stop_propagation();
                 // The gate may have changed since this text was drawn.
                 let (handler, gate) = {
                     let s = ui.0.borrow();
@@ -1170,7 +1228,7 @@ impl Renderer<'_> {
                     self.tokens.border_control,
                 ))
                 .child(label);
-            head = head.child(on_activate_app(control, flip));
+            head = head.child(activate(control, flip));
         }
         head
     }
@@ -1356,24 +1414,31 @@ impl Renderer<'_> {
             let s = format!("pv-{id}-more");
             move || s.clone()
         });
-        Some(on_activate_app(
-            button,
-            self.send(ViewEvent::LoadMore(id.clone())),
-        ))
+        Some(activate(button, self.send(ViewEvent::LoadMore(id.clone()))))
     }
 
-    /// A row of a selectable table or list: a tab stop that sends `Select`.
-    fn selectable(&self, key: ElementId, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
+    /// A row of a selectable table or list: a tab stop that sends `Select`,
+    /// a button named `name` to assistive technology.
+    fn selectable(
+        &self,
+        key: ElementId,
+        id: &NodeId,
+        index: usize,
+        row: Div,
+        name: String,
+    ) -> Stateful<Div> {
         let hover = self.colors.element_hover;
         let sel = format!("pv-{id}-row-{index}");
-        on_activate_app(
+        activate(
             row.id(key)
                 .debug_selector(move || sel.clone())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(controls::focus_style(&self.colors))
-                .hover(move |d| d.bg(hover)),
+                .hover(move |d| d.bg(hover))
+                .role(Role::Button)
+                .aria_label(SharedString::from(name)),
             self.send(ViewEvent::Select {
                 node: id.clone(),
                 index: index as u32,
@@ -1422,7 +1487,10 @@ impl Renderer<'_> {
                 .border_color(self.tokens.border_subtle)
                 .children(cells.iter().map(|c| cell(c)));
             frame = match id.filter(|_| table.selectable) {
-                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, row)),
+                Some(id) => {
+                    let key = (rows_id.clone(), i).into();
+                    frame.child(self.selectable(key, id, i, row, cells.join(", ")))
+                }
                 None => frame.child(row),
             };
         }
@@ -1440,18 +1508,30 @@ impl Renderer<'_> {
         frame
     }
 
-    fn list(&self, ix: usize, id: Option<&NodeId>, list: &ListBlock, rows: Vec<AnyElement>) -> Div {
+    fn list(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        list: &ListBlock,
+        rows: Vec<(usize, AnyElement)>,
+    ) -> Div {
         let mut frame = div().flex().flex_col();
         let rows_id = SharedString::from(format!("pv-row-{ix}"));
-        for (i, row) in rows.into_iter().enumerate() {
+        for (i, (node, row)) in rows.into_iter().enumerate() {
             let line = div()
                 .py(metrics::SPACE_3)
                 .when(i > 0, |d| {
                     d.border_t_1().border_color(self.tokens.border_subtle)
                 })
                 .child(row);
-            frame = match id.filter(|_| list.selectable) {
-                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, line)),
+            let selectable = list.selectable && self.framed != Some(ix);
+            frame = match id.filter(|_| selectable) {
+                Some(id) => {
+                    let mut text = Vec::new();
+                    row_text(self.tree, &self.kids, node, 0, &mut text);
+                    let key = (rows_id.clone(), i).into();
+                    frame.child(self.selectable(key, id, i, line, text.join(", ")))
+                }
                 None => frame.child(line),
             };
         }
@@ -1677,27 +1757,24 @@ impl Renderer<'_> {
                         let (ui, on_event, node) =
                             (self.ui.clone(), self.on_event.clone(), id.clone());
                         let expand = !entry.expanded;
-                        on_activate_app(
-                            main.aria_expanded(!closed && !expand),
-                            move |window, cx| {
-                                if expand {
-                                    on_event(
-                                        ViewEvent::Expand {
-                                            node: node.clone(),
-                                            index: i as u32,
-                                        },
-                                        window,
-                                        cx,
-                                    );
-                                } else {
-                                    ui.toggle_collapsed(&node, path.clone());
-                                    ui.changed(window, cx);
-                                }
-                            },
-                        )
+                        activate(main.aria_expanded(!closed && !expand), move |window, cx| {
+                            if expand {
+                                on_event(
+                                    ViewEvent::Expand {
+                                        node: node.clone(),
+                                        index: i as u32,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            } else {
+                                ui.toggle_collapsed(&node, path.clone());
+                                ui.changed(window, cx);
+                            }
+                        })
                         .into_any_element()
                     } else {
-                        on_activate_app(
+                        activate(
                             main,
                             self.send(ViewEvent::Select {
                                 node: id.clone(),
@@ -1716,7 +1793,7 @@ impl Renderer<'_> {
                 } else {
                     gpui::accesskit::Toggled::False
                 };
-                on_activate_app(
+                activate(
                     controls::check_box(on, &self.colors, self.tokens.border_control)
                         .id((check_id.clone(), i))
                         .debug_selector(move || sel.clone())
@@ -2074,7 +2151,7 @@ impl Renderer<'_> {
                 ui.changed(window, cx);
             }
         };
-        let trigger = on_activate_app(
+        let trigger = activate(
             settings_controls::select_trigger(key.clone(), shown, open, &self.colors)
                 .role(Role::ComboBox)
                 .aria_label(SharedString::from(select.label.clone()))
@@ -2087,7 +2164,7 @@ impl Renderer<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, o)| {
-                    on_activate_app(
+                    activate(
                         settings_controls::select_option(
                             SharedString::from(format!("pv-{id}-option-{i}")),
                             SharedString::from(o.label.clone()),
@@ -2127,7 +2204,7 @@ impl Renderer<'_> {
     fn segmented(&self, ix: usize, id: &NodeId, select: &SelectInput) -> Stateful<Div> {
         let current = self.choice(id, select);
         let segments = select.options.iter().enumerate().map(|(i, o)| {
-            on_activate_app(
+            activate(
                 settings_controls::segment(
                     SharedString::from(format!("pv-{id}-segment-{i}")),
                     SharedString::from(o.label.clone()),
@@ -2195,7 +2272,7 @@ impl Renderer<'_> {
             .max_w_full()
             .items_center()
             .gap(metrics::SPACE_4)
-            .child(on_activate_app(control, flip))
+            .child(activate(control, flip))
             .child(div().min_w_0().child(label))
     }
 
@@ -2285,7 +2362,7 @@ impl Renderer<'_> {
                 let (ui, on_event, form) = (self.ui.clone(), self.on_event.clone(), form.clone());
                 let fields = self.form_fields(&form);
                 let pressed = id.clone();
-                on_activate_app(frame, move |window, cx| {
+                activate(frame, move |window, cx| {
                     let mut values: Vec<(NodeId, FieldValue)> = fields
                         .iter()
                         .filter_map(|(node, tree)| {
@@ -2313,7 +2390,7 @@ impl Renderer<'_> {
                     );
                 })
             }
-            None => on_activate_app(frame, self.send(ViewEvent::Click(id.clone()))),
+            None => activate(frame, self.send(ViewEvent::Click(id.clone()))),
         }
     }
 
@@ -2553,6 +2630,24 @@ pub fn preview_code(url: &str, tree: &ViewTree) -> Option<PreviewCode> {
 /// Widest a link preview card gets (the board draws 620).
 const PREVIEW_MAX_W: gpui::Pixels = metrics::LAYOUT_SWITCHER_WIDTH;
 
+/// The list a whole preview card acts for: a selectable list of one row that
+/// is the first thing in the tree. Gives its node, its id and the row's name.
+fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
+    let kids = children(tree)?;
+    let &list = kids[0].first()?;
+    let node = &tree.nodes[list];
+    let NodeKind::List(block) = &node.kind else {
+        return None;
+    };
+    let &[row] = kids[list].as_slice() else {
+        return None;
+    };
+    let id = node.id.as_ref().filter(|_| block.selectable)?;
+    let mut text = Vec::new();
+    row_text(tree, &kids, row, 0, &mut text);
+    Some((list, id, text.join(", ")))
+}
+
 /// A link preview under a message: the frame with the link and the
 /// plugin's tag, then the plugin's tree, a skeleton of fixed height while
 /// it loads, or one muted line when it failed.
@@ -2597,9 +2692,21 @@ pub(crate) fn link_preview_card(
         .px(metrics::SPACE_5)
         .pt(metrics::SPACE_3)
         .pb(metrics::SPACE_5);
+    let row = match &preview.state {
+        LinkPreviewState::Ready(tree) => card_row(tree),
+        _ => None,
+    };
+    let framed = row.as_ref().map(|(list, ..)| *list);
+    let select = row.map(|(_, id, name)| {
+        let event = ViewEvent::Select {
+            node: id.clone(),
+            index: 0,
+        };
+        (event, on_event.clone(), SharedString::from(name))
+    });
     let body = match &preview.state {
         LinkPreviewState::Ready(tree) => body
-            .child(render_tree(tree, ui, on_event, window, cx))
+            .child(render(tree, framed, ui, on_event, window, cx))
             .children(on_open_code.map(|open| open_code_button(open, colors, l))),
         LinkPreviewState::Loading => body.child(
             div()
@@ -2639,7 +2746,7 @@ pub(crate) fn link_preview_card(
         ),
     };
     let sel = format!("link-preview-{}", preview.view);
-    div()
+    let card = div()
         .id(SharedString::from(sel.clone()))
         .debug_selector(move || sel.clone())
         .flex()
@@ -2653,7 +2760,21 @@ pub(crate) fn link_preview_card(
         .border_color(colors.border)
         .bg(colors.surface_background)
         .child(head)
-        .child(body)
+        .child(body);
+    let Some((event, on_event, name)) = select else {
+        return card;
+    };
+    let hover = colors.element_hover;
+    activate(
+        card.cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(controls::focus_style(colors))
+            .hover(move |d| d.bg(hover))
+            .role(Role::Button)
+            .aria_label(name),
+        move |window, cx| on_event(event.clone(), window, cx),
+    )
 }
 
 /// "Open in code viewer" under a file link's card (board GithubPreview).
@@ -2681,7 +2802,7 @@ fn open_code_button(open: OnOpenCode, colors: &ThemeColors, l: &i18n::Localizer)
     div()
         .flex()
         .pt(metrics::SPACE_3)
-        .child(on_activate_app(frame, move |window, cx| open(window, cx)))
+        .child(activate(frame, move |window, cx| open(window, cx)))
 }
 
 /// Node kinds that take a share of a row's line instead of their own width.
