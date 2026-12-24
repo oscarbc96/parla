@@ -65,10 +65,17 @@ class El {
 function button(id: string, arch?: string) {
   const attrs: Record<string, string> = { "data-download": id };
   if (arch) Object.assign(attrs, { "data-arch": arch, "data-default": "" });
-  return new El(attrs, [], arch ? "btn btn-primary btn-lg" : "btn btn-lg");
+  return new El(attrs, [], "btn");
 }
 
 function section(os: string, rank: string, buttons: El[]) {
+  // As the page is served: only the first block's buttons are large.
+  if (rank === "primary") {
+    for (const b of buttons) {
+      b.classes.add("btn-lg");
+      if (b.hasAttribute("data-default")) b.classes.add("btn-primary");
+    }
+  }
   return new El({ "data-platform": os, "data-rank": rank }, [
     new El({}, buttons),
   ]);
