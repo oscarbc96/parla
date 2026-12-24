@@ -147,7 +147,7 @@ const platformScript = `(function(){var list=document.querySelector("[data-platf
                           </span>
                           <div class="min-w-[200px] flex-1">
                             <div class="flex flex-wrap items-center gap-2.5">
-                              <h2 id={`${platform.os}-title`} class="parla-h2 group-data-[rank=secondary]:text-base">{platform.title}</h2>
+                              <h2 id={`${platform.os}-title`} class="parla-h2">{platform.title}</h2>
                               <span class="chip chip-soft h-[22px]">{t.latest} · {release.version}</span>
                               {platform.signed ? (
                                 <span class="chip h-[22px] border-transparent bg-parla-success-soft text-parla-success">
@@ -183,7 +183,7 @@ const platformScript = `(function(){var list=document.querySelector("[data-platf
                                   <div class="mt-2 flex gap-2">
                                     <input
                                       id={`sha-${f.id}`}
-                                      class="input font-mono text-[12.5px] text-parla-muted"
+                                      class="input font-mono text-xs text-parla-muted"
                                       readonly
                                       aria-label={`${t.shaLabel} ${f.name}`}
                                       value={f.checksum}
@@ -219,7 +219,7 @@ const platformScript = `(function(){var list=document.querySelector("[data-platf
                 <h2 id="install-title" class="parla-h3">{t.installTitle}</h2>
                 {
                   steps.map((step, index) => (
-                    <div class="flex gap-3.5">
+                    <div class="flex gap-3">
                       <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-parla-accent-soft text-[13px] font-bold text-parla-accent-soft-text">
                         {index + 1}
                       </span>
@@ -256,7 +256,7 @@ mise run build</code></pre>
               <p class="text-sm text-parla-muted">{t.notesText}</p>
               {
                 releaseNotes.length > 0 && (
-                  <ul class="list-disc ps-5 text-sm leading-[1.8] text-parla-muted">
+                  <ul class="list-disc ps-5 text-sm leading-[1.6] text-parla-muted">
                     {releaseNotes.map((note) => (
                       <li>{note}</li>
                     ))}

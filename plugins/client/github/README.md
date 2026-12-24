@@ -9,8 +9,8 @@ through the host's `secrets` API.
 ## What it shows
 
 - Pull requests: title, state, author and base branch, checks summary, review
-  decision, change counts, labels and buttons for the panel, checkout command
-  and browser.
+  decision, change counts, labels and buttons for the checkout command and
+  browser. A click on the card, or Enter while it has focus, opens the panel.
 - Issues: title, state, who opened it and when, comment count and assignees.
 - Commits: the first line of the message, author, when and change counts.
 - Workflow runs: workflow and run number, state, branch, jobs and their

@@ -259,12 +259,14 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
 /// Left clearance for the traffic lights (cluster width plus its inset).
 const MAC_LIGHTS_CLEARANCE: Pixels = themes::metrics::LAYOUT_TITLEBAR_LIGHTS;
 
-/// A column body without a strip: the titlebar spans the window above it.
+/// A column body without a strip: the titlebar spans the window above it. It
+/// shrinks to the room under that titlebar, however tall its content is.
 pub fn body(content: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
         .size_full()
+        .min_h_0()
         .child(div().flex_1().min_h_0().min_w_0().child(content))
 }
 

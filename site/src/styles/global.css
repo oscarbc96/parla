@@ -130,7 +130,7 @@
     --parla-line: #e5e2dd;
     --parla-line-subtle: #efede9;
     --parla-line-strong: #d3cfc8;
-    --parla-focus: #fe6129;
+    --parla-focus: #e44a14;
     /* Text */
     --parla-text: #1a1917;
     --parla-muted: #5a5650;
@@ -213,14 +213,14 @@
     --parla-surface: #18181c;
     --parla-raised: #1e1e24;
     --parla-sunken: #0e0e11;
-    --parla-hover: #1e1e24;
-    --parla-active: #25252d;
+    --parla-hover: #25252d;
+    --parla-active: #2a2a33;
     --parla-selected: #252447;
     --parla-overlay: rgba(0, 0, 0, 0.6);
     --parla-line: #2a2a33;
     --parla-line-subtle: #212128;
     --parla-line-strong: #3d3d4a;
-    --parla-focus: #ffa611;
+    --parla-focus: #ffffff;
     --parla-text: #ededf3;
     --parla-muted: #b4b4c2;
     --parla-subtle: #8a8a99;
@@ -812,7 +812,8 @@ html.site-menu-open {
 .site-menu-button:focus-visible,
 .site-menu-row:focus-visible,
 .site-menu-download:focus-visible,
-.site-get:focus-visible {
+.site-get:focus-visible,
+.site-bar .btn-primary:focus-visible {
     outline: 2px solid var(--parla-focus);
     outline-offset: 2px;
 }

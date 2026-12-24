@@ -6,6 +6,7 @@ export const ca: Ui = {
     docs: "Documentació",
     changelog: "Novetats",
     download: "Baixades",
+    downloadButton: "Baixa",
     github: "GitHub",
     openMenu: "Obre el menú",
     closeMenu: "Tanca el menú",
@@ -23,7 +24,8 @@ export const ca: Ui = {
     selfHost: "Allotjament propi",
   },
   footer: {
-    license: "Parla és codi obert sota la MPL-2.0.",
+    license:
+      "Parla és codi obert sota la MPL-2.0. Parla Server té la llicència Elastic-2.0; l'API de plugins, l'SDK i el protocol, Apache-2.0 OR MIT; la documentació, CC-BY-4.0.",
     source: "Codi a GitHub",
     privacy: "Privadesa",
     codeSigning: "Política de signatura de codi",
@@ -178,6 +180,7 @@ export const ca: Ui = {
     ],
   },
   changelog: {
+    feed: "Canal RSS",
     title: "Novetats | Parla",
     description:
       "Notes de cada versió publicada de Parla, preses de les versions de GitHub.",

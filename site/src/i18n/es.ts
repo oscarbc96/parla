@@ -6,6 +6,7 @@ export const es: Ui = {
     docs: "Documentación",
     changelog: "Novedades",
     download: "Descargas",
+    downloadButton: "Descargar",
     github: "GitHub",
     openMenu: "Abrir menú",
     closeMenu: "Cerrar menú",
@@ -23,7 +24,8 @@ export const es: Ui = {
     selfHost: "Alojamiento propio",
   },
   footer: {
-    license: "Parla es código abierto bajo MPL-2.0.",
+    license:
+      "Parla es código abierto bajo MPL-2.0. Parla Server usa Elastic-2.0; la API de plugins, el SDK y el protocolo, Apache-2.0 OR MIT; la documentación, CC-BY-4.0.",
     source: "Código en GitHub",
     privacy: "Privacidad",
     codeSigning: "Política de firma de código",
@@ -178,6 +180,7 @@ export const es: Ui = {
     ],
   },
   changelog: {
+    feed: "Canal RSS",
     title: "Novedades | Parla",
     description:
       "Notas de cada versión publicada de Parla, tomadas de las versiones de GitHub.",

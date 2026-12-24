@@ -94,7 +94,7 @@ const bar = [...product, page("selfHost", Server), docs];
       </a>
       <LanguagePicker locale={locale} path={path} class="site-desktop-only" />
       <ThemeSwitch locale={locale} class="site-desktop-only" />
-      <a class="site-desktop-only btn btn-primary btn-sm" href={downloads}>
+      <a class="site-desktop-only btn btn-primary btn-sm" href={downloads} aria-current={section === "downloads" ? "page" : undefined}>
         <Download size={14} aria-hidden="true" />{ui.nav.downloadButton}
       </a>
       <a class="site-mobile-only site-get btn btn-primary btn-sm" href={downloads} data-get-parla {...platformHrefs}>

@@ -23,8 +23,10 @@ export interface Ui {
     docs: string;
     changelog: string;
     download: string;
+    /** The primary button at the right of the desktop header. */
+    downloadButton: string;
     github: string;
-    /** Mobile menu (under 900 px): the button's labels and the group headings. */
+    /** Mobile menu (under 1200 px): the button's labels and the group headings. */
     openMenu: string;
     closeMenu: string;
     product: string;
@@ -126,6 +128,8 @@ export interface Ui {
     providers: { title: string; text: string; linkText: string }[];
   };
   changelog: {
+    /** Visible link to the Atom feed. */
+    feed: string;
     title: string;
     description: string;
     heading: string;
