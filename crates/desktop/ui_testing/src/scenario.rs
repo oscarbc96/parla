@@ -431,6 +431,9 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// The timeline has the keyboard focus (the selected row shows the Enter
+    /// hint).
+    pub focus_timeline: bool,
     /// Message under the pointer in the timeline.
     pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
@@ -691,6 +694,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        focus_timeline: false,
         hovered: None,
         draft: None,
         uploads: Vec::new(),
@@ -4812,6 +4816,23 @@ fn timeline_selected() -> Scenario {
     s
 }
 
+/// The keyboard on the last message, a grouped one-line follow-up above the
+/// composer: the Enter hint sits centred on its row.
+fn timeline_enter_hint() -> Scenario {
+    let picked = at(T0 + 60, 1);
+    let mut s = general(
+        "timeline_enter_hint",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 30, 1), "u3", "Yes, cut this morning."),
+            from("C1", &picked, "u3", "It is already in the database."),
+        ],
+    );
+    s.selected = Some(ts(&picked));
+    s.focus_timeline = true;
+    s
+}
+
 /// The pointer on a grouped follow-up: its time shows in the avatar gutter.
 fn timeline_hover_grouped() -> Scenario {
     let pointed = at(T0 + 120, 1);
@@ -8077,6 +8098,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_enter_hint(),
         timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
