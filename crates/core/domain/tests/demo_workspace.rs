@@ -42,6 +42,10 @@ fn open_conversation_shows_reactions_code_and_a_thread() {
         let secs: u64 = m.id.ts.0.split('.').next().unwrap().parse().unwrap();
         assert!(secs <= NOW, "a message from the future");
     }
+    assert!(
+        page.messages.iter().all(|m| m.thread_root.is_none()),
+        "a thread reply shows in the channel"
+    );
     let root = thread_root(NOW);
     let root = page.messages.iter().find(|m| m.id == root).unwrap();
     let replies = block_on(p.replies(&cid(CONVERSATION), &root.id.ts, None, 100)).unwrap();
