@@ -651,6 +651,7 @@ impl Render for RegionOverlay {
                 .top(pt(r.y))
                 .w(pt(r.width))
                 .h(pt(r.height))
+                .rounded(metrics::RADIUS_MD)
                 .border(metrics::SPACE_1)
                 .border_color(colors.border_focused)
                 .cursor(gpui_cursor(RegionCursor::Move))
@@ -676,8 +677,17 @@ impl Render for RegionOverlay {
         // order is corners first; drawn last = on top). Each is a transparent
         // hit area of the model's grab size with the visible dot centred in it.
         let (gx, gy) = handle_grab(r);
+        // A corner's dot moves in to the middle of its arc, so it stays on
+        // the rounded outline; the hit area stays on the model's corner.
+        let arc = metrics::RADIUS_MD.as_f32() * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
         for (i, h) in Handle::ALL.into_iter().enumerate().rev() {
             let (hx, hy) = h.at(r);
+            let corner = (h.moves_left() || h.moves_right()) && (h.moves_top() || h.moves_bottom());
+            let inward = |low: bool| match (corner, low) {
+                (false, _) => 0.0,
+                (true, true) => arc,
+                (true, false) => -arc,
+            };
             root = root.child(
                 div()
                     .id(("region-handle", i))
@@ -693,6 +703,9 @@ impl Render for RegionOverlay {
                     .child(
                         div()
                             .debug_selector(move || format!("region-dot-{h:?}"))
+                            .relative()
+                            .left(ptf(inward(h.moves_left())))
+                            .top(ptf(inward(h.moves_top())))
                             .size(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_XS)
                             .border_1()
