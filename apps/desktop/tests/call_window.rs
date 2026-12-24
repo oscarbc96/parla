@@ -684,6 +684,44 @@ async fn the_viewer_switches_a_shared_screen_between_fit_and_actual_size(cx: &mu
 }
 
 #[gpui::test]
+async fn a_shared_screen_leaves_the_controls_inside_the_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let screen = TileKey::new("a-ada", VideoKind::Screen);
+    r.engine.say(CallEvent::VideoStreams(vec![RemoteVideo {
+        key: screen.clone(),
+        external_user_id: "u2".into(),
+    }]));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert!(r.engine.frames().put(
+        &screen,
+        VideoFrame {
+            width: 1600,
+            height: 900,
+            bgra: vec![0; 1600 * 900 * 4],
+        }
+    ));
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("video-screen-image").is_some(),
+        "the picture is drawn"
+    );
+    let window = vcx.update(|w, _| w.viewport_size());
+    let button = vcx
+        .debug_bounds("call-bar-screen-toggle")
+        .expect("the controls are drawn");
+    assert!(
+        button.bottom() <= window.height,
+        "the controls end at {:?} in a window {:?} high",
+        button.bottom(),
+        window.height
+    );
+}
+
+#[gpui::test]
 async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppContext) {
     let r = setup(cx);
     join(&r, cx);
