@@ -4,12 +4,17 @@ name: CI
 # of the repo it touches (scripts/changes.ts) and every heavy job runs only
 # when its part changed. `ci-ok` always reports, so a required check can be
 # just `ci-ok`. Tools and caches come from .github/actions/setup.
-# A manual dispatch runs everything, like a push to main. Packaging (the app
+# A manual dispatch and the nightly run do everything. A version-only release
+# PR runs the Linux legs alone (`version_only`). Packaging (the app
 # bundle, signing, the dmg) runs in release-build.yml, on its own path filter.
 on:
   push:
     branches: [main]
   pull_request:
+  # Everything, every OS, including what pull requests and main pushes skip.
+  # Off the hour, which GitHub delays most.
+  schedule:
+    - cron: "23 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +28,8 @@ concurrency:
   # queue would replace a pending real run, which then never runs. The marker
   # only picks the queue; whether the run skips its heavy jobs is decided by
   # the diff (scripts/changes.ts --all-unless-stamps).
-  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'Written by the stamps workflow after a push to main') && '-stamp' || '' }}
+  # The nightly run has its own queue for the same reason.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'Written by the stamps workflow after a push to main') && '-stamp' || '' }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
   # Superseded PR runs are cancelled; a main run never is, because main's
   # caches serve every PR.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,6 +48,7 @@ jobs:
       site: ${{ steps.map.outputs.site }}
       deps: ${{ steps.map.outputs.deps }}
       lean: ${{ steps.map.outputs.lean }}
+      version_only: ${{ steps.map.outputs.version_only }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,19 +68,22 @@ jobs:
       # web-test-browser skip (`lean`). The one exception is a push whose diff
       # is only the release input stamp files (the stamps workflow's commits):
       # nothing builds from them, so it runs no heavy job. A dispatch has no
-      # previous push; it runs everything, including the PR-only jobs.
+      # previous push; it runs everything, including the PR-only jobs, and so
+      # does the nightly run.
       - name: Map the diff to parts of the repo
         id: map
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           EVENT: ${{ github.event_name }}
+          # Empty for a fork: only this repository's release-please branches count.
+          HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
         run: |
           if [ "$EVENT" = push ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all-unless-stamps --github-output
           elif [ "$EVENT" != pull_request ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all --github-output
           else
-            bun scripts/changes.ts --base "$BASE_SHA" --github-output
+            bun scripts/changes.ts --base "$BASE_SHA" --head-ref "$HEAD_REF" --github-output
           fi
 
   # On a push to main that changes a Cargo cache key input, deletes main's old
@@ -172,7 +182,8 @@ jobs:
   # same job: they compile the same tree, so two jobs per OS compiled and
   # restored it twice. Linux keeps the `ui` job: its test run is long enough
   # that a separate job finishes sooner. The Visual and E2E steps skip on a
-  # push to main (lean), which only saves caches.
+  # push to main (lean), which only saves caches. A version-only release PR
+  # (version_only) has no new code for macOS or Windows: Linux alone.
   test:
     name: test-${{ matrix.os }}
     needs: [changes, cargo-cache-reset]
@@ -182,16 +193,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            test-profile: ci
-            visual: false
-          - os: macos-latest
-            test-profile: ci-macos
-            visual: true
-          - os: windows-latest
-            test-profile: ci-windows
-            visual: false
+        include: >-
+          ${{ fromJSON(needs.changes.outputs.version_only == 'true'
+          && '[{"os":"ubuntu-latest","test-profile":"ci","visual":false}]'
+          || '[{"os":"ubuntu-latest","test-profile":"ci","visual":false},{"os":"macos-latest","test-profile":"ci-macos","visual":true},{"os":"windows-latest","test-profile":"ci-windows","visual":false}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -326,10 +331,10 @@ jobs:
       matrix:
         # Two halves on Windows: its slower runner type needs over 20 minutes
         # for all of them, and Windows runners do not queue.
-        include:
-          - { name: ubuntu-latest, os: ubuntu-latest, partition: "count:1/1" }
-          - { name: windows-latest-1, os: windows-latest, partition: "count:1/2" }
-          - { name: windows-latest-2, os: windows-latest, partition: "count:2/2" }
+        include: >-
+          ${{ fromJSON(needs.changes.outputs.version_only == 'true'
+          && '[{"name":"ubuntu-latest","os":"ubuntu-latest","partition":"count:1/1"}]'
+          || '[{"name":"ubuntu-latest","os":"ubuntu-latest","partition":"count:1/1"},{"name":"windows-latest-1","os":"windows-latest","partition":"count:1/2"},{"name":"windows-latest-2","os":"windows-latest","partition":"count:2/2"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -66,8 +66,12 @@ Small fixes and docs may go straight to `main` for the maintainer.
 those jobs; `ci-ok` is the one required check. A push to main (already
 verified by its pull request) runs only the jobs that save caches (`test`,
 `web-build`, `site`), not `lint`, `deps`, `ui`, `web-check` or
-`web-test-browser` (`lean` in `scripts/changes.ts`); a manual dispatch runs
-everything. The Rust jobs are matrices
+`web-test-browser` (`lean` in `scripts/changes.ts`); the nightly run (02:23
+UTC) and a manual dispatch run everything. A release-please pull request that
+changes only versions and changelogs runs the Linux legs alone, no macOS or
+Windows (`version_only` in `scripts/changes.ts`; any other changed line runs
+every OS). A new push to a pull request cancels its previous run; runs on
+`main`, tags and the nightly are never cancelled. The Rust jobs are matrices
 (`scripts/repo-config.test.ts` asserts their shape):
 
 | Job | Runners | Runs |
