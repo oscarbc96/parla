@@ -66,6 +66,37 @@ fn the_app_bundles_its_default_font_families() {
     }
 }
 
+/// The bundled family hides an installed one, so every upright weight the UI asks
+/// for needs its own face: a missing one draws as Regular.
+#[test]
+fn the_bundled_code_font_has_each_weight_the_ui_uses() {
+    use gpui::{FontWeight, PlatformTextSystem as _};
+    let fonts = ui_testing::ParleyTextSystem::new();
+    let faces = themes::fonts::BUNDLED_FACES;
+    fonts
+        .add_fonts(
+            faces
+                .iter()
+                .map(|f| std::borrow::Cow::Borrowed(*f))
+                .collect(),
+        )
+        .unwrap();
+    let shape = |weight| {
+        let family = settings::Settings::default().buffer_font_family;
+        let mut font = gpui::font(family);
+        font.weight = weight;
+        let id = fonts.font_id(&font).unwrap();
+        let glyph = fonts.glyph_for_char(id, 'm').unwrap();
+        fonts.typographic_bounds(id, glyph).unwrap()
+    };
+    let regular = shape(FontWeight::NORMAL);
+    let medium = shape(FontWeight::MEDIUM);
+    let bold = shape(FontWeight::BOLD);
+    assert_ne!(regular, medium, "Medium draws as Regular");
+    assert_ne!(regular, bold, "Bold draws as Regular");
+    assert_ne!(medium, bold, "Bold draws as Medium");
+}
+
 #[test]
 fn variant_sets_theme_and_scale() {
     for scale in [1.0_f32, 2.0] {
