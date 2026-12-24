@@ -12,7 +12,8 @@ icons, plugins from other authors, and the light and dark theme rows (PAR-270).
 ## Short answers
 
 - **Install counts** come from GitHub: the download count of each release file,
-  written once a week into the signed plugin index. The app reports nothing. The
+  written into the signed plugin index by a new
+  step in its weekly job. The app reports nothing. The
   label is "downloads", because that is what GitHub counts.
 - **Share links** need no server. The theme is inside the link, after the `#`,
   which browsers do not send to the site. A static page on the Parla site previews
@@ -26,12 +27,13 @@ Read at `fd434adbe`. Static reading, not run.
 | Finding | State | Where |
 | --- | --- | --- |
 | D5-05 camera | Confirmed. `calls.camera_on_join` exists, default off, and only tests read it. No row in Settings. | `crates/core/settings/src/model.rs:533` |
+| D5-05 on Linux | Parla has no camera in calls on Linux yet, so the camera button is off there too. | `apps/desktop/src/call_manager.rs:268` |
 | D5-05 noise | Confirmed. Always on at the library's default level (Moderate). No setting. | `crates/desktop/calls/src/native/apm.rs:17` |
 | D4-22 | Confirmed. Two categories (media, renderer), no sorts, no counts. Manifests already declare finer categories, which the store ignores. | `crates/desktop/plugin_runtime/src/browser.rs:52` |
-| D4-22 data | The signed index has no publish date and no counts. It is rebuilt on each release and every Monday. | `plugin_runtime/src/index.rs`, `scripts/client-plugin-index.ts` |
-| D4-23 | Confirmed. A theme-only package can be checked and installed, but nothing loads its themes. No theme package exists. | `plugin_runtime/src/registry.rs` |
+| D4-22 data | The signed index has no publish date and no counts. A plugin release adds its entry, and reads only tag names from GitHub. The Monday job only signs the same content again with a new expiry; it reads no releases. | `plugin_runtime/src/index.rs`, `scripts/client-plugin-index.ts`, `.github/workflows/client-plugin-index.yml` |
+| D4-23 | Confirmed. A theme-only package can be checked and installed, but nothing loads its themes. No theme package exists. | `client_plugin_host/src/{package,registry}.rs` |
 | D4-23 catalogue | The list of plugins is compiled into the app, so a new entry needs an app release. | `plugin_runtime/src/official.rs` |
-| D4-24 | Confirmed. `plugins.dev_paths` and `[dev] wasm` are parsed and never used. | `settings/src/model.rs`, `plugin_runtime/src/install.rs` |
+| D4-24 | Confirmed. `plugins.dev_paths` and `[dev] wasm` are parsed and never used. | `settings/src/model.rs`, `client_plugin_host/src/manifest/validate.rs`, `client_plugin_host/src/install.rs` |
 | D5-14 | Confirmed. The editor has Back, Reset and Save only. | `settings_window/src/theme_editor_page.rs` |
 | D5-14 risk | Save writes to a file named after the theme and overwrites it. Two names that shorten to the same file name collide. | `settings_window/src/theme_editor.rs` |
 | D5-15 | Confirmed. Preview and JSON are tabs, and the Logo group is a plain list. The board shows JSON under the preview, and a Logo card. | `theme_editor_page.rs` |
@@ -52,21 +54,65 @@ recommended 4 and 5, which are easy to change.
 
 ## Install counts
 
-GitHub's releases API gives `download_count` per file. The weekly index workflow
-already reads releases and signs the result, so it adds two optional fields per
-plugin: `downloads` and `updated_at`, plus `published_at` for the first release.
-Older apps ignore unknown fields, so the schema number stays.
+GitHub's releases API gives a `download_count` per file and a `published_at` per
+release. Nothing reads them today, so G2 adds that.
 
-- Count only the stable `.parlaclientplugin` files, summed over versions. Betas
-  are left out because old ones are deleted and would make the number fall.
+**New step.** The script gets a `refreshCatalog` function that reads all releases
+with their files (`gh api --paginate repos/{repo}/releases`; the current
+`gh release list` call returns no files).
+
+- The Monday `resign` runs it before signing. It needs no new permission or secret.
+- A plugin release runs it too, so dates are right at once.
+- `block` and `unblock` do not. They keep the stored values, so blocking a plugin
+  never waits for this.
+- If GitHub cannot be read, the job warns, keeps the stored values and still signs,
+  because an expired index stops installs and updates.
+- The read-back check after an upload also compares the new values.
+
+**Where it goes.** In the index, `plugins` maps an id to a list of versions. A
+count belongs to the plugin, not to a version, and turning that list into an object
+would make every released app refuse the whole index. So there is one new top-level
+key, next to `plugins`:
+
+```json
+"catalog": {
+  "notion": {
+    "published_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-18T09:06:47Z",
+    "downloads": 120,
+    "themes": []
+  }
+}
+```
+
+| Field | Meaning | Slice |
+| --- | --- | --- |
+| `published_at` | First stable release | G2 |
+| `updated_at` | Newest stable release | G2 |
+| `downloads` | Sum over stable releases | G3 |
+| `themes` | Per theme: name, `light` or `dark`, and four preview colours | G4 |
+
+**Versioning.** `schema` stays 1. Released apps refuse any other number, so raising
+it would cut them off, and they skip top-level keys they do not know. The script
+already keeps such keys when it rewrites the index. The rules for `catalog`:
+
+- Every field is optional. New fields may be added; a field never changes meaning.
+- A bad field or plugin row is dropped alone. It never makes the index invalid,
+  because the same file carries the blocklist.
+- An id missing from `plugins` is ignored. `catalog` never makes anything
+  installable.
+- `schema` goes up only for a change an old app must not read.
+
+**The numbers.**
+
+- Only the stable `.parlaclientplugin` files count, over all stable releases, also
+  those the index no longer lists. Betas and signatures are left out.
 - The number is not people. Updates, reinstalls and our own CI download too.
-  Today files show 2 or 3 downloads, so nothing would pass the threshold of 100.
+  Today files show 2 to 4 downloads, so nothing would pass the threshold of 100.
   That is intended: no number is better than a misleading one.
 - **Popular** sorts by downloads. While no plugin passes the threshold, Popular is
   hidden and the default order is by name. **New** uses `published_at`, **Updated**
   uses `updated_at`.
-- If GitHub cannot be read, the workflow keeps the previous numbers and still
-  signs, because the index expires after 30 days.
 - Numbers are at most about a week old. The app makes no new request.
 
 ## Share links
@@ -96,7 +142,8 @@ never overwritten, and the current theme does not change unless the user picks i
 - Per decision 3, the app lists an index entry it was not built with only if the
   package has no code and asks for no permission. This is checked again after
   download, on the package itself.
-- The index carries a few preview colours per theme, so cards need no download.
+- `catalog.themes` in the index carries the preview colours, so cards need no
+  download. The script reads them from the package when it is released.
 - Installed themes join the picker with their plugin's name. They are kept apart
   from user themes, because reloading user themes drops all of those first. They
   cannot replace a built-in or a user theme with the same name.
@@ -148,7 +195,8 @@ Every slice also has to:
 ## Slices
 
 `plugin_runtime/`, `settings_window/`, `calls/` and `themes/` are under
-`crates/desktop/`; `settings/` and `domain/` under `crates/core/`.
+`crates/desktop/`; `client_plugin_host/` under `crates/plugins/`; `settings/` and
+`domain/` under `crates/core/`. Files marked new do not exist yet.
 
 ### A1. Camera on join (D5-05)
 
@@ -164,6 +212,8 @@ Acceptance:
 - [ ] A call without video, no camera, or refused access: the call joins with the
       camera off, and any error is the one the button gives.
 - [ ] The switch is off by default, and the row says which way of joining it covers.
+- [ ] On Linux, where calls have no camera yet, the row is hidden and a stored "on"
+      does nothing. It appears when Linux gets a camera.
 
 ### A2. Noise suppression levels (D5-05)
 
@@ -212,7 +262,7 @@ Needs T1 and decision 2. **Share link** copies the link. Adds the site page, the
 
 Files: new `themes/src/share.rs`, `domain/src/links.rs`,
 `apps/desktop/src/{links,root_view}.rs`, `settings_window/src/`,
-`site/src/pages/theme.astro` and its translated pages, shared test vectors.
+new `site/src/pages/theme.astro` and its `[locale]` page, shared test vectors.
 
 Acceptance:
 - [ ] The same test vectors pass in the app and on the page.
@@ -256,13 +306,20 @@ Acceptance:
 
 ### G2. Dates, New and Updated (D4-22)
 
-The index script writes `published_at` and `updated_at`; the store offers the sorts.
+Adds `refreshCatalog` and the `catalog` key with the two dates; the store offers the
+sorts.
 
-Files: `scripts/client-plugin-index.ts` and test, `plugin_runtime/src/{index,browser}.rs`,
-`settings_window/src/plugin_browser.rs`, `docs/` index format.
+Files: `scripts/client-plugin-index.ts` and `scripts/client-plugin-index.test.ts`,
+`.github/workflows/client-plugin-index.yml` (its header says the content is
+unchanged), `CONTRIBUTING.md` (index format), `plugin_runtime/src/{index,browser}.rs`,
+`settings_window/src/plugin_browser.rs`.
 
 Acceptance:
-- [ ] The released app still reads the new index (test with today's parser).
+- [ ] An index with `catalog` gives the same plugins and blocks in today's parser
+      (test added before the parser changes).
+- [ ] Block, unblock and a plugin release keep `catalog`; re-sign refreshes it.
+- [ ] A failed GitHub request keeps the stored values and the index is still signed.
+- [ ] A broken `catalog`, or one bad row, leaves plugins and blocks as they were.
 - [ ] A weekly refresh does not change the dates; a new stable version changes only
       `updated_at`.
 - [ ] Without an index, or without dates, sorts are hidden and the order is by name.
@@ -271,19 +328,23 @@ Acceptance:
 
 Needs G2 and decision 1.
 
-Files: as G2, plus `.github/workflows/client-plugin-index.yml`.
+Adds `downloads` to `catalog`, with the same step.
+
+Files: `scripts/client-plugin-index.ts` and its test, `plugin_runtime/src/{index,browser}.rs`,
+`settings_window/src/plugin_browser.rs`, the privacy page.
 
 Acceptance:
 - [ ] Only stable plugin files are summed: no betas, signatures or checksums.
 - [ ] Under 100 no number shows; Popular shows only when a plugin has a number.
-- [ ] A failed GitHub request keeps the old numbers and the index is still signed.
+- [ ] Releases on every page of the API answer are counted.
 - [ ] The text says "downloads", in all languages, with the right plural.
 - [ ] The app makes no new request, and the privacy page explains the number.
 
 ### P1. Load themes from plugins (D4-23)
 
-Files: `themes/src/{load,model}.rs`, `plugin_runtime/src/registry.rs`,
-`apps/desktop/src/plugins/`, `settings_window/src/`, plugin docs.
+Files: `themes/src/{load,model}.rs`, `client_plugin_host/src/{install,registry}.rs`,
+`plugin_runtime/src/manager.rs`, `apps/desktop/src/app_state.rs` (loads themes at
+launch), `settings_window/src/lib.rs` (picker), plugin docs.
 
 Acceptance:
 - [ ] A package with a theme and no code adds it to the picker, without a restart
@@ -299,9 +360,10 @@ Acceptance:
 Needs P1, G1, G2 and decision 3. A Themes section with preview cards, "See all" and
 Install, and the first theme packages, with our own names and colours.
 
-Files: `plugin_runtime/src/{browser,index,install}.rs`,
-`settings_window/src/plugin_browser.rs`, `scripts/client-plugin-index.ts`,
-`plugins/client/<theme>/`, release config for each package.
+Files: `plugin_runtime/src/{browser,index,manager,official}.rs`,
+`client_plugin_host/src/install.rs`, `settings_window/src/plugin_browser.rs`,
+`scripts/client-plugin-index.ts` (`catalog.themes`) and its test, new
+`plugins/client/<theme>/`, `release-please-config.json` for each package.
 
 Acceptance:
 - [ ] A theme added to the index shows in an app built before it.
@@ -314,7 +376,9 @@ Acceptance:
 ### D1. Load a plugin from a folder (D4-24)
 
 Files: `settings/src/model.rs` (`plugins.developer_mode`),
-`plugin_runtime/src/{install,registry,browser}.rs`, `apps/desktop/src/plugins/`,
+`client_plugin_host/src/{install,registry}.rs`,
+`client_plugin_host/src/manifest/validate.rs`,
+`plugin_runtime/src/{manager,browser,consent,safe_mode}.rs`,
 `settings_window/src/plugin_browser.rs`, `site/content/docs/plugins/writing-plugins*.mdx`.
 
 Acceptance:
@@ -331,8 +395,9 @@ Needs D1. The folder is watched with system events. A change reloads the plugin
 once it settles. The card has **Reload** and **Open logs**; debug lines are kept
 only for folder plugins.
 
-Files: `plugin_runtime/src/` (new `dev.rs`, with the watcher pattern of
-`settings/src/watch.rs`), `plugin_runtime/src/api/host.rs`, `settings_window/src/`.
+Files: new `plugin_runtime/src/dev.rs` (with the watcher pattern of
+`settings/src/watch.rs`), `plugin_runtime/src/manager.rs`,
+`client_plugin_host/src/api/host.rs`, `settings_window/src/plugin_browser.rs`.
 
 Acceptance:
 - [ ] A rebuild reloads once, not once per written file.
@@ -354,4 +419,4 @@ Acceptance:
 - That a camera started during the join works with every server version. A1 tests it
   against the fake engine and needs one real call.
 - The CPU cost and voice quality of Strong noise suppression (A2).
-- Why download counts are 2 or 3 today. Our own CI is the likely cause.
+- Why download counts are 2 to 4 today. Our own CI is the likely cause.
