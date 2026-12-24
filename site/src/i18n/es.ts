@@ -80,17 +80,17 @@ export const es: Ui = {
       },
       {
         title: "Archivos y vistas previas",
-        text: "Las imágenes y el vídeo se previsualizan en el chat, los PDF muestran la imagen de vista previa que aporta el servicio, los envíos admiten archivos de hasta 1 GB y los clips se abren en la app.",
+        text: "Las imágenes se previsualizan en el chat, los PDF muestran la imagen de vista previa que aporta el servicio, los envíos admiten archivos de hasta 1 GB y en macOS los clips se reproducen en la aplicación.",
         linkText: "Archivos y clips",
       },
       {
         title: "Notificaciones discretas",
-        text: "Pausa todo, elige un nivel por conversación y mantén en silencio los chats silenciados. La notificación dice quién y dónde.",
+        text: "Pausa las notificaciones de un espacio, elige un nivel por conversación y silencia chats para que solo avisen las menciones directas. La notificación dice quién y dónde.",
         linkText: "Reglas de notificación",
       },
       {
         title: "Servidor MCP local",
-        text: "Los agentes de IA de la misma máquina leen tus sesiones y escriben solo con confirmación. Desactivado por defecto y solo local.",
+        text: "Los agentes de IA de la misma máquina leen los espacios que compartas y escriben si lo permites, con confirmación por defecto. Desactivado por defecto y solo local.",
       },
       {
         title: "Código abierto",
@@ -116,10 +116,10 @@ export const es: Ui = {
     extLabel: "Amplíalo",
     extTitle: "Amplíalo sin entregar tu sesión.",
     extText:
-      "Los plugins se ejecutan como WebAssembly en un entorno aislado con los permisos que declaran y nunca ven el token de tu sesión. Un servidor MCP local permite que los agentes de IA de este equipo lean, y escriban solo después de que lo confirmes.",
+      "Los plugins se ejecutan como WebAssembly en un entorno aislado con los permisos que declaran y la API de plugins nunca les entrega el token de tu sesión. Un servidor MCP local permite que los agentes de IA de este equipo lean y, si lo permites, escriban, con tu confirmación por defecto.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Los plugins oficiales añaden búsqueda de GIF, vistas previas de enlaces de GitHub, Linear, Jira y Notion, y pizarras de Excalidraw. Instálalos desde Ajustes. SDK bajo Apache-2.0 OR MIT.",
+      "Los plugins oficiales añaden búsqueda de GIF, vistas previas de enlaces de GitHub, Linear, Jira y Notion, y pizarras de Excalidraw en macOS. Instálalos desde Ajustes. SDK bajo Apache-2.0 OR MIT.",
     extMcpTitle: "Servidor MCP local",
     extMcpText:
       "Desactivado por defecto y solo local. Cada escritura se confirma por defecto y queda registrada en un registro de auditoría.",
@@ -300,7 +300,7 @@ export const es: Ui = {
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "Las betas de Android también van a la pista beta de Play. Las de iOS van solo a TestFlight.",
+      "No hay betas de Android ni de iOS para instalar: ninguna de las dos aplicaciones está aún en una tienda.",
     mobileTitle: "Móviles",
     mobileText:
       "Las aplicaciones de iOS y Android no están publicadas: no están en ninguna tienda ni hay paquete instalable. Puedes compilarlas desde el código.",

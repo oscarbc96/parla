@@ -4,23 +4,23 @@ description: Build parla-server, create the configuration and the first owner, a
 ---
 
 Each server release (tag `server-vX.Y.Z`, notes in
-`server/CHANGELOG.md`) carries Linux x86_64 and aarch64 binaries with the
+`apps/server/CHANGELOG.md`) carries Linux x86_64 and aarch64 binaries with the
 join page built in, their SBOMs, `SHA256SUMS` and build attestations. You can
 also build it from source.
 
 ## Build from source
 
-The server lives in the `server/` directory of the repository, as its own
+The server lives in the `apps/server/` directory of the repository, as its own
 cargo workspace. With [mise](https://mise.jdx.dev) installed (it provides the
 Rust toolchain):
 
 ```sh
 git clone https://github.com/oscarbc96/parla.git
-cd parla/server
+cd parla/apps/server
 cargo build --release -p parla_server
 ```
 
-The binary is `server/target/release/parla-server`. Copy it wherever you keep
+The binary is `apps/server/target/release/parla-server`. Copy it wherever you keep
 programs, for example `/usr/local/bin/parla-server`.
 
 Call guest links need the join page built into the binary; see
@@ -28,7 +28,7 @@ Call guest links need the join page built into the binary; see
 
 To try the server without any setup, `mise run server:run` starts it on
 `127.0.0.1:8085` with a demo organisation and the development tokens
-`alice=tok1` and `bob=tok2` (data in `server/target/dev-data`). Never use
+`alice=tok1` and `bob=tok2` (data in `apps/server/target/dev-data`). Never use
 development tokens in production.
 
 ## First start

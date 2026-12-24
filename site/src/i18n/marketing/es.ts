@@ -29,7 +29,7 @@ export const es: Marketing = {
           },
           {
             title: "Archivos y vistas previas",
-            text: "Las imágenes y los vídeos se ven en el sitio, y los clips se abren en la aplicación.",
+            text: "Las imágenes se ven en el sitio, y en macOS los clips se reproducen en la aplicación.",
             linkText: "Archivos y clips",
           },
         ],
@@ -49,7 +49,7 @@ export const es: Marketing = {
           },
           {
             title: "Notificaciones tranquilas",
-            text: "Pausa todo, elige un nivel por conversación y deja en silencio los chats silenciados.",
+            text: "Pausa las notificaciones de un espacio, elige un nivel por conversación y silencia chats para que solo avisen las menciones directas.",
             linkText: "Notificaciones",
           },
           {
@@ -79,7 +79,7 @@ export const es: Marketing = {
           },
           {
             title: "Servidor MCP local",
-            text: "Desactivado de serie y solo local. Las herramientas de IA de tu ordenador pueden leer tus sesiones y escribir cuando lo confirmas.",
+            text: "Desactivado de serie y solo local. Las herramientas de IA de tu ordenador pueden leer los espacios que compartas y, si lo permites, escribir, con tu confirmación por defecto.",
             linkText: "IA y MCP",
           },
         ],
@@ -179,7 +179,7 @@ export const es: Marketing = {
           },
           {
             title: "Excalidraw",
-            text: "Tarjetas para enlaces de Excalidraw, pizarras dentro de Parla y el comando /excalidraw.",
+            text: "Tarjetas para enlaces de Excalidraw, pizarras dentro de Parla en macOS y el comando /excalidraw.",
             linkText: "Excalidraw",
           },
         ],
@@ -254,7 +254,7 @@ export const es: Marketing = {
           },
           {
             title: "Almacenamiento",
-            text: "PostgreSQL, almacenamiento de objetos para archivos y cifrado en reposo.",
+            text: "PostgreSQL, almacenamiento de objetos para archivos y cifrado en reposo opcional de archivos y secretos.",
             linkText: "Almacenamiento",
           },
           {

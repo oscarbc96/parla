@@ -80,17 +80,17 @@ export const en: Ui = {
       },
       {
         title: "Files and previews",
-        text: "Images and video preview in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips open in the app.",
+        text: "Preview images in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips play in the app on macOS.",
         linkText: "Files and clips",
       },
       {
         title: "Quiet notifications",
-        text: "Pause everything, set a level per conversation and keep muted chats silent. A notification says who and where.",
+        text: "Pause a workspace's notifications, set a level per conversation, and mute chats so only direct mentions notify. A notification says who and where.",
         linkText: "Notification rules",
       },
       {
         title: "Local MCP server",
-        text: "AI agents on the same machine read your sessions and write only with confirmation. Off by default and local only.",
+        text: "AI agents on the same machine read the workspaces you share and write if you allow it, with confirmation by default. Off by default and local only.",
       },
       {
         title: "Open source",
@@ -116,10 +116,10 @@ export const en: Ui = {
     extLabel: "Extend it",
     extTitle: "Extend it without giving away your session.",
     extText:
-      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and never see your session token. A local MCP server lets AI agents on this machine read, and write only after you confirm.",
+      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and the plugin API never hands them your session token. A local MCP server lets AI agents on this machine read, and write if you allow it, after you confirm by default.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards. Install them from Settings. SDK under Apache-2.0 OR MIT.",
+      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards on macOS. Install them from Settings. SDK under Apache-2.0 OR MIT.",
     extMcpTitle: "Local MCP server",
     extMcpText:
       "Off by default and local only. Every write is confirmed by default and recorded in an audit log.",
@@ -297,7 +297,7 @@ export const en: Ui = {
       klipy: "KLIPY plugin",
     },
     betaMobileText:
-      "Android betas also go to the Play beta track. iOS betas go to TestFlight only.",
+      "There are no Android or iOS betas to install: neither app is in a store yet.",
     mobileTitle: "Phones",
     mobileText:
       "The iOS and Android apps are not released: there is no store listing and no installable package. You can build them from source.",

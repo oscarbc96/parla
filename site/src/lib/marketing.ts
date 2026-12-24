@@ -23,6 +23,18 @@ export const marketingSlugs: Record<MarketingKey, string> = {
 
 export const marketingPath = (key: MarketingKey) => `/${marketingSlugs[key]}/`;
 
+/** Heading ids are translated with the heading, so a hash link needs one per locale. */
+export const translatedAnchors: Record<string, Record<string, string>> = {
+  es: { "external-ai-integrations": "integraciones-de-ia-externas" },
+  ca: { "external-ai-integrations": "integracions-dia-externes" },
+};
+
+export const localeHash = (locale: string, link: string) =>
+  link.replace(
+    /#(.+)$/,
+    (hash, id) => `#${translatedAnchors[locale]?.[id] ?? id}`,
+  );
+
 /** Links by section, then card. A `/path` is a page of this site; `""` has none. */
 export const marketingLinks: Record<MarketingKey, string[][]> = {
   features: [
@@ -39,7 +51,7 @@ export const marketingLinks: Record<MarketingKey, string[][]> = {
       "/docs/keymap/",
       "/docs/settings/",
     ],
-    ["/docs/calls/", "/docs/ai/", "/docs/ai/"],
+    ["/docs/calls/", "/docs/ai/", "/docs/settings/#external-ai-integrations"],
   ],
   apps: [
     ["/downloads/", "/downloads/", "/downloads/"],

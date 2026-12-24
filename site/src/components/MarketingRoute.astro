@@ -6,7 +6,7 @@ import SiteHeader from "@/components/SiteHeader.astro";
 import { localePath } from "@/i18n";
 import { getMarketing } from "@/i18n/marketing";
 import { getStars } from "@/lib/github";
-import { marketingLinks, marketingPath, type MarketingKey } from "@/lib/marketing";
+import { localeHash, marketingLinks, marketingPath, type MarketingKey } from "@/lib/marketing";
 import { absoluteUrl, siteName } from "@/lib/seo";
 
 interface Props {
@@ -18,7 +18,7 @@ const { locale, pageKey } = Astro.props;
 const t = getMarketing(locale)[pageKey];
 const path = marketingPath(pageKey);
 const stars = await getStars();
-const href = (link: string) => (link.startsWith("/") ? localePath(locale, link) : link);
+const href = (link: string) => (link.startsWith("/") ? localePath(locale, localeHash(locale, link)) : link);
 ---
 
 <Layout

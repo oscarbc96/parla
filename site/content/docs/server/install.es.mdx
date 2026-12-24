@@ -4,23 +4,23 @@ description: Compila parla-server, crea la configuración y el primer propietari
 ---
 
 Cada versión del servidor (etiqueta `server-vX.Y.Z`, notas en
-`server/CHANGELOG.md`) trae binarios para Linux x86_64 y aarch64 con la página
+`apps/server/CHANGELOG.md`) trae binarios para Linux x86_64 y aarch64 con la página
 de unión incluida, sus SBOM, `SHA256SUMS` y atestaciones de compilación. También
 puedes compilarlo desde el código fuente.
 
 ## Compilar desde el código fuente
 
-El servidor está en el directorio `server/` del repositorio, como un workspace
+El servidor está en el directorio `apps/server/` del repositorio, como un workspace
 de cargo propio. Con [mise](https://mise.jdx.dev) instalado (proporciona la
 cadena de herramientas de Rust):
 
 ```sh
 git clone https://github.com/oscarbc96/parla.git
-cd parla/server
+cd parla/apps/server
 cargo build --release -p parla_server
 ```
 
-El binario es `server/target/release/parla-server`. Cópialo donde guardes tus
+El binario es `apps/server/target/release/parla-server`. Cópialo donde guardes tus
 programas, por ejemplo `/usr/local/bin/parla-server`.
 
 Los enlaces de invitado de las llamadas necesitan la página de unión integrada
@@ -29,7 +29,7 @@ en el binario; consulta
 
 Para probar el servidor sin ninguna configuración, `mise run server:run` lo
 inicia en `127.0.0.1:8085` con una organización de demostración y los tokens de
-desarrollo `alice=tok1` y `bob=tok2` (datos en `server/target/dev-data`). No
+desarrollo `alice=tok1` y `bob=tok2` (datos en `apps/server/target/dev-data`). No
 uses nunca tokens de desarrollo en producción.
 
 ## Primer inicio

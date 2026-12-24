@@ -29,7 +29,7 @@ export const en: Marketing = {
           },
           {
             title: "Files and previews",
-            text: "Images and video preview in place, and clips open in the app.",
+            text: "Preview images in place, and play clips in the app on macOS.",
             linkText: "Files and clips",
           },
         ],
@@ -49,7 +49,7 @@ export const en: Marketing = {
           },
           {
             title: "Quiet notifications",
-            text: "Pause everything, set a level per conversation and keep muted chats silent.",
+            text: "Pause a workspace's notifications, set a level per conversation, and mute chats so only direct mentions notify.",
             linkText: "Notifications",
           },
           {
@@ -79,7 +79,7 @@ export const en: Marketing = {
           },
           {
             title: "Local MCP server",
-            text: "Off by default and local only. AI tools on your computer can read your sessions, and write after you confirm.",
+            text: "Off by default and local only. AI tools on your computer can read the workspaces you share, and write if you allow it, after you confirm by default.",
             linkText: "AI and MCP",
           },
         ],
@@ -179,7 +179,7 @@ export const en: Marketing = {
           },
           {
             title: "Excalidraw",
-            text: "Cards for Excalidraw links, whiteboards inside Parla and a /excalidraw command.",
+            text: "Cards for Excalidraw links, whiteboards inside Parla on macOS and a /excalidraw command.",
             linkText: "Excalidraw",
           },
         ],
@@ -254,7 +254,7 @@ export const en: Marketing = {
           },
           {
             title: "Storage",
-            text: "PostgreSQL, object storage for files and encryption at rest.",
+            text: "PostgreSQL, object storage for files and optional encryption at rest for files and secrets.",
             linkText: "Storage",
           },
           {

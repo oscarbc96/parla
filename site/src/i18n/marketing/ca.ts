@@ -29,7 +29,7 @@ export const ca: Marketing = {
           },
           {
             title: "Fitxers i previsualitzacions",
-            text: "Les imatges i els vídeos es veuen al mateix lloc, i els clips s'obren a l'aplicació.",
+            text: "Les imatges es veuen al mateix lloc, i a macOS els clips es reprodueixen a l'aplicació.",
             linkText: "Fitxers i clips",
           },
         ],
@@ -49,7 +49,7 @@ export const ca: Marketing = {
           },
           {
             title: "Notificacions tranquil·les",
-            text: "Atura-ho tot, tria un nivell per conversa i deixa en silenci els xats silenciats.",
+            text: "Atura les notificacions d'un espai, tria un nivell per conversa i silencia xats perquè només avisin les mencions directes.",
             linkText: "Notificacions",
           },
           {
@@ -79,7 +79,7 @@ export const ca: Marketing = {
           },
           {
             title: "Servidor MCP local",
-            text: "Desactivat de sèrie i només local. Les eines d'IA del teu ordinador poden llegir les teves sessions i escriure quan ho confirmes.",
+            text: "Desactivat de sèrie i només local. Les eines d'IA del teu ordinador poden llegir els espais que comparteixis i, si ho permets, escriure-hi, amb la teva confirmació per defecte.",
             linkText: "IA i MCP",
           },
         ],
@@ -179,7 +179,7 @@ export const ca: Marketing = {
           },
           {
             title: "Excalidraw",
-            text: "Targetes per a enllaços d'Excalidraw, pissarres dins de Parla i l'ordre /excalidraw.",
+            text: "Targetes per a enllaços d'Excalidraw, pissarres dins de Parla a macOS i l'ordre /excalidraw.",
             linkText: "Excalidraw",
           },
         ],
@@ -254,7 +254,7 @@ export const ca: Marketing = {
           },
           {
             title: "Emmagatzematge",
-            text: "PostgreSQL, emmagatzematge d'objectes per als fitxers i xifratge en repòs.",
+            text: "PostgreSQL, emmagatzematge d'objectes per als fitxers i xifratge en repòs opcional de fitxers i secrets.",
             linkText: "Emmagatzematge",
           },
           {
