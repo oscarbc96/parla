@@ -360,6 +360,13 @@ describe("nightly CI and release PRs", () => {
     expect(map.env.HEAD_REF).toBe("${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}");
     expect(map.run).toContain('--head-ref "$HEAD_REF"');
   });
+
+  test("a pull request is diffed against the base its merge commit was built on", () => {
+    // `pull_request.base.sha` can be older than the main that was merged, which
+    // would count main's own commits as the pull request's changes.
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.run).toContain("bun scripts/changes.ts --base 'HEAD^1' --head-ref \"$HEAD_REF\" --github-output");
+  });
 });
 
 describe("lean pushes to main", () => {
