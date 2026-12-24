@@ -19,6 +19,34 @@
       "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-universal.dmg"
     },
     {
+      "name": "Parla-0.1.0-windows-x86_64-setup.exe",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-windows-x86_64-setup.exe"
+    },
+    {
+      "name": "Parla-0.1.0-windows-x86_64-setup.exe.minisig",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-windows-x86_64-setup.exe.minisig"
+    },
+    {
+      "name": "Parla-0.1.0-windows-arm64-setup.exe",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-windows-arm64-setup.exe"
+    },
+    {
+      "name": "Parla-0.1.0-linux-x86_64.AppImage",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-linux-x86_64.AppImage"
+    },
+    {
+      "name": "Parla-0.1.0-linux-arm64.AppImage",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-linux-arm64.AppImage"
+    },
+    {
+      "name": "Parla-0.1.0-linux-x86_64.deb",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-linux-x86_64.deb"
+    },
+    {
+      "name": "Parla-0.1.0-linux-arm64.deb",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-linux-arm64.deb"
+    },
+    {
       "name": "SHA256SUMS",
       "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/SHA256SUMS"
     }

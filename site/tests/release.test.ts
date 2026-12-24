@@ -70,6 +70,18 @@ describe("latestRelease", () => {
     expect(release!.dmgs.universal).toBe(release!.dmgUrl);
   });
 
+  test("offers the Windows installers and the Linux packages", async () => {
+    const release = await latestRelease("tests/fixtures/release.json");
+    expect(release!.packages.map((p) => [p.kind, p.url.split("/").pop()])).toEqual([
+      ["windowsX64", "Parla-0.1.0-windows-x86_64-setup.exe"],
+      ["windowsArm64", "Parla-0.1.0-windows-arm64-setup.exe"],
+      ["debX64", "Parla-0.1.0-linux-x86_64.deb"],
+      ["debArm64", "Parla-0.1.0-linux-arm64.deb"],
+      ["appImageX64", "Parla-0.1.0-linux-x86_64.AppImage"],
+      ["appImageArm64", "Parla-0.1.0-linux-arm64.AppImage"],
+    ]);
+  });
+
   test("a release from before the per-architecture dmgs offers the universal one only", async () => {
     const base = JSON.parse(
       await Bun.file("tests/fixtures/release.json").text(),
@@ -163,6 +175,46 @@ describe("latestRelease", () => {
       JSON.stringify({ ...base, tag_name: "giphy-v0.2.0", name: "giphy" }),
     );
     expect(await latestRelease(plugin)).toBeNull();
+  });
+});
+
+describe("released platforms and plugins", () => {
+  const locales = ["", "es/", "ca/"];
+
+  test("downloads offers every released Windows and Linux package", async () => {
+    for (const prefix of locales) {
+      const html = await read(releaseOut, `${prefix}downloads/index.html`);
+      for (const file of [
+        "windows-x86_64-setup.exe",
+        "windows-arm64-setup.exe",
+        "linux-x86_64.deb",
+        "linux-arm64.deb",
+        "linux-x86_64.AppImage",
+        "linux-arm64.AppImage",
+      ]) {
+        expect(html).toContain(`Parla-0.1.0-${file}"`);
+      }
+    }
+    const en = await read(releaseOut, "downloads/index.html");
+    expect(en).toContain("Not code-signed");
+  });
+
+  test("no page says installers come later or that plugins are planned", async () => {
+    const stale = /installers later|Windows and Linux follow|Planned:|instaladores (llegarán|más adelante)|Previsto:|instal·ladors (arribaran|més endavant)|Després arriben|Después llegan|Previst:/;
+    for (const out of [releaseOut, noReleaseOut]) {
+      for (const prefix of locales) {
+        for (const page of ["index.html", "downloads/index.html"]) {
+          expect(await read(out, `${prefix}${page}`)).not.toMatch(stale);
+        }
+      }
+    }
+  });
+
+  test("home describes the released plugins", async () => {
+    const html = await read(releaseOut, "index.html");
+    for (const name of ["GIF search", "GitHub, Linear, Jira and Notion", "Excalidraw"]) {
+      expect(html).toContain(name);
+    }
   });
 });
 
