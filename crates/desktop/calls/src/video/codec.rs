@@ -59,10 +59,20 @@ pub trait VideoCodecs: Send + Sync {
 /// - Windows: Media Foundation, when it starts and both H.264 transforms exist
 ///   (a Windows N edition without the Media Feature Pack does not); `codec_dir`
 ///   and `openh264` are ignored.
-/// - Linux: Cisco's OpenH264, only when `openh264` (the `calls.openh264`
-///   setting) is on and the pinned library Parla downloaded into
-///   `codec_dir` is there, intact and loads. Called at every call join, so a
-///   library fetched mid-session serves the next call.
+/// - Linux: encode and decode on the GPU through VA-API when the driver does it and the codec
+///   opens, else Cisco's OpenH264. The two are chosen separately: a driver that only decodes
+///   still decodes on the GPU and encodes with OpenH264 (only when OpenH264 is there; with it
+///   off, video needs a driver that does both). A VA-API encode or decode that fails later
+///   switches that stream to OpenH264 for good (see `composite`). VA-API is not Cisco's code,
+///   so the GPU is used whatever `openh264` says. The OpenH264 file check runs here; the GPU is
+///   not probed here (this runs on the UI thread at every call join): the probe (library load,
+///   render node, `vaInitialize`) runs on the first encoder or decoder a video thread asks for
+///   and is kept for that call only. So this is `Some` when OpenH264 is usable (the
+///   `calls.openh264` setting on and the pinned library Parla downloaded into `codec_dir`
+///   there, intact and loading) or when libva can be loaded (two `dlopen`s, no driver work);
+///   if the probe then finds no GPU path and there is no OpenH264, the first encoder or decoder
+///   request fails and later ones fail at once. A library fetched mid-session serves the next
+///   call.
 /// - elsewhere: `None`.
 pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCodecs>> {
     #[cfg(target_os = "macos")]
@@ -77,14 +87,46 @@ pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCo
     }
     #[cfg(target_os = "linux")]
     {
-        let library = super::openh264_fetch::usable_library(openh264, codec_dir)?;
-        match super::openh264::OpenH264Codecs::load_verified(&library) {
-            Ok(codecs) => Some(Arc::new(codecs)),
-            Err(e) => {
-                tracing::warn!("OpenH264 did not load, calls stay audio only: {e}");
-                None
+        let cpu = super::openh264_fetch::usable_library(openh264, codec_dir).and_then(|library| {
+            match super::openh264::OpenH264Codecs::load_verified(&library) {
+                Ok(codecs) => Some(Arc::new(codecs) as Arc<dyn VideoCodecs>),
+                Err(e) => {
+                    tracing::warn!("OpenH264 did not load: {e}");
+                    None
+                }
             }
+        });
+        // Nothing of the GPU is opened here (this runs on the UI thread at every call join):
+        // the VA-API probe runs on the first encoder or decoder a video thread asks for.
+        if !super::composite::offered(cpu.is_some(), vaapi::library_present()) {
+            tracing::info!("no H.264 library: calls stay audio only");
+            return None;
         }
+        let gpu = Box::new(|| {
+            let probe = vaapi::probe();
+            let (label, encoder) = super::composite::primary_for(
+                probe.encode,
+                probe.driver.as_deref(),
+                Arc::new(|s| {
+                    Ok(Box::new(super::vaapi::VaapiEncoder::new(s)?) as Box<dyn VideoEncoder>)
+                }),
+            );
+            let decoder = probe.decode.then(|| {
+                Arc::new(|| {
+                    Ok(Box::new(super::vaapi::VaapiDecoder::new()?) as Box<dyn VideoDecoder>)
+                }) as super::composite::DecoderMaker
+            });
+            super::composite::GpuPath {
+                label,
+                encoder,
+                decoder,
+            }
+        });
+        Some(Arc::new(super::composite::CompositeCodecs::new(
+            gpu,
+            cpu.clone(),
+            cpu,
+        )))
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -505,11 +547,16 @@ mod tests {
         assert!(encoded.is_some());
     }
 
-    /// Linux offers video only through the downloaded Cisco library, when
-    /// the setting is on. (macOS and Windows have system codecs.)
+    /// Linux offers video through the downloaded Cisco library when the
+    /// setting is on, or when libva can be loaded (the GPU is probed later,
+    /// on a video thread). (macOS and Windows have system codecs.)
     #[cfg(target_os = "linux")]
     #[test]
-    fn system_codecs_is_none_when_the_setting_is_off_or_the_library_is_missing() {
+    fn system_codecs_is_none_without_openh264_on_a_machine_without_libva() {
+        // A CI or test machine without libva has no GPU path to try.
+        if vaapi::library_present() {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         assert!(system_codecs(dir.path(), true).is_none(), "no file yet");
         assert!(system_codecs(dir.path(), false).is_none(), "setting off");
