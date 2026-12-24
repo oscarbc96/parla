@@ -69,13 +69,6 @@ const platforms = release
         })),
     )
   : [];
-      }).map(async (d) => ({
-        ...d,
-        checksum: await releaseChecksum(release, d.url),
-        verifyCommand: `gh attestation verify ${d.name} --repo oscarbc96/parla`,
-      })),
-    )
-  : [];
 const dateFormat = new Intl.DateTimeFormat(ui.changelog.dateLocale, {
   day: "numeric",
   month: "short",
