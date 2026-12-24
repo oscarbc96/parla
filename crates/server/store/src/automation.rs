@@ -241,6 +241,11 @@ pub(crate) fn insert_pat(
     scopes: &[String],
     expires: Option<u64>,
 ) -> Result<PatRow> {
+    // Expired tokens work no more: they must not count against the cap.
+    tx.conn.execute(
+        "DELETE FROM pats WHERE user = ?1 AND expires IS NOT NULL AND expires <= ?2",
+        params![bot, i(tx.now)],
+    )?;
     let live: i64 = tx.conn.query_row(
         "SELECT COUNT(*) FROM pats WHERE user = ?1 AND revoked = 0",
         [bot],

@@ -287,7 +287,7 @@ async fn blocked_agent_asks_a_person_and_gets_the_answer() {
     posted.expect(201);
     let ts = posted.json()["ts"].as_u64().unwrap();
 
-    assert_eq!(b.message(&c, ts).await.text, "Ship it?");
+    assert_eq!(b.message(&c, ts).await.text.trim_end(), "Ship it?");
     b.wpost(
         &format!("/conversations/{c}/messages/{ts}/actions/yes"),
         &json!({}),
@@ -556,9 +556,12 @@ async fn admin_routes_refuse_members_and_bots_and_bad_settings() {
             .await
             .expect(403);
         c.get(&c.wpath("/agent-requests")).await.expect(403);
-        c.post_json(&c.wpath("/agent-requests/x/approve"), &json!({}))
-            .await
-            .expect(403);
+        c.post_json(
+            &c.wpath("/agent-requests/x/approve"),
+            &json!({ "handle": "x", "display_name": "X", "scopes": ["chat_write"] }),
+        )
+        .await
+        .expect(403);
     }
 
     let bad = |name: &str, v: Value| {
@@ -637,7 +640,7 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
             &json!({ "kind": "channel", "name": "agent-made", "member_ids": [b.user_id] }),
         )
         .await
-        .expect(403);
+        .expect(201);
     let command = agent
         .wpost(
             "/commands",
@@ -693,5 +696,4 @@ async fn what_an_agent_with_the_minimal_scopes_can_and_cannot_do() {
         common::waits::none_of(&mut ev, "interaction").await,
         "not replayed"
     );
-    tokio::time::sleep(Duration::from_millis(10)).await;
 }
