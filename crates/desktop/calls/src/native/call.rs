@@ -24,8 +24,8 @@
 
 use super::events::{self, EventSender};
 use super::pipeline::{
-    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent, RtpPacket,
-    SinkFactory, SourceFactory,
+    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent,
+    PipelineStats, RtpPacket, SinkFactory, SourceFactory, StatsReader,
 };
 use crate::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use crate::video::{
@@ -213,6 +213,8 @@ struct Shared {
     hand: AtomicBool,
     /// Reactions waiting to be sent, at most [`MAX_PENDING_REACTIONS`].
     reactions: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// The audio counters, once the devices opened.
+    audio: std::sync::OnceLock<StatsReader>,
     wake: Notify,
 }
 
@@ -484,6 +486,16 @@ impl NativeCall {
     /// without video).
     pub fn frames(&self) -> Arc<VideoFrames> {
         self.frames.clone()
+    }
+
+    /// How the call's audio is doing: cuts, losses and drops so far. All zero
+    /// until the audio devices are open.
+    pub fn audio_stats(&self) -> PipelineStats {
+        self.shared
+            .audio
+            .get()
+            .map(StatsReader::read)
+            .unwrap_or_default()
     }
 
     /// The call can send and receive video (codecs were given).
@@ -870,7 +882,11 @@ impl Engine {
             farewell(&mut machine, ws_tx).await;
         }
         if let Some(p) = rtp.pipeline.take() {
+            let audio = p.stats_reader();
             p.stop();
+            if self.role == Role::Normal {
+                tracing::info!("audio at the end of the call: {:?}", audio.read());
+            }
         }
         end
     }
@@ -1240,6 +1256,7 @@ impl Engine {
                         Ok(()) => {
                             if let Some(p) = pending.take().and_then(PendingPipeline::into_pipeline) {
                                 p.set_muted(muted);
+                                let _ = self.shared.audio.set(p.stats_reader());
                                 rtp.pipeline = Some(p);
                                 media_from = Some(Instant::now());
                                 devices_deadline = None;
@@ -2087,7 +2104,13 @@ fn source_name(ssrc: Ssrc) -> Rid {
 impl Rtp {
     fn new(local: SocketAddr, video: bool) -> Result<Self, String> {
         let now = Instant::now();
-        let mut config = Rtc::builder().clear_codecs().enable_opus(true, false);
+        // Audio leaves str0m as it arrives: the jitter buffer reorders it and
+        // rebuilds what is lost. By default str0m holds 15 packets (300 ms)
+        // back behind a lost one, which nobody resends.
+        let mut config = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_reordering_size_audio(0);
         if video {
             // Constrained baseline, packetization-mode 1, with RTX; nothing
             // else is offered for video.

@@ -108,6 +108,13 @@ pub struct PipelineStats {
     pub packets_dropped: u64,
     /// The microphone never opened.
     pub capture_unavailable: bool,
+    /// Times the speaker ran dry after it had started: each one is a cut the
+    /// listener hears (or the other side going quiet, when it stops sending).
+    pub underruns: u64,
+    /// Received frames that never came and were rebuilt or concealed.
+    pub concealed: u64,
+    /// Received frames that came but too late, or with no room to wait.
+    pub discarded: u64,
 }
 
 enum Event {
@@ -132,6 +139,29 @@ struct Shared {
     closed: AtomicBool,
     packets_dropped: AtomicU64,
     capture_unavailable: AtomicBool,
+    underruns: AtomicU64,
+    concealed: AtomicU64,
+    discarded: AtomicU64,
+}
+
+/// See [`MediaPipeline::stats_reader`].
+#[derive(Clone)]
+pub struct StatsReader {
+    shared: Arc<Shared>,
+    ring: Arc<Ring>,
+}
+
+impl StatsReader {
+    pub fn read(&self) -> PipelineStats {
+        PipelineStats {
+            capture_dropped: self.ring.dropped(),
+            packets_dropped: self.shared.packets_dropped.load(Ordering::Relaxed),
+            capture_unavailable: self.shared.capture_unavailable.load(Ordering::Relaxed),
+            underruns: self.shared.underruns.load(Ordering::Relaxed),
+            concealed: self.shared.concealed.load(Ordering::Relaxed),
+            discarded: self.shared.discarded.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// Where a capture device delivers audio: mono, 48 kHz, any chunk size.
@@ -196,6 +226,7 @@ impl CaptureTx {
 pub struct PlayoutTx {
     tx: SyncSender<Event>,
     pending: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     /// Which opening of the speaker this handle belongs to.
     generation: u32,
 }
@@ -208,6 +239,11 @@ impl PlayoutTx {
         }
     }
 
+    /// Counts a queue that ran dry while playing.
+    pub fn underrun(&self) {
+        self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// A second handle for the stream's error callback.
     pub(crate) fn clone_for_errors(&self) -> Self {
         self.with_generation(self.generation)
@@ -217,6 +253,7 @@ impl PlayoutTx {
         Self {
             tx: self.tx.clone(),
             pending: self.pending.clone(),
+            shared: self.shared.clone(),
             generation,
         }
     }
@@ -363,6 +400,7 @@ impl MediaPipeline {
             playout: PlayoutTx {
                 tx: tx.clone(),
                 pending: Arc::new(AtomicBool::new(false)),
+                shared: shared.clone(),
                 generation: 0,
             },
             ring: ring.clone(),
@@ -456,10 +494,14 @@ impl MediaPipeline {
     }
 
     pub fn stats(&self) -> PipelineStats {
-        PipelineStats {
-            capture_dropped: self.ring.dropped(),
-            packets_dropped: self.shared.packets_dropped.load(Ordering::Relaxed),
-            capture_unavailable: self.shared.capture_unavailable.load(Ordering::Relaxed),
+        self.stats_reader().read()
+    }
+
+    /// Reads the counters from anywhere, also after the pipeline stopped.
+    pub fn stats_reader(&self) -> StatsReader {
+        StatsReader {
+            shared: self.shared.clone(),
+            ring: self.ring.clone(),
         }
     }
 
@@ -739,6 +781,11 @@ impl Worker {
                 break;
             }
         }
+        let stats = self.jitter.stats();
+        self.shared.concealed.store(stats.lost, Ordering::Relaxed);
+        self.shared
+            .discarded
+            .store(stats.late + stats.overflow, Ordering::Relaxed);
     }
 
     /// Decodes and plays one 20 ms frame; false when there is nothing to

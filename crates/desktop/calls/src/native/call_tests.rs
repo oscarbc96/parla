@@ -5,7 +5,8 @@
 
 use super::call::{CallEvent, CallEvents, Devices, NativeCall, RemoteVideo};
 use super::pipeline::{
-    AudioSink, AudioSource, CaptureTx, PipelineError, PlayoutTx, SinkFactory, SourceFactory,
+    AudioSink, AudioSource, CaptureTx, PipelineError, PlayoutTx, SINK_TARGET_SAMPLES, SinkFactory,
+    SourceFactory,
 };
 use super::{FRAME_SAMPLES, FrameDecoder, FrameEncoder};
 use crate::frames::{LocalVideoState, TileKey, VideoKind};
@@ -104,11 +105,26 @@ impl AudioSink for ClockSink {
     fn start(&mut self, demand: PlayoutTx) -> Result<(), PipelineError> {
         let (level, stop) = (self.level.clone(), self.stop.clone());
         self.thread = Some(std::thread::spawn(move || {
+            let mut playing = false;
+            // Deadlines, not plain sleeps: an oversleep must not slow the
+            // speaker's clock down, or the audio piles up with no loss at all.
+            let mut next = Instant::now();
             while !stop.load(Ordering::Relaxed) {
-                let l = level.load(Ordering::Relaxed);
-                level.store(l.saturating_sub(FRAME_SAMPLES), Ordering::Relaxed);
+                // As the device callback: it plays once most of the target is
+                // queued, and a queue that runs dry is an underrun.
+                let queued = level.load(Ordering::Relaxed);
+                playing |= queued >= SINK_TARGET_SAMPLES * 3 / 4;
+                if playing {
+                    let got = queued.min(FRAME_SAMPLES);
+                    level.fetch_sub(got, Ordering::Relaxed);
+                    if got < FRAME_SAMPLES {
+                        demand.underrun();
+                        playing = false;
+                    }
+                }
                 demand.request();
-                std::thread::sleep(Duration::from_millis(20));
+                next += Duration::from_millis(20);
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
             }
         }));
         Ok(())
@@ -167,6 +183,11 @@ struct HostStats {
     received: AtomicU64,
     payloads: Mutex<Vec<Vec<u8>>>,
     sending: AtomicBool,
+    /// The network loses one audio packet in this many (0: none).
+    lose_one_in: AtomicU64,
+    /// Audio packets sent, lost ones included, and those lost.
+    sent: AtomicU64,
+    lost: AtomicU64,
     /// Frames the client sent on its camera section, in arrival order.
     camera: Mutex<Vec<HostVideo>>,
     connected: AtomicBool,
@@ -181,6 +202,21 @@ struct HostStats {
 /// The host's answer and the source of each stream it sends, as the ack
 /// carries them.
 type HostAnswer = (String, Vec<SdkTrackMapping>);
+
+impl HostStats {
+    /// Whether the network loses this packet. Only audio RTP counts (payload
+    /// type 111, not RTCP, STUN, DTLS or video).
+    fn loses(&self, packet: &[u8]) -> bool {
+        if packet.len() < 12 || packet[0] >> 6 != 2 || packet[1] & 0x7f != 111 {
+            return false;
+        }
+        let n = self.sent.fetch_add(1, Ordering::Relaxed);
+        let one_in = self.lose_one_in.load(Ordering::Relaxed);
+        let lost = one_in > 0 && n % one_in == one_in - 1;
+        self.lost.fetch_add(u64::from(lost), Ordering::Relaxed);
+        lost
+    }
+}
 
 /// One video frame received on the client's camera section.
 struct HostVideo {
@@ -340,6 +376,9 @@ async fn audio_host() -> AudioHost {
                 match rtc.poll_output() {
                     Ok(RtcOutput::Timeout(t)) => break t,
                     Ok(RtcOutput::Transmit(t)) => {
+                        if task_stats.loses(&t.contents) {
+                            continue;
+                        }
                         let _ = sock.send_to(&t.contents, t.destination).await;
                     }
                     Ok(RtcOutput::Event(RtcEvent::Connected)) => {
@@ -1109,6 +1148,36 @@ async fn a_tone_travels_both_ways_and_participants_arrive() {
         .unwrap();
     assert!(rms(loudest) > 0.05, "rms {}", rms(loudest));
     assert!((dominant_hz(loudest) - 440.0).abs() < 20.0);
+    call.leave();
+}
+
+/// A lost packet costs its own 20 ms, rebuilt from the next packet. It must
+/// not hold up the audio behind it: that empties the speaker, and then too
+/// much arrives at once for the jitter buffer.
+#[tokio::test]
+async fn a_lost_packet_does_not_cut_the_audio() {
+    let Live {
+        call,
+        stats,
+        played,
+        ..
+    } = live_call().await;
+    let frames = || played.lock().unwrap().len() / FRAME_SAMPLES;
+    wait_for(|| frames() > 12).await;
+    let (before, frames_before) = (call.audio_stats(), frames());
+    let from = stats.sent.load(Ordering::Relaxed);
+    stats.lose_one_in.store(40, Ordering::Relaxed);
+    wait_for(|| stats.sent.load(Ordering::Relaxed) >= from + 400).await;
+    let (lost, after) = (stats.lost.load(Ordering::Relaxed), call.audio_stats());
+    let heard = frames() - frames_before;
+    let seen = format!("{lost} lost, {heard} frames played, {before:?} -> {after:?}");
+    assert!(lost >= 9, "{seen}");
+    // Not a speaker that stopped, which counts nothing.
+    assert!(heard >= 300, "{seen}");
+    assert!(after.concealed > before.concealed, "{seen}");
+    // A loaded machine may add a cut or a late packet of its own.
+    assert!(after.underruns - before.underruns <= lost / 3, "{seen}");
+    assert!(after.discarded - before.discarded <= lost, "{seen}");
     call.leave();
 }
 
