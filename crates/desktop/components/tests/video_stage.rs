@@ -9,7 +9,10 @@ use components::{
     video_strip,
 };
 use gpui::px;
-use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, RenderImage, SharedString, Styled as _,
+    TestAppContext, Window,
+};
 use themes::metrics;
 
 fn tile(id: &str, speaking: bool) -> VideoTileModel {
