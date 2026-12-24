@@ -10,8 +10,11 @@ Parla registers these at start-up so the default UI font (`Inter`) and its
 design weights (400/500/600/700) render on a machine without Inter installed.
 The visual test harness renders from the same bytes.
 
-- JetBrains Mono Regular (`JetBrainsMono-Regular.ttf`, SIL OFL 1.1 text in
-  `JetBrainsMono-OFL.txt`), unmodified. The default code font: the
-  desktop app registers it at start-up and the browser app loads it
-  (`mise run web:build` lists it in the dist), so code text is monospace on a
-  machine without it. The visual tests embed the same file.
+- JetBrains Mono 2.304 static fonts, from the official release's `fonts/ttf`
+  folder: `JetBrainsMono-Regular.ttf`, `JetBrainsMono-Medium.ttf` and
+  `JetBrainsMono-Bold.ttf`, unmodified (SIL OFL 1.1 text in
+  `JetBrainsMono-OFL.txt`). The default code font: the desktop app registers
+  them at start-up and the browser app loads Regular (`mise run web:build`
+  lists it in the dist), so code text is monospace on a machine without it. A
+  registered family hides an installed one, so the weights the UI uses are all
+  here. The visual tests embed the same files.

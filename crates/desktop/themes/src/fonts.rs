@@ -18,6 +18,12 @@ pub const INTER_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Bol
 /// JetBrains Mono Regular (400), for code.
 pub const JETBRAINS_MONO_REGULAR: &[u8] =
     include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
+/// JetBrains Mono Medium (500).
+pub const JETBRAINS_MONO_MEDIUM: &[u8] =
+    include_bytes!("../../../../assets/fonts/JetBrainsMono-Medium.ttf");
+/// JetBrains Mono Bold (700).
+pub const JETBRAINS_MONO_BOLD: &[u8] =
+    include_bytes!("../../../../assets/fonts/JetBrainsMono-Bold.ttf");
 
 /// Every bundled face, in the order the app registers them.
 pub const BUNDLED_FACES: &[&[u8]] = &[
@@ -27,4 +33,6 @@ pub const BUNDLED_FACES: &[&[u8]] = &[
     INTER_SEMIBOLD,
     INTER_BOLD,
     JETBRAINS_MONO_REGULAR,
+    JETBRAINS_MONO_MEDIUM,
+    JETBRAINS_MONO_BOLD,
 ];
