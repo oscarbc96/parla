@@ -13,8 +13,8 @@ use components::a11y::Named as _;
 use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
+use components::FrameImage;
 use components::controls::{ButtonKind, on_activate_app, small_button_with_icon};
-use components::frame_image;
 use components::icon::{Icon, IconName};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -100,8 +100,8 @@ pub struct CameraPreview {
     state: TestState,
     camera: Option<String>,
     running: Option<Box<dyn Send>>,
-    image: Option<Arc<RenderImage>>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    image: Option<FrameImage>,
+    /// The painted image replaced since the last paint, to drop from the atlas.
     retired: Vec<Arc<RenderImage>>,
     tasks: Vec<Task<()>>,
 }
@@ -110,7 +110,8 @@ impl CameraPreview {
     pub fn new(camera: Option<String>, cx: &mut Context<Self>) -> Self {
         cx.on_release(|p, cx| {
             release(p.running.take(), cx);
-            for image in p.retired.drain(..).chain(p.image.take()) {
+            let image = p.image.take().and_then(FrameImage::retire);
+            for image in p.retired.drain(..).chain(image) {
                 cx.drop_image(image, None);
             }
         })
@@ -170,7 +171,7 @@ impl CameraPreview {
                     let Some(frame) = frames.take(&own) else {
                         continue;
                     };
-                    let image = frame_image(frame.width, frame.height, frame.bgra);
+                    let image = FrameImage::new(frame.width, frame.height, frame.bgra);
                     if this.update(cx, |p, cx| p.show(image, cx)).is_err() {
                         break;
                     }
@@ -198,14 +199,16 @@ impl CameraPreview {
     fn halt(&mut self, cx: &mut Context<Self>) {
         self.tasks.clear();
         release(self.running.take(), cx);
-        self.retired.extend(self.image.take());
+        self.retired
+            .extend(self.image.take().and_then(FrameImage::retire));
     }
 
-    fn show(&mut self, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
+    fn show(&mut self, image: Option<FrameImage>, cx: &mut Context<Self>) {
         let Some(image) = image else {
             return;
         };
-        self.retired.extend(self.image.replace(image));
+        self.retired
+            .extend(self.image.replace(image).and_then(FrameImage::retire));
         self.state = TestState::On;
         cx.notify();
     }
@@ -232,7 +235,11 @@ impl Render for CameraPreview {
             (Some(image), TestState::On) => div()
                 .debug_selector(|| "settings-calls-preview-frame".into())
                 .size_full()
-                .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                .child(
+                    img(image.paint().clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
                 .into_any_element(),
             (_, state) => {
                 let (icon, color, key) = match state {
@@ -590,7 +597,7 @@ mod tests {
         let preview = cx.new(|cx| CameraPreview::new(None, cx));
         preview.update(cx, |p, cx| {
             for v in 0..50 {
-                p.show(frame_image(2, 2, vec![v; 16]), cx);
+                p.show(FrameImage::new(2, 2, vec![v; 16]), cx);
             }
             assert!(p.image.is_some());
             assert_eq!(p.retired.len(), 0);
