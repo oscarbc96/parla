@@ -2598,6 +2598,52 @@ fn plugin_link_previews() -> Scenario {
     s
 }
 
+/// A pull request card alone, with the buttons the GitHub plugin draws, for
+/// the shots with the pointer resting on it.
+fn plugin_link_preview_hover() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_preview_hover",
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Review please github.com/northwind/parla/pull/385",
+        )],
+    );
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let list = t.id(
+        0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vcaption("northwind/parla · #385"));
+    t.add(body, vheading("Parla Light and Parla Dark brand themes"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "checkout",
+        vbutton("gh pr checkout 385", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "pull-request",
+        url: "https://github.com/northwind/parla/pull/385",
+        plugin: "GitHub",
+        state: PluginPreviewState::Ready(t.arc()),
+    }];
+    s
+}
+
 /// The Notion page card: kind, title, edit line, then Open in Notion and
 /// Open panel.
 fn notion_card_page() -> Arc<ViewTree> {
@@ -8080,6 +8126,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_link_preview_hover(),
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),

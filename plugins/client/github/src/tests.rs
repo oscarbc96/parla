@@ -781,6 +781,28 @@ fn issue_card() {
     assert_eq!(rendered.cache_seconds, 60);
 }
 
+/// The card is one selectable list row, so the host tints all of it and a
+/// click opens the issue in the browser.
+#[test]
+fn issue_card_opens_the_issue_in_the_browser() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let tree = render_in(&fake, ISSUE_URL).tree;
+    let id = format!("open|{ISSUE_URL}");
+    let list = tree
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.kind, NodeKind::List(l) if l.selectable))
+        .expect("a selectable list");
+    assert_eq!(list.id.as_deref(), Some(id.as_str()));
+    select_card(&fake, &id).unwrap();
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::OpenUrl { url } if url == ISSUE_URL))
+    );
+}
+
 #[test]
 fn closed_issue_without_assignees() {
     let fake = host();

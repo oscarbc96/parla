@@ -513,6 +513,31 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
     }
 }
 
+/// The pointer on a pull request card: beside its buttons the whole card
+/// tints; on the ghost button that button still shows its own hover.
+fn card_hover(name: &str, at: (f32, f32)) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let opts = StageOptions {
+            pointer_at: Some(at),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn plugin_link_preview_card_hover() {
+    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+}
+
+#[test]
+fn plugin_link_preview_button_hover() {
+    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+}
+
 #[test]
 fn tooltip_over_audio() {
     tooltip_over("tooltip_over_audio", "audio", 352.0);
