@@ -13,6 +13,7 @@ mod caps;
 mod channel_admin;
 mod code_fence;
 mod collections;
+mod demo_workspace;
 mod draft_spans;
 mod drafts;
 mod fake_provider;

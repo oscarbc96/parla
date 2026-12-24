@@ -344,6 +344,31 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
   });
 });
 
+describe("nightly CI and release PRs", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+
+  test("a nightly run does everything, in its own queue", () => {
+    // Not a push or a pull request, so `changes` passes --all.
+    expect(ci.on.schedule).toEqual([{ cron: "23 2 * * *" }]);
+    // A group keeps one pending run: a nightly in the main queue would replace a pending push run.
+    expect(ci.concurrency.group).toContain("github.event_name == 'schedule' && '-nightly'");
+  });
+
+  test("changes exports version_only and reads the branch only for same-repository pull requests", () => {
+    expect(ci.jobs.changes.outputs.version_only).toBe("${{ steps.map.outputs.version_only }}");
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.env.HEAD_REF).toBe("${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}");
+    expect(map.run).toContain('--head-ref "$HEAD_REF"');
+  });
+
+  test("a pull request is diffed against the base its merge commit was built on", () => {
+    // `pull_request.base.sha` can be older than the main that was merged, which
+    // would count main's own commits as the pull request's changes.
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.run).toContain("bun scripts/changes.ts --base 'HEAD^1' --head-ref \"$HEAD_REF\" --github-output");
+  });
+});
+
 describe("lean pushes to main", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
 
@@ -397,6 +422,12 @@ describe("site turbo tasks", () => {
 });
 
 describe("ci matrices", () => {
+  // `fromJSON(version_only == 'true' && '<Linux legs>' || '<all legs>')`.
+  const legsOf = (job: any): any[][] => {
+    const expr = String(job.strategy.matrix.include);
+    expect(expr).toContain("needs.changes.outputs.version_only == 'true'");
+    return expr.match(/'(\[[^']*\])'/g)!.map((x) => JSON.parse(x.slice(1, -1)));
+  };
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
   const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
@@ -432,13 +463,15 @@ describe("ci matrices", () => {
   });
 
   test("test runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
-    const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
+    const [versionOnly, include] = legsOf(ci.jobs.test);
     expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
       { os: "ubuntu-latest", "test-profile": "ci", visual: false },
       { os: "macos-latest", "test-profile": "ci-macos", visual: true },
       { os: "windows-latest", "test-profile": "ci-windows", visual: false },
     ]);
+    // A version-only release PR runs Linux alone.
+    expect(versionOnly).toEqual([include[0]]);
     const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
     const test = ci.jobs.test.steps.find((s: any) => s.name === "Test");
@@ -452,7 +485,8 @@ describe("ci matrices", () => {
   test("macOS renders inside its test job, Linux and Windows in their own ui job", () => {
     // macOS runners are scarce, so one job compiles the tree once there. Only `ci-ok` is required.
     // The partitions of one OS must cover the whole suite: 1/n to n/n.
-    const legs = ci.jobs.ui.strategy.matrix.include as { os: string; partition: string }[];
+    const [versionOnly, legs] = legsOf(ci.jobs.ui);
+    expect(versionOnly.map((l: any) => l.os)).toEqual(["ubuntu-latest"]);
     expect(legs.map((l) => `${l.os} ${l.partition}`)).toEqual([
       "ubuntu-latest count:1/1",
       "windows-latest count:1/2",
@@ -460,7 +494,7 @@ describe("ci matrices", () => {
     ]);
     expect(ci.jobs.ui.steps.find((s: any) => s.name === "Visual tests").run).toBe('mise run test:visual -- --partition "$PARTITION"');
     for (const s of ci.jobs.ui.steps.filter((s: any) => /test:(visual|e2e)/.test(s.run ?? ""))) expect(s.shell).toBe("bash");
-    const include = ci.jobs.test.strategy.matrix.include;
+    const include = legsOf(ci.jobs.test)[1];
     expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest"]);
     const steps: any[] = ci.jobs.test.steps;
     const names = steps.map((s) => s.name);
