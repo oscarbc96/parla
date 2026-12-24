@@ -22,7 +22,7 @@ pub const ZOOM_MAX: f32 = ZOOM_STEPS[ZOOM_STEPS.len() - 1];
 const EPS: f32 = 0.001;
 
 /// Glyphs of the zoom group's buttons.
-pub const ZOOM_OUT_ICON: IconName = IconName::ChevDown;
+pub const ZOOM_OUT_ICON: IconName = IconName::Minus;
 pub const ZOOM_IN_ICON: IconName = IconName::Plus;
 
 /// Image types the viewer decodes from the original file.

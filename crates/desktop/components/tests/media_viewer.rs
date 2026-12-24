@@ -7,9 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ::media::{MediaError, MediaFetcher, VIEWER_KEEP, ViewerCache, ViewerState};
-use components::media_viewer::{
-    Gallery, ViewState, ZOOM_IN_ICON, ZOOM_OUT_ICON, Zoom, source,
-};
+use components::media_viewer::{Gallery, ViewState, ZOOM_IN_ICON, ZOOM_OUT_ICON, Zoom, source};
 use components::{IconName, Timeline, TimelineSource};
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
