@@ -85,7 +85,7 @@ export const en: Ui = {
       },
       {
         title: "Quiet notifications",
-        text: "Pause a workspace's notifications, set a level per conversation, and mute chats so only direct mentions notify. A notification says who and where.",
+        text: "Pause notifications for a workspace, set a level per conversation, and mute chats so only direct mentions notify. A notification says who and where.",
         linkText: "Notification rules",
       },
       {

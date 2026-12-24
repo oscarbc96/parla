@@ -49,7 +49,7 @@ export const en: Marketing = {
           },
           {
             title: "Quiet notifications",
-            text: "Pause a workspace's notifications, set a level per conversation, and mute chats so only direct mentions notify.",
+            text: "Pause notifications for a workspace, set a level per conversation, and mute chats so only direct mentions notify.",
             linkText: "Notifications",
           },
           {
