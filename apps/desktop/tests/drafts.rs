@@ -260,6 +260,7 @@ fn switcher(view: &Entity<RootView>, cx: &mut VisualTestContext) -> (SwitchScope
                 SwitchTarget::Person(_) => format!("p:{}", i.label),
                 SwitchTarget::Thread(_) | SwitchTarget::File(_) => format!("r:{}", i.label),
                 SwitchTarget::NewGroup => "new-group".to_string(),
+                SwitchTarget::Go(_) => format!("go:{}", i.label),
             })
             .collect();
         (d.scope(), labels)

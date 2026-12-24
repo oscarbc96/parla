@@ -158,3 +158,6 @@ slash-plugin-failed = { $plugin } no ha pogut executar /{ $name }: { $error }
 slash-plugin-args-too-long = /{ $name } admet com a màxim { $max } bytes d'arguments
 slash-note-label = { $plugin }, només ho veus tu
 slash-note-dismiss = Descarta
+composer-code-language = Llenguatge d'aquest bloc de codi: { $language }
+composer-code-language-search = Cerca llenguatges
+composer-code-language-none = Cap llenguatge coincideix

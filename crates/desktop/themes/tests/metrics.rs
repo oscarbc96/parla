@@ -157,6 +157,8 @@ fn layout_matches_tokens() {
             ("sidebar-max", LAYOUT_SIDEBAR_MAX),
             ("sidebar-collapse", LAYOUT_SIDEBAR_COLLAPSE),
             ("detail-panel", LAYOUT_DETAIL_PANEL),
+            ("detail-panel-min", LAYOUT_DETAIL_PANEL_MIN),
+            ("detail-panel-max", LAYOUT_DETAIL_PANEL_MAX),
             ("lock-text", LAYOUT_LOCK_TEXT),
             ("composer-min", LAYOUT_COMPOSER_MIN),
             ("row-compact", LAYOUT_ROW_COMPACT),
@@ -244,8 +246,6 @@ fn layout_matches_tokens() {
             ("clip-thumb-height", LAYOUT_CLIP_THUMB_HEIGHT),
             ("rec-dot", LAYOUT_REC_DOT),
             ("wave-bar", LAYOUT_WAVE_BAR),
-            ("pdf-page-width", LAYOUT_PDF_PAGE_WIDTH),
-            ("pdf-page-height", LAYOUT_PDF_PAGE_HEIGHT),
             ("caret", LAYOUT_CARET),
             ("field-xs", LAYOUT_FIELD_XS),
             ("field-sm", LAYOUT_FIELD_SM),
@@ -269,6 +269,8 @@ fn layout_matches_tokens() {
             ("dialog-sm", LAYOUT_DIALOG_SM),
             ("call-card-max", LAYOUT_CALL_CARD_MAX),
             ("call-title-min", LAYOUT_CALL_TITLE_MIN),
+            ("attachment-tile-width", LAYOUT_ATTACHMENT_TILE_WIDTH),
+            ("attachment-tile-height", LAYOUT_ATTACHMENT_TILE_HEIGHT),
             ("video-tile", LAYOUT_VIDEO_TILE),
             ("video-tile-width", LAYOUT_VIDEO_TILE_WIDTH),
             ("video-stage", LAYOUT_VIDEO_STAGE),
@@ -326,6 +328,7 @@ fn layout_matches_tokens() {
             ("code-viewer-status", LAYOUT_CODE_VIEWER_STATUS),
             ("code-viewer-find-input", LAYOUT_CODE_VIEWER_FIND_INPUT),
             ("code-viewer-find-count", LAYOUT_CODE_VIEWER_FIND_COUNT),
+            ("code-viewer-narrow", LAYOUT_CODE_VIEWER_NARROW),
             ("window-audit-width", LAYOUT_WINDOW_AUDIT_WIDTH),
             ("window-audit-height", LAYOUT_WINDOW_AUDIT_HEIGHT),
             ("window-confirm-min-width", LAYOUT_WINDOW_CONFIRM_MIN_WIDTH),
@@ -556,4 +559,11 @@ fn px_const_context_works() {
 #[test]
 fn header_total_is_the_strip_plus_the_tab_row() {
     assert_eq!(LAYOUT_HEADER_TOTAL, LAYOUT_HEADER + LAYOUT_TAB_HEIGHT);
+}
+
+#[test]
+fn shares_match_tokens() {
+    let root = tokens();
+    let v = raw(&root, &["share"], "popup-height").as_f64().unwrap() as f32;
+    assert_eq!(SHARE_POPUP_HEIGHT, v, "share.popup-height");
 }

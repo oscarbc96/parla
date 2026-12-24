@@ -33,7 +33,7 @@ licence field.
 | `assets/brand/logo*.svg` | Parla logo | Original | MPL-2.0 | `NOTICE` |
 | `assets/icons/app/*.png`, `Parla.icon`, `Assets.car` | App icons, and the macOS 26 icon bundle with its compiled catalog | Generated from the logo | MPL-2.0 | `NOTICE` |
 | `assets/icons/tray/*` | Tray icons | Generated from the logo | MPL-2.0 | `NOTICE` |
-| `assets/icons/ui/*.svg` | 102 line icons | Original, drawn for Parla | MPL-2.0 | `NOTICE` |
+| `assets/icons/ui/*.svg` | 106 line icons | Original, drawn for Parla | MPL-2.0 | `NOTICE` |
 | `assets/themes/*.json` | Built-in themes | Original | MPL-2.0 | `NOTICE` |
 | `assets/keymaps/*.json` | Default keymaps | Original, Zed file format | MPL-2.0 | `NOTICE` |
 | `assets/settings/*` | Settings templates | Original | MPL-2.0 | `NOTICE` |
@@ -100,10 +100,10 @@ includes the licence texts in the bundled `NOTICE`.
 Vendored source is covered by its own notice: the Chime signalling protobuf
 in `crates/desktop/chime_signal` (Apache-2.0, `crates/desktop/chime_signal/NOTICE`) and the
 gpui-ce text system in `crates/desktop/ui_testing` (Apache-2.0,
-`crates/desktop/ui_testing/NOTICE`). `gpui-fast` and `gpui-fast-web` are vendored
-unmodified from crates.io under `third_party/gpui` (Apache-2.0, the `LICENSE`
+`crates/desktop/ui_testing/NOTICE`). `gpui-fast`, `gpui-fast-web` and
+`gpui-fast-macos` are vendored from crates.io under `third_party/gpui` (Apache-2.0, the `LICENSE`
 file in each crate, no upstream NOTICE); the build change is explained in
-`third_party/gpui/README.md`. A Parla change to either crate is a patch in
+`third_party/gpui/README.md`. A Parla change to any of them is a patch in
 `third_party/gpui/patches`, which states the modification as Apache-2.0 section
 4(b) asks. The directory is not a workspace member and keeps its upstream
 licence, not `MPL-2.0`.

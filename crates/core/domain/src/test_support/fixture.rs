@@ -153,10 +153,10 @@ fn perf_workspace_as(id: &str, name: &str, seed: u64) -> FakeProvider {
             "Team updates and the <https://example.com/handbook|handbook>, see <#C0001|general> :tada:",
         );
         p.add_conversation(c);
-        // History is built when a conversation is first read: 20,000 messages
-        // held up front would be a large slice of the idle memory budget that
-        // belongs to the (fake) server, not to Parla.
-        p.add_lazy_messages(
+        // History is built for each read and never kept: 20,000 held messages
+        // would be a large slice of the idle memory budget (about 1 KB each)
+        // that belongs to the (fake) server, not to Parla.
+        p.add_generated_messages(
             &crate::ConversationId(Arc::from(conversation_id(i))),
             move || conversation_history(seed, i),
         );

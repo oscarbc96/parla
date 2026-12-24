@@ -1958,3 +1958,63 @@ async fn no_store_write_is_attempted_while_lean(cx: &mut TestAppContext) {
     assert!(!log.contains("draft save failed"), "{log}");
     assert!(!log.contains("outbox write failed"), "{log}");
 }
+
+/// One launch over `dir` with `keys`: opens C1, waits until its message is on
+/// disk, then quits. Returns the store health that launch saw.
+fn launch(
+    cx: &mut TestAppContext,
+    e: &Env,
+    dir: &std::path::Path,
+    keys: &Arc<MemoryKeySource>,
+) -> StoreHealth {
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: dir.to_path_buf(),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    let s = start(cx, e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    let health = s.read_with(cx, |s, _| s.store_health());
+    if health == StoreHealth::Ok {
+        s.update(cx, |s, cx| s.open(cid("C1"), cx));
+        settle_until(cx, |_| {
+            block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+        });
+    }
+    drop(s);
+    cx.run_until_parked();
+    db.shutdown(); // a real quit closes the store
+    health
+}
+
+/// PAR-148: a release build keeps store keys in the keychain and a debug build
+/// in the development credentials file. Both used `<data>/store`, so whichever
+/// ran second met a file sealed with the other's key: "store unreadable" on
+/// every launch, every conversation loaded from the server. Each key backend
+/// now has its own store directory.
+#[gpui::test]
+async fn release_and_dev_builds_each_reopen_their_own_cache(cx: &mut TestAppContext) {
+    use parla::dev_credentials::{Backend, store_dir};
+    let e = env();
+    let data = e.dir.path();
+    // Two key sources that never share a key, like the keychain and the file.
+    let keychain = Arc::new(MemoryKeySource::default());
+    let dev_file = Arc::new(MemoryKeySource::default());
+    let release = store_dir(data, Backend::Keychain);
+    let dev = store_dir(data, Backend::DevFile);
+
+    assert_eq!(launch(cx, &e, &release, &keychain), StoreHealth::Ok);
+    assert_eq!(
+        launch(cx, &e, &dev, &dev_file),
+        StoreHealth::Ok,
+        "the dev build opens its own cache, not the release build's"
+    );
+    // Both reopen their cache on the next launch, in either order.
+    assert_eq!(launch(cx, &e, &release, &keychain), StoreHealth::Ok);
+    assert_eq!(launch(cx, &e, &dev, &dev_file), StoreHealth::Ok);
+}

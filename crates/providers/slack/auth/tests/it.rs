@@ -8,6 +8,7 @@ mod accounts_m3;
 mod call;
 mod capture;
 mod chooser;
+mod legacy;
 mod parse;
 mod policy;
 mod sequence;

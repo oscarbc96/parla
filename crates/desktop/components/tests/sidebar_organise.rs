@@ -235,6 +235,23 @@ fn the_section_menu_renames_moves_and_deletes(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("sidebar-row-C2").is_some());
 }
 
+#[gpui::test]
+fn the_section_menu_opens_at_the_pointer(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, vec![focus(1, "Focus", &["C2"])]);
+    let b = vcx.debug_bounds("sidebar-section-custom-1").unwrap();
+    let at = gpui::point(b.left() + gpui::px(41.0), b.center().y);
+    vcx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    vcx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    redraw(vcx);
+    let menu = vcx.debug_bounds("sidebar-section-menu").expect("the menu");
+    assert!(
+        (menu.origin.x - at.x).abs() <= gpui::px(1.0)
+            && (menu.origin.y - at.y).abs() <= gpui::px(1.0),
+        "menu at {:?}, clicked {at:?}",
+        menu.origin
+    );
+}
+
 fn drag(vcx: &mut VisualTestContext, from: &'static str, to: &'static str) {
     let a = vcx.debug_bounds(from).unwrap().center();
     let b = vcx.debug_bounds(to).unwrap().center();
@@ -445,4 +462,22 @@ fn the_new_section_field_follows_a_short_list(cx: &mut TestAppContext) {
         field.bottom() < window_h - gpui::px(100.0),
         "not at the foot"
     );
+}
+
+#[gpui::test]
+fn the_section_menu_items_are_named(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, vec![focus(1, "Focus", &["C2"])]);
+    let head = view.read_with(vcx, |v, _| {
+        v.section_focus(components::SidebarSection::Custom(1))
+    });
+    vcx.update(|w, cx| w.focus(&head, cx));
+    redraw(vcx);
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    let names = common::menu_item_names(vcx);
+    for name in ["Rename", "Delete section"] {
+        assert!(names.iter().any(|n| n.starts_with(name)), "{names:?}");
+    }
 }

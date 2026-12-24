@@ -51,6 +51,7 @@ pub fn run_menu(
         MenuAction::ConvertToDraft => (api::convert_to_draft(&facts.node), "pr-done-draft"),
         MenuAction::Close => (api::close(repo, number), "pr-done-closed"),
         MenuAction::RerunFailed => (api::rerun_failed(repo, facts.run?), "pr-done-rerun"),
+        MenuAction::Reopen => (api::reopen(repo, number), "pr-done-reopened"),
         MenuAction::CopyBranch => return None,
     })
 }

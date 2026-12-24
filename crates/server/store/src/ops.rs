@@ -626,9 +626,9 @@ fn conversations_where(
     conn: &Connection,
     viewer: &str,
     cond: &str,
-    args: &[&dyn rusqlite::ToSql],
+    args: &[&dyn crate::db::ToSql],
 ) -> Result<Vec<Conversation>> {
-    let mut bound: Vec<&dyn rusqlite::ToSql> = vec![&viewer];
+    let mut bound: Vec<&dyn crate::db::ToSql> = vec![&viewer];
     bound.extend_from_slice(args);
     let mut out: Vec<Conversation> = {
         let mut st = conn.prepare_cached(&format!(

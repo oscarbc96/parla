@@ -1082,6 +1082,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .id(("aggregate-ws-item", n))
                     .debug_selector(move || format!("aggregate-ws-item-{n}"))
                     .role(gpui::Role::MenuItem)
+                    .aria_label(name.clone())
                     .h(m::LAYOUT_MENU_ROW)
                     .px(m::SPACE_5)
                     .flex()
@@ -1105,6 +1106,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .snap_to_window_with_margin(m::SPACE_2)
                     .child(menu),
             )
+            .beyond_window()
         });
         div()
             .relative()

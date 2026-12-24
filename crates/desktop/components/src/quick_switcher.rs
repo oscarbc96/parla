@@ -2,6 +2,7 @@
 //! workspace, or back to a thread or file opened lately.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::truncate::Ellipsize as _;
 use domain::{ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, UserId};
@@ -20,6 +21,7 @@ use themes::metrics::{
 use crate::emoji_picker::fuzzy_score;
 use crate::icon::{Icon, IconName};
 use crate::picker::{Picker, PickerDelegate};
+use crate::sidebar::SidebarView;
 
 actions!(workspace, [QuickSwitch, GoBack, GoForward]);
 
@@ -34,6 +36,31 @@ pub enum SwitchTarget {
     /// The "Message several people" action row of New message: it opens a
     /// picker, not a conversation, so it is never a recent.
     NewGroup,
+    /// A place or command of the app (screens, Settings, plugins, workspaces).
+    Go(Destination),
+}
+
+/// Somewhere ⌘K can jump to that is not a conversation, person, thread or file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Destination {
+    /// A sidebar screen.
+    Screen(SidebarView),
+    /// A Settings page, by its stable id.
+    SettingsPage(&'static str),
+    /// A section heading of a Settings page: the page id and the heading's key.
+    SettingsSection(&'static str, &'static str),
+    /// A saved (Later) message.
+    Saved(MessageId),
+    /// An open plugin panel, by its view id.
+    Panel(Arc<str>),
+    /// A global app shortcut, by its id.
+    Shortcut(Arc<str>),
+    /// Another signed-in workspace (the row's `workspace`).
+    Workspace,
+    /// The advanced search screen.
+    AdvancedSearch,
+    /// The last row: search messages for the query.
+    Search(SharedString),
 }
 
 /// What the switcher was opened for: the host builds the items to match, the
@@ -66,6 +93,9 @@ pub enum SwitchKind {
     File,
     /// The "Message several people" action row.
     NewGroup,
+    /// A destination, with its own icon. Listed for an empty query only once
+    /// opened.
+    Icon(IconName),
 }
 
 /// The section a row is drawn under.
@@ -77,7 +107,18 @@ pub enum SwitchGroup {
     Recent,
     /// Action rows (no heading), drawn before every section.
     Actions,
+    Screens,
+    Settings,
+    Threads,
+    Saved,
+    Plugins,
+    Workspaces,
+    /// The "Search messages for" row (no heading), after every section.
+    Search,
 }
+
+/// How many [`SwitchGroup`]s there are.
+const GROUPS: usize = 11;
 
 impl SwitchGroup {
     fn index(self) -> usize {
@@ -86,6 +127,13 @@ impl SwitchGroup {
             SwitchGroup::People => 1,
             SwitchGroup::Recent => 2,
             SwitchGroup::Actions => 3,
+            SwitchGroup::Screens => 4,
+            SwitchGroup::Settings => 5,
+            SwitchGroup::Threads => 6,
+            SwitchGroup::Saved => 7,
+            SwitchGroup::Plugins => 8,
+            SwitchGroup::Workspaces => 9,
+            SwitchGroup::Search => 10,
         }
     }
 
@@ -95,6 +143,20 @@ impl SwitchGroup {
             SwitchGroup::Actions => 0,
             other => other.index() + 1,
         }
+    }
+
+    /// A section only destinations fill: with one among the matches, sections
+    /// are ordered by their best match instead.
+    fn is_destination(self) -> bool {
+        matches!(
+            self,
+            SwitchGroup::Screens
+                | SwitchGroup::Settings
+                | SwitchGroup::Threads
+                | SwitchGroup::Saved
+                | SwitchGroup::Plugins
+                | SwitchGroup::Workspaces
+        )
     }
 }
 
@@ -125,6 +187,9 @@ pub struct SwitchItem {
     pub meta: SharedString,
     /// Byte ranges of `label` that match the query, built with the matches.
     pub highlights: Vec<Range<usize>>,
+    /// Lowercase text that also matches (every query word must be in it), such
+    /// as a whole message; empty for most rows.
+    pub keywords: SharedString,
 }
 
 /// Most matches kept; the picker shows a window of them.
@@ -254,7 +319,31 @@ fn recent_item(
         group: SwitchGroup::Recent,
         meta: SharedString::default(),
         highlights: Vec::new(),
+        keywords: SharedString::default(),
     }
+}
+
+/// A destination row. `text` is also matched by its words (a message body);
+/// `context` is the subtle line after the name.
+pub fn destination_item(
+    workspace: WorkspaceKey,
+    workspace_name: SharedString,
+    target: SwitchTarget,
+    label: String,
+    icon: IconName,
+    context: Option<SharedString>,
+    text: &str,
+) -> SwitchItem {
+    let mut item = recent_item(
+        workspace,
+        workspace_name,
+        target,
+        label,
+        SwitchKind::Icon(icon),
+        context,
+    );
+    item.keywords = text.to_lowercase().into();
+    item
 }
 
 /// A person's subtle line: their job title and local time, when known.
@@ -287,6 +376,10 @@ pub fn person_context(
 /// workspace first.
 pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usize> {
     let query = query.trim();
+    let lower = query.to_lowercase();
+    let in_text = |it: &SwitchItem| {
+        !it.keywords.is_empty() && lower.split_whitespace().all(|w| it.keywords.contains(w))
+    };
     let recent_pos = |it: &SwitchItem| {
         recent
             .iter()
@@ -299,7 +392,11 @@ pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usiz
             let fuzzy = if query.is_empty() {
                 0
             } else {
-                i64::from(fuzzy_score(query, &it.label)?)
+                match fuzzy_score(query, &it.label) {
+                    Some(score) => i64::from(score),
+                    None if in_text(it) => 0,
+                    None => return None,
+                }
             };
             let recent = recent_pos(it);
             let bonus = if query.is_empty() {
@@ -331,7 +428,20 @@ fn group_for(it: &SwitchItem, recent: &[RecentKey]) -> SwitchGroup {
     {
         return SwitchGroup::Recent;
     }
+    if let SwitchTarget::Go(d) = &it.target {
+        return match d {
+            Destination::Screen(_) | Destination::AdvancedSearch => SwitchGroup::Screens,
+            Destination::SettingsPage(_) | Destination::SettingsSection(..) => {
+                SwitchGroup::Settings
+            }
+            Destination::Saved(_) => SwitchGroup::Saved,
+            Destination::Panel(_) | Destination::Shortcut(_) => SwitchGroup::Plugins,
+            Destination::Workspace => SwitchGroup::Workspaces,
+            Destination::Search(_) => SwitchGroup::Search,
+        };
+    }
     match it.kind {
+        SwitchKind::Icon(_) => SwitchGroup::Threads,
         SwitchKind::Channel | SwitchKind::PrivateChannel => SwitchGroup::Channels,
         SwitchKind::Thread | SwitchKind::File => SwitchGroup::Recent,
         SwitchKind::NewGroup => SwitchGroup::Actions,
@@ -418,7 +528,9 @@ pub struct SwitchDelegate {
     recent: Vec<RecentKey>,
     matches: Vec<SwitchItem>,
     /// How many matches each section holds, in [`SwitchGroup`] order.
-    group_counts: [usize; 4],
+    group_counts: [usize; GROUPS],
+    /// Where the "Search messages for" row goes; `None` offers none.
+    search: Option<WorkspaceKey>,
     chosen: Option<SwitchItem>,
     /// The query the matches were computed for is empty.
     query_empty: bool,
@@ -437,7 +549,8 @@ impl SwitchDelegate {
             found: Vec::new(),
             recent,
             matches: Vec::new(),
-            group_counts: [0; 4],
+            group_counts: [0; GROUPS],
+            search: None,
             chosen: None,
             query_empty: true,
             on_paste: None,
@@ -451,6 +564,19 @@ impl SwitchDelegate {
     pub fn with_scope(mut self, scope: SwitchScope) -> Self {
         self.scope = scope;
         self
+    }
+
+    /// A non-empty query ends with "Search messages for <query>", opened in
+    /// `workspace`.
+    pub fn with_search_row(mut self, workspace: WorkspaceKey) -> Self {
+        self.search = Some(workspace);
+        self
+    }
+
+    /// Everything the switcher matches against.
+    #[doc(hidden)]
+    pub fn items(&self) -> &[SwitchItem] {
+        &self.items
     }
 
     pub fn scope(&self) -> SwitchScope {
@@ -478,26 +604,58 @@ impl SwitchDelegate {
         let mut matches: Vec<SwitchItem> = rank(&self.items, query, &self.recent)
             .into_iter()
             .filter(|&i| !people_only || person(&self.items[i]))
+            // With nothing typed, a destination shows only once opened.
+            .filter(|&i| {
+                let it = &self.items[i];
+                !query.trim().is_empty()
+                    || !matches!(it.kind, SwitchKind::Icon(_))
+                    || self
+                        .recent
+                        .iter()
+                        .any(|(w, t)| *w == it.workspace && *t == it.target)
+            })
             .take(MAX_MATCHES)
             .map(|i| self.items[i].clone())
             .collect();
-        // Found channels follow what the user is in.
+        // Found channels follow what the user is in, and go ahead of a
+        // destination that matches worse than the channel's name.
         let room = MAX_MATCHES.saturating_sub(matches.len());
         if !people_only {
-            matches.extend(
-                rank(&self.found, query, &[])
-                    .into_iter()
-                    .take(room)
-                    .map(|i| self.found[i].clone()),
-            );
+            for i in rank(&self.found, query, &[]).into_iter().take(room) {
+                let found = self.found[i].clone();
+                let score = fuzzy_score(query.trim(), &found.label);
+                let at = matches
+                    .iter()
+                    .position(|m| {
+                        matches!(m.kind, SwitchKind::Icon(_))
+                            && fuzzy_score(query.trim(), &m.label) < score
+                    })
+                    .unwrap_or(matches.len());
+                matches.insert(at, found);
+            }
         }
         for it in &mut matches {
             it.group = group_for(it, &self.recent);
             it.highlights = highlight_ranges(query, it.label.as_ref());
         }
         // Group first, keeping the ranking inside each section.
-        matches.sort_by_key(|it| it.group.order());
-        self.group_counts = [0; 4];
+        if !query.trim().is_empty() && matches.iter().any(|it| it.group.is_destination()) {
+            let mut first = [usize::MAX; GROUPS];
+            for (at, it) in matches.iter().enumerate() {
+                let slot = &mut first[it.group.index()];
+                *slot = (*slot).min(at);
+            }
+            matches.sort_by_key(|it| {
+                (
+                    it.group != SwitchGroup::Actions,
+                    first[it.group.index()],
+                    it.group.order(),
+                )
+            });
+        } else {
+            matches.sort_by_key(|it| it.group.order());
+        }
+        self.group_counts = [0; GROUPS];
         for it in &matches {
             self.group_counts[it.group.index()] += 1;
         }
@@ -520,6 +678,10 @@ impl SwitchDelegate {
             tokens.text_subtle
         };
         match it.kind {
+            SwitchKind::Icon(icon) => Icon::new(icon)
+                .size(ICON_SIZE_MD)
+                .color(color)
+                .into_any_element(),
             SwitchKind::Channel => Icon::new(IconName::Hash)
                 .size(ICON_SIZE_MD)
                 .color(color)
@@ -614,6 +776,24 @@ impl PickerDelegate for SwitchDelegate {
             self.not_joined = mark.into_owned().into();
         }
         self.refresh(query);
+        let typed = query.trim();
+        if !typed.is_empty()
+            && self.scope == SwitchScope::All
+            && let Some(workspace) = self.search.clone()
+        {
+            let label = t!(cx, "switcher-search-messages", query = typed).into_owned();
+            let mut row = destination_item(
+                workspace,
+                SharedString::default(),
+                SwitchTarget::Go(Destination::Search(typed.to_string().into())),
+                label,
+                IconName::Search,
+                None,
+                "",
+            );
+            row.group = SwitchGroup::Search;
+            self.matches.push(row);
+        }
         let not_joined = self.not_joined.clone();
         for it in &mut self.matches {
             it.meta = meta(it, &not_joined, cx);
@@ -626,7 +806,9 @@ impl PickerDelegate for SwitchDelegate {
 
     fn render_group(&self, i: usize, cx: &mut App) -> Option<AnyElement> {
         let it = self.matches.get(i)?;
-        if it.group == SwitchGroup::Actions || (i > 0 && self.matches[i - 1].group == it.group) {
+        if matches!(it.group, SwitchGroup::Actions | SwitchGroup::Search)
+            || (i > 0 && self.matches[i - 1].group == it.group)
+        {
             return None;
         }
         let tokens = themes::parla_tokens(cx.theme());
@@ -634,7 +816,13 @@ impl PickerDelegate for SwitchDelegate {
             SwitchGroup::Channels => t!(cx, "switcher-group-channels"),
             SwitchGroup::People => t!(cx, "switcher-group-people"),
             SwitchGroup::Recent => t!(cx, "switcher-group-recent"),
-            SwitchGroup::Actions => return None,
+            SwitchGroup::Screens => t!(cx, "switcher-group-screens"),
+            SwitchGroup::Settings => t!(cx, "switcher-group-settings"),
+            SwitchGroup::Threads => t!(cx, "switcher-group-threads"),
+            SwitchGroup::Saved => t!(cx, "switcher-group-saved"),
+            SwitchGroup::Plugins => t!(cx, "switcher-group-plugins"),
+            SwitchGroup::Workspaces => t!(cx, "switcher-group-workspaces"),
+            SwitchGroup::Actions | SwitchGroup::Search => return None,
         }
         .into_owned()
         .to_uppercase()

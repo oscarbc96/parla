@@ -1147,7 +1147,7 @@ fn snooze_button<S: RemindersSource + 'static>(
 }
 
 /// The snooze presets of reminder `id`: a column menu on the elevated ground,
-/// anchored by its top right corner under the Snooze button and kept inside
+/// anchored by its top right corner under the Snooze button. It may extend past
 /// the window. A press outside closes it.
 fn snooze_menu<S: RemindersSource + 'static>(
     n: usize,
@@ -1211,6 +1211,7 @@ fn snooze_menu<S: RemindersSource + 'static>(
             .snap_to_window_with_margin(SPACE_2)
             .child(menu),
     )
+    .beyond_window()
 }
 
 impl<S: RemindersSource + 'static> Focusable for RemindersView<S> {

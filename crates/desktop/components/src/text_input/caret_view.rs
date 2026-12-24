@@ -30,6 +30,8 @@ pub(crate) struct Caret {
     at: Rc<Cell<Placed>>,
     /// Where the last paint drew it.
     painted: Rc<Cell<Placed>>,
+    /// Restarted, and not drawn since.
+    restarted: Rc<Cell<bool>>,
 }
 
 /// The caret and the box clipping it, in window coordinates.
@@ -42,10 +44,17 @@ pub(crate) type Placed = Option<(Bounds<Pixels>, Bounds<Pixels>)>;
 pub(crate) struct Slot {
     at: Rc<Cell<Placed>>,
     painted: Rc<Cell<Placed>>,
+    restarted: Rc<Cell<bool>>,
     caret: WeakEntity<Caret>,
 }
 
 impl Slot {
+    /// Whether the blink was restarted and the caret not drawn since: the
+    /// frame being drawn then shows it solid, and needs no other after it.
+    pub(crate) fn restarted(&self) -> bool {
+        self.restarted.get()
+    }
+
     /// Records where the caret goes. When this frame replayed the caret's
     /// last paint elsewhere, it is drawn again once the frame is done.
     pub(crate) fn place(&self, at: Placed, cx: &mut App) {
@@ -66,6 +75,7 @@ impl Slot {
 /// A caret for the input focused by `focus`, and its slot.
 pub(crate) fn new(focus: FocusHandle, cx: &mut App) -> (Entity<Caret>, Slot) {
     let (at, painted) = (Rc::<Cell<Placed>>::default(), Rc::<Cell<Placed>>::default());
+    let restarted = Rc::<Cell<bool>>::default();
     let caret = cx.new(|_| Caret {
         focus,
         since: None,
@@ -74,10 +84,12 @@ pub(crate) fn new(focus: FocusHandle, cx: &mut App) -> (Entity<Caret>, Slot) {
         renders: 0,
         at: at.clone(),
         painted: painted.clone(),
+        restarted: restarted.clone(),
     });
     let slot = Slot {
         at,
         painted,
+        restarted,
         caret: caret.downgrade(),
     };
     (caret, slot)
@@ -88,6 +100,7 @@ impl Caret {
     pub(crate) fn restart(&mut self, cx: &mut Context<Self>) {
         self.since = Some(cx.background_executor().now());
         self.timer = None;
+        self.restarted.set(true);
         cx.notify();
     }
 
@@ -113,6 +126,7 @@ impl Caret {
 impl Render for Caret {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
+        self.restarted.set(false);
         let rate = caret::caret_blink(cx);
         // Nothing placed: a selection, or not focused.
         let live = self.at.get().is_some()

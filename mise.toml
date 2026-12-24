@@ -94,24 +94,25 @@ run = "cargo nextest run --workspace --no-tests=pass"
 description = "Test only the crates changed versus a base and their dependents: test:affected -- [--base <ref>] [--list]"
 run = "bun scripts/affected-crates.ts"
 
-# Suites are selected by binary name; add each visual suite to the filter (nextest rejects a regex that matches nothing).
+# Suites are selected with --test, so only those binaries are built; add each new visual suite here. `--workspace`
+# resolves the same dependency features as `test`: with `-p ui_testing` Cargo built GPUI, wgpu and wasmtime again.
 [tasks."test:visual"]
 description = "Run this platform's visual (golden image) tests and the view retention oracle"
-run = "cargo nextest run -p ui_testing --features visual -E 'binary(harness) | binary(visual_components) | binary(retention_oracle)' --no-tests=fail --no-fail-fast"
+run = "cargo nextest run --workspace --features ui_testing/visual --test harness --test visual_components --test retention_oracle --no-tests=fail --no-fail-fast"
 
 [tasks."test:visual:update"]
 description = "Rewrite this platform's visual baselines; review the PNG diff"
 env = { PARLA_VISUAL_UPDATE = "1" }
-run = "cargo nextest run -p ui_testing --features visual -E 'binary(harness) | binary(visual_components)' --no-tests=fail"
+run = "cargo nextest run --workspace --features ui_testing/visual --test harness --test visual_components --no-tests=fail"
 
 [tasks."test:visual:shots"]
 description = "Render every scenario to target/visual/<os>/shots for PR screenshots"
 env = { PARLA_VISUAL_SHOTS = "1" }
-run = "cargo nextest run -p ui_testing --features visual -E 'binary(harness) | binary(visual_components)' --no-tests=fail --no-fail-fast"
+run = "cargo nextest run --workspace --features ui_testing/visual --test harness --test visual_components --no-tests=fail --no-fail-fast"
 
 [tasks."test:e2e"]
 description = "Run end-to-end UI scenarios on FakeProvider"
-run = "cargo nextest run -p ui_testing --features e2e --no-tests=pass"
+run = "cargo nextest run --workspace --features ui_testing/e2e --test no_raw_ids --test text_system --test tooling --no-tests=pass"
 
 [tasks."test:perf"]
 description = "Run timing-sensitive tests (best on an idle machine)"
@@ -171,7 +172,7 @@ run = "bun test ./scripts"
 run_windows = "echo test:repo skipped on Windows: the repo scripts are Unix tooling, tested on Linux"
 
 [tasks."vendor:gpui"]
-description = "Vendor gpui-fast and gpui-fast-web into third_party/gpui from crates.io (sha256 checked): vendor:gpui -- <version> | --check (re-download the pinned version and compare it with UPSTREAM.toml)"
+description = "Vendor gpui-fast, gpui-fast-web and gpui-fast-macos into third_party/gpui from crates.io (sha256 checked): vendor:gpui -- <version> | --check (re-download the pinned version and compare it with UPSTREAM.toml)"
 run = "bun scripts/vendor-gpui.ts"
 
 [tasks."docs:keymap"]

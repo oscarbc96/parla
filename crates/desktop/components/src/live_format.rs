@@ -2,6 +2,7 @@
 //! visible markers. Everything outside the text input still sees marker text (the message
 //! markup), so [`serialize`] and [`parse`] convert between the two.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use domain::ComposedSpan;
@@ -74,6 +75,8 @@ pub struct StyleSpan {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Styles {
     by_kind: [Vec<Range<usize>>; 7],
+    /// The fence language of a code block, by its start.
+    langs: Vec<(usize, &'static str)>,
 }
 
 const INLINE_BESIDE_CODE: [StyleKind; 4] = [
@@ -151,6 +154,16 @@ impl Styles {
         &self.by_kind[kind as usize]
     }
 
+    /// The fence language of the code block starting at `start`.
+    pub fn language(&self, start: usize) -> Option<&'static str> {
+        self.langs.iter().find(|l| l.0 == start).map(|l| l.1)
+    }
+
+    pub fn set_language(&mut self, start: usize, id: Option<&'static str>) {
+        self.langs.retain(|l| l.0 != start);
+        self.langs.extend(id.map(|id| (start, id)));
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = StyleSpan> + '_ {
         StyleKind::ALL.into_iter().flat_map(move |kind| {
             self.ranges(kind).iter().map(move |r| StyleSpan {
@@ -195,6 +208,10 @@ impl Styles {
     /// `insert_with`. Call [`normalize`](Self::normalize) afterwards.
     pub fn on_replace(&mut self, range: Range<usize>, new_len: usize, insert_with: StyleSet) {
         let (a, b) = (range.start, range.end);
+        // Typing at a block's first byte keeps its start.
+        for l in self.langs.iter_mut().filter(|l| l.0 > a) {
+            l.0 = if l.0 >= b { l.0 - (b - a) + new_len } else { a };
+        }
         for kind in StyleKind::ALL {
             let inc = new_len > 0 && insert_with.contains(kind);
             let v = &mut self.by_kind[kind as usize];
@@ -247,6 +264,11 @@ impl Styles {
                 self.remove(r.clone(), k);
             }
         }
+        self.langs.retain_mut(|l| {
+            l.0 = line_start(text, l.0.min(text.len()));
+            blocks.iter().any(|r| r.start == l.0)
+        });
+        self.langs.dedup_by_key(|l| l.0);
         self.by_kind[StyleKind::CodeBlock as usize] = blocks;
         let codes = std::mem::take(&mut self.by_kind[StyleKind::Code as usize]);
         for r in &codes {
@@ -270,6 +292,9 @@ impl Styles {
             if hit {
                 let (s, e) = (s.min(e) - range.start, e.max(s) - range.start);
                 out.add(s..e, sp.kind);
+                if sp.kind == StyleKind::CodeBlock {
+                    out.set_language(s, self.language(sp.range.start));
+                }
             }
         }
         out
@@ -477,7 +502,7 @@ struct Insert {
     class: u8,
     len_key: usize,
     kind_key: u8,
-    text: &'static str,
+    text: Cow<'static, str>,
 }
 
 fn marker(m: &Markers, kind: StyleKind) -> Option<&'static str> {
@@ -558,30 +583,34 @@ pub fn serialize_with(
             class: 2,
             len_key: usize::MAX - (e - s),
             kind_key: kk,
-            text: mk,
+            text: mk.into(),
         });
         ins.push(Insert {
             pos: e,
             class: 1,
             len_key: e - s,
             kind_key: u8::MAX - kk,
-            text: mk,
+            text: mk.into(),
         });
     }
     for r in styles.ranges(StyleKind::CodeBlock) {
+        let text = match styles.language(r.start) {
+            Some(id) => Cow::Owned(format!("```{id}\n")),
+            None => Cow::Borrowed("```\n"),
+        };
         ins.push(Insert {
             pos: r.start,
             class: 0,
             len_key: 0,
             kind_key: 0,
-            text: "```\n",
+            text,
         });
         ins.push(Insert {
             pos: r.end,
             class: 3,
             len_key: 0,
             kind_key: 0,
-            text: "\n```",
+            text: "\n```".into(),
         });
     }
     // An empty first or last line of a quote has no prefix: it would send a stray `>`.
@@ -596,7 +625,7 @@ pub fn serialize_with(
                     class: 0,
                     len_key: 0,
                     kind_key: 1,
-                    text: QUOTE_PREFIX,
+                    text: QUOTE_PREFIX.into(),
                 });
             }
             ls = le + 1;
@@ -609,7 +638,7 @@ pub fn serialize_with(
     let mut spans_out = spans.to_vec();
     for i in &ins {
         out.push_str(&text[at..i.pos]);
-        out.push_str(i.text);
+        out.push_str(&i.text);
         at = i.pos;
         for (sp, orig) in spans_out.iter_mut().zip(spans) {
             if orig.range.start >= i.pos {
@@ -709,9 +738,11 @@ struct Parser<'a> {
     literal: &'a [usize],
     removals: Vec<Range<usize>>,
     adds: Vec<(Range<usize>, StyleKind)>,
+    /// Fence languages, by the block's start.
+    langs: Vec<(usize, &'static str)>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     /// The closer of the pair opened at `i` in the region `..e`, skipping mentions and
     /// whole code runs (their markers are not ours).
     fn find_closer(&self, e: usize, i: usize, m: u8) -> Option<usize> {
@@ -763,10 +794,15 @@ impl Parser<'_> {
         }
     }
 
+    /// What follows the backticks, when `line` opens a fence.
+    fn fence_tag(&self, line: &(usize, usize)) -> Option<&'a str> {
+        let tag = self.text[line.0..line.1].strip_prefix(FENCE)?;
+        (!hits_span(self.spans, line.0..line.1) && self.literal.binary_search(&line.0).is_err())
+            .then_some(tag)
+    }
+
     fn is_fence(&self, line: &(usize, usize)) -> bool {
-        &self.text[line.0..line.1] == FENCE
-            && !hits_span(self.spans, line.0..line.1)
-            && self.literal.binary_search(&line.0).is_err()
+        self.fence_tag(line) == Some("")
     }
 }
 
@@ -832,6 +868,7 @@ fn parse_raw(
         literal,
         removals: Vec::new(),
         adds: Vec::new(),
+        langs: Vec::new(),
     };
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut ls = 0;
@@ -843,10 +880,13 @@ fn parse_raw(
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        let block_end = if p.is_fence(&line) {
-            (i + 2..lines.len()).find(|j| p.is_fence(&lines[*j]))
-        } else {
-            None
+        // A tag is taken only as written, so loading never changes the text.
+        let tag = p
+            .fence_tag(&line)
+            .filter(|tag| tag.is_empty() || domain::code_fence::language_id(tag) == Some(*tag));
+        let block_end = match tag {
+            Some(_) => (i + 2..lines.len()).find(|j| p.is_fence(&lines[*j])),
+            None => None,
         };
         if let Some(j) = block_end {
             flush_run(&mut p, &mut run);
@@ -854,6 +894,9 @@ fn parse_raw(
             p.removals.push(lines[j].0 - 1..lines[j].1);
             p.adds
                 .push((lines[i + 1].0..lines[j - 1].1, StyleKind::CodeBlock));
+            if let Some(id) = tag.and_then(domain::code_fence::language_id) {
+                p.langs.push((lines[i + 1].0, id));
+            }
             i = j + 1;
             continue;
         }
@@ -900,6 +943,9 @@ fn parse_raw(
     for (r, kind) in &p.adds {
         styles.add(map(r.start)..map(r.end), *kind);
     }
+    for (start, id) in &p.langs {
+        styles.set_language(map(*start), Some(id));
+    }
     let sp = spans
         .iter()
         .map(|s| ComposedSpan {
@@ -933,6 +979,8 @@ pub struct Conversion {
     pub edits: Vec<TextEdit>,
     pub remove_styles: Vec<StyleSpan>,
     pub add_styles: Vec<StyleSpan>,
+    /// The fence language of a new code block, by its start.
+    pub language: Option<(usize, &'static str)>,
     pub caret: usize,
 }
 
@@ -952,6 +1000,9 @@ impl Conversion {
         }
         for s in &self.add_styles {
             styles.add(s.range.clone(), s.kind);
+        }
+        if let Some((start, id)) = self.language {
+            styles.set_language(start, Some(id));
         }
         styles.normalize(text);
     }
@@ -1022,6 +1073,7 @@ fn inline_conversion(
             range: opener..close - 1,
             kind,
         }],
+        language: None,
         caret: caret - 2,
     })
 }
@@ -1053,6 +1105,7 @@ fn quote_conversion(
             range: ls..ls,
             kind: StyleKind::Quote,
         }],
+        language: None,
         caret: ls,
     })
 }
@@ -1066,7 +1119,9 @@ fn fence_conversion(
     let ple = caret - 1;
     let pls = line_start(text, ple);
     let fence = pls..ple;
-    if &text[fence.clone()] != FENCE || hits_span(spans, fence.clone()) {
+    let tag = text[fence.clone()].strip_prefix(FENCE)?;
+    let language = domain::code_fence::language_id(tag);
+    if !(tag.is_empty() || language.is_some()) || hits_span(spans, fence.clone()) {
         return None;
     }
     let removed = caret - pls;
@@ -1087,6 +1142,7 @@ fn fence_conversion(
                 kind: StyleKind::CodeBlock,
             }],
             add_styles: Vec::new(),
+            language: None,
             caret: pls,
         });
     }
@@ -1101,6 +1157,7 @@ fn fence_conversion(
             range: pls..rest_end,
             kind: StyleKind::CodeBlock,
         }],
+        language: language.map(|id| (pls, id)),
         caret: pls,
     })
 }

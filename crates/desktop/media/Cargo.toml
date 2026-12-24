@@ -19,6 +19,8 @@ default = ["native"]
 # What needs the OS: the process id that tells cache temp files apart. The web
 # build turns it off.
 native = []
+# The PDF viewer's engine (hayro, pure Rust). Desktop only.
+pdf = ["dep:hayro"]
 
 [dependencies]
 domain.path = "../../core/domain"
@@ -30,6 +32,7 @@ futures.workspace = true
 jiff.workspace = true
 web-time.workspace = true
 lru = "0.19.0"
+hayro = { version = "0.10", optional = true }
 image = { workspace = true, features = ["jpeg", "gif", "webp"] }
 
 [dev-dependencies]

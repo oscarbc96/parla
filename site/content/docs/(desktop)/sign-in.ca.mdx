@@ -132,6 +132,11 @@ notificació titulada "Inicia la sessió a l'espai de treball de nou" per cada c
 clic per portar Parla al davant i obrir la finestra d'inici de sessió. Parla no pot
 renovar la sessió per si sol.
 
+Després d'iniciar la sessió, Parla torna a connectar l'espai, en recarrega la
+barra lateral i el mostra. Si apareix la llista d'espais, es tanca sola quan
+l'espai està actualitzat. Si la tanques abans, els espais ja actualitzats es
+tornen a connectar igualment.
+
 ## Quan la sessió està a punt de caducar
 
 Quan el servei indica a Parla que una sessió acaba en menys de dues hores,
@@ -170,7 +175,9 @@ els oculta, i els informes de fallades eliminen els valors que semblen testimoni
 
 Parla llegeix cada element del clauer una vegada per sessió i el manté a la
 memòria, així que macOS pregunta com a màxim una vegada per element. Tria
-**Permetre sempre** i deixarà de preguntar. Si compiles Parla tu mateix, executa
+**Permetre sempre** i deixarà de preguntar en aquella versió. Les versions
+publicades de Parla estan autosignades i macOS vincula el permís a una compilació
+concreta, així que torna a preguntar després d'una actualització. Si compiles Parla tu mateix, executa
 `mise run dev:cert` una vegada perquè les recompilacions mantinguin la mateixa
 signatura; consulta [Instal·lació](/parla/ca/docs/install/).
 

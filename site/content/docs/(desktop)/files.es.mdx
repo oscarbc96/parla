@@ -9,18 +9,18 @@ Los archivos compartidos en una conversación aparecen como tarjetas bajo el
 mensaje:
 
 - **Imágenes**: se muestran en línea, ajustadas a un recuadro.
-- **PDF**: muestran la miniatura que proporciona el servicio. Parla no dibuja las
-  páginas del PDF.
+- **PDF**: muestran la miniatura que proporciona el servicio. Ábrelo para leer
+  todas las páginas en el visor multimedia.
 - **Fragmentos**: muestran el nombre del archivo, el lenguaje, los números de
   línea y las primeras líneas. Un diff o un parche también cuenta las líneas
   añadidas y quitadas (**+3 −2**) y las tiñe de verde y rojo. Un archivo de
   código compartido como archivo recibe la misma tarjeta, con su tamaño, cuando
   el servicio envía sus primeras líneas.
-- **Clips**: son archivos de vídeo o audio en un reproductor oscuro: el póster
-  con un botón de reproducir, la duración y, cuando el servicio proporciona
-  subtítulos, una marca **CC**. Un clip de audio es en cambio una fila
-  compacta: un botón redondo de reproducir, el nombre del archivo y la
-  duración, sin zona de imagen.
+- **Clips**: son archivos de vídeo o audio. Un vídeo tiene un reproductor
+  oscuro: el póster con un botón de reproducir, la duración y, cuando el
+  servicio proporciona subtítulos, una marca **CC**. Un clip de audio es en
+  cambio una fila compacta, con los colores de tu tema: un botón redondo de
+  reproducir, el nombre del archivo y la duración, sin zona de imagen.
 - **Canvas** (donde el servicio los tiene): muestran una tarjeta con un icono de
   canvas, el nombre y la etiqueta **Canvas**.
 - **Otros archivos**: muestran un icono, el nombre y el tamaño.
@@ -30,6 +30,18 @@ El ajuste **Imágenes en línea** en Ajustes, General controla cuándo se cargan
 **Siempre**, **Al hacer clic** o **Nunca**. El valor predeterminado es **Al hacer
 clic**. Las imágenes de más de 10 MB no se cargan en línea, y las animadas solo
 se reproducen mientras están visibles.
+
+### Varios adjuntos
+
+Un mensaje con dos o más archivos muestra una línea **N adjuntos** con un botón
+para ocultarlos y **Descargar todo**. Los archivos aparecen en una fila de
+mosaicos iguales, con las imágenes recortadas para llenar el suyo. Cuando la
+fila es más ancha que el mensaje, desplázala en horizontal (panel táctil, o
+Mayús y la rueda del ratón) o usa las flechas que aparecen al pasar el puntero.
+Pasa el puntero por un mosaico para **Descargar** el archivo o abrir **Más**
+(las acciones del mensaje); haz clic para abrir el visor en ese archivo. Los
+clips y los fragmentos de código conservan sus propias tarjetas bajo la fila, y
+un mensaje con un solo archivo se ve como antes.
 
 ## Abrir un archivo
 
@@ -43,8 +55,24 @@ nombre del archivo, quién lo envió, cuándo y su tamaño.
   que la ventana.
 - **Copiar imagen**, **Descargar**, **Abrir en la app predeterminada** y **Abrir
   en el canal** están en la barra de herramientas. Escape cierra el visor.
-- Un PDF muestra la imagen de su primera página que proporciona el servicio,
-  cuando la hay, con **Abrir en la app predeterminada** para leer el resto.
+
+### Archivos PDF
+
+El visor descarga el PDF y dibuja sus páginas en tu ordenador. Cada página se
+dibuja cuando llegas a ella.
+
+- Desplázate, o usa las flechas, Re Pág, Av Pág, Espacio, Mayús+Espacio, Inicio y
+  Fin. Un contador indica la página en la que estás.
+- Las páginas se ajustan al ancho de la ventana. `+` y `-` cambian el zoom, `F`
+  vuelve a ajustar al ancho y `0` muestra el tamaño real.
+- Arrastra para seleccionar texto, o pulsa Cmd+A (Ctrl+A) para seleccionarlo
+  todo, y usa **Copiar texto**. Una página escaneada no tiene texto que
+  seleccionar.
+- Mayús+Izquierda y Mayús+Derecha desplazan de lado una página ampliada.
+- Un enlace web o de correo solo se abre si haces clic en él. Los scripts del PDF
+  no se ejecutan nunca y dibujar una página no hace ninguna petición de red.
+- Los archivos protegidos con contraseña, dañados o de más de 50 MB no se
+  muestran: usa **Abrir en la app predeterminada**.
 
 Haz clic en un canvas para leerlo en su propia ventana, de solo lectura: el
 título y el contenido, con encabezados, listas, enlaces y listas de tareas (un
@@ -58,6 +86,32 @@ copiar y descargar. La barra de estado indica la codificación, los finales de
 línea (LF o CRLF), la sangría, el tamaño, las líneas y el lenguaje. `cmd-f` abre
 la búsqueda dentro del archivo; Escape cierra la búsqueda y un segundo Escape
 cierra la ventana.
+
+En macOS 15.4 o posterior un archivo HTML se abre ya renderizado. **Vista previa**
+y **Código** en la barra de herramientas cambian entre la página y su código
+fuente; `cmd-f` va al código para buscar en él. La página viene de otra persona,
+así que la vista previa está aislada: los scripts están desactivados, no se carga
+nada de la red si no lo pides y la página no puede acceder a tus archivos, a tu sesión ni a
+Parla. Las imágenes, los estilos y las fuentes solo se muestran si están dentro
+del archivo o si los cargas, el vídeo y el audio no se reproducen, y una presentación o un gráfico
+que necesite JavaScript muestra solo su parte estática. Si confías en quien lo
+envía, usa **Descargar** y abre el archivo en tu navegador, donde no se aplica
+ninguno de estos límites. Un enlace web se abre en tu navegador al hacer clic, un
+enlace a otra parte de la página lleva allí y los demás no hacen nada. Con el
+teclado, Tab entra en la página y pasa de enlace en enlace, e Intro abre uno. En
+Windows, Linux y versiones anteriores de macOS, o
+si la página no se puede mostrar, el visor muestra el código y la barra de estado
+indica por qué.
+
+Si una página necesita imágenes, estilos o fuentes de la web, elige **Cargar
+contenido remoto** en la barra de estado. Parla te avisa antes de lo que eso
+revela: el remitente podrá ver tu dirección IP y que has abierto el archivo.
+Mientras está abierta, la página puede pedir más, por ejemplo cuando el puntero
+pasa sobre una parte, y el remitente también puede verlo.
+**Cargar** muestra la página de nuevo con ellos y **Cancelar** (o Escape) la deja
+como estaba. Vale solo para ese archivo y no se recuerda: si lo abres otra vez,
+empieza bloqueado. Los scripts, el vídeo, el audio y las páginas incrustadas
+siguen desactivados en cualquier caso.
 
 **Abrir en el editor** abre una copia del archivo en tu propio editor: el comando
 de `composer.external_editor` (consulta [Ajustes](/parla/es/docs/settings/#compositor))
@@ -153,7 +207,8 @@ mientras se graba). La cámara es la elegida en Ajustes › Llamadas.
 
 **Descargar** guarda el archivo en tu carpeta de descargas con un nombre único,
 así que no se sobrescribe nada. Un aviso confirma el guardado y ofrece **Mostrar
-en la carpeta**.
+en la carpeta**. Los avisos se apilan abajo a la derecha de la conversación,
+encima del cuadro de mensaje.
 
 **Abrir en la app predeterminada** guarda primero el archivo y después abre solo
 archivos PNG, JPEG, GIF, WebP, HEIC y PDF cuyo nombre y tipo coincidan. Cualquier

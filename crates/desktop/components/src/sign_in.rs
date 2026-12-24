@@ -66,6 +66,8 @@ pub struct SignInScreen {
     picker: Option<Subscription>,
     /// Refreshed workspaces reported during the current run.
     reported_refresh: Vec<WorkspaceKey>,
+    /// The workspace this screen signs in to again, if it is not a new one.
+    reauth: Option<WorkspaceKey>,
     focus: FocusHandle,
     /// Tab stops of the form's Back and Submit buttons.
     back_focus: FocusHandle,
@@ -100,6 +102,7 @@ impl SignInScreen {
             running: None,
             picker: None,
             reported_refresh: Vec::new(),
+            reauth: None,
             focus: cx.focus_handle(),
             back_focus: cx.focus_handle().tab_stop(true),
             submit_focus: cx.focus_handle().tab_stop(true),
@@ -116,9 +119,30 @@ impl SignInScreen {
         &self.reported_refresh
     }
 
-    /// Takes the refreshed workspaces reported by the running sign-in.
-    pub fn take_reported_refresh(&mut self) -> Vec<WorkspaceKey> {
-        std::mem::take(&mut self.reported_refresh)
+    /// Signs in again to `key`: a workspace list closes by itself once that
+    /// workspace is refreshed.
+    pub fn for_reauth(mut self, key: Option<WorkspaceKey>) -> Self {
+        self.reauth = key;
+        self
+    }
+
+    /// The workspace this screen signs in to again.
+    pub fn reauth(&self) -> Option<&WorkspaceKey> {
+        self.reauth.as_ref()
+    }
+
+    /// Takes the workspaces saved so far, by the running sign-in or by the open
+    /// workspace list, for a host that ends the flow without an event.
+    pub fn take_reported_refresh(&mut self, cx: &App) -> Vec<WorkspaceKey> {
+        let mut keys = std::mem::take(&mut self.reported_refresh);
+        if let Step::PickWorkspaces(picker) = &self.step {
+            for key in picker.read(cx).saved() {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
     }
 
     pub fn step(&self) -> &Step {
@@ -496,6 +520,7 @@ impl SignInScreen {
             }
             Ok(SignInResult::Pick(session)) => {
                 self.picker = None;
+                let reauth = self.reauth.clone();
                 let picker = cx.new(|cx| {
                     WorkspacePicker::new(
                         WorkspacePickerModel::new(session.choices),
@@ -504,6 +529,7 @@ impl SignInScreen {
                         session.refresh,
                         cx,
                     )
+                    .for_reauth(reauth)
                 });
                 let sub = cx.subscribe(&picker, |this, _, ev: &WorkspacePickerEvent, cx| {
                     match ev {
@@ -561,12 +587,12 @@ impl SignInScreen {
     /// Abandons a running sign-in (drops its task, which closes any window).
     /// Any refreshed workspaces already reported are restarted.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let reported = self.take_reported_refresh(cx);
         self.running = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
         self.error = None;
-        let reported = std::mem::take(&mut self.reported_refresh);
         if reported.is_empty() {
             cx.emit(SignInEvent::Cancelled);
         } else {
@@ -682,6 +708,8 @@ impl Render for SignInScreen {
                 bottom: themes::metrics::LAYOUT_SIGN_IN_NOTE.as_f32(),
             });
             self.signin.layout_window(&sign_in_api::GpuiWindow(window));
+            // One height for the three controls, centred in the bar.
+            let control = themes::metrics::LAYOUT_TITLEBAR_BUTTON;
             let cancel = on_activate(
                 button(
                     "cancel",
@@ -691,7 +719,10 @@ impl Render for SignInScreen {
                     secondary,
                     true,
                     &colors,
-                ),
+                )
+                .h(control)
+                .min_h(control)
+                .py(themes::metrics::SPACE_0),
                 cx,
                 |this, _, cx| this.cancel(cx),
             );
@@ -711,15 +742,17 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .h(OVERLAY_TOP)
-                        .px(themes::metrics::SPACE_5)
+                        // Lines up with the macOS traffic lights above.
+                        .px(themes::metrics::SPACE_6)
                         .child(
                             div()
+                                .debug_selector(|| "sign-in-address".into())
                                 .flex()
                                 .flex_1()
                                 .min_w_0()
                                 .items_center()
                                 .gap(themes::metrics::SPACE_4)
-                                .h(themes::metrics::SPACE_10)
+                                .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded_full()
                                 .border_1()
@@ -746,11 +779,12 @@ impl Render for SignInScreen {
                         )
                         .child(
                             div()
+                                .debug_selector(|| "sign-in-private-chip".into())
                                 .flex()
                                 .flex_none()
                                 .items_center()
                                 .gap(themes::metrics::SPACE_2)
-                                .h(themes::metrics::LAYOUT_MENU_ROW)
+                                .h(control)
                                 .px(themes::metrics::SPACE_5)
                                 .rounded_full()
                                 .border_1()
@@ -765,7 +799,7 @@ impl Render for SignInScreen {
                                 )
                                 .child(t!(cx, "sign-in-private").into_owned()),
                         )
-                        .child(cancel),
+                        .child(cancel.debug_selector(|| "sign-in-cancel".into())),
                 )
                 .child(div().flex_1().min_h_0())
                 .child(
@@ -776,7 +810,7 @@ impl Render for SignInScreen {
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
                         .h(themes::metrics::LAYOUT_SIGN_IN_NOTE)
-                        .px(themes::metrics::SPACE_5)
+                        .px(themes::metrics::SPACE_6)
                         .text_size(themes::metrics::FONT_SIZE_XS)
                         .text_color(tokens.text_subtle)
                         .child(

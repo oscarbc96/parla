@@ -144,6 +144,13 @@ failure part way is fixed by removing again. No API call is made (the server
 session is not revoked). `accounts.json` is only changed through
 `AccountIndex::update`, which serialises load, change and save.
 
+The item is `parla://account/slack/<team id>`, named by
+`settings::WorkspaceKey::keychain_url` like every provider's. Items under the
+old name, `parla://workspace/<team id>`, are not migrated or read: at start
+`slack_auth::remove_legacy_items` deletes the one of each account in
+`accounts.json`, then writes the empty marker `legacy_credentials_removed` in
+the data dir so it runs once.
+
 ## Chooser after the email code
 
 After an email code (`signin.confirmCode`), Slack's chooser at

@@ -192,9 +192,10 @@ async fn shim_rss_under_10_mb() {
     // dynamic frameworks GPUI links are resident, so debug only guards against
     // the app initialising (which costs far more); release is held to the budget.
     // Linux maps GTK and WebKitGTK (linked for wry) at process start, about
-    // 60 MB in a debug build; the 10 MB budget is a macOS one.
+    // 60 MB in a debug build; the 10 MB budget is a macOS one. The guard is
+    // 90 MB since the shim binary also carries the PDF engine (hayro).
     let limit = if cfg!(target_os = "linux") {
-        81_920
+        92_160
     } else if cfg!(debug_assertions) {
         20_480
     } else {
@@ -275,4 +276,17 @@ async fn call_window_skips_single_instance() {
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(shown.load(std::sync::atomic::Ordering::SeqCst), 0);
     drop(server);
+}
+
+#[test]
+fn parla_version_prints_the_version() {
+    let out = Command::new(env!("CARGO_BIN_EXE_parla"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("parla {}\n", env!("CARGO_PKG_VERSION"))
+    );
 }

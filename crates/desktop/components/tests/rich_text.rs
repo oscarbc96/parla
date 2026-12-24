@@ -882,6 +882,37 @@ fn titlebar_header_drags_from_its_ground_and_keeps_its_controls(cx: &mut TestApp
     assert_eq!(drags.get(), 1, "a control press does not drag");
 }
 
+/// Without a live call, Call is an icon button like its neighbours, in a
+/// channel and in a direct message: no label, no border.
+#[gpui::test]
+fn header_call_is_an_icon_button_like_its_neighbours(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut direct = domain::test_support::conv("C1", "general");
+    direct.kind = domain::ConversationKind::Direct;
+    direct.peer = Some(uid("u2"));
+    for conversation in [domain::test_support::conv("C1", "general"), direct] {
+        let actions = components::HeaderActions {
+            live_call: Some(std::rc::Rc::new(|_, _, _| {})),
+            details: Some(std::rc::Rc::new(|_, _, _| {})),
+            ..Default::default()
+        };
+        let (_v, vcx) = cx.add_window_view(|_, _| HeaderHost {
+            src: src(),
+            conversation,
+            actions,
+            offset: 0.0,
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let call = vcx.debug_bounds("header-live-call").expect("call");
+        let details = vcx.debug_bounds("header-details").expect("details");
+        assert_eq!(call.size, details.size, "same icon button as details");
+    }
+}
+
 /// A live call in the conversation shows the "LIVE CALL" pill, and its
 /// Join is the success filled "Join call"; without a live call neither shows.
 #[gpui::test]
@@ -1656,4 +1687,60 @@ fn hide_cards_drops_cards_and_images_but_keeps_text() {
     assert!(!components::rich_text::has_previews(&para(vec![text(
         "hi"
     )])));
+}
+
+#[gpui::test]
+fn a_code_block_has_a_language_label_and_a_copy_button(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut s = src();
+    s.parser = Some(Arc::new(Fenced));
+    reduce(
+        &mut s.state,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page: HistoryPage {
+                messages: vec![msg("C1", "1000.000001", "fn main() {\n    let x = 1;\n}")],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let e = cx.new(|_| s);
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| Timeline::new(e, cid("C1"), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-language-rust").is_some(), "label");
+    let copy = vcx.debug_bounds("code-copy").expect("copy button");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|i| i.text()).as_deref(),
+        Some("fn main() {\n    let x = 1;\n}")
+    );
+}
+
+#[test]
+fn fence_aliases_and_the_extra_languages_are_coloured() {
+    for (tag, line) in [
+        ("kt", "fun main() {}"),
+        ("swift", "func f() {}"),
+        ("php", "function f() {}"),
+        ("js", "const a = 1;"),
+    ] {
+        let block = components::code_block(Some(tag), line);
+        assert!(!block.lines[0].1.is_empty(), "{tag}");
+    }
+    let unknown = components::code_block(Some("zzz"), "let a = 1;");
+    assert!(unknown.lines[0].1.is_empty());
+}
+
+#[test]
+fn only_the_first_lines_of_a_long_block_are_coloured() {
+    let text = "let a = 1;\n".repeat(components::snippet::MAX_LINES + 1);
+    let block = components::code_block(Some("rust"), &text);
+    assert!(!block.lines[0].1.is_empty());
+    assert!(block.lines[components::snippet::MAX_LINES].1.is_empty());
 }

@@ -1,0 +1,347 @@
+---
+title: Previsualitzacions de GitHub
+description: Previsualitza pull requests, issues, commits i fitxers de GitHub amb l'API de GitHub, inicia sessió amb un codi i respon, revisa o crea un issue des del panell.
+---
+
+**GitHub** converteix els enllaços de GitHub dels missatges en
+previsualitzacions. És un connector oficial, però no ve inclòs a Parla: l'app
+només porta la seva entrada de catàleg. Es comunica amb l'API REST de GitHub per
+HTTPS amb el teu propi inici de sessió mitjançant codi de dispositiu. Parla desa
+el testimó al clauer del sistema i no executa cap programa local per a això.
+
+## Instal·lar-lo
+
+Obre **Configuració > Connectors**, troba **GitHub** a la secció
+**Previsualitzacions d'enllaços** i tria **Instal·la**. Igual que amb GIPHY i
+KLIPY, Parla busca el connector a l'índex signat de connectors, baixa el seu
+paquet de la versió pròpia del connector a GitHub, en comprova la suma de
+verificació SHA-256 i només llavors l'instal·la. Una baixada que no coincideix
+no instal·la res. No cal cap `gh` local.
+
+La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
+
+- **Aquest connector es comunica amb GitHub per tu** — `api.github.com`,
+  `github.com` i `raw.githubusercontent.com`, només per HTTPS.
+- **Mostra previsualitzacions de** — pull requests, issues, commits, enllaços a
+  fitxers, execucions de workflow i gists, un patró per línia. Els enllaços blob
+  de qualsevol profunditat es mostren com `github.com/*/*/blob/*`.
+- **Obre un panell lateral** — per a pull requests, amb la vista de pull request, el
+  formulari **Issue nou** i el panell d'inici de sessió.
+- **Copia al porta-retalls quan prems un botó de copiar** — l'ordre de checkout i
+  el codi de dispositiu.
+
+## Iniciar sessió
+
+La primera previsualització, o el botó **Inicia sessió amb GitHub** de la seva
+targeta, obre el panell d'inici de sessió. El connector oficial porta el client
+ID de l'app OAuth de GitHub de Parla. És públic i ja ve inclòs: no hi ha res a
+enganxar ni a configurar, i el connector no n'accepta cap altre. L'inici de
+sessió fa servir el flux de dispositiu de GitHub:
+
+1. El panell mostra un codi. Obre [github.com/login/device](https://github.com/login/device),
+   introdueix el codi i autoritza Parla.
+2. Parla ho torna a comprovar cada pocs segons. Quan GitHub accepta, el testimó
+   va al clauer del sistema i el panell mostra l'estat de sessió iniciada.
+
+El codi dura 15 minuts. Si caduca o cancel·les, el panell ofereix **Torna-ho a
+provar**. **Tanca la sessió** esborra el testimó del clauer; un testimó revocat o
+caducat fa tornar la targeta d'inici de sessió. Una compilació de desenvolupament
+sense el client ID de Parla mostra un missatge de configuració.
+
+El testimó porta els permisos `repo` i `gist`. `repo` cal per escriure en un
+repositori privat: fusionar, tancar, repetir comprovacions, aprovar i demanar
+canvis. En un repositori públic, les previsualitzacions i les respostes
+funcionen amb menys. Si GitHub rebutja una acció perquè al testimó li falta un
+permís, el panell mostra el seu motiu i no canvia res.
+
+## Enllaços que previsualitza
+
+- `github.com/<owner>/<repo>/pull/<n>` — títol, estat, autor, branca base,
+  comprovacions, decisió de revisió, recompte de canvis i etiquetes.
+- `github.com/<owner>/<repo>/issues/<n>` — títol, estat, qui el va obrir i quan,
+  nombre de comentaris i persones assignades.
+- `github.com/<owner>/<repo>/commit/<sha>` — primera línia del missatge, autor,
+  quan i recompte de canvis.
+- `github.com/<owner>/<repo>/blob/<ref>/<path>` — les línies enllaçades amb
+  números de línia. Un fragment com `#L40` o `#L40-L58` tria les línies; s'hi
+  admeten fins a deu segments de ruta després de la ref.
+- `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, número d'execució,
+  estat, branca, jobs i les seves durades.
+- `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripció, propietari,
+  noms de fitxer i el primer fitxer com a codi.
+
+Quan el connector mostra una targeta per a un enllaç, la previsualització pròpia
+de l'espai de treball per a aquell enllaç s'amaga, per no previsualitzar-lo dues
+vegades. Mentre la targeta carrega, o si falla, es manté la previsualització de
+l'espai de treball.
+
+Mentre una targeta carrega, un petit indicador de càrrega gira al costat de les
+seves barres provisionals. Apareix al cap d'un instant, així que una targeta
+ràpida mai no el mostra, i es queda quiet si el teu sistema demana reduir el
+moviment.
+
+La targeta d'un enllaç a un fitxer té **Obre al visor de codi** sota el seu codi.
+Obre les línies que mostra la targeta al visor de Parla, numerades com al fitxer
+(un enllaç a `#L40-L58` comença a la línia 40), amb cercar, ajustar i copiar. No
+es baixa res una altra vegada: el visor mostra el que la targeta ja va carregar,
+així que una targeta retallada per **Màxim de línies** s'obre només amb aquestes
+línies.
+
+Un missatge mostra targetes per als seus tres primers enllaços tot sol. Quan té
+més enllaços de GitHub, el seu menú d'accions (**Més accions** a la barra en passar
+el ratolí, o Retorn en un missatge seleccionat) té una secció **GitHub**
+amb **Mostra previsualitzacions d'enllaços**, que dibuixa també les altres, fins a
+sis per missatge. L'entrada només apareix mentre el connector està instal·lat i
+actiu, i mentre un enllaç que pot previsualitzar no té targeta. La mateixa secció
+té [**Crea un issue des d'un missatge**](#crea-un-issue-des-dun-missatge).
+
+Els enllaços que obren els botons del connector van només a github.com i
+gist.github.com.
+
+Un enllaç sense forma reconeguda mostra "No es pot previsualitzar aquest enllaç"
+sense cridar GitHub. Si no has iniciat sessió, una targeta ho explica i ofereix
+**Inicia sessió amb GitHub** i **Torna-ho a provar**. Si no es troba un repositori
+privat d'una organització perquè restringeix apps OAuth o exigeix SAML, la targeta
+ofereix **Gestiona l'accés a GitHub**, que obre la pàgina de l'app autoritzada on
+demanar l'aprovació de l'organització o concedir SSO.
+
+## L'API que crida
+
+Les lectures són GET, més un POST de GraphQL per a l'estat de vist dels
+fitxers, i es poden executar sempre que es dibuixa una previsualització o el
+panell. Les llistes que GitHub pagina (commits, comentaris, cronologia) es llegeixen
+de la seva darrera pàgina, per mostrar el més recent:
+
+```text
+GET /repos/<owner>/<repo>/pulls/<n>
+GET /repos/<owner>/<repo>/pulls/<n>/files
+GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n>/commits
+GET /repos/<owner>/<repo>/pulls/<n>/comments
+GET /repos/<owner>/<repo>/pulls/<n> (diff unificat)
+GET /repos/<owner>/<repo>/issues/<n>
+GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/issues/<n>/timeline
+GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/check-runs/<id>/annotations
+GET /repos/<owner>/<repo>/commits/<sha>/status
+GET /repos/<owner>/<repo>/commits/<sha>
+GET /repos/<owner>/<repo>/actions/runs/<id>
+GET /repos/<owner>/<repo>/actions/runs/<id>/jobs
+GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
+GET /gists/<id>
+```
+
+Les escriptures s'executen només després del pas de confirmació descrit més
+avall:
+
+```text
+POST /repos/<owner>/<repo>/issues/<n>/comments
+POST /repos/<owner>/<repo>/pulls/<n>/reviews
+POST /repos/<owner>/<repo>/issues
+PUT  /repos/<owner>/<repo>/pulls/<n>/merge
+PATCH /repos/<owner>/<repo>/pulls/<n>
+POST /repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs
+POST /repos/<owner>/<repo>/actions/jobs/<id>/rerun
+POST /graphql (converteix en esborrany, marca o desmarca un fitxer com a vist)
+```
+
+Els propietaris, repositoris, números, shas, refs, rutes, fragments i ids de gist
+es comproven abans d'arribar a una URL; els flags injectats i el path traversal es
+refusen. El testimó viatja a la capçalera `Authorization`, mai en una URL ni en
+una línia de log.
+
+## El panell de pull request
+
+**Obre el panell del PR** obre un panell lateral. La seva capçalera mostra la
+insígnia d'estat de la pull request (Oberta, Esborrany, Fusionada o Tancada), un
+menú **Més** amb les accions que es descriuen avall i un botó que l'obre al
+navegador. Segueixen tres pestanyes: **Conversa** (descripció, comentaris i
+revisions, i el formulari de resposta), **Comprovacions** (una fila per
+comprovació) i **Fitxers**. **Fitxers** té un selector de fitxer, botons
+**Fitxer anterior** i **Fitxer següent**, i una casella **Vist** per al fitxer
+mostrat. Els diffs grans es retallen per cabre a la vista, amb una nota quan es
+deixen fitxers o línies fora. Canviar de pestanya no crida res: el panell mostra
+el que va carregar, i una publicació o una acció tornen a carregar la pull
+request.
+
+El panell s'obre a l'instant, amb el número i el repositori i, al costat de
+l'indicador de càrrega, una nota que diu què està carregant («Carregant pull
+request #385…» i després «Carregant 14 fitxers modificats…»). Primer s'omplen la
+capçalera, la descripció i la conversa; les pestanyes **Fitxers** i
+**Comprovacions** mostren marcadors fins que arriben les seves dades.
+**Actualitza** i una publicació conserven el que es veu, diuen «Actualitzant…» i
+substitueixen el contingut d'un sol cop. El plugin pregunta a GitHub si res ha
+canviat des de l'última lectura, així que reobrir un pull request sense canvis
+costa poc.
+
+La descripció, els comentaris i les revisions són markdown de GitHub i es dibuixen
+com a tal: encapçalaments, negreta i cursiva, codi en línia, blocs de codi (les
+línies llargues es desplacen en horitzontal), llistes i llistes de tasques, cites,
+avisos, taules petites i separadors. Les imatges es mostren com el seu text
+alternatiu. Un enllaç a github.com o gist.github.com es pot prémer; un enllaç a un
+altre lloc es mostra com a text amb la seva adreça després i no es pot prémer,
+perquè el connector només pot obrir aquests dos llocs. Un text molt llarg es
+retalla, amb un enllaç **Mostra a GitHub**.
+
+### A la seva pròpia finestra
+
+La capçalera del panell té un botó **Obre en una finestra**, a l'esquerra de
+**Tanca**. Mou la pull request a una finestra pròpia i allibera la columna dreta.
+La finestra té quatre pestanyes: **Conversa** (amb una barra lateral de revisors,
+etiquetes i fita, i la cronologia), **Commits** (agrupats per dia, cadascun amb el
+seu estat de comprovació i un botó que copia el sha), **Comprovacions** i
+**Fitxers**. A **Fitxers**, un control **Unificada** o **Dividida** tria com es
+dibuixen els diffs, i Parla recorda l'elecció. Com a màxim hi ha dues finestres
+de pull request obertes alhora. La seva capçalera té **Aprova**, **Demana
+canvis**, copia l'enllaç, obre al navegador i **Torna al panell lateral**, i el
+mateix menú **Més**, i anomena el connector i l'espai de treball. Tancar la
+finestra tanca la vista. **Permisos**, al panell i a la finestra, obre
+Configuració, Connectors, on la targeta del connector llista què pot fer.
+
+A **Comprovacions**, triar una comprovació mostra els seus passos i les seves
+anotacions, amb un botó **Torna a executar la tasca**. El connector mostra les
+anotacions, no el log complet: el log es serveix des d'un lloc al qual el
+connector no pot arribar.
+
+Desactivar el connector, desinstal·lar-lo, canviar a què pot arribar o una fallada
+tanquen els seus panells i finestres de seguida. Una publicació que ja has
+confirmat i que ha començat s'acaba igualment. Canviar la configuració del
+connector també tanca els seus panells i finestres oberts.
+
+**Copia al porta-retalls** posa l'ordre `gh pr checkout <n>` d'un pull request al
+porta-retalls, i el nom de la branca, l'enllaç del pull request o la sha d'un
+commit quan prems els seus botons de copiar. El panell d'inici de sessió també pot
+copiar el codi de dispositiu.
+
+Límits coneguts: els encapçalaments de dia dels commits usen dies UTC; l'estat de
+vist només es llegeix per als primers 100 fitxers; un fitxer amb una ruta de més
+de 500 bytes no es pot marcar com a vist.
+
+## Fusionar, tancar i repetir
+
+El menú **Més** del panell i de la finestra té **Fusiona**, **Converteix en
+esborrany**, **Repeteix les comprovacions fallides**, **Copia el nom de la
+branca** i **Tanca la pull request**. **Torna a executar la tasca**, en una
+comprovació de la finestra, i **Aprova** i **Demana canvis** a la seva capçalera
+també actuen com tu. Cada acció que escriu dibuixa abans un pas de confirmació:
+
+- **Fusiona** pregunta **Vols fusionar aquesta pull request?** i fusiona a la
+  branca base en el commit que vas veure, de manera que un push posterior es
+  rebutja. Apareix atenuada, amb una nota, si és un esborrany, si no està
+  llesta per fusionar o si no està oberta.
+- **Tanca la pull request** pregunta **Vols tancar aquesta pull request?** i la
+  tanca sense fusionar.
+- **Converteix en esborrany** pregunta **Vols convertir-la en esborrany?**; als
+  revisors no se'ls demana revisar un esborrany.
+- **Repeteix les comprovacions fallides** pregunta **Vols repetir les
+  comprovacions fallides?** i torna a iniciar les tasques fallides de l'execució
+  de la primera comprovació fallida. Si res ha fallat, un avís ho indica.
+- **Torna a executar la tasca** pregunta **Vols tornar a executar aquesta
+  tasca?** per a la comprovació mostrada.
+- **Aprova** i **Demana canvis** publiquen una revisió, com es descriu més avall.
+
+Tria **Sí, continua** per executar-la o **Cancel·la** per no enviar res. Un avís
+diu què ha passat i el panell torna a carregar la pull request. **Copia el nom de
+la branca** només copia.
+
+## Respondre i revisar
+
+La pestanya **Conversa** acaba amb un camp **Respon** i, a sota, els botons
+**Respon**, **Aprova** i **Demana canvis**. Actuen com tu mitjançant l'API de GitHub: el que publiquen apareix a GitHub amb el
+teu compte.
+
+- **Respon** publica el text com a comentari al pull request. Amb el camp buit no
+  fa res.
+- **Aprova** aprova el pull request. El text del camp, si n'hi ha, s'envia com a
+  comentari de la revisió.
+- **Demana canvis** demana canvis. Necessita un text: sense, el panell mostra
+  "Escriu primer què ha de canviar." i no fa res.
+
+La primera pulsació comprova el text i dibuixa un pas de confirmació al panell:
+**Publicar això com tu?** amb **Publica** i **Segueix editant**. **Segueix
+editant** torna al formulari amb el teu text encara allà. **Publica** ho envia.
+Tota publicació pregunta: no hi ha "publicar sense preguntar".
+
+Si tries **Segueix editant**, no s'envia res. Si GitHub ho rebutja, el panell
+mostra el motiu sobre el camp (que GitHub no és accessible, que hi va haver massa
+peticions, que no s'ha trobat el pull request, o la primera línia del missatge de
+GitHub, com que no pots aprovar el teu propi pull request) i conserva el teu text.
+
+Quan GitHub ho accepta, un avís diu "Resposta publicada", "Pull request aprovat" o
+"Canvis demanats", el panell torna a carregar el pull request i el camp es buida.
+La previsualització d'aquell pull request sota el missatge també es torna a
+carregar.
+
+Les escriptures no s'executen mai mentre es dibuixa una previsualització, quan una
+targeta s'actualitza sola o en segon pla.
+
+## Crea un issue des d'un missatge
+
+El menú d'accions d'un missatge (**Més accions** a la barra en passar el ratolí, o
+Retorn en un missatge seleccionat) té **Crea un issue des d'un missatge** a la
+seva secció **GitHub**. L'entrada només apareix mentre el connector està
+instal·lat i actiu.
+
+Obre el panell **Issue nou**, omplert des del missatge. Encara no s'envia res a
+GitHub:
+
+- **Repositori** — els repositoris dels enllaços de GitHub del missatge, el primer
+  triat. **O un altre repositori** accepta qualsevol altre, escrit com
+  `owner/repo`; el escrit guanya. Un missatge sense enllaços de GitHub només té
+  aquest camp.
+- **Títol** — la primera línia del missatge, fins a 256 caràcters.
+- **Descripció** — el missatge complet i, a sota, l'enllaç de tornada al missatge.
+
+Canvia el que vulguis i prem **Crea issue**. El panell mostra **Crear aquest issue
+com tu?** amb **Crea issue** i **Segueix editant**. Només després de la segona
+pulsació Parla envia l'issue per POST. Sense repositori, títol o descripció, el
+panell diu què falta i no envia res.
+
+Quan GitHub crea l'issue, un avís diu "Issue creat" i el panell mostra l'adreça del
+nou issue amb **Obre a GitHub**. Si GitHub el rebutja, el panell mostra el motiu,
+com en una resposta. **Cancel·la** tanca el panell i no envia res.
+
+## Configuració
+
+A **Configuració > Connectors > Previsualitzacions d'enllaços**, la targeta
+instal·lada té interruptors per a **Expandeix les previsualitzacions
+automàticament** i **Mostra codi als enllaços a fitxers**, i un selector per a
+**Màxim de línies**. Els valors per defecte i el rang 5–200 venen del manifest del
+connector:
+
+| Clau                                | Què fa                                                  |
+| ----------------------------------- | ------------------------------------------------------- |
+| `plugins.github.config.auto_expand` | Actiu per defecte; si s'apaga, mostra **Previsualitza** |
+| `plugins.github.config.show_code`   | Actiu per defecte; si s'apaga, només metadades          |
+| `plugins.github.config.max_lines`   | Línies mostrades alhora, 5–200; 40 per defecte          |
+
+L'id del connector abans era `github-previewer`. Si el vas instal·lar amb aquest
+id, Parla el passa a `github` la propera vegada que carrega els teus connectors:
+instal·la el paquet nou amb els permisos que ja vas acceptar, conserva els teus
+paràmetres, el camí de `gh` i si estava activat, i treu l'antic. Si la baixada
+falla, Parla ho torna a provar en el proper inici.
+
+## Desinstal·lar
+
+Tria **Desinstal·la** al connector a **Configuració > Connectors**. Això esborra
+els seus fitxers, la seva configuració i el permís. Instal·lar-lo una altra vegada
+torna a baixar el connector. El testimó de GitHub és a part: **Tanca la sessió** al
+seu panell l'esborra del clauer.
+
+## Límits
+
+- El primer segment de ruta d'un enllaç blob és la ref: a
+  `blob/feature/foo/README.md` la ref és `feature`. Les refs amb `/` no són
+  compatibles.
+- Les rutes de fitxer amb més de deu segments després de la ref no es
+  previsualitzen.
+- El client ID del connector oficial és el de Parla i no es pot substituir des
+  de l'app. Una compilació de desenvolupament sense ell mostra un missatge de
+  configuració.
+- Un testimó revocat o caducat fa tornar la targeta d'inici de sessió.
+- Els logs de les comprovacions no es mostren complets, només els seus passos i anotacions.
+- Escriure en un repositori privat necessita el permís `repo`.
+
+Consulta [Configuració](/parla/docs/settings/) per a totes les claus de
+connectors.

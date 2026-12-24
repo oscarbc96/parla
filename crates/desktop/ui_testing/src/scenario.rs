@@ -68,6 +68,8 @@ pub struct Draft {
     pub snippet_paste: Option<String>,
     /// With `snippet_paste`, its language list is open too.
     pub snippet_languages: bool,
+    /// The language list of the first code block is open, filtered by this.
+    pub code_language_search: Option<&'static str>,
     /// The composer has a clip recorder backend, staged in this state.
     pub clip: Option<ClipStage>,
     /// A plugin's pre-send check found these in the draft: the strip shows.
@@ -411,6 +413,8 @@ pub struct Scenario {
     pub sign_in_form: bool,
     /// With `sign_in`: a sign-in ran and failed, so the error shows.
     pub sign_in_error: bool,
+    /// With `sign_in`: the provider's page is open, under the browser bar.
+    pub sign_in_waiting: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -427,10 +431,14 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// Message under the pointer in the timeline.
+    pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
     pub uploads: Vec<(String, UploadState)>,
     /// Snippet cards (by file id) shown expanded.
     pub expanded_snippets: Vec<&'static str>,
+    /// Images show inline without a click.
+    pub images_inline: bool,
     /// Copy buttons showing "Copied" (`components::copy_feedback` keys; a
     /// snippet card's key is its file id).
     pub copied: Vec<&'static str>,
@@ -673,6 +681,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in: false,
         sign_in_form: false,
         sign_in_error: false,
+        sign_in_waiting: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -682,9 +691,11 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        hovered: None,
         draft: None,
         uploads: Vec::new(),
         expanded_snippets: Vec::new(),
+        images_inline: false,
         copied: Vec::new(),
         clip: None,
         dms_expanded: false,
@@ -1869,6 +1880,13 @@ fn sign_in_error() -> Scenario {
     let mut s = scenario("sign_in_error", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_error = true;
+    s
+}
+
+fn sign_in_waiting() -> Scenario {
+    let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_waiting = true;
     s
 }
 
@@ -4078,9 +4096,9 @@ fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
-/// Conversation, Commits, Checks and Files, each with its body, and the diff
-/// view control at the right end of the tab row.
-fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
+/// Conversation, Commits, Checks and Files, each with its body, and on Files the
+/// diff view control at the right end of the tab row.
+fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
         "Conversation".into(),
         "Commits".into(),
@@ -4336,47 +4354,49 @@ fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
         );
     }
 
-    // The diff view control, drawn at the right end of the tab row.
-    t.id(
-        0,
-        "diff-mode",
-        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-            label: "Diff view".into(),
-            options: vec![
-                client_plugin_view::Choice {
-                    value: "unified".into(),
-                    label: "Unified".into(),
-                },
-                client_plugin_view::Choice {
-                    value: "split".into(),
-                    label: "Split".into(),
-                },
-            ],
-            value: Some(if split_diff { "split" } else { "unified" }.into()),
-        }),
-    );
+    if files_tab {
+        // The diff view control, drawn at the right end of the tab row.
+        t.id(
+            0,
+            "diff-mode",
+            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+                label: "Diff view".into(),
+                options: vec![
+                    client_plugin_view::Choice {
+                        value: "unified".into(),
+                        label: "Unified".into(),
+                    },
+                    client_plugin_view::Choice {
+                        value: "split".into(),
+                        label: "Split".into(),
+                    },
+                ],
+                value: Some(if split_diff { "split" } else { "unified" }.into()),
+            }),
+        );
+    }
     t.arc_with_header(github_pr_window_header())
 }
 
 /// The window's Files tab (tab 3).
 pub fn github_pr_window_files_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, true)
 }
 
 /// The window's Conversation tab with the More menu open (tab 0; the test
 /// opens the menu).
 pub fn github_pr_window_conversation_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Commits tab (tab 1).
 pub fn github_pr_window_commits_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// The window's Checks tab (tab 2).
 pub fn github_pr_window_checks_tree() -> Arc<ViewTree> {
-    github_pr_window_tree(false)
+    github_pr_window_tree(false, false)
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider
@@ -4590,6 +4610,52 @@ fn timeline_bot_alert() -> Scenario {
     s
 }
 
+/// An app message as the provider yields it: the app's own picture, and a card
+/// whose title is a link.
+fn timeline_app_card() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let link = |url: &str, label: &str| Inline::Link {
+        url: Arc::from(url),
+        label: Some(Arc::from(label)),
+        style: Style::default(),
+    };
+    let card = domain::Card {
+        color: Some(0x6f42c1),
+        author: None,
+        title: Some(link(
+            "https://git.example.test/acme/infra/pull/42",
+            "#42 Update renew-tokens/prod.tfvars.json",
+        )),
+        body: vec![Block::Paragraph(vec![link(
+            "https://git.example.test/acme/infra",
+            "acme/infra",
+        )])],
+        fields: Vec::new(),
+        image: None,
+        thumb: None,
+        footer: None,
+    };
+    let mut m = from("C1", &at(T0 + 60, 1), "u5", "Pull request merged");
+    m.ext = ProviderExt::new(RichExt(RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![
+                t("Pull request merged by "),
+                link("https://git.example.test/apps/ci", "infra-bot[bot]"),
+            ]),
+            Block::Card(card),
+        ]),
+    }));
+    let mut s = general("timeline_app_card", vec![m]);
+    // Installs the stage's picture fetcher.
+    s.images_inline = true;
+    let mut app = member("u5", "Code Host");
+    app.is_bot = true;
+    let url = ImageRef::Web(Arc::from("https://avatars.example.test/edge-codehost.png"));
+    app.avatar = domain::Avatar::new(Some(url.clone()), Some(url));
+    s.provider.add_member(app);
+    s
+}
+
 /// A conversation with collapsed previews: an image file as a click-to-show
 /// card, and a bot alert whose card waits behind "Show previews".
 fn timeline_previews_collapsed() -> Scenario {
@@ -4738,6 +4804,26 @@ fn timeline_selected() -> Scenario {
         ],
     );
     s.selected = Some(ts(&picked));
+    s
+}
+
+/// The pointer on a grouped follow-up: its time shows in the avatar gutter.
+fn timeline_hover_grouped() -> Scenario {
+    let pointed = at(T0 + 120, 1);
+    let mut s = general(
+        "timeline_hover_grouped",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 60, 1), "u2", "I can start the notes."),
+            from(
+                "C1",
+                &pointed,
+                "u2",
+                "Ping me when it is, I will run the smoke tests.",
+            ),
+        ],
+    );
+    s.hovered = Some(ts(&pointed));
     s
 }
 
@@ -6599,6 +6685,47 @@ fn composer_live_formatting() -> Scenario {
     )
 }
 
+/// A draft with two code blocks, each with its own language label.
+fn composer_code_blocks() -> Scenario {
+    let text = "Both ends:\n```javascript\nconst shipped = true;\n```\nand\n```python\nshipped = True\n```";
+    composer(
+        "composer_code_blocks",
+        Some(Draft {
+            text: text.into(),
+            markup: true,
+            ..Default::default()
+        }),
+    )
+}
+
+/// The language list of a code block, filtered by what was typed.
+fn composer_code_language_search() -> Scenario {
+    composer(
+        "composer_code_language_search",
+        Some(Draft {
+            text: "```javascript\nconst shipped = true;\n```".into(),
+            markup: true,
+            code_language_search: Some("java"),
+            ..Default::default()
+        }),
+    )
+}
+
+/// A draft taller than the composer, scrolled to its caret with the scrollbar.
+fn composer_scrolled() -> Scenario {
+    let text = (1..=24)
+        .map(|n| format!("Release checklist, step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    composer(
+        "composer_scrolled",
+        Some(Draft {
+            text,
+            ..Default::default()
+        }),
+    )
+}
+
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.
 fn emoji_picker_custom() -> Scenario {
     let mut s = composer(
@@ -6769,6 +6896,60 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     )]);
     let mut s = general(name, vec![image, pdf, other]);
     s.uploads = uploads;
+    s
+}
+
+/// A message with several attachments: the header and one row of tiles that
+/// overflows, with images, a PDF and a binary export.
+fn timeline_attachment_strip() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u2", "Screens from the review.");
+    // Thumbnails are the harness's generated pictures, so cropping shows.
+    let image = |id: &str, name: &str| {
+        let mut f = file(id, name, "image/png", 48_000, FileKind::Image);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/edge-wide-{id}"
+            ))),
+            width: 360,
+            height: 240,
+        }]);
+        f
+    };
+    m.files = Arc::from([
+        image("F1", "sidebar.png"),
+        image("F2", "composer.png"),
+        file(
+            "F3",
+            "report-q3.pdf",
+            "application/pdf",
+            2_400_000,
+            FileKind::Pdf,
+        ),
+        file(
+            "F4",
+            "export.bin",
+            "application/octet-stream",
+            12_345,
+            FileKind::Other,
+        ),
+        image("F5", "thread.png"),
+        image("F6", "settings.png"),
+    ]);
+    // Every file can be saved, so the header offers Download all.
+    m.files = m
+        .files
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            f.download = Some(domain::RemoteUrl(Arc::from(format!(
+                "https://files.example.test/{}",
+                f.name
+            ))));
+            f
+        })
+        .collect();
+    let mut s = general("timeline_attachment_strip", vec![m]);
+    s.images_inline = true;
     s
 }
 
@@ -7049,6 +7230,11 @@ fn video_upload() -> Scenario {
 /// A voice clip (audio) at its poster: one compact row, no picture area.
 fn audio_clip() -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u3", "Voice note about the release.");
+    m.files = Arc::from([voice_note()]);
+    general("audio_clip", vec![m])
+}
+
+fn voice_note() -> domain::FileRef {
     let mut f = file(
         "F9",
         "voice-note.m4a",
@@ -7063,8 +7249,7 @@ fn audio_clip() -> Scenario {
         duration_ms: Some(42_000),
         ..Default::default()
     });
-    m.files = Arc::from([f]);
-    general("audio_clip", vec![m])
+    f
 }
 
 /// The same voice clip open and paused: seek bar and controls under its name.
@@ -7080,6 +7265,64 @@ fn audio_clip_open() -> Scenario {
         captions: None,
         focus_seek: false,
     });
+    s
+}
+
+/// An open audio clip in a message with no text, its actions menu and hover
+/// bar open: both draw above the player (PAR-163).
+fn audio_clip_menu() -> Scenario {
+    let clip = audio_clip_open().clip;
+    let before = from("C1", &at(T0, 0), "u3", "Voice note about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "");
+    m.files = Arc::from([voice_note()]);
+    let ts = m.id.ts.clone();
+    let mut s = general("audio_clip_menu", vec![before, m]);
+    s.clip = clip;
+    s.collections = Some(Collections {
+        menu: Some(ts),
+        ..Default::default()
+    });
+    s
+}
+
+/// One attachment under a grouped line of text, for the hover bar's tooltip
+/// shots: `kind` is `audio` (an open player), `video`, `image` or `file`.
+pub fn tooltip_over(name: &'static str, kind: &str) -> Scenario {
+    let before = from("C1", &at(T0, 0), "u3", "Two things about the release.");
+    let mut m = from("C1", &at(T0, 1), "u3", "Here it is.");
+    let attachment = match kind {
+        "audio" => voice_note(),
+        "video" => file(
+            "F6",
+            "walkthrough.mp4",
+            "video/mp4",
+            8_100_000,
+            FileKind::Video,
+        ),
+        "image" => file("F8", "diagram.png", "image/png", 240_000, FileKind::Image),
+        _ => file(
+            "F7",
+            "notes.zip",
+            "application/zip",
+            52_000,
+            FileKind::Other,
+        ),
+    };
+    let mut attachment = attachment;
+    if kind == "video" {
+        attachment.video = Some(domain::VideoInfo {
+            mp4_low: Some(domain::RemoteUrl(Arc::from(
+                "https://files.example/low.mp4",
+            ))),
+            duration_ms: Some(95_000),
+            ..Default::default()
+        });
+    }
+    m.files = Arc::from([attachment]);
+    let mut s = general(name, vec![before, m]);
+    if kind == "audio" {
+        s.clip = audio_clip_open().clip;
+    }
     s
 }
 
@@ -7805,6 +8048,7 @@ pub fn all() -> Vec<Scenario> {
         sign_in(),
         sign_in_form(),
         sign_in_error(),
+        sign_in_waiting(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -7820,6 +8064,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_date_menu(),
         timeline_markup(),
         timeline_bot_alert(),
+        timeline_app_card(),
         timeline_previews_collapsed(),
         shared_channel(),
         timeline_system_line(),
@@ -7827,6 +8072,7 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
         plugin_linear_previews(),
@@ -7903,6 +8149,14 @@ pub fn all() -> Vec<Scenario> {
                 ..Default::default()
             }),
         ),
+        composer(
+            "composer_slash_all",
+            Some(Draft {
+                text: "/".into(),
+                typed: true,
+                ..Default::default()
+            }),
+        ),
         composer_slash_plugin(),
         composer_slash_app(),
         message_ephemeral_reply(),
@@ -7943,6 +8197,9 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_live_formatting(),
+        composer_code_blocks(),
+        composer_code_language_search(),
+        composer_scrolled(),
         composer_presend_check(),
         composer_plugin_slash_note(),
         composer_open_in_editor(),
@@ -8196,10 +8453,12 @@ pub fn all() -> Vec<Scenario> {
         snippet_card_with("snippet_card_copied", false, true),
         snippet_diff(),
         code_file_card(),
+        timeline_attachment_strip(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),
         audio_clip_open(),
+        audio_clip_menu(),
         video_upload(),
         composer_snippet_offer(),
         composer_snippet_languages(),

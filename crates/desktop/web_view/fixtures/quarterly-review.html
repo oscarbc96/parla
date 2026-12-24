@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Quarterly review</title>
+  <style>
+    body { margin: 0; font: 18px/1.5 system-ui; color: #1d2433; background: #f4f6fb; }
+    header { padding: 48px 56px; color: white; background: linear-gradient(120deg, #14532d, #0e7490); }
+    h1 { margin: 0; font-size: 44px; }
+    main { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 32px 56px; }
+    section { padding: 20px; background: white; border-radius: 12px; }
+    b { display: block; font-size: 36px; }
+    p { margin: 0 56px 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Quarterly review</h1>
+    Desktop team, third quarter
+  </header>
+  <main>
+    <section><b>42%</b> less memory when idle</section>
+    <section><b>18</b> releases</section>
+    <section><b>3</b> platforms</section>
+  </main>
+  <p>Full numbers are in <a href="https://example.com/report">the report</a>.</p>
+  <p>Remote picture (never fetched): <img src="https://example.com/pixel.png" alt="blocked"></p>
+  <p id="script">Scripts are off.</p>
+  <script>document.getElementById("script").textContent = "A script ran!";</script>
+</body>
+</html>

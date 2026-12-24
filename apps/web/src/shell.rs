@@ -670,6 +670,13 @@ impl Render for Shell {
         // Narrow: the call bar, live_call bar and video row stay above the
         // panel; only the timeline and the composer give way to it.
         let (side_in_main, side) = if narrow { (side, None) } else { (None, side) };
+        // Where the toasts dock above a composer: the conversation's, or the
+        // thread's when it takes the conversation's place.
+        let thread_docks = narrow && self.thread.is_some();
+        if let Some(t) = &self.thread {
+            t.panel.update(cx, |p, _| p.set_dock_toasts(thread_docks));
+        }
+        let docked = thread_docks || (!narrow && self.pane.is_some());
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
@@ -713,6 +720,7 @@ impl Render for Shell {
                                 .child(p.timeline.clone()),
                         )
                         .children(self.video_row(window, cx))
+                        .child(components::Toasts::dock(window, cx))
                         .child(
                             div()
                                 .debug_selector(|| "main-composer".to_string())
@@ -745,6 +753,9 @@ impl Render for Shell {
                 }
             }
         };
+        let main = main.when(!docked, |m| {
+            m.relative().child(components::Toasts::overlay(window, cx))
+        });
         let overlay = self.overlay.clone().map(|(v, _)| {
             div()
                 .id("shell-scrim")
@@ -782,6 +793,5 @@ impl Render for Shell {
             .children(side)
             .children(overlay)
             .children(self.settings.as_ref().map(|(p, _)| p.clone()))
-            .child(components::Toasts::overlay(window, cx))
     }
 }

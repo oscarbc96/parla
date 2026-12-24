@@ -837,7 +837,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 d.child(crate::controls::on_activate(
                     action(
                         "details-quick-live-call",
-                        IconName::Headphones,
+                        IconName::Phone,
                         t!(l, "details-quick-live-call").into_owned(),
                         false,
                     ),
@@ -1007,6 +1007,8 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .debug_selector(move || format!("details-member-more-{sel}"))
         };
         div()
+            // Each row's avatar needs its own accessibility id.
+            .id(gpui::SharedString::from(r.id.0.clone()))
             .debug_selector(|| "details-member".into())
             .flex()
             .items_center()
@@ -1115,6 +1117,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .hover(|h| h.bg(colors.element_hover))
                     .focus_visible(crate::controls::focus_style(&colors))
                     .role(gpui::Role::MenuItem)
+                    .aria_label(label.clone())
                     .child(
                         Icon::new(icon)
                             .size(themes::metrics::ICON_SIZE_MD)

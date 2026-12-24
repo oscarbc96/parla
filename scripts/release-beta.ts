@@ -227,11 +227,11 @@ export function rewriteFile(f: VersionFile, text: string, version: string): stri
 
 /**
  * The desktop's workspace version in Cargo.toml and every source-less
- * `[[package]]` in Cargo.lock whose version is not 0.0.0, except gpui-fast and
- * gpui-fast-web (release-please-config.json for "."). Everything else is byte-identical.
+ * `[[package]]` in Cargo.lock whose version is not 0.0.0, except gpui-fast,
+ * gpui-fast-web and gpui-fast-macos (release-please-config.json for "."). Everything else is byte-identical.
  */
 export function setVersion(cargoToml: string, cargoLock: string, version: string): { cargoToml: string; cargoLock: string } {
-  const filter = "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version";
+  const filter = "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos')].version";
   return {
     cargoToml: rewriteFile({ path: "Cargo.toml", kind: "toml", jsonpath: "$.workspace.package.version" }, cargoToml, version),
     cargoLock: rewriteFile({ path: "Cargo.lock", kind: "toml", jsonpath: filter }, cargoLock, version),
@@ -287,6 +287,7 @@ export const DESKTOP_CRATES = [
   "crates/providers/slack/realtime",
   "crates/providers/slack/redact",
   "third_party/gpui/gpui-fast",
+  "third_party/gpui/gpui-fast-macos",
   "third_party/gpui/gpui-fast-web",
   "third_party/notify/notify",
 ];

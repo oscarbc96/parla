@@ -177,13 +177,17 @@ pub struct MessageRow {
     pub show_avatar: bool,
     /// The author's picture; initials until it loads and when it has none.
     pub avatar: Option<ImageRef>,
-    /// The author is a bot or app: its avatar is a mark on the soft accent, not
-    /// initials (board AppMessagesDrafts).
+    /// The author is a bot or app: without a picture its avatar is a mark on the
+    /// soft accent, not initials (board AppMessagesDrafts).
     pub bot: bool,
     /// The row's horizontal inset (the timeline's 20 px or a thread's 16 px).
     pub inset: Pixels,
     /// Vertical padding override for this row (a popped-out thread's root).
     pub pad_y: Option<Pixels>,
+    /// The full date and time of a hovered row: a grouped one shows its
+    /// short time in the avatar gutter, with this as its tooltip. `None`
+    /// (every row the pointer is not on) draws nothing.
+    pub gutter_tip: Option<SharedString>,
 }
 
 /// Left inset of everything under the author line: row padding, avatar, gap.
@@ -203,7 +207,7 @@ pub fn avatar_shared(name: SharedString, theme: &Theme, image: Option<&ImageRef>
     avatar_dimmed(name, theme, image, 1.0, theme.colors().editor_background)
 }
 
-/// The avatar of a bot or app author: a server mark on the soft accent ground,
+/// The avatar of a bot or app author with no picture: a server mark on the soft accent ground,
 /// not initials (board AppMessagesDrafts). Sized like a message avatar.
 pub fn app_avatar(name: &str, theme: &Theme) -> AnyElement {
     let tokens = parla_tokens(theme);
@@ -407,8 +411,22 @@ fn avatar_box_with(
     strength: f32,
     ground: gpui::Hsla,
 ) -> gpui::Div {
+    div().flex_none().size(size).child(avatar_face(
+        name, initials, theme, size, image, strength, ground,
+    ))
+}
+
+fn avatar_face(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    image: Option<&ImageRef>,
+    strength: f32,
+    ground: gpui::Hsla,
+) -> AvatarFace {
     let fill = themes::avatar_fill(crate::badge::hue(&name), theme);
-    div().flex_none().size(size).child(AvatarFace {
+    AvatarFace {
         name,
         initials,
         size,
@@ -418,7 +436,34 @@ fn avatar_box_with(
         edge: parla_tokens(theme).border_subtle,
         strength,
         ground,
-    })
+        decorative: false,
+    }
+}
+
+/// [`avatar_sized_with`] inside a control that already has its own name: the
+/// picture is no accessibility node, so a stack of them shares no element id.
+pub(crate) fn avatar_decorative(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    image: Option<&ImageRef>,
+) -> AnyElement {
+    let ground = theme.colors().editor_background;
+    let mut face = avatar_face(name, initials, theme, size, image, 1.0, ground);
+    face.decorative = true;
+    div().flex_none().size(size).child(face).into_any_element()
+}
+
+/// The face's accessibility node: an image named after the person.
+fn named_face(face: gpui::Div, name: SharedString, decorative: bool) -> AnyElement {
+    if decorative {
+        return face.into_any_element();
+    }
+    face.id("avatar")
+        .role(gpui::Role::Image)
+        .aria_label(name)
+        .into_any_element()
 }
 
 /// What an avatar shows. Initials on the name's colour always draw first and
@@ -442,6 +487,8 @@ struct AvatarFace {
     strength: f32,
     /// What the avatar is drawn over (the row's ground).
     ground: gpui::Hsla,
+    /// No accessibility node (see [`avatar_decorative`]).
+    decorative: bool,
 }
 
 impl RenderOnce for AvatarFace {
@@ -467,10 +514,7 @@ impl RenderOnce for AvatarFace {
             None => None,
         };
         if let Some(image) = loaded {
-            return div()
-                .id("avatar")
-                .role(gpui::Role::Image)
-                .aria_label(self.name)
+            let face = div()
                 .relative()
                 .size_full()
                 .rounded(radius)
@@ -494,14 +538,11 @@ impl RenderOnce for AvatarFace {
                         .rounded(radius)
                         .border_1()
                         .border_color(fade(self.edge)),
-                )
-                .into_any_element();
+                );
+            return named_face(face, self.name, self.decorative);
         }
         let font = avatar_font(self.size);
-        div()
-            .id("avatar")
-            .role(gpui::Role::Image)
-            .aria_label(self.name)
+        let face = div()
             .debug_selector(|| "avatar-initials".into())
             .flex()
             .items_center()
@@ -512,8 +553,8 @@ impl RenderOnce for AvatarFace {
             .text_color(fade(self.text))
             .text_size(font)
             .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-            .child(self.initials)
-            .into_any_element()
+            .child(self.initials);
+        named_face(face, self.name, self.decorative)
     }
 }
 
@@ -604,6 +645,9 @@ fn app_tag(theme: &Theme, l: &Localizer) -> AnyElement {
         .child(t!(l, "message-app-tag").into_owned())
         .into_any_element()
 }
+
+/// Line height of a message body, in font sizes.
+const BODY_LINE_HEIGHT: f32 = 1.55;
 
 impl MessageRow {
     pub fn render(mut self, theme: &Theme, l: &Localizer) -> AnyElement {
@@ -696,6 +740,13 @@ impl MessageRow {
             crate::density::message_pad(self.density)
         });
         let inset = self.inset;
+        // Out of the flow, so nothing moves when it appears. A queued or
+        // edited row puts a label above its first line, so it has none.
+        let gutter = self
+            .gutter_tip
+            .take()
+            .filter(|_| self.grouped && !queued && !self.editing)
+            .map(|full| gutter_time(self.time.clone(), full, theme, alpha));
         // Block layout, avatar placed absolutely: a flex row costs more layout
         // work per row (allocation budget).
         div()
@@ -705,7 +756,7 @@ impl MessageRow {
             .pr(inset)
             .py(pad)
             .text_size(themes::metrics::FONT_SIZE_MD)
-            .line_height(relative(1.55))
+            .line_height(relative(BODY_LINE_HEIGHT))
             .text_color(colors.text.opacity(alpha))
             // The subtle selected surface, not the saturated sidebar accent:
             // the text and metadata keep their contrast in light and dark.
@@ -713,23 +764,56 @@ impl MessageRow {
                 d.bg(colors.element_selected.opacity(alpha))
             })
             .when(!self.grouped && self.show_avatar, |d| {
-                d.child(div().absolute().left(inset).top(pad).child(if self.bot {
-                    app_avatar(&self.author, theme)
-                } else if alpha < 1.0 {
-                    avatar_dimmed(
-                        self.author.clone(),
-                        theme,
-                        self.avatar.as_ref(),
-                        alpha,
-                        self.ground,
-                    )
-                } else {
-                    avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
-                }))
+                d.child(div().absolute().left(inset).top(pad).child(
+                    if self.bot && self.avatar.is_none() {
+                        app_avatar(&self.author, theme)
+                    } else if alpha < 1.0 {
+                        avatar_dimmed(
+                            self.author.clone(),
+                            theme,
+                            self.avatar.as_ref(),
+                            alpha,
+                            self.ground,
+                        )
+                    } else {
+                        avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
+                    },
+                ))
+            })
+            .when_some(gutter, |d, g| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(inset)
+                        .top(pad)
+                        .w(themes::metrics::LAYOUT_MSG_AVATAR)
+                        .flex()
+                        .justify_center()
+                        .child(g),
+                )
             })
             .child(body)
             .into_any_element()
     }
+}
+
+/// The short time of a grouped row, as tall as one line of its text so the two
+/// line up.
+fn gutter_time(time: SharedString, full: SharedString, theme: &Theme, alpha: f32) -> AnyElement {
+    let line = themes::metrics::FONT_SIZE_MD * BODY_LINE_HEIGHT;
+    div()
+        .id("message-gutter-time")
+        .debug_selector(|| "message-gutter-time".into())
+        .flex_none()
+        .whitespace_nowrap()
+        .h(line)
+        .line_height(line)
+        .text_size(themes::metrics::FONT_SIZE_2XS)
+        .text_color(theme.colors().text_muted.opacity(alpha))
+        .aria_label(full.clone())
+        .tooltip(crate::reactions::tooltip_shared(full))
+        .child(time)
+        .into_any_element()
 }
 
 /// One clickable action of the failed strip: a tab stop with the focus ring,

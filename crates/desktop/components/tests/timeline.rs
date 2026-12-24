@@ -941,6 +941,209 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
     }
 }
 
+fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+/// A right click opens the menu at the pointer, not at a fixed place in the
+/// row; near the window's bottom right it is pushed back inside; a menu
+/// opened by the keyboard afterwards does not reuse the old point.
+#[gpui::test]
+fn a_right_click_opens_the_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    let window = gpui::size(px(900.), px(900.));
+    vcx.simulate_resize(window);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let rows: Vec<_> = (0..40)
+        .filter_map(|i| {
+            let sel = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+            vcx.debug_bounds(sel.leak())
+        })
+        .filter(|b| b.top() >= px(0.) && b.bottom() <= window.height)
+        .collect();
+    let high = rows
+        .iter()
+        .find(|b| b.top() > px(40.) && b.top() < px(250.))
+        .expect("a row high in the window");
+    let at = gpui::point(high.left() + px(137.), high.center().y);
+    right_click(vcx, at);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        (menu.origin.x - at.x).abs() <= px(1.) && (menu.origin.y - at.y).abs() <= px(1.),
+        "menu at {:?}, clicked {at:?}",
+        menu.origin
+    );
+
+    vcx.simulate_keystrokes("escape");
+    let low = rows
+        .iter()
+        .max_by(|a, b| a.top().partial_cmp(&b.top()).unwrap())
+        .unwrap();
+    let edge = gpui::point(low.right() - px(3.), low.center().y);
+    right_click(vcx, edge);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() <= window.width && menu.bottom() <= window.height,
+        "menu {menu:?} leaves the window"
+    );
+    assert!(menu.left() >= px(0.) && menu.top() >= px(0.));
+    assert!(
+        menu.right() > window.width - px(16.) && menu.bottom() > window.height - px(16.),
+        "menu {menu:?} is not clamped to the edge next to {edge:?}"
+    );
+
+    vcx.simulate_keystrokes("escape");
+    let id = view.read_with(vcx, |v, _| v.selected().cloned()).unwrap();
+    view.update(vcx, |v, cx| v.open_menu(id, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() < edge.x - px(8.),
+        "menu kept the point: {menu:?}"
+    );
+}
+
+/// A press no part of the window sees: its title bar, another application.
+fn press_outside_the_window(vcx: &mut gpui::VisualTestContext) {
+    let gpui::PlatformInput::MouseDown(press) = gpui::PopupFrame::outside_press() else {
+        panic!("not a press");
+    };
+    vcx.simulate_event(press);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+/// Where the platform shows popups beyond the window, the menu opens at the
+/// pointer at its full size past the window's edge, inside the screen. The
+/// window keeps the focus, and the menu's entries, Escape and a press outside
+/// (of the menu or of the window) work as inside it.
+#[gpui::test]
+fn in_a_small_window_the_menu_opens_past_its_edge(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &TimelineEvent, _| {
+            ev.lock().unwrap().push(e.clone())
+        })
+        .detach()
+    });
+    let window = gpui::size(px(400.), px(300.));
+    let screen = gpui::Bounds::new(
+        gpui::point(px(-300.), px(-200.)),
+        gpui::size(px(1600.), px(1000.)),
+    );
+    vcx.simulate_resize(window);
+    vcx.update(|w, cx| {
+        w.simulate_popup_room(Some(screen));
+        w.focus(&view.read(cx).focus_handle(cx), cx);
+        w.draw(cx).clear(cx);
+    });
+    let row = (0..40)
+        .filter_map(|i| {
+            let sel = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+            vcx.debug_bounds(sel.leak())
+        })
+        .filter(|b| b.top() >= px(0.) && b.top() < window.height - px(10.))
+        .max_by(|a, b| a.top().partial_cmp(&b.top()).unwrap())
+        .expect("a row at the bottom of the window");
+    let at = gpui::point(px(380.), row.top() + px(5.));
+
+    right_click(vcx, at);
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        (menu.origin.x - at.x).abs() <= px(1.) && (menu.origin.y - at.y).abs() <= px(1.),
+        "menu at {:?}, clicked {at:?}",
+        menu.origin
+    );
+    assert!(
+        menu.right() > window.width && menu.bottom() > window.height,
+        "menu {menu:?} stays in the window"
+    );
+    assert!(
+        menu.right() <= screen.right() && menu.bottom() <= screen.bottom(),
+        "menu {menu:?} leaves the screen"
+    );
+    vcx.update(|w, cx| {
+        assert!(
+            view.read(cx).focus_handle(cx).contains_focused(w, cx),
+            "the window keeps the focus"
+        );
+    });
+
+    vcx.simulate_keystrokes("escape");
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-actions").is_none(), "Escape");
+
+    right_click(vcx, at);
+    assert!(vcx.debug_bounds("message-actions").is_some());
+    press_outside_the_window(vcx);
+    assert!(
+        vcx.debug_bounds("message-actions").is_none(),
+        "a press outside the window"
+    );
+
+    right_click(vcx, at);
+    vcx.simulate_click(gpui::point(px(20.), px(20.)), gpui::Modifiers::none());
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("message-actions").is_none(),
+        "a press elsewhere in the window"
+    );
+
+    right_click(vcx, at);
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "MenuItem", "Open in new window"),
+        "a screen reader finds the entries: {nodes:?}"
+    );
+    let entry = vcx
+        .debug_bounds("message-action-OpenInNewWindow")
+        .expect("the entry");
+    assert!(entry.center().y > window.height || entry.center().x > window.width);
+    vcx.simulate_click(entry.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, TimelineEvent::OpenInNewWindow(_))),
+        "an entry past the edge runs"
+    );
+}
+
+/// Near the screen's own edge the menu is pushed back inside the screen.
+#[gpui::test]
+fn the_menu_stays_inside_the_screen(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, n_msgs(40), false, all_caps());
+    vcx.simulate_resize(gpui::size(px(400.), px(300.)));
+    // The window sits 50 px from the screen's right and bottom edges.
+    let screen = gpui::Bounds::from_corners(
+        gpui::point(px(-1000.), px(-700.)),
+        gpui::point(px(450.), px(350.)),
+    );
+    vcx.update(|w, cx| {
+        w.simulate_popup_room(Some(screen));
+        w.draw(cx).clear(cx);
+    });
+    right_click(vcx, gpui::point(px(390.), px(200.)));
+    let menu = vcx.debug_bounds("message-actions").expect("the menu");
+    assert!(
+        menu.right() <= screen.right() && menu.bottom() <= screen.bottom(),
+        "menu {menu:?} leaves the screen"
+    );
+    assert!(
+        menu.right() > px(400.) && menu.bottom() > px(300.),
+        "menu {menu:?} is held in the window"
+    );
+}
+
 /// Escape closes the menu without running anything.
 #[gpui::test]
 fn escape_closes_the_actions_menu(cx: &mut TestAppContext) {
@@ -2079,4 +2282,73 @@ mod date_menu {
         delete_remote(&s, vcx, &id_at(0));
         assert_eq!(v.read_with(vcx, |v, _| v.date_menu_view()), None);
     }
+}
+
+/// A grouped follow-up shows its time in the gutter only while hovered, with
+/// the full date in the time's tooltip, and without moving the row.
+#[gpui::test]
+fn hovering_a_grouped_row_shows_its_time_in_the_gutter(cx: &mut TestAppContext) {
+    let ms = vec![m("2000000.000001", "u2"), m("2000060.000001", "u2")];
+    let (_src, _view, vcx) = setup(cx, ms, false, every_capability());
+    let head = vcx.debug_bounds("timeline-row-2000000.000001").unwrap();
+    let row = vcx.debug_bounds("timeline-row-2000060.000001").unwrap();
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+    vcx.simulate_mouse_move(head.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("message-gutter-time").is_none(),
+        "the first message of a group already shows its time"
+    );
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let time = vcx
+        .debug_bounds("message-gutter-time")
+        .expect("gutter time");
+    assert!(
+        time.right() <= row.left() + px(80.),
+        "it sits in the gutter"
+    );
+    assert!(time.top() >= row.top() && time.bottom() <= row.bottom());
+    assert_eq!(
+        vcx.debug_bounds("timeline-row-2000060.000001").unwrap(),
+        row,
+        "no layout shift"
+    );
+    let full = components::format_date_time(
+        &domain::test_support::ts("2000060.000001"),
+        Clock::H24,
+        &TimeZone::system(),
+        &common::en(),
+    );
+    vcx.simulate_mouse_move(time.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.executor().advance_clock(Duration::from_secs(1));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds(format!("tooltip-{full}").leak()).is_some(),
+        "the tooltip holds {full}"
+    );
+    vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-gutter-time").is_none());
+}
+/// Every row of the message "More actions" menu is named after its label
+/// (PAR-146).
+#[gpui::test]
+fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    let l = common::en();
+    let mut labels: Vec<String> = view.read_with(vcx, |v, cx| {
+        v.actions(&mine.id, cx)
+            .into_iter()
+            .map(|a| a.label(&l))
+            .collect()
+    });
+    labels.sort();
+    assert!(labels.len() > 1, "{labels:?}");
+    assert_eq!(common::menu_item_names(vcx), labels);
 }

@@ -32,6 +32,7 @@ mod issue;
 mod login;
 mod markdown;
 mod panel;
+mod permissions;
 mod strings;
 mod target;
 mod time;
@@ -42,6 +43,7 @@ use cards::Card;
 use ids::{Action, MenuAction, Post};
 use login::Poll;
 use panel::Notice;
+use permissions::Allowed;
 use target::{Repo, Target};
 use window::{WindowState, WindowTab};
 
@@ -372,10 +374,35 @@ fn nothing_to_run(view: &str) -> Result<(), Error> {
     patch_slot(view, &panel::menu_slot_empty().build())
 }
 
+/// What the pull request `view` shows allows, when this instance still has
+/// it: a button drawn before a change may no longer apply.
+fn allowed_in(view: &str, repo: &Repo, number: &str) -> Option<Allowed> {
+    VIEWS.with(|views| {
+        if let Some(w) = views.windows.iter().find(|w| w.view == view) {
+            return Some(w.data.allowed());
+        }
+        views
+            .data
+            .as_ref()
+            .filter(|(r, n, _)| r == repo && n == number)
+            .map(|(_, _, data)| data.allowed())
+    })
+}
+
+/// Whether a post is known to be no longer allowed.
+fn refused(view: &str, what: Post, repo: &Repo, number: &str) -> bool {
+    allowed_in(view, repo, number).is_some_and(|allowed| match what {
+        Post::Reply => !allowed.comment,
+        Post::Review(_) => !allowed.review,
+    })
+}
+
 /// A More menu item: copying the branch name runs at once; the others draw
 /// their confirmation step above the tabs first.
 fn menu(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
-    if !have_data(view, repo, number) {
+    if !have_data(view, repo, number)
+        || !allowed_in(view, repo, number).is_some_and(|a| a.menu(item))
+    {
         return Ok(());
     }
     let facts = VIEWS.with(|views| {
@@ -401,6 +428,9 @@ fn menu(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), E
 fn menu_confirmed(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
     if !have_data(view, repo, number) {
         return Ok(());
+    }
+    if !allowed_in(view, repo, number).is_some_and(|a| a.menu(item)) {
+        return patch_slot(view, &panel::menu_slot_empty().build());
     }
     let facts = VIEWS.with(|views| {
         views
@@ -637,6 +667,11 @@ fn window_event(view: &str, event: Event) -> Result<(), Error> {
             Some(Action::MenuConfirm(_, _, item)) => {
                 window_menu_confirmed(view, &repo, &number, item)
             }
+            Some(Action::Review(_, _, review))
+                if refused(view, Post::Review(review), &repo, &number) =>
+            {
+                Ok(())
+            }
             Some(Action::Review(_, _, review)) => patch_slot(
                 view,
                 &panel::confirm_slot(&repo, &number, Post::Review(review)).build(),
@@ -654,6 +689,11 @@ fn window_event(view: &str, event: Event) -> Result<(), Error> {
             }
             Some(Action::Open(target)) => ui::open_url(&target.url()),
             Some(Action::CopySha(sha)) => copy_sha(&sha),
+            Some(Action::RerunJob(..) | Action::RerunJobConfirm(..))
+                if !allowed_in(view, &repo, &number).is_some_and(|a| a.rerun) =>
+            {
+                Ok(())
+            }
             Some(Action::RerunJob(_, _, job)) => {
                 patch_slot(view, &panel::confirm_rerun_job(&repo, &number, job).build())
             }
@@ -724,6 +764,9 @@ fn window_event(view: &str, event: Event) -> Result<(), Error> {
                     w.tab = WindowTab::from_index(tab.index);
                 }
             });
+            // Before the read, which blocks: the tab row's control is the
+            // new tab's while it loads.
+            redraw_window(view)?;
             load_needed(view);
             redraw_window(view)
         }
@@ -791,6 +834,9 @@ fn window_confirmed(
             redraw_compose(view, repo, number, None)
         };
     }
+    if refused(view, what, repo, number) {
+        return Ok(());
+    }
     match what {
         Post::Reply if text.is_empty() => return Ok(()),
         Post::Review(Review::RequestChanges) if text.is_empty() => {
@@ -838,6 +884,9 @@ fn copy_sha(sha: &str) -> Result<(), Error> {
 /// A More menu item in the window: copying the branch name runs at once;
 /// the others ask above the tabs first.
 fn window_menu(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
+    if !allowed_in(view, repo, number).is_some_and(|a| a.menu(item)) {
+        return Ok(());
+    }
     let facts = window_facts(view);
     if !item.writes() {
         ui::copy(&facts.head)?;
@@ -856,6 +905,9 @@ fn window_menu_confirmed(
     number: &str,
     item: MenuAction,
 ) -> Result<(), Error> {
+    if !allowed_in(view, repo, number).is_some_and(|a| a.menu(item)) {
+        return patch_slot(view, &panel::menu_slot_empty().build());
+    }
     let facts = window_facts(view);
     let Some((result, done)) = actions::run_menu(repo, number, item, &facts) else {
         return nothing_to_run(view);
@@ -895,7 +947,11 @@ fn redraw_compose(
     number: &str,
     notice: Option<&Notice>,
 ) -> Result<(), Error> {
-    let tree = panel::compose(repo, number, notice).build();
+    let allowed = allowed_in(view, repo, number).unwrap_or(Allowed {
+        comment: true,
+        ..Allowed::default()
+    });
+    let tree = panel::compose(repo, number, &allowed, notice).build();
     patch_node(view, ids::COMPOSE, &tree)
 }
 
@@ -904,6 +960,9 @@ fn redraw_compose(
 /// an approval takes one or none.
 fn ask_to_post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
     let text = text.trim();
+    if refused(view, what, repo, number) {
+        return Ok(());
+    }
     match what {
         Post::Reply if text.is_empty() => return Ok(()),
         Post::Review(Review::RequestChanges) if text.is_empty() => {
@@ -920,6 +979,9 @@ fn ask_to_post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) ->
 /// text of the field.
 fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
     let text = text.trim();
+    if refused(view, what, repo, number) {
+        return Ok(());
+    }
     if matches!(what, Post::Reply) && text.is_empty() {
         return Ok(());
     }
@@ -1423,7 +1485,7 @@ fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Resul
         let shown = show_panel(view, repo, number, &data);
         if shown.is_ok() {
             load_extras(repo, number, &mut data);
-            if !data.comments.is_empty() || !data.viewed.is_empty() {
+            if !data.comments.is_empty() || !data.viewed.is_empty() || data.viewer.is_some() {
                 let _ = show_panel(view, repo, number, &data);
             }
         }
@@ -1437,13 +1499,13 @@ fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Resul
     result
 }
 
-/// The inline review comments and the viewed marks are extras: without one
-/// the panel still opens.
+/// The inline review comments, the viewed marks and who the user is to the
+/// pull request are extras: without one the panel still opens, offering less.
 fn load_extras(repo: &Repo, number: &str, data: &mut panel::PanelData) {
     data.comments = api::review_comments(repo, number).unwrap_or_default();
     let node = cards::s(&data.pr, "node_id").to_string();
-    data.viewed = if node.is_empty() {
-        HashMap::new()
+    (data.viewed, data.viewer) = if node.is_empty() {
+        Default::default()
     } else {
         api::viewed_files(&node).unwrap_or_default()
     };

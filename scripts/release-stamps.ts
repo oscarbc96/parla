@@ -82,6 +82,12 @@ function rank(c: Commit): { score: number; releasable: boolean; parsed: Parsed |
   return { score: (breaking ? 10 : 0) + typed, releasable: breaking || typed > 0, parsed: { ...parsed, breaking } };
 }
 
+/** feat, fix, perf or breaking: the changes a restamp is worth a commit for. A weak commit never is. */
+function warrantsStamp(c: Commit): boolean {
+  const { parsed } = rank(c);
+  return !!parsed && !c.weak && (parsed.breaking || ["feat", "fix", "perf"].includes(parsed.type));
+}
+
 /**
  * The Conventional Commit for a restamp of `component`. The headline is the
  * strongest releasable commit among `commits`, scoped to the component (a
@@ -197,9 +203,9 @@ export async function components(): Promise<Component[]> {
 }
 
 /**
- * The commits to make: one per component whose stamp is stale. No guard on a
- * stamp-only head: a current stamp plans nothing, which is what ends the loop
- * after the workflow's own commit, and a stale one (a human edit) is fixed.
+ * The commits to make: one per component whose stamp is stale and whose inputs
+ * changed in a releasable way (warrantsStamp) since its last stamp commit. The
+ * others stay stale, and the next such stamp commit lists what was skipped.
  */
 export async function plan(root: string): Promise<PlanEntry[]> {
   return planFor(root, await components());
@@ -231,6 +237,7 @@ export async function planFor(root: string, all: Component[]): Promise<PlanEntry
           "the computed stamp is not converging (a loop), so no further commit is made",
       );
     }
+    if (!commits.some(warrantsStamp)) continue;
     out.push({ component: c.name, ...buildMessage(c.name, commits), files: want });
   }
   return out;

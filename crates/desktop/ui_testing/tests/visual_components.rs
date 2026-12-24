@@ -1,5 +1,8 @@
 //! one golden image per component state, light and dark.
 
+#[path = "../../media/tests/support/pdf_fixture.rs"]
+mod pdf_fixture;
+
 use gpui::{AnyElement, AppContext as _, IntoElement as _, ParentElement as _, Styled as _};
 use themes::ActiveTheme as _;
 use ui_testing::stage::{self, BannerFn, StageOptions};
@@ -431,6 +434,12 @@ fn workspace_picker_en_xa() {
     pseudo("workspace_picker");
 }
 
+/// The longest footer: Add takes a row of its own above the rest.
+#[test]
+fn workspace_picker_ca() {
+    localized("workspace_picker", "ca");
+}
+
 #[test]
 fn timeline_unread_divider_en_xa() {
     pseudo("timeline_unread_divider");
@@ -488,6 +497,42 @@ fn timeline_rich_high_contrast() {
     high_contrast("timeline_rich");
 }
 
+/// The hover bar's "More actions" tooltip draws over the attachment under it
+/// (PAR-163); `y` is the height of the button in the stage.
+fn tooltip_over(name: &'static str, kind: &str, y: f32) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::tooltip_over(name, kind);
+        let x = stage::TOOLTIP_STAGE_WIDTH - 37.0;
+        let opts = StageOptions {
+            tooltip_at: Some((x, y)),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn tooltip_over_audio() {
+    tooltip_over("tooltip_over_audio", "audio", 352.0);
+}
+
+#[test]
+fn tooltip_over_video() {
+    tooltip_over("tooltip_over_video", "video", 174.0);
+}
+
+#[test]
+fn tooltip_over_image() {
+    tooltip_over("tooltip_over_image", "image", 386.0);
+}
+
+#[test]
+fn tooltip_over_file() {
+    tooltip_over("tooltip_over_file", "file", 386.0);
+}
+
 macro_rules! plain_tests {
     ($($name:ident),* $(,)?) => {$(
         #[test]
@@ -501,6 +546,7 @@ plain_tests!(
     sign_in,
     sign_in_form,
     sign_in_error,
+    sign_in_waiting,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
@@ -524,11 +570,13 @@ plain_tests!(
     timeline_date_menu,
     timeline_markup,
     timeline_bot_alert,
+    timeline_app_card,
     timeline_previews_collapsed,
     shared_channel,
     timeline_system_line,
     timeline_states,
     timeline_selected,
+    timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
     plugin_linear_previews,
@@ -574,6 +622,7 @@ plain_tests!(
     composer_editing,
     composer_selection,
     composer_slash_menu,
+    composer_slash_all,
     composer_slash_plugin,
     composer_slash_app,
     message_ephemeral_reply,
@@ -582,6 +631,9 @@ plain_tests!(
     composer_emoji_button_picker,
     composer_custom_emoji,
     composer_live_formatting,
+    composer_code_blocks,
+    composer_code_language_search,
+    composer_scrolled,
     composer_send_later_menu,
     composer_send_later_custom,
     scheduled_view,
@@ -691,10 +743,12 @@ plain_tests!(
     snippet_card_copied,
     snippet_diff,
     code_file_card,
+    timeline_attachment_strip,
     clip_controls,
     clip_speed_menu,
     audio_clip,
     audio_clip_open,
+    audio_clip_menu,
     video_upload,
     files,
     files_tab,
@@ -946,6 +1000,7 @@ fn quick_switcher_open() {
         group: components::SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     let items = || {
         vec![
@@ -1010,6 +1065,7 @@ fn forward_dialog_open() {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     };
     for v in Variant::defaults("forward_dialog_open") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -1065,6 +1121,7 @@ fn quick_switcher_long_match() {
             group: components::SwitchGroup::default(),
             meta: Default::default(),
             highlights: Vec::new(),
+            keywords: Default::default(),
         }]
     };
     switcher_test("quick_switcher_long_match", items, "re");
@@ -3429,9 +3486,16 @@ fn settings_capture_rows(
             .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
         dir
     });
+    // Two agents found, nothing installed; only their names render.
+    let home = tempfile::tempdir().unwrap();
+    for agent in [".claude", ".codex"] {
+        std::fs::create_dir(home.path().join(agent)).unwrap();
+    }
+    let skills = mcp::skill::SkillInstaller::new(home.path(), home.path().join("skills.json"));
     let w = h.open_sized(
         themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
-        themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+        // Taller than the window, so all three sections of the page render.
+        (themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT * 2.2).into(),
         move |_, app| {
             app.new(|_| {
                 parla::settings_window::view_on(
@@ -3444,6 +3508,7 @@ fn settings_capture_rows(
                     "/example/Parla",
                     "/example/.local/bin/parla",
                 ))
+                .with_skill_installer(skills.clone())
             })
         },
     );
@@ -3683,6 +3748,51 @@ fn settings_accounts() {
                     std::sync::Arc::new(store::MemoryStore::default());
                 let w = cx.new(|cx| parla::workspaces::Workspaces::new(&registry, store, cx));
                 cx.set_global(parla::workspaces::WorkspacesHandle(w));
+            },
+        );
+    }
+}
+
+/// Two connected workspaces, the second running without its cache.
+struct StoreNotOpenHost;
+
+impl parla::settings_window::SettingsHost for StoreNotOpenHost {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        use parla::settings_window::{AccountRow, AccountStatus, StoreStatus};
+        [
+            ("W1", "Northwind Studio", StoreStatus::Open),
+            ("W2", "Fieldwork", StoreStatus::NotOpen),
+        ]
+        .into_iter()
+        .map(|(id, name, store)| AccountRow {
+            info: domain::AccountInfo {
+                key: settings::WorkspaceKey::new("fake", id),
+                name: std::sync::Arc::from(name),
+                org: None,
+                icon: None,
+            },
+            status: AccountStatus::Connected,
+            user: None,
+            store,
+        })
+        .collect()
+    }
+}
+
+/// The Workspaces and privacy page while one workspace's cache could not be
+/// opened: the Local store card says Not open, not Encrypted (PAR-148).
+#[test]
+fn settings_accounts_store_not_open() {
+    for v in Variant::defaults("settings_accounts_store_not_open") {
+        settings_capture_sized(
+            &v,
+            "settings_accounts_store_not_open",
+            false,
+            true,
+            parla::settings_window::Page::Workspaces,
+            None,
+            |cx| {
+                parla::settings_window::install(cx, std::sync::Arc::new(StoreNotOpenHost));
             },
         );
     }
@@ -4094,6 +4204,9 @@ enum ViewerShot {
     Loading,
     Failed,
     Pdf,
+    /// Zoomed, with the pointer on a title bar button so its tooltip drops
+    /// over the picture.
+    Tooltip,
 }
 
 const SWATCHES: [[u8; 4]; 8] = [
@@ -4164,6 +4277,19 @@ impl ::media::MediaFetcher for ViewerFetcher {
     }
 }
 
+/// Serves a small three-page PDF for any file.
+struct PdfFetcher;
+
+impl ::media::MediaFetcher for PdfFetcher {
+    fn fetch(
+        &self,
+        _: &domain::ImageRef,
+        _: u64,
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
+        Box::pin(futures::future::ready(Ok(pdf_fixture::sample(3))))
+    }
+}
+
 fn viewer_gallery() -> components::media_viewer::Gallery {
     use std::sync::Arc;
     let items = (0..8)
@@ -4208,7 +4334,6 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
     let mut item = g.current().unwrap().clone();
     item.file.name = std::sync::Arc::from("brand-guide.pdf");
     item.file.mime = std::sync::Arc::from("application/pdf");
-    // The provider's picture of the first page, shown beside the name.
     item.file.kind = domain::FileKind::Pdf;
     g = components::media_viewer::Gallery::new(vec![item], 0)
         .with_place(Some("#design-system".into()));
@@ -4216,7 +4341,7 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
 }
 
 /// The media viewer window at its own size on the third of eight images:
-/// fitted, at actual size and panned, loading, failed, or a PDF's card.
+/// fitted, at actual size and panned, loading, failed, or a PDF's pages.
 fn media_viewer_capture(name: &str, shot: ViewerShot) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -4236,6 +4361,7 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
                     let fetcher: std::sync::Arc<dyn ::media::MediaFetcher> = match shot {
                         ViewerShot::Loading => std::sync::Arc::new(StalledFetcher),
                         ViewerShot::Failed => std::sync::Arc::new(FailingFetcher),
+                        ViewerShot::Pdf => std::sync::Arc::new(PdfFetcher),
                         _ => std::sync::Arc::new(ViewerFetcher),
                     };
                     let gallery = if shot == ViewerShot::Pdf {
@@ -4253,16 +4379,39 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
             },
         );
         h.settle();
-        if shot == ViewerShot::Zoomed {
+        if matches!(shot, ViewerShot::Zoomed | ViewerShot::Tooltip) {
             w.update(h.app(), |viewer, window, cx| {
                 viewer.actual_size(window, cx);
                 viewer.pan_for_tests((240.0, 120.0), window, cx);
             })
             .unwrap();
         }
+        if shot == ViewerShot::Tooltip {
+            h.settle();
+            h.app()
+                .update_window(w.into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            // The "1:1" button, near its lower edge.
+                            position: gpui::point(gpui::px(833.0), gpui::px(36.0)),
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            h.settle();
+            h.advance_clock(std::time::Duration::from_millis(600));
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
+}
+
+#[test]
+fn media_viewer_tooltip() {
+    media_viewer_capture("media_viewer_tooltip", ViewerShot::Tooltip);
 }
 
 #[test]
@@ -4889,6 +5038,137 @@ fn code_viewer_capture(name: &str, narrow_pseudo: bool, editor_failed: bool) {
     }
 }
 
+const HTML_DECK: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+  <title>Quarterly review</title>
+  <style>h1 { font: 600 32px system-ui }</style>
+</head>
+<body>
+  <h1>Quarterly review</h1>
+  <p>Three things went well.</p>
+</body>
+</html>
+"#;
+
+/// An HTML file shown rendered: the Preview / Code choice and the status bar
+/// note. The page itself is a native view, which a headless capture cannot
+/// show, so the body is empty here.
+#[test]
+fn code_viewer_html() {
+    html_viewer_capture("code_viewer_html", true, false);
+}
+
+/// "Load remote content" was pressed: the status bar says what the sender
+/// learns, and asks.
+#[test]
+fn code_viewer_html_remote() {
+    html_viewer_capture("code_viewer_html_remote", true, false);
+}
+
+/// The same question at the minimum width in the `en-XA` pseudo-locale: it
+/// has the status bar to itself.
+#[test]
+fn code_viewer_html_remote_en_xa() {
+    html_viewer_capture("code_viewer_html_remote_en_xa", true, true);
+}
+
+/// After the yes: the note says what is on, and the button is gone.
+#[test]
+fn code_viewer_html_remote_on() {
+    html_viewer_capture("code_viewer_html_remote_on", true, false);
+}
+
+/// The code of an HTML file at the minimum width in the `en-XA`
+/// pseudo-locale: the choice fits beside the other tools.
+#[test]
+fn code_viewer_html_code_en_xa() {
+    html_viewer_capture("code_viewer_html_code_en_xa", true, true);
+}
+
+/// An HTML file where there is no web view (Windows and Linux): its code,
+/// and why in the status bar.
+#[test]
+fn code_viewer_html_unavailable() {
+    html_viewer_capture("code_viewer_html_unavailable", false, false);
+}
+
+/// `narrow` is the minimum width in the `en-XA` pseudo-locale. The names with
+/// `remote` ask for remote content; the others show the code when narrow.
+fn html_viewer_capture(name: &str, available: bool, narrow: bool) {
+    use parla::html_preview::{Factory, Previews};
+    let remote = name.contains("remote");
+    struct Page;
+    impl components::plugin_web::WebSurface for Page {
+        fn set_bounds(&self, _: gpui::Bounds<gpui::Pixels>) {}
+        fn set_visible(&self, _: bool) {}
+        fn load_url(&self, _: &str) {}
+    }
+    struct NoHost;
+    impl parla::code_viewer::CodeHost for NoHost {
+        fn download(&self, _: &domain::FileRef, _: &mut gpui::App) {}
+    }
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            let page: Factory = std::rc::Rc::new(|_, _, _, _, _| Some(Box::new(Page)));
+            cx.set_global(Previews(available.then_some(page)));
+            if narrow {
+                let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
+                assert!(i18n::gpui::set_pref_with_os(
+                    cx,
+                    i18n::LocalePref::Code(xa),
+                    &[]
+                ));
+            }
+        });
+        let (width, height) = if narrow {
+            (
+                themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_WIDTH,
+                themes::metrics::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT,
+            )
+        } else {
+            (
+                themes::metrics::LAYOUT_WINDOW_MEDIA_WIDTH,
+                themes::metrics::LAYOUT_WINDOW_MEDIA_HEIGHT,
+            )
+        };
+        let w = h.open_sized(width.into(), height.into(), move |window, app| {
+            app.new(|cx| {
+                let mut item = viewer_gallery().current().unwrap().clone();
+                item.file.name = std::sync::Arc::from("quarterly-review.html");
+                item.file.mime = std::sync::Arc::from("text/html");
+                item.file.kind = domain::FileKind::Other;
+                item.file.size = HTML_DECK.len() as u64;
+                item.file.preview = Some(std::sync::Arc::from(HTML_DECK));
+                let g = components::media_viewer::Gallery::new(vec![item], 0)
+                    .with_place(Some("#eng-desktop".into()));
+                parla::code_viewer::CodeViewer::new(g, None, std::rc::Rc::new(NoHost), window, cx)
+            })
+        });
+        h.settle();
+        if narrow && !remote {
+            w.update(h.app(), |viewer, window, cx| {
+                viewer.set_preview(false, window, cx)
+            })
+            .unwrap();
+            h.settle();
+        }
+        if remote {
+            w.update(h.app(), |viewer, window, cx| {
+                viewer.ask_remote(window, cx);
+                if name.ends_with("_on") {
+                    viewer.answer_remote(true, window, cx);
+                }
+            })
+            .unwrap();
+            h.settle();
+        }
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
 /// A picture avatar is clipped by its own corner radius. GPUI's
 /// `overflow_hidden` clips to a rectangle, so the image needs the frame's
 /// radius or its square corners escape the rounded border. This checks the
@@ -5025,6 +5305,12 @@ fn pictures_stay_inside_their_corners(name: &str, at_least: usize) {
 #[test]
 fn profile_pictures() {
     pictures_stay_inside_their_corners("profile_pictures", 12);
+}
+
+/// An app author with a picture shows it, not the server mark (PAR-207).
+#[test]
+fn app_picture_is_drawn() {
+    pictures_stay_inside_their_corners("timeline_app_card", 1);
 }
 
 /// The People cards with pictures, one of them wider than tall.

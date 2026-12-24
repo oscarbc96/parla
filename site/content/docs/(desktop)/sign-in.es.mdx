@@ -134,6 +134,11 @@ notificación titulada "Inicia sesión en el espacio de trabajo de nuevo" por ca
 haz clic en ella para traer Parla al frente y abrir la ventana de inicio de
 sesión. Parla no puede renovar la sesión por sí solo.
 
+Después de iniciar sesión, Parla vuelve a conectar el espacio, recarga su barra
+lateral y lo muestra. Si aparece la lista de espacios, se cierra sola cuando el
+espacio está actualizado. Si la cierras antes, los espacios ya actualizados se
+vuelven a conectar igualmente.
+
 ## Cuando la sesión está a punto de caducar
 
 Cuando el servicio le indica a Parla que una sesión termina en menos de dos
@@ -173,7 +178,9 @@ tokens.
 
 Parla lee cada elemento del llavero una vez por sesión y lo mantiene en memoria,
 así que macOS pregunta como mucho una vez por elemento. Elige **Permitir
-siempre** y dejará de preguntar. Si compilas Parla tú mismo, ejecuta
+siempre** y dejará de preguntar en esa versión. Las versiones publicadas de
+Parla están autofirmadas y macOS vincula el permiso a una compilación concreta,
+así que vuelve a preguntar después de una actualización. Si compilas Parla tú mismo, ejecuta
 `mise run dev:cert` una vez para que las recompilaciones mantengan la misma
 firma; consulta [Instalación](/parla/es/docs/install/).
 

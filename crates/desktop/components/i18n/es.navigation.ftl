@@ -6,6 +6,7 @@ rail-self = Tu perfil: { $name }
 
 ## Sidebar handle and toggle
 sidebar-resize-label = Cambiar el ancho de la barra lateral
+panel-resize-label = Cambiar el ancho del panel lateral
 sidebar-show = Mostrar la barra lateral
 sidebar-hide = Ocultar la barra lateral
 sidebar-announce-hidden = Barra lateral oculta
@@ -18,6 +19,13 @@ switcher-empty = No hay conversaciones que coincidan.
 switcher-group-channels = Canales
 switcher-group-people = Personas
 switcher-group-recent = Recientes
+switcher-group-screens = Pantallas
+switcher-group-settings = Ajustes
+switcher-group-threads = Hilos
+switcher-group-saved = Guardados
+switcher-group-plugins = Plugins
+switcher-group-workspaces = Espacios de trabajo
+switcher-search-messages = Buscar “{ $query }” en los mensajes
 switcher-hint-people = personas
 switcher-hint-commands = comandos
 switcher-unread = Sin leer
@@ -40,7 +48,34 @@ command-palette-empty = No hay acciones que coincidan.
 ## Enviar más tarde y Programados
 send-later-button = Enviar más tarde
 send-later-title = Enviar más tarde
-send-later-custom = Personalizado...
+send-later-custom = Personalizado…
+send-later-today = Hoy a las { $time }
+send-later-tomorrow = Mañana a las { $time }
+send-later-weekday =
+    { $day ->
+        [mon] Lunes
+        [tue] Martes
+        [wed] Miércoles
+        [thu] Jueves
+        [fri] Viernes
+        [sat] Sábado
+       *[sun] Domingo
+    } a las { $time }
+send-later-in-minutes =
+    { $count ->
+        [one] En 1 minuto
+       *[other] En { $count } minutos
+    }
+send-later-in-hours =
+    { $count ->
+        [one] En 1 hora
+       *[other] En { $count } horas
+    }
+send-later-in-days =
+    { $count ->
+        [one] En 1 día
+       *[other] En { $count } días
+    }
 send-later-local = Programar en local (Parla debe estar abierto)
 send-later-past = Esa hora ya ha pasado.
 send-later-too-far = Las programaciones pueden ser como máximo a { $days } días.
@@ -142,7 +177,18 @@ search-filter-from = Filtrar por autor
 search-filter-before = Filtrar por fecha de fin
 search-filter-after = Filtrar por fecha de inicio
 search-filter-has = Filtrar por contenido
-search-filter-remove = Quitar el filtro: { $filter }
+search-date-today = Hoy
+search-date-week = Últimos 7 días
+search-date-month = Últimos 30 días
+search-date-year = Este año
+search-date-before-today = Antes de hoy
+search-date-before-week = Hace más de 7 días
+search-date-before-month = Hace más de 30 días
+search-date-before-year = Antes de este año
+search-has-file = Un archivo
+search-has-link = Un enlace
+search-has-reaction = Una reacción
+search-has-pin = Un fijado
 search-results-sources =
     { $count ->
         [one] 1 resultado

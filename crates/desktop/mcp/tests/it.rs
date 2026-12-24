@@ -23,4 +23,5 @@ mod request_guards;
 mod resources;
 mod shim;
 mod skeleton;
+mod skill;
 mod write_tools;

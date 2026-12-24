@@ -283,6 +283,48 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     assert!(copied.contains("\"mcp\""), "{copied}");
 }
 
+/// The page is "External AI integrations" in three parts, top to bottom: what
+/// both ways share, the MCP server and the command line.
+#[gpui::test]
+fn external_ai_page_has_shared_server_and_command_line_sections(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let chain = i18n::chain(
+        &LocalePref::Code("en".parse().unwrap()),
+        &[],
+        i18n::LocaleSet::embedded(),
+    );
+    let l = i18n::Localizer::new(chain, &[parla::catalog()]).unwrap();
+    assert_eq!(Page::Mcp.label(&l), "External AI integrations");
+    let labels: Vec<String> = Page::Mcp
+        .sections()
+        .iter()
+        .map(|key| Page::section_label(key, &l))
+        .collect();
+    for name in ["Shared", "MCP server", "Command line"] {
+        assert!(
+            labels.iter().any(|label| label == name),
+            "{name}: {labels:?}"
+        );
+    }
+    let (_view, vcx) = open_on(cx, &paths, Page::Mcp);
+    let mut top = |id: &'static str| {
+        vcx.debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"))
+            .origin
+            .y
+    };
+    let shared = top("settings-mcp-section-shared");
+    let server = top("settings-mcp-section-server");
+    let cli = top("settings-mcp-section-cli");
+    assert!(shared < server && server < cli);
+    assert!(top("settings-mcp-enabled") < server, "the switch is shared");
+    assert!(top("settings-mcp-tool-send_message") < server);
+    assert!(top("settings-mcp-audit") < server);
+    let copy = top("settings-mcp-copy-config");
+    assert!(server < copy && copy < cli);
+    assert!(cli < top("settings-mcp-cli-path"));
+}
+
 #[cfg(unix)]
 #[gpui::test]
 fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContext) {
@@ -313,6 +355,35 @@ fn mcp_command_line_installs_and_uninstalls_from_settings(cx: &mut TestAppContex
         mcp::cli_install::InstallStatus::NotInstalled
     );
     assert!(vcx.debug_bounds("settings-mcp-cli-install").is_some());
+}
+
+#[gpui::test]
+fn mcp_agent_skill_installs_for_the_ticked_agents_from_settings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let home = paths.root.join("home");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    let installer = mcp::skill::SkillInstaller::new(&home, paths.root.join("skills.json"));
+    let for_view = installer.clone();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Mcp)
+            .with_skill_installer(for_view)
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("settings-mcp-skill-opencode").is_none());
+    assert!(vcx.debug_bounds("settings-mcp-skill-uninstall").is_none());
+    click(vcx, "settings-mcp-skill-codex");
+    click(vcx, "settings-mcp-skill-install");
+    assert!(installer.is_installed(mcp::skill::Agent::ClaudeCode));
+    assert!(
+        !installer.is_installed(mcp::skill::Agent::Codex),
+        "unticked"
+    );
+
+    click(vcx, "settings-mcp-skill-uninstall");
+    assert!(!installer.any_installed());
 }
 
 struct OnePackage(Vec<u8>);
@@ -1776,4 +1847,64 @@ fn picker_tabs_follow_the_order_with_my_gifs(cx: &mut TestAppContext) {
     let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_ref()).collect();
     assert_eq!(ids, ["giphy", "my-gifs"]);
     assert_eq!(tabs[1].state, GifTabState::Ready);
+}
+
+/// A host with one connected workspace whose cache is `store`.
+struct OneWorkspace(parla::settings_window::StoreStatus);
+
+impl parla::settings_window::SettingsHost for OneWorkspace {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        vec![parla::settings_window::AccountRow {
+            info: domain::AccountInfo {
+                key: WorkspaceKey::new("fake", "w1"),
+                name: "Example".into(),
+                org: None,
+                icon: None,
+            },
+            status: parla::settings_window::AccountStatus::Connected,
+            user: None,
+            store: self.0,
+        }]
+    }
+}
+
+fn store_badges(
+    cx: &mut TestAppContext,
+    store: parla::settings_window::StoreStatus,
+) -> (bool, bool) {
+    let e = support::env(cx, "{}");
+    cx.update(|cx| {
+        i18n::gpui::set_pref(cx, LocalePref::Code("en".parse().unwrap()));
+        parla::settings_window::install(cx, Arc::new(OneWorkspace(store)));
+    });
+    let vcx = open_accounts(cx, &e);
+    (
+        drawn(vcx, "settings-store-encrypted"),
+        drawn(vcx, "settings-store-not-open"),
+    )
+}
+
+/// PAR-148: the Local store card said "Encrypted" while the cache could not be
+/// opened and every conversation loaded from the server.
+#[gpui::test]
+async fn the_store_badge_says_not_open_while_a_cache_is_closed(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::NotOpen);
+    assert!(not_open, "a closed cache shows Not open");
+    assert!(!encrypted, "no Encrypted badge while a cache is closed");
+}
+
+#[gpui::test]
+async fn the_store_badge_says_encrypted_while_every_cache_is_open(cx: &mut TestAppContext) {
+    let (encrypted, not_open) = store_badges(cx, parla::settings_window::StoreStatus::Open);
+    assert!(encrypted);
+    assert!(!not_open);
+}
+
+#[test]
+fn a_session_store_health_maps_to_the_badge() {
+    use parla::session::StoreHealth as H;
+    use parla::settings_window::{StoreStatus as S, store_status};
+    assert_eq!(store_status(H::Ok), S::Open);
+    assert_eq!(store_status(H::Unreadable), S::NotOpen);
+    assert_eq!(store_status(H::Unavailable), S::NotOpen);
 }

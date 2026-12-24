@@ -160,6 +160,39 @@ pub fn language_by_id(id: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.id.eq_ignore_ascii_case(id))
 }
 
+/// Languages a fence or a file can name that the snippet picker does not offer.
+const EXTRA_LANGUAGES: &[Language] = &[
+    Language {
+        id: "kotlin",
+        label: "Kotlin",
+        ext: "kt",
+    },
+    Language {
+        id: "swift",
+        label: "Swift",
+        ext: "swift",
+    },
+    Language {
+        id: "php",
+        label: "PHP",
+        ext: "php",
+    },
+];
+
+/// The language a code fence or a `code` node names, by id or alias.
+pub fn fence_language(tag: &str) -> Option<&'static Language> {
+    let id = domain::code_fence::language_id(tag).unwrap_or(tag);
+    language_by_id(id).or_else(|| EXTRA_LANGUAGES.iter().find(|l| l.id == id))
+}
+
+/// Every language a code fence can name, in menu order.
+pub fn fence_languages() -> impl Iterator<Item = &'static Language> {
+    LANGUAGES
+        .iter()
+        .chain(EXTRA_LANGUAGES)
+        .filter(|l| domain::code_fence::language_id(l.id) == Some(l.id))
+}
+
 /// The language of a file name, by its extension.
 pub fn language_for_name(name: &str) -> Option<&'static Language> {
     let ext = std::path::Path::new(name).extension()?.to_str()?;
@@ -483,6 +516,42 @@ impl SnippetCard {
     /// Lines the header states: the whole file's when known, else those held.
     pub fn line_count(&self) -> usize {
         self.total_lines.unwrap_or(self.lines.len())
+    }
+}
+
+/// Colours the rows of one diff block by the language of its file, up to
+/// [`MAX_LINES`] rows; the rest are drawn plain. Built per paint: it holds no
+/// cache.
+pub struct DiffHighlighter {
+    language: Option<&'static Language>,
+    left: std::cell::Cell<usize>,
+}
+
+/// One row of a diff: both sides of a split row share it.
+#[derive(Clone, Copy)]
+pub struct DiffRowColors(Option<&'static Language>);
+
+impl DiffHighlighter {
+    /// The language comes from the extension of the block's title, a file path.
+    pub fn new(title: Option<&str>) -> Self {
+        Self {
+            language: title.and_then(language_for_name),
+            left: std::cell::Cell::new(MAX_LINES),
+        }
+    }
+
+    /// The colours of the next drawn row.
+    pub fn row(&self) -> DiffRowColors {
+        let left = self.left.get().checked_sub(1);
+        self.left.set(left.unwrap_or(0));
+        DiffRowColors(self.language.filter(|_| left.is_some()))
+    }
+}
+
+impl DiffRowColors {
+    /// The spans of one side's text.
+    pub fn spans(&self, line: &str) -> Vec<(std::ops::Range<usize>, Class)> {
+        self.0.map_or_else(Vec::new, |l| highlight(l, line))
     }
 }
 

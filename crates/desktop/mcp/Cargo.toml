@@ -32,6 +32,7 @@ settings = { path = "../../core/settings", default-features = false, features = 
 write_confirm = { path = "../../core/write_confirm" }
 rmcp = { version = "=3.16.0", default-features = false, features = ["client", "server", "schemars", "transport-async-rw", "transport-io", "base64"] }
 base64 = "0.23"
+clap = { workspace = true, features = ["string"] }
 futures.workspace = true
 governor.workspace = true
 jiff.workspace = true

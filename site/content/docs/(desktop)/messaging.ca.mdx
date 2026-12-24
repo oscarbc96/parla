@@ -40,7 +40,7 @@ pestanyes sobre la llista: **En curs**, **Completats** i **Arxivats** (aquesta
 última només on el servei pot arxivar). Cada element té botons per marcar-lo com
 a fet o no fet, fixar una data de venciment, arxivar-lo o desarxivar-lo, i
 **Treu**. El menú de venciment ofereix els teus ajustos d'enviar més tard
-(`send_later.presets`), **Personalitzat...** per a una data i una hora, i
+(`send_later.presets`), **Personalitzat…** per a una data i una hora, i
 **Treu la data de venciment** quan l'element en té una. Quan el servei no permet
 gestionar-los, la llista queda com estava, només amb **Treu**.
 
@@ -170,6 +170,13 @@ Per obrir-la de nou, tria **Mostra la barra lateral** al final del carril,
 prem `cmd-shift-s` (`ctrl-shift-s` a Linux i Windows) o arrossega des de la
 vora del carril. Parla recorda l'amplada i si la barra lateral és tancada.
 
+El tauler de la dreta (un fil, els detalls, un perfil o un connector) es
+redimensiona igual: arrossega'n la vora esquerra, entre 320 i 640 píxels, fes
+doble clic per tornar a l'amplada per defecte, o enfoca'l i fes servir les
+fletxes, Inici i Fi. Parla també recorda aquesta amplada. En una finestra
+estreta el tauler cedeix, fins a 320 píxels, perquè la barra lateral es pugui
+continuar redimensionant.
+
 ## Una finestra per espai de treball
 
 Cada finestra principal mostra un espai de treball i canvia pel seu compte: la
@@ -209,12 +216,19 @@ Per marcar un missatge com a no llegit, selecciona'l i prem `cmd-shift-u`, fes c
 dret i tria **Marca com a no llegit**, o fes clic amb Alt. El marcador de llegit
 torna a aquell missatge.
 
+Un missatge que en segueix un altre de la mateixa persona no té nom ni imatge.
+Passa-hi el cursor per veure'n l'hora on aniria la imatge, i sobre l'hora per
+veure la data completa.
+
 Passa el punter per un missatge per veure'n la barra d'accions: **Respon al
 fil**, **Afegeix una reacció**, **Desa per a més tard** i **Més**. El mateix menú
-s'obre amb el botó dret. Inclou Respon al fil, Afegeix una reacció, Desa per a més tard,
+s'obre al punter amb el botó dret. En una finestra petita, un menú pot
+sobresortir de la vora de la finestra, fins a la vora de la pantalla; al
+navegador es queda dins de la finestra. Inclou Respon al fil, Afegeix una reacció, Desa per a més tard,
 Recorda-m'ho, Copia l'enllaç, Marca com a no llegit, Fixa a la conversa i Obre en
 una finestra nova, i als teus missatges Edita el missatge i Elimina el missatge.
-Cada entrada mostra la tecla que l'executa quan n'hi ha una d'assignada. Parla
+Cada entrada mostra la tecla que l'executa quan n'hi ha una d'assignada, i un
+lector de pantalla anuncia el nom de cada una. Parla
 pregunta abans d'eliminar.
 
 Quan el servei permet eliminar fitxers, els teus missatges amb fitxers també
@@ -222,6 +236,9 @@ inclouen **Elimina el fitxer** (o **Elimina** i el nom del fitxer si n'hi ha
 diversos). Parla pregunta abans. En confirmar, la targeta del fitxer mostra
 "Fitxer eliminat". Si el servei ho rebutja, un avís diu que el fitxer encara hi
 és i no canvia res.
+
+Els lectors de pantalla arriben al recompte de respostes sota un missatge, i a
+cada fil de la vista **Fils**, com un botó.
 
 Una resposta de fil enviada amb l'opció **Envia també a** apareix a més a la
 conversa. Una línia tènue a sobre, "Ha respost en un fil" amb l'inici del primer
@@ -272,7 +289,9 @@ fixa una data de venciment a la vista **Més tard** del mateix espai.
 Els missatges d'aplicacions i bots porten una etiqueta **APP** després del nom de
 l'autor. Els enllaços i les mencions de les seves targetes es veuen com a
 enllaços, fins i tot en el text que l'aplicació va enviar sense format, i
-caràcters com `&` es veuen tal qual.
+caràcters com `&` es veuen tal qual. El mateix val per al títol
+d'una targeta. La icona de l'aplicació es mostra com la seva foto, amb un
+marcador genèric només si no en té.
 
 Quan el servei ho admet, els botons, menús i selectors de data d'una aplicació
 en un missatge funcionen al lloc: prem un botó, tria una opció d'un menú o un
@@ -317,10 +336,16 @@ una línia nova. Amb **Tecla d'enviament** a Comanda-Retorn a Paràmetres, Apare
 Retorn fa una línia nova i `cmd-enter` envia. En enviar, la cronologia baixa fins
 al teu missatge, encara que haguessis pujat per llegir-ne de més antics.
 
+Un missatge més alt que el quadre es desplaça a dins, amb la roda, el trackpad o
+la barra de desplaçament que apareix en desplaçar o en passar-hi el punter;
+arrossegar una selecció més enllà de la vora superior o inferior també
+desplaça. En escriure o fer servir les fletxes, el cursor torna a la vista. El
+quadre del fil i el del missatge que edites es desplacen igual.
+
 El peu sota la caixa té les eines a l'esquerra: **+** adjunta fitxers, després el
 selector d'emoji, **@** per a una menció i **/** per a ordres. A la dreta hi ha la
 pista de la tecla d'enviament i un botó **Envia** dividit: la fletxa envia el
-missatge ara i el chevron del costat obre **Envia més tard**. Cada eina és una parada de Tab que Retorn o Espai activen, i
+missatge ara i, quan el quadre té text, apareix al costat un chevron que obre a sobre **Envia més tard**. Cada eina és una parada de Tab que Retorn o Espai activen, i
 un lector de pantalla anomena cadascuna.
 
 | Tecla         | Acció                                             |
@@ -440,7 +465,19 @@ totes dues queda amb estil:
 - `> ` al començament d'una línia inicia una cita. Una línia nova continua a la cita; una
   línia nova en una línia citada buida, o Retrocés al començament d'una línia
   citada, l'acaba.
-- Tres accents greus i Retorn inicien un bloc de codi.
+- Tres accents greus i Retorn inicien un bloc de codi. Si escrius un llenguatge
+  després dels accents (` ```json `), el bloc s'acoloreix com aquest llenguatge.
+
+Un bloc de codi enviat té una capçalera amb el llenguatge i un botó **Copia**. Mentre
+escrius, cada bloc mostra el llenguatge a sobre del cantó superior dret; fes-hi clic per
+triar-ne un altre per a aquest bloc. Escriu per filtrar la llista pel nom. En aquesta
+llista, les fletxes i Tab passen d'un llenguatge a l'altre, Retorn o Espai en trien un, i
+Esc o un clic a fora la tanquen i et tornen a l'esborrany. En una finestra petita, la
+llista pot sobresortir de la vora de la finestra si el sistema ho permet. Sense etiqueta,
+el llenguatge s'endevina o el bloc queda com a text sense format. S'acoloreixen les
+primeres 400 línies. Es reconeixen Rust, Python, JavaScript, TypeScript, Go, Java, C, C++,
+C#, Ruby, Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML i CSS, amb noms curts com
+`rs`, `py`, `js` i `sh`.
 
 Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
 estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure
@@ -479,7 +516,8 @@ i de nou quan Parla es torna a connectar.
 
 Escriu `/` al principi d'un compositor buit per enumerar ordres. Parla admet
 `/remind`, `/dnd`, `/status`, `/away` i `/active` quan el servei ho fa, a més de
-`/shrug`. Aquestes funcionen a la conversa oberta:
+`/shrug`. La llista sura damunt del compositor i es desplaça si és llarga; la
+fila que tries amb les fletxes queda a la vista. Aquestes funcionen a la conversa oberta:
 
 - `/invite @persona [@persona ...] [#canal]` convida persones a un canal (per
   defecte, l'obert).
@@ -564,9 +602,10 @@ per enviar, o Escape per tancar. La pestanya **Fitxers** té el mateix botó
 
 ## Cerca
 
-Prem `cmd-shift-f` per obrir la cerca al panell dret. Des d'una conversa, el camp
-comença amb `in:#nom`, així que la cerca s'hi queda; esborra-ho per cercar a tot
-arreu.
+Prem `cmd-shift-f` per obrir la cerca, una pantalla pròpia en lloc de la
+conversa; el selector ràpid també l'obre, com a **Cerca avançada** o
+**Cerca missatges amb …**. Des d'una conversa, el camp comença amb `in:#nom`,
+així que la cerca s'hi queda; esborra-ho per cercar a tot arreu.
 
 Escriu per cercar. Els missatges desats en aquest dispositiu apareixen primer. Quan
 el servei pot cercar al seu servidor, els seus resultats apareixen després sota una
@@ -591,20 +630,25 @@ Els filtres funcionen com a paraules al camp:
 - Una paraula que comença per `-` deixa fora els missatges que la contenen:
   `-staging`, o `-"rolled back"` per a una frase.
 
-Els botons sota el camp afegeixen `in:`, `from:`, `before:` (data de fi),
-`after:` (data d'inici) o `has:` perquè ho completis. Un filtre que el camp ja té mostra el seu valor al botó; fes-hi clic
-per treure'l. La **x** del camp el buida. El recompte sobre els resultats indica
-quants vénen del servidor i quants d'aquest dispositiu.
+Cada botó sota el camp (`in:`, `from:`, `before:` la data de fi, `after:` la
+data d'inici i `has:`) obre una llista amb un camp de cerca. Escriu per
+acotar-la, mou-te amb les fletxes i prem Retorn o fes-hi clic per marcar un
+valor; Retorn al camp marca la primera coincidència, i Escape la tanca. `in:`,
+`from:` i `has:` admeten diversos valors. Les llistes de dates ofereixen avui,
+els darrers 7 o 30 dies i aquest any, o qualsevol data que escriguis com
+`2026-11-01`. Un filtre en ús mostra els seus valors al botó. La **x** del camp
+el buida. El recompte sobre els resultats indica quants vénen del servidor i
+quants d'aquest dispositiu.
 
 **Ordena**, al final d'aquesta fila, ordena els resultats de missatges i fitxers
 per **Més rellevants**, **Més recents** o **Més antics**. Els missatges d'aquest
 dispositiu es llegeixen en aquest ordre. Un ordre per data barreja els resultats
 del dispositiu i els del servidor. El servidor retorna els resultats del més
-recent al més antic; quan en té més i no pot aplicar l'ordre triat, el panell
+recent al més antic; quan en té més i no pot aplicar l'ordre triat, la pantalla
 indica **Ordenat dins dels resultats carregats**: només el que s'ha carregat fins
 ara segueix aquest ordre.
 
-Mentre el camp és buit, el panell llista les teves cerques recents (les deu
+Mentre el camp és buit, la pantalla llista les teves cerques recents (les deu
 últimes amb què has obert un resultat, la més recent primer) en lloc de la
 pista. Fes clic en una, o selecciona-la amb les fletxes i prem Retorn, per
 repetir-la. **Esborra**, al final de la capçalera, les oblida. Es guarden en
@@ -612,7 +656,7 @@ aquest dispositiu, per espai de treball.
 
 Usa les fletxes per moure't pels resultats i Retorn per obrir-ne un. Un missatge
 obre la seva conversa desplaçada fins a ell. Una persona obre el seu perfil.
-Escape tanca el panell.
+Escape tanca la pantalla.
 
 Quan la finestra té lloc, **En context**, al costat dels resultats, mostra el
 missatge triat entre els del seu voltant. **Ves al missatge** l'obre, el botó
@@ -623,8 +667,8 @@ panell fins que tries un altre resultat.
 
 Tria **Enviar més tard** sota el compositor, o prem `cmd-shift-enter`, per enviar
 el text més endavant. El menú enumera els teus preajustos, per defecte demà a les
-09:00 i dilluns a les 09:00, amb la data a la dreta de cada un.
-**Personalitzat...** obre un calendari mensual i un camp d'hora de 24 hores: tria
+09:00 i dilluns a les 09:00, amb les etiquetes «Demà a les 9:00» i «Dilluns a les 9:00» en el teu idioma i format d'hora, i la data a la dreta de cada un.
+**Personalitzat…** obre un calendari mensual i un camp d'hora de 24 hores: tria
 un dia, escriu l'hora i tria **Programa**. Les hores usen la zona
 horària del teu perfil, o `send_later.timezone` quan la defineixes. No es pot triar
 una hora passada ni a més de 120 dies.
@@ -756,17 +800,23 @@ organització no mostren res.
 
 ## Moure's per Parla
 
-- **Selector ràpid:** `cmd-k`. Escriu per filtrar canals, missatges directes,
-  grups i persones de tots els espais. Els resultats s'agrupen en canals,
-  persones i recents, amb un avatar o icona i les lletres coincidents
-  ressaltades. Els recents barregen les converses, els fils i els fitxers que
-  has obert fa poc, del més nou al més antic (els 20 últims de tots els espais,
-  fins que tanques l'app): un fil es llegeix "Fil a #canal" i les primeres
-  paraules del seu primer missatge, un fitxer mostra el seu nom i el seu tipus.
-  Retorn obre l'element seleccionat, un fil al tauler del fil i un fitxer al seu
-  visor, i Escape el tanca. Comença amb
-  `@` per llistar només persones i missatges directes, o amb `>` per passar a la
-  paleta d'ordres.
+- **Selector ràpid:** `cmd-k`, el camp **Vés a o cerca** de la barra lateral o el
+  control de cerca de la barra de títol. Un sol camp troba canals, missatges
+  directes, grups i persones de tots els espais, les pantalles de la barra
+  lateral (Programats, Recordatoris, Fils, Més tard, Esborranys, Persones,
+  Fitxers), cada pàgina i secció de Configuració, els fils carregats pel text del
+  seu primer missatge, els missatges desats pel seu text, els taulers de
+  connectors oberts, les dreceres d'apps i els teus altres espais. Els resultats
+  s'agrupen per apartats, amb un avatar o icona i les lletres coincidents
+  ressaltades. Sense escriure res mostra el que has obert fa poc, del més nou al
+  més antic (els 20 últims de tots els espais, fins que tanques l'app): un fil es
+  llegeix "Fil a #canal" i les primeres paraules del seu primer missatge, un
+  fitxer mostra el seu nom i el seu tipus. Retorn obre l'element seleccionat, un
+  fil al tauler del fil i un fitxer al seu visor, i Escape el tanca. Una secció
+  de Configuració obre la seva pàgina. Els fils i missatges desats són només els
+  ja carregats; l'última fila, **Cerca “…” als missatges**, cerca a tot arreu.
+  Comença amb `@` per llistar només persones i missatges directes, o amb `>` per
+  passar a la paleta d'ordres.
 - **Enrere i endavant:** `cmd-[` i `cmd-]`.
 - **Paleta d'ordres:** `cmd-shift-p`. Enumera les accions que pots executar, amb
   les seves tecles.
@@ -781,7 +831,7 @@ organització no mostren res.
 - **Full de dreceres:** `cmd-/`.
 
 A macOS, la barra de títol té fletxes d'enrere i endavant, un control de cerca
-amb la seva icona i la pista `cmd-shift-f`, un botó d'ajuda que obre aquesta
+amb la seva icona i la pista `cmd-k` que obre el selector ràpid, un botó d'ajuda que obre aquesta
 documentació i una campana que obre el menú de pausa de notificacions de l'espai
 actual. Mentre les notificacions estan en pausa, la campana apareix ratllada.
 
@@ -793,7 +843,7 @@ la seva pròpia finestra i tanca la finestra.
 ## Trucades
 
 Quan hi ha una trucada en directe en una conversa, la seva fila de la barra lateral
-mostra uns auriculars en el verd de presència i el nombre de persones. Una barra sobre la línia de temps
+mostra un auricular de telèfon en el verd de presència i el nombre de persones. Una barra sobre la línia de temps
 enumera fins a cinc persones, quant fa que va començar la trucada i **Uneix-te**.
 
 La capçalera de la conversa mostra l'etiqueta **Trucada en directe** mentre hi ha

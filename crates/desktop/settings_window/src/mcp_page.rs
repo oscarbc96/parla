@@ -1,15 +1,18 @@
-//! The MCP page of the Settings window (the SettingsMCP board): the local
-//! server switch and its state in the header, then cards for Copy client
-//! config, each workspace's policy (shared, writes allowed, ask before each
-//! write), the tool list and a link to the audit log. The policy keys are read by the MCP host on every
-//! reload, so a change applies at once.
+//! The External AI integrations page of the Settings window (the SettingsMCP
+//! board): the local server switch and its state in the header, then three
+//! sections. Shared holds each workspace's policy (shared, writes allowed, ask
+//! before each write), the tool list and the audit log; MCP server holds Copy
+//! client config; Command line holds the command and the agent skill. The
+//! policy keys are read by the MCP host on every reload, so a change applies at
+//! once.
 
 use components::a11y::Named as _;
 use std::path::Path;
 
-use components::controls::{ButtonKind, button, compact, on_activate_app};
+use components::controls::{ButtonKind, button, check_box, compact, on_activate_app};
 use components::settings_controls::{settings_row, switch, tag};
 use gpui::{Context, div, prelude::*};
+use mcp::skill::{Agent, SkillInstaller};
 use settings::Settings;
 use themes::{ActiveTheme as _, metrics};
 
@@ -102,16 +105,20 @@ fn workspace_rows(s: &Settings, cx: &gpui::App) -> Vec<(String, String)> {
     rows
 }
 
-/// A card of the MCP page: the board's caps title over `body`.
+/// How many tools the server offers (the tools heading names it).
+pub(super) fn tool_count() -> usize {
+    mcp::server::tool_kinds().len()
+}
+
+/// A card of the page: the board's caps title, if any, over `body`.
 fn card(
     colors: &themes::ThemeColors,
     subtle: gpui::Hsla,
-    title: String,
+    title: Option<String>,
     body: gpui::Div,
 ) -> gpui::Div {
     div()
         .flex()
-        .flex_1()
         .min_w_0()
         .flex_col()
         .gap(metrics::SPACE_4)
@@ -120,13 +127,13 @@ fn card(
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .child(
+        .children(title.map(|title| {
             div()
                 .text_size(metrics::FONT_SIZE_2XS)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(subtle)
-                .child(title.to_uppercase()),
-        )
+                .child(title.to_uppercase())
+        }))
         .child(body)
 }
 
@@ -146,7 +153,183 @@ fn finish_cli_operation(
     cx.notify();
 }
 
+fn finish_skill_operation(
+    view: &mut SettingsView,
+    result: std::io::Result<()>,
+    cx: &mut Context<SettingsView>,
+) {
+    match result {
+        Ok(()) => view.error = None,
+        Err(error) => {
+            let l = i18n::gpui::localizer(cx);
+            view.error =
+                Some(t!(l, "settings-mcp-skill-error", reason = error.to_string()).into_owned());
+        }
+    }
+    cx.notify();
+}
+
+/// The element id of an agent's check box.
+fn skill_box_id(agent: Agent) -> &'static str {
+    match agent {
+        Agent::ClaudeCode => "settings-mcp-skill-claude",
+        Agent::Opencode => "settings-mcp-skill-opencode",
+        Agent::Codex => "settings-mcp-skill-codex",
+    }
+}
+
 impl SettingsView {
+    /// The agent skill part of the Command line card: a box per agent found,
+    /// then Install and, once installed, Uninstall.
+    fn agent_skill(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let (subtle, border) = (tokens.text_subtle, tokens.border_control);
+        let soft = tokens.success_soft;
+        let border_subtle = tokens.border_subtle;
+        let installer = self
+            .skill_installer
+            .clone()
+            .or_else(|| SkillInstaller::discover().ok());
+        let found = installer.as_ref().map_or_else(Vec::new, |i| i.found());
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .pt(metrics::SPACE_4)
+            .border_t_1()
+            .border_color(border_subtle)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-mcp-skill-desc").into_owned()),
+            );
+        let Some(installer) = installer else {
+            return body;
+        };
+        if found.is_empty() {
+            body = body.child(
+                div()
+                    .debug_selector(|| "settings-mcp-skill-none".into())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(t!(l, "settings-mcp-skill-none").into_owned()),
+            );
+        }
+        let mut ticked = Vec::new();
+        for &agent in &found {
+            let on = !self.skill_unticked.contains(&agent);
+            if on {
+                ticked.push(agent);
+            }
+            let id = skill_box_id(agent);
+            let installed = installer
+                .is_installed(agent)
+                .then(|| t!(l, "settings-mcp-skill-installed").into_owned());
+            let description = installed.clone();
+            let row = self.wire(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .when(self.a11y, |el| {
+                        el.role(gpui::Role::CheckBox)
+                            .aria_label(agent.name())
+                            .aria_toggled(if on {
+                                gpui::Toggled::True
+                            } else {
+                                gpui::Toggled::False
+                            })
+                            .when_some(description, |el, text| el.aria_description(text))
+                    })
+                    .flex()
+                    .self_start()
+                    .p(metrics::SPACE_2)
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .rounded(metrics::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(components::controls::focus_style(&colors))
+                    .child(check_box(on, &colors, border))
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(colors.text)
+                            .child(agent.name()),
+                    )
+                    .children(installed.map(|text| tag(text, soft, colors.text))),
+                cx,
+                move |view, _, cx| {
+                    if let Some(at) = view.skill_unticked.iter().position(|a| *a == agent) {
+                        view.skill_unticked.remove(at);
+                    } else {
+                        view.skill_unticked.push(agent);
+                    }
+                    cx.notify();
+                },
+            );
+            body = body.child(row);
+        }
+
+        let can_install = !ticked.is_empty();
+        let install_installer = installer.clone();
+        let install = self.wire(
+            compact(button(
+                "settings-mcp-skill-install",
+                t!(l, "settings-mcp-skill-install").into_owned(),
+                ButtonKind::Secondary,
+                can_install,
+                &colors,
+            ))
+            .when(self.a11y, |el| {
+                el.a11y_button(true, || {
+                    components::a11y::disabled_label(
+                        t!(l, "settings-mcp-skill-install").into_owned(),
+                        !can_install,
+                        l,
+                    )
+                })
+            })
+            .debug_selector(|| "settings-mcp-skill-install".into()),
+            cx,
+            move |view, _, cx| {
+                if can_install {
+                    let result = install_installer.install(&ticked);
+                    finish_skill_operation(view, result, cx);
+                }
+            },
+        );
+        let mut buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap(metrics::SPACE_3)
+            .child(install);
+        if installer.any_installed() {
+            let uninstall = self.wire(
+                compact(button(
+                    "settings-mcp-skill-uninstall",
+                    t!(l, "settings-mcp-skill-uninstall").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .when(self.a11y, |el| {
+                    el.a11y_button(true, || t!(l, "settings-mcp-skill-uninstall").into_owned())
+                })
+                .debug_selector(|| "settings-mcp-skill-uninstall".into()),
+                cx,
+                move |view, _, cx| {
+                    let result = installer.uninstall();
+                    finish_skill_operation(view, result, cx);
+                },
+            );
+            buttons = buttons.child(uninstall);
+        }
+        body.child(buttons)
+    }
+
     pub(super) fn mcp_page(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         // Opened straight on this page: read the audit table's rows once.
         if self.mcp_recent.is_none() && self._mcp_recent_task.is_none() {
@@ -235,7 +418,7 @@ impl SettingsView {
         let transport_card = card(
             &colors,
             subtle,
-            t!(l, "settings-mcp-config").into_owned(),
+            Some(t!(l, "settings-mcp-config").into_owned()),
             div()
                 .flex()
                 .flex_col()
@@ -321,25 +504,15 @@ impl SettingsView {
         let cli_path = installer
             .as_ref()
             .map_or_else(|| "parla".into(), |i| i.link().display().to_string());
-        let mut cli_body = div()
-            .flex()
-            .flex_col()
-            .gap(metrics::SPACE_4)
-            .child(
-                div()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(subtle)
-                    .child(t!(l, "settings-mcp-cli-desc").into_owned()),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "settings-mcp-cli-path".into())
-                    .truncate()
-                    .font_family(components::live_settings::code_font(cx))
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(colors.text)
-                    .child(cli_path),
-            );
+        let mut cli_body = div().flex().flex_col().gap(metrics::SPACE_4).child(
+            div()
+                .debug_selector(|| "settings-mcp-cli-path".into())
+                .truncate()
+                .font_family(components::live_settings::code_font(cx))
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(colors.text)
+                .child(cli_path),
+        );
         if installer.is_none() {
             cli_body = cli_body.child(
                 div()
@@ -358,8 +531,8 @@ impl SettingsView {
         let cli_card = card(
             &colors,
             subtle,
-            t!(l, "settings-mcp-cli-title").into_owned(),
-            cli_body.child(cli_buttons),
+            None,
+            cli_body.child(cli_buttons).child(self.agent_skill(l, cx)),
         );
 
         let rows = workspace_rows(&s, cx);
@@ -465,7 +638,7 @@ impl SettingsView {
         let workspaces_card = card(
             &colors,
             subtle,
-            t!(l, "settings-mcp-workspaces-title").into_owned(),
+            Some(t!(l, "settings-mcp-workspaces-title").into_owned()),
             workspace_list,
         );
 
@@ -500,7 +673,7 @@ impl SettingsView {
             );
         }
         let tools_title = t!(l, "settings-mcp-tools-title", count = kinds.len()).into_owned();
-        let tools_card = card(&colors, subtle, tools_title, tools_body);
+        let tools_card = card(&colors, subtle, Some(tools_title), tools_body);
 
         let audit = {
             let el = compact(button(
@@ -518,7 +691,7 @@ impl SettingsView {
         let audit_card = card(
             &colors,
             subtle,
-            t!(l, "settings-mcp-audit-title").into_owned(),
+            Some(t!(l, "settings-mcp-audit-title").into_owned()),
             div()
                 .flex()
                 .flex_col()
@@ -559,20 +732,45 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .flex()
-                    .items_stretch()
-                    .gap(metrics::SPACE_5)
-                    .child(transport_card)
-                    .child(workspaces_card),
+                    .debug_selector(|| "settings-mcp-section-shared".into())
+                    .child(Self::section(
+                        l,
+                        "settings-mcp-shared-title",
+                        "settings-mcp-shared-desc",
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(metrics::SPACE_5)
+                            .child(workspaces_card)
+                            .child(tools_card)
+                            .child(audit_card),
+                        false,
+                        cx,
+                    )),
             )
-            .child(cli_card)
             .child(
                 div()
-                    .flex()
-                    .items_stretch()
-                    .gap(metrics::SPACE_5)
-                    .child(tools_card)
-                    .child(audit_card),
+                    .debug_selector(|| "settings-mcp-section-server".into())
+                    .child(Self::section(
+                        l,
+                        "settings-mcp-server-title",
+                        "settings-mcp-server-desc",
+                        transport_card,
+                        false,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "settings-mcp-section-cli".into())
+                    .child(Self::section(
+                        l,
+                        "settings-mcp-cli-title",
+                        "settings-mcp-cli-desc",
+                        cli_card,
+                        false,
+                        cx,
+                    )),
             )
             .pb(metrics::SPACE_8)
     }

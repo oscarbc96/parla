@@ -219,6 +219,7 @@ pub enum MenuAction {
     RerunFailed,
     CopyBranch,
     Close,
+    Reopen,
 }
 
 impl MenuAction {
@@ -229,6 +230,7 @@ impl MenuAction {
             Self::RerunFailed => "rerun-failed",
             Self::CopyBranch => "copy-branch",
             Self::Close => "close",
+            Self::Reopen => "reopen",
         }
     }
 
@@ -239,6 +241,7 @@ impl MenuAction {
             "rerun-failed" => Self::RerunFailed,
             "copy-branch" => Self::CopyBranch,
             "close" => Self::Close,
+            "reopen" => Self::Reopen,
             _ => return None,
         })
     }

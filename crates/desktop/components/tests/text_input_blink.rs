@@ -347,3 +347,27 @@ fn a_blink_tick_rebuilds_the_caret_and_not_the_input(cx: &mut TestAppContext) {
     assert!(caret_renders(&i, vcx) > caret_before + 3);
     assert_eq!(i.read_with(vcx, |t, _| t.renders_for_test()), input_before);
 }
+
+/// A key restarts the blink before its frame is drawn, so that frame shows the
+/// caret solid at its new place: a second frame for the caret alone would
+/// double what every key costs.
+#[gpui::test]
+fn a_typed_key_is_one_frame(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    // Not `simulate_input`: it also sends an empty key before and after each.
+    vcx.simulate_keystrokes("a");
+    let input_before = i.read_with(vcx, |t, _| t.renders_for_test());
+    let caret_before = caret_renders(&i, vcx);
+    for key in ["b", "c", "d", "e"] {
+        vcx.simulate_keystrokes(key);
+    }
+    assert_eq!(
+        i.read_with(vcx, |t, _| t.renders_for_test()) - input_before,
+        4
+    );
+    assert_eq!(caret_renders(&i, vcx) - caret_before, 4);
+    // The one frame restarted the blink too.
+    assert!(armed(&i, vcx));
+    advance(vcx, 600);
+    assert_eq!(opacity(&i, vcx), 0.0);
+}

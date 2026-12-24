@@ -7,7 +7,7 @@
 //! History lives in memory only ([`AskHistory`], bounded): nothing about a
 //! question or its answer is written to disk, as the uninstall docs promise.
 //! Writes: while MCP is on ([`AskWrites`]) the model is also offered the
-//! write tools, in workspaces where Settings › MCP allows writes. Every
+//! write tools, in workspaces where Settings › External AI integrations allows writes. Every
 //! write opens the app's write confirmation window (the one MCP clients
 //! get), is audited, and draws on the MCP write limits; a declined write
 //! tells the model so. The trace shows each write and its outcome.

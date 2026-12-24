@@ -1,6 +1,6 @@
 ---
 title: Paràmetres
-description: La finestra de paràmetres, els temes, el mapa de tecles, les notificacions, la privadesa, l'emmagatzematge, MCP i les opcions avançades.
+description: La finestra de paràmetres, els temes, el mapa de tecles, les notificacions, la privadesa, l'emmagatzematge, les integracions d'IA externes i les opcions avançades.
 ---
 
 Parla desa la seva configuració en fitxers JSONC normals. No hi ha cap base de
@@ -14,7 +14,8 @@ o fes clic al botó Paràmetres al final de la barra d'espais de treball. Parla 
 sola finestra de paràmetres; la drecera la porta al davant si ja està oberta.
 
 Les pàgines són General, Aparença, Notificacions, Tecles, Espais de treball,
-Privadesa i emmagatzematge, Trucades, IA, Connectors, MCP i Avançat. Espais de
+Privadesa i emmagatzematge, Trucades, IA, Connectors, Integracions d'IA
+externes i Avançat. Espais de
 treball i Privadesa i emmagatzematge mostren la mateixa pàgina. La pàgina d'IA es
 descriu a [IA](/parla/ca/docs/ai/).
 
@@ -33,18 +34,18 @@ nom i estat.
 
 ## General
 
-| Control                                          | Què fa                                                                                                               |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant                                     |
-| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat                                    |
-| Restaura les finestres de l'última sessió        | Reobre cada finestra principal al seu espai de treball, i les finestres emergents, amb la seva última mida i posició |
-| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús                                          |
-| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà                               |
-| Obre els enllaços de converses a Parla           | Desactivat per defecte. Envia a Parla els enllaços de l'app del teu servei de xat (vegeu més avall)                  |
-| Rellotge                                         | 24 o 12 hores als missatges                                                                                          |
-| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                                            |
-| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                                               |
-| Canal d'actualitzacions                          | Estable (per defecte) o Beta, compilacions de cada canvi fusionat a main que poden fallar (vegeu Actualitzacions)    |
+| Control                                          | Què fa                                                                                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant                                                      |
+| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat                                                     |
+| Restaura les finestres de l'última sessió        | Reobre cada finestra principal al seu espai de treball, i les finestres emergents, amb la seva última mida i posició                  |
+| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús                                                           |
+| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà un cop has iniciat la sessió (abans, la tanca) |
+| Obre els enllaços de converses a Parla           | Desactivat per defecte. Envia a Parla els enllaços de l'app del teu servei de xat (vegeu més avall)                                   |
+| Rellotge                                         | 24 o 12 hores als missatges                                                                                                           |
+| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                                                             |
+| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                                                                |
+| Canal d'actualitzacions                          | Estable (per defecte) o Beta, compilacions de cada canvi fusionat a main que poden fallar (vegeu Actualitzacions)                     |
 
 **Comprova ara** executa una comprovació d'actualitzacions a l'instant. La línia
 del costat diu si tens la darrera versió i quan va comprovar Parla per última
@@ -249,6 +250,9 @@ estat: connectat, sessió caducada o no connectat. **Afegeix un espai de treball
 obre el flux d'inici de sessió. **Inicia la sessió de nou** torna a iniciar la
 sessió d'un espai, i **Tanca la sessió** pregunta primer.
 
+La targeta **Magatzem local** mostra **Xifrat** mentre la memòria cau de cada
+espai és oberta, i **No obert** mentre un funciona sense la seva memòria cau.
+
 | Control                             | Què fa                                                                                                                                                                                                     |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Límit de memòria cau                | Memòria que pot usar la base de dades local                                                                                                                                                                |
@@ -367,17 +371,18 @@ permisos; **Cancel·la** (o Escape) esborra el paquet baixat i no canvia res.
 | `gifs.rating`          | Classificació màxima que mostrar: `g`, `pg`, `pg-13` o `r`                                      |
 | `gifs.send_as`         | `upload` (per defecte) baixa el GIF i l'envia com a fitxer; `link` n'envia l'adreça             |
 
-## IA i MCP
+## Integracions d'IA externes
 
-Parla inclou un servidor MCP local perquè les eines d'IA del teu ordinador puguin
-llegir els espais que triïs i, si ho permets, escriure-hi. Està desactivat per
-defecte, i també cada espai. No escolta mai a la xarxa.
+Les eines d'IA del teu ordinador poden llegir els espais que triïs i, si ho
+permets, escriure-hi, com a clients MCP o amb l'ordre `parla`. Està desactivat
+per defecte, i també cada espai. Parla no escolta mai a la xarxa.
 
-### Activar-lo
+### Paràmetres compartits
 
-1. Obre Paràmetres, MCP i activa l'interruptor al costat de **Servidor MCP local**.
+1. Obre Paràmetres, Integracions d'IA externes i activa l'interruptor de dalt
+   (**Executa el servidor local**).
 2. A **Espais de treball**, activa l'interruptor al costat de cada espai que
-   vulguis compartir (**Comparteix amb clients MCP**).
+   vulguis compartir (**Comparteix amb eines externes**).
 3. Activa **Permet accions d'escriptura** si el client pot enviar missatges,
    programar missatges, afegir reaccions o establir el teu estat. Deixa-ho
    desactivat per a accés de només lectura.
@@ -388,7 +393,7 @@ La pàgina enumera cada espai amb la sessió iniciada i qualsevol altre espai qu
 tingui una política a `settings.json`. Aquí, cada espai s'identifica amb
 `<provider>/<id>`; `list_workspaces` mostra les claus exactes.
 
-### Connectar un client
+### Servidor MCP
 
 **Copia la configuració del client** copia al porta-retalls una entrada
 `mcpServers` que inicia aquesta còpia de Parla amb `mcp`. Usa aquella entrada al
@@ -406,9 +411,9 @@ Per a Zed, afegeix un servidor de context a `context_servers` amb la mateixa ord
 i `["mcp"]` com a arguments. El camí ha d'apuntar a la teva còpia de Parla;
 **Copia la configuració del client** omple la correcta.
 
-### Usar la línia d'ordres
+### Línia d'ordres
 
-La targeta **Línia d'ordres** instal·la les mateixes eines per a shells i scripts.
+La secció **Línia d'ordres** instal·la les mateixes eines per a shells i scripts.
 **Instal·la l'ordre** crea un enllaç simbòlic `parla` a aquesta aplicació a
 `~/.local/bin` en macOS i Linux, o `%LOCALAPPDATA%\Parla\bin` en Windows. No calen
 drets d'administrador. Windows també afegeix aquell directori al PATH de
@@ -417,46 +422,60 @@ macOS i Linux, assegura't que `~/.local/bin` sigui al PATH del teu shell.
 **Mostra el camí** revela l'ordre i **Desinstal·la l'ordre** elimina només
 l'enllaç gestionat per aquesta còpia de Parla.
 
-Cada eina de sota té una ordre amb el mateix nom. `search` és un àlies de
-`search_messages`, i `read` ho és de `read_channel`. Els valors obligatoris poden
+Cada eina de sota té una ordre amb el mateix nom, escrita amb guionets
+(`list-workspaces` per a `list_workspaces`); el nom amb guió baix continua
+funcionant. `search` és un àlies de `search-messages`, i `read` ho és de
+`read-channel`. Els valors obligatoris poden
 ser posicionals; tots els arguments també estan disponibles com a opcions amb
-guionets, com ara `--thread-ts` i `--unread-only`. `--help` mostra els arguments
-d'una ordre.
+guionets, com ara `--thread-ts` i `--unread-only`. Un interruptor queda activat si
+s'indica sol; desactiva'l amb `=`, com a `--remote=false`. Escriu `--` abans d'un
+valor posicional que comenci amb un guionet. `parla --help` llista les ordres i
+`parla <command> --help` mostra els arguments d'una ordre, amb la descripció de cadascuna.
+`parla --version` mostra la versió.
 
 ```sh
 parla search "hello"
 parla read C123 --workspace "<provider>/<id>"
-parla search_messages "hello" --json
-parla send_message C123 "hello" --workspace "<provider>/<id>"
+parla search-messages "hello" --json
+parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
 Si una eina necessita un espai de treball i només n'hi ha un de compartit, pots
 ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
-`parla list_workspaces`. La sortida és text llegible per defecte. `--json`
+`parla list-workspaces`. La sortida és text llegible per defecte. `--json`
 imprimeix el resultat estructurat de l'eina, útil per a scripts.
 
 Les crides de la CLI usen la mateixa aplicació en marxa, les mateixes polítiques
-d'espais de treball i els mateixos límits que els clients MCP. Les escriptures
+d'espais de treball i els mateixos límits que qualsevol altra eina externa. Les escriptures
 obren la mateixa finestra de confirmació i apareixen al mateix registre
 d'auditoria amb `parla-cli` com a client.
 
+**Instal·la la skill per a agents**, sota l'ordre, ensenya als agents de
+programació a fer-la servir. Parla llista els agents que troba (Claude Code,
+opencode i Codex); marca els que vulguis. Escriu `parla/SKILL.md` a
+`~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
+que llegeix Codex). La skill llista cada ordre amb els arguments i exemples, i
+les regles per a les escriptures, amb el mateix text que `parla --help`. Després d'una actualització, Parla torna a
+escriure les còpies que va instal·lar. Mai no canvia un fitxer de skill que no
+hagi escrit, i **Treu la skill per a agents** només esborra els seus.
+
 ### Eines
 
-| Eina               | Tipus      |
-| ------------------ | ---------- |
-| `list_workspaces`  | Lectura    |
-| `list_channels`    | Lectura    |
-| `get_unreads`      | Lectura    |
-| `read_channel`     | Lectura    |
-| `read_thread`      | Lectura    |
-| `search_messages`  | Lectura    |
-| `get_user`         | Lectura    |
-| `search_users`     | Lectura    |
-| `list_scheduled`   | Lectura    |
-| `send_message`     | Escriptura |
-| `schedule_message` | Escriptura |
-| `add_reaction`     | Escriptura |
-| `set_status`       | Escriptura |
+| Eina               | Ordre              | Tipus      |
+| ------------------ | ------------------ | ---------- |
+| `list_workspaces`  | `list-workspaces`  | Lectura    |
+| `list_channels`    | `list-channels`    | Lectura    |
+| `get_unreads`      | `get-unreads`      | Lectura    |
+| `read_channel`     | `read-channel`     | Lectura    |
+| `read_thread`      | `read-thread`      | Lectura    |
+| `search_messages`  | `search-messages`  | Lectura    |
+| `get_user`         | `get-user`         | Lectura    |
+| `search_users`     | `search-users`     | Lectura    |
+| `list_scheduled`   | `list-scheduled`   | Lectura    |
+| `send_message`     | `send-message`     | Escriptura |
+| `schedule_message` | `schedule-message` | Escriptura |
+| `add_reaction`     | `add-reaction`     | Escriptura |
+| `set_status`       | `set-status`       | Escriptura |
 
 Els clients MCP també poden adjuntar una conversa o un fil per URI:
 `parla://<provider>/<workspace>/conversation/<conversation>` i
@@ -494,7 +513,7 @@ Els clients MCP també poden adjuntar una conversa o un fil per URI:
 
 ### Registre d'auditoria
 
-La pàgina MCP llista les cinc crides més recents (hora, eina, client i resultat)
+La pàgina Integracions d'IA externes llista les cinc crides més recents (hora, eina, client i resultat)
 sobre **Obre el registre**.
 
 Cada crida es registra en local amb l'eina, el client, l'espai, el destí, el
@@ -502,8 +521,7 @@ resultat, la decisió i la durada. El registre està xifrat amb les teves altres
 locals i no surt mai del teu dispositiu. El text dels missatges només es registra
 si actives `log.include_content`.
 
-Obre **Activitat de l'agent** des de la pàgina MCP, la paleta d'ordres o la línia
-d'estat de MCP al final de la finestra. Pots filtrar-lo per espai, eina o només
+Obre **Activitat de l'agent** des de la pàgina Integracions d'IA externes o la paleta d'ordres. Pots filtrar-lo per espai, eina o només
 escriptures, i buidar-lo allà. Les entrades anteriors a `audit_retention_days` (90
 per defecte) s'eliminen al següent inici.
 

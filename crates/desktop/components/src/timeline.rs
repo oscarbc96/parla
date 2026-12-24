@@ -10,7 +10,8 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Render, SharedString, Window, actions, div, list, prelude::*, px,
+    ListAlignment, ListState, Pixels, Render, ScrollHandle, SharedString, Window, actions, div,
+    list, prelude::*, px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -18,10 +19,12 @@ use settings::{Clock, InlineImages};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
+use crate::attachment_strip as strip;
 use crate::broadcast_context::BroadcastCache;
 use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipState};
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
+use crate::icon::IconName;
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
 use crate::plugin_view::ViewUi;
@@ -59,6 +62,22 @@ pub const KEY_CONTEXT: &str = "Timeline";
 
 /// Snippet cards the timeline keeps built at most.
 const SNIPPET_CACHE_MAX: usize = 64;
+
+/// What a message's attachment strip keeps between frames: where it is scrolled
+/// and, per file, the focus of the tile (with its buttons) and of its surface.
+#[derive(Default)]
+struct Strip {
+    scroll: ScrollHandle,
+    focus: HashMap<domain::FileId, (FocusHandle, FocusHandle)>,
+}
+
+/// Most messages whose attachment strip keeps its fold or scroll state.
+const ATTACHMENT_STATE_MAX: usize = 64;
+
+/// The file is a tile of the strip; a clip or a code snippet keeps its own card.
+fn tiled(f: &FileRef) -> bool {
+    f.tombstone || (!clip::is_clip(f) && !files::previews_as_code(f))
+}
 
 /// A built snippet card and what it was built from.
 struct CachedSnippet {
@@ -659,6 +678,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Snippet cards shown in full (the rest show their first lines). One id per snippet the
     /// user expanded in this view; ids are short and the set is dropped with the view.
     snippets_expanded: HashSet<FileId>,
+    /// Messages whose attachments are folded under their header; at most
+    /// [`ATTACHMENT_STATE_MAX`], emptied when it fills.
+    folded: HashSet<MessageId>,
+    /// The scroll position of each attachment strip drawn so far; at most
+    /// [`ATTACHMENT_STATE_MAX`], emptied when it fills.
+    strips: HashMap<MessageId, Strip>,
     /// Uploaded videos the user chose to play inline (shown as a compact row
     /// until then).
     videos_inline: HashSet<FileId>,
@@ -691,6 +716,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reported: Option<(ConversationId, bool, bool)>,
     window_active: bool,
     activation: Option<gpui::Subscription>,
+    /// Where the open menu was right-clicked, in window coordinates. `None`
+    /// when More or the keyboard opened it: it hangs from the row then.
+    menu_at: Option<gpui::Point<gpui::Pixels>>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
     /// The press that is starting closed that menu from outside: its More
@@ -894,6 +922,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             previews_revealed: HashSet::new(),
             snippets_expanded: HashSet::new(),
             videos_inline: HashSet::new(),
+            folded: HashSet::new(),
+            strips: HashMap::new(),
             snippet_cards: HashMap::new(),
             snippet_card_builds: 0,
             sync_passes: 0,
@@ -910,6 +940,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             window_active: true,
             activation: None,
             menu: None,
+            menu_at: None,
             menu_just_closed: Default::default(),
             date_menu: None,
             date_menu_just_closed: Default::default(),
@@ -1601,6 +1632,310 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// "N attachments", the fold toggle and Download all.
+    #[allow(clippy::too_many_arguments)]
+    fn attachments_header(
+        &self,
+        ix: usize,
+        id: &MessageId,
+        files: &Arc<[FileRef]>,
+        folded: bool,
+        colors: &themes::ThemeColors,
+        l: &i18n::Localizer,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        use themes::metrics::*;
+        let (icon, toggle_label) = if folded {
+            (IconName::ChevRight, t!(l, "file-attachments-show"))
+        } else {
+            (IconName::ChevDown, t!(l, "file-attachments-hide"))
+        };
+        let this = cx.entity().downgrade();
+        let target = id.clone();
+        let toggle = crate::controls::icon_button_sized(
+            ("attachments-toggle", ix),
+            icon,
+            toggle_label.into_owned(),
+            crate::controls::IconButtonSize::Small,
+            colors,
+            move |_, cx| {
+                cx.stop_propagation();
+                this.update(cx, |t, cx| t.toggle_attachments(target.clone(), cx))
+                    .ok();
+            },
+        )
+        .debug_selector(|| "attachments-toggle".into());
+        let mut header = div()
+            .debug_selector(|| "attachments-header".into())
+            .flex()
+            .items_center()
+            .gap(SPACE_4)
+            .pt(SPACE_2)
+            .text_size(FONT_SIZE_XS)
+            .text_color(colors.text_muted)
+            .child(t!(l, "file-attachments", count = files.len() as i64).into_owned())
+            .child(toggle);
+        if files.iter().any(|f| !f.tombstone && f.download.is_some()) {
+            let files = files.clone();
+            let label: SharedString = t!(l, "file-download-all").into_owned().into();
+            let all = div()
+                .id(("attachments-download-all", ix))
+                .debug_selector(|| "attachments-download-all".into())
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .cursor_pointer()
+                .text_color(colors.text_accent)
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .child(label);
+            header = header.child(crate::controls::on_activate(all, cx, move |this, _, cx| {
+                cx.stop_propagation();
+                for f in files
+                    .iter()
+                    .filter(|f| !f.tombstone && f.download.is_some())
+                {
+                    this.session.update(cx, |s, cx| s.download(f, cx));
+                }
+            }));
+        }
+        header
+    }
+
+    /// Folds or unfolds the attachments of message `id`.
+    pub fn toggle_attachments(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if !self.folded.remove(&id) {
+            if self.folded.len() >= ATTACHMENT_STATE_MAX {
+                self.folded.clear();
+            }
+            self.folded.insert(id);
+        }
+        self.remeasure_all();
+        cx.notify();
+    }
+
+    /// The row of tiles of message `id`, with arrows while it overflows.
+    /// Only the tiles near its viewport load their picture.
+    #[allow(clippy::too_many_arguments)]
+    fn attachment_strip(
+        &mut self,
+        tiles: &[(usize, &FileRef)],
+        id: &MessageId,
+        row_key: usize,
+        theme: &themes::Theme,
+        l: &i18n::Localizer,
+        delivered: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        use themes::metrics::*;
+        if self.strips.len() >= ATTACHMENT_STATE_MAX && !self.strips.contains_key(id) {
+            self.strips.clear();
+        }
+        let state = self.strips.entry(id.clone()).or_default();
+        let handle = state.scroll.clone();
+        let focus: Vec<(FocusHandle, FocusHandle)> = tiles
+            .iter()
+            .map(|(_, f)| {
+                let handles = state
+                    .focus
+                    .entry(f.id.clone())
+                    .or_insert_with(|| (cx.focus_handle(), cx.focus_handle()));
+                handles.clone()
+            })
+            .collect();
+        let mut viewport = handle.bounds().size.width;
+        if viewport <= px(0.0) {
+            // Not painted yet (the list state is borrowed while rows render, so
+            // it cannot be asked): the window bounds the strip.
+            viewport = window.viewport_size().width;
+        }
+        let viewport = viewport.as_f32();
+        let mut x = handle.offset().x.as_f32();
+        // Tabbing to a clipped tile brings it into view; a pointer scroll is
+        // left where the user put it.
+        let keyboard = window.last_input_was_keyboard();
+        if keyboard
+            && let Some(n) = focus
+                .iter()
+                .position(|(tile, _)| tile.contains_focused(window, cx))
+        {
+            let left = n as f32 * strip::step();
+            let right = left + LAYOUT_ATTACHMENT_TILE_WIDTH.as_f32();
+            let shown = x.min(-left).max(viewport - right);
+            if shown != x {
+                x = shown;
+                handle.set_offset(gpui::point(px(x), handle.offset().y));
+            }
+        }
+        let content = strip::content_width(tiles.len());
+        let near = strip::visible(x, viewport, tiles.len());
+        let mut row = div()
+            .id(("attachment-strip", row_key))
+            .flex()
+            .gap(SPACE_4)
+            .w_full()
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&handle);
+        for (n, &(fi, f)) in tiles.iter().enumerate() {
+            let card = files::card_with(
+                f,
+                self.effective_inline(),
+                self.revealed.contains(&f.id),
+                false,
+            );
+            let key = row_key.wrapping_mul(64).wrapping_add(fi);
+            let sel = f.id.0.clone();
+            let mut surface = strip::tile(&card, theme, l, ("file-card", key), near.contains(&n));
+            let wrap = div()
+                .debug_selector(move || format!("file-card-{sel}"))
+                .group("attachment-tile")
+                .track_focus(&focus[n].0)
+                .relative()
+                .flex_none()
+                .w(LAYOUT_ATTACHMENT_TILE_WIDTH)
+                .h(LAYOUT_ATTACHMENT_TILE_HEIGHT);
+            if card == files::Card::Tombstone {
+                row = row.child(wrap.child(surface));
+                continue;
+            }
+            let (file, msg, key_file, key_msg) = (f.clone(), id.clone(), f.clone(), id.clone());
+            surface = surface
+                .cursor_pointer()
+                .track_focus(&focus[n].1.clone().tab_stop(true))
+                .relative()
+                // Over the picture: a ring on the tile itself paints under it.
+                .children((keyboard && focus[n].1.is_focused(window)).then(|| {
+                    div()
+                        .debug_selector(|| "attachment-focus-ring".into())
+                        .absolute()
+                        .inset_0()
+                        .rounded(RADIUS_MD)
+                        .shadow(crate::controls::ring(theme.colors()))
+                }))
+                .role(gpui::Role::Button)
+                .aria_label(SharedString::from(f.display_name().to_string()))
+                .on_action(cx.listener(move |this, _: &OpenActions, _, cx| {
+                    this.file_click(key_file.clone(), key_msg.clone(), cx);
+                    cx.stop_propagation();
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.file_click(file.clone(), msg.clone(), cx)
+                }));
+            let mut actions = div()
+                .absolute()
+                .top(SPACE_2)
+                .right(SPACE_2)
+                .flex()
+                .gap(SPACE_2);
+            if f.download.is_some() {
+                let (this, f2) = (cx.entity().downgrade(), f.clone());
+                let file_id = f.id.0.clone();
+                actions = actions.child(
+                    strip::action(
+                        ("file-download", key),
+                        IconName::Download,
+                        t!(l, "file-download").into_owned().into(),
+                        theme,
+                        move |_, cx| {
+                            cx.stop_propagation();
+                            this.update(cx, |t, cx| {
+                                t.session.update(cx, |s, cx| s.download(&f2, cx))
+                            })
+                            .ok();
+                        },
+                    )
+                    .debug_selector(move || format!("file-download-{file_id}")),
+                );
+            }
+            if delivered {
+                let (this, target) = (cx.entity().downgrade(), id.clone());
+                let file_id = f.id.0.clone();
+                actions = actions.child(
+                    strip::action(
+                        ("file-more", key),
+                        IconName::More,
+                        t!(l, "message-actions-more").into_owned().into(),
+                        theme,
+                        move |_, cx| {
+                            cx.stop_propagation();
+                            this.update(cx, |t, cx| {
+                                // This press closed the menu: leave it closed.
+                                if !t.menu_just_closed.take(&target) {
+                                    t.open_menu(target.clone(), cx)
+                                }
+                            })
+                            .ok();
+                        },
+                    )
+                    .debug_selector(move || format!("file-more-{file_id}")),
+                );
+            }
+            let wrap = wrap.child(surface).child(actions);
+            row = row.child(wrap);
+        }
+        let mut strip_box = div()
+            .group("attachment-strip")
+            .relative()
+            .w_full()
+            .py(SPACE_2)
+            .child(row);
+        let arrows = [
+            (false, x < -0.5, "attachments-prev", IconName::ChevLeft),
+            (
+                true,
+                -x + viewport < content - 0.5,
+                "attachments-next",
+                IconName::ChevRight,
+            ),
+        ];
+        for (forward, show, name, icon) in arrows {
+            if !show {
+                continue;
+            }
+            let label = if forward {
+                t!(l, "file-scroll-next")
+            } else {
+                t!(l, "file-scroll-previous")
+            };
+            let (handle, this) = (handle.clone(), cx.entity().downgrade());
+            let colors = theme.colors();
+            let ring = crate::controls::focus_style(colors);
+            let arrow = crate::controls::icon_button_sized(
+                (name, row_key),
+                icon,
+                label.into_owned(),
+                crate::controls::IconButtonSize::Large,
+                colors,
+                move |_, cx| {
+                    cx.stop_propagation();
+                    let x = strip::page(handle.offset().x.as_f32(), viewport, content, forward);
+                    handle.set_offset(gpui::point(px(x), handle.offset().y));
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                },
+            )
+            .debug_selector(move || name.into())
+            .bg(colors.elevated_surface_background)
+            .opacity(0.0)
+            .group_hover("attachment-strip", |s| s.opacity(1.0))
+            .focus_visible(move |s| ring(s).opacity(1.0));
+            let side = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(arrow);
+            strip_box = strip_box.child(if forward {
+                side.right(SPACE_2)
+            } else {
+                side.left(SPACE_2)
+            });
+        }
+        strip_box
+    }
+
     /// The viewer gallery a click on `f` opens: the images of the loaded window.
     fn gallery(
         &self,
@@ -1690,6 +2025,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
         g.first_line = code.first_line;
+        g.excerpt = true;
         self.session.update(cx, |s, cx| s.open_code(g, cx));
     }
 
@@ -1863,6 +2199,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.conversation = c;
         self.previews_revealed.clear();
+        self.folded.clear();
+        self.strips.clear();
         self.collapsed = self
             .session
             .read(cx)
@@ -2334,8 +2672,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// is open, so the pointer can travel from one to the other.
     pub fn open_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.menu = Some(id.clone());
+        self.menu_at = None;
         self.hovered = Some(id.clone());
         self.select(Some(id), cx);
+    }
+
+    /// Puts the pointer on message `id`, for a host with no pointer (the
+    /// visual baselines).
+    pub fn hover(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.hovered = Some(id);
+        cx.notify();
     }
 
     /// The message whose actions menu is open, if one is.
@@ -3047,6 +3393,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .id(("timeline-action", ix.wrapping_mul(16).wrapping_add(slot)))
                 .debug_selector(move || format!("message-action-{a:?}"))
                 .role(gpui::Role::MenuItem)
+                .aria_label(label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
@@ -3102,9 +3449,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .text_size(themes::metrics::FONT_SIZE_SM)
             .shadow_lg()
             .children(rows);
-        // Anchored to a zero-size box at the row's top right, so the menu's
-        // right edge lines up with the hover bar's and it never takes layout
-        // space in the list.
+        // At the pointer after a right click. Otherwise anchored to a zero-size
+        // box at the row's top right, so the menu's right edge lines up with
+        // the hover bar's. It never takes layout space in the list.
+        let anchored = match self.menu_at {
+            Some(at) => gpui::anchored().position(at),
+            None => gpui::anchored()
+                .anchor(gpui::Anchor::TopRight)
+                .offset(gpui::point(
+                    -themes::metrics::SPACE_7,
+                    themes::metrics::SPACE_8,
+                )),
+        };
         div()
             .id(("timeline-actions-anchor", ix))
             .absolute()
@@ -3112,16 +3468,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .right_0()
             .w(px(0.0))
             .h(px(0.0))
-            .child(gpui::deferred(
-                gpui::anchored()
-                    .anchor(gpui::Anchor::TopRight)
-                    .offset(gpui::point(
-                        -themes::metrics::SPACE_7,
-                        themes::metrics::SPACE_8,
-                    ))
-                    .snap_to_window_with_margin(themes::metrics::SPACE_2)
-                    .child(menu),
-            ))
+            .child(
+                gpui::deferred(
+                    anchored
+                        .snap_to_window_with_margin(themes::metrics::SPACE_2)
+                        .child(menu),
+                )
+                .beyond_window(),
+            )
             .into_any_element()
     }
 
@@ -3405,6 +3759,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let id_for_pills = m.id.clone();
         let has_reactions = !m.reactions.is_empty();
         let msg_files = m.files.clone();
+        // Attachments are the first thing in the row: the hover bar at its top
+        // right would cover them.
+        let bare = m.text.is_empty();
+        let delivered = m.state == DeliveryState::Delivered;
         let parser = session.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
@@ -3530,6 +3888,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .as_ref()
             .filter(|_| self.editing.as_ref() == Some(&m.id))
             .map(|(e, _)| e.clone().into_any_element());
+        let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
+            crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
+        });
         let row = MessageRow {
             rich: Some(inline.unwrap_or_else(|| {
                 let el = render_rich_text(&rich, &rcx);
@@ -3565,6 +3926,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             bot,
             inset: themes::metrics::SPACE_7,
             pad_y: None,
+            gutter_tip,
         }
         .render(&theme, &l);
         let colors = theme.colors();
@@ -3665,9 +4027,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
             })
-            .children(hover_bar)
-            .children(enter_hint)
-            .children(actions_menu)
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
@@ -3679,8 +4038,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 gpui::MouseButton::Right,
                 cx.listener({
                     let target = id_for_pills.clone();
-                    move |this, _, _, cx| {
+                    move |this, ev: &gpui::MouseDownEvent, _, cx| {
                         this.menu = Some(target.clone());
+                        this.menu_at = Some(ev.position);
                         this.select(Some(target.clone()), cx);
                     }
                 }),
@@ -3688,10 +4048,50 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !msg_files.is_empty() {
             let mut cards = div()
                 .pl(crate::message_row::body_indent())
-                .pr(themes::metrics::SPACE_7)
+                .pr(if bare {
+                    themes::metrics::SPACE_7 + hover_bar_width()
+                } else {
+                    themes::metrics::SPACE_7
+                })
                 .flex()
                 .flex_col();
-            for (fi, f) in msg_files.iter().enumerate() {
+            // Two or more files get a header and share one strip; clips and
+            // snippets need their own card under it.
+            let multi = msg_files.len() >= 2;
+            let folded = multi && self.folded.contains(&id_for_pills);
+            if multi {
+                cards = cards.child(self.attachments_header(
+                    ix,
+                    &id_for_pills,
+                    &msg_files,
+                    folded,
+                    colors,
+                    &l,
+                    cx,
+                ));
+                let tiles: Vec<(usize, &FileRef)> = msg_files
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| tiled(f))
+                    .collect();
+                if !folded && !tiles.is_empty() {
+                    cards = cards.child(self.attachment_strip(
+                        &tiles,
+                        &id_for_pills,
+                        rcx.id,
+                        &theme,
+                        &l,
+                        delivered,
+                        window,
+                        cx,
+                    ));
+                }
+            }
+            let shown = if folded { &[][..] } else { &msg_files[..] };
+            for (fi, f) in shown.iter().enumerate() {
+                if multi && tiled(f) {
+                    continue;
+                }
                 if !self.videos_inline.contains(&f.id)
                     && let Some(row) = files::video_row(f)
                 {
@@ -4036,7 +4436,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             spread_radius: themes::metrics::SPACE_1,
                             inset: false,
                         }])
-                        .child(crate::message_row::avatar_sized_with(
+                        .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
                             &theme,
@@ -4048,6 +4448,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let pill = div()
                 .id(("thread-summary", ix))
                 .debug_selector(|| format!("thread-open-{}", id_for_pills.ts.0))
+                .role(gpui::Role::Button)
+                .aria_label(s.label.clone())
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
@@ -4108,6 +4510,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     )),
             );
         }
+        // Last, so the floating bar and the menu paint above attachments.
+        el = el
+            .children(hover_bar)
+            .children(enter_hint)
+            .children(actions_menu);
         let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
@@ -4149,6 +4556,12 @@ fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
     let none = domain::UserGroups::default();
     let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
     crate::message_row::preview_text(s.content().as_ref(), root, groups)
+}
+
+/// The width of the hover bar at its widest: four buttons, the gaps, the
+/// padding and the border.
+fn hover_bar_width() -> Pixels {
+    themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,
@@ -4498,7 +4911,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 themes::metrics::SPACE_2,
             ))
             .snap_to_window_with_margin(themes::metrics::SPACE_2);
-        Some(gpui::deferred(at.child(menu)).into_any_element())
+        Some(
+            gpui::deferred(at.child(menu))
+                .beyond_window()
+                .into_any_element(),
+        )
     }
 
     /// The start of a direct message or group: avatar, name, a line, and View
@@ -4817,9 +5234,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         col.into_any_element()
     }
 
-    /// The file toast and attach refusals, under the list.
+    /// File failures and attach refusals, under the list.
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = *cx.theme().colors();
         let error = cx.theme().status().error;
         let l = i18n::gpui::localizer(cx);
         let notice = self.src(cx).file_notice();
@@ -4833,61 +5249,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if let Some(n) = self.upload_notice(&l) {
             col = col.child(div().text_color(error).child(n));
         }
-        match notice {
-            Some(FileNotice::Downloaded(path)) => {
-                let shown = path.clone();
-                col = col.child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .text_color(colors.text)
-                        .child(
-                            t!(
-                                l,
-                                "file-saved",
-                                name = path
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy())
-                                    .unwrap_or_default()
-                                    .as_ref()
-                            )
-                            .into_owned(),
-                        )
-                        .child(
-                            div()
-                                .id("file-reveal")
-                                .text_color(colors.text_accent)
-                                .child(t!(l, "file-show-in-folder").into_owned())
-                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&shown))),
-                        )
-                        .child(
-                            div()
-                                .id("file-notice-dismiss")
-                                .child(t!(l, "file-dismiss").into_owned())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                                })),
-                        ),
-                );
-            }
-            Some(FileNotice::Error(e)) => {
-                col = col.child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .text_color(error)
-                        .child(l.text(&e).into_owned())
-                        .child(
-                            div()
-                                .id("file-notice-dismiss")
-                                .child(t!(l, "file-dismiss").into_owned())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                                })),
-                        ),
-                );
-            }
-            None => {}
+        if let Some(FileNotice::Error(e)) = notice {
+            col = col.child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .text_color(error)
+                    .child(l.text(&e).into_owned())
+                    .child(
+                        div()
+                            .id("file-notice-dismiss")
+                            .child(t!(l, "file-dismiss").into_owned())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
+                            })),
+                    ),
+            );
         }
         col
     }
@@ -5080,7 +5457,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             })
             .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
-                d.child(div().absolute().bottom_4().right_4().child(p))
+                // Over the toasts docked below the timeline.
+                d.child(gpui::deferred(
+                    div().absolute().bottom_4().right_4().child(p),
+                ))
             })
     }
 }

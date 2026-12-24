@@ -71,6 +71,39 @@ fn linked(label: &str, url: Option<&str>) -> Inline {
     }
 }
 
+/// A title may carry its own `<url|label>` markup: the label loses the angle
+/// brackets, and the first link is the target unless `title_link` gives one.
+fn title_inline(t: &str, url: Option<&str>) -> Inline {
+    if !t.contains('<') {
+        return linked(t, url);
+    }
+    let mut label = String::new();
+    let mut inner = None;
+    for part in plain(t) {
+        match part {
+            Inline::Text { text, .. } => label.push_str(&text),
+            Inline::Link { url, label: l, .. } => {
+                label.push_str(l.as_deref().unwrap_or(&url));
+                inner.get_or_insert(url);
+            }
+            // Anything else has no plain form here: keep the title as written.
+            _ => return linked(t, url),
+        }
+    }
+    let target = url.map(Into::into).or(inner);
+    match target {
+        Some(url) => Inline::Link {
+            url,
+            label: Some(label.as_str().into()),
+            style: Style::default(),
+        },
+        None => Inline::Text {
+            text: label.as_str().into(),
+            style: Style::default(),
+        },
+    }
+}
+
 /// The text the platform puts in `fallback` when it has no preview.
 fn is_placeholder(t: &str) -> bool {
     t.trim().eq_ignore_ascii_case("[no preview available]")
@@ -95,7 +128,7 @@ fn attachment(a: &Value, out: &mut Vec<Block>, bot_id: Option<&str>, bot_team_id
         out.push(Block::Paragraph(rich(p, in_md("pretext"))));
     }
     let author = s(a, "author_name").map(|n| vec![linked(n, s(a, "author_link"))]);
-    let title = s(a, "title").map(|t| linked(t, s(a, "title_link")));
+    let title = s(a, "title").map(|t| title_inline(t, s(a, "title_link")));
     let mut body = Vec::new();
     // A forwarded message carries the original's rich text in `blocks`; it
     // shows in place of the flattened `text`.

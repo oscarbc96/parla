@@ -1,6 +1,6 @@
 ---
 title: Ajustes
-description: La ventana de ajustes, los temas, el mapa de teclas, las notificaciones, la privacidad, el almacenamiento, MCP y las opciones avanzadas.
+description: La ventana de ajustes, los temas, el mapa de teclas, las notificaciones, la privacidad, el almacenamiento, las integraciones de IA externas y las opciones avanzadas.
 ---
 
 Parla guarda su configuración en archivos JSONC normales. No hay una base de
@@ -15,7 +15,8 @@ trabajo. Parla tiene una sola ventana de ajustes; el atajo la trae al frente si 
 está abierta.
 
 Las páginas son General, Apariencia, Notificaciones, Teclas, Espacios de trabajo,
-Privacidad y almacenamiento, Llamadas, IA, Complementos, MCP y Avanzado. Espacios
+Privacidad y almacenamiento, Llamadas, IA, Complementos, Integraciones de
+IA externas y Avanzado. Espacios
 de trabajo y Privacidad y almacenamiento muestran la misma página. La página de
 IA se describe en [IA](/parla/es/docs/ai/).
 
@@ -34,18 +35,18 @@ nombre y su estado.
 
 ## General
 
-| Control                                  | Qué hace                                                                                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Idioma de la interfaz                    | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante                                 |
-| Abrir Parla al iniciar sesión            | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto                                   |
-| Restaurar ventanas de la última sesión   | Reabre cada ventana principal en su espacio de trabajo, y las ventanas emergentes, con su último tamaño y posición   |
-| Dock y barra de menús                    | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                                               |
-| Icono de la bandeja                      | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí                          |
-| Abrir enlaces de conversaciones en Parla | Desactivado por defecto. Envía a Parla los enlaces de la app de tu servicio de chat (ver abajo)                      |
-| Reloj                                    | 24 o 12 horas en los mensajes                                                                                        |
-| Imágenes en línea                        | Siempre, Al hacer clic o Nunca                                                                                       |
-| Buscar actualizaciones automáticamente   | Comprueba GitHub Releases como mucho una vez al día                                                                  |
-| Canal de actualizaciones                 | Estable (por defecto) o Beta, compilaciones de cada cambio fusionado en main que pueden fallar (ver Actualizaciones) |
+| Control                                  | Qué hace                                                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Idioma de la interfaz                    | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante                                                      |
+| Abrir Parla al iniciar sesión            | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto                                                        |
+| Restaurar ventanas de la última sesión   | Reabre cada ventana principal en su espacio de trabajo, y las ventanas emergentes, con su último tamaño y posición                        |
+| Dock y barra de menús                    | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                                                                    |
+| Icono de la bandeja                      | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí una vez iniciada la sesión (antes, la cierra) |
+| Abrir enlaces de conversaciones en Parla | Desactivado por defecto. Envía a Parla los enlaces de la app de tu servicio de chat (ver abajo)                                           |
+| Reloj                                    | 24 o 12 horas en los mensajes                                                                                                             |
+| Imágenes en línea                        | Siempre, Al hacer clic o Nunca                                                                                                            |
+| Buscar actualizaciones automáticamente   | Comprueba GitHub Releases como mucho una vez al día                                                                                       |
+| Canal de actualizaciones                 | Estable (por defecto) o Beta, compilaciones de cada cambio fusionado en main que pueden fallar (ver Actualizaciones)                      |
 
 **Comprobar ahora** ejecuta una comprobación de actualizaciones al instante. La
 línea de al lado dice si tienes la última versión y cuándo comprobó Parla por
@@ -256,6 +257,9 @@ estado: conectado, sesión caducada o no conectado. **Añadir espacio de trabajo
 abre el flujo de inicio de sesión. **Iniciar sesión de nuevo** vuelve a iniciar
 la sesión de un espacio, y **Cerrar sesión** pregunta primero.
 
+La tarjeta **Almacén local** muestra **Cifrado** mientras la caché de cada
+espacio está abierta, y **No abierto** mientras uno funciona sin su caché.
+
 | Control                            | Qué hace                                                                                                                                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Límite de caché                    | Memoria que puede usar la base de datos local                                                                                                                                                       |
@@ -375,18 +379,19 @@ permisos; **Cancelar** (o Escape) borra el paquete descargado y no cambia nada.
 | `gifs.rating`          | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
 | `gifs.send_as`         | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
 
-## IA y MCP
+## Integraciones de IA externas
 
-Parla incluye un servidor MCP local para que las herramientas de IA de tu
-ordenador puedan leer los espacios que elijas y, si lo permites, escribir en
-ellos. Está desactivado por defecto, y también cada espacio. Nunca escucha en la
+Las herramientas de IA de tu ordenador pueden leer los espacios que elijas y,
+si lo permites, escribir en ellos, como clientes MCP o con el comando `parla`.
+Está desactivado por defecto, y también cada espacio. Parla nunca escucha en la
 red.
 
-### Activarlo
+### Ajustes compartidos
 
-1. Abre Ajustes, MCP y activa el interruptor junto a **Servidor MCP local**.
+1. Abre Ajustes, Integraciones de IA externas y activa el interruptor de arriba
+   (**Ejecutar el servidor local**).
 2. En **Espacios de trabajo**, activa el interruptor junto a cada espacio que
-   quieras compartir (**Compartir con clientes MCP**).
+   quieras compartir (**Compartir con herramientas externas**).
 3. Activa **Permitir acciones de escritura** si el cliente puede enviar mensajes,
    programar mensajes, añadir reacciones o establecer tu estado. Déjalo
    desactivado para acceso de solo lectura.
@@ -397,7 +402,7 @@ La página enumera cada espacio con sesión iniciada y cualquier otro espacio qu
 tenga una política en `settings.json`. Ahí, cada espacio se identifica con
 `<provider>/<id>`; `list_workspaces` muestra las claves exactas.
 
-### Conectar un cliente
+### Servidor MCP
 
 **Copiar configuración del cliente** copia al portapapeles una entrada
 `mcpServers` que inicia esta copia de Parla con `mcp`. Usa esa entrada en tu
@@ -415,9 +420,9 @@ Para Zed, añade un servidor de contexto en `context_servers` con el mismo coman
 y `["mcp"]` como argumentos. La ruta debe apuntar a tu copia de Parla; **Copiar configuración
 del cliente** rellena la correcta.
 
-### Usar la línea de comandos
+### Línea de comandos
 
-La tarjeta **Línea de comandos** instala las mismas herramientas para shells y
+La sección **Línea de comandos** instala las mismas herramientas para shells y
 scripts. **Instalar comando** crea un enlace simbólico `parla` a esta aplicación
 en `~/.local/bin` en macOS y Linux, o `%LOCALAPPDATA%\Parla\bin` en Windows. No
 necesita derechos de administrador. Windows también añade ese directorio al PATH
@@ -426,46 +431,60 @@ macOS y Linux, asegúrate de que `~/.local/bin` esté en el PATH de tu shell.
 **Mostrar ruta** revela el comando y **Desinstalar comando** elimina solo el
 enlace gestionado por esta copia de Parla.
 
-Cada herramienta de abajo tiene un comando con el mismo nombre. `search` es un
-alias de `search_messages`, y `read` lo es de `read_channel`. Los valores
+Cada herramienta de abajo tiene un comando con el mismo nombre, escrito con
+guiones (`list-workspaces` para `list_workspaces`); el nombre con guion bajo
+sigue funcionando. `search` es un alias de `search-messages`, y `read` lo es de
+`read-channel`. Los valores
 obligatorios pueden ser posicionales; todos los argumentos también están
-disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`.
-`--help` muestra los argumentos de un comando.
+disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
+interruptor queda activado si se indica solo; desactívalo con `=`, como en
+`--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
+guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
+argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión.
 
 ```sh
 parla search "hello"
 parla read C123 --workspace "<provider>/<id>"
-parla search_messages "hello" --json
-parla send_message C123 "hello" --workspace "<provider>/<id>"
+parla search-messages "hello" --json
+parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
 Si una herramienta necesita un espacio de trabajo y solo hay uno compartido,
 puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
-`parla list_workspaces`. La salida es texto legible de forma predeterminada.
+`parla list-workspaces`. La salida es texto legible de forma predeterminada.
 `--json` imprime el resultado estructurado de la herramienta, útil para scripts.
 
 Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas
-de espacios de trabajo y los mismos límites que los clientes MCP. Las escrituras
+de espacios de trabajo y los mismos límites que cualquier otra herramienta externa. Las escrituras
 abren la misma ventana de confirmación y aparecen en el mismo registro de
 auditoría con `parla-cli` como cliente.
 
+**Instalar skill para agentes**, debajo del comando, enseña a los agentes de
+programación a usarlo. Parla enumera los agentes que encuentra (Claude Code,
+opencode y Codex); marca los que quieras. Escribe `parla/SKILL.md` en
+`~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
+que lee Codex). La skill enumera cada comando con sus argumentos y ejemplos, y
+las reglas para las escrituras, con el mismo texto que `parla --help`. Después de una actualización, Parla reescribe
+las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
+**Quitar skill para agentes** borra solo los suyos.
+
 ### Herramientas
 
-| Herramienta        | Tipo      |
-| ------------------ | --------- |
-| `list_workspaces`  | Lectura   |
-| `list_channels`    | Lectura   |
-| `get_unreads`      | Lectura   |
-| `read_channel`     | Lectura   |
-| `read_thread`      | Lectura   |
-| `search_messages`  | Lectura   |
-| `get_user`         | Lectura   |
-| `search_users`     | Lectura   |
-| `list_scheduled`   | Lectura   |
-| `send_message`     | Escritura |
-| `schedule_message` | Escritura |
-| `add_reaction`     | Escritura |
-| `set_status`       | Escritura |
+| Herramienta        | Comando            | Tipo      |
+| ------------------ | ------------------ | --------- |
+| `list_workspaces`  | `list-workspaces`  | Lectura   |
+| `list_channels`    | `list-channels`    | Lectura   |
+| `get_unreads`      | `get-unreads`      | Lectura   |
+| `read_channel`     | `read-channel`     | Lectura   |
+| `read_thread`      | `read-thread`      | Lectura   |
+| `search_messages`  | `search-messages`  | Lectura   |
+| `get_user`         | `get-user`         | Lectura   |
+| `search_users`     | `search-users`     | Lectura   |
+| `list_scheduled`   | `list-scheduled`   | Lectura   |
+| `send_message`     | `send-message`     | Escritura |
+| `schedule_message` | `schedule-message` | Escritura |
+| `add_reaction`     | `add-reaction`     | Escritura |
+| `set_status`       | `set-status`       | Escritura |
 
 Los clientes MCP también pueden adjuntar una conversación o un hilo por URI:
 `parla://<provider>/<workspace>/conversation/<conversation>` y
@@ -503,7 +522,7 @@ Los clientes MCP también pueden adjuntar una conversación o un hilo por URI:
 
 ### Registro de auditoría
 
-La página MCP lista las cinco llamadas más recientes (hora, herramienta, cliente
+La página Integraciones de IA externas lista las cinco llamadas más recientes (hora, herramienta, cliente
 y resultado) encima de **Abrir el registro**.
 
 Cada llamada se registra en local con la herramienta, el cliente, el espacio, el
@@ -511,8 +530,7 @@ destino, el resultado, la decisión y la duración. El registro está cifrado co
 tus otros datos locales y nunca sale de tu dispositivo. El texto de los mensajes
 solo se registra si activas `log.include_content`.
 
-Abre **Actividad del agente** desde la página MCP, la paleta de comandos o la
-línea de estado de MCP al final de la ventana. Puedes filtrarlo por espacio,
+Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio,
 herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
 `audit_retention_days` (90 por defecto) se eliminan en el siguiente inicio.
 

@@ -1,0 +1,43 @@
+---
+title: Política de firma de código
+description: Cómo se firman las versiones de Parla para Windows, quién aprueba cada firma y qué datos envía Parla.
+---
+
+**Estado:** Parla está solicitando el programa de SignPath Foundation. Las
+versiones para Windows aún no están firmadas. La frase siguiente se aplicará a
+las versiones para Windows cuando se apruebe la solicitud y la firma funcione.
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+## Qué se firma
+
+- La app de Windows (`parla.exe`) y los instaladores de Windows (`setup.exe`),
+  para x86_64 y arm64.
+- Solo archivos compilados desde el
+  [repositorio público](https://github.com/oscarbc96/parla) por GitHub Actions en
+  ejecutores alojados por GitHub.
+- Cada solicitud de firma se aprueba a mano.
+
+Las firmas de macOS, Linux y las actualizaciones no usan este certificado.
+
+## Equipo
+
+Todo el equipo debe usar autenticación multifactor en GitHub y en SignPath.
+
+| Rol                                                   | Quién                                      |
+| ----------------------------------------------------- | ------------------------------------------ |
+| Autores (pueden cambiar el código fuente)             | [@oscarbc96](https://github.com/oscarbc96) |
+| Revisores (revisan los cambios de las demás personas) | [@oscarbc96](https://github.com/oscarbc96) |
+| Aprobadores (aprueban cada solicitud de firma)        | [@oscarbc96](https://github.com/oscarbc96) |
+
+## Privacidad
+
+Parla no envía telemetría. Solo se conecta a otros sistemas como describe la
+[página de privacidad](/parla/es/docs/privacy/), por ejemplo el servicio de chat
+en el que inicias sesión, la búsqueda de actualizaciones en GitHub y las
+funciones que actives. Esos servicios tienen sus propias políticas de privacidad.
+
+## Informar de un problema
+
+Para informar de un archivo firmado que incumpla esta política, sigue
+[SECURITY.md](https://github.com/oscarbc96/parla/blob/main/SECURITY.md).

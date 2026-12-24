@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
- * Vendors the GPUI Fast crates that Parla patches (third_party/gpui): `gpui-fast` and
- * `gpui-fast-web`, unpacked from their crates.io packages. Root Cargo.toml points
+ * Vendors the GPUI Fast crates that Parla patches (third_party/gpui): `gpui-fast`,
+ * `gpui-fast-web` and `gpui-fast-macos`, unpacked from their crates.io packages. Root Cargo.toml points
  * `[patch.crates-io]` at the copies, so the `=` pins and the lockfile versions stay.
  *
- *   mise run vendor:gpui -- <version>   download both crates, check them against the
+ *   mise run vendor:gpui -- <version>   download the crates, check them against the
  *                                       crates.io index, unpack, apply third_party/gpui/patches,
  *                                       rewrite third_party/gpui/UPSTREAM.toml
  *   mise run vendor:gpui -- --check     re-download the pinned version and compare it with
@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { repoRoot, run } from "./lib";
 
-export const CRATES = ["gpui-fast", "gpui-fast-web"] as const;
+export const CRATES = ["gpui-fast", "gpui-fast-web", "gpui-fast-macos"] as const;
 export type CrateName = (typeof CRATES)[number];
 
 export interface UpstreamCrate {
@@ -162,7 +162,7 @@ export const isVersion = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
 export type Downloader = (name: string, version: string, into: string) => Promise<{ sha256: string; dir: string }>;
 
 /**
- * Downloads and verifies both crates first, and only then replaces the trees and rewrites
+ * Downloads and verifies every crate first, and only then replaces the trees and rewrites
  * UPSTREAM.toml, so a failed download leaves third_party/gpui as it was.
  */
 export async function vendorAll(root: string, version: string, work: string, dl: Downloader = download): Promise<void> {

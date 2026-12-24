@@ -8,17 +8,18 @@ description: Previsualitza, obre, baixa i puja fitxers, llegeix fragments de cod
 Els fitxers compartits en una conversa apareixen com a targetes sota el missatge:
 
 - **Imatges**: es mostren en línia, ajustades a un requadre.
-- **PDF**: mostren la miniatura que proporciona el servei. Parla no dibuixa les
-  pàgines del PDF.
+- **PDF**: mostren la miniatura que proporciona el servei. Obre'l per llegir
+  totes les pàgines al visor multimèdia.
 - **Fragments**: mostren el nom del fitxer, el llenguatge, els números de línia i
   les primeres línies. Un diff o un pedaç també compta les línies afegides i
   tretes (**+3 −2**) i les tenyeix de verd i vermell. Un fitxer de codi compartit
   com a fitxer rep la mateixa targeta, amb la seva mida, quan el servei n'envia
   les primeres línies.
-- **Clips**: són fitxers de vídeo o àudio en un reproductor fosc: el pòster amb un
-  botó de reproduir, la durada i, quan el servei proporciona subtítols, una marca
-  **CC**. Un clip d'àudio és en canvi una fila compacta: un botó rodó de
-  reproduir, el nom del fitxer i la durada, sense zona d'imatge.
+- **Clips**: són fitxers de vídeo o àudio. Un vídeo té un reproductor fosc: el
+  pòster amb un botó de reproduir, la durada i, quan el servei proporciona
+  subtítols, una marca **CC**. Un clip d'àudio és en canvi una fila compacta,
+  amb els colors del teu tema: un botó rodó de reproduir, el nom del fitxer i la
+  durada, sense zona d'imatge.
 - **Canvas** (on el servei els té): mostren una targeta amb una icona de canvas,
   el nom i l'etiqueta **Canvas**.
 - **Altres fitxers**: mostren una icona, el nom i la mida.
@@ -28,6 +29,18 @@ El paràmetre **Imatges en línia** a Paràmetres, General controla quan es carr
 **Sempre**, **En fer clic** o **Mai**. El valor predeterminat és **En fer clic**.
 Les imatges de més de 10 MB no es carreguen en línia, i les animades només es
 reprodueixen mentre són visibles.
+
+### Diversos adjunts
+
+Un missatge amb dos o més fitxers mostra una línia **N adjunts** amb un botó per
+amagar-los i **Baixa-ho tot**. Els fitxers apareixen en una fila de mosaics
+iguals, amb les imatges retallades per omplir el seu. Quan la fila és més ampla
+que el missatge, desplaça-la en horitzontal (ratolí tàctil, o Maj i la roda del
+ratolí) o usa les fletxes que apareixen en passar-hi el punter. Passa el punter
+per un mosaic per **Baixar** el fitxer o obrir **Més** (les accions del
+missatge); fes-hi clic per obrir el visor en aquest fitxer. Els clips i els
+fragments de codi conserven les seves targetes sota la fila, i un missatge amb
+un sol fitxer es veu com abans.
 
 ## Obrir un fitxer
 
@@ -41,8 +54,23 @@ fitxer, qui el va enviar, quan i la seva mida.
   finestra.
 - **Copia la imatge**, **Baixa**, **Obre a l'app predeterminada** i **Obre al
   canal** són a la barra d'eines. Escape tanca el visor.
-- Un PDF mostra la imatge de la primera pàgina que proporciona el servei, quan
-  n'hi ha, amb **Obre a l'app predeterminada** per llegir la resta.
+
+### Fitxers PDF
+
+El visor baixa el PDF i en dibuixa les pàgines al teu ordinador. Cada pàgina es
+dibuixa quan hi arribes.
+
+- Desplaça't, o usa les fletxes, Re Pàg, Av Pàg, Espai, Maj+Espai, Inici i Fi. Un
+  comptador indica la pàgina on ets.
+- Les pàgines s'ajusten a l'amplada de la finestra. `+` i `-` canvien el zoom,
+  `F` torna a ajustar a l'amplada i `0` mostra la mida real.
+- Arrossega per seleccionar text, o prem Cmd+A (Ctrl+A) per seleccionar-lo tot, i
+  usa **Copia el text**. Una pàgina escanejada no té text per seleccionar.
+- Maj+Esquerra i Maj+Dreta desplacen de costat una pàgina ampliada.
+- Un enllaç web o de correu només s'obre si hi fas clic. Els scripts del PDF no
+  s'executen mai i dibuixar una pàgina no fa cap petició de xarxa.
+- Els fitxers protegits amb contrasenya, malmesos o de més de 50 MB no es
+  mostren: usa **Obre a l'app predeterminada**.
 
 Fes clic en un canvas per llegir-lo a la seva pròpia finestra, de només lectura:
 el títol i el contingut, amb capçaleres, llistes, enllaços i llistes de tasques
@@ -55,6 +83,30 @@ on i quan, amb números de línia, ajustament de línia, copiar i baixar. La bar
 d'estat indica la codificació, els finals de línia (LF o CRLF), el sagnat, la
 mida, les línies i el llenguatge. `cmd-f` obre la cerca dins del fitxer; Escape
 tanca la cerca i un segon Escape tanca la finestra.
+
+Al macOS 15.4 o posterior un fitxer HTML s'obre ja renderitzat. **Previsualització**
+i **Codi** a la barra d'eines canvien entre la pàgina i el seu codi font; `cmd-f`
+va al codi per cercar-hi. La pàgina ve d'una altra persona, així que la
+previsualització està aïllada: els scripts estan desactivats, no es carrega res de
+la xarxa si no ho demanes i la pàgina no pot accedir als teus fitxers, a la teva sessió ni a Parla.
+Les imatges, els estils i els tipus de lletra només es mostren si són dins del
+fitxer o si els carregues, el vídeo i l'àudio no es reprodueixen, i una presentació o un gràfic que
+necessiti JavaScript mostra només la part estàtica. Si confies en qui l'envia, fes
+servir **Baixa** i obre el fitxer al navegador, on no s'aplica cap d'aquests
+límits. Un enllaç web s'obre al navegador quan hi fas clic, un enllaç a un altre
+lloc de la pàgina hi porta i els altres no fan res. Amb el teclat, Tab entra a la
+pàgina i va d'enllaç en enllaç, i Retorn n'obre un. Al Windows, al Linux i en versions anteriors del macOS, o si la pàgina no
+es pot mostrar, el visor mostra el codi i la barra d'estat indica per què.
+
+Si una pàgina necessita imatges, estils o tipus de lletra del web, tria
+**Carrega el contingut remot** a la barra d'estat. Parla t'avisa abans del que
+això revela: el remitent podrà veure la teva adreça IP i que has obert el fitxer.
+Mentre és oberta, la pàgina en pot demanar més, per exemple quan el punter passa
+per sobre d'una part, i el remitent també ho pot veure.
+**Carrega** torna a mostrar la pàgina amb aquests recursos i **Cancel·la** (o
+Escape) la deixa com estava. Val només per a aquell fitxer i no es recorda: si el
+tornes a obrir, comença blocat. Els scripts, el vídeo, l'àudio i les pàgines
+incrustades continuen desactivats en qualsevol cas.
 
 **Obre a l'editor** obre una còpia del fitxer al teu propi editor: l'ordre de
 `composer.external_editor` (consulta [Paràmetres](/parla/ca/docs/settings/#compositor))
@@ -150,6 +202,7 @@ grava). La càmera és la triada a Paràmetres › Trucades.
 
 **Baixa** desa el fitxer a la teva carpeta de baixades amb un nom únic, així que no
 se sobrescriu res. Un avís confirma el desament i ofereix **Mostra a la carpeta**.
+Els avisos s'apilen a baix a la dreta de la conversa, sobre el quadre de missatge.
 
 **Obre a l'app predeterminada** desa primer el fitxer i després obre només fitxers
 PNG, JPEG, GIF, WebP, HEIC i PDF el nom i el tipus dels quals coincideixin.

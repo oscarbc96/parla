@@ -552,6 +552,27 @@ async fn tray_true_keeps_the_window_for_the_icon(cx: &mut TestAppContext) {
     assert_eq!(port.1.get(), 1);
 }
 
+#[gpui::test]
+async fn closing_before_sign_in_closes_instead_of_hiding(cx: &mut TestAppContext) {
+    // No account: nothing for the icon to keep running, so the window closes
+    // and the app quits (PAR-177: a first run left a hidden process).
+    use gpui::AppContext as _;
+    let (_e, port) = setup(cx, r#"{ "locale": "en" }"#);
+    let registry = parla::providers::ProviderRegistry::new();
+    let w = cx.new(|cx| {
+        let store: std::sync::Arc<dyn store::Store> =
+            std::sync::Arc::new(store::MemoryStore::default());
+        parla::workspaces::Workspaces::new(&registry, store, cx)
+    });
+    assert!(w.read_with(cx, |w, _| w.accounts().is_empty()));
+    cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
+    let win = cx.add_window(|_, _| gpui::Empty);
+    let mut vcx = VisualTestContext::from_window(win.into(), cx);
+    vcx.update(|window, cx| Tray::guard_window(window, cx));
+    assert!(vcx.simulate_close(), "before sign-in the window closes");
+    assert_eq!(port.1.get(), 0, "and the app is not hidden to the tray");
+}
+
 #[test]
 fn dock_visibility_policy() {
     use parla::platform::dock_visible;

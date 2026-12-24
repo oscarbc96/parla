@@ -97,7 +97,7 @@ describe("release-please config", () => {
   });
 });
 
-const VENDORED = new Set(["gpui-fast", "gpui-fast-web", "notify"]);
+const VENDORED = new Set(["gpui-fast", "gpui-fast-web", "gpui-fast-macos", "notify"]);
 
 describe("versions", () => {
   test("manifest version equals the workspace version and every Cargo.lock workspace member", () => {
@@ -138,7 +138,7 @@ describe("versions", () => {
       type: "toml",
       path: "Cargo.lock",
       jsonpath:
-        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version",
+        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos')].version",
     });
   });
   test("no extra-files entry reaches into another workspace's Cargo.lock for a shared crate", () => {

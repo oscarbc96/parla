@@ -32,6 +32,8 @@ pub enum Opened {
         gallery: Gallery,
         code: bool,
     },
+    /// A screen, Settings page or other destination the switcher opened.
+    Destination(SwitchTarget),
 }
 
 impl Opened {
@@ -41,6 +43,7 @@ impl Opened {
             Opened::Conversation(c) => SwitchTarget::Conversation(c.clone()),
             Opened::Thread { root, .. } => SwitchTarget::Thread(root.clone()),
             Opened::File { gallery, .. } => SwitchTarget::File(gallery.current()?.file.id.clone()),
+            Opened::Destination(target) => target.clone(),
         })
     }
 }
@@ -163,7 +166,13 @@ impl NavHistory {
             .with_place(gallery.place.clone())
             .with_time(gallery.clock, gallery.tz.clone());
         one.first_line = gallery.first_line;
+        one.excerpt = gallery.excerpt;
         self.push_recent(ws, Opened::File { gallery: one, code });
+    }
+
+    /// Notes that the switcher opened a destination (not a search).
+    pub fn opened_destination(&mut self, ws: WorkspaceKey, target: SwitchTarget) {
+        self.push_recent(ws, Opened::Destination(target));
     }
 
     fn push_recent(&mut self, ws: WorkspaceKey, opened: Opened) {

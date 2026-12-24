@@ -1369,7 +1369,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if let Some(v) = m.live_call.clone() {
                     rows.push(row(
                         "profile-live-call",
-                        Some(IconName::Headphones),
+                        Some(IconName::Phone),
                         t!(l, "profile-live-call-label").into_owned(),
                         v,
                         None,
@@ -1450,7 +1450,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     actions = actions.child(crate::controls::on_activate(
                         icon_button(
                             "profile-live-call-start",
-                            IconName::Headphones,
+                            IconName::Phone,
                             t!(l, "profile-live-call-start").into_owned(),
                             ButtonKind::Secondary,
                         ),

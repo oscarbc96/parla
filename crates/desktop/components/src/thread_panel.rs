@@ -73,6 +73,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     last_revealed: Option<MessageId>,
     /// The reply the composer is editing: its row is marked.
     editing: Option<MessageId>,
+    /// The row under the pointer: a grouped one shows its time.
+    hovered: Option<MessageId>,
     composer: Entity<Composer<S>>,
     focus: FocusHandle,
     /// The header bell's focus.
@@ -86,6 +88,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// Draw the panel's own header (title, pop-out, close); a host with its own
     /// header turns it off.
     show_header: bool,
+    /// Draws the window's toasts above the composer (see [`Self::set_dock_toasts`]).
+    dock_toasts: bool,
     /// Offer the pop-out button; a host that cannot open a window turns it off.
     can_pop_out: bool,
     _subs: Vec<Subscription>,
@@ -189,6 +193,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             reveal: None,
             last_revealed: None,
             editing: None,
+            hovered: None,
             composer,
             focus: cx.focus_handle(),
             follow_focus: cx.focus_handle().tab_stop(true),
@@ -197,6 +202,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             code_font: crate::live_settings::code_font(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
+            dock_toasts: false,
             can_pop_out: true,
             _subs: subs,
         };
@@ -210,6 +216,12 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     }
 
     /// Shows or hides the panel's own header.
+    /// For a host where the panel takes the conversation's place: the toasts
+    /// dock above the panel's composer. A popped-out thread does this by itself.
+    pub fn set_dock_toasts(&mut self, dock: bool) {
+        self.dock_toasts = dock;
+    }
+
     pub fn set_show_header(&mut self, show: bool) {
         self.show_header = show;
     }
@@ -510,6 +522,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
+            crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
+        });
         let row = MessageRow {
             rich: Some({
                 let el = render_rich_text(&rich, &rcx);
@@ -573,6 +588,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             inset,
             pad_y: (is_root && !self.show_header)
                 .then_some(themes::metrics::LAYOUT_MSG_PAD_THREAD_ROOT),
+            gutter_tip,
         }
         .render(&theme, l);
         let divider = divider_count.map(|n| replies_divider(n, &theme, l, !self.show_header));
@@ -580,7 +596,22 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let broadcast = (!is_root && m.broadcast)
             .then(|| broadcast_text(s, &self.root, l))
             .flatten();
+        let hover_id = m.id.clone();
+        let hover_ts = m.id.ts.0.clone();
         let mut el = div()
+            .id(("thread-row", ix))
+            .debug_selector(|| format!("thread-row-{}", hover_ts))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    if this.hovered.as_ref() != Some(&hover_id) {
+                        this.hovered = Some(hover_id.clone());
+                        cx.notify();
+                    }
+                } else if this.hovered.as_ref() == Some(&hover_id) {
+                    this.hovered = None;
+                    cx.notify();
+                }
+            }))
             .w_full()
             .when(m.broadcast && !is_root, |d| {
                 d.bg(parla_tokens(&theme).bg_broadcast)
@@ -686,7 +717,7 @@ fn thread_subtitle<S: TimelineSource>(source: &S, root: &MessageId) -> Option<St
 }
 
 impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for ThreadPanel<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         // Replies still in flight (a skeleton) or failed (Retry) show under
@@ -866,6 +897,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         .h(themes::metrics::LAYOUT_LOAD_STATE_HEIGHT)
                         .child(el),
                 )
+            })
+            // A popped-out thread is the whole window: its toasts sit here.
+            .when(!self.show_header || self.dock_toasts, |d| {
+                d.child(crate::toast_stack::Toasts::dock(window, cx))
             })
             // The popped-out window separates the composer with a rule and
             // sits it on the board's own padding (PopoutThread).

@@ -41,7 +41,7 @@ tiene tres pestañas sobre la lista: **En curso**, **Completados** y
 **Archivados** (esta última solo donde el servicio puede archivar). Cada
 elemento tiene botones para marcarlo como hecho o no hecho, fijar una fecha de
 vencimiento, archivarlo o desarchivarlo, y **Quitar**. El menú de vencimiento
-ofrece tus ajustes de enviar más tarde (`send_later.presets`), **Personalizado...**
+ofrece tus ajustes de enviar más tarde (`send_later.presets`), **Personalizado…**
 para una fecha y una hora, y **Quitar fecha de vencimiento** cuando el elemento
 tiene una. Donde el servicio no permite gestionarlos, la lista sigue como
 estaba, solo con **Quitar**.
@@ -176,6 +176,13 @@ Para abrirla de nuevo, elige **Mostrar la barra lateral** al final del raíl, pu
 `cmd-shift-s` (`ctrl-shift-s` en Linux y Windows) o arrastra desde el borde del
 raíl. Parla recuerda el ancho y si la barra lateral está cerrada.
 
+El panel de la derecha (un hilo, los detalles, un perfil o un plugin) se
+redimensiona igual: arrastra su borde izquierdo, entre 320 y 640 píxeles, haz
+doble clic para volver al ancho predeterminado, o enfócalo y usa las flechas,
+Inicio y Fin. Parla también recuerda este ancho. En una ventana estrecha el
+panel cede, hasta 320 píxeles, para que la barra lateral se pueda seguir
+redimensionando.
+
 ## Una ventana por espacio de trabajo
 
 Cada ventana principal muestra un espacio de trabajo y cambia por su cuenta: la
@@ -215,19 +222,29 @@ Para marcar un mensaje como no leído, selecciónalo y pulsa `cmd-shift-u`, haz
 clic derecho y elige **Marcar como no leído**, o haz clic con Alt. El marcador de
 leído vuelve a ese mensaje.
 
+Un mensaje que sigue a otro de la misma persona no lleva nombre ni imagen. Pasa
+el cursor por encima para ver su hora donde iría la imagen, y sobre la hora para
+ver la fecha completa.
+
 Pasa el puntero por un mensaje para ver su barra de acciones: **Responder en el
 hilo**, **Añadir reacción**, **Guardar para más tarde** y **Más**. El mismo menú
-se abre con el botón derecho. Incluye Responder en el hilo, Añadir reacción,
+se abre en el puntero con el botón derecho. En una ventana pequeña, un menú
+puede sobresalir del borde de la ventana, hasta el borde de la pantalla; en el
+navegador se queda dentro de la ventana. Incluye Responder en el hilo, Añadir reacción,
 Guardar para más tarde, Recordármelo, Copiar enlace, Marcar como no leído, Fijar
 en la conversación y Abrir en una ventana nueva, y en tus propios mensajes Editar
 mensaje y Eliminar mensaje. Cada entrada muestra la tecla que la ejecuta cuando
-hay una asignada. Parla pregunta antes de eliminar.
+hay una asignada, y un lector de pantalla anuncia el nombre de cada una. Parla
+pregunta antes de eliminar.
 
 Cuando el servicio permite eliminar archivos, tus mensajes con archivos también
 incluyen **Eliminar archivo** (o **Eliminar** y el nombre del archivo si hay
 varios). Parla pregunta antes. Al confirmar, la tarjeta del archivo muestra
 "Archivo eliminado". Si el servicio lo rechaza, un aviso dice que el archivo
 sigue ahí y no cambia nada.
+
+Los lectores de pantalla llegan al recuento de respuestas bajo un mensaje, y a
+cada hilo de la vista **Hilos**, como un botón.
 
 Una respuesta de hilo enviada con la opción **Enviar también a** aparece además en
 la conversación. Una línea tenue sobre ella, "Respondió en un hilo" con el inicio
@@ -280,7 +297,9 @@ fija una fecha de vencimiento en la vista **Más tarde** del propio espacio.
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor. Los enlaces y menciones de sus tarjetas se ven como enlaces,
 incluso en el texto que la aplicación envió sin formato, y caracteres como `&`
-se ven tal cual.
+se ven tal cual. Lo mismo vale para el título
+de una tarjeta. El icono de la aplicación se muestra como su foto, con un
+marcador genérico solo si no tiene.
 
 Donde el servicio lo admite, los botones, menús y selectores de fecha de una
 app en un mensaje funcionan en el sitio: pulsa un botón, elige una opción de un
@@ -327,10 +346,16 @@ Ajustes, Apariencia, Intro hace una línea nueva y `cmd-enter` envía. Al enviar
 la cronología baja hasta tu mensaje, aunque hubieras subido para leer otros más
 antiguos.
 
+Un mensaje más alto que el cuadro se desplaza dentro de él, con la rueda, el
+panel táctil o la barra de desplazamiento que aparece al desplazar o al pasar el
+puntero; arrastrar una selección más allá del borde superior o inferior también
+desplaza. Al escribir o usar las flechas, el cursor vuelve a la vista. El cuadro
+del hilo y el del mensaje que editas se desplazan igual.
+
 El pie bajo la caja tiene las herramientas a la izquierda: **+** adjunta
 archivos, luego el selector de emoji, **@** para una mención y **/** para
 comandos. A la derecha están la pista de la tecla de envío y un botón **Enviar**
-dividido: la flecha envía el mensaje ahora y el chevron de al lado abre **Enviar
+dividido: la flecha envía el mensaje ahora y, cuando el cuadro tiene texto, aparece al lado un chevron que abre encima **Enviar
 más tarde**. Cada herramienta es una parada de Tab que Enter o Espacio activan, y
 un lector de pantalla nombra cada una.
 
@@ -451,7 +476,19 @@ ambas queda con estilo:
 - `> ` al principio de una línea inicia una cita. Una línea nueva sigue en la cita; una línea
   nueva en una línea citada vacía, o Retroceso al principio de una línea citada,
   la termina.
-- Tres comillas invertidas y Intro inician un bloque de código.
+- Tres comillas invertidas y Intro inician un bloque de código. Si escribes un
+  lenguaje tras las comillas (` ```json `), el bloque se colorea como ese lenguaje.
+
+Un bloque de código enviado tiene una cabecera con su lenguaje y un botón **Copiar**.
+Mientras escribes, cada bloque muestra su lenguaje sobre su esquina superior derecha; haz
+clic en él para elegir otro para ese bloque. Escribe para filtrar la lista por nombre. En
+esa lista, las flechas y Tab pasan de un lenguaje a otro, Intro o Espacio eligen uno, y
+Esc o un clic fuera la cierran y te devuelven al borrador. En una ventana pequeña, la
+lista puede sobresalir del borde de la ventana si el sistema lo permite. Sin etiqueta, el
+lenguaje se adivina o el bloque queda como texto sin formato. Se colorean las primeras 400
+líneas. Se reconocen Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby,
+Shell, SQL, JSON, YAML, TOML, Kotlin, Swift, PHP, HTML y CSS, con nombres cortos como
+`rs`, `py`, `js` y `sh`.
 
 Los botones de la barra y los atajos de arriba activan o desactivan los mismos
 estilos sobre la selección, o sobre lo que escribas a continuación, sin escribir
@@ -489,7 +526,8 @@ personalizado, y de nuevo cuando Parla se vuelve a conectar.
 
 Escribe `/` al principio de un compositor vacío para enumerar comandos. Parla
 admite `/remind`, `/dnd`, `/status`, `/away` y `/active` cuando el servicio lo
-hace, además de `/shrug`. Estos funcionan en la conversación abierta:
+hace, además de `/shrug`. La lista flota encima del compositor y se desplaza
+si es larga; la fila que eliges con las flechas queda a la vista. Estos funcionan en la conversación abierta:
 
 - `/invite @persona [@persona ...] [#canal]` invita a personas a un canal (por
   defecto, el abierto).
@@ -580,9 +618,11 @@ lo rechaza, un aviso lo indica.
 
 ## Búsqueda
 
-Pulsa `cmd-shift-f` para abrir la búsqueda en el panel derecho. Desde una
-conversación, el campo empieza con `in:#nombre`, así que la búsqueda se queda
-ahí; bórralo para buscar en todas partes.
+Pulsa `cmd-shift-f` para abrir la búsqueda, una pantalla propia en lugar de la
+conversación; el selector rápido también la abre, como **Búsqueda avanzada** o
+**Buscar mensajes con …**. Desde una conversación, el campo empieza con
+`in:#nombre`, así que la búsqueda se queda ahí; bórralo para buscar en todas
+partes.
 
 Escribe para buscar. Los mensajes guardados en este dispositivo aparecen
 primero. Cuando el servicio puede buscar en su servidor, sus resultados aparecen
@@ -607,20 +647,25 @@ Los filtros funcionan como palabras en el campo:
 - Una palabra que empieza por `-` deja fuera los mensajes que la contienen:
   `-staging`, o `-"rolled back"` para una frase.
 
-Los botones bajo el campo añaden `in:`, `from:`, `before:` (fecha de fin),
-`after:` (fecha de inicio) o `has:` para que lo completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
-en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
-resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
+Cada botón bajo el campo (`in:`, `from:`, `before:` la fecha de fin, `after:`
+la fecha de inicio y `has:`) abre una lista con un campo de búsqueda. Escribe
+para acotarla, muévete con las flechas y pulsa Intro o haz clic para marcar un
+valor; Intro en el campo marca la primera coincidencia, y Escape la cierra.
+`in:`, `from:` y `has:` admiten varios valores. Las listas de fechas ofrecen hoy,
+los últimos 7 o 30 días y este año, o cualquier fecha que escribas como
+`2026-11-01`. Un filtro en uso muestra sus valores en su botón. La **x** del
+campo lo vacía. El recuento sobre los resultados indica cuántos vienen del
+servidor y cuántos de este dispositivo.
 
 **Ordenar**, al final de esa fila, ordena los resultados de mensajes y archivos
 por **Más relevantes**, **Más recientes** o **Más antiguos**. Los mensajes de
 este dispositivo se leen en ese orden. Un orden por fecha mezcla los resultados
 del dispositivo y los del servidor. El servidor devuelve sus resultados de más
 reciente a más antiguo; cuando tiene más que dar y no puede aplicar el orden
-elegido, el panel indica **Ordenado dentro de los resultados cargados**: solo lo
+elegido, la pantalla indica **Ordenado dentro de los resultados cargados**: solo lo
 que se ha cargado hasta ahora sigue ese orden.
 
-Mientras el campo está vacío, el panel lista tus búsquedas recientes (las diez
+Mientras el campo está vacío, la pantalla lista tus búsquedas recientes (las diez
 últimas con las que abriste un resultado, la más reciente primero) en lugar de
 la pista. Haz clic en una, o selecciónala con las flechas y pulsa Intro, para
 repetirla. **Borrar**, al final del encabezado, las olvida. Se guardan en este
@@ -628,7 +673,7 @@ dispositivo, por espacio de trabajo.
 
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
-Escape cierra el panel.
+Escape cierra la pantalla.
 
 Cuando la ventana tiene sitio, **En contexto**, junto a los resultados, muestra
 el mensaje elegido entre los de su alrededor. **Ir al mensaje** lo abre, el botón
@@ -639,8 +684,8 @@ oculta el panel hasta que eliges otro resultado.
 
 Elige **Enviar más tarde** bajo el compositor, o pulsa `cmd-shift-enter`, para
 enviar el texto más adelante. El menú enumera tus preajustes, por defecto mañana
-a las 09:00 y el lunes a las 09:00, con la fecha a la derecha de cada uno.
-**Personalizado...** abre un calendario mensual y un campo de hora de 24 horas:
+a las 09:00 y el lunes a las 09:00, con las etiquetas «Mañana a las 9:00» y «Lunes a las 9:00» en tu idioma y formato de hora, y la fecha a la derecha de cada uno.
+**Personalizado…** abre un calendario mensual y un campo de hora de 24 horas:
 elige un día, escribe la hora y elige **Programar**. Las horas usan
 la zona horaria de tu perfil, o `send_later.timezone` cuando la defines. No se
 puede elegir una hora pasada ni a más de 120 días.
@@ -774,17 +819,23 @@ no muestran nada.
 
 ## Moverse por Parla
 
-- **Selector rápido:** `cmd-k`. Escribe para filtrar canales, mensajes directos,
-  grupos y personas de todos los espacios. Los resultados se agrupan en canales,
-  personas y recientes, con un avatar o icono y las letras coincidentes
-  resaltadas. Los recientes mezclan las conversaciones, los hilos y los archivos
-  que abriste hace poco, del más nuevo al más antiguo (los 20 últimos de todos
-  los espacios, hasta que cierras la app): un hilo se lee "Hilo en #canal" y las
-  primeras palabras de su primer mensaje, un archivo muestra su nombre y su
-  tipo. Intro abre el elemento seleccionado, un hilo en el panel del hilo y un
-  archivo en su visor, y Escape lo cierra. Empieza con
-  `@` para listar solo personas y mensajes directos, o con `>` para pasar a la
-  paleta de comandos.
+- **Selector rápido:** `cmd-k`, el campo **Ir a o buscar** de la barra lateral o
+  el control de búsqueda de la barra de título. Un solo campo encuentra canales,
+  mensajes directos, grupos y personas de todos los espacios, las pantallas de la
+  barra lateral (Programados, Recordatorios, Hilos, Más tarde, Borradores,
+  Personas, Archivos), cada página y sección de Ajustes, los hilos cargados por
+  el texto de su primer mensaje, los mensajes guardados por su texto, los paneles
+  de plugins abiertos, los atajos de apps y tus otros espacios. Los resultados se
+  agrupan por apartados, con un avatar o icono y las letras coincidentes
+  resaltadas. Sin escribir nada muestra lo que abriste hace poco, del más nuevo
+  al más antiguo (los 20 últimos de todos los espacios, hasta que cierras la
+  app): un hilo se lee "Hilo en #canal" y las primeras palabras de su primer
+  mensaje, un archivo muestra su nombre y su tipo. Intro abre el elemento
+  seleccionado, un hilo en el panel del hilo y un archivo en su visor, y Escape
+  lo cierra. Una sección de Ajustes abre su página. Los hilos y mensajes
+  guardados son solo los ya cargados; la última fila, **Buscar “…” en los
+  mensajes**, busca en todo. Empieza con `@` para listar solo personas y
+  mensajes directos, o con `>` para pasar a la paleta de comandos.
 - **Atrás y adelante:** `cmd-[` y `cmd-]`.
 - **Paleta de comandos:** `cmd-shift-p`. Enumera las acciones que puedes
   ejecutar, con sus teclas.
@@ -800,7 +851,7 @@ no muestran nada.
 - **Hoja de atajos:** `cmd-/`.
 
 En macOS, la barra de título tiene flechas de atrás y adelante, un control de
-búsqueda con su icono y la pista `cmd-shift-f`, un botón de ayuda que abre esta
+búsqueda con su icono y la pista `cmd-k` que abre el selector rápido, un botón de ayuda que abre esta
 documentación y una campana que abre el menú de pausa de notificaciones del
 espacio actual. Mientras las notificaciones están en pausa, la campana aparece
 tachada.
@@ -813,7 +864,7 @@ hilo en su propia ventana y cierra la ventana.
 ## Llamadas
 
 Cuando hay una llamada en directo en una conversación, su fila de la barra lateral
-muestra unos auriculares en el verde de presencia y el número de personas. Una barra sobre la cronología
+muestra un auricular de teléfono en el verde de presencia y el número de personas. Una barra sobre la cronología
 enumera hasta cinco personas, cuánto hace que empezó la llamada y **Unirse**.
 
 La cabecera de la conversación muestra la etiqueta **Llamada en directo** mientras

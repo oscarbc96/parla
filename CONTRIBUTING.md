@@ -74,15 +74,17 @@ everything. The Rust jobs are matrices
 | --- | --- | --- |
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
 | `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them), then `mise run test:visual` and `mise run test:e2e` (Metal) |
-| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way), then `mise run test:visual` and `mise run test:e2e` (lavapipe) |
+| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
 | `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
 | `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
-| `ui` | `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` (macOS and Windows run them inside `test`, which compiles the same tree) |
+| `ui` | `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` on lavapipe, Windows in two halves (macOS runs them inside `test`: its runners are scarce, and one job compiles the tree once) |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
 | `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
 
-Jobs show as `test-<os>`, `ui-ubuntu-latest`, `deps-<leg>`, `web-check` and `web-test-browser`; a manual
-dispatch runs every leg (a push to `main` runs the lean set above). `mise run deny` runs both `deps` legs locally.
+Jobs show as `test-<os>`, `ui-<os>` (`ui-windows-latest-1` and `-2`), `deps-<leg>`, `web-check` and `web-test-browser`; a manual
+dispatch runs every leg (a push to `main` runs the lean set above). `test`, `ui` and the
+`Visual baselines` workflow build dependencies at `opt-level = 1`
+(`test-build` in `.github/actions/setup`): the visual tests spend their time in dependencies. `mise run deny` runs both `deps` legs locally.
 A site package whose license is outside the allowlist goes in
 `site/license-exceptions.json` with its exact license string and a reason
 (a trailing `*` covers a family of platform packages).
@@ -144,22 +146,22 @@ account may hold private data: keep them local, never commit or attach them.
 
 ## Vendored GPUI Fast
 
-`gpui-fast` and `gpui-fast-web` live in `third_party/gpui`, unpacked from their
+`gpui-fast`, `gpui-fast-web` and `gpui-fast-macos` live in `third_party/gpui`, unpacked from their
 crates.io packages, so Parla can patch them. The root `Cargo.toml` excludes the
-directory from the workspace and points `[patch.crates-io]` at both crates; the
+directory from the workspace and points `[patch.crates-io]` at all three; the
 `=` pins and the lockfile versions are unchanged. A patch is a numbered file in
 `third_party/gpui/patches/<crate>/` (`NNNN-name.patch`, applied in order with
-`git apply -p1`); the series is empty today. Never edit a vendored file without
+`git apply -p1`). Never edit a vendored file without
 adding its patch, and keep the diff small: every bump replays it.
 
 To bump the pin:
 
-1. Run `mise run vendor:gpui -- <version>`. It downloads both crates from
+1. Run `mise run vendor:gpui -- <version>`. It downloads the crates from
    crates.io, checks their sha256 against the crates.io index, replaces the
    copies, applies the patches and rewrites `third_party/gpui/UPSTREAM.toml`.
    Fix any rejected hunk, or drop a patch upstream now ships.
 2. Set the `=` pins in `Cargo.toml` (and `gpui_wgpu` in `ui_testing`) to the new
-   version and run `cargo update` for the gpui crates; both vendored crates must
+   version and run `cargo update` for the gpui crates; the vendored crates must
    stay without a `source` in `Cargo.lock`.
 3. Run `mise run test:repo` (hashes, pins and lockfile agree) and
    `mise run vendor:gpui -- --check` (the pristine files still match crates.io).
@@ -655,12 +657,13 @@ release PR must merge only after the PR that adds `release-web.yml`.
 `mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
 remain for the workflow and for local inspection), do not commit a stamp edit
 (`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. Twice a day (04:37 and
-16:37 UTC), and on manual dispatch, the workflow recomputes the stamps and, per component whose stamp changed,
-makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
+16:37 UTC), and on manual dispatch, the workflow recomputes the stamps and, per component whose stamp changed
+and whose inputs saw a releasable change (`feat`, `fix`, `perf` or breaking)
+since its last stamp commit, makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
 is a Conventional Commit scoped to the component (`fix(web): ...`) with the
 strongest type among the commits that changed its inputs since the last
 restamp commit the workflow wrote (breaking, then `feat`, `fix`, `perf`,
-`revert`, the other visible types; `chore` when none releases), with every
+`revert`, the other visible types), with every
 commit listed in the body and each further releasable one added as a
 `BEGIN_NESTED_COMMIT` block, so release-please releases the component for the
 right reason and the changelog keeps one line per change. Commits that already
@@ -669,9 +672,11 @@ files runs none of the heavy CI jobs and, being queued apart, never replaces a
 pending real run. If main moves on during a run, the run ends and the next one
 redoes it. Until a run, a stamp lags main: a Release PR merged in between ships
 the newest shared code without listing it, and the next run lists it in a
-further release, so dispatch `Stamps` first (`gh workflow run stamps.yml`). A change touching only the root `Cargo.toml`, `Cargo.lock`
-or `mise.toml` restamps the web app but never cuts a release by itself (the
-restamp is listed at chore level). To release it deliberately, land a
+further release, so dispatch `Stamps` first (`gh workflow run stamps.yml`).
+Chore, refactor, test, ci, docs and revert changes to shared code add no stamp
+commit on their own; the next stamp commit lists them. A change touching only the root `Cargo.toml`, `Cargo.lock`
+or `mise.toml` adds no stamp commit and never cuts a web release by itself. To
+release it deliberately, land a
 releasable commit (`fix(web): ...`, `feat(web): ...`) that changes a file under
 `apps/web`, as for any other change to that component; release-please then
 releases it. iOS and Android are restamped separately. A PR that still

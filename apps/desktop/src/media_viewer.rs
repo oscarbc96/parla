@@ -1,8 +1,7 @@
 //! The media viewer window: an image from
 //! a conversation, fit to the window, with zoom, pan, previous and next across
 //! the images of the conversation's loaded window, Copy, Download, Open in the
-//! default app and Open in channel. A PDF shows a file card (Parla draws no PDF
-//! pages). One viewer window at a time; clicking another image reuses it with
+//! default app and Open in channel. A PDF shows all its pages ([`pdf`]). One viewer window at a time; clicking another image reuses it with
 //! that workspace's fetcher and host. Esc closes it (first leaving full
 //! screen), and so do switching workspace and signing out.
 //!
@@ -11,10 +10,14 @@
 //! screen toggle for the window ([`MediaViewer::set_clip`]).
 //!
 //! The window is always dark (the `viewer.*` tokens, the MediaViewer board);
-//! only the PDF and failed cards follow the theme. Only the current image and
+//! only the failed cards follow the theme. Only the current image and
 //! its next neighbour stay decoded ([`::media::ViewerCache`]).
 
+mod pdf;
+
 use std::rc::Rc;
+
+pub use pdf::PdfFailure;
 
 use ::media::{ViewerCache, ViewerState, clipboard_image};
 use components::clip::{ClipControl, ClipController, ClipHandoff, ClipKey, PlayerFactory};
@@ -124,6 +127,7 @@ pub struct MediaViewer {
     /// This viewer's key in `components::copy_feedback`.
     copy_key: gpui::SharedString,
     watch: Option<Subscription>,
+    pdf: Option<pdf::PdfView>,
 }
 
 fn cache(v: &mut MediaViewer) -> &mut ViewerCache {
@@ -167,7 +171,9 @@ impl MediaViewer {
                 cx.entity_id().as_u64()
             )),
             watch: None,
+            pdf: None,
         };
+        cx.on_release(|v, cx| v.close_pdf(cx)).detach();
         v.load(cx);
         v
     }
@@ -196,31 +202,15 @@ impl MediaViewer {
             .map(|r| domain::ImageRef::Provider(r.url.clone()))
     }
 
-    /// The provider's picture of a PDF's first page, when it has one.
-    fn page_src(f: &FileRef) -> Option<domain::ImageRef> {
-        if f.kind != FileKind::Pdf {
-            return None;
-        }
-        f.best_thumb(m::LAYOUT_PDF_PAGE_WIDTH.as_f32() as u32 * 2)
-            .map(|r| domain::ImageRef::Provider(r.url.clone()))
-    }
-
     fn load(&mut self, cx: &mut Context<Self>) {
         let wanted = self.gallery.wanted();
         self.images.want(&wanted, cache, cx);
-        let mut thumbs: Vec<_> = self.gallery.items()[self.strip_range()]
+        let thumbs: Vec<_> = self.gallery.items()[self.strip_range()]
             .iter()
             .filter_map(|it| Self::thumb_src(&it.file))
             .collect();
-        // A PDF's first page goes first, so the thumbnail cap never drops it.
-        if let Some(page) = self
-            .gallery
-            .current()
-            .and_then(|it| Self::page_src(&it.file))
-        {
-            thumbs.insert(0, page);
-        }
         self.images.want_thumbs(&thumbs, cache, cx);
+        self.load_pdf(cx);
     }
 
     /// Shows another gallery (another image was clicked while open), loaded
@@ -237,6 +227,7 @@ impl MediaViewer {
         self.gallery = gallery;
         // Another file: the clip's decoder goes.
         self.clip = None;
+        self.close_pdf(cx);
         self.images = images;
         self.host = host;
         self.watch(window, cx);
@@ -409,21 +400,25 @@ impl MediaViewer {
     }
 
     pub fn zoom_in(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.pdf_zoom_in(cx);
         self.zoom(|v, n, s| v.zoom_in(n, s), window);
         cx.notify();
     }
 
     pub fn zoom_out(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.pdf_zoom_out(cx);
         self.zoom(|v, n, s| v.zoom_out(n, s), window);
         cx.notify();
     }
 
     pub fn actual_size(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.pdf_zoom(|_| Some(1.0), cx);
         self.zoom(|v, n, s| v.actual_size(n, s), window);
         cx.notify();
     }
 
     pub fn fit(&mut self, cx: &mut Context<Self>) {
+        self.pdf_zoom(|_| None, cx);
         self.view.fit();
         cx.notify();
     }
@@ -464,6 +459,7 @@ impl MediaViewer {
 
     /// Copies the image on screen (its original bytes from the disk cache).
     pub fn copy(&mut self, cx: &mut Context<Self>) {
+        self.pdf_copy(cx);
         let Some(src) = self.gallery.current().and_then(|it| source(&it.file)) else {
             return;
         };
@@ -509,8 +505,10 @@ impl MediaViewer {
             "escape" if window.is_fullscreen() => self.toggle_full_screen(window, cx),
             "escape" => window.remove_window(),
             "c" if cmd => self.copy(cx),
+            "a" if cmd && self.pdf_ready() => self.pdf_select_all(cx),
             "w" if cmd => window.remove_window(),
             _ if cmd || k.modifiers.alt => return,
+            key if self.pdf_key(key, k.modifiers.shift, cx) => {}
             "left" => self.prev(cx),
             "right" => self.next(cx),
             "=" | "+" => self.zoom_in(window, cx),
@@ -681,7 +679,30 @@ impl Render for MediaViewer {
             m::SPACE_7
         };
 
-        let percent = natural.map_or(100, |n| self.view.percent(n, stage));
+        // The pages take the whole width between header and footer.
+        let pdf_el = self.pdf_element(
+            (
+                window.viewport_size().width.as_f32(),
+                (window.viewport_size().height
+                    - m::LAYOUT_MEDIA_VIEWER_HEADER
+                    - m::LAYOUT_MEDIA_VIEWER_FOOTER)
+                    .as_f32()
+                    .max(1.0),
+            ),
+            window,
+            cx,
+        );
+        let pdf_ready = self.pdf_ready();
+        let pdf_position = self.pdf_position();
+        let percent = self
+            .pdf_percent()
+            .unwrap_or_else(|| natural.map_or(100, |n| self.view.percent(n, stage)));
+        let fit_label = if pdf_ready {
+            t!(l, "media-viewer-fit-width")
+        } else {
+            t!(l, "media-viewer-fit")
+        }
+        .into_owned();
         let actual_label = t!(l, "media-viewer-actual-size").into_owned();
         let actual = {
             let this = this.clone();
@@ -747,7 +768,7 @@ impl Render for MediaViewer {
             .child(action(
                 "media-viewer-fit",
                 IconName::Grid,
-                t!(l, "media-viewer-fit").into_owned(),
+                fit_label,
                 &colors,
                 &this,
                 |v, _, cx| v.fit(cx),
@@ -829,14 +850,19 @@ impl Render for MediaViewer {
                         .child(meta),
                 ),
         )
-        .when(is_image, |d| d.child(zoom_group))
-        .when(is_image && ready, |d| {
+        .when(is_image || pdf_ready, |d| d.child(zoom_group))
+        .when(is_image && ready || self.pdf_has_selection(), |d| {
             let this = this.clone();
             d.child(
                 components::copy_feedback::copy_icon_button_with(
                     "media-viewer-copy",
                     self.copy_key.clone(),
-                    t!(l, "media-viewer-copy").into_owned(),
+                    if pdf_ready {
+                        t!(l, "media-viewer-copy-text")
+                    } else {
+                        t!(l, "media-viewer-copy")
+                    }
+                    .into_owned(),
                     components::controls::IconButtonSize::Large,
                     &colors,
                     cx.theme().status().success,
@@ -945,83 +971,34 @@ impl Render for MediaViewer {
             .as_ref()
             .map(|it| components::files::format_size(it.file.size, &l))
             .unwrap_or_default();
-        // A PDF with a picture of its first page shows the page beside its name.
-        let page = item
-            .as_ref()
-            .and_then(|it| Self::page_src(&it.file))
-            .and_then(|s| match self.images.thumb(&s) {
-                Some(ViewerState::Ready(t)) => Some(t.image),
-                _ => None,
-            });
         let body: AnyElement = if let Some(c) = clip_el {
             c
+        } else if let Some(pdf) = pdf_el {
+            pdf
         } else {
             match (&item, &state) {
-                (Some(_), _) if page.is_some() => div()
-                    .debug_selector(|| "media-viewer-card".into())
-                    .flex()
-                    .gap(m::SPACE_5)
-                    .w(m::LAYOUT_MEDIA_VIEWER_CARD)
-                    .p(m::SPACE_5)
-                    .rounded(m::RADIUS_LG)
-                    .border_1()
-                    .border_color(theme_colors.border)
-                    .bg(theme_colors.elevated_surface_background)
-                    .text_color(theme_colors.text)
-                    .child(
-                        div()
-                            .debug_selector(|| "media-viewer-pdf-page".into())
-                            .flex_none()
-                            .w(m::LAYOUT_PDF_PAGE_WIDTH)
-                            .h(m::LAYOUT_PDF_PAGE_HEIGHT)
-                            .overflow_hidden()
-                            .rounded(m::RADIUS_SM)
-                            .border_1()
-                            .border_color(theme_colors.border)
-                            .children(page.map(|p| {
-                                img(p)
-                                    .size_full()
-                                    .object_fit(gpui::ObjectFit::Cover)
-                                    .rounded(m::RADIUS_SM)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(m::SPACE_2)
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(m::FONT_SIZE_SM)
-                                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
-                                    .child(name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(m::FONT_SIZE_XS)
-                                    .text_color(tokens.text_subtle)
-                                    .child(
-                                        t!(l, "media-viewer-pdf-page", size = size_text.clone())
-                                            .into_owned(),
-                                    ),
-                            )
-                            .child(div().flex_1())
-                            .child(div().flex().child(text_button(
-                                "media-viewer-card-open",
-                                IconName::External,
-                                t!(l, "media-viewer-open-external").into_owned(),
-                                false,
-                                |v, cx| v.open_external(cx),
-                            ))),
-                    )
-                    .into_any_element(),
-                (Some(it), _) if it.file.kind == FileKind::Pdf || src.is_none() => card(
+                (Some(it), _) if it.file.kind == FileKind::Pdf => match self.pdf_failure() {
+                    None if it.file.download.is_some() => div()
+                        .debug_selector(|| "media-viewer-loading".into())
+                        .text_size(m::FONT_SIZE_SM)
+                        .text_color(tokens.viewer_muted)
+                        .child(t!(l, "media-viewer-pdf-loading").into_owned())
+                        .into_any_element(),
+                    failure => card(
+                        name.clone(),
+                        t!(l, "media-viewer-pdf", size = size_text.clone()).into_owned(),
+                        match failure {
+                            Some(PdfFailure::Encrypted) => t!(l, "media-viewer-pdf-encrypted"),
+                            Some(PdfFailure::TooLarge) => t!(l, "media-viewer-pdf-too-large"),
+                            _ => t!(l, "media-viewer-pdf-broken"),
+                        }
+                        .into_owned(),
+                    ),
+                },
+                (Some(_), _) if src.is_none() => card(
                     name.clone(),
-                    t!(l, "media-viewer-pdf", size = size_text.clone()).into_owned(),
-                    t!(l, "media-viewer-pdf-note").into_owned(),
+                    size_text.clone(),
+                    t!(l, "media-viewer-failed").into_owned(),
                 ),
                 (_, Some(ViewerState::Ready(i))) => {
                     let n = (i.natural.0 as f32, i.natural.1 as f32);
@@ -1111,6 +1088,22 @@ impl Render for MediaViewer {
                 v.pan_by((d.x.as_f32(), d.y.as_f32()), window, cx);
             }))
             .child(body)
+            .children(pdf_position.map(|(page, count)| {
+                div()
+                    .debug_selector(|| "media-viewer-pdf-position".into())
+                    .absolute()
+                    .bottom(m::SPACE_5)
+                    .px(m::SPACE_5)
+                    .py(m::SPACE_2)
+                    .rounded_full()
+                    .border_1()
+                    .border_color(tokens.viewer_border)
+                    .bg(tokens.viewer_nav_bg)
+                    .text_size(m::FONT_SIZE_XS)
+                    .child(
+                        t!(l, "media-viewer-pdf-position", page = page, count = count).into_owned(),
+                    )
+            }))
             .when(self.gallery.has_prev(), |d| {
                 d.child(
                     nav(

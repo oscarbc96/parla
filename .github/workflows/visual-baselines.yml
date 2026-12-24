@@ -65,6 +65,7 @@ jobs:
           rust: "true"
           rust-cache-key: rust
           rust-cache-save: "false"
+          test-build: "true"
           vulkan: "true"
       - name: Render baselines
         run: mise run test:visual:update

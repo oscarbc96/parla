@@ -3,6 +3,16 @@ file-deleted = Archivo eliminado
 file-click-to-show = Haz clic para mostrar
 file-download = Descargar
 file-play-inline = Reproducir aquí
+file-attachments =
+    { $count ->
+        [one] 1 adjunto
+       *[other] { $count } adjuntos
+    }
+file-attachments-hide = Ocultar adjuntos
+file-attachments-show = Mostrar adjuntos
+file-download-all = Descargar todo
+file-scroll-previous = Ver adjuntos anteriores
+file-scroll-next = Ver adjuntos siguientes
 file-saved = { $name } guardado
 file-show-in-folder = Mostrar en la carpeta
 file-dismiss = Descartar

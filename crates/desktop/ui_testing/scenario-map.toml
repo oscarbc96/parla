@@ -36,11 +36,11 @@ scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa", "cod
 
 [[map]]
 glob = "crates/desktop/components/src/text_input/**"
-scenarios = ["composer_custom_emoji", "composer_live_formatting"]
+scenarios = ["composer_custom_emoji", "composer_live_formatting", "composer_code_blocks", "composer_code_language_search", "composer_scrolled"]
 
 [[map]]
 glob = "crates/desktop/components/src/{live_format.rs,live_format/**}"
-scenarios = ["composer_live_formatting"]
+scenarios = ["composer_live_formatting", "composer_code_blocks"]
 
 [[map]]
 glob = "crates/core/domain/src/typing.rs"
@@ -127,8 +127,8 @@ glob = "crates/desktop/components/src/files_tab.rs"
 scenarios = ["files_tab*"]
 
 [[map]]
-glob = "crates/desktop/components/src/{files,upload}.rs"
-scenarios = ["files*", "composer_attachments", "snippet_card*"]
+glob = "crates/desktop/components/src/{files,upload,attachment_strip}.rs"
+scenarios = ["timeline_attachment_strip", "files*", "composer_attachments", "snippet_card*"]
 
 [[map]]
 glob = "crates/desktop/components/src/copy_feedback.rs"
@@ -200,11 +200,11 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/desktop/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/lib.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts*", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/notify_overrides.rs"
@@ -243,8 +243,8 @@ glob = "{apps/desktop/src/media_viewer,crates/desktop/components/src/media_viewe
 scenarios = ["media_viewer_*"]
 
 [[map]]
-glob = "{apps/desktop/src/code_viewer,crates/desktop/components/src/code_viewer,crates/desktop/components/src/snippet_highlight}.rs"
-scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed"]
+glob = "{apps/desktop/src/code_viewer,apps/desktop/src/html_preview,crates/desktop/components/src/code_viewer,crates/desktop/components/src/snippet_highlight}.rs"
+scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed", "code_viewer_html", "code_viewer_html_code_en_xa", "code_viewer_html_remote", "code_viewer_html_remote_en_xa", "code_viewer_html_remote_on", "code_viewer_html_unavailable"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/theme_editor*.rs"
@@ -268,7 +268,7 @@ scenarios = ["settings_calls*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/accounts_page.rs"
-scenarios = ["settings_accounts"]
+scenarios = ["settings_accounts*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/advanced_page.rs"
@@ -288,7 +288,7 @@ scenarios = ["lock_screen*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{clip,vtt}.rs"
-scenarios = ["clip_controls", "clip_speed_menu", "audio_clip", "audio_clip_open"]
+scenarios = ["clip_controls", "clip_speed_menu", "audio_clip", "audio_clip_open", "audio_clip_menu", "tooltip_over_*"]
 
 [[map]]
 glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"

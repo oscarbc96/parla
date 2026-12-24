@@ -125,6 +125,10 @@ A banner offers **Sign in again**. On macOS, Parla also shows one notification
 titled "Sign in to the workspace again" for each expiry; click it to bring Parla
 forward and open the sign-in window. Parla cannot refresh the session by itself.
 
+After you sign in, Parla reconnects the workspace, reloads its sidebar and shows
+it. If the list of workspaces appears, it closes by itself once the workspace is
+updated. If you close it earlier, the workspaces already updated still reconnect.
+
 ## When the session is about to expire
 
 When the service tells Parla that a session ends within two hours, a yellow strip
@@ -159,8 +163,9 @@ store or logs. Debug and display output redact them, and crash reports remove
 values that look like tokens.
 
 Parla reads each keychain item once per session and keeps it in memory, so macOS
-asks at most once per item. Choose **Always Allow** and it stops asking. If you
-build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
+asks at most once per item. Choose **Always Allow** and it stops asking for that
+version. Parla's releases are self-signed, and macOS ties the permission to one
+build, so it asks again after an update. If you build Parla yourself, run `mise run dev:cert` once so rebuilds keep the same
 signature; see [Install](/parla/docs/install/).
 
 Debug builds are the exception: they keep secrets in an unencrypted, user-only

@@ -27,11 +27,11 @@ pub trait SecretStore: Send + Sync {
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>>;
 }
 
-/// The keychain item of an account's secret: one per workspace, next to the
-/// Slack provider's `parla://workspace/{id}` items. Hosts that keep the secret
-/// in an OS keychain use this url and [`KEYCHAIN_ACCOUNT`].
+/// The keychain item of an account's secret: one per workspace, named by the
+/// helper every provider shares. Hosts that keep the secret in an OS keychain
+/// use this url and [`KEYCHAIN_ACCOUNT`].
 pub fn keychain_url(ws: &WorkspaceKey) -> String {
-    format!("parla://account/{}/{}", ws.provider.0, ws.id.0)
+    ws.keychain_url()
 }
 
 /// The account label of those keychain items.

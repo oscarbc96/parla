@@ -807,3 +807,408 @@ fn the_cancel_button_and_the_send_button_while_editing(cx: &mut TestAppContext) 
     assert_eq!(text(&v, vcx), "draft");
     assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
 }
+
+fn load_markup(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext, markup: &str) {
+    v.update(vcx, |c, cx| {
+        c.input()
+            .clone()
+            .update(cx, |i, cx| i.set_composed_markup(markup, &[], cx))
+    });
+    redraw(vcx);
+}
+
+fn redraw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+fn press(vcx: &mut VisualTestContext, selector: &'static str) {
+    click(vcx, selector);
+    redraw(vcx);
+}
+
+fn markup(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
+    v.read_with(vcx, |c, cx| c.input().read(cx).composed_markup().0)
+}
+
+const TWO_BLOCKS: &str = "```json\n{}\n```\nplain\n```rust\nfn a() {}\n```";
+
+#[gpui::test]
+fn each_code_block_in_the_draft_has_its_own_label(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    let input = vcx.debug_bounds("composer-input").unwrap();
+    let json = vcx.debug_bounds("code-language-json").unwrap();
+    let rust = vcx.debug_bounds("code-language-rust").unwrap();
+    assert!(json.left() > input.center().x, "top right: {json:?}");
+    assert!(rust.left() > input.center().x, "top right: {rust:?}");
+    assert!(json.bottom() <= rust.top(), "{json:?} {rust:?}");
+    assert!(vcx.debug_bounds("code-copy").is_none());
+}
+
+#[gpui::test]
+fn changing_one_code_block_language_leaves_the_other(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-rust");
+    press(vcx, "code-language-option-python");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(vcx.debug_bounds("code-language-json").is_some());
+    assert!(vcx.debug_bounds("code-language-python").is_some());
+    assert!(vcx.debug_bounds("code-language-rust").is_none());
+    assert_eq!(
+        markup(&v, vcx),
+        "```json\n{}\n```\nplain\n```python\nfn a() {}\n```"
+    );
+}
+
+#[gpui::test]
+fn the_code_language_menu_closes_on_its_label_and_on_escape(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    assert!(vcx.debug_bounds("code-language-menu").is_some());
+    press(vcx, "code-language-json");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    press(vcx, "code-language-json");
+    vcx.simulate_keystrokes("escape");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS);
+}
+
+#[gpui::test]
+fn picking_a_code_language_keeps_typing_in_the_draft(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, "```rust\nfn a() {}\n```");
+    v.update_in(vcx, |c, w, cx| {
+        let h = c.input().read(cx).focus_handle(cx);
+        w.focus(&h, cx);
+    });
+    redraw(vcx);
+    press(vcx, "code-language-rust");
+    press(vcx, "code-language-option-python");
+    let before = text(&v, vcx);
+    vcx.simulate_input("x");
+    assert_eq!(text(&v, vcx).len(), before.len() + 1);
+}
+
+/// The composer at the foot of the window, as in the app.
+struct AtTheFoot(Entity<Composer<Src>>);
+
+impl gpui::Render for AtTheFoot {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+fn setup_at_the_foot(cx: &mut TestAppContext) -> (Entity<Composer<Src>>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let src = composer_source(cx, edit_caps());
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| AtTheFoot(cx.new(|cx| Composer::new(src, cid("C1"), cx))));
+    let v = view.read_with(vcx, |f, _| f.0.clone());
+    vcx.update(|w, cx| {
+        let handle = v.read(cx).focus_handle(cx);
+        w.focus(&handle, cx);
+    });
+    (v, vcx)
+}
+
+#[gpui::test]
+fn the_code_language_list_leaves_its_label_in_view(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    let label = vcx.debug_bounds("code-language-json").unwrap();
+    let menu = vcx.debug_bounds("code-language-menu").unwrap();
+    assert!(menu.bottom() <= label.top(), "{menu:?} {label:?}");
+}
+
+fn line_bounds(
+    v: &Entity<Composer<Src>>,
+    vcx: &mut VisualTestContext,
+    range: std::ops::Range<usize>,
+) -> gpui::Bounds<gpui::Pixels> {
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    input.update_in(vcx, |i, w, cx| {
+        gpui::EntityInputHandler::bounds_for_range(i, range, Default::default(), w, cx).unwrap()
+    })
+}
+
+#[gpui::test]
+fn the_code_label_floats_over_the_first_line_of_its_block(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, "```rust\nfn a() {}\n```");
+    let label = vcx.debug_bounds("code-language-rust").unwrap();
+    let first = line_bounds(&v, vcx, 0..1);
+    assert!(
+        label.top() < first.bottom() && label.bottom() > first.top(),
+        "{label:?} {first:?}"
+    );
+    let text = vcx.debug_bounds("text-input").unwrap();
+    assert_eq!(text.size.height, first.size.height, "the block is its code");
+}
+
+#[gpui::test]
+fn the_code_language_list_is_an_accessible_menu(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    let names = crate::common::menu_item_names(vcx);
+    assert!(names.iter().any(|n| n == "Python"), "{names:?}");
+    assert!(
+        crate::common::a11y_nodes(vcx)
+            .iter()
+            .any(|(role, label)| role == "Menu" && !label.is_empty())
+    );
+}
+
+fn draft_has_focus(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> bool {
+    vcx.update(|w, cx| v.read(cx).focus_handle(cx).is_focused(w))
+}
+
+fn keys(vcx: &mut VisualTestContext, keys: &str) {
+    vcx.simulate_keystrokes(keys);
+    redraw(vcx);
+}
+
+#[track_caller]
+fn assert_in_list(vcx: &mut VisualTestContext, option: &'static str) {
+    let menu = vcx.debug_bounds("code-language-menu").expect("the list");
+    let row = vcx.debug_bounds(option).expect(option);
+    assert!(
+        row.top() >= menu.top() && row.bottom() <= menu.bottom(),
+        "{option} {row:?} is out of view in {menu:?}"
+    );
+}
+
+#[gpui::test]
+fn arrows_walk_the_code_languages_from_the_current_one(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    assert!(!draft_has_focus(&v, vcx), "the list takes the focus");
+    assert_in_list(vcx, "code-language-option-json");
+    keys(vcx, "down enter");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(draft_has_focus(&v, vcx));
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```yaml"));
+    press(vcx, "code-language-yaml");
+    keys(vcx, "up up space");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```sql"));
+}
+
+#[gpui::test]
+fn tab_stays_in_the_code_language_list_and_in_view(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    keys(vcx, "tab tab tab tab tab");
+    assert_in_list(vcx, "code-language-option-markdown");
+    keys(vcx, "shift-tab");
+    assert_in_list(vcx, "code-language-option-css");
+    // Past both ends the focus wraps inside the list.
+    let after_text = "down ".repeat(components::snippet::fence_languages().count() - 17);
+    keys(vcx, after_text.trim());
+    assert_in_list(vcx, "code-language-option-text");
+    keys(vcx, "up down");
+    assert_in_list(vcx, "code-language-option-text");
+    keys(vcx, "enter");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```text"));
+}
+
+#[gpui::test]
+fn closing_the_code_language_list_gives_the_draft_the_focus(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    keys(vcx, "down escape");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(draft_has_focus(&v, vcx), "Escape");
+    press(vcx, "code-language-json");
+    press(vcx, "code-language-json");
+    assert!(draft_has_focus(&v, vcx), "its label");
+    press(vcx, "code-language-json");
+    vcx.simulate_click(
+        gpui::point(gpui::px(10.), gpui::px(10.)),
+        gpui::Modifiers::none(),
+    );
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(draft_has_focus(&v, vcx), "a press outside");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS);
+}
+
+#[gpui::test]
+fn editing_keys_on_the_code_language_list_leave_the_draft_alone(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    keys(
+        vcx,
+        "shift-backspace shift-enter shift-left backspace home escape",
+    );
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS);
+    vcx.simulate_input("z");
+    assert_eq!(
+        markup(&v, vcx),
+        TWO_BLOCKS.replace("fn a() {}", "fn a() {}z")
+    );
+}
+
+#[gpui::test]
+fn replacing_the_draft_closes_the_code_language_list(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    load_markup(&v, vcx, TWO_BLOCKS);
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(draft_has_focus(&v, vcx));
+}
+
+/// Where the platform shows popups beyond the window, a list taller than the
+/// room above its label runs past the window's edge instead of covering it.
+#[gpui::test]
+fn in_a_small_window_the_code_language_list_opens_past_its_edge(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    let window = gpui::size(gpui::px(600.), gpui::px(200.));
+    let screen = gpui::Bounds::new(
+        gpui::point(gpui::px(-300.), gpui::px(-400.)),
+        gpui::size(gpui::px(1600.), gpui::px(1000.)),
+    );
+    vcx.simulate_resize(window);
+    vcx.update(|w, _| w.simulate_popup_room(Some(screen)));
+    redraw(vcx);
+    press(vcx, "code-language-json");
+    let menu = vcx.debug_bounds("code-language-menu").unwrap();
+    let label = vcx.debug_bounds("code-language-json").unwrap();
+    assert!(
+        menu.top() < gpui::px(0.),
+        "menu {menu:?} stays in the window"
+    );
+    assert!(menu.bottom() <= label.top(), "{menu:?} {label:?}");
+    keys(vcx, "down enter");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```yaml"));
+    assert!(draft_has_focus(&v, vcx));
+}
+
+#[gpui::test]
+fn a_code_label_press_leaves_the_selection_alone(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    input.update(vcx, |i, cx| i.select(0..1, cx));
+    redraw(vcx);
+    press(vcx, "code-language-rust");
+    assert_eq!(input.read_with(vcx, |i, _| i.selection().range()), 0..1);
+    press(vcx, "code-language-option-python");
+    assert_eq!(input.read_with(vcx, |i, _| i.selection().range()), 0..1);
+}
+
+#[gpui::test]
+fn an_empty_code_block_has_its_label_beside_the_caret(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    input.update(vcx, |i, cx| {
+        i.toggle_style(components::live_format::StyleKind::CodeBlock, cx)
+    });
+    redraw(vcx);
+    let label = vcx.debug_bounds("code-language-text").expect("a label");
+    let caret = input.update_in(vcx, |i, w, cx| {
+        gpui::EntityInputHandler::bounds_for_range(i, 0..0, Default::default(), w, cx).unwrap()
+    });
+    assert!(
+        label.top() < caret.bottom() && label.bottom() > caret.top(),
+        "{label:?} {caret:?}"
+    );
+    assert!(label.left() > caret.right(), "{label:?} {caret:?}");
+}
+
+#[gpui::test]
+fn typing_filters_the_code_languages_and_enter_picks(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    assert!(vcx.debug_bounds("code-language-search").is_some());
+    vcx.simulate_input("PyTh");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-option-json").is_none());
+    assert_in_list(vcx, "code-language-option-python");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS, "typing is not for the draft");
+    keys(vcx, "enter");
+    assert!(vcx.debug_bounds("code-language-menu").is_none());
+    assert!(draft_has_focus(&v, vcx));
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```python"));
+}
+
+#[gpui::test]
+fn an_exact_language_name_is_picked_over_a_longer_one(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    vcx.simulate_input("java");
+    redraw(vcx);
+    assert!(
+        vcx.debug_bounds("code-language-option-javascript")
+            .is_some()
+    );
+    keys(vcx, "enter");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```java"));
+}
+
+#[gpui::test]
+fn backspace_widens_the_code_language_search(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    vcx.simulate_input("pyq");
+    redraw(vcx);
+    assert!(vcx.debug_bounds("code-language-option-python").is_none());
+    assert!(vcx.debug_bounds("code-language-none").is_some());
+    keys(vcx, "enter down backspace");
+    assert!(vcx.debug_bounds("code-language-none").is_none());
+    assert_in_list(vcx, "code-language-option-python");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS);
+    keys(vcx, "escape");
+    assert!(draft_has_focus(&v, vcx));
+    press(vcx, "code-language-json");
+    assert_in_list(vcx, "code-language-option-json");
+}
+
+#[gpui::test]
+fn the_code_language_search_is_accessible(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    assert!(
+        crate::common::a11y_nodes(vcx)
+            .iter()
+            .any(|(role, label)| role == "SearchInput" && !label.is_empty())
+    );
+}
+
+#[gpui::test]
+fn a_character_typed_with_alt_filters_the_code_languages(cx: &mut TestAppContext) {
+    let (v, vcx) = setup_at_the_foot(cx);
+    load_markup(&v, vcx, TWO_BLOCKS);
+    press(vcx, "code-language-json");
+    keys(vcx, "c alt-3->#");
+    keys(vcx, "enter");
+    assert_eq!(markup(&v, vcx), TWO_BLOCKS.replace("```json", "```csharp"));
+}

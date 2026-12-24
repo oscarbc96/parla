@@ -6,6 +6,7 @@ rail-self = Your profile: { $name }
 
 ## Sidebar handle and toggle
 sidebar-resize-label = Resize sidebar
+panel-resize-label = Resize side panel
 sidebar-show = Show sidebar
 sidebar-hide = Hide sidebar
 sidebar-announce-hidden = Sidebar hidden
@@ -18,6 +19,13 @@ switcher-empty = No matching conversations.
 switcher-group-channels = Channels
 switcher-group-people = People
 switcher-group-recent = Recent
+switcher-group-screens = Screens
+switcher-group-settings = Settings
+switcher-group-threads = Threads
+switcher-group-saved = Saved
+switcher-group-plugins = Plugins
+switcher-group-workspaces = Workspaces
+switcher-search-messages = Search messages for “{ $query }”
 switcher-hint-people = people
 switcher-hint-commands = commands
 switcher-unread = Unread
@@ -40,7 +48,34 @@ command-palette-empty = No matching actions.
 ## Send later and Scheduled
 send-later-button = Send later
 send-later-title = Send later
-send-later-custom = Custom...
+send-later-custom = Custom…
+send-later-today = Today at { $time }
+send-later-tomorrow = Tomorrow at { $time }
+send-later-weekday =
+    { $day ->
+        [mon] Monday
+        [tue] Tuesday
+        [wed] Wednesday
+        [thu] Thursday
+        [fri] Friday
+        [sat] Saturday
+       *[sun] Sunday
+    } at { $time }
+send-later-in-minutes =
+    { $count ->
+        [one] In 1 minute
+       *[other] In { $count } minutes
+    }
+send-later-in-hours =
+    { $count ->
+        [one] In 1 hour
+       *[other] In { $count } hours
+    }
+send-later-in-days =
+    { $count ->
+        [one] In 1 day
+       *[other] In { $count } days
+    }
 send-later-local = Schedule locally (Parla must be open)
 send-later-past = That time has already passed.
 send-later-too-far = Schedules can be at most { $days } days ahead.
@@ -142,7 +177,18 @@ search-filter-from = Filter by author
 search-filter-before = Filter by end date
 search-filter-after = Filter by start date
 search-filter-has = Filter by content
-search-filter-remove = Remove filter: { $filter }
+search-date-today = Today
+search-date-week = Last 7 days
+search-date-month = Last 30 days
+search-date-year = This year
+search-date-before-today = Before today
+search-date-before-week = More than 7 days ago
+search-date-before-month = More than 30 days ago
+search-date-before-year = Before this year
+search-has-file = A file
+search-has-link = A link
+search-has-reaction = A reaction
+search-has-pin = A pin
 search-results-sources =
     { $count ->
         [one] 1 result

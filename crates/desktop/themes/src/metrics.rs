@@ -179,6 +179,10 @@ pub const LAYOUT_SIDEBAR_COLLAPSE: Pixels = px(120.0);
 
 /// Token `layout.detail-panel`.
 pub const LAYOUT_DETAIL_PANEL: Pixels = px(400.0);
+/// Narrowest width of the side panel.
+pub const LAYOUT_DETAIL_PANEL_MIN: Pixels = px(320.0);
+/// Widest width of the side panel.
+pub const LAYOUT_DETAIL_PANEL_MAX: Pixels = px(640.0);
 
 /// Token `layout.lock-text`: the lock screen's explanation width.
 pub const LAYOUT_LOCK_TEXT: Pixels = px(400.0);
@@ -269,6 +273,12 @@ pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
 
 /// Token `layout.filter-button-max`.
 pub const LAYOUT_FILTER_BUTTON_MAX: Pixels = px(200.0);
+
+/// Token `layout.attachment-tile-width`.
+pub const LAYOUT_ATTACHMENT_TILE_WIDTH: Pixels = px(220.0);
+
+/// Token `layout.attachment-tile-height`.
+pub const LAYOUT_ATTACHMENT_TILE_HEIGHT: Pixels = px(160.0);
 
 /// Token `layout.group-header`.
 pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
@@ -401,7 +411,7 @@ pub const LAYOUT_POPOVER_MD: Pixels = px(300.0);
 /// Token `layout.menu-row-lg`.
 pub const LAYOUT_MENU_ROW_LG: Pixels = px(32.0);
 /// Token `layout.popover-send-later`.
-pub const LAYOUT_POPOVER_SEND_LATER: Pixels = px(252.0);
+pub const LAYOUT_POPOVER_SEND_LATER: Pixels = px(320.0);
 
 /// Token `layout.composer-read-only`.
 pub const LAYOUT_COMPOSER_READ_ONLY: Pixels = px(44.0);
@@ -919,6 +929,9 @@ pub const LAYOUT_CODE_VIEWER_FIND_INPUT: Pixels = px(160.0);
 /// Token `layout.code-viewer-find-count`.
 pub const LAYOUT_CODE_VIEWER_FIND_COUNT: Pixels = px(64.0);
 
+/// Token `layout.code-viewer-narrow`.
+pub const LAYOUT_CODE_VIEWER_NARROW: Pixels = px(880.0);
+
 /// Token `layout.window-about-min-width`.
 pub const LAYOUT_WINDOW_ABOUT_MIN_WIDTH: Pixels = px(440.0);
 
@@ -970,6 +983,9 @@ pub const LAYOUT_CANVAS_MAX_W: Pixels = px(720.0);
 /// Token `layout.clip-volume`.
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
+/// Token `share.popup-height`.
+pub const SHARE_POPUP_HEIGHT: f32 = 0.4;
+
 /// Token `layout.slash-row`.
 pub const LAYOUT_SLASH_ROW: Pixels = px(34.0);
 
@@ -1017,12 +1033,6 @@ pub const LAYOUT_REC_DOT: Pixels = px(10.0);
 
 /// Token `layout.wave-bar`.
 pub const LAYOUT_WAVE_BAR: Pixels = px(3.0);
-
-/// Token `layout.pdf-page-width`.
-pub const LAYOUT_PDF_PAGE_WIDTH: Pixels = px(84.0);
-
-/// Token `layout.pdf-page-height`.
-pub const LAYOUT_PDF_PAGE_HEIGHT: Pixels = px(108.0);
 
 /// Token `layout.code-gutter`.
 pub const LAYOUT_CODE_GUTTER: Pixels = px(40.0);

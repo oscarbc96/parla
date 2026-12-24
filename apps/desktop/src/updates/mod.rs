@@ -736,20 +736,9 @@ impl UpdateManager {
     /// Applies one phase transition and repaints the notice when it moved.
     /// Returns whether the phase moved.
     fn step(&mut self, f: impl FnOnce(&mut UpdatePhase) -> bool, cx: &mut Context<Self>) -> bool {
-        let was = self.offer.as_ref().map(|o| o.phase);
         let moved = self.offer.as_mut().is_some_and(|o| f(&mut o.phase));
         if moved {
             self.publish(cx);
-            let ready = self
-                .offer
-                .as_ref()
-                .filter(|o| matches!(o.phase, UpdatePhase::Ready))
-                .map(|o| o.version.clone());
-            if was != Some(UpdatePhase::Ready)
-                && let Some(version) = ready
-            {
-                push_ready_toast(cx, &version);
-            }
         }
         moved
     }
@@ -868,22 +857,6 @@ pub fn unavailable_hint(cx: &App, reason: &self_update::Unavailable) -> Option<S
         _ => return None,
     };
     Some(text.into_owned())
-}
-
-/// Announces a finished install with a toast (board States, "Toast stack"):
-/// the update icon in the signal colour, a full bar, and Restart.
-fn push_ready_toast(cx: &mut App, version: &semver::Version) {
-    let l = i18n::gpui::localizer(cx);
-    let title = t!(l, "update-toast-title", version = version.to_string()).into_owned();
-    let detail = t!(l, "update-toast-detail").into_owned();
-    let restart = t!(l, "update-toast-restart").into_owned();
-    components::Toasts::push(
-        cx,
-        components::Toast::new(components::ToastKind::Update, title)
-            .detail(detail)
-            .progress(1.0)
-            .action(restart, crate::updates::restart_to_update),
-    );
 }
 
 #[derive(Clone)]

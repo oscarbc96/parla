@@ -35,6 +35,7 @@ fn item(w: &str, c: &str, label: &str, unread: bool) -> SwitchItem {
         group: SwitchGroup::default(),
         meta: Default::default(),
         highlights: Vec::new(),
+        keywords: Default::default(),
     }
 }
 
@@ -603,4 +604,22 @@ fn an_empty_query_selects_the_first_row_after_the_new_group_action(cx: &mut Test
     // Emptying it selects past the action again.
     picker.update(cx, |p, cx| p.set_query("", cx));
     cx.update(|_, cx| assert_eq!(picker.read(cx).selected(), 1));
+}
+
+#[test]
+fn every_sidebar_view_is_in_all() {
+    use components::SidebarView as V;
+    // A new variant does not compile here until it is placed in `ALL`.
+    fn at(v: V) -> usize {
+        match v {
+            V::Scheduled => 0,
+            V::Reminders => 1,
+            V::Threads => 2,
+            V::Later => 3,
+            V::Drafts => 4,
+            V::People => 5,
+            V::Files => 6,
+        }
+    }
+    assert_eq!(V::ALL.map(at), [0, 1, 2, 3, 4, 5, 6]);
 }

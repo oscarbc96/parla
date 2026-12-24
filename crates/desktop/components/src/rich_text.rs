@@ -361,14 +361,16 @@ pub fn code_block_builds() -> usize {
 pub fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
     CODE_BLOCK_BUILDS.with(|n| n.set(n.get() + 1));
     let language = match lang {
-        Some(id) => crate::snippet::language_by_id(id),
+        Some(tag) => crate::snippet::fence_language(tag),
         None => Some(crate::snippet::detect_language(text)),
     };
     CodeBlock {
         lines: text
             .lines()
-            .map(|line| {
+            .enumerate()
+            .map(|(n, line)| {
                 let spans = language
+                    .filter(|_| n < crate::snippet::MAX_LINES)
                     .map_or_else(Vec::new, |l| crate::snippet_highlight::highlight(l, line));
                 let shown = if line.is_empty() { " " } else { line };
                 (SharedString::from(shown.to_string()), spans)
@@ -663,10 +665,23 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     }
     let broken = break_long_tokens(t);
     let t = &*broken;
+    // The mention and code grounds are pills painted under the text, not the
+    // text system's square fills.
+    let mut chips = Vec::new();
     let highlights: Vec<_> = t
         .spans
         .iter()
-        .map(|s| (s.range.clone(), highlight(s, cx)))
+        .map(|s| {
+            let mut h = highlight(s, cx);
+            if matches!(
+                s.role,
+                Some(Role::Code | Role::Mention { .. } | Role::Group { .. })
+            ) && let Some(bg) = h.background_color.take()
+            {
+                chips.push((s.range.clone(), bg));
+            }
+            (s.range.clone(), h)
+        })
         .collect();
     let code: Vec<_> = t
         .spans
@@ -702,11 +717,25 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         Cow::Owned(n) => n.text,
         Cow::Borrowed(b) => b.text.clone(),
     };
-    let styled = StyledText::new(text)
+    let shown = SharedString::from(text);
+    let styled = StyledText::new(shown.clone())
         .with_highlights(highlights)
         .with_font_family_overrides(code);
+    let layout = styled.layout().clone();
+    let pills = |child: AnyElement| {
+        if chips.is_empty() {
+            return child;
+        }
+        crate::chip::ChipText {
+            text: shown,
+            layout,
+            chips,
+            child,
+        }
+        .into_any_element()
+    };
     if ranges.is_empty() {
-        return styled.into_any_element();
+        return pills(styled.into_any_element());
     }
     let open = cx.on_open_conversation.clone();
     let open_user = cx.on_open_user.clone();
@@ -734,7 +763,24 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
             }
         });
     // `InteractiveText` sets the pointing-hand cursor over clickable ranges.
-    div().relative().child(text).into_any_element()
+    div()
+        .relative()
+        .child(pills(text.into_any_element()))
+        .into_any_element()
+}
+
+/// The theme colour of a syntax class (`code.*` tokens).
+// design: allow return type, not a colour literal
+pub(crate) fn class_color(class: crate::snippet_highlight::Class, c: &RichColors) -> gpui::Hsla {
+    use crate::snippet_highlight::Class;
+    match class {
+        Class::Keyword => c.code_keyword,
+        Class::String => c.code_string,
+        Class::Function => c.code_function,
+        Class::Comment => c.code_comment,
+        Class::Number => c.code_number,
+        Class::Type => c.code_type,
+    }
 }
 
 /// One line of a code block: its text with the syntax spans coloured.
@@ -745,18 +791,10 @@ fn syntax_line(
 ) -> StyledText {
     use crate::snippet_highlight::Class;
     StyledText::new(text.clone()).with_highlights(spans.iter().map(|(r, k)| {
-        let color = match k {
-            Class::Keyword => c.code_keyword,
-            Class::String => c.code_string,
-            Class::Function => c.code_function,
-            Class::Comment => c.code_comment,
-            Class::Number => c.code_number,
-            Class::Type => c.code_type,
-        };
         (
             r.clone(),
             gpui::HighlightStyle {
-                color: Some(color),
+                color: Some(class_color(*k, c)),
                 font_style: (*k == Class::Comment).then_some(gpui::FontStyle::Italic),
                 ..Default::default()
             },
@@ -833,16 +871,21 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 Some(cache) => cache.get_or_build(lang, text),
                 None => code_block(lang.as_deref(), text),
             };
-            div()
-                .w_full()
+            // Detected only for the label and colours of an untagged block.
+            let language = match lang.as_deref() {
+                Some(tag) => crate::snippet::fence_language(tag),
+                None => Some(crate::snippet::detect_language(text)),
+            };
+            let (name, n) = next_id(cx, ids);
+            let header = crate::code_block_header::CodeBlockHeader::new(
+                format!("{name}-code-{n}"),
+                language,
+                text.clone(),
+                &cx.localizer,
+            );
+            let body = div()
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
-                .my_1()
-                .rounded(themes::metrics::RADIUS_MD)
-                .border_1()
-                .border_color(c.code_border)
-                .bg(c.code_bg)
-                .text_color(c.text)
                 .font_family(cx.code_font.clone())
                 .text_sm()
                 .line_height(relative(1.6))
@@ -850,7 +893,18 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     t.lines
                         .iter()
                         .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
-                )
+                );
+            div()
+                .w_full()
+                .my_1()
+                .overflow_hidden()
+                .rounded(themes::metrics::RADIUS_MD)
+                .border_1()
+                .border_color(c.code_border)
+                .bg(c.code_bg)
+                .text_color(c.text)
+                .child(header)
+                .child(body)
                 .into_any_element()
         }
         Node::Quote(children) => div()

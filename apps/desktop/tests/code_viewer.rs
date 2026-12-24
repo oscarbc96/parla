@@ -13,7 +13,9 @@ use domain::test_support::msg;
 use domain::{FileId, FileKind, FileRef, ImageRef, MessageId, ProviderExt, RemoteUrl};
 use futures::future::{BoxFuture, ready};
 use gpui::{App, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
-use parla::code_viewer::{CodeHost, CodeViewer};
+use parla::code_viewer::{CodeHost, CodeViewer, View};
+use parla::html_preview::{Failed, Previews, RemoteContent};
+use themes::metrics as m;
 
 fn code_file(preview: Option<&str>, size: u64) -> FileRef {
     code_file_named("theme_loader.rs", preview, size)
@@ -953,4 +955,458 @@ fn focus_falls_back_to_the_viewer_when_open_in_editor_goes_away(cx: &mut TestApp
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert_ne!(state(vcx), "editor", "focus left on an unmounted button");
+}
+
+/// What a fake preview was asked to do.
+#[derive(Clone, Default)]
+struct Pages {
+    made: Rc<RefCell<Vec<String>>>,
+    remote: Rc<RefCell<Vec<RemoteContent>>>,
+    live: Rc<std::cell::Cell<usize>>,
+    bounds: Rc<RefCell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    failed: Rc<RefCell<Option<Failed>>>,
+    focused: Rc<std::cell::Cell<usize>>,
+}
+
+struct FakePage(Pages);
+
+impl components::plugin_web::WebSurface for FakePage {
+    fn set_bounds(&self, b: gpui::Bounds<gpui::Pixels>) {
+        *self.0.bounds.borrow_mut() = Some(b);
+    }
+    fn set_visible(&self, _: bool) {}
+    fn load_url(&self, _: &str) {
+        panic!("the preview shows one document");
+    }
+    fn focus(&self) {
+        self.0.focused.set(self.0.focused.get() + 1);
+    }
+}
+
+impl Drop for FakePage {
+    fn drop(&mut self) {
+        self.0.live.set(self.0.live.get() - 1);
+    }
+}
+
+/// Previews drawn by a fake.
+fn fake_previews(cx: &mut TestAppContext) -> Pages {
+    let pages = Pages::default();
+    let p = pages.clone();
+    cx.update(|cx| {
+        cx.set_global(Previews(Some(Rc::new(
+            move |html, remote, failed, _, _| {
+                p.made.borrow_mut().push(html.to_string());
+                p.remote.borrow_mut().push(remote);
+                p.live.set(p.live.get() + 1);
+                *p.failed.borrow_mut() = Some(failed);
+                Some(Box::new(FakePage(p.clone())))
+            },
+        ))));
+    });
+    pages
+}
+
+const HTML: &str = "<h1>Deck</h1>\n<p>One</p>\n";
+
+fn html_file() -> FileRef {
+    code_file_named("deck.html", Some(HTML), HTML.len() as u64)
+}
+
+fn view(cx: &mut TestAppContext, w: WindowHandle<CodeViewer>) -> View {
+    w.read_with(cx, |v, cx| v.view(cx)).unwrap()
+}
+
+#[gpui::test]
+fn an_html_file_opens_rendered_and_toggles_to_its_code(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    assert_eq!(view(cx, w), View::Preview, "the default");
+    let vcx = draw(cx, w);
+    assert_eq!(*pages.made.borrow(), [HTML]);
+    let body = vcx.debug_bounds("code-viewer-code").unwrap();
+    let edge = m::SPACE_1;
+    assert_eq!(
+        *pages.bounds.borrow(),
+        Some(gpui::Bounds::from_corners(
+            body.origin + gpui::point(edge, edge),
+            body.bottom_right() - gpui::point(edge, edge),
+        )),
+        "fills the body inside the focus ring"
+    );
+    assert!(vcx.debug_bounds("code-viewer-preview-limits").is_some());
+    for gone in ["code-line-1", "code-viewer-wrap", "code-viewer-numbers"] {
+        assert!(vcx.debug_bounds(gone).is_none(), "{gone}");
+    }
+
+    click(vcx, "code-viewer-view-code");
+    assert_eq!(pages.live.get(), 0, "the web view goes");
+    for shown in ["code-line-1", "code-viewer-wrap", "code-viewer-numbers"] {
+        assert!(vcx.debug_bounds(shown).is_some(), "{shown}");
+    }
+    assert!(vcx.debug_bounds("code-viewer-preview-limits").is_none());
+    assert!(
+        vcx.debug_bounds("code-viewer-preview-unavailable")
+            .is_none()
+    );
+
+    click(vcx, "code-viewer-view-preview");
+    assert_eq!(pages.live.get(), 1);
+    assert!(vcx.debug_bounds("code-line-1").is_none());
+
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(w.update(cx, |_, _, _| ()).is_err(), "Esc closes the window");
+    assert_eq!(pages.live.get(), 0, "and the page with it");
+}
+
+/// Tab reaches the page, which then has the keyboard, and focus never stays on
+/// a control that went away.
+#[gpui::test]
+fn the_page_takes_the_keyboard_and_focus_leaves_what_is_gone(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    // Focus events need a window that has the keyboard.
+    vcx.update(|w, _| w.activate_window());
+    vcx.run_until_parked();
+    for _ in 0..20 {
+        if pages.focused.get() > 0 {
+            break;
+        }
+        vcx.update(|w, cx| w.focus_next(cx));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    assert_eq!(pages.focused.get(), 1);
+    for control in [
+        "code-viewer-page",
+        "code-viewer-view-preview",
+        "code-viewer-view-code",
+    ] {
+        let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+        let vcx = draw(cx, w);
+        w.update(vcx, |v, window, cx| {
+            v.focus_control_for_tests(control, window, cx)
+        })
+        .unwrap();
+        vcx.run_until_parked();
+        pages.failed.borrow_mut().take().unwrap().report();
+        vcx.run_until_parked();
+        let on = w
+            .update(vcx, |v, window, _| v.focus_state_for_tests(window))
+            .unwrap();
+        assert_eq!(on, "viewer", "{control}");
+    }
+}
+
+/// Every tool stays in the narrowest window. (The visual scenario
+/// `code_viewer_html_code_en_xa` shows it with long strings in the real font.)
+#[gpui::test]
+fn the_html_toolbar_fits_a_narrow_window(cx: &mut TestAppContext) {
+    let _pages = fake_previews(cx);
+    cx.update(|cx| {
+        let en = i18n::LocalePref::Code("en".parse().unwrap());
+        i18n::gpui::init(cx, &[parla::catalog()], en);
+    });
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    let tools = [
+        "code-viewer-copy",
+        "code-viewer-download",
+        "code-viewer-open-in-editor",
+    ];
+    let narrow = m::LAYOUT_WINDOW_MEDIA_MIN_WIDTH;
+    for width in [narrow, m::LAYOUT_CODE_VIEWER_NARROW] {
+        vcx.simulate_resize(gpui::size(width, m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT));
+        for tab in ["code-viewer-view-preview", "code-viewer-view-code"] {
+            click(vcx, tab);
+            for tool in tools {
+                let b = vcx.debug_bounds(tool).unwrap();
+                assert!(b.right() <= width, "{tab} at {width}: {tool} {b:?}");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn other_files_have_no_preview(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    for name in ["theme_loader.rs", "page.html.txt", "html", "icon.svg"] {
+        let f = code_file_named(name, Some("<b>\n"), 4);
+        let (w, _) = open_with(cx, f, Ok(Vec::new()), Host::default());
+        assert_eq!(view(cx, w), View::Code, "{name}");
+        let vcx = draw(cx, w);
+        assert!(vcx.debug_bounds("code-viewer-view-preview").is_none());
+        assert!(
+            vcx.debug_bounds("code-viewer-preview-unavailable")
+                .is_none()
+        );
+    }
+    assert!(pages.made.borrow().is_empty());
+}
+
+#[gpui::test]
+fn only_a_whole_html_file_is_rendered(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let part = || code_file_named("deck.HTM", Some("<h1>"), HTML.len() as u64);
+    let (w, _) = open_with(cx, part(), Ok(HTML.into()), Host::default());
+    draw(cx, w);
+    assert_eq!(*pages.made.borrow(), [HTML], "never the part");
+
+    let down = Err(MediaError::Network("down".into()));
+    let (w, _) = open_with(cx, part(), down, Host::default());
+    assert_eq!(view(cx, w), View::Code);
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-failed").is_some());
+    assert!(vcx.debug_bounds("code-line-1").is_some());
+    assert_eq!(pages.made.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn a_loading_html_file_shows_no_code_yet(cx: &mut TestAppContext) {
+    struct Never;
+    impl MediaFetcher for Never {
+        fn fetch(&self, _: &ImageRef, _: u64) -> BoxFuture<'static, Result<Vec<u8>, MediaError>> {
+            Box::pin(futures::future::pending())
+        }
+    }
+    let pages = fake_previews(cx);
+    init(cx);
+    let w = cx.add_window(|window, cx| {
+        let f = code_file_named("deck.html", Some("<h1>"), 9_000);
+        CodeViewer::new(
+            gallery(f),
+            Some(Arc::new(Never)),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(view(cx, w), View::PreviewLoading);
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-empty").is_some());
+    assert!(vcx.debug_bounds("code-line-1").is_none());
+    assert!(pages.made.borrow().is_empty());
+}
+
+#[gpui::test]
+fn without_a_web_view_html_shows_as_code_with_a_note(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(Previews(None)));
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    assert_eq!(view(cx, w), View::Code);
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-line-1").is_some());
+    assert!(
+        vcx.debug_bounds("code-viewer-preview-unavailable")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("code-viewer-view-preview").is_none());
+}
+
+#[gpui::test]
+fn a_failed_preview_falls_back_to_the_code(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    draw(cx, w);
+    pages.failed.borrow().as_ref().unwrap().report();
+    cx.run_until_parked();
+    assert_eq!(view(cx, w), View::Code);
+    assert_eq!(pages.live.get(), 0);
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-line-1").is_some());
+    assert!(vcx.debug_bounds("code-viewer-preview-failed").is_some());
+    assert!(vcx.debug_bounds("code-viewer-view-preview").is_none());
+}
+
+#[gpui::test]
+fn find_in_a_rendered_file_searches_its_code(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    vcx.simulate_keystrokes("cmd-f");
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-viewer-find").is_some());
+    assert!(vcx.debug_bounds("code-line-1").is_some());
+    assert_eq!(pages.live.get(), 0, "nothing covers the find bar");
+    click(vcx, "code-viewer-view-preview");
+    assert!(vcx.debug_bounds("code-viewer-find").is_none());
+    assert_eq!(pages.live.get(), 1);
+}
+
+#[gpui::test]
+fn the_next_html_file_replaces_the_page_and_opens_rendered(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-view-code");
+    let next = "<p>two</p>\n";
+    let f = code_file_named("two.html", Some(next), next.len() as u64);
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(gallery(f), None, Rc::new(Host::default()), window, cx)
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_eq!(*pages.made.borrow(), [HTML, next]);
+    assert_eq!(pages.live.get(), 1);
+}
+
+#[gpui::test]
+fn an_excerpt_of_an_html_file_stays_code(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    init(cx);
+    let w = cx.add_window(|window, cx| {
+        let mut g = gallery(html_file());
+        g.excerpt = true;
+        CodeViewer::new(g, None, Rc::new(Host::default()), window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(view(cx, w), View::Code);
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-view-preview").is_none());
+    assert!(pages.made.borrow().is_empty());
+}
+
+/// Remote content is off until the reader asks, is told what the sender
+/// learns, and says yes; then this file alone shows again with it on.
+#[gpui::test]
+fn remote_content_loads_for_one_file_after_a_warning(cx: &mut TestAppContext) {
+    use RemoteContent::{Allowed, Blocked};
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_none());
+
+    click(vcx, "code-viewer-remote");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_some());
+    assert!(vcx.debug_bounds("code-viewer-remote").is_none());
+    click(vcx, "code-viewer-remote-cancel");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_none());
+    assert!(vcx.debug_bounds("code-viewer-preview-limits").is_some());
+    assert_eq!(*pages.remote.borrow(), [Blocked], "asking loads nothing");
+
+    click(vcx, "code-viewer-remote");
+    click(vcx, "code-viewer-remote-load");
+    assert_eq!(*pages.remote.borrow(), [Blocked, Allowed]);
+    assert_eq!(*pages.made.borrow(), [HTML, HTML]);
+    assert_eq!(pages.live.get(), 1, "the locked page is gone");
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_some());
+    for gone in [
+        "code-viewer-remote",
+        "code-viewer-remote-load",
+        "code-viewer-remote-warning",
+        "code-viewer-preview-limits",
+    ] {
+        assert!(vcx.debug_bounds(gone).is_none(), "{gone}");
+    }
+
+    // Its code and back: still the same file.
+    click(vcx, "code-viewer-view-code");
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_none());
+    click(vcx, "code-viewer-view-preview");
+    assert_eq!(pages.remote.borrow().last(), Some(&Allowed));
+
+    // Opened again, even the same file starts blocked.
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(
+            gallery(html_file()),
+            None,
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_eq!(pages.remote.borrow().last(), Some(&Blocked));
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+
+    // The code has no offer, and a question left open does not wait there.
+    click(vcx, "code-viewer-remote");
+    click(vcx, "code-viewer-view-code");
+    for gone in ["code-viewer-remote", "code-viewer-remote-warning"] {
+        assert!(vcx.debug_bounds(gone).is_none(), "{gone}");
+    }
+    click(vcx, "code-viewer-view-preview");
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+    assert_eq!(pages.remote.borrow().last(), Some(&Blocked));
+}
+
+/// The keyboard asks, takes it back with Escape, and answers with Return.
+#[gpui::test]
+fn the_keyboard_loads_remote_content(cx: &mut TestAppContext) {
+    let pages = fake_previews(cx);
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    w.update(vcx, |v, window, cx| {
+        v.focus_control_for_tests("code-viewer-remote", window, cx)
+    })
+    .unwrap();
+    let press = |vcx: &mut VisualTestContext, key: &str| {
+        vcx.simulate_keystrokes(key);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    press(vcx, "enter");
+    assert!(vcx.debug_bounds("code-viewer-remote-warning").is_some());
+    press(vcx, "escape");
+    assert!(
+        vcx.debug_bounds("code-viewer-remote").is_some(),
+        "still open"
+    );
+    assert_eq!(pages.made.borrow().len(), 1);
+    // Return twice only takes the question back: Load is a step away.
+    press(vcx, "enter");
+    press(vcx, "enter");
+    assert_eq!(*pages.remote.borrow(), [RemoteContent::Blocked]);
+    assert!(vcx.debug_bounds("code-viewer-remote").is_some());
+    press(vcx, "enter");
+    vcx.update(|w, cx| w.focus_prev(cx));
+    press(vcx, "enter");
+    assert_eq!(pages.remote.borrow().last(), Some(&RemoteContent::Allowed));
+    assert!(vcx.debug_bounds("code-viewer-remote-on").is_some());
+    let on = w
+        .update(vcx, |v, window, _| v.focus_state_for_tests(window))
+        .unwrap();
+    assert_eq!(on, "viewer", "focus left what is gone");
+}
+
+/// The warning is never cut short, not even in the narrowest window and in
+/// the longest of our languages.
+#[gpui::test]
+fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
+    let _pages = fake_previews(cx);
+    cx.update(|cx| {
+        let ca = i18n::LocalePref::Code("ca".parse().unwrap());
+        i18n::gpui::init(cx, &[parla::catalog()], ca);
+    });
+    let (w, _) = open_with(cx, html_file(), Ok(Vec::new()), Host::default());
+    let vcx = draw(cx, w);
+    let width = m::LAYOUT_WINDOW_MEDIA_MIN_WIDTH;
+    vcx.simulate_resize(gpui::size(width, m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT));
+    // The offer and the facts about the file share the bar.
+    let offer = vcx.debug_bounds("code-viewer-remote").unwrap();
+    let facts = vcx.debug_bounds("code-viewer-encoding").unwrap();
+    let lines = vcx.debug_bounds("code-viewer-lines").unwrap();
+    assert!(offer.right() <= facts.left(), "{offer:?} {facts:?}");
+    assert!(lines.right() < width, "{lines:?}");
+    click(vcx, "code-viewer-remote");
+    let cancel = vcx.debug_bounds("code-viewer-remote-cancel").unwrap();
+    // Room is left over, so nothing before it was squeezed.
+    assert!(cancel.right() < width - m::SPACE_6, "{cancel:?}");
+    // Without the room it wraps, whole, and the bar grows with it.
+    let one_line = vcx.debug_bounds("code-viewer-remote-warning").unwrap();
+    let (width, height) = (width / 2., m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT);
+    vcx.simulate_resize(gpui::size(width, height));
+    let warning = vcx.debug_bounds("code-viewer-remote-warning").unwrap();
+    let cancel = vcx.debug_bounds("code-viewer-remote-cancel").unwrap();
+    assert!(
+        warning.size.height >= one_line.size.height * 2.,
+        "{warning:?}"
+    );
+    assert!(warning.bottom() <= height, "{warning:?}");
+    assert!(cancel.right() <= width, "{cancel:?}");
 }

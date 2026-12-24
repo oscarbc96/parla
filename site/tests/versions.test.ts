@@ -214,13 +214,14 @@ describe("the version switcher lists only its section's versions", () => {
     }
     // Desktop pages link Server and Protocol to their defaults only.
     const desktopNext = await read("docs/next/install/index.html");
-    // The sidebar tree travels as island props, with escaped quotes.
-    expect(desktopNext).toContain(`&quot;${base}/docs/server&quot;`);
+    // The sidebar tree travels as island props: a JSON string inside JSON, so
+    // its quotes are backslash-escaped.
+    expect(desktopNext).toContain(`\\&quot;${base}/docs/server\\&quot;`);
     expect(desktopNext).not.toContain("/docs/server/next/");
     expect(desktopNext).not.toContain("/docs/protocol/next/");
     // A frozen Server page links the other sections to their defaults.
     const serverNext = await read("docs/server/next/backup/index.html");
-    expect(serverNext).toContain(`&quot;${base}/docs/protocol&quot;`);
+    expect(serverNext).toContain(`\\&quot;${base}/docs/protocol\\&quot;`);
     expect(serverNext).not.toContain("/docs/next/");
     expect(serverNext).not.toContain("/docs/protocol/next/");
   });
@@ -489,23 +490,35 @@ describe("llms.txt, search and links", () => {
 });
 
 describe("plain build without versions", () => {
+  // Its own build with an empty version list: the repository's may have lines.
+  const plain = "dist-tests/plain";
+  beforeAll(async () => {
+    await buildSite(plain, {
+      PARLA_CHANGELOG_FIXTURE: "tests/fixtures/no-releases.json",
+      PARLA_STARS_FIXTURE: "none",
+      PARLA_DOCS_VERSIONS_FIXTURE: "tests/fixtures/no-versions",
+    });
+  }, 300_000);
+
   test("the moved plugin page's old URL has no redirect page", async () => {
     for (const p of ["", "es/", "ca/"]) {
       expect(
-        await Bun.file(`dist/${p}docs/github-previews/index.html`).exists(),
+        await Bun.file(`${plain}/${p}docs/github-previews/index.html`).exists(),
       ).toBe(false);
     }
   });
 
   test("has no switcher, banner or /docs/next/", async () => {
-    const html = await Bun.file("dist/docs/install/index.html").text();
+    const html = await Bun.file(`${plain}/docs/install/index.html`).text();
     expect(html).not.toContain("parla-version-switcher");
     expect(html).not.toContain("Searching {version}");
     expect(html).not.toContain("These docs describe unreleased");
     expect(html).not.toContain('content="noindex"');
-    expect(await Bun.file("dist/docs/next/index.html").exists()).toBe(false);
-    expect(await Bun.file("dist/docs/server/next/index.html").exists()).toBe(
+    expect(await Bun.file(`${plain}/docs/next/index.html`).exists()).toBe(
       false,
     );
+    expect(
+      await Bun.file(`${plain}/docs/server/next/index.html`).exists(),
+    ).toBe(false);
   });
 });

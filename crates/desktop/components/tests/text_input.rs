@@ -624,3 +624,194 @@ fn range_bounds_is_none_before_paint(cx: &mut TestAppContext) {
     // Painted by the test window: either absent or a non-empty box, never garbage.
     assert!(b.is_none_or(|b| b.size.width > px(0.0)));
 }
+
+// Scrolling a full input (PAR-203).
+
+fn long_text() -> String {
+    (0..40)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn scroll_y(i: &Entity<TextInput>, vcx: &mut VisualTestContext) -> Pixels {
+    i.read_with(vcx, |t, _| t.scroll_y_for_test())
+}
+
+fn wheel(vcx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+}
+
+/// An input inside a scrolling parent, with room above and beside it. A root
+/// view would fill the window and be far taller than its text box.
+fn hosted(cx: &mut TestAppContext) -> (Entity<InScroller>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, vcx) = cx.add_window_view(|_w, cx| InScroller {
+        input: components::text_input::new(cx),
+        outer: gpui::ScrollHandle::new(),
+    });
+    vcx.update(|w, cx| {
+        let handle = host.read(cx).input.read(cx).focus_handle_for_test();
+        w.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    (host, vcx)
+}
+
+/// A full input, caret at the end, so scrolled to the bottom.
+fn full(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext, Pixels) {
+    let (host, vcx) = hosted(cx);
+    let i = host.read_with(vcx, |h, _| h.input.clone());
+    i.update(vcx, |t, cx| t.set_text(&long_text(), cx));
+    vcx.run_until_parked();
+    let bottom = scroll_y(&i, vcx);
+    assert!(bottom > px(100.), "{bottom:?}");
+    (i, vcx, bottom)
+}
+
+#[gpui::test]
+fn scrollbar_exists_only_while_the_text_overflows(cx: &mut TestAppContext) {
+    let (host, vcx) = hosted(cx);
+    let i = host.read_with(vcx, |h, _| h.input.clone());
+    assert_eq!(vcx.debug_bounds("text-input-scrollbar"), None);
+    i.update(vcx, |t, cx| t.set_text(&long_text(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("text-input-scrollbar").is_some());
+    i.update(vcx, |t, cx| t.set_text("short", cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.debug_bounds("text-input-scrollbar"), None);
+}
+
+#[gpui::test]
+fn wheel_scrolls_a_full_input(cx: &mut TestAppContext) {
+    let (i, vcx, bottom) = full(cx);
+    let at = input_bounds(vcx).center();
+    wheel(vcx, at, 60.);
+    assert_eq!(scroll_y(&i, vcx), bottom - px(60.));
+    // A redraw with an unmoved caret does not pull the text back.
+    i.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert_eq!(scroll_y(&i, vcx), bottom - px(60.));
+    wheel(vcx, at, 100_000.);
+    assert_eq!(scroll_y(&i, vcx), px(0.));
+    wheel(vcx, at, -100_000.);
+    assert_eq!(scroll_y(&i, vcx), bottom);
+}
+
+#[gpui::test]
+fn caret_moves_and_typing_reveal_the_caret_again(cx: &mut TestAppContext) {
+    let (i, vcx, bottom) = full(cx);
+    let at = input_bounds(vcx).center();
+    wheel(vcx, at, 100_000.);
+    // Right at the end of the text moves nowhere, and still shows the caret.
+    vcx.simulate_keystrokes("right");
+    vcx.run_until_parked();
+    assert_eq!(scroll_y(&i, vcx), bottom);
+    wheel(vcx, at, 100_000.);
+    vcx.simulate_input("x");
+    vcx.run_until_parked();
+    assert_eq!(scroll_y(&i, vcx), bottom);
+}
+
+#[gpui::test]
+fn drag_past_the_edge_auto_scrolls(cx: &mut TestAppContext) {
+    let (i, vcx, bottom) = full(cx);
+    let b = input_bounds(vcx);
+    let above = point(b.center().x, b.top() - px(60.));
+    vcx.simulate_mouse_down(b.center(), gpui::MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(above, gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    let first = scroll_y(&i, vcx);
+    // Held still, each frame scrolls further.
+    for _ in 0..3 {
+        i.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    let later = scroll_y(&i, vcx);
+    assert!(
+        first < bottom && later < first,
+        "{bottom:?} {first:?} {later:?}"
+    );
+    for _ in 0..200 {
+        i.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    assert_eq!(scroll_y(&i, vcx), px(0.));
+    assert_eq!(sel(&i, vcx).head.min(10), sel(&i, vcx).head);
+    vcx.simulate_mouse_up(above, gpui::MouseButton::Left, Modifiers::none());
+    wheel(vcx, b.center(), -40.);
+    assert_eq!(scroll_y(&i, vcx), px(40.), "released: no more auto-scroll");
+}
+
+#[gpui::test]
+fn dragging_the_scrollbar_thumb_scrolls(cx: &mut TestAppContext) {
+    let (i, vcx, bottom) = full(cx);
+    let b = input_bounds(vcx);
+    // The thumb sits in the inset right of the text, at the bottom.
+    let thumb = point(b.right() + px(4.), b.bottom() - px(6.));
+    vcx.simulate_mouse_move(thumb, None, Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_mouse_down(thumb, gpui::MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(
+        thumb - point(px(0.), px(40.)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    vcx.run_until_parked();
+    assert!(scroll_y(&i, vcx) < bottom, "{:?}", scroll_y(&i, vcx));
+}
+
+struct InScroller {
+    input: Entity<TextInput>,
+    outer: gpui::ScrollHandle,
+}
+
+impl gpui::Render for InScroller {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        gpui::div()
+            .id("outer")
+            .h(px(500.))
+            .w(px(400.))
+            .overflow_y_scroll()
+            .track_scroll(&self.outer)
+            .child(
+                gpui::div()
+                    .pt(px(80.))
+                    .pr(px(20.))
+                    .child(self.input.clone()),
+            )
+            .child(gpui::div().h(px(600.)))
+    }
+}
+
+/// The message list around an inline editor must not move under a full input.
+#[gpui::test]
+fn wheel_over_a_full_input_does_not_scroll_its_parent(cx: &mut TestAppContext) {
+    let (host, vcx) = hosted(cx);
+    let (input, outer) = host.read_with(vcx, |h, _| (h.input.clone(), h.outer.clone()));
+    // A short input leaves the wheel to the parent.
+    let at = input_bounds(vcx).center();
+    wheel(vcx, at, -10.);
+    assert_eq!(outer.offset().y, px(-10.));
+    wheel(vcx, at, 10.);
+    input.update(vcx, |t, cx| t.set_text(&long_text(), cx));
+    vcx.run_until_parked();
+    let at = input_bounds(vcx).center();
+    for dy in [60., 100_000., 60., -100_000., -60.] {
+        wheel(vcx, at, dy);
+        assert_eq!(outer.offset().y, px(0.), "after {dy}");
+    }
+}

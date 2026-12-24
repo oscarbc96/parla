@@ -209,6 +209,33 @@ fn lazy_history_is_built_once_on_first_read_and_stays_editable() {
 }
 
 #[test]
+fn generated_history_is_held_only_once_changed() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let built = Arc::new(AtomicUsize::new(0));
+    let f = FakeProvider::new("w1", uid("me"));
+    f.add_conversation(conv("c1", "general"));
+    let counter = built.clone();
+    f.add_generated_messages(&cid("c1"), move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        (1..=3)
+            .map(|i| msg("c1", &format!("{i}.000000"), &format!("m{i}")))
+            .collect()
+    });
+    for reads in 1..=2 {
+        let page = block_on(f.history(&cid("c1"), None, 10)).unwrap();
+        assert_eq!(texts(&page), ["m1", "m2", "m3"]);
+        assert_eq!(built.load(Ordering::SeqCst), reads, "nothing is kept");
+    }
+    f.add_message(msg("c1", "4.000000", "m4"));
+    for _ in 0..2 {
+        let page = block_on(f.history(&cid("c1"), None, 10)).unwrap();
+        assert_eq!(texts(&page), ["m1", "m2", "m3", "m4"]);
+    }
+    assert_eq!(built.load(Ordering::SeqCst), 3, "a changed history is held");
+}
+
+#[test]
 fn reconnect_now_is_recorded() {
     use domain::test_support::Call;
     let f = fake();

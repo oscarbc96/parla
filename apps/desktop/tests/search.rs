@@ -157,7 +157,7 @@ async fn session_search_resolves_hits_from_the_local_store(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-async fn search_action_opens_panel_and_a_hit_opens_its_conversation(cx: &mut TestAppContext) {
+async fn search_action_opens_the_screen_and_a_hit_opens_its_conversation(cx: &mut TestAppContext) {
     let _dir = init(cx);
     cx.executor().allow_parking();
     let data = tempfile::tempdir().unwrap();
@@ -174,6 +174,12 @@ async fn search_action_opens_panel_and_a_hit_opens_its_conversation(cx: &mut Tes
     cx.dispatch_action(Search);
     cx.run_until_parked();
     let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
+    // A screen of its own in the centre, not a popup in the right column.
+    view.read_with(cx, |v, _| {
+        assert!(v.collection_open());
+        assert!(!v.right_panel_open());
+    });
+    assert!(cx.debug_bounds("side-panel").is_none());
     panel.update(cx, |p, cx| p.set_query("deploy", cx));
     cx.executor().advance_clock(Duration::from_millis(400));
     settle_until(cx, |cx| {
@@ -191,7 +197,11 @@ async fn search_action_opens_panel_and_a_hit_opens_its_conversation(cx: &mut Tes
     );
     let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
     settle_until(cx, |cx| tl.read_with(cx, |t, _| t.selected() == Some(&id)));
-    // Closing returns the right column to its placeholder.
+    // Opening a hit leaves the screen; closing it returns to the conversation.
+    assert!(view.read_with(cx, |v, _| v.search_panel().is_none()));
+    cx.dispatch_action(Search);
+    cx.run_until_parked();
+    let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
     panel.update(cx, |_, cx| cx.emit(SearchPanelEvent::Close));
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.search_panel().is_none()));
@@ -851,8 +861,8 @@ async fn a_hit_without_context_is_asked_for_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut TestAppContext) {
-    use themes::metrics::{LAYOUT_DETAIL_PANEL, LAYOUT_RAIL, LAYOUT_SIDEBAR};
+async fn in_narrow_windows_the_search_screen_drops_the_context_pane(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_RAIL, LAYOUT_SIDEBAR};
     let _dir = init(cx);
     cx.executor().allow_parking();
     let data = tempfile::tempdir().unwrap();
@@ -883,19 +893,14 @@ async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut T
             cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(700.0)));
             cx.run_until_parked();
             let drawn = cx.debug_bounds("workspace-sidebar").expect("sidebar drawn");
-            let side = cx.debug_bounds("side-panel").expect("search open");
-            // The hits alone, and the panel's left border.
+            assert!(cx.debug_bounds("side-panel").is_none(), "{w}");
+            // The screen takes what the rail and sidebar leave.
+            let screen = cx.debug_bounds("search-screen").expect("search open");
             assert!(
-                side.size.width <= LAYOUT_DETAIL_PANEL + gpui::px(1.0),
-                "{w}"
-            );
-            assert!(cx.debug_bounds("search-preview").is_none(), "{w}");
-            // What the timeline had beside a detail panel.
-            let timeline = gpui::px(w) - LAYOUT_RAIL - drawn.size.width - LAYOUT_DETAIL_PANEL;
-            assert!(
-                side.left() - LAYOUT_RAIL - drawn.size.width >= timeline - gpui::px(1.0),
+                screen.size.width >= gpui::px(w) - LAYOUT_RAIL - drawn.size.width - gpui::px(8.0),
                 "{w} with a {sidebar:?} sidebar"
             );
+            assert!(cx.debug_bounds("search-preview").is_none(), "{w}");
         }
     }
     view.update(cx, |v, cx| {

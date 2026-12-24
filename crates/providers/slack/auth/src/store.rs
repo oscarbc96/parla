@@ -32,9 +32,10 @@ pub trait CredentialStore {
     fn delete(&self, ws: &WorkspaceKey) -> impl Future<Output = Result<(), AuthError>>;
 }
 
-/// Keychain entry URL for a workspace: one item per team.
+/// Keychain entry URL for a workspace: one item per team, named by the helper
+/// every provider shares.
 pub fn entry_url(ws: &WorkspaceKey) -> String {
-    format!("parla://workspace/{}", ws.id.0)
+    ws.keychain_url()
 }
 
 #[derive(Serialize)]

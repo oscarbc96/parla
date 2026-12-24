@@ -51,3 +51,46 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
 }
+
+/// The names of the menu items (plain, radio or checkbox) in `vcx`'s
+/// accessibility tree, sorted. Panics if any has no name.
+pub fn menu_item_names(vcx: &mut gpui::VisualTestContext) -> Vec<String> {
+    let nodes = a11y_nodes(vcx);
+    let mut names: Vec<String> = nodes
+        .iter()
+        .filter(|(role, _)| role.starts_with("MenuItem"))
+        .map(|(_, name)| name.clone())
+        .collect();
+    assert!(
+        names.iter().all(|n| !n.is_empty()),
+        "unnamed menu items: {names:?}"
+    );
+    names.sort();
+    names
+}
+
+/// The buttons in `vcx`'s accessibility tree as `(label, pressable)`,
+/// `pressable` when assistive technology can press it.
+pub fn a11y_buttons(vcx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
+    a11y_nodes(vcx);
+    let json = vcx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .map(|n| &n["aria"])
+        .filter(|a| a["role"].as_str() == Some("Button"))
+        .map(|a| {
+            let pressable = a["on_action"]
+                .as_array()
+                .is_some_and(|x| x.iter().any(|x| x.as_str() == Some("Click")));
+            (
+                a["label"].as_str().unwrap_or_default().to_string(),
+                pressable,
+            )
+        })
+        .collect()
+}

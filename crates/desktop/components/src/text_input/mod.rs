@@ -5,8 +5,10 @@
 
 mod buffer;
 mod caret_view;
+mod code_label;
 mod element;
 mod history;
+mod scroll;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -16,6 +18,7 @@ use gpui::{
     Focusable, IntoElement, KeyBinding, Pixels, Point, Render, SharedString, UTF16Selection,
     Window, actions, div, prelude::*, px,
 };
+use gpui_base::{Scrollbar, ScrollbarMode};
 use themes::ActiveTheme;
 
 use crate::keys::binding;
@@ -27,6 +30,7 @@ pub use buffer::{Buffer, Selection};
 use caret_view::Caret;
 use element::{Laid, TextElement};
 use history::{History, Snapshot};
+use scroll::InputScroll;
 
 actions!(
     text_input,
@@ -69,8 +73,26 @@ actions!(
 /// Key context of the input (the composer embeds one).
 pub const KEY_CONTEXT: &str = "TextInput";
 
+/// Keys the focused code language list takes for itself, so no binding of the
+/// draft's runs for them.
+pub(crate) fn bind_focus_keys(cx: &mut App) {
+    cx.bind_keys(
+        [
+            "up",
+            "down",
+            "tab",
+            "shift-tab",
+            "escape",
+            "shift-enter",
+            "backspace",
+        ]
+        .map(|k| KeyBinding::new(k, gpui::NoAction, Some(code_label::KEY_CONTEXT))),
+    );
+}
+
 /// Registers the default key bindings (the app loads the same ones from its keymap files).
 pub fn init(cx: &mut App) {
+    bind_focus_keys(cx);
     let c = Some(KEY_CONTEXT);
     let mut keys = vec![
         KeyBinding::new("left", Left, c),
@@ -190,8 +212,13 @@ pub struct TextInput {
     /// is the same offset as the start of the next row, so the caret keeps
     /// its row only while the head is still there.
     upstream_at: Option<usize>,
-    scroll_y: Pixels,
+    scroll: InputScroll,
+    /// The caret state the scroll last followed; the wheel and the scrollbar
+    /// move the text freely until it changes.
+    followed: Option<Followed>,
     selecting: bool,
+    /// Where a selection drag is held, above or below a scrollable box.
+    drag: Option<Point<Pixels>>,
     /// The host shows a popup that owns Down: the input leaves that key to it.
     intercept_down: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
@@ -218,6 +245,13 @@ pub struct TextInput {
     /// Bumped on every text change; with the selection and composition it
     /// tells `render` that the user acted, so the caret restarts solid.
     rev: u64,
+    /// The code block (by its start) whose language list is open.
+    code_menu: Option<usize>,
+    /// The press that closed that list from outside, so its label stays closed.
+    code_menu_closed: crate::menu_toggle::JustClosed<usize>,
+    /// The open list's focus and scroll. Kept until the next draw, which gives
+    /// the draft back a focus left on a closed list.
+    code_menu_focus: Option<code_label::ListFocus>,
     seen: Option<(Selection, Option<Range<usize>>, u64)>,
     caret_subs: Vec<gpui::Subscription>,
     renders: usize,
@@ -228,6 +262,9 @@ pub struct TextInput {
     /// Repaints on a code font change, so the looks rebuild with it.
     _settings: gpui::Subscription,
 }
+
+/// Selection generation, text revision, End-of-row affinity and box size.
+type Followed = (u64, u64, bool, gpui::Size<Pixels>);
 
 /// A span of the text drawn as a token: its own font and colour over a
 /// rounded fill.
@@ -267,8 +304,10 @@ impl TextInput {
             laid: None,
             vertical_x: None,
             upstream_at: None,
-            scroll_y: px(0.0),
+            scroll: InputScroll::default(),
+            followed: None,
             selecting: false,
+            drag: None,
             intercept_down: false,
             masked: false,
             single_line: false,
@@ -280,6 +319,9 @@ impl TextInput {
             caret,
             caret_slot,
             rev: 0,
+            code_menu: None,
+            code_menu_closed: Default::default(),
+            code_menu_focus: None,
             seen: None,
             caret_subs: Vec::new(),
             renders: 0,
@@ -330,11 +372,100 @@ impl TextInput {
     pub fn toggle_style(&mut self, kind: StyleKind, cx: &mut Context<Self>) {
         let before = self.snapshot();
         if self.buf.toggle_style(kind).is_some() {
+            self.code_menu = None;
             self.history.record(before, false);
             self.user_edit = true;
             self.last_typed = None;
             cx.emit(TextInputEvent::Changed);
         }
+        cx.notify();
+    }
+
+    fn code_list_focused(&self, window: &Window) -> bool {
+        self.code_menu_focus
+            .as_ref()
+            .is_some_and(|l| l.has_focus(window))
+    }
+
+    /// Opens the language list of the code block starting at `start`, focused on
+    /// its `current` language, or closes it.
+    pub(crate) fn toggle_code_menu(
+        &mut self,
+        start: usize,
+        current: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.code_menu_closed.take(&start) {
+            self.code_menu = (self.code_menu != Some(start)).then_some(start);
+            if self.code_menu.is_some() {
+                self.code_menu_focus = Some(code_label::ListFocus::open(current, window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Opens the language list of the first code block with `query` typed, for
+    /// screenshots.
+    #[doc(hidden)]
+    pub fn open_code_language_search(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let styles = self.buf.styles();
+        let Some(start) = styles.ranges(StyleKind::CodeBlock).first().map(|r| r.start) else {
+            return;
+        };
+        let current = styles.language(start).unwrap_or("text");
+        self.toggle_code_menu(start, current, window, cx);
+        self.search_code_languages(query.to_string(), window, cx);
+    }
+
+    /// Filters the open language list by `query`.
+    pub(super) fn search_code_languages(
+        &mut self,
+        query: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(list) = self.code_menu_focus.as_mut() {
+            list.filter(query, window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Closes the open language list; false when none was open.
+    pub(crate) fn close_code_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.code_menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
+    fn close_code_menu_outside(&mut self, cx: &mut Context<Self>) {
+        if let Some(start) = self.code_menu {
+            self.code_menu_closed.closed(start);
+            self.close_code_menu(cx);
+        }
+    }
+
+    /// Gives the code block starting at `start` the language `id` (one undo step).
+    pub(crate) fn set_code_language(
+        &mut self,
+        start: usize,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.snapshot();
+        self.buf.set_code_language(start, id);
+        self.history.record(before, false);
+        self.user_edit = true;
+        self.last_typed = None;
+        self.code_menu = None;
+        cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
 
@@ -348,6 +479,7 @@ impl TextInput {
     ) {
         let (plain, styles, spans) = live_format::parse(text, spans);
         self.buf.set_styled(&plain, styles, &spans);
+        self.code_menu = None;
         self.history.clear();
         self.vertical_x = None;
         self.upstream_at = None;
@@ -589,6 +721,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -607,6 +740,7 @@ impl TextInput {
         self.user_edit = false;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -694,6 +828,7 @@ impl TextInput {
         self.user_edit = true;
         self.last_typed = typed;
         self.rev += 1;
+        self.code_menu = None;
         if convert && self.live_format && !self.is_composing() {
             self.convert_typed();
         }
@@ -836,6 +971,11 @@ impl TextInput {
     fn caret_upstream(&self) -> bool {
         let s = self.buf.selection();
         s.is_empty() && self.upstream_at == Some(s.head)
+    }
+
+    #[doc(hidden)]
+    pub fn scroll_y_for_test(&self) -> Pixels {
+        self.scroll.get().y
     }
 
     #[doc(hidden)]
@@ -1027,6 +1167,7 @@ impl TextInput {
         self.upstream_at = None;
         self.last_typed = None;
         self.rev += 1;
+        self.code_menu = None;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -1085,6 +1226,15 @@ impl TextInput {
         if !self.selecting {
             return;
         }
+        // Past the edge of a scrollable box each frame scrolls and selects
+        // (see the text element), so a pointer held still keeps going.
+        let s = self.scroll.get();
+        let outside = p.y < s.viewport.top() || p.y > s.viewport.bottom();
+        self.drag = (outside && s.max() > px(0.0)).then_some(p);
+        if self.drag.is_some() {
+            cx.notify();
+            return;
+        }
         if let Some(i) = self.fresh_layout().map(|l| l.index_at(p)) {
             let a = self.buf.selection().anchor;
             self.buf.set_selection(a, i);
@@ -1094,6 +1244,20 @@ impl TextInput {
 
     pub(crate) fn mouse_up(&mut self) {
         self.selecting = false;
+        self.drag = None;
+    }
+
+    /// The wheel over the box. A box that scrolls keeps the event, also at its
+    /// ends, so whatever is around it does not move.
+    pub(crate) fn wheel(&mut self, dy: Pixels, cx: &mut Context<Self>) -> bool {
+        let s = self.scroll.get();
+        if s.max() <= px(0.0) {
+            return false;
+        }
+        if self.scroll.scroll_to(s.y - dy) {
+            cx.notify();
+        }
+        true
     }
 
     fn select_range(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
@@ -1102,9 +1266,8 @@ impl TextInput {
         cx.notify();
     }
 
-    fn set_laid(&mut self, laid: Laid, scroll_y: Pixels) {
+    fn set_laid(&mut self, laid: Laid) {
         self.laid = Some(laid);
-        self.scroll_y = scroll_y;
     }
 }
 
@@ -1250,10 +1413,19 @@ impl Render for TextInput {
         let acted = (self.buf.selection(), self.buf.marked(), self.rev);
         if self.seen.as_ref() != Some(&acted) {
             self.seen = Some(acted);
-            if self.buf.selection().is_empty() {
+            // A key restarted the caret before this draw, which then shows it
+            // solid already: a second restart would cost every key a frame.
+            if self.buf.selection().is_empty() && !self.caret_slot.restarted() {
                 self.restart_caret_after_draw(cx);
             }
             // A selection places no caret, so its view drops the timer.
+        }
+        // The language list closed with the focus still on it: the draft takes it.
+        if self.code_menu.is_none()
+            && let Some(list) = self.code_menu_focus.take()
+            && list.has_focus(window)
+        {
+            window.focus(&self.focus, cx);
         }
         let colors = cx.theme().colors();
         let me = cx.entity();
@@ -1279,7 +1451,12 @@ impl Render for TextInput {
         }
         macro_rules! on {
             ($($action:ident => |$t:ident, $cx:ident| $body:expr),* $(,)?) => {
-                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| $body));)*
+                $(root = root.on_action(cx.listener(|$t, _: &$action, window, $cx| {
+                    // An editing key on the code language list is not for the draft.
+                    if !$t.code_list_focused(window) {
+                        $body
+                    }
+                }));)*
             };
         }
         on!(
@@ -1325,7 +1502,34 @@ impl Render for TextInput {
             Undo => |t, cx| t.undo(cx),
             Redo => |t, cx| t.redo(cx),
         );
-        let root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        // A new press: the last one's "closed" mark no longer counts. Only listens
+        // while there can be one, so an ordinary redraw allocates nothing for it.
+        let mut root = root;
+        if self.code_menu.is_some() || self.code_menu_closed.is_marked() {
+            root =
+                root.capture_any_mouse_down(cx.listener(|t, _, _, _| t.code_menu_closed.clear()));
+        }
+        let mut root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        if !self.single_line && self.scroll.get().max() > px(0.0) {
+            // Shows while scrolling or under the pointer. With motion frozen it
+            // stays up, so screenshots do not depend on the clock.
+            let mode = if motion(cx) == Motion::Frozen {
+                ScrollbarMode::Always
+            } else {
+                ScrollbarMode::Hover
+            };
+            root = root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .debug_selector(|| "text-input-scrollbar".into())
+                    .child(
+                        Scrollbar::vertical(&self.scroll)
+                            .id("text-input-scrollbar")
+                            .mode(mode),
+                    ),
+            );
+        }
         if blinking {
             root.child(self.caret.clone())
         } else {

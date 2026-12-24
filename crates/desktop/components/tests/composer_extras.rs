@@ -332,6 +332,8 @@ fn the_picker_is_capped_in_height_and_inside_the_window(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_action_row_follows_the_board_order(cx: &mut TestAppContext) {
     let (_v, _e, _u, vcx) = setup(cx);
+    // The Send later half only shows while there is text.
+    vcx.simulate_input("hi");
     vcx.run_until_parked();
     let mut b = |s: &'static str| vcx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn"));
     let (attach, emoji, mention, commands, send, later) = (

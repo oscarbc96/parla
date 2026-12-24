@@ -96,10 +96,10 @@
             "font_style": "italic"
           },
           "string": {
-            "color": "#0f5a3cff"
+            "color": "#0e573aff"
           },
           "keyword": {
-            "color": "#8f2a07ff"
+            "color": "#8c2907ff"
           },
           "function": {
             "color": "#2e2a66ff"
@@ -158,6 +158,8 @@
           "viewer_control_hover": "#ffffff26",
           "viewer_nav_bg": "#121027e6",
           "viewer_focus": "#ffa611ff",
+          "viewer_paper_selection": "#2f6bff59",
+          "viewer_paper_focus": "#1d4ed8ff",
           "logo.background": "#ffffffff",
           "logo.bubble": "#211e4cff",
           "logo.rim": "#00000000",
@@ -322,6 +324,8 @@
           "viewer_control_hover": "#ffffff26",
           "viewer_nav_bg": "#121027e6",
           "viewer_focus": "#ffa611ff",
+          "viewer_paper_selection": "#2f6bff59",
+          "viewer_paper_focus": "#1d4ed8ff",
           "logo.background": "#000000ff",
           "logo.bubble": "#211f47ff",
           "logo.rim": "#8c89c9ff",

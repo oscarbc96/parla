@@ -8,13 +8,14 @@ use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window, WrappedLine,
-    fill, point, px, relative, size,
+    Point, ScrollEvent, SharedString, Size, Style, TextAlign, TextRun, UnderlineStyle, Window,
+    WrappedLine, fill, point, px, relative, size,
 };
 use themes::ActiveTheme;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextInput;
+use super::scroll::ScrollState;
 use media::MediaImage;
 
 use crate::live_format::StyleKind;
@@ -464,6 +465,30 @@ impl Display {
 }
 
 impl Laid {
+    /// The ground of the code block holding `r`: air round the glyphs, more at the
+    /// edge of the text, less where a line of other text sits right against it.
+    fn code_rect(&self, r: Range<usize>, width: Pixels) -> Option<Bounds<Pixels>> {
+        let block = self.block_rect(r.clone(), width)?;
+        let above = if r.start > 0 {
+            themes::metrics::SPACE_1
+        } else {
+            themes::metrics::SPACE_2
+        };
+        let below = if r.end < self.shaped.text.len() {
+            themes::metrics::SPACE_1
+        } else {
+            themes::metrics::SPACE_2
+        };
+        let side = themes::metrics::SPACE_2;
+        Some(Bounds::new(
+            point(block.origin.x - side, block.origin.y - above),
+            size(
+                block.size.width + side * 2.0,
+                block.size.height + above + below,
+            ),
+        ))
+    }
+
     /// Whether this layout was made for `text`.
     pub fn matches(&self, text: &str) -> bool {
         self.display.real.as_ref() == text
@@ -556,6 +581,8 @@ enum Look {
     Style(StyleKind),
     /// A mention or group: painted as a pill.
     Mention,
+    /// A token of a code block.
+    Syntax(crate::snippet_highlight::Class),
 }
 
 /// A look over a range of the painted text.
@@ -568,6 +595,8 @@ struct LookRange {
 /// are drawn with. Empty looks when live formatting is off or nothing is styled.
 struct Format {
     looks: Vec<LookRange>,
+    /// Each code block: its start in the text, its painted range and its language.
+    blocks: Vec<(usize, Range<usize>, &'static crate::snippet::Language)>,
     colors: RichColors,
     code_font: SharedString,
 }
@@ -676,11 +705,37 @@ impl Format {
                 });
             }
         }
+        // After the block's own look, so a token's colour wins.
+        let mut blocks = Vec::new();
+        for r in i.styles().ranges(StyleKind::CodeBlock) {
+            let block = &i.text()[r.clone()];
+            let language = match i.styles().language(r.start) {
+                Some(id) => crate::snippet::fence_language(id),
+                None => Some(crate::snippet::detect_language(block)),
+            };
+            let Some(language) = language else { continue };
+            blocks.push((
+                r.start,
+                display.disp(r.start)..display.disp(r.end),
+                language,
+            ));
+            let mut at = r.start;
+            for line in block.split('\n').take(crate::snippet::MAX_LINES) {
+                for (s, class) in crate::snippet_highlight::highlight(language, line) {
+                    looks.push(LookRange {
+                        range: display.disp(at + s.start)..display.disp(at + s.end),
+                        look: Look::Syntax(class),
+                    });
+                }
+                at += line.len() + 1;
+            }
+        }
         if looks.is_empty() {
             return None;
         }
         Some(Self {
             looks,
+            blocks,
             colors,
             code_font,
         })
@@ -727,6 +782,7 @@ impl Format {
                 Look::Style(StyleKind::CodeBlock) => code = true,
                 Look::Style(StyleKind::Quote) => run.color = c.muted,
                 Look::Mention => mention = true,
+                Look::Syntax(class) => run.color = crate::rich_text::class_color(class, c),
             }
         }
         if code {
@@ -750,8 +806,7 @@ struct Deco {
 }
 
 impl Format {
-    /// The rects under the text: code and mention chips per row (flush with their
-    /// glyphs, so they never reach a neighbour), code blocks over the full width and a
+    /// The rects under the text: code and mention pills per row, code blocks over the full width and a
     /// little beyond it, and the quote bars (a bar sits in the margin left of its lines).
     fn decos(&self, laid: &Laid, width: Pixels) -> (Vec<Deco>, Vec<(Bounds<Pixels>, gpui::Hsla)>) {
         let c = &self.colors;
@@ -766,35 +821,19 @@ impl Format {
                         c.code_bg
                     };
                     for b in laid.shaped.selection_bounds(l.range.clone()) {
+                        let rect = crate::chip::pill(Bounds::new(laid.origin + b.origin, b.size));
                         decos.push(Deco {
-                            rect: Bounds::new(laid.origin + b.origin, b.size),
+                            rect,
                             bg,
                             border: None,
-                            radius: themes::metrics::RADIUS_XS,
+                            radius: crate::chip::pill_radius(rect),
                         });
                     }
                 }
                 Look::Style(StyleKind::CodeBlock) => {
-                    if let Some(r) = laid.block_rect(l.range.clone(), width) {
-                        let len = laid.shaped.text.len();
-                        // Air round the glyphs: more at the edge of the text, less
-                        // where a line of other text sits right against the block.
-                        let above = if l.range.start > 0 {
-                            themes::metrics::SPACE_1
-                        } else {
-                            themes::metrics::SPACE_2
-                        };
-                        let below = if l.range.end < len {
-                            themes::metrics::SPACE_1
-                        } else {
-                            themes::metrics::SPACE_2
-                        };
-                        let side = themes::metrics::SPACE_2;
+                    if let Some(rect) = laid.code_rect(l.range.clone(), width) {
                         decos.push(Deco {
-                            rect: Bounds::new(
-                                point(r.origin.x - side, r.origin.y - above),
-                                size(r.size.width + side * 2.0, r.size.height + above + below),
-                            ),
+                            rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
                             radius: themes::metrics::RADIUS_MD,
@@ -984,6 +1023,49 @@ impl TextElement {
         v
     }
 
+    /// Lays out and prepaints each code block's language label, over the
+    /// block's top right corner.
+    fn labels(
+        &self,
+        format: &Format,
+        laid: &Laid,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
+        let (open, list) = {
+            let input = self.input.read(cx);
+            (input.code_menu, input.code_menu_focus.clone())
+        };
+        let mut labels = Vec::with_capacity(format.blocks.len());
+        for (start, range, language) in &format.blocks {
+            let Some(rect) = laid.code_rect(range.clone(), bounds.size.width) else {
+                continue;
+            };
+            let mut label = super::code_label::code_label(
+                &self.input,
+                *start,
+                language,
+                list.as_ref().filter(|_| open == Some(*start)),
+                cx,
+            );
+            let min = size(AvailableSpace::MinContent, AvailableSpace::MinContent);
+            let drawn = label.layout_as_root(min, window, cx);
+            let origin = point(
+                rect.right() - drawn.width - themes::metrics::SPACE_1,
+                rect.top() + px(1.0),
+            );
+            window.with_content_mask(
+                Some(ContentMask {
+                    bounds: reach(bounds),
+                }),
+                |window| label.prepaint_at(origin, window, cx),
+            );
+            labels.push(label);
+        }
+        labels
+    }
+
     /// Lays out and prepaints the custom emoji images over their placeholders:
     /// a square, centred on the line and on the placeholder glyph.
     fn images(
@@ -1021,9 +1103,17 @@ impl TextElement {
     }
 }
 
+/// `bounds` with the composer's inset, which bars and code blocks reach into.
+fn reach(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let (mx, my) = (themes::metrics::SPACE_5, themes::metrics::SPACE_2);
+    Bounds::new(
+        bounds.origin - point(mx, my),
+        size(bounds.size.width + mx * 2.0, bounds.size.height + my * 2.0),
+    )
+}
+
 pub struct Prepaint {
     laid: Option<Laid>,
-    scroll_y: Pixels,
     hitbox: Hitbox,
     selection: Vec<Bounds<Pixels>>,
     /// A solid caret, when the caret view is not blinking it.
@@ -1035,6 +1125,8 @@ pub struct Prepaint {
     /// Live formatting: chips and code blocks under the text, quote bars in the margin.
     decos: Vec<Deco>,
     bars: Vec<(Bounds<Pixels>, gpui::Hsla)>,
+    /// The language labels of the code blocks, over their top right corner.
+    labels: Vec<AnyElement>,
 }
 
 impl Element for TextElement {
@@ -1117,7 +1209,17 @@ impl Element for TextElement {
             let i = self.input.read(cx);
             (i.focus.clone(), i.caret_slot.clone())
         };
-        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token, format) = {
+        let (
+            display,
+            placeholder,
+            placeholder_color,
+            marked,
+            mut sel,
+            scroll,
+            upstream,
+            token,
+            format,
+        ) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
             let token = Self::token_disp(i, &display);
@@ -1128,7 +1230,7 @@ impl Element for TextElement {
                 i.placeholder_color,
                 i.buf.marked(),
                 i.buf.selection(),
-                i.scroll_y,
+                i.scroll.get().y,
                 i.caret_upstream(),
                 token,
                 format,
@@ -1169,7 +1271,6 @@ impl Element for TextElement {
             caret_slot.place(None, cx);
             return Prepaint {
                 laid: None,
-                scroll_y: scroll,
                 hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 selection: Vec::new(),
                 caret: None,
@@ -1177,32 +1278,86 @@ impl Element for TextElement {
                 token: Vec::new(),
                 decos: Vec::new(),
                 bars: Vec::new(),
+                labels: Vec::new(),
             };
         };
-        // Keep the caret in view when the text is taller than the box.
         let content_h = shaped.size().height;
-        let mut scroll_y = scroll.min((content_h - bounds.size.height).max(px(0.0)));
+        let max_y = (content_h - bounds.size.height).max(px(0.0));
+        let mut scroll_y = scroll.clamp(px(0.0), max_y);
         let mut laid = Laid {
             shaped,
             display,
             origin: bounds.origin,
             line_height,
         };
-        let caret_row = if empty {
-            None
-        } else {
-            laid.shaped
-                .visual_position_for_byte_index(laid.display.disp(sel.head), upstream)
+        let (follow, drag) = {
+            let i = self.input.read(cx);
+            let follow = (i.buf.selection_generation(), i.rev, upstream, bounds.size);
+            (
+                (i.followed != Some(follow)).then_some(follow),
+                i.drag.filter(|_| i.selecting && max_y > px(0.0)),
+            )
         };
-        if let Some(p) = caret_row {
+        // Keep the caret in view when it moved, the text changed or the box
+        // did; otherwise the wheel and the scrollbar own the offset.
+        if follow.is_some()
+            && !empty
+            && let Some(p) = laid
+                .shaped
+                .visual_position_for_byte_index(laid.display.disp(sel.head), upstream)
+        {
             if p.y < scroll_y {
                 scroll_y = p.y;
             } else if p.y + line_height > scroll_y + bounds.size.height {
                 scroll_y = p.y + line_height - bounds.size.height;
             }
+            scroll_y = scroll_y.clamp(px(0.0), max_y);
         }
-        scroll_y = scroll_y.max(px(0.0));
+        // A selection drag held past an edge: scroll part of a row a frame and
+        // take the selection to the edge row.
+        let mut dragged = None;
+        if let Some(p) = drag {
+            let past = if p.y < bounds.top() {
+                p.y - bounds.top()
+            } else {
+                (p.y - bounds.bottom()).max(px(0.0))
+            };
+            let next =
+                (scroll_y + past.clamp(-line_height, line_height) * 0.5).clamp(px(0.0), max_y);
+            if next != scroll_y {
+                scroll_y = next;
+                window.request_animation_frame();
+            }
+            laid.origin = bounds.origin - point(px(0.0), scroll_y);
+            let inset = themes::metrics::SPACE_1;
+            let y = p.y.clamp(bounds.top() + inset, bounds.bottom() - inset);
+            dragged = Some(laid.index_at(point(p.x, y)));
+        }
         laid.origin = bounds.origin - point(px(0.0), scroll_y);
+        self.input.update(cx, |i, cx| {
+            let overflowed = i.scroll.get().max() > px(0.0);
+            i.scroll.set(ScrollState {
+                y: scroll_y,
+                content_height: content_h,
+                viewport: bounds,
+            });
+            // The scrollbar is built by `render`, before the text is measured:
+            // draw once more when it has to appear or go. A notify during a
+            // draw schedules no frame, so it waits for the draw to end.
+            if overflowed != (i.scroll.get().max() > px(0.0)) {
+                cx.spawn(async move |this, cx| this.update(cx, |_, cx| cx.notify()))
+                    .detach();
+            }
+            if let Some(head) = dragged {
+                let anchor = i.buf.selection().anchor;
+                i.buf.set_selection(anchor, head);
+                sel = i.buf.selection();
+            }
+            let generation = i.buf.selection_generation();
+            if follow.is_some() || dragged.is_some() {
+                i.followed = Some((generation, i.rev, upstream, bounds.size));
+            }
+        });
         let (selection, caret) = if empty {
             (
                 Vec::new(),
@@ -1232,6 +1387,12 @@ impl Element for TextElement {
             .map(|f| f.decos(&laid, bounds.size.width))
             .unwrap_or_default();
         let images = Self::images(&laid, font_size, window, cx);
+        // Under the labels' hitboxes: a press on one is not a press on the text.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let labels = format
+            .as_ref()
+            .map(|f| self.labels(f, &laid, bounds, window, cx))
+            .unwrap_or_default();
         // The caret view, drawn after this element, paints at these bounds.
         let at = caret
             .filter(|_| self.blinking && focus.is_focused(window))
@@ -1244,20 +1405,12 @@ impl Element for TextElement {
                 laid.shaped
                     .selection_bounds(r)
                     .into_iter()
-                    .map(|b| {
-                        // A little air either side of the glyphs.
-                        let pad = themes::metrics::SPACE_1;
-                        let origin = laid.origin + b.origin - point(pad, px(0.0));
-                        let size = size(b.size.width + pad * 2.0, b.size.height);
-                        (Bounds::new(origin, size), t.background)
-                    })
+                    .map(|b| (Bounds::new(laid.origin + b.origin, b.size), t.background))
                     .collect()
             })
             .unwrap_or_default();
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Prepaint {
             laid: Some(laid),
-            scroll_y,
             hitbox,
             selection,
             caret,
@@ -1265,6 +1418,7 @@ impl Element for TextElement {
             token: token_rects,
             decos,
             bars,
+            labels,
         }
     }
 
@@ -1292,14 +1446,10 @@ impl Element for TextElement {
             return;
         };
         let origin = laid.origin;
+        let mut labels = std::mem::take(&mut pre.labels);
         let images = &mut pre.images;
         if !pre.bars.is_empty() || !pre.decos.is_empty() {
-            // Bars and code blocks reach into the composer's inset: the mask does too.
-            let (mx, my) = (themes::metrics::SPACE_5, themes::metrics::SPACE_2);
-            let wide = Bounds::new(
-                bounds.origin - point(mx, my),
-                size(bounds.size.width + mx * 2.0, bounds.size.height + my * 2.0),
-            );
+            let wide = reach(bounds);
             window.with_content_mask(Some(ContentMask { bounds: wide }), |window| {
                 for (r, color) in &pre.bars {
                     window.paint_quad(fill(*r, *color));
@@ -1313,10 +1463,18 @@ impl Element for TextElement {
                 }
             });
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        // A pill's padding reaches just past the text's own edge.
+        let pad = themes::metrics::SPACE_1;
+        let padded = Bounds::new(
+            bounds.origin - point(pad, px(0.0)),
+            size(bounds.size.width + pad * 2.0, bounds.size.height),
+        );
+        window.with_content_mask(Some(ContentMask { bounds: padded }), |window| {
             for (r, bg) in &pre.token {
-                window.paint_quad(fill(*r, *bg).corner_radii(themes::metrics::RADIUS_XS));
+                window.paint_quad(crate::chip::quad(*r, *bg));
             }
+        });
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
                 for r in &pre.selection {
                     window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
@@ -1330,8 +1488,32 @@ impl Element for TextElement {
                 window.paint_quad(fill(c, text_color));
             }
         });
-        let scroll_y = pre.scroll_y;
-        self.input.update(cx, |i, _| i.set_laid(laid, scroll_y));
+        if !labels.is_empty() {
+            let mask = Some(ContentMask {
+                bounds: reach(bounds),
+            });
+            window.with_content_mask(mask, |window| {
+                for label in &mut labels {
+                    label.paint(window, cx);
+                }
+            });
+        }
+        let line_height = laid.line_height;
+        self.input.update(cx, |i, _| i.set_laid(laid));
+
+        // Only a box that scrolls listens: a listener is an allocation a frame.
+        if self.input.read(cx).scroll.get().max() > px(0.0) {
+            let hit = pre.hitbox.clone();
+            let input = self.input.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase.bubble() && hit.should_handle_scroll(window) {
+                    let d = e.delta.pixel_delta(line_height);
+                    if d.y.abs() >= d.x.abs() && input.update(cx, |i, cx| i.wheel(d.y, cx)) {
+                        cx.stop_propagation();
+                    }
+                }
+            });
+        }
 
         let hit = pre.hitbox.clone();
         let input = self.input.clone();

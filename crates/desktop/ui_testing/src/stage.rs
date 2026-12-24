@@ -38,6 +38,9 @@ pub type ToastsFn = Box<dyn Fn(&mut App) -> Vec<components::Toast>>;
 /// What the stage shows on top of the scenario's own state.
 #[derive(Default)]
 pub struct StageOptions {
+    /// Rest the pointer here (logical points) in a narrow window and wait for
+    /// the tooltip under it.
+    pub tooltip_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -45,7 +48,7 @@ pub struct StageOptions {
     /// Draw `banner` between the timeline and the composer instead, inset
     /// to the composer's margins (the offline strip).
     pub banner_above_composer: bool,
-    /// Toasts in the stack, bottom left of the main pane.
+    /// Toasts in the stack, bottom right of the main pane.
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
     pub switcher: Option<(Vec<components::SwitchItem>, String)>,
@@ -103,6 +106,8 @@ pub struct StageOptions {
 struct ExampleSignIn {
     /// Strings about 40% longer, as in a pseudo-locale.
     long: bool,
+    /// A sign-in that never finishes, so the screen stays on the browser bar.
+    waiting: bool,
 }
 
 impl SignIn for ExampleSignIn {
@@ -207,6 +212,9 @@ impl SignIn for ExampleSignIn {
         _: futures::channel::mpsc::UnboundedSender<RefreshStep>,
         _: &dyn components::sign_in::SignInHost,
     ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        if self.waiting {
+            return Box::pin(std::future::pending());
+        }
         components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
     fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
@@ -557,11 +565,17 @@ impl Stage {
                 SignInScreen::new(
                     Rc::new(ExampleSignIn {
                         long: s.sign_in_long,
+                        waiting: s.sign_in_waiting,
                     }),
                     cx,
                 )
             });
-            if s.sign_in_form || s.sign_in_error {
+            if s.sign_in_waiting {
+                screen.update(cx, |screen, cx| {
+                    screen.set_consent(true, cx);
+                    screen.choose("window", window, cx);
+                });
+            } else if s.sign_in_form || s.sign_in_error {
                 let option = if s.sign_in_form { "paste" } else { "window" };
                 screen.update(cx, |screen, cx| {
                     screen.set_page_insets(0.0, themes::metrics::LAYOUT_SIGN_IN_ASIDE.as_f32());
@@ -778,6 +792,10 @@ impl Stage {
                     composer.update(cx, |c, cx| c.toggle_language_menu(window, cx));
                 }
             }
+            if let Some(query) = d.code_language_search {
+                let input = composer.read(cx).input().clone();
+                input.update(cx, |i, cx| i.open_code_language_search(query, window, cx));
+            }
             if let Some(stage) = d.clip {
                 stage_clip_recorder(&composer, stage, cx);
             }
@@ -818,6 +836,11 @@ impl Stage {
         for key in &s.copied {
             components::copy_feedback::mark_copied(*key, cx);
         }
+        if s.images_inline {
+            timeline.update(cx, |t, cx| {
+                t.set_inline_images(settings::InlineImages::Always, cx)
+            });
+        }
         for id in &s.expanded_snippets {
             let id = domain::FileId(std::sync::Arc::from(*id));
             timeline.update(cx, |t, cx| t.toggle_snippet(id, cx));
@@ -828,6 +851,13 @@ impl Stage {
                 ts: ts.clone(),
             };
             timeline.update(cx, |t, cx| t.select(Some(id), cx));
+        }
+        if let Some(ts) = &s.hovered {
+            let id = MessageId {
+                conversation: open.clone(),
+                ts: ts.clone(),
+            };
+            timeline.update(cx, |t, cx| t.hover(id, cx));
         }
         let scheduled = s.scheduled.as_ref().filter(|x| x.view).map(|x| {
             let ss = session.clone();
@@ -1181,6 +1211,7 @@ impl Stage {
             || s.people.is_some()
             || s.group.is_some()
             || s.custom_emoji_capability
+            || s.images_inline
             || s.draft.as_ref().is_some_and(|d| d.gif_picker.is_some())
             || s.profile
                 .as_ref()
@@ -1728,6 +1759,15 @@ impl Render for Stage {
                     Some(t) => t.track(part, el).into_any_element(),
                     None => el,
                 };
+                // As the app: toasts dock above a composer, else they sit at
+                // the bottom right of the centre column.
+                let docked = full.is_none()
+                    && aggregate.is_none()
+                    && collection.is_none()
+                    && files.is_none()
+                    && canvas.is_none();
+                let dock = docked.then(|| components::Toasts::dock(window, cx).into_any_element());
+                let corner = (!docked).then(|| components::Toasts::overlay(window, cx));
                 let mut root = root
                     .children(
                         rail.filter(|_| !popout_conversation)
@@ -1803,6 +1843,7 @@ impl Render for Stage {
                                                     .into_any_element(),
                                             ]
                                             .into_iter()
+                                            .chain(dock)
                                             .chain(above_composer)
                                             .chain([composer.clone().into_any_element()])
                                             .collect::<Vec<_>>(),
@@ -1821,8 +1862,8 @@ impl Render for Stage {
                                     }))
                                     .collect(),
                             })
-                            // Last, so it paints over the composer.
-                            .child(components::Toasts::overlay(window, cx)),
+                            // Last, so it paints over the content.
+                            .children(corner),
                     );
                 // The app's resize handle on the sidebar edge: invisible at
                 // rest, the action does nothing here.
@@ -2047,7 +2088,10 @@ pub fn capture_frames(
     } else {
         None
     };
-    let width = if let Some((w, _)) = call_size {
+    let tooltip_at = opts.tooltip_at;
+    let width = if tooltip_at.is_some() {
+        TOOLTIP_STAGE_WIDTH
+    } else if let Some((w, _)) = call_size {
         w.as_f32()
     } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
@@ -2090,6 +2134,24 @@ pub fn capture_frames(
             themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
         );
     }
+    if let Some((x, y)) = tooltip_at {
+        // The first move shows the hover bar, the second lands on its button.
+        for dx in [-1.0, 0.0] {
+            h.settle();
+            h.app().update_window(w.into(), |_, window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position: gpui::point(px(x + dx), px(y)),
+                        pressed_button: None,
+                        modifiers: gpui::Modifiers::none(),
+                    }),
+                    cx,
+                );
+            })?;
+        }
+        h.settle();
+        h.advance_clock(TOOLTIP_WAIT);
+    }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {
         h.app().update(|app| {
@@ -2099,6 +2161,12 @@ pub fn capture_frames(
     }
     Ok(out)
 }
+
+/// Logical width of the stage for a tooltip shot: narrow, so the card reaches
+/// under the hover bar.
+pub const TOOLTIP_STAGE_WIDTH: f32 = 640.0;
+/// Longer than GPUI's tooltip delay.
+const TOOLTIP_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Logical height of the stage for the reminder editor scenario.
 pub const EDIT_STAGE_HEIGHT: f32 = 800.0;
