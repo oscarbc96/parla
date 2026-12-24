@@ -92,7 +92,7 @@ otherwise, and one ticket.
 | 5 | Word marks, one-line window header, footer | host, GitHub plugin | PAR-255, Q3 |
 | 6 | Ask before an API-bump reinstall adds permissions | host | none |
 | 7 | Plugin API 0.3, all plugins moved to it | API, host, SDK, plugins | 5, 6, Q1, Q2 |
-| 8 | Diff tools in the plugin | GitHub plugin | 7 |
+| 8 | Diff tools in the plugin | GitHub plugin | 2, 7 |
 | 9 | Timeline rail, role chips, coloured labels | GitHub plugin | 3, 7 |
 | 10 | Job log | GitHub plugin | 4, 7, 8 |
 | 11 | Failed-check count in the danger tone | GitHub plugin | 2, 7 |
@@ -152,7 +152,13 @@ Merge summary: one callout, always present on an open pull request, such as
 fails or there is a conflict, warning when a review is missing, success when
 it can merge.
 
+Approving reviews are counted with slice 1's rule: a later comment does not
+replace an approval. Today `reviews()` in `api.rs` keeps each person's last
+review of any state, so a comment drops the approval from the decision.
+
 Acceptance:
+- A test with an approval and then a comment by the same person fails before
+  the change and counts one approving review after it.
 - Tree tests for blocked, conflicting, mergeable, draft and
   "GitHub is still computing" (`mergeable: null`).
 - Empty assignees, milestone and issues draw no empty section.
@@ -254,7 +260,7 @@ Steps, each with its own tests:
    to `user` and `edit` to `pencil`. Add three new drawings, `commit`, `merge`
    and `tag`, in the style of the set; `merge` draws the layers icon today.
    The full list of names goes into `view.wit`, where none is written.
-6. New nodes: timeline, label, change bar; icon button, first line number,
+6. New nodes: timeline, swatch label, change bar; icon button, first line number,
    header title.
 7. All plugins, examples and fixtures moved to 0.3.
 
@@ -303,7 +309,7 @@ Conversation events move to the new `timeline` nodes with an icon per event
 (`commit`, `review`, `comment`, `merge`, `tag`, `person`, `edit`, `x-circle`;
 any other event uses `info`), including "1 check failed" from the checks
 already read. Review comments quote
-their code with `code` and real line numbers. Labels use `label`.
+their code with `code` and real line numbers. Labels use `swatch-label`.
 
 Acceptance:
 - Tree tests per event type, and an unknown event draws a neutral row.
@@ -436,7 +442,7 @@ unproven by a test).
 | Expandable lines | `diff-block.expandable: bool`; sends the existing `expand` event with the hunk index, or the hunk count for the end | D3-24 |
 | Note link | `diff-note.url: option<string>`: Reply in browser | D3-24 |
 | Timeline | nodes `timeline` and `timeline-item { icon, label, tone }`; children are the content | D4-29 |
-| Label | node `label { text, swatch: option<tuple<u8, u8, u8>> }` | D4-30 |
+| Coloured label | node `swatch-label { text, swatch: option<tuple<u8, u8, u8>> }`; the name `label` is taken by today's plain text node, which stays | D4-30 |
 | Icon button | `button-block.icon: option<string>`; `label` becomes its accessible name | D4-33, D4-37 |
 | First line number | `code-block.first-line: u32` | D4-29, D4-35 |
 | Reveal | function `ui.reveal(view, target) -> result<_, error>` with `reveal-target { tab(tuple<node-id, u32>), diff-line(tuple<node-id, u32>) }`: tab index, or new-side line number. Only while handling a user action, on the plugin's own view | D4-35 |
