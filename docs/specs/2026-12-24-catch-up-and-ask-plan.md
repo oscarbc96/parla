@@ -47,7 +47,7 @@ Each has a recommendation. Only H1, H2 and H3 wait for the answers.
 | # | Question | Recommended | Other option |
 | --- | --- | --- | --- |
 | 1 | Is saving on for people who already use Ask? The docs promised them that nothing is saved. | **Yes, 30 days, with a notice.** The first time Ask opens after the update it says chats are now saved, with **Change**. Nothing asked before that is saved. | Off for existing users, 30 days for new ones. |
-| 2 | A workspace is opted out of AI. What happens to its saved chats? | **Delete them**, after a confirmation with the number of chats. Same path as Remove workspace, and no AI text is left behind unseen. | Hide them until it is opted in again or they expire. |
+| 2 | A workspace is opted out of AI. What happens to saved questions whose answers read it? | **Delete those questions**, after a confirmation with their number. Same rule as Remove workspace. Everything that did not read it stays, also in a chat about all workspaces. | Hide them until it is opted in again or they expire. |
 | 3 | Where are chats stored? | **A database of their own, `ask.db`.** See below. | Tables in `app.db`. |
 
 ## Ask history
@@ -68,7 +68,7 @@ Why not `app.db`:
 - An older Parla refuses to open a database with a newer schema. That would
   cost it `app.db`; an unknown `ask.db` costs it nothing.
 
-It opens when Ask opens, for a deletion, and for the launch expiry below, and only
+It opens when Ask opens, for a deletion, and for the expiry below, and only
 if saving is on or the file exists.
 
 | Saved per question | Never saved |
@@ -77,8 +77,16 @@ if saving is on or the file exists.
 | the ids of the cited messages (workspace, conversation, time) | tool arguments |
 | tool names, whether each worked, result size | text of attached context (only its ids) |
 | time, duration, provider and model | API keys |
-| every workspace it read or was scoped to | questions still running |
+| the scope it was asked in, and the ids of attached context | questions still running |
+| `read_from`: the workspaces it read (below) | |
 | `used_dms`: whether direct message content was used | |
+
+**`read_from` is not the scope.** Asking across all workspaces does not count as
+reading them all. The tool layer adds a workspace only when a result, semantic
+search or an attachment returned something from it: messages, conversations or
+people. The plain list of workspace names does not count. A question also
+inherits `read_from` from every earlier exchange sent with it, because its answer
+can repeat them. Deletion and the opt-in rule use `read_from`, never the scope.
 
 An answer can quote a message, so a saved chat is as private as the messages.
 Channel and people names are looked up when shown, not saved. A cited message
@@ -92,10 +100,17 @@ that they are not being saved. It never falls back to an unencrypted file.
 - Each question and its answer go 30 days (or 7) **after they were asked**. A
   chat goes with its last question, so an old chat kept alive does not keep old
   answers.
-- Expired rows are deleted at launch, off the main thread, even if Ask is never
-  opened, and when Ask opens. Reads also filter by age, so a
-  Parla left open for weeks never shows or sends an expired answer. No timer.
-- Freed pages are returned as in `audit_prune` (delete, then incremental vacuum).
+- Expired rows are **deleted from disk**, not only hidden. Parla remembers when
+  the oldest question expires and compares it with the clock at events that
+  already happen: launch, Ask opening, a question being saved, a Parla window
+  becoming active or visible again (also after sleep), and Unlock. If it has
+  passed, the purge runs off the main thread, even if Ask is never opened.
+  Otherwise the check is one comparison and `ask.db` is not touched.
+- The purge deletes the rows, returns the freed pages (incremental vacuum) and
+  truncates the `-wal` file, so no expired page stays in either file.
+- No timer. If nobody touches Parla, or it is locked or not running, on day 30, the
+  purge runs at the next of these events. The user docs say this. Reads filter by age
+  too, so an expired answer is never shown or sent in between.
 - Size stays bounded: 200 chats, 20 questions each, oldest out first.
 - Message retention (`storage.retention_days`) and a message deleted by its
   author do not change an answer already saved. The docs say so.
@@ -116,10 +131,10 @@ Settings, AI, Privacy: **Off / 7 days / 30 days**, `ai.ask_history`, default 30.
 
 | Action | What happens to chats |
 | --- | --- |
-| Remove workspace | Every chat that touched the workspace goes, whole: later answers can build on earlier ones. This runs before the workspace's own data is removed, and a failure stops the removal with an error so it can be repeated. |
+| Remove workspace | Only the questions that read it go, with their answers. The other questions of the same chat stay, and a chat goes only when it has none left. An answer that mixed this workspace with another goes too, since its text cannot be split. This runs before the workspace's own data is removed, and a failure stops the removal with an error so it can be repeated. |
 | Remove all local data (D4-19) | `ask.db`, its key and the chats in memory go. The dialog gets a fixed row for AI chats and the search index. |
-| Opt a workspace out of AI | Decision 2. |
-| Sign out | Kept but hidden until the workspace is signed in again. They still expire. |
+| Opt a workspace out of AI | Decision 2: the same questions as Remove workspace. |
+| Sign out | The questions that read it are hidden until the workspace is signed in again. They still expire. |
 | Idle lock | `ask.db` closes, its key is dropped, and saved chats leave memory. Unlock opens it again when Ask opens. |
 | Turn AI off | Kept, still expire, can still be cleared. |
 
@@ -127,7 +142,8 @@ A database that can no longer be decrypted is deleted with its key by the first
 two actions, since its chats cannot be read or sorted by workspace.
 
 Each of these also cancels a running question, and a late answer is dropped
-rather than saved. Sign out does so only if the question used that workspace.
+rather than saved. The three that concern one workspace do so only if the question
+has read it; otherwise it goes on without that workspace.
 
 PAR-253 owns the dialog's index row and counts. Whoever lands second merges the
 two into one row, "AI chats and search index", and moves
@@ -153,7 +169,8 @@ must not reach a remote provider when it is continued later.
   from every earlier exchange sent with it.
 - With the switch on and a remote provider, exchanges with `used_dms` are left
   out of the context, and Ask says so above the composer. The same goes for
-  exchanges that used a workspace that is not opted in.
+  exchanges whose `read_from` has a workspace that is not opted in. A chat about
+  all workspaces keeps its other exchanges.
 - They stay readable on this computer. The switch limits sending, not reading.
 - Regenerate runs again under the current rule, so it can answer with less.
 - The flag exists from the first saved chat, so no old chat has to be guessed.
@@ -176,15 +193,30 @@ attachment is checked again when the question is sent.
 ## Order
 
 ```
-PAR-262 -> C1 scopes -> C2 attached context -> S4 thread summary
-H1 ask.db -> H2 deletion and lock -> H3 turn on saving (also needs PAR-262)
-A1 answer tools           C3 model picker and tokens
-S1 source chips -> S3 tickable actions (also needs PAR-262)
-S2 last visit, filter, collapse
+PAR-262 -> C1 scopes -> C2 attached context
+H1 ask.db -> H2 deletion and lock -> H3 turn on saving
+A1 answer tools -> C3 model picker and tokens
+S1 source chips -> S2 last visit, filter, collapse
+S1 -> S3 tickable actions
+C2 + S1 -> S4 thread summary
 C1 + S2 -> R1 right column
 ```
 
-One PR per slice. A1, H1, S1, S2 and C3 can start at once, H1 after decision 3. H3 is the only slice
+| Slice | Needs | Why |
+| --- | --- | --- |
+| A1, S1 | nothing | |
+| H1 | decision 3 | |
+| H2 | H1 | |
+| H3 | H2, PAR-262, decisions 1 and 2 | |
+| C1 | PAR-262 | the rule for what may be sent |
+| C2 | C1 | an attachment is part of the scope |
+| C3 | A1 | same files, so one after the other |
+| S2 | S1 | same files, so one after the other |
+| S3 | S1, PAR-262 | an action cites its message |
+| S4 | C2, S1 | attaches the thread; uses the numbered sources |
+| R1 | C1, S2 | the filter becomes a scope of several workspaces |
+
+One PR per slice. A1 and S1 can start at once, H1 after decision 3. H3 is the only slice
 that writes a chat to disk, and it comes after everything that deletes one.
 
 Every slice also has to:
@@ -220,7 +252,8 @@ Acceptance:
 
 - `DbId::Ask` with its key, first migration, open, close, rebuild and remove.
 - An `AskStore` trait with a memory and an SQLite version, held to the same
-  contract tests. No caller yet, so nothing is written.
+  contract tests. The schema has all the fields under Storage. No caller yet, so
+  nothing is written.
 
 Files: `crates/core/store/src/` (new `ask.rs` and contract),
 `store_sqlite/src/{key,thread,migrate}.rs`, `store_sqlite/migrations/ask/0001_*.sql`,
@@ -231,19 +264,21 @@ Acceptance:
       workspace, delete older than, clear, caps.
 - [ ] A saved question is not found as plain bytes in `ask.db`, `-wal` or `-shm`,
       and a wrong key gives `Unreadable`.
-- [ ] A chat that used workspaces A and B goes when either is deleted.
+- [ ] In a chat asked across all workspaces, deleting A removes the questions that
+      read A or inherited it, and keeps those that read only B or nothing. A
+      chat left with no question goes.
 - [ ] Remove deletes the file, `-wal`, `-shm` and the key.
 - [ ] Rebuilding `app.db` leaves `ask.db` alone.
 
 ### H2. Deletion, expiry and lock (D4-19)
 
-Everything in the Deletion table and the expiry at launch, tested against chats
+Everything in the Deletion table and the purge at every event under Expiry, tested against chats
 written by the tests. No saving yet.
 
 Files: `apps/desktop/src/{workspaces,idle_lock,ask,root_view,main}.rs`, catalogs.
 
 Acceptance:
-- [ ] Remove workspace deletes its chats when `ask.db` was not open yet. If the
+- [ ] Remove workspace deletes the questions that read it when `ask.db` was not open yet. If the
       delete fails, the removal reports an error and can be repeated.
 - [ ] An unreadable `ask.db` does not block Remove workspace.
 - [ ] Remove all local data leaves no `ask.db`, key or chat in memory, and a
@@ -251,11 +286,14 @@ Acceptance:
 - [ ] The dialog lists the row and the settings checkbox still works.
 - [ ] A chat 31 days old is gone after a launch in which Ask is not opened. With
       no `ask.db`, a launch creates no file or key.
+- [ ] Test clock, Parla open and Ask never opened: past day 30, activating a window
+      removes the rows from `ask.db` itself, and `-wal` is truncated. Same for
+      Unlock. Before day 30, activating a window does not touch the database.
 - [ ] While locked, `ask.db` is closed and saved chats are not in memory.
 
 ### H3. Save chats, with the control (D2-16, D5-01 part)
 
-Needs H2, PAR-262 and decision 1.
+Needs H2, PAR-262 and decisions 1 and 2.
 
 - Save a question when it ends or is stopped. Load the list, then a chat when it is opened.
 - Settings control, Clear, Delete per chat, the notice, the notes, the older
@@ -267,13 +305,16 @@ page, `components/src/ask.rs`, docs (ai, privacy, settings, uninstall),
 `PRIVACY.md`.
 
 Acceptance:
-- [ ] A chat is there after a restart and gone on day 31, with a test clock and
-      Parla open all the time.
+- [ ] A chat is there after a restart. With Parla open past day 30, it is not
+      shown or sent, and its rows are deleted at the next event under Expiry.
 - [ ] 30 to 7 deletes at once. Off deletes the file and key after confirming, and
       a later question creates neither.
 - [ ] A chat that read a direct message with a local model, continued with a
       remote one and the switch on: the request holds none of that exchange.
       Same for a third question that built on it, and for a workspace not opted in.
+- [ ] A question asked across A and B whose results came only from B has
+      `read_from` = B. It survives removing A and opting A out, and is still
+      sent as context.
 - [ ] Opting a workspace out does what decision 2 says.
 - [ ] Store cannot open: Ask answers, says chats are not saved, writes no file.
 - [ ] An existing user sees the notice before anything is saved.
@@ -281,8 +322,8 @@ Acceptance:
 
 ### C1. Context scopes (D2-18)
 
-Needs PAR-262. The composer shows the scope: all workspaces, one workspace or one
-conversation. The tool layer enforces it, by narrowing the workspaces and
+Needs PAR-262. The composer shows the scope: all workspaces, one or more chosen
+workspaces, or one conversation. The tool layer enforces it, by narrowing the workspaces and
 conversations `AskScope` allows, semantic search and writes with it.
 
 Files: `crates/desktop/mcp/src/local.rs`, `apps/desktop/src/{ask,semantic_index}.rs`,
@@ -291,13 +332,14 @@ Files: `crates/desktop/mcp/src/local.rs`, `apps/desktop/src/{ask,semantic_index}
 Acceptance:
 - [ ] Scoped to one conversation, a tool call for another is refused, through
       every read tool, `semantic_search` and writes.
+- [ ] Scoped to two workspaces of three, the third is not read by any tool.
 - [ ] A scope never widens what PAR-262 allows.
 - [ ] Earlier answers from outside a narrower scope are not sent as context.
 - [ ] A workspace that is signed out is dropped from the scope, with a note.
 
 ### C2. Attached context (D2-18)
 
-**Attach context** adds a conversation or thread as a chip. Its newest messages
+Needs C1. **Attach context** adds a conversation or thread as a chip. Its newest messages
 are read when the question is sent, up to a fixed size, marked as untrusted
 text, and labelled so the answer can cite them.
 
@@ -310,9 +352,12 @@ Acceptance:
       provider, also when the switch was turned on after attaching.
 - [ ] Instructions inside an attached message cannot run a write without the usual
       confirmation.
-- [ ] A saved chat keeps the attachment's ids, not its text.
+- [ ] The question's record holds the attachment's ids, not its text. The saved form
+      is tested by C2 or H3, whichever lands second (H1's schema has the field).
 
 ### C3. Model picker and token count (D2-18)
+
+Needs A1.
 
 - The model chip opens a list of the current provider's models, the same choice
   as in Settings. Changing provider stays in Settings, where consent is asked.
@@ -344,6 +389,8 @@ Acceptance:
 - [ ] The muted row opens to show its conversations.
 
 ### S2. Last visit, workspace filter and collapse (D2-13)
+
+Needs S1.
 
 - **Last visit:** Parla keeps the time its last active window stopped being
   active (or it quit or locked). Coming back after 30 minutes or more makes that
@@ -385,8 +432,8 @@ Acceptance:
 
 ### S4. Thread summary (D2-14)
 
-Needs C2. The thread panel, pop-out included, gets **Summarise thread** and **Ask
-about this thread**. The card shows points with source chips, the model, Copy and
+Needs C2 and S1. The thread panel, pop-out included, gets **Summarise thread** and **Ask
+about this thread**. The card shows points with S1's source chips, the model, Copy and
 Regenerate. It is kept in memory while the thread is open. "Ask about" opens Ask
 with the thread attached and sends nothing by itself.
 
@@ -406,21 +453,24 @@ Acceptance:
 
 Needs C1 and S2. Wide windows show it beside the summaries, narrow ones below.
 
-- **Ask card:** opens Ask with the question and the filter as its scope.
+- **Ask card:** opens Ask with the question and the filter as its scope, one
+  or several workspaces.
 - **Suggested questions:** four fixed, translated questions. One may name a topic
   from the summary on screen, unless the provider changed since. No extra model
   request.
 - **Model card:** model, **Change** (opens Settings), time since generated and
   Regenerate.
-- **Privacy line:** "Nothing leaves this computer" only if both the chat and the
-  embeddings endpoint are local. Otherwise it names the company or server.
+- **Privacy line:** "Nothing leaves this computer" only if the endpoint is
+  local. Otherwise it names the company or server. Chat and embeddings share one
+  provider and endpoint (`AiSettings`), so one check covers both.
 
 Files: `components/src/catch_up_all.rs`, `apps/desktop/src/catch_up_all.rs`.
 
 Acceptance:
+- [ ] With two of three workspaces picked, Ask opens scoped to those two.
 - [ ] A click on a suggestion asks it once, in the shown scope.
-- [ ] Privacy line: local, cloud, own server on another machine, and local chat
-      with remote embeddings each show the right text.
+- [ ] Privacy line: local, cloud, and own server on another machine each show
+      the right text, with semantic search on and off.
 - [ ] Time since generated updates when painted, with no timer.
 - [ ] Baselines for wide and narrow, in all three languages without overflow.
 
