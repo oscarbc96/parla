@@ -41,6 +41,8 @@ pub struct StageOptions {
     /// Rest the pointer here (logical points) in a narrow window and wait for
     /// the tooltip under it.
     pub tooltip_at: Option<(f32, f32)>,
+    /// Rest the pointer here (logical points) for a hover state.
+    pub pointer_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -2093,6 +2095,7 @@ pub fn capture_frames(
         None
     };
     let tooltip_at = opts.tooltip_at;
+    let pointer_at = opts.pointer_at;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
     } else if let Some((w, _)) = call_size {
@@ -2155,6 +2158,19 @@ pub fn capture_frames(
         }
         h.settle();
         h.advance_clock(TOOLTIP_WAIT);
+    }
+    if let Some((x, y)) = pointer_at {
+        h.settle();
+        h.app().update_window(w.into(), |_, window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: gpui::point(px(x), px(y)),
+                    pressed_button: None,
+                    modifiers: gpui::Modifiers::none(),
+                }),
+                cx,
+            );
+        })?;
     }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {
