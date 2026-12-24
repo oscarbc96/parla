@@ -6314,6 +6314,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             true,
                             &colors,
                         )
+                        // Enter is this button's, not the dialog's "create snippet".
+                        .key_context(BUTTON_CONTEXT)
                         .debug_selector(|| "composer-snippet-code".into()),
                         cx,
                         |this, _, cx| this.paste_snippet_as_code_block(cx),
