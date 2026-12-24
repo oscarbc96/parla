@@ -1,3 +1,4 @@
+// PAR-271 CI measurement probe, never merged.
 import type { Ui } from "@/i18n/ui";
 
 export const en: Ui = {
