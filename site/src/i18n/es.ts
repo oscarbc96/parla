@@ -218,8 +218,14 @@ export const es: Ui = {
     },
     installLink: "Guía de instalación",
     otherPlatformsTitle: "Windows y Linux",
-    otherPlatformsText:
-      "Estas compilaciones no están firmadas, así que Windows avisa en el primer arranque. Linux necesita glibc 2.39 o posterior. Comprueba la descarga con SHA256SUMS.",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 y ARM64",
+    windowsHint:
+      "El instalador no tiene firma de código, así que Windows SmartScreen avisa en la primera ejecución: pulsa Más información y después Ejecutar de todas formas.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 o posterior, x86_64 y arm64",
+    linuxHint:
+      "Usa el .deb en Debian y Ubuntu y el AppImage en el resto. Estas compilaciones no tienen firma de código.",
     unsigned: "Sin firma de código",
     packageLabels: {
       windowsX64: "Windows (x64)",

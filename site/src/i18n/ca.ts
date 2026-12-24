@@ -218,8 +218,14 @@ export const ca: Ui = {
     },
     installLink: "Guia d'instal·lació",
     otherPlatformsTitle: "Windows i Linux",
-    otherPlatformsText:
-      "Aquestes compilacions no estan signades, així que Windows avisa en la primera execució. Linux necessita glibc 2.39 o posterior. Comprova la baixada amb SHA256SUMS.",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 i ARM64",
+    windowsHint:
+      "L'instal·lador no té signatura de codi, així que Windows SmartScreen avisa en la primera execució: fes clic a Més informació i després a Executa igualment.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 o posterior, x86_64 i arm64",
+    linuxHint:
+      "Fes servir el .deb a Debian i Ubuntu i l'AppImage a la resta. Aquestes compilacions no tenen signatura de codi.",
     unsigned: "Sense signatura de codi",
     packageLabels: {
       windowsX64: "Windows (x64)",

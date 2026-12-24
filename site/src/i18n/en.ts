@@ -216,8 +216,14 @@ export const en: Ui = {
     },
     installLink: "Install guide",
     otherPlatformsTitle: "Windows and Linux",
-    otherPlatformsText:
-      "These builds are not code-signed, so Windows warns on the first run. Linux needs glibc 2.39 or newer. Check a download against SHA256SUMS.",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 and ARM64",
+    windowsHint:
+      "The installer is not code-signed, so Windows SmartScreen warns on the first run: click More info, then Run anyway.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 or newer, x86_64 and arm64",
+    linuxHint:
+      "Use the .deb on Debian and Ubuntu, the AppImage elsewhere. These builds are not code-signed.",
     unsigned: "Not code-signed",
     packageLabels: {
       windowsX64: "Windows (x64)",

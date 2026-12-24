@@ -153,7 +153,12 @@ export interface Ui {
     installStep4: { title: string; text: string };
     installLink: string;
     otherPlatformsTitle: string;
-    otherPlatformsText: string;
+    windowsTitle: string;
+    windowsRequirements: string;
+    windowsHint: string;
+    linuxTitle: string;
+    linuxRequirements: string;
+    linuxHint: string;
     /** Badge next to Windows and Linux. */
     unsigned: string;
     /** Download buttons of the Windows installers and Linux packages. */

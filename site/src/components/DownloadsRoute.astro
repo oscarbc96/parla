@@ -33,12 +33,42 @@ const variantLabel = {
   x86_64: t.downloadMacIntel,
   universal: t.downloadMacUniversal,
 };
-// Each dmg the release published, with its checksum and attestation command.
-const downloads = release
+// One block per platform with each published file, its checksum and its
+// attestation command. macOS comes first: the page's script moves the
+// visitor's platform up.
+const describe = async (url: string) => {
+  const name = dmgFileName(url);
+  return {
+    url,
+    name,
+    checksum: await releaseChecksum(release!, url),
+    verifyCommand: `gh attestation verify ${name} --repo oscarbc96/parla`,
+  };
+};
+const macFiles = macVariants.flatMap((variant) => {
+  const url = release?.dmgs[variant];
+  if (!url) return [];
+  const arch = variant === "arm64" ? "arm64" : variant === "x86_64" ? "x64" : undefined;
+  return [{ id: variant, url, arch, label: variantLabel[variant] }];
+});
+const packageFiles = (os: "windows" | "linux") =>
+  (release?.packages ?? [])
+    .filter((p) => p.kind.startsWith("windows") === (os === "windows"))
+    .map((p) => ({ id: p.kind, url: p.url, arch: p.kind.endsWith("Arm64") ? "arm64" : "x64", label: t.packageLabels[p.kind] }));
+const platforms = release
   ? await Promise.all(
-      macVariants.flatMap((variant) => {
-        const url = release.dmgs[variant];
-        return url ? [{ variant, url, name: dmgFileName(url) }] : [];
+      [
+        { os: "macos", title: t.macTitle, requirements: t.macRequirements, hint: t.macArchHint, signed: true, files: macFiles },
+        { os: "windows", title: t.windowsTitle, requirements: t.windowsRequirements, hint: t.windowsHint, signed: false, files: packageFiles("windows") },
+        { os: "linux", title: t.linuxTitle, requirements: t.linuxRequirements, hint: t.linuxHint, signed: false, files: packageFiles("linux") },
+      ]
+        .filter((platform) => platform.files.length > 0)
+        .map(async (platform) => ({
+          ...platform,
+          files: await Promise.all(platform.files.map(async (f) => ({ ...f, ...(await describe(f.url)) }))),
+        })),
+    )
+  : [];
       }).map(async (d) => ({
         ...d,
         checksum: await releaseChecksum(release, d.url),
@@ -75,6 +105,9 @@ const releaseNotes = release
 // Copy buttons on this page: inline, no script file (the design has a Copy
 // button next to the checksum).
 const copyScript = `for(var b of document.querySelectorAll("[data-copy]"))b.addEventListener("click",function(){var t=document.getElementById(this.dataset.copy);if(!t)return;navigator.clipboard&&navigator.clipboard.writeText(t.value||t.textContent||"");var o=this.textContent;this.textContent=this.dataset.copiedLabel||o;var s=this;setTimeout(function(){s.textContent=o},1500)})`;
+// Moves the visitor's platform block to the top and highlights the download
+// for their processor when the browser tells it. Without it macOS stays first.
+const platformScript = `(function(){var list=document.querySelector("[data-platforms]");if(!list)return;var ua=navigator.userAgent,hints=navigator.userAgentData,name=(hints&&hints.platform)||ua;if(/android|iphone|ipad|ipod|\\bCrOS\\b|chrome os/i.test(name+" "+ua))return;var os=/mac/i.test(name)?"macos":/win/i.test(name)?"windows":/linux/i.test(name)?"linux":null;var block=os&&list.querySelector('[data-platform="'+os+'"]');if(!block)return;list.prepend(block);function show(arch){list.querySelectorAll("[data-platform]").forEach(function(section){var first=section===block;section.setAttribute("data-rank",first?"primary":"secondary");var buttons=Array.from(section.querySelectorAll("[data-download]"));var match=buttons.filter(function(b){return arch&&b.getAttribute("data-arch")===arch});buttons.forEach(function(b){var on=first&&(match.length?match.indexOf(b)>=0:b.hasAttribute("data-default"));b.classList.toggle("btn-primary",on);b.classList.toggle("btn-lg",first)});if(first)match.reverse().forEach(function(b){b.parentElement.prepend(b)})})}show(/aarch64|arm64/i.test(ua)?"arm64":/linux x86_64/i.test(ua)?"x64":null);if(hints&&hints.getHighEntropyValues)hints.getHighEntropyValues(["architecture"]).then(function(v){var arch=v.architecture==="arm"?"arm64":v.architecture==="x86"?"x64":null;if(arch)show(arch)},function(){})})()`;
 ---
 
 <Layout
@@ -105,94 +138,88 @@ const copyScript = `for(var b of document.querySelectorAll("[data-copy]"))b.addE
       {
         release ? (
           <>
-            <section class="card overflow-hidden shadow-parla-md" aria-labelledby="mac-title">
-              <div class="signature" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </div>
-              <div class="flex flex-col gap-6 p-5 sm:p-8">
-                <div class="flex flex-wrap items-center gap-4">
-                  <span class="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-parla-sunken text-parla-text">
-                    <Monitor size={26} aria-hidden="true" />
-                  </span>
-                  <div class="min-w-[200px] flex-1">
-                    <div class="flex flex-wrap items-center gap-2.5">
-                      <h2 id="mac-title" class="parla-h2">{t.macTitle}</h2>
-                      <span class="chip chip-soft h-[22px]">{t.latest} · {release.version}</span>
-                      <span class="chip h-[22px] border-transparent bg-parla-success-soft text-parla-success">
-                        <ShieldCheck size={13} aria-hidden="true" />{t.signed}
-                      </span>
-                    </div>
-                    <p class="mt-1 text-sm text-parla-muted">{t.macRequirements}</p>
-                  </div>
-                </div>
-
-                <div class="flex flex-wrap gap-2.5">
-                  {
-                    downloads.map((d) => (
-                      <a class={`btn btn-lg ${d.variant === "universal" ? "" : "btn-primary"}`} href={d.url}>
-                        <Download size={17} aria-hidden="true" />{variantLabel[d.variant]}
-                      </a>
-                    ))
-                  }
-                </div>
-                <p class="-mt-3 text-sm text-parla-muted">{t.macArchHint}</p>
-
-                <div class="flex flex-col gap-5">
-                  <p class="text-sm font-semibold">{t.attestationLabel}</p>
-                  {
-                    downloads.map((d) => (
-                      <div>
-                        <p class="text-xs font-semibold text-parla-muted">{d.name}</p>
-                        {d.checksum && (
-                          <div class="mt-2 flex gap-2">
-                            <input
-                              id={`sha-${d.variant}`}
-                              class="input font-mono text-[12.5px] text-parla-muted"
-                              readonly
-                              aria-label={`${t.shaLabel} ${d.name}`}
-                              value={d.checksum}
-                            />
-                            <button class="btn" type="button" data-copy={`sha-${d.variant}`} data-copied-label={t.copied}>
-                              {t.copy}
-                            </button>
+            <div class="flex flex-col gap-7" data-platforms>
+              {
+                platforms.map((platform, index) => {
+                  const primary = index === 0;
+                  return (
+                    <section class="group card overflow-hidden data-[rank=primary]:shadow-parla-md" data-platform={platform.os} data-rank={primary ? "primary" : "secondary"} aria-labelledby={`${platform.os}-title`}>
+                      <div class="signature group-data-[rank=secondary]:hidden" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                      </div>
+                      <div class="flex flex-col gap-6 p-5 sm:p-8 group-data-[rank=secondary]:gap-3 group-data-[rank=secondary]:sm:p-[26px]">
+                        <div class="flex flex-wrap items-center gap-4">
+                          <span class="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-parla-sunken text-parla-text group-data-[rank=secondary]:hidden">
+                            <Monitor size={26} aria-hidden="true" />
+                          </span>
+                          <div class="min-w-[200px] flex-1">
+                            <div class="flex flex-wrap items-center gap-2.5">
+                              <h2 id={`${platform.os}-title`} class="parla-h2 group-data-[rank=secondary]:text-base">{platform.title}</h2>
+                              <span class="chip chip-soft h-[22px]">{t.latest} · {release.version}</span>
+                              {platform.signed ? (
+                                <span class="chip h-[22px] border-transparent bg-parla-success-soft text-parla-success">
+                                  <ShieldCheck size={13} aria-hidden="true" />{t.signed}
+                                </span>
+                              ) : (
+                                <span class="chip h-[22px]">{t.unsigned}</span>
+                              )}
+                            </div>
+                            <p class="mt-1 text-sm text-parla-muted">{platform.requirements}</p>
                           </div>
-                        )}
-                        <div class="mt-2 flex items-start gap-2">
-                          <pre id={`verify-${d.variant}`} class="min-w-0 flex-1 overflow-x-auto rounded-lg border border-parla-line bg-parla-sunken p-3 font-mono text-xs leading-5 text-parla-text"><code>{d.verifyCommand}</code></pre>
-                          <button class="btn" type="button" data-copy={`verify-${d.variant}`} data-copied-label={t.copied}>{t.copy}</button>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2.5">
+                          {platform.files.map((f) => {
+                            const isDefault = f.id !== "universal";
+                            return (
+                              <a class={`btn${primary ? " btn-lg" : ""}${primary && isDefault ? " btn-primary" : ""}`} href={f.url} data-download data-arch={f.arch} data-default={isDefault ? "" : undefined}>
+                                <Download size={17} aria-hidden="true" />{f.label}
+                              </a>
+                            );
+                          })}
+                        </div>
+                        <p class={`-mt-3 text-sm text-parla-muted group-data-[rank=secondary]:mt-0 ${platform.os === "macos" ? "group-data-[rank=secondary]:hidden" : ""}`}>{platform.hint}</p>
+
+                        <div class="flex flex-col gap-5">
+                          <div class="flex flex-col gap-5 group-data-[rank=secondary]:hidden">
+                            <p class="text-sm font-semibold">{t.attestationLabel}</p>
+                            {platform.files.map((f) => (
+                              <div>
+                                <p class="text-xs font-semibold text-parla-muted">{f.name}</p>
+                                {f.checksum && (
+                                  <div class="mt-2 flex gap-2">
+                                    <input
+                                      id={`sha-${f.id}`}
+                                      class="input font-mono text-[12.5px] text-parla-muted"
+                                      readonly
+                                      aria-label={`${t.shaLabel} ${f.name}`}
+                                      value={f.checksum}
+                                    />
+                                    <button class="btn" type="button" data-copy={`sha-${f.id}`} data-copied-label={t.copied}>
+                                      {t.copy}
+                                    </button>
+                                  </div>
+                                )}
+                                <div class="mt-2 flex items-start gap-2">
+                                  <pre id={`verify-${f.id}`} class="min-w-0 flex-1 overflow-x-auto rounded-lg border border-parla-line bg-parla-sunken p-3 font-mono text-xs leading-5 text-parla-text"><code>{f.verifyCommand}</code></pre>
+                                  <button class="btn" type="button" data-copy={`verify-${f.id}`} data-copied-label={t.copied}>{t.copy}</button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          <div class="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm group-data-[rank=secondary]:mt-0">
+                            {release.sumsUrl && <a class={link} href={release.sumsUrl}>{t.checksumLink}</a>}
+                            <a class={link} href={localePath(locale, "/docs/install/")}>{t.installLink}</a>
+                          </div>
                         </div>
                       </div>
-                    ))
-                  }
-                  <div class="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                    {release.sumsUrl && <a class={link} href={release.sumsUrl}>{t.checksumLink}</a>}
-                    <a class={link} href={localePath(locale, "/docs/install/")}>{t.installLink}</a>
-                  </div>
-                </div>
-              </div>
-            </section>
+                    </section>
+                  );
+                })
+              }
+            </div>
             <script is:inline set:html={copyScript} />
-
-            <section class={`${card} flex flex-col gap-3`} aria-labelledby="other-title">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <h2 id="other-title" class="parla-h3">{t.otherPlatformsTitle}</h2>
-                <span class="chip h-[22px]">{t.unsigned}</span>
-              </div>
-              <p class="text-sm text-parla-muted">{t.otherPlatformsText}</p>
-              <div class="flex flex-wrap gap-2.5">
-                {
-                  release.packages.map((p) => (
-                    <a class="btn" href={p.url}>
-                      <Download size={16} aria-hidden="true" />{t.packageLabels[p.kind]}
-                    </a>
-                  ))
-                }
-              </div>
-              <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                {release.sumsUrl && <a class={link} href={release.sumsUrl}>{t.checksumLink}</a>}
-                <a class={link} href={localePath(locale, "/docs/install/")}>{t.installLink}</a>
-              </div>
-            </section>
+            <script is:inline data-platform-detect set:html={platformScript} />
 
             <div class="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <section class={`${card} flex flex-col gap-5`} aria-labelledby="install-title">
