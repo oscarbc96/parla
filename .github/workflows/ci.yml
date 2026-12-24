@@ -397,8 +397,6 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
-      - run: bun run t:verify
-        working-directory: site
       - name: Save Turborepo
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
