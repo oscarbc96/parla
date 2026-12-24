@@ -169,6 +169,9 @@ struct HostStats {
     /// Frames the client sent on its camera section, in arrival order.
     camera: Mutex<Vec<HostVideo>>,
     connected: AtomicBool,
+    /// The remote picture is still: the host sends a keyframe only when the
+    /// client asks for one.
+    still: AtomicBool,
 }
 
 /// One video frame received on the client's camera section.
@@ -320,6 +323,17 @@ async fn audio_host() -> AudioHost {
                             video_mids.push(m.mid);
                         }
                     }
+                    Ok(RtcOutput::Event(RtcEvent::KeyframeRequest(r))) => {
+                        if task_stats.still.load(Ordering::Relaxed)
+                            && let Some(index) = video_mids.iter().position(|m| *m == r.mid)
+                            && let Some(&id) = section_ids.get(index).filter(|id| **id != 0)
+                        {
+                            sections
+                                .entry(r.mid)
+                                .or_insert_with(|| HostSend::new(r.mid, id))
+                                .write(&mut rtc, Instant::now());
+                        }
+                    }
                     Ok(RtcOutput::Event(RtcEvent::MediaData(d))) => {
                         if Some(d.mid) == audio_mid {
                             task_stats.received.fetch_add(1, Ordering::Relaxed);
@@ -336,6 +350,7 @@ async fn audio_host() -> AudioHost {
                 }
             };
             let connected = task_stats.connected.load(Ordering::Relaxed);
+            let still = task_stats.still.load(Ordering::Relaxed);
             let sending = connected && task_stats.sending.load(Ordering::Relaxed);
             let mut wake = tokio::time::Instant::from_std(deadline);
             if sending {
@@ -397,7 +412,7 @@ async fn audio_host() -> AudioHost {
                     if connected && tokio::time::Instant::now() >= next_video {
                         for (index, mid) in video_mids.iter().enumerate().skip(1) {
                             let id = section_ids.get(index).copied().unwrap_or(0);
-                            if id == 0 {
+                            if id == 0 || still {
                                 continue;
                             }
                             let send = sections.entry(*mid).or_insert_with(|| HostSend::new(*mid, id));
@@ -2067,6 +2082,77 @@ async fn a_screen_share_runs_on_a_second_connection() {
         .unwrap();
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     wait_for(|| live.server.leaves() >= 3).await;
+}
+
+#[tokio::test]
+async fn a_still_shared_region_reaches_the_call_and_late_viewers() {
+    let host = audio_host().await;
+    let content_host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content_host.clone()]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    // The only captured frame is encoded before the share is negotiated.
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(crate::video::source::StillSource::input(666, 434)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    let seen = || content_host.stats.camera.lock().unwrap().len();
+    wait_for(|| seen() >= 1).await;
+    {
+        let received = content_host.stats.camera.lock().unwrap();
+        assert!(received[0].keyframe);
+        let shown = decode_frame(&received[0].data);
+        assert_eq!((shown.width, shown.height), (666, 434));
+    }
+
+    // Two viewers ask within the rate limit: the second is answered late,
+    // not dropped, since no later frame would bring it a picture.
+    content_host.request_keyframe();
+    wait_for(|| seen() >= 2).await;
+    content_host.request_keyframe();
+    wait_for(|| seen() >= 3).await;
+    assert!(
+        content_host
+            .stats
+            .camera
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|f| f.keyframe)
+    );
+    live.call.leave();
+}
+
+/// The share's keyframe was sent before this viewer subscribed, and its
+/// picture is still, so no later frame shows the viewer that one is missing.
+#[tokio::test]
+async fn a_viewer_asks_for_the_picture_of_a_still_share() {
+    let mut live = live_video_call().await;
+    live.stats.still.store(true, Ordering::Relaxed);
+    let frames = live.call.frames();
+    let share = tile("att-alice", VideoKind::Screen);
+    live.server
+        .push_index(vec![video_source(3, "att-alice#content", "ext-alice", 600)]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    frames.set_visible(&share, true);
+    wait_ids(&live.server, 1, &[0, 3]).await;
+    let (width, height) = host_size(3);
+    wait_for(|| {
+        frames
+            .take(&share)
+            .is_some_and(|f| (f.width, f.height) == (width, height))
+    })
+    .await;
+    live.call.leave();
 }
 
 #[tokio::test]

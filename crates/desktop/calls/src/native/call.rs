@@ -1122,20 +1122,32 @@ impl Engine {
                 }
             }
 
+            if rtp.ask_for_first_pictures() {
+                rtp.drain(sock).await;
+            }
+
             if let Some(mid) = rtp.peer_keyframe.take()
                 && let Some(v) = video.as_mut()
                 && v.camera_mid() == Some(mid)
                 && let Some(cam) = v.camera.as_mut()
             {
-                // A peer can ask as often as it likes; force at most one
-                // keyframe per sender per second.
+                cam.peer_wants_keyframe = true;
+            }
+            // A peer can ask as often as it likes; force at most one keyframe
+            // per sender per second. An early request waits its turn: on a
+            // still screen no later frame would answer it.
+            let mut keyframe_due = None;
+            if let Some(cam) = video.as_mut().and_then(|v| v.camera.as_mut())
+                && cam.peer_wants_keyframe
+            {
                 let now = Instant::now();
-                if cam
-                    .last_peer_keyframe
-                    .is_none_or(|last| now.duration_since(last) >= PEER_KEYFRAME_INTERVAL)
-                {
-                    cam.last_peer_keyframe = Some(now);
-                    cam.sender.force_keyframe();
+                match cam.last_peer_keyframe.map(|t| t + PEER_KEYFRAME_INTERVAL) {
+                    Some(due) if now < due => keyframe_due = Some(due),
+                    _ => {
+                        cam.peer_wants_keyframe = false;
+                        cam.last_peer_keyframe = Some(now);
+                        cam.sender.force_keyframe();
+                    }
                 }
             }
 
@@ -1169,6 +1181,7 @@ impl Engine {
 
             let mut wake = rtp.deadline;
             wake = wake.min(machine.next_deadline().unwrap_or(wake));
+            wake = wake.min(keyframe_due.unwrap_or(wake));
             if let Some(d) = leave_deadline {
                 wake = wake.min(d);
             }
@@ -1772,6 +1785,7 @@ fn start_camera(
         fps,
         kbps,
         last_peer_keyframe: None,
+        peer_wants_keyframe: false,
     });
     Ok(())
 }
@@ -2044,6 +2058,8 @@ struct Rtp {
     deadline: Instant,
     /// The key of each active receive section's mid.
     video_keys: std::collections::HashMap<Mid, (TileKey, u32)>,
+    /// Receive sections given a stream whose keyframe is not asked for yet.
+    unasked: Vec<Mid>,
     diag_video_data: bool,
     diag_video_unmapped: bool,
     /// The receiver, while any receive section exists (shared with the
@@ -2087,6 +2103,7 @@ impl Rtp {
             tracker: StreamTracker::default(),
             deadline: now,
             video_keys: std::collections::HashMap::new(),
+            unasked: Vec::new(),
             diag_video_data: false,
             diag_video_unmapped: false,
             video_rx: None,
@@ -2183,11 +2200,12 @@ impl Rtp {
         }
     }
 
-    /// Asks the peer for a keyframe on `mid` (a PLI).
-    fn request_keyframe(&mut self, mid: Mid) {
-        if let Some(mut w) = self.rtc.writer(mid) {
-            let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
-        }
+    /// Asks the peer for a keyframe on `mid` (a PLI). False when the section
+    /// has no known source to ask.
+    fn request_keyframe(&mut self, mid: Mid) -> bool {
+        self.rtc
+            .writer(mid)
+            .is_some_and(|mut w| w.request_keyframe(None, KeyframeRequestKind::Pli).is_ok())
     }
 
     /// Remembers the sections the peer accepted: which mid carries which
@@ -2207,8 +2225,34 @@ impl Rtp {
                 rx.reset(&old.0);
             }
         }
+        self.unasked.retain(|mid| keys.contains_key(mid));
+        for (mid, new) in &keys {
+            if self.video_keys.get(mid) != Some(new) && !self.unasked.contains(mid) {
+                self.unasked.push(*mid);
+            }
+        }
         self.video_keys = keys;
         self.expect_tracks();
+    }
+
+    /// Asks once for a keyframe on every newly received stream. Its first one
+    /// can arrive before the section is mapped to its tile (it is dropped
+    /// then), and a still shared screen sends no later frame that would show
+    /// one is missing. A stream whose source is not known yet is asked later.
+    /// True when it asked for any.
+    fn ask_for_first_pictures(&mut self) -> bool {
+        if self.unasked.is_empty() || !self.connected {
+            return false;
+        }
+        let mut asked = false;
+        for mid in std::mem::take(&mut self.unasked) {
+            if self.request_keyframe(mid) {
+                asked = true;
+            } else {
+                self.unasked.push(mid);
+            }
+        }
+        asked
     }
 
     /// Puts str0m and the video state back to what the peer last accepted
@@ -2429,6 +2473,8 @@ struct Camera {
     kbps: u32,
     /// When a peer PLI/FIR last forced a keyframe.
     last_peer_keyframe: Option<Instant>,
+    /// A peer asked for a keyframe that is not forced yet.
+    peer_wants_keyframe: bool,
 }
 
 /// The call's video: what the meeting offers, what the window shows, the
