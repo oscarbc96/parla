@@ -529,7 +529,7 @@ fn card_hover(name: &str, at: (f32, f32)) {
 }
 
 #[test]
-fn plugin_link_preview_card_hover() {
+fn plugin_link_preview_hover() {
     card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
 }
 
