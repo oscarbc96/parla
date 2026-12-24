@@ -15,7 +15,7 @@ use futures::channel::mpsc::UnboundedSender;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
 use sign_in::{Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText};
-use sign_in::{HostTask, HostWindow, SignIn, SignInHost, SignInResult};
+use sign_in::{HostTask, HostWindow, ProviderLogo, SignIn, SignInHost, SignInResult};
 use slack_auth::webview::{AdderWebview, CaptureFailure, CaptureState, run_capture_with};
 
 pub use finish::{complete_capture, sign_out};
@@ -148,6 +148,12 @@ impl SignIn for SlackSignIn {
 
     fn provider_description(&self) -> Option<SignInText> {
         Some(text("signin-provider-description"))
+    }
+
+    fn provider_logo(&self) -> Option<ProviderLogo> {
+        Some(ProviderLogo::Svg(include_bytes!(
+            "../../assets/provider-logo.svg"
+        )))
     }
 
     fn provider_capabilities(&self) -> &'static [Capability] {

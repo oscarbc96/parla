@@ -45,7 +45,8 @@ Parla has one design system. Its source of truth is
 7. **Brand.** The logo is `assets/brand/logo.svg`; its colours come from the
    theme's `logo.*` tokens. Navy `#211E4C`, amber `#FFA611`, orange `#FE6129`,
    coral `#FD3459` live only in the tokens file. No Slack logos, colours,
-   icons, fonts or sounds.
+   icons, fonts or sounds, except a provider's official logo, shipped in its own
+   crate, to identify that provider (picker, account badge).
 8. **Accessibility.** Text meets WCAG AA contrast on its ground in both
    themes; every interactive element is reachable by keyboard and shows the
    `border.focus` ring; icons that act have an accessible label; nothing is
