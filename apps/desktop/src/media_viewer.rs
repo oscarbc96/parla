@@ -22,7 +22,9 @@ pub use pdf::PdfFailure;
 use ::media::{ViewerCache, ViewerState, clipboard_image};
 use components::clip::{ClipControl, ClipController, ClipHandoff, ClipKey, PlayerFactory};
 use components::controls::{ButtonKind, button_frame, icon_button, on_activate_app};
-use components::media_viewer::{Gallery, ViewState, ViewerItem, source};
+use components::media_viewer::{
+    Gallery, ViewState, ViewerItem, ZOOM_IN_ICON, ZOOM_OUT_ICON, source,
+};
 use components::{Icon, IconName};
 use domain::{FileKind, FileRef, MessageId};
 use gpui::{
@@ -741,7 +743,7 @@ impl Render for MediaViewer {
             .bg(tokens.viewer_control_hover)
             .child(action(
                 "media-viewer-zoom-out",
-                IconName::ChevDown,
+                ZOOM_OUT_ICON,
                 t!(l, "media-viewer-zoom-out").into_owned(),
                 &colors,
                 &this,
@@ -758,7 +760,7 @@ impl Render for MediaViewer {
             )
             .child(action(
                 "media-viewer-zoom-in",
-                IconName::Plus,
+                ZOOM_IN_ICON,
                 t!(l, "media-viewer-zoom-in").into_owned(),
                 &colors,
                 &this,
