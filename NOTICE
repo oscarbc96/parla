@@ -23,6 +23,8 @@ Everything below was made for Parla and is licensed like the code
 - assets/icons/ui: original 24 px line icons, drawn for Parla.
 - assets/icons/app, assets/icons/tray, assets/brand: the Parla logo and the
   app and tray icons generated from it.
+- assets/screenshots: pictures of Parla with an invented workspace, used in the
+  README.
 - assets/themes: the built-in Parla Light, Parla Dark and Parla High Contrast
   themes.
 - assets/keymaps: the default macOS, Linux and Windows keymaps.
