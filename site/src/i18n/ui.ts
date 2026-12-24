@@ -154,8 +154,10 @@ export interface Ui {
     installLink: string;
     otherPlatformsTitle: string;
     otherPlatformsText: string;
-    /** Tag next to Windows and Linux. */
-    later: string;
+    /** Badge next to Windows and Linux. */
+    unsigned: string;
+    /** Download buttons of the Windows installers and Linux packages. */
+    packageLabels: Record<import("@/lib/release").PackageKind, string>;
     noRelease: string;
     noReleaseText: string;
     releasesLink: string;

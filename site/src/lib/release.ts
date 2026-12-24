@@ -10,12 +10,26 @@ export const macVariants: MacVariant[] = ["arm64", "x86_64", "universal"];
 /** The dmg URL of each variant a release published. */
 export type MacDmgs = Partial<Record<MacVariant, string>>;
 
+/** The Windows installers and Linux packages a release can publish, in page order. */
+const packageSuffixes = {
+  windowsX64: "-windows-x86_64-setup.exe",
+  windowsArm64: "-windows-arm64-setup.exe",
+  debX64: "-linux-x86_64.deb",
+  debArm64: "-linux-arm64.deb",
+  appImageX64: "-linux-x86_64.AppImage",
+  appImageArm64: "-linux-arm64.AppImage",
+};
+
+export type PackageKind = keyof typeof packageSuffixes;
+
 export interface LatestRelease {
   version: string;
   /** The universal dmg: every release has one. */
   dmgUrl: string;
   /** Every dmg the release published; older releases have the universal one only. */
   dmgs: MacDmgs;
+  /** The Windows and Linux downloads this release published. */
+  packages: { kind: PackageKind; url: string }[];
   sumsUrl: string;
   date: string;
 }
@@ -113,6 +127,15 @@ function pickDmgs(assets: ReleaseAsset[]): MacDmgs {
     if (url) dmgs[variant] = url;
   }
   return dmgs;
+}
+
+function pickPackages(assets: ReleaseAsset[]): LatestRelease["packages"] {
+  return (Object.keys(packageSuffixes) as PackageKind[]).flatMap((kind) => {
+    const url = pickAsset(assets, (name) =>
+      name.endsWith(packageSuffixes[kind]),
+    );
+    return url ? [{ kind, url }] : [];
+  });
 }
 
 /**
@@ -334,7 +357,8 @@ export async function latestRelease(
         (name) => name === "SHA256SUMS" || name.endsWith("SHA256SUMS"),
       ) ?? "";
     const date = data.published_at ?? data.created_at ?? "";
-    return { version, dmgUrl, dmgs, sumsUrl, date };
+    const packages = pickPackages(assets);
+    return { version, dmgUrl, dmgs, packages, sumsUrl, date };
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
     if (code !== "ENOENT") warn("could not read the release data", error);

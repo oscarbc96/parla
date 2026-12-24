@@ -173,6 +173,27 @@ const copyScript = `for(var b of document.querySelectorAll("[data-copy]"))b.addE
             </section>
             <script is:inline set:html={copyScript} />
 
+            <section class={`${card} flex flex-col gap-3`} aria-labelledby="other-title">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h2 id="other-title" class="parla-h3">{t.otherPlatformsTitle}</h2>
+                <span class="chip h-[22px]">{t.unsigned}</span>
+              </div>
+              <p class="text-sm text-parla-muted">{t.otherPlatformsText}</p>
+              <div class="flex flex-wrap gap-2.5">
+                {
+                  release.packages.map((p) => (
+                    <a class="btn" href={p.url}>
+                      <Download size={16} aria-hidden="true" />{t.packageLabels[p.kind]}
+                    </a>
+                  ))
+                }
+              </div>
+              <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                {release.sumsUrl && <a class={link} href={release.sumsUrl}>{t.checksumLink}</a>}
+                <a class={link} href={localePath(locale, "/docs/install/")}>{t.installLink}</a>
+              </div>
+            </section>
+
             <div class="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <section class={`${card} flex flex-col gap-5`} aria-labelledby="install-title">
                 <h2 id="install-title" class="parla-h3">{t.installTitle}</h2>
@@ -195,14 +216,6 @@ const copyScript = `for(var b of document.querySelectorAll("[data-copy]"))b.addE
               </section>
 
               <div class="flex flex-col gap-5">
-                <section class={`${card} flex flex-col gap-2.5`} aria-labelledby="other-title">
-                  <div class="flex items-center gap-2.5">
-                    <h2 id="other-title" class="parla-h3">{t.otherPlatformsTitle}</h2>
-                    <span class="chip h-[22px]">{t.later}</span>
-                  </div>
-                  <p class="text-sm text-parla-muted">{t.otherPlatformsText}</p>
-                </section>
-
                 <section class={`${card} flex flex-col gap-2.5`} aria-labelledby="build-title">
                   <h2 id="build-title" class="parla-h3">{t.buildTitle}</h2>
                   <p class="text-sm text-parla-muted">{t.buildText}</p>

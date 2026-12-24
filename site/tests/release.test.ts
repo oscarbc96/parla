@@ -72,7 +72,9 @@ describe("latestRelease", () => {
 
   test("offers the Windows installers and the Linux packages", async () => {
     const release = await latestRelease("tests/fixtures/release.json");
-    expect(release!.packages.map((p) => [p.kind, p.url.split("/").pop()])).toEqual([
+    expect(
+      release!.packages.map((p) => [p.kind, p.url.split("/").pop()]),
+    ).toEqual([
       ["windowsX64", "Parla-0.1.0-windows-x86_64-setup.exe"],
       ["windowsArm64", "Parla-0.1.0-windows-arm64-setup.exe"],
       ["debX64", "Parla-0.1.0-linux-x86_64.deb"],
@@ -200,7 +202,8 @@ describe("released platforms and plugins", () => {
   });
 
   test("no page says installers come later or that plugins are planned", async () => {
-    const stale = /installers later|Windows and Linux follow|Planned:|instaladores (llegarán|más adelante)|Previsto:|instal·ladors (arribaran|més endavant)|Després arriben|Después llegan|Previst:/;
+    const stale =
+      /installers later|Windows and Linux follow|Planned:|instaladores (llegarán|más adelante)|Previsto:|instal·ladors (arribaran|més endavant)|Després arriben|Después llegan|Previst:/;
     for (const out of [releaseOut, noReleaseOut]) {
       for (const prefix of locales) {
         for (const page of ["index.html", "downloads/index.html"]) {
@@ -212,7 +215,11 @@ describe("released platforms and plugins", () => {
 
   test("home describes the released plugins", async () => {
     const html = await read(releaseOut, "index.html");
-    for (const name of ["GIF search", "GitHub, Linear, Jira and Notion", "Excalidraw"]) {
+    for (const name of [
+      "GIF search",
+      "GitHub, Linear, Jira and Notion",
+      "Excalidraw",
+    ]) {
       expect(html).toContain(name);
     }
   });
@@ -456,6 +463,7 @@ describe("releaseChecksum", () => {
         "https://example.test/download/Parla-0.1.0-macos-universal.dmg",
       arm64: "https://example.test/download/Parla-0.1.0-macos-arm64.dmg",
     },
+    packages: [],
     sumsUrl,
     date: "",
   });
