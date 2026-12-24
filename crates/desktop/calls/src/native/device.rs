@@ -14,7 +14,9 @@ use super::resample::Resampler;
 use super::ring::Ring;
 use crate::video::capture::Permission;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{
+    Device, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -121,9 +123,26 @@ fn names(devices: Option<impl Iterator<Item = Device>>) -> Vec<String> {
     out
 }
 
-/// The error callback of every stream: hands failures to `report`.
+/// Whether a stream error means the stream no longer delivers audio. cpal also
+/// sends notices about a stream that goes on: a buffer missed under load, a
+/// default device that moved (the stream follows it) and a refused
+/// real-time priority. Reopening for those cuts the audio and, once the reopen
+/// budget is spent, blames a working device.
+fn stream_failed(kind: ErrorKind) -> bool {
+    !matches!(
+        kind,
+        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+    )
+}
+
+/// The error callback of every stream: hands failures to `report`. Notices are
+/// dropped without allocating, since an overload arrives on the audio thread.
 pub(super) fn report_failures(mut report: impl FnMut(String)) -> impl FnMut(cpal::Error) {
-    move |e| report(e.to_string())
+    move |e| {
+        if stream_failed(e.kind()) {
+            report(e.to_string());
+        }
+    }
 }
 
 /// The default microphone.
@@ -462,7 +481,7 @@ mod permission_tests {
 #[cfg(test)]
 mod stream_error_tests {
     use super::*;
-    use cpal::{Error, ErrorKind};
+    use cpal::Error;
 
     fn reported(kind: ErrorKind) -> usize {
         let mut count = 0;
