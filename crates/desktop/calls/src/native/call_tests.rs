@@ -435,14 +435,18 @@ async fn audio_host() -> AudioHost {
                                     };
                                     let mut send = HostSend::new(*mid, id);
                                     send.time = old.time;
-                                    rtc.direct_api()
-                                        .reset_stream_tx(
-                                            *mid,
-                                            None,
-                                            (1_000_000 + id).into(),
-                                            Some((2_000_000 + id).into()),
-                                        )
-                                        .expect("a new source");
+                                    // Not `reset_stream_tx`: str0m would go on
+                                    // looking for keyframe requests under the
+                                    // old source and drop them.
+                                    let mut api = rtc.direct_api();
+                                    let old = api.stream_tx_by_mid(*mid, None).map(|tx| tx.ssrc());
+                                    api.remove_stream_tx(old.expect("a source"));
+                                    api.declare_stream_tx(
+                                        (1_000_000 + id).into(),
+                                        Some((2_000_000 + id).into()),
+                                        *mid,
+                                        None,
+                                    );
                                     send.write(&mut rtc, Instant::now());
                                     sections.insert(*mid, send);
                                 }
