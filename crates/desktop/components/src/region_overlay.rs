@@ -637,6 +637,41 @@ impl Render for RegionOverlay {
                     .h(pt(r.height)),
             );
 
+        // The hole's corners follow the frame's: in each, a thick rounded
+        // border clipped to the corner square dims what is outside the arc.
+        let radius = metrics::RADIUS_LG.as_f32();
+        for (low_x, low_y) in [(true, true), (false, true), (true, false), (false, false)] {
+            let x = if low_x {
+                r.x as f32
+            } else {
+                right as f32 - radius
+            };
+            let y = if low_y {
+                r.y as f32
+            } else {
+                bottom as f32 - radius
+            };
+            let out = |low: bool| ptf(if low { -radius } else { -2.0 * radius });
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(ptf(x))
+                    .top(ptf(y))
+                    .size(metrics::RADIUS_LG)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .left(out(low_x))
+                            .top(out(low_y))
+                            .size(ptf(radius * 4.0))
+                            .rounded(ptf(radius * 2.0))
+                            .border(metrics::RADIUS_LG)
+                            .border_color(tokens.bg_overlay),
+                    ),
+            );
+        }
+
         let size = t!(l, "region-size", width = r.width, height = r.height).into_owned();
         let selection_label =
             t!(l, "region-selection", width = r.width, height = r.height).into_owned();
