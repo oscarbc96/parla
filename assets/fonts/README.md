@@ -11,7 +11,7 @@ design weights (400/500/600/700) render on a machine without Inter installed.
 The visual test harness renders from the same bytes.
 
 - JetBrains Mono Regular (`JetBrainsMono-Regular.ttf`, SIL OFL 1.1 text in
-  `JetBrainsMono-OFL.txt`), unmodified. Only the browser app loads it
-  (`mise run web:build` lists it in the dist), so code text is monospace there
-  without system fonts; the desktop app uses the system's. The visual tests
-  embed the same file.
+  `JetBrainsMono-OFL.txt`), unmodified. The default code font: the
+  desktop app registers it at start-up and the browser app loads it
+  (`mise run web:build` lists it in the dist), so code text is monospace on a
+  machine without it. The visual tests embed the same file.

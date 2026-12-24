@@ -1,8 +1,8 @@
-//! The bundled Inter faces (SIL OFL 1.1): `assets/fonts`, see its README.
+//! The bundled faces (SIL OFL 1.1): `assets/fonts`, see its README.
 //!
-//! The default UI font is "Inter". The app registers these at start-up and
-//! the visual harness shapes from the same bytes, so every design weight
-//! renders the same on a machine without Inter installed.
+//! The default UI font is "Inter" and the default code font "JetBrains Mono".
+//! The app registers these at start-up and the visual harness shapes from the
+//! same bytes, so text renders the same on a machine without them installed.
 
 /// Inter Regular (400), upright.
 pub const INTER_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
@@ -15,11 +15,16 @@ pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter
 /// Inter Bold (700).
 pub const INTER_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Bold.ttf");
 
-/// Every bundled Inter face, in the order the text system registers them.
-pub const INTER_FACES: [&[u8]; 5] = [
+/// JetBrains Mono Regular (400), for code.
+pub const JETBRAINS_MONO_REGULAR: &[u8] =
+    include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
+
+/// Every bundled face, in the order the app registers them.
+pub const BUNDLED_FACES: &[&[u8]] = &[
     INTER_REGULAR,
     INTER_ITALIC,
     INTER_MEDIUM,
     INTER_SEMIBOLD,
     INTER_BOLD,
+    JETBRAINS_MONO_REGULAR,
 ];
