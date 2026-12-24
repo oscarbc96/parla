@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use domain::test_support::demo::{CONVERSATION, NAME, SEARCH, demo_workspace, thread_root};
+use domain::test_support::demo::{
+    CALL_SHARER, CONVERSATION, NAME, SEARCH, demo_workspace, live_call, thread_root,
+};
 use domain::test_support::{FakeFactory, cid};
 use domain::{ChatProvider, ConversationKind, ProviderFactory};
 use futures::executor::block_on;
@@ -83,4 +85,20 @@ fn every_conversation_has_messages_and_search_finds_some() {
     for h in hits.items {
         assert!(h.message.text.to_lowercase().contains(SEARCH));
     }
+}
+
+#[test]
+fn a_call_with_a_shared_screen_can_run_in_the_open_conversation() {
+    let p = demo_workspace(NOW);
+    let caps = p.capabilities();
+    assert!(caps.live_calls && caps.call_surface && caps.native_calls);
+    let call = live_call(NOW);
+    assert_eq!(call.conversation, cid(CONVERSATION));
+    assert!(call.started < NOW);
+    assert!(call.participants.len() >= 3);
+    let b = block_on(p.bootstrap()).unwrap();
+    for user in call.participants.iter() {
+        assert!(b.members.iter().any(|m| m.id == *user), "{user:?}");
+    }
+    assert!(call.participants.iter().any(|u| *u.0 == *CALL_SHARER));
 }
