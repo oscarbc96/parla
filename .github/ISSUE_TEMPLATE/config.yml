@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions and help
+  - name: Documentation
     url: https://oscarbc96.github.io/parla/docs/
     about: Read the documentation before you open an issue.
+  - name: Ask a question
+    url: https://github.com/oscarbc96/parla/discussions/new?category=q-a
+    about: Get help with installing, signing in or using Parla.
+  - name: Share how Parla works for you
+    url: https://github.com/oscarbc96/parla/discussions/new?category=ideas
+    about: Tell us what keeps you on another client, or what you would change.
