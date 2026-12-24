@@ -612,3 +612,92 @@ fn a_filled_stage_centres_the_grid_vertically_for_any_count(cx: &mut TestAppCont
         );
     }
 }
+
+/// A filled stage told it has more room than it gets, as when the chat panel
+/// takes part of the call window.
+struct Narrowed {
+    model: VideoStageModel,
+    told: gpui::Size<gpui::Pixels>,
+    real_width: gpui::Pixels,
+}
+
+impl Render for Narrowed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.model.content(cx);
+        gpui::div()
+            .h_full()
+            .w(self.real_width)
+            .flex()
+            .flex_col()
+            .child(video_stage(content, |_| None, self.told, cx))
+    }
+}
+
+/// A grid taller than its stage starts at the top (no tile above the stage)
+/// and scrolls to its last item.
+fn assert_top_aligned_and_scrolls(
+    cx: &mut TestAppContext,
+    count: usize,
+    window: gpui::Size<gpui::Pixels>,
+    real_width: gpui::Pixels,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut cameras: Vec<VideoTileModel> =
+        (1..count).map(|i| tile(&i.to_string(), false)).collect();
+    cameras.push(own());
+    let model = VideoStageModel {
+        cameras,
+        screen: None,
+        fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Narrowed {
+        model,
+        told: gpui::size(window.width, window.height),
+        real_width,
+    });
+    vcx.simulate_resize(window);
+    vcx.run_until_parked();
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    assert!(
+        grid.size.height > stage.size.height,
+        "the case overflows: grid {grid:?}, stage {stage:?}"
+    );
+    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert!(
+        first.top() >= stage.top(),
+        "the first tile is cut: {first:?}"
+    );
+
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: stage.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-5000.0))),
+        source: gpui::ScrollSource::Pointer,
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    assert!(
+        grid.bottom() <= stage.bottom(),
+        "the end is out of reach: grid {grid:?}, stage {stage:?}"
+    );
+}
+
+#[gpui::test]
+fn a_grid_taller_than_the_stage_beside_the_chat_starts_at_the_top_and_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let window = gpui::size(px(1280.0), px(600.0));
+    assert_top_aligned_and_scrolls(cx, 4, window, window.width - metrics::LAYOUT_DETAIL_PANEL);
+}
+
+#[gpui::test]
+fn a_grid_pushed_over_by_the_more_item_starts_at_the_top_and_scrolls(cx: &mut TestAppContext) {
+    let window = gpui::size(px(1000.0), px(600.0));
+    assert_top_aligned_and_scrolls(cx, MAX_VIDEO_TILES + 3, window, window.width);
+}
