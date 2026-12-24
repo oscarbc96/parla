@@ -2,7 +2,7 @@
 //! screenshot needs. Compiled only with the `fixture` feature.
 
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, EventSender, Participant, RemoteVideo};
@@ -34,9 +34,7 @@ const TRIES: usize = 200;
 pub fn now() -> u64 {
     static NOW: OnceLock<u64> = OnceLock::new();
     *NOW.get_or_init(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
+        u64::try_from(domain::Now::now(&domain::SystemNow).as_second()).unwrap_or(0)
     })
 }
 
