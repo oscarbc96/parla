@@ -832,8 +832,10 @@ pub fn video_stage_full(
         .gap(metrics::SPACE_3)
         .max_w_full();
     if content.fill {
-        grid = grid.justify_center();
-        stage = stage.justify_center();
+        // Auto margins centre a grid that fits and collapse for a taller
+        // one, which then starts at the top and scrolls.
+        grid = grid.justify_center().flex_none().my_auto();
+        stage = stage.min_h_0();
     } else {
         // The rows that do not fit in the capped stage scroll.
         grid = grid
@@ -862,6 +864,19 @@ pub fn video_stage_full(
                 .child(content.more_label.clone()),
         );
     }
+    let grid = if content.fill {
+        div()
+            .id("video-grid-scroll")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(grid)
+            .into_any_element()
+    } else {
+        grid.into_any_element()
+    };
     stage.child(grid).children(layout_toggle)
 }
 
