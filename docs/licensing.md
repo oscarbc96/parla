@@ -157,3 +157,4 @@ bun test scripts/licensing.test.ts
 `deny.toml` and `about.toml` must stay in step: a new licence in the graph is
 added to both (and documented here), and an allow entry no crate uses any more
 is removed. `cargo deny check` warns about unused allowances.
+
