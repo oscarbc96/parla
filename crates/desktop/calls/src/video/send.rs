@@ -17,10 +17,10 @@ use super::capture::{
     self, CameraRequest, CaptureEvent, CaptureEvents, ScreenRequest, ScreenTarget,
 };
 use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs};
-use super::frame::I420Frame;
+use super::frame::{I420Frame, Painter};
 use super::source::{SyntheticSource, VideoSource};
 use super::{CAMERA_FPS, CAMERA_KBPS, SCREEN_FPS, SCREEN_KBPS, VideoError};
-use crate::frames::{TileKey, VideoFrame, VideoFrames};
+use crate::frames::{TileKey, VideoFrames};
 
 /// Events queued to the sender thread; capture wake-ups coalesce.
 const EVENTS: usize = 8;
@@ -310,7 +310,7 @@ pub struct VideoSender {
 
 impl VideoSender {
     /// Returns at once; `Started` or `Failed` arrives through `out`. `preview`: when given, every captured frame whose tile is wanted
-    /// (`frames.wants(key)`) is converted to BGRA and put there before encoding (the self view).
+    /// (`frames.wants(key)`) is made a picture ([`Painter`]) and put there before encoding (the self view).
     pub fn start(
         input: VideoInput,
         codecs: Arc<dyn VideoCodecs>,
@@ -539,6 +539,7 @@ fn run_sender(run: Run<'_>) {
     }
     out(SenderEvent::Started { width, height });
 
+    let mut painter = Painter::default();
     let mut first = true;
     let mut last_timestamp = 0u64;
     let mut applied_kbps = settings.bitrate_kbps;
@@ -560,15 +561,7 @@ fn run_sender(run: Run<'_>) {
                     if let Some((frames, key)) = &preview
                         && frames.wants(key)
                     {
-                        let bgra = frame.to_bgra();
-                        frames.put(
-                            key,
-                            VideoFrame {
-                                width: bgra.width,
-                                height: bgra.height,
-                                bgra: bgra.data,
-                            },
-                        );
+                        frames.put(key, painter.picture(&frame));
                     }
                     let wanted_kbps = bitrate.load(Ordering::Acquire).max(1);
                     if wanted_kbps != applied_kbps {
@@ -736,7 +729,11 @@ mod tests {
         }
         let preview = preview.expect("a preview frame");
         assert_eq!((preview.width, preview.height), (64, 36));
-        assert_eq!(preview.bgra.len(), 64 * 36 * 4);
+        #[cfg(target_os = "macos")]
+        assert!(
+            matches!(preview.pixels, crate::frames::FramePixels::Surface(_)),
+            "the GPU converts the self view"
+        );
 
         frames.set_visible(&key, false);
         let _ = frames.take(&key);
@@ -1063,7 +1060,6 @@ mod tests {
         }
         let got = got.unwrap_or_else(|| panic!("no decoded frame after {pushed} pushes"));
         assert_eq!((got.width, got.height), (320, 180));
-        assert_eq!(got.bgra.len(), 320 * 180 * 4);
         assert!(sender.stop_within(Duration::from_secs(2)));
         assert!(receiver.stop_within(Duration::from_secs(2)));
     }

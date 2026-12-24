@@ -71,14 +71,7 @@ impl DeviceCheck for Fake {
         self.0.previews.fetch_add(1, Ordering::SeqCst);
         match *self.0.answer.lock().unwrap() {
             Answer::Run => {
-                frames.put(
-                    &TileKey::own(),
-                    VideoFrame {
-                        width: 4,
-                        height: 2,
-                        bgra: vec![200; 32],
-                    },
-                );
+                frames.put(&TileKey::own(), VideoFrame::bgra(4, 2, vec![200; 32]));
             }
             Answer::Deny => on_end(CheckEnd::Denied),
         }

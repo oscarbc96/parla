@@ -8,7 +8,7 @@
 //! need that); a source one pixel wider or taller loses its last column or
 //! row.
 
-use crate::video::VideoError;
+use crate::video::{I420Frame, VideoError};
 
 /// How the luma and chroma of a YCbCr source are scaled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +130,58 @@ pub fn nv12_to_i420(
                 }
             }
             deinterleave(uv, uv_stride, w, h, u_out, v_out, |c| c_lut[usize::from(c)]);
+        }
+    }
+    Ok(())
+}
+
+/// Writes a packed video-range I420 frame as biplanar NV12 with row strides,
+/// widened to full range when `range` asks for it. Plain integer arithmetic
+/// rather than tables, so it compiles to SIMD.
+pub fn i420_to_nv12(
+    frame: &I420Frame,
+    range: Range,
+    y: &mut [u8],
+    y_stride: usize,
+    uv: &mut [u8],
+    uv_stride: usize,
+) -> Result<(), VideoError> {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let short = |plane: &[u8], stride: usize, rows: usize| {
+        stride < w || plane.len() < (rows - 1) * stride + w
+    };
+    if short(y, y_stride, h) || short(uv, uv_stride, h / 2) {
+        return Err(VideoError::Frame(format!(
+            "NV12 planes of {} and {} bytes are short for {w}x{h}",
+            y.len(),
+            uv.len()
+        )));
+    }
+    // 16.16 fixed point: 255/219 and 255/224, rounded to nearest.
+    let luma = |v: u8| ((i32::from(v) - 16) * 76_309 + 32_768 >> 16).clamp(0, 255) as u8;
+    let chroma = |v: u8| ((i32::from(v) - 128) * 74_606 + 8_421_376 >> 16).clamp(0, 255) as u8;
+    for (dst, src) in y.chunks_mut(y_stride).zip(frame.y().chunks_exact(w)) {
+        match range {
+            Range::Video => dst[..w].copy_from_slice(src),
+            Range::Full => dst[..w]
+                .iter_mut()
+                .zip(src)
+                .for_each(|(d, &s)| *d = luma(s)),
+        }
+    }
+    let rows = frame
+        .u()
+        .chunks_exact(w / 2)
+        .zip(frame.v().chunks_exact(w / 2));
+    for (dst, (u, v)) in uv.chunks_mut(uv_stride).zip(rows) {
+        let pairs = dst[..w]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(u.iter().zip(v));
+        match range {
+            Range::Video => pairs.for_each(|(d, (&u, &v))| *d = [u, v]),
+            Range::Full => pairs.for_each(|(d, (&u, &v))| *d = [chroma(u), chroma(v)]),
         }
     }
     Ok(())

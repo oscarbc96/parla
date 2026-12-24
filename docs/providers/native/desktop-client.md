@@ -401,10 +401,17 @@ In a relay call (C-5c):
   split: 48 kbit/s kept for audio, the rest to the camera or the screen, or
   two fifths and three fifths when both run.
 - Decoded frames reach the window through one latest-frame slot per tile
-  (`calls::frames`): converted to BGRA only for the tiles the window shows,
-  a newer frame replaces an unread one, one coalesced wake-up per batch, no
-  timer. The window turns the buffer into the tile's image without a copy and
-  drops the image it replaced from the sprite atlas.
+  (`calls::frames`), only for the tiles the window shows: a newer frame
+  replaces an unread one, one coalesced wake-up per batch, no timer.
+  On macOS the frame stays YUV: VideoToolbox decodes into a full range NV12
+  `CVPixelBuffer` (`calls::video::PixelSurface`), the window paints it as a
+  surface and the GPU's shader converts it, so no pixel is touched on the
+  CPU. That shader knows BT.601 only, so the decoder has VideoToolbox bring a
+  stream tagged BT.709 to BT.601 first. The self view copies its I420 frame
+  into a pooled buffer of the same kind. Elsewhere, or when no buffer can be
+  made, `I420Frame::to_bgra` converts on the CPU in a loop the compiler
+  vectorises; the window turns that buffer into the tile's image without a
+  copy and drops the image it replaced from the sprite atlas.
 - The app's `video` feature (`parla/video`, passing through to
   `calls/video`) is off by default; without it a call offers no camera or
   screen buttons. `call_manager::video_source` is the one place the app

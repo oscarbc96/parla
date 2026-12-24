@@ -3,7 +3,7 @@
 //!
 //! The video threads put a frame into a tile's slot only while the window
 //! shows that tile ([`VideoFrames::set_visible`]): a hidden tile costs no
-//! BGRA conversion and no upload. A newer frame replaces an unread one, so a
+//! picture (no conversion, no buffer) and no upload. A newer frame replaces an unread one, so a
 //! slow window drops frames instead of growing memory, and the media threads
 //! never wait for it. Each put wakes the window once (a coalesced wake-up on
 //! a one-slot channel); the window then takes the frames it shows. Rendering
@@ -65,14 +65,33 @@ impl TileKey {
     }
 }
 
-/// One decoded frame as the window paints it: BGRA, rows top to bottom, no
-/// padding (`width * height * 4` bytes). Moved, never copied, into the
-/// window's image.
+/// One decoded frame as the window paints it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
-    pub bgra: Vec<u8>,
+    pub pixels: FramePixels,
+}
+
+/// The pixels of a [`VideoFrame`]. Moved, never copied, into the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FramePixels {
+    /// BGRA, rows top to bottom, no padding (`width * height * 4` bytes):
+    /// where GPUI has no way to paint YUV planes.
+    Bgra(Vec<u8>),
+    /// Full-range BT.601 NV12 the GPU converts while it paints.
+    #[cfg(target_os = "macos")]
+    Surface(crate::video::PixelSurface),
+}
+
+impl VideoFrame {
+    pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels: FramePixels::Bgra(bgra),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -250,11 +269,7 @@ mod tests {
     use futures::StreamExt as _;
 
     fn frame(v: u8) -> VideoFrame {
-        VideoFrame {
-            width: 2,
-            height: 2,
-            bgra: vec![v; 16],
-        }
+        VideoFrame::bgra(2, 2, vec![v; 16])
     }
 
     #[test]
@@ -286,11 +301,7 @@ mod tests {
         );
         assert!(rx.try_recv().is_err(), "and only one");
         f.begin_read();
-        assert_eq!(
-            f.take(&k).map(|f| f.bgra[0]),
-            Some(5),
-            "a slot, not a queue"
-        );
+        assert_eq!(f.take(&k), Some(frame(5)), "a slot, not a queue");
         assert_eq!(f.take(&k), None);
         f.put(&k, frame(6));
         assert_eq!(futures::executor::block_on(rx.next()), Some(()));

@@ -87,7 +87,7 @@ pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageC
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use ai_page::{AiChange, AiStatus};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
-pub use device_tests::TestState;
+pub use device_tests::{TestState, video_picture};
 pub use gif_page::{
     GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginBlocks,
     PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,

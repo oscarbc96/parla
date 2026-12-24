@@ -216,11 +216,7 @@ fn streams(users: &[&str]) -> Vec<RemoteVideo> {
 }
 
 fn frame(v: u8) -> VideoFrame {
-    VideoFrame {
-        width: 2,
-        height: 2,
-        bgra: vec![v; 16],
-    }
+    VideoFrame::bgra(2, 2, vec![v; 16])
 }
 
 /// How many times the open call window's shell has rendered.
@@ -697,11 +693,7 @@ async fn a_shared_screen_leaves_the_controls_inside_the_window(cx: &mut TestAppC
     cx.run_until_parked();
     assert!(r.engine.frames().put(
         &screen,
-        VideoFrame {
-            width: 1600,
-            height: 900,
-            bgra: vec![0; 1600 * 900 * 4],
-        }
+        VideoFrame::bgra(1600, 900, vec![0; 1600 * 900 * 4])
     ));
     cx.run_until_parked();
     let vcx = window_context(cx);

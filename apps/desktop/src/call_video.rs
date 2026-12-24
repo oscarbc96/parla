@@ -6,18 +6,19 @@
 //!
 //! Its own entity, so a frame repaints this view only, never the shell. It
 //! wakes on the slots' coalesced wake-up (no timer), takes the newest frame
-//! of each tile it shows and turns the frame's buffer into the tile's image
-//! without a copy; the image it replaces leaves the sprite atlas on the next
-//! paint. It marks the tiles it shows in the slots, so a tile past the grid
-//! (or a call with no stage) costs the video threads no conversion.
+//! of each tile it shows and turns the frame's buffer into the tile's picture
+//! without a copy; an image it replaces leaves the sprite atlas on the next
+//! paint, a GPU surface (macOS) has nothing to leave. It marks the tiles it
+//! shows in the slots, so a tile past the grid (or a call with no stage)
+//! costs the video threads no conversion.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoStageContent,
-    VideoStageModel, frame_image, video_stage_full,
+    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoPicture,
+    VideoStageContent, VideoStageModel, video_stage_full,
 };
 use futures::StreamExt as _;
 use gpui::{
@@ -25,6 +26,7 @@ use gpui::{
 };
 
 use crate::call_manager::{CallManagerHandle, StageGestures, VideoPlace};
+use settings_window::video_picture;
 
 pub struct CallVideoView {
     /// The prepared tiles and labels; rebuilt when the call changes, never in
@@ -32,7 +34,7 @@ pub struct CallVideoView {
     content: VideoStageContent,
     /// The tiles painted now and the slot each reads.
     shown: Vec<(SharedString, TileKey)>,
-    images: HashMap<TileKey, Arc<RenderImage>>,
+    images: HashMap<TileKey, VideoPicture>,
     /// Images replaced since the last paint, to drop from the atlas.
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
@@ -242,7 +244,7 @@ impl CallVideoView {
         };
         if !same {
             // Another call (or none): start over.
-            self.retired.extend(self.images.drain().map(|(_, i)| i));
+            self.retire_all();
             self.shown.clear();
             self._wake = frames.as_ref().map(|f| {
                 let mut rx = f.subscribe();
@@ -261,9 +263,8 @@ impl CallVideoView {
             for (_, k) in &self.shown {
                 if !keys.iter().any(|(_, n)| n == k) {
                     f.set_visible(k, false);
-                    if let Some(i) = self.images.remove(k) {
-                        self.retired.push(i);
-                    }
+                    let old = self.images.remove(k);
+                    self.retired.extend(old.and_then(VideoPicture::into_image));
                 }
             }
             // This view owns visibility now: anything else marked on these
@@ -299,7 +300,6 @@ impl CallVideoView {
         let had = self.frames.is_some() || !self.shown.is_empty() || !self.images.is_empty();
         // This view may not render again (the call ended, or the other view
         // took over), so its atlas textures go now, not on a paint.
-        self.retired.extend(self.images.drain().map(|(_, i)| i));
         self.drop_images(cx);
         self.shown.clear();
         self.frames = None;
@@ -317,14 +317,16 @@ impl CallVideoView {
         }
     }
 
+    fn retire_all(&mut self) {
+        let images = self.images.drain().map(|(_, picture)| picture);
+        self.retired
+            .extend(images.filter_map(VideoPicture::into_image));
+    }
+
     /// Drops the images this view still holds from every window's atlas.
     fn drop_images(&mut self, cx: &mut App) {
-        let images: Vec<_> = self
-            .retired
-            .drain(..)
-            .chain(self.images.drain().map(|(_, image)| image))
-            .collect();
-        for image in images {
+        self.retire_all();
+        for image in std::mem::take(&mut self.retired) {
             cx.drop_image(image, None);
         }
     }
@@ -340,10 +342,9 @@ impl CallVideoView {
             let Some(frame) = f.take(k) else {
                 continue;
             };
-            if let Some(image) = frame_image(frame.width, frame.height, frame.bgra) {
-                if let Some(old) = self.images.insert(k.clone(), image) {
-                    self.retired.push(old);
-                }
+            if let Some(picture) = video_picture(frame) {
+                let old = self.images.insert(k.clone(), picture);
+                self.retired.extend(old.and_then(VideoPicture::into_image));
                 changed = true;
             }
         }

@@ -3580,6 +3580,64 @@ fn settings_calls_select(name: &str, mics: Vec<String>) {
     }
 }
 
+/// One video picture filling its window.
+struct PictureView(components::VideoPicture);
+
+impl gpui::Render for PictureView {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        self.0.clone().element(gpui::ObjectFit::Contain)
+    }
+}
+
+/// Video-range BT.601 bars with the RGB they stand for. Every path to the
+/// screen (GPU surface on macOS, BGRA elsewhere) paints them the same.
+#[test]
+fn video_frames_are_painted_in_the_right_colours() {
+    const BARS: [([u8; 3], [u8; 3]); 8] = [
+        ([235, 128, 128], [255, 255, 255]),
+        ([210, 16, 146], [255, 255, 0]),
+        ([170, 166, 16], [0, 255, 255]),
+        ([145, 54, 34], [0, 255, 0]),
+        ([106, 202, 222], [255, 0, 255]),
+        ([81, 90, 240], [255, 0, 0]),
+        ([41, 240, 110], [0, 0, 255]),
+        ([16, 128, 128], [0, 0, 0]),
+    ];
+    let (w, h) = (320usize, 64usize);
+    let plane =
+        |w: usize, h: usize, c: usize| (0..w * h).map(move |i| BARS[i % w * BARS.len() / w].0[c]);
+    let data = plane(w, h, 0)
+        .chain(plane(w / 2, h / 2, 1))
+        .chain(plane(w / 2, h / 2, 2))
+        .collect();
+    let frame = calls::video::I420Frame::new(w as u32, h as u32, 0, data).unwrap();
+    let painted = calls::video::Painter::default().picture(&frame);
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        painted.pixels,
+        calls::frames::FramePixels::Surface(_)
+    ));
+    for (path, picture) in [("window", painted), ("CPU", frame.to_bgra().into())] {
+        let picture = parla::settings_window::video_picture(picture).unwrap();
+        let mut h = UiHarness::new(Variant::defaults("video-colours")[0].clone()).unwrap();
+        let window = h.open_sized(320., 64., move |_, app| app.new(|_| PictureView(picture)));
+        let img = h.capture(window.into()).unwrap();
+        for (i, (_, want)) in BARS.iter().enumerate() {
+            let x = img.width() * (2 * i as u32 + 1) / (2 * BARS.len() as u32);
+            let got = img.get_pixel(x, img.height() / 2).0;
+            let off = got.iter().zip(want).map(|(g, w)| g.abs_diff(*w)).max();
+            assert!(
+                off <= Some(3),
+                "{path}, bar {i}: got {got:?}, want {want:?}"
+            );
+        }
+    }
+}
+
 /// Settings › Calls device checks: a fixed camera list, a preview that shows
 /// one colour-bar frame, and a meter at a fixed level; or both refused.
 struct FakeDeviceCheck {
@@ -3603,14 +3661,7 @@ impl parla::device_check::DeviceCheck for FakeDeviceCheck {
             on_end(parla::device_check::CheckEnd::Denied);
         } else {
             let bgra = calls::video::test_pattern(320, 180, 2).to_bgra();
-            frames.put(
-                &calls::frames::TileKey::own(),
-                calls::frames::VideoFrame {
-                    width: bgra.width,
-                    height: bgra.height,
-                    bgra: bgra.data,
-                },
-            );
+            frames.put(&calls::frames::TileKey::own(), bgra.into());
         }
         Box::new(())
     }

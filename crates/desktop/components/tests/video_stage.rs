@@ -2,14 +2,12 @@
 //! ring, the self view), the large view of a shared screen, and which tiles
 //! are shown (only those get frames).
 
-use std::sync::Arc;
-
 use components::{
-    MAX_VIDEO_TILES, StageLayout, VideoStageModel, VideoTileModel, video_grid, video_stage,
-    video_strip,
+    MAX_VIDEO_TILES, StageLayout, VideoPicture, VideoStageModel, VideoTileModel, video_grid,
+    video_stage, video_strip,
 };
 use gpui::px;
-use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
+use gpui::{Context, IntoElement, Render, SharedString, TestAppContext, Window};
 use themes::metrics;
 
 fn tile(id: &str, speaking: bool) -> VideoTileModel {
@@ -80,7 +78,7 @@ fn a_shared_screen_takes_the_large_video_view_and_cameras_a_strip() {
 
 struct Host {
     model: VideoStageModel,
-    image: Arc<RenderImage>,
+    image: VideoPicture,
 }
 
 impl Render for Host {
@@ -102,8 +100,7 @@ fn the_video_stage_paints_tiles_with_and_without_a_frame(cx: &mut TestAppContext
         themes::init_default(cx);
         components::init(cx);
     });
-    let frame = image::RgbaImage::from_raw(2, 2, vec![255; 16]).unwrap();
-    let image = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
+    let image = VideoPicture::bgra(2, 2, vec![255; 16]).unwrap();
     let model = VideoStageModel {
         cameras: vec![tile("a", true), tile("b", false), own()],
         screen: Some(tile("s", false)),
