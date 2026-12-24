@@ -318,7 +318,7 @@ export const en: Ui = {
       ],
     },
     plugins: {
-      title: "Plugins | Parla",
+      title: "Client plugins | Parla",
       description:
         "Official Parla plugins for GIFs, link previews and whiteboards, how the sandbox works, and how to write your own.",
       label: "Plugins",
