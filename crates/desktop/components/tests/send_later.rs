@@ -797,6 +797,29 @@ fn the_chevron_shows_only_while_there_is_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_chevron_fades_in_once_and_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    vcx.simulate_input("x");
+    assert!(crate::common::frames_requested(vcx) > 0, "fading");
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1));
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_chevron_appears_at_once_when_motion_is_frozen(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    vcx.update(|_, cx| components::set_motion(cx, components::Motion::Frozen));
+    vcx.simulate_input("x");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
 fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     let (_, _, vcx) = setup(cx, true);
     vcx.update(|_, cx| cx.set_reduce_motion(true));

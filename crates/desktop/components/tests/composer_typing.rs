@@ -228,6 +228,38 @@ fn the_line_grows_in_to_its_settled_height(cx: &mut TestAppContext) {
     assert_eq!(height(vcx, "composer-typing"), Some(settled));
 }
 
+/// The height of the line on the first frame it is drawn, and once settled.
+fn entry_heights(
+    v: &Entity<Composer<Src>>,
+    src: &Entity<Src>,
+    vcx: &mut VisualTestContext,
+) -> (gpui::Pixels, gpui::Pixels) {
+    set_typers(v, src, &["u2"], vcx);
+    let first = height(vcx, "composer-typing").expect("drawn at once");
+    assert_no_frames(vcx);
+    advance(
+        vcx,
+        themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1),
+    );
+    (first, height(vcx, "composer-typing").expect("drawn"))
+}
+
+#[gpui::test]
+fn reduced_motion_draws_the_line_settled_on_the_first_frame(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (v, src, _, vcx) = setup_src(cx, &[], &[]);
+    let (first, settled) = entry_heights(&v, &src, vcx);
+    assert_eq!(first, settled);
+}
+
+#[gpui::test]
+fn frozen_motion_draws_the_line_settled_on_the_first_frame(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    let (v, src, _, vcx) = setup_src(cx, &[], &[]);
+    let (first, settled) = entry_heights(&v, &src, vcx);
+    assert_eq!(first, settled);
+}
+
 #[gpui::test]
 fn the_line_fades_out_when_typing_stops(cx: &mut TestAppContext) {
     let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
