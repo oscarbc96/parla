@@ -319,7 +319,7 @@ export const ca: Ui = {
       ],
     },
     plugins: {
-      title: "Connectors | Parla",
+      title: "Connectors del client | Parla",
       description:
         "Connectors oficials de Parla per a GIF, previsualitzacions d'enllaços i pissarres, com funciona l'aïllament i com escriure'n un.",
       label: "Connectors",

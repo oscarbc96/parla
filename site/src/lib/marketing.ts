@@ -4,7 +4,7 @@
  * these pages describes something released (tests/marketing.test.ts keeps the
  * two lists in step).
  */
-import { repoUrl } from "@/lib/seo";
+import { repoUrl } from "@/lib/github";
 
 export const marketingKeys = [
   "features",
