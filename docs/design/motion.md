@@ -79,7 +79,8 @@ split) appears and disappears in one frame.
 
 Popups do not scale: GPUI cannot scale an element, so the planned 0.96 to 1
 is a follow-up for when it can. The GIF picker's tabs have no underline, so
-they switch at once.
+they switch at once. A closing popup covers its own area until it is gone, so
+its rows cannot be pressed.
 
 ## How to animate in GPUI
 

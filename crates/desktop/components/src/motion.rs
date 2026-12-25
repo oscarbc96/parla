@@ -111,26 +111,44 @@ pub fn popup(
     cx: &mut App,
 ) -> Option<PopupSample> {
     let id = id.into();
-    let shown = window.use_keyed_state((id.clone(), "shown"), cx, |_, _| false);
-    if !open && !*shown.read(cx) {
+    // The share of the slide still to go, as last drawn; `None` while gone.
+    let shown = window.use_keyed_state((id.clone(), "shown"), cx, |_, _| None::<f32>);
+    let last = *shown.read(cx);
+    if !open && last.is_none() {
         return None;
     }
-    let curve = match open {
-        true => metrics::EASING_STANDARD,
-        false => metrics::EASING_EXIT,
+    // A value transition keeps the running policy until it is retargeted, so
+    // flipping `open` mid-way goes on from what is on screen.
+    let opacity_id = ElementId::from((id.clone(), "popup-opacity"));
+    let offset_id = ElementId::from((id, "popup-offset"));
+    if last.is_none() {
+        // A first sample adopts its target: start from the closed end.
+        let policy = fast(metrics::EASING_STANDARD, cx);
+        gpui_base::transition_with_status(opacity_id.clone(), 0.0, policy.clone(), window, cx);
+        gpui_base::transition_with_status(offset_id.clone(), 1.0, policy, window, cx);
+    }
+    let (target, curve) = match open {
+        true => (1.0, metrics::EASING_STANDARD),
+        false => (0.0, metrics::EASING_EXIT),
     };
-    let sample = Presence::new((id, "popup"), open)
-        .transition(fast(curve, cx))
-        .sample(window, cx);
-    let draws = sample.should_render();
-    shown.update(cx, |shown, _| *shown = draws);
+    let policy = fast(curve, cx);
+    let opacity = gpui_base::transition_with_status(opacity_id, target, policy, window, cx);
+    // A close only fades: the offset holds where it was.
+    let (away, policy) = match last {
+        Some(away) if !open => (away, Transition::new(Duration::ZERO)),
+        _ => (0.0, fast(metrics::EASING_STANDARD, cx)),
+    };
+    let away = gpui_base::transition_with_status(offset_id, away, policy, window, cx).value;
+    let draws = open
+        || matches!(
+            opacity.status,
+            MotionStatus::Delayed | MotionStatus::Running
+        );
+    shown.update(cx, |shown, _| *shown = draws.then_some(away));
     if !draws {
         return None;
     }
-    let away = match open {
-        true => metrics::SPACE_2 * (1.0 - sample.progress),
-        false => metrics::SPACE_0,
-    };
+    let away = metrics::SPACE_2 * away;
     let offset = match slide {
         Slide::Below => point(metrics::SPACE_0, -away),
         Slide::Above => point(metrics::SPACE_0, away),
@@ -138,7 +156,7 @@ pub fn popup(
         Slide::Right => point(-away, metrics::SPACE_0),
     };
     Some(PopupSample {
-        opacity: sample.progress,
+        opacity: opacity.value,
         offset,
         leaving: !open,
     })

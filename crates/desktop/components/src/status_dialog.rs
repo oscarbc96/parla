@@ -398,26 +398,36 @@ impl StatusDialog {
 
     /// Opens or closes the emoji picker.
     pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
+        if self.picker.is_some() {
+            self.close_picker(window, cx);
             return;
         }
         let picker = cx.new(|cx| EmojiPicker::new(Vec::new(), false, cx));
         let focus = picker.read(cx).focus_handle(cx);
         self._picker_subs = vec![
-            cx.subscribe(&picker, |this, _, ev: &EmojiPicked, cx| {
+            cx.subscribe_in(&picker, window, |this, _, ev: &EmojiPicked, window, cx| {
                 this.emoji = Some(ev.0.clone());
-                this.picker = None;
-                cx.notify();
+                this.close_picker(window, cx);
             }),
-            cx.subscribe(&picker, |this, _, _: &PickerDismissed, cx| {
-                this.picker = None;
-                cx.notify();
-            }),
+            cx.subscribe_in(
+                &picker,
+                window,
+                |this, _, _: &PickerDismissed, window, cx| {
+                    this.close_picker(window, cx);
+                },
+            ),
         ];
         self.picker = Some(picker);
         window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Drops the picker, which may still be fading out: it must hear and say
+    /// nothing more, so the keyboard comes back to the dialog.
+    fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
+        self._picker_subs.clear();
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

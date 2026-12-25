@@ -8004,10 +8004,6 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
     }
 }
 
-/// Floats `card` above the composer (the board's anchored popovers): it takes
-/// no layout space, sits at the top of the composer and grows upward over the
-/// timeline. When there is no room above (a composer at the top of the
-/// window), it flips below its anchor instead.
 /// `card`, rising as it opens. Called only while it is shown.
 fn rise(
     id: &'static str,
@@ -8021,6 +8017,10 @@ fn rise(
     }
 }
 
+/// Floats `card` above the composer (the board's anchored popovers): it takes
+/// no layout space, sits at the top of the composer and grows upward over the
+/// timeline. When there is no room above (a composer at the top of the
+/// window), it flips below its anchor instead.
 fn float_above(card: gpui::AnyElement) -> gpui::AnyElement {
     gpui::deferred(
         gpui::anchored()

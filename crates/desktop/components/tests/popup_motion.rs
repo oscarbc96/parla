@@ -117,6 +117,36 @@ fn a_popup_fades_and_slides_in_then_only_fades_out(cx: &mut TestAppContext) {
     assert_no_frames(vcx);
 }
 
+/// Flipping `open` mid-way goes on from the opacity and offset on screen.
+#[gpui::test]
+fn a_popup_interrupted_at_either_flip_does_not_jump(cx: &mut TestAppContext) {
+    let (view, vcx) = host(cx);
+    let sample = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.sample).expect("shown");
+    let same = |a: PopupSample, b: PopupSample| {
+        assert!((a.opacity - b.opacity).abs() < 0.01, "{a:?} {b:?}");
+        assert!((a.offset.y - b.offset.y).abs() < px(0.05), "{a:?} {b:?}");
+    };
+    set_open(&view, true, vcx);
+    advance(vcx, DURATION_FAST / 4);
+    let opening = sample(vcx);
+    assert!(
+        opening.opacity < 1.0 && opening.offset.y < px(0.0),
+        "{opening:?}"
+    );
+    set_open(&view, false, vcx);
+    same(opening, sample(vcx));
+    advance(vcx, DURATION_FAST / 8);
+    let closing = sample(vcx);
+    assert!(closing.opacity < opening.opacity, "{closing:?}");
+    assert_eq!(closing.offset, opening.offset, "a close only fades");
+    set_open(&view, true, vcx);
+    same(closing, sample(vcx));
+    settle(vcx);
+    let end = sample(vcx);
+    assert_eq!((end.opacity, end.offset.y), (1.0, px(0.0)));
+    assert_no_frames(vcx);
+}
+
 #[gpui::test]
 fn linger_keeps_the_value_while_leaving_and_then_drops_it(cx: &mut TestAppContext) {
     let (view, vcx) = host(cx);

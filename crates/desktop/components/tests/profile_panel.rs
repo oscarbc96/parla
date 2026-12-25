@@ -932,6 +932,33 @@ fn status_dialog_field_clear_close_and_expiry_dropdown(cx: &mut TestAppContext) 
     );
 }
 
+/// The picker fading out has given the keyboard back: after a pick or a
+/// dismissal the next Enter and Escape are the dialog's.
+#[gpui::test]
+fn status_emoji_picker_gives_the_keyboard_back_as_it_leaves(cx: &mut TestAppContext) {
+    for (close, next) in [("enter", "enter"), ("escape", "escape")] {
+        let (d, saved, vcx) = dialog(cx, Some(palm("Away", None)));
+        vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.simulate_keystrokes(close);
+        assert!(
+            saved.lock().unwrap().is_empty(),
+            "{close} reached the dialog"
+        );
+        vcx.update(|w, cx| {
+            let f = gpui::Focusable::focus_handle(d.read(cx), cx);
+            assert!(f.is_focused(w), "focus after {close}");
+        });
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.simulate_keystrokes(next);
+        let got = saved.lock().unwrap().clone();
+        match next {
+            "enter" => assert!(matches!(got[..], [StatusDialogEvent::Save(_)]), "{got:?}"),
+            _ => assert_eq!(got, [StatusDialogEvent::Cancel]),
+        }
+    }
+}
+
 /// A preset row is a tab stop: Enter on it fills the dialog and saves nothing.
 #[gpui::test]
 fn status_preset_activates_from_the_keyboard(cx: &mut TestAppContext) {
