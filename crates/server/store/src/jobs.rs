@@ -1496,6 +1496,38 @@ impl SqliteStorage {
         })
     }
 
+    /// The caller's own scheduled message as (conversation, post), due or
+    /// not, for the message hooks of a send now.
+    pub fn own_scheduled_post(
+        &self,
+        ws: &str,
+        user: &str,
+        id: &str,
+    ) -> Result<Option<(String, protocol::PostMessage)>> {
+        self.read(|c| {
+            let row: Option<SchedRow> = c
+                .query_row(
+                    &format!(
+                        "SELECT {SCHED_COLS} FROM scheduled WHERE id = ?1 AND workspace = ?2 AND user = ?3"
+                    ),
+                    [id, ws, user],
+                    sched_row,
+                )
+                .optional()?;
+            Ok(row.map(|r| {
+                let post = protocol::PostMessage {
+                    content: r.content,
+                    text: Some(r.text),
+                    thread_root: r.thread_root,
+                    broadcast: r.broadcast,
+                    files: r.files,
+                    client_msg_id: None,
+                };
+                (r.conversation, post)
+            }))
+        })
+    }
+
     /// Replaces the content of a scheduled message with what the message
     /// hooks made of it.
     pub fn set_scheduled_post(

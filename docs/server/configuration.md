@@ -340,11 +340,19 @@ extension sets the bitrate caps of one organisation with
 `Relay::set_org_caps` (the limits seam). See Operations, "Calls".
 
 **Message hooks.** An extension's `MessageHook` runs for every way a message
-is posted: the post request (forwards included), a scheduled send when it falls
-due, and an incoming webhook post. A veto rejects the request with `400`; a
-vetoed scheduled message is marked failed with the hook's reason and the author
-is told by a `scheduled_changed` event (the list shows `failed` and
-`failure`).
+is posted: the post request (forwards included), a poll (once for the question
+and once for each option; a hook may rewrite the text but not turn it into rich
+content), a scheduled send (when it falls due or is sent now), a slash command
+or app answer that posts, a workflow post, an automatic reply, an inbound mail
+and an incoming webhook post. A veto rejects the request with `400`; a
+scheduled message vetoed when it falls due is marked failed with the hook's
+reason and the author is told by a `scheduled_changed` event (the list shows
+`failed` and `failure`); one vetoed on send now stays scheduled.
+
+The hooks do not see text that is not a posted message: documents, lists and
+their comments, file names and contents, channel names and topics (and the
+system messages that quote them), link previews an app attaches, and messages
+restored from an archive import.
 
 **Public URL.** `server.public_url` is what clients are told (discovery, upload
 links, OAuth issuer). Behind a reverse proxy set it to the proxy's address,
