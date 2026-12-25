@@ -240,7 +240,8 @@ fn error(e: Option<&str>) -> String {
     })
 }
 
-/// The field a message is about, when it is about one.
+/// The field a message is about, when it is about one. The password rules
+/// are not in the catalog; each names "password" as its second word.
 fn field_of(message: &str) -> Option<&'static str> {
     let is = |key| message == t(key);
     Some(
@@ -252,7 +253,7 @@ fn field_of(message: &str) -> Option<&'static str> {
             "setup_token"
         } else if is("p.code.bad") || is("p.second.bad") {
             "code"
-        } else if message.starts_with("The password") || message.starts_with("That password") {
+        } else if message.split(' ').nth(1) == Some("password") {
             "password"
         } else {
             return None;
