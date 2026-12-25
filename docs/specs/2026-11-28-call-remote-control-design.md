@@ -3,7 +3,9 @@
 Status: decided 2026-11-28 (owner asked for remote control during a screen
 share, for support and pairing, and for a second cursor "like Miro"). Builds
 on the calls design (relay calls, C-5 screen share) and the call E2EE design
-(`docs/specs/2026-11-27-call-e2ee-design.md`, "D" below).
+(`docs/specs/2026-11-27-call-e2ee-design.md`, "D" below). Client slices, their
+order and proposed amendments:
+`docs/specs/2026-12-24-call-pill-pause-remote-control-plan.md`.
 
 ## 1. What people get
 
