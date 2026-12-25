@@ -14,7 +14,9 @@ use super::resample::Resampler;
 use super::ring::Ring;
 use crate::video::capture::Permission;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{
+    Device, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -119,6 +121,28 @@ fn names(devices: Option<impl Iterator<Item = Device>>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a stream error means the stream no longer delivers audio. cpal also
+/// sends notices about a stream that goes on: a buffer missed under load, a
+/// default device that moved (the stream follows it) and a refused
+/// real-time priority. Reopening for those cuts the audio and, once the reopen
+/// budget is spent, blames a working device.
+fn stream_failed(kind: ErrorKind) -> bool {
+    !matches!(
+        kind,
+        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+    )
+}
+
+/// The error callback of every stream: hands failures to `report`. Notices are
+/// dropped without allocating, since an overload arrives on the audio thread.
+pub(super) fn report_failures(mut report: impl FnMut(String)) -> impl FnMut(cpal::Error) {
+    move |e| {
+        if stream_failed(e.kind()) {
+            report(e.to_string());
+        }
+    }
 }
 
 /// The default microphone.
@@ -226,7 +250,7 @@ fn build_input<T>(
     device: &Device,
     config: StreamConfig,
     mut on_pcm: impl FnMut(&[f32]) + Send + 'static,
-    mut on_error: impl FnMut(String) + Send + 'static,
+    on_error: impl FnMut(String) + Send + 'static,
 ) -> Result<Stream, PipelineError>
 where
     T: SizedSample + Send + 'static,
@@ -251,7 +275,7 @@ where
                     on_pcm(&resampled);
                 }
             },
-            move |e| on_error(e.to_string()),
+            report_failures(on_error),
             None,
         )
         .map_err(device_err)
@@ -419,7 +443,7 @@ where
                     out.demand.request();
                 }
             },
-            move |e| error_tx.report_error(e.to_string()),
+            report_failures(move |e| error_tx.report_error(e)),
             None,
         )
         .map_err(device_err)
@@ -450,6 +474,40 @@ mod permission_tests {
     fn granted_and_unsupported_do_not_ask() {
         for p in [Permission::Granted, Permission::Unsupported] {
             assert!(permit_input(p, || unreachable!("no prompt")).is_ok());
+        }
+    }
+}
+
+#[cfg(test)]
+mod stream_error_tests {
+    use super::*;
+    use cpal::Error;
+
+    fn reported(kind: ErrorKind) -> usize {
+        let mut count = 0;
+        report_failures(|_| count += 1)(Error::new(kind));
+        count
+    }
+
+    #[test]
+    fn a_stream_that_keeps_running_is_no_failure() {
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::DeviceChanged,
+            ErrorKind::RealtimeDenied,
+        ] {
+            assert_eq!(reported(kind), 0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_stopped_is_reported() {
+        for kind in [
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::BackendError,
+        ] {
+            assert_eq!(reported(kind), 1, "{kind:?}");
         }
     }
 }

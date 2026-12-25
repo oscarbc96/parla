@@ -1256,6 +1256,203 @@ mod tests {
         assert_eq!(rig.played.lock().unwrap().len(), before);
     }
 
+    /// The open streams of one kind: how many now, and how many ever.
+    #[derive(Clone, Default)]
+    struct Streams {
+        open: Arc<AtomicUsize>,
+        opened: Arc<AtomicUsize>,
+    }
+    impl Streams {
+        fn open(&self) -> OpenStream {
+            self.open.fetch_add(1, Ordering::SeqCst);
+            self.opened.fetch_add(1, Ordering::SeqCst);
+            OpenStream(self.open.clone())
+        }
+        /// Open now, opened ever.
+        fn counts(&self) -> (usize, usize) {
+            (
+                self.open.load(Ordering::SeqCst),
+                self.opened.load(Ordering::SeqCst),
+            )
+        }
+    }
+
+    /// A device stream: open until dropped, as cpal's is.
+    struct OpenStream(Arc<AtomicUsize>);
+    impl Drop for OpenStream {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    struct CountedSource {
+        inner: TestSource,
+        _stream: OpenStream,
+    }
+    impl AudioSource for CountedSource {
+        fn start(&mut self, out: CaptureTx) -> Result<(), PipelineError> {
+            self.inner.start(out)
+        }
+    }
+
+    struct CountedSink {
+        inner: TestSink,
+        _stream: OpenStream,
+    }
+    impl AudioSink for CountedSink {
+        fn start(&mut self, demand: PlayoutTx) -> Result<(), PipelineError> {
+            self.inner.start(demand)
+        }
+        fn write(&mut self, pcm: &[f32]) {
+            self.inner.write(pcm)
+        }
+        fn queued_samples(&self) -> usize {
+            self.inner.queued_samples()
+        }
+        fn delay_ms(&self) -> u32 {
+            self.inner.delay_ms()
+        }
+    }
+
+    /// A call on counted streams. The receivers get the handles of each
+    /// stream as it opens.
+    struct CountedCall {
+        pipeline: MediaPipeline,
+        inputs: Streams,
+        outputs: Streams,
+        capture_tx: mpsc::Sender<CaptureTx>,
+        capture: mpsc::Receiver<CaptureTx>,
+        demand_tx: mpsc::Sender<PlayoutTx>,
+        demand: mpsc::Receiver<PlayoutTx>,
+        packets: mpsc::Receiver<EncodedFrame>,
+        events: mpsc::Receiver<PipelineEvent>,
+    }
+
+    fn counted_source(streams: &Streams, tx: &mpsc::Sender<CaptureTx>) -> SourceFactory {
+        let (streams, tx) = (streams.clone(), tx.clone());
+        Box::new(move || {
+            Ok(Box::new(CountedSource {
+                inner: TestSource(tx),
+                _stream: streams.open(),
+            }) as _)
+        })
+    }
+
+    fn counted_sink(streams: &Streams, tx: &mpsc::Sender<PlayoutTx>) -> SinkFactory {
+        let (streams, demand) = (streams.clone(), tx.clone());
+        Box::new(move || {
+            let inner = TestSink {
+                played: Arc::default(),
+                level: Arc::default(),
+                demand,
+                wrote: mpsc::channel().0,
+            };
+            Ok(Box::new(CountedSink {
+                inner,
+                _stream: streams.open(),
+            }) as _)
+        })
+    }
+
+    impl CountedCall {
+        fn start() -> Self {
+            let (inputs, outputs) = (Streams::default(), Streams::default());
+            let (capture_tx, capture) = mpsc::channel();
+            let (demand_tx, demand) = mpsc::channel();
+            let (ptx, packets) = mpsc::channel();
+            let (etx, events) = mpsc::channel();
+            let pipeline = MediaPipeline::start(
+                counted_source(&inputs, &capture_tx),
+                counted_sink(&outputs, &demand_tx),
+                Box::new(move |f| {
+                    let _ = ptx.send(f);
+                }),
+                Box::new(move |e| {
+                    let _ = etx.send(e);
+                }),
+            )
+            .unwrap();
+            Self {
+                pipeline,
+                inputs,
+                outputs,
+                capture_tx,
+                capture,
+                demand_tx,
+                demand,
+                packets,
+                events,
+            }
+        }
+
+        /// The handles of the streams opened last, once both have started.
+        fn streams(&self) -> (CaptureTx, PlayoutTx) {
+            (
+                self.capture.recv_timeout(WAIT).expect("a microphone"),
+                self.demand.recv_timeout(WAIT).expect("a speaker"),
+            )
+        }
+
+        /// Waits until the media thread has handled everything sent before.
+        fn settle(&self, capture: &CaptureTx) {
+            assert!(capture.send(&tone_chunk(0, FRAME_SAMPLES)));
+            self.packets.recv_timeout(WAIT).expect("a sent frame");
+        }
+    }
+
+    #[test]
+    fn a_call_holds_one_input_and_one_output_stream() {
+        let call = CountedCall::start();
+        let (capture, _demand) = call.streams();
+        call.settle(&capture);
+        assert_eq!(call.inputs.counts(), (1, 1));
+        assert_eq!(call.outputs.counts(), (1, 1));
+        for switch in 2..=4 {
+            let sent = call.pipeline.replace_devices(
+                Some(counted_source(&call.inputs, &call.capture_tx)),
+                Some(counted_sink(&call.outputs, &call.demand_tx)),
+            );
+            assert!(sent.is_ok());
+            let (capture, _demand) = call.streams();
+            call.settle(&capture);
+            // The switch closed the stream it replaced.
+            assert_eq!(call.inputs.counts(), (1, switch));
+            assert_eq!(call.outputs.counts(), (1, switch));
+        }
+        let (inputs, outputs) = (call.inputs.clone(), call.outputs.clone());
+        call.pipeline.stop();
+        assert_eq!(inputs.counts().0, 0, "the call closes its microphone");
+        assert_eq!(outputs.counts().0, 0, "the call closes its speaker");
+    }
+
+    /// The overloads of a busy machine (a dropped buffer on a stream that goes
+    /// on) used to count as a dead device: both were reopened, and the fourth
+    /// raised "the microphone is unavailable" over a working one.
+    #[test]
+    fn overloads_leave_a_working_microphone_and_speaker_alone() {
+        use super::super::device::report_failures;
+        use cpal::{Error, ErrorKind};
+        let call = CountedCall::start();
+        let (capture, demand) = call.streams();
+        let (mic, speaker) = (capture.clone_for_errors(), demand.clone_for_errors());
+        let mut mic_error = report_failures(move |e| mic.report_error(e));
+        let mut speaker_error = report_failures(move |e| speaker.report_error(e));
+        for _ in 0..10 {
+            mic_error(Error::new(ErrorKind::Xrun));
+            speaker_error(Error::new(ErrorKind::Xrun));
+            call.settle(&capture);
+        }
+        let event = call.events.try_recv();
+        assert!(event.is_err(), "no failure to report: {event:?}");
+        // A microphone that is really gone still says so.
+        mic_error(Error::new(ErrorKind::DeviceNotAvailable));
+        assert!(matches!(
+            call.events.recv_timeout(WAIT),
+            Ok(PipelineEvent::CaptureError(_))
+        ));
+        call.pipeline.stop();
+    }
+
     #[test]
     fn a_failed_reopen_reports_capture_unavailable() {
         let rig = rig();
