@@ -26,6 +26,8 @@ pub struct MediaImage {
     fixed: bool,
     /// Fill `max`, cropping the overflow (`MediaImage::cover`).
     cover: bool,
+    /// Fill the width of `max`, at most this high (`MediaImage::fill_width`).
+    fill: Option<f32>,
     /// `None` follows `gifs.autoplay_in_messages`.
     autoplay: Option<GifAutoplay>,
     /// Paint strength, for a dimmed (pending) row. An image ignores the text
@@ -44,6 +46,7 @@ impl MediaImage {
             ),
             fixed: false,
             cover: false,
+            fill: None,
             autoplay: None,
             strength: 1.0,
         }
@@ -65,6 +68,15 @@ impl MediaImage {
     /// GIF grid, whose tiles are their item's shape with the height capped).
     pub fn cover(mut self) -> Self {
         self.cover = true;
+        self
+    }
+
+    /// Fill the width of the `max_size` box (less when the parent is
+    /// narrower), keeping the aspect: at most `max_h` high, the bottom cropped
+    /// and the corners rounded. A picture with fewer pixels than the box is
+    /// wide is not stretched; it fits inside the box instead.
+    pub fn fill_width(mut self, max_h: f32) -> Self {
+        self.fill = Some(max_h);
         self
     }
 
@@ -121,7 +133,12 @@ fn fit_logical(w: f32, h: f32, mw: f32, mh: f32) -> (f32, f32) {
 impl RenderOnce for MediaImage {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scale = window.scale_factor();
-        let boxed = size(px(self.max.0), px(self.max.1));
+        // A filled preview decodes to the box's width, not its capped height,
+        // or a tall page would be downscaled and then stretched back.
+        let boxed = match self.fill {
+            Some(_) => size(px(self.max.0), px(self.max.0 * 2.0)),
+            None => size(px(self.max.0), px(self.max.1)),
+        };
         let win = Some(window.window_handle().window_id());
         let Some(state) = with_image_cache(win, cx, |c, cx| c.get(&self.src, boxed, scale, cx))
         else {
@@ -133,10 +150,32 @@ impl RenderOnce for MediaImage {
             ImageState::Ready(image) => {
                 let s = image.size(0);
                 let (iw, ih) = (s.width.0 as f32 / scale, s.height.0 as f32 / scale);
+                if let Some(cap) = self.fill
+                    && s.width.0 as f32 >= self.max.0
+                {
+                    let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
+                    let anim = animation_for(win, cx, &self.src, boxed, scale, mode);
+                    let picture = match anim {
+                        Some(anim) => animation_canvas_in(anim, mode, (iw, ih), Place::Top),
+                        None => top_canvas(image, (iw, ih)),
+                    };
+                    return div()
+                        .debug_selector(|| "media-fill".into())
+                        .w(px(self.max.0))
+                        .max_w_full()
+                        .h(px((self.max.0 * ih / iw).min(cap)))
+                        .child(
+                            picture
+                                .size_full()
+                                .when(self.strength < 1.0, |c| c.opacity(self.strength)),
+                        )
+                        .into_any_element();
+                }
+                let max_h = self.fill.unwrap_or(self.max.1);
                 let (w, h) = if self.fixed || self.cover {
                     self.max
                 } else {
-                    fit_logical(iw, ih, self.max.0, self.max.1)
+                    fit_logical(iw, ih, self.max.0, max_h)
                 };
                 let cover = self.cover;
                 let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
@@ -169,6 +208,52 @@ pub fn animation_canvas(
     natural: (f32, f32),
     cover: bool,
 ) -> gpui::Canvas<()> {
+    let place = if cover { Place::Cover } else { Place::Stretch };
+    animation_canvas_in(anim, mode, natural, place)
+}
+
+/// Where a frame goes in its canvas.
+#[derive(Clone, Copy)]
+enum Place {
+    /// Exactly the canvas.
+    Stretch,
+    /// The widest scale, centred, cropped by the parent's `overflow_hidden`.
+    Cover,
+    /// The canvas's width from its top, the overflow cut off with rounded
+    /// corners.
+    Top,
+}
+
+/// The visible rectangle and the image's rectangle of a `Place::Top` picture.
+fn top_bounds(
+    bounds: gpui::Bounds<Pixels>,
+    (iw, ih): (f32, f32),
+) -> (gpui::Bounds<Pixels>, gpui::Bounds<Pixels>) {
+    let w = bounds.size.width;
+    let image = gpui::Bounds {
+        origin: bounds.origin,
+        size: size(w, px(w.as_f32() * ih / iw)),
+    };
+    (bounds.intersect(&image), image)
+}
+
+fn top_canvas(image: std::sync::Arc<gpui::RenderImage>, natural: (f32, f32)) -> gpui::Canvas<()> {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let (visible, draw) = top_bounds(bounds, natural);
+            let corners = gpui::Corners::all(themes::metrics::RADIUS_SM);
+            let _ = window.paint_image(visible, draw, corners, image, 0, false);
+        },
+    )
+}
+
+fn animation_canvas_in(
+    anim: Rc<RefCell<Animation>>,
+    mode: GifAutoplay,
+    natural: (f32, f32),
+    place: Place,
+) -> gpui::Canvas<()> {
     let (iw, ih) = natural;
     canvas(
         |_, _, _| (),
@@ -178,19 +263,25 @@ pub fn animation_canvas(
             let next = anim.borrow_mut().tick(cx.background_executor().now(), play);
             let frame = anim.borrow().current();
             let (bw, bh) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
-            // Cover: the widest scale, centred, cropped by the tile's
-            // `overflow_hidden`.
-            let (dw, dh) = if cover {
-                let k = (bw / iw).max(bh / ih);
-                (iw * k, ih * k)
-            } else {
-                (bw, bh)
+            let (visible, draw, corners) = match place {
+                Place::Stretch => (bounds, bounds, Default::default()),
+                Place::Cover => {
+                    let k = (bw / iw).max(bh / ih);
+                    let (dw, dh) = (iw * k, ih * k);
+                    let draw = gpui::Bounds {
+                        origin: bounds.origin
+                            + gpui::point(px((bw - dw) / 2.0), px((bh - dh) / 2.0)),
+                        size: size(px(dw), px(dh)),
+                    };
+                    (draw, draw, Default::default())
+                }
+                Place::Top => {
+                    let (visible, draw) = top_bounds(bounds, natural);
+                    let corners = gpui::Corners::all(themes::metrics::RADIUS_SM);
+                    (visible, draw, corners)
+                }
             };
-            let draw = gpui::Bounds {
-                origin: bounds.origin + gpui::point(px((bw - dw) / 2.0), px((bh - dh) / 2.0)),
-                size: size(px(dw), px(dh)),
-            };
-            let _ = window.paint_image(draw, draw, Default::default(), frame, 0, false);
+            let _ = window.paint_image(visible, draw, corners, frame, 0, false);
             if let Some(d) = next {
                 // Wake only for the next frame while painted.
                 wake_after(cx, d);
