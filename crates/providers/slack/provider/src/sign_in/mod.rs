@@ -93,7 +93,7 @@ pub struct SlackSignIn {
     backend: Arc<dyn CredentialBackend>,
     top_inset: std::cell::Cell<f32>,
     /// Space the host page leaves around the provider window (header, panel, note).
-    insets: std::cell::Cell<sign_in::SignInInsets>,
+    insets: std::rc::Rc<std::cell::Cell<sign_in::SignInInsets>>,
     /// Re-lays out the open provider window for the current viewport.
     relayout: Relayout,
 }
@@ -109,7 +109,7 @@ impl SlackSignIn {
             accounts_path,
             backend,
             top_inset: std::cell::Cell::new(0.0),
-            insets: std::cell::Cell::new(sign_in::SignInInsets::default()),
+            insets: Default::default(),
             relayout: Default::default(),
         }
     }
@@ -336,9 +336,15 @@ impl SlackSignIn {
     #[cfg(any(test, target_os = "macos"))]
     fn install_layout(&self, window: &dyn HostWindow, set_bounds: impl Fn(sign_in::Rect) + 'static) {
         let top_inset = self.top_inset.get();
-        let insets = self.insets.get();
+        // Read on every pass: the host reports its pane once it has drawn the
+        // waiting page, after the window has opened.
+        let insets = self.insets.clone();
         let layout = move |window: &dyn HostWindow| {
-            set_bounds(sign_in::overlay_bounds(window.size(), top_inset, insets));
+            set_bounds(sign_in::overlay_bounds(
+                window.size(),
+                top_inset,
+                insets.get(),
+            ));
         };
         layout(window);
         *self.relayout.borrow_mut() = Some(Box::new(layout));

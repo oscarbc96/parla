@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 use components::sign_in::{
-    HostTask, HostWindow, SignIn, SignInError, SignInHost, SignInOption, SignInResult, SignInText,
+    HostTask, HostWindow, SignIn, SignInError, SignInHost, SignInInsets, SignInOption,
+    SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
@@ -94,6 +95,12 @@ impl SignIn for MultiSignIn {
         }
     }
 
+    fn set_window_insets(&self, insets: SignInInsets) {
+        for (_, s) in &self.parts {
+            s.set_window_insets(insets);
+        }
+    }
+
     fn layout_window(&self, window: &dyn HostWindow) {
         for (_, s) in &self.parts {
             s.layout_window(window);
@@ -116,7 +123,6 @@ impl SignIn for MultiSignIn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use components::sign_in::SignInInsets;
     use std::cell::RefCell;
 
     struct Part1 {

@@ -801,7 +801,13 @@ impl Render for SignInScreen {
                         )
                         .child(cancel.debug_selector(|| "sign-in-cancel".into())),
                 )
-                .child(div().flex_1().min_h_0())
+                // The pane the provider's window is placed over.
+                .child(
+                    div()
+                        .debug_selector(|| "sign-in-browser-pane".into())
+                        .flex_1()
+                        .min_h_0(),
+                )
                 .child(
                     div()
                         .debug_selector(|| "sign-in-browser-note".into())
