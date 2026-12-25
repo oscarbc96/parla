@@ -872,6 +872,36 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_preview_is_downscaled_and_low_rate() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(2560, 1440, 30),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        let started = Instant::now();
+        let mut previews = Vec::new();
+        while started.elapsed() < Duration::from_millis(1000) {
+            if let Some(f) = frames.take(&key) {
+                previews.push((f.width, f.height, f.bgra.len()));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        assert!(!previews.is_empty(), "a preview frame");
+        for (w, h, len) in &previews {
+            assert!(*w <= SCREEN_PREVIEW_MAX_WIDTH, "downscaled: {w}x{h}");
+            assert_eq!(*len, (*w * *h * 4) as usize);
+        }
+        // 30 fps captured, at most about 5 fps shown.
+        assert!(previews.len() <= 8, "low rate: {}", previews.len());
+    }
+
+    #[test]
     fn a_preview_fills_the_self_view_and_encodes_nothing() {
         let frames = Arc::new(VideoFrames::default());
         frames.set_visible(&TileKey::own(), true);

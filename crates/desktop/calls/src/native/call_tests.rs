@@ -2145,12 +2145,14 @@ async fn audio_is_undisturbed_while_a_remote_camera_plays() {
 
 #[tokio::test]
 async fn a_screen_share_runs_on_a_second_connection() {
+    let own = TileKey::own_screen();
     let host = audio_host().await;
     let content_host = audio_host().await;
     let server = signalling(Behaviour::Normal, vec![host.clone(), content_host.clone()]).await;
     let (mut devices, played) = devices();
     devices.video = Some(Arc::new(FakeCodecs));
     let mut live = live_from(host, server, devices, played).await;
+    live.call.frames().set_visible(&own, true);
 
     live.call.set_video(
         VideoKind::Screen,
@@ -2160,6 +2162,9 @@ async fn a_screen_share_runs_on_a_second_connection() {
         local_video(&mut live.events, VideoKind::Screen).await,
         LocalVideoState::On
     );
+    // The self preview comes from the share's own capture, into this call.
+    let frames = live.call.frames();
+    wait_for(|| frames.take(&own).is_some()).await;
     wait_for(|| live.server.joins().len() >= 2).await;
     assert!(
         live.server.joins()[1].ends_with("#content"),

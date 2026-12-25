@@ -396,6 +396,7 @@ struct EngineState {
     hands: Mutex<Vec<bool>>,
     /// Each reaction asked of the engine.
     reactions: Mutex<Vec<String>>,
+    thumbnail_rounds: Mutex<Vec<Vec<components::ShareSource>>>,
 }
 
 #[derive(Clone, Default)]
@@ -476,6 +477,25 @@ impl NativeEngine for FakeEngine {
             inputs.unwrap_or_else(|| vec!["Built-in Microphone".into(), "USB Mic".into()]),
             vec!["Built-in Speakers".into()],
         )
+    }
+    fn share_thumbnails(
+        &self,
+        sources: &[components::ShareSource],
+    ) -> Vec<(components::ShareSource, components::ShareThumbnail)> {
+        self.0.thumbnail_rounds.lock().unwrap().push(sources.to_vec());
+        sources
+            .iter()
+            .map(|s| {
+                (
+                    *s,
+                    components::ShareThumbnail {
+                        width: 2,
+                        height: 2,
+                        bgra: vec![255; 16],
+                    },
+                )
+            })
+            .collect()
     }
     fn share_sources(
         &self,
@@ -1693,6 +1713,88 @@ async fn cancel_closes_the_picker_without_sharing(cx: &mut TestAppContext) {
     assert!(e.0.video_asks.lock().unwrap().is_empty());
     assert_eq!(video_controls(cx).screen, VideoControl::Off);
     assert!(sharing(cx).is_none());
+}
+
+#[gpui::test]
+async fn my_share_shows_a_self_preview_on_the_stage(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none());
+    share_first(cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera, "its frames are asked for");
+    assert_eq!(tile.name.as_ref(), "Display 1");
+    let key = cx.update(|cx| {
+        cx.global::<CallManagerHandle>()
+            .0
+            .read(cx)
+            .tile_key(&tile.id)
+    });
+    assert_eq!(key, Some(TileKey::own_screen()));
+
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none(), "Stop removes it");
+}
+
+#[gpui::test]
+async fn a_display_share_with_parla_windows_has_no_preview(cx: &mut TestAppContext) {
+    use components::SharePickerEvent as P;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::ToggleHideOwn, P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let _ = e;
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(
+        tile.own && !tile.camera,
+        "no frames, so no hall of mirrors"
+    );
+}
+
+#[gpui::test]
+async fn the_picker_fetches_thumbnails_only_while_open(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().clone();
+    assert_eq!(
+        rounds(),
+        [vec![ShareSource::Display(1), ShareSource::Display(2)]],
+        "the shown tab's sources"
+    );
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Display(1)).is_some());
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert_eq!(rounds().last().unwrap(), &vec![ShareSource::Window(7)]);
+    assert!(picker(cx).unwrap().thumbnail(ShareSource::Window(7)).is_some());
+
+    let before = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), before + 1, "refreshed at a low rate");
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    let after = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), after, "stopped on close");
 }
 
 #[gpui::test]
