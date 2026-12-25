@@ -10,7 +10,7 @@
 
 **Spec:** `docs/specs/2026-12-24-agent-identities-design.md` (sections 3, 4, 5, 8; phase 1 of section 9)
 
-This is the first of four plans, each shippable alone: **1 server** (this), **2 command line** (`parla-agent`: sign in, then the commands and MCP tools of `parla`), **3 app** (admin page with presets, badge and sponsor, block), **4 real providers** (a run against GitHub, Kubernetes and AWS, then user docs that name them). Asks and `open` mode are later phases of the spec.
+This is the first of four plans, each shippable alone: **1 server** (this), **2 command line** (`parla`: sign in with a role, then the commands and MCP tools that exist today), **3 app** (admin page with presets, badge and sponsor, block), **4 real providers** (a run against GitHub, Kubernetes and AWS, then user docs that name them). Asks and `open` mode are later phases of the spec.
 
 ## Global Constraints
 

@@ -4,9 +4,9 @@
 
 **Goal:** GitHub Actions, Kubernetes and AWS are each tried for real, kept working by a repeatable check, and only then named in the user docs.
 
-**Architecture:** Each check starts a throwaway Parla Server next to the job, creates a role through the admin API, signs in with `parla-agent` and a token from the real provider, and posts one message. The server only needs to reach the issuer, so nothing has to be public on our side.
+**Architecture:** Each check starts a throwaway Parla Server next to the job, creates a role through the admin API, signs in with `parla` and a token from the real provider, and posts one message. The server only needs to reach the issuer, so nothing has to be public on our side.
 
-**Tech Stack:** GitHub Actions, `kind`, AWS CLI, `parla-agent`, shell tasks under `mise-tasks/agent/`.
+**Tech Stack:** GitHub Actions, `kind`, AWS CLI, `parla`, shell tasks under `mise-tasks/agent/`.
 
 **Spec:** `docs/specs/2026-12-24-agent-identities-design.md` (section 4, "One generic core, three presets"). Needs plans 1 and 2; the docs also use the form of plan 3.
 
@@ -32,21 +32,21 @@
 
 ### Task 1: GitHub Actions
 
-**Files:** Create `actions/assume-role/action.yml`, `actions/assume-role/{main,post}.ts`, `mise-tasks/agent/live-server`, `.github/workflows/agent-live.yml`; modify `apps/agent/src/source.rs`, `scripts/repo-config.test.ts`, `site/content/docs/server/agents{,.es,.ca}.mdx`.
+**Files:** Create `actions/assume-role/action.yml`, `actions/assume-role/{main,post}.ts`, `mise-tasks/agent/live-server`, `.github/workflows/agent-live.yml`; modify `apps/cli/src/source.rs`, `scripts/repo-config.test.ts`, `site/content/docs/server/agents{,.es,.ca}.mdx`.
 
 **Interfaces**
 
 ```yaml
-- uses: OWNER/parla/actions/assume-role@agent-vX.Y.Z      # this repository; no second one to maintain
+- uses: OWNER/parla/actions/assume-role@desktop-vX.Y.Z      # this repository; no second one to maintain
   with: { server: https://chat.example.org, workspace: ID, role: release-agent }
-- run: parla-agent send-message "#releases" "v1.4 is out"
+- run: parla send-message "#releases" "v1.4 is out"
 ```
 
-- `Source::GitHubActions` (`parla-agent login --github-actions`): asks `ACTIONS_ID_TOKEN_REQUEST_URL` with `audience=<the server's public URL>`. It is renewable, sets the run label to "`<workflow>` #`<run number>`" and the run URL to the run's page.
-- The action downloads the `parla-agent` release of its own tag, checks it against `SHA256SUMS`, adds it to `PATH`, sets `PARLA_AGENT_SESSION` inside `RUNNER_TEMP` and masks the access token. The post step runs `logout`.
+- `Source::GitHubActions` (`parla login --github-actions`): asks `ACTIONS_ID_TOKEN_REQUEST_URL` with `audience=<the server's public URL>`. It is renewable, sets the run label to "`<workflow>` #`<run number>`" and the run URL to the run's page.
+- The action downloads the `parla-cli` archive of its own tag (Linux runners; on others it says so and stops), checks it against `SHA256SUMS`, adds it to `PATH`, sets `PARLA_ROLE`, and `PARLA_SESSION_FILE` inside `RUNNER_TEMP` and masks the access token. The post step runs `logout`.
 - `mise run agent:live-server` starts `parla-server` on a temporary directory with a given public URL, turns agents on, creates the issuer, the role from its arguments and `#live`, and prints the workspace id. Tasks 2 and 3 use it too.
 
-- [ ] **Step 1: Failing tests** in `apps/agent`: `the_github_source_asks_for_the_server_audience`, `a_missing_permission_is_explained` ("Add `permissions: id-token: write` to the job."), `the_run_label_and_link_are_set`.
+- [ ] **Step 1: Failing tests** in `apps/cli`: `the_github_source_asks_for_the_server_audience`, `a_missing_permission_is_explained` ("Add `permissions: id-token: write` to the job."), `the_run_label_and_link_are_set`.
 - [ ] **Step 2:** Implement the source, the action and the script. Expected: tests pass.
 - [ ] **Step 3: Live check** `agent-live.yml` (by hand and weekly). Expected: a role with this repository's `repository_id` and `ref` signs in and posts; the same role with another `ref`, another `repository_id`, and a token for another audience are all refused; the post step leaves no session file. A second run by `workflow_run` prints only its `ref`, `event_name` and `sub` claims, for Review Focus 1; read GitHub's claim reference for `pull_request_target`, which must not be enabled here.
 - [ ] **Step 4:** Write the GitHub section: a full workflow, where to find the repository id, branch or environment, the warning about `pull_request_target` and `workflow_run` as measured, self-hosted runners.
@@ -56,7 +56,7 @@
 
 **Files:** Create `mise-tasks/agent/live-kubernetes`, `mise-tasks/agent/kubernetes/{pod,service-account}.yaml`; modify `.github/workflows/agent-live.yml`, the `agents` docs.
 
-A pod mounts a projected token with the server's URL as its audience and runs `parla-agent login --token-file`. The check uses `kind`, whose issuer is inside the cluster, so it covers uploaded keys (`kubectl get --raw /openid/v1/jwks`). A reachable issuer uses the same path as Task 1.
+A pod mounts a projected token with the server's URL as its audience and runs `parla login --token-file`. The check uses `kind`, whose issuer is inside the cluster, so it covers uploaded keys (`kubectl get --raw /openid/v1/jwks`). A reachable issuer uses the same path as Task 1.
 
 - [ ] **Step 1:** Write the script with one PASS or FAIL line for each: `the_pod_signs_in`, `the_pod_signs_in_twice` (same file), `another_service_account_is_refused`, `another_namespace_is_refused`, `the_default_token_is_refused` (wrong audience), `the_keys_cause_no_request`, `new_keys_need_a_new_upload` (a second cluster with the same names).
 - [ ] **Step 2:** Run `mise run agent:live-kubernetes` on a Linux host. Expected: every line PASS. Record the token's real lifetime, and correct the preset's 7200 s if it does not fit.
@@ -73,7 +73,7 @@ A pod mounts a projected token with the server's URL as its audience and runs `p
 The sign-in uses the generic source, with nothing about AWS in our code:
 
 ```
-parla-agent login ... --token-command 'aws sts get-web-identity-token --audience https://chat.example.org --signing-algorithm RS256 --duration-seconds 300 --region eu-west-1 --query WebIdentityToken --output text'
+parla login ... --token-command 'aws sts get-web-identity-token --audience https://chat.example.org --signing-algorithm RS256 --duration-seconds 300 --region eu-west-1 --query WebIdentityToken --output text'
 ```
 
 - [ ] **Step 1:** Write the script with one PASS or FAIL line for each: `the_role_signs_in`, `another_role_is_refused`, `another_audience_is_refused`, `es384_is_refused`, `a_renewal_gets_a_new_token`.

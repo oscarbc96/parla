@@ -112,9 +112,9 @@ session: 15m
 # In the workflow. No secret is stored.
 permissions: { id-token: write }
 steps:
-  - uses: OWNER/parla/actions/assume-role@agent-vX.Y.Z   # proposed, does not exist
+  - uses: OWNER/parla/actions/assume-role@desktop-vX.Y.Z   # proposed, does not exist
     with: { server: https://chat.acme.dev, workspace: acme, role: release-agent }
-  - run: parla-agent send-message "#releases" "v1.4 is out"
+  - run: parla send-message "#releases" "v1.4 is out"
 ```
 
 - **The job names the role**, so one repository can use several (`release-agent` on `main`, `test-agent` on branches) and no rule order matters. The spike takes the first match and has no `role` parameter.
