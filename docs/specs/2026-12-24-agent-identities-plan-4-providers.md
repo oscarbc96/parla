@@ -39,7 +39,7 @@
 ```yaml
 - uses: OWNER/parla/actions/assume-role@agent-vX.Y.Z      # this repository; no second one to maintain
   with: { server: https://chat.example.org, workspace: ID, role: release-agent }
-- run: parla-agent send "#releases" "v1.4 is out"
+- run: parla-agent send-message "#releases" "v1.4 is out"
 ```
 
 - `Source::GitHubActions` (`parla-agent login --github-actions`): asks `ACTIONS_ID_TOKEN_REQUEST_URL` with `audience=<the server's public URL>`. It is renewable, sets the run label to "`<workflow>` #`<run number>`" and the run URL to the run's page.
