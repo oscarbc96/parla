@@ -13,6 +13,7 @@ use crate::db::{Connection, params_from_iter};
 use protocol::{Conversation, FileHit, MessageHit, Micros, Page, SearchQuery, SearchSort};
 
 use super::Storage;
+use super::cursor;
 use super::error::{Result, StoreError};
 use super::files::{self, FileRow};
 use super::ops::{self, i, u};
@@ -152,21 +153,6 @@ pub(crate) fn parse_q(q: &str) -> Result<Parsed> {
     Ok(Parsed::Expr(expr))
 }
 
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    let bytes: Option<Vec<u8>> = (0..s.len())
-        .step_by(2)
-        .map(|k| u8::from_str_radix(&s[k..k + 2], 16).ok())
-        .collect();
-    String::from_utf8(bytes?).ok()
-}
-
 /// Where a page resumes.
 #[derive(Debug)]
 enum Cursor {
@@ -185,7 +171,7 @@ enum Cursor {
 }
 
 fn parse_cursor(c: &str) -> Result<Cursor> {
-    let raw = unhex(c).ok_or_else(|| bad("cursor is not valid"))?;
+    let raw = cursor::decode(c).ok_or_else(|| bad("cursor is not valid"))?;
     let p: Vec<&str> = raw.split('|').collect();
     let num = |s: &str| s.parse::<u64>().map_err(|_| bad("cursor is not valid"));
     match p.as_slice() {
@@ -575,14 +561,14 @@ fn next_cursor(f: &Found) -> Option<String> {
         format!("|{}", l.file)
     };
     Some(if f.relevance {
-        hex(&format!(
+        cursor::encode(&format!(
             "r|{}|{}|{}{file}",
             (-l.rank).to_bits(),
             l.ts,
             l.conv
         ))
     } else {
-        hex(&format!("n|{}|{}{}", l.ts, l.conv, file))
+        cursor::encode(&format!("n|{}|{}{}", l.ts, l.conv, file))
     })
 }
 
