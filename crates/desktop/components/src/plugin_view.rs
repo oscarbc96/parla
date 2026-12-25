@@ -2305,7 +2305,13 @@ impl Renderer<'_> {
                 self.tokens.danger_text,
             ),
             ButtonLook::Ghost => {
-                let hover = self.colors.element_hover;
+                // A clickable card is tinted with `element_hover` under the
+                // pointer, so its ghost buttons hover one step stronger.
+                let hover = if self.framed.is_some() {
+                    self.colors.element_selected
+                } else {
+                    self.colors.element_hover
+                };
                 (
                     controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
                         .bg(gpui::transparent_black())

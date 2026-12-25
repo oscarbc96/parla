@@ -3703,11 +3703,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         .then(|| {
             let colors = theme.colors();
             let tokens = parla_tokens(&theme);
-            div()
+            // Centred on the row and inside it, so the composer under the
+            // last message never clips it.
+            let chip = div()
                 .debug_selector(|| "timeline-enter-hint".into())
-                .absolute()
-                .top(themes::metrics::SPACE_3)
-                .right(themes::metrics::SPACE_7)
+                .flex_none()
+                .whitespace_nowrap()
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_2)
@@ -3719,7 +3720,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .bg(colors.elevated_surface_background)
                 .text_size(themes::metrics::FONT_SIZE_2XS)
                 .text_color(tokens.text_subtle)
-                .child(t!(l, "timeline-enter-actions").into_owned())
+                .child(t!(l, "timeline-enter-actions").into_owned());
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right(themes::metrics::SPACE_7)
+                .flex()
+                .items_center()
+                .child(chip)
         });
         let (hover_bar, actions_menu) = match pre {
             // Every delivered message offers at least Add reaction, Mark unread

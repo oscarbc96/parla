@@ -104,7 +104,10 @@ each on a native runner (`ubuntu-24.04` and `ubuntu-24.04-arm`, `windows-2025`
 and `windows-11-arm`), with one release Cargo cache per target
 (`release-<target>`). Adding any other label starts no work. A `preflight` job
 checks the tag, the version and the plugin index key first, so a bad tag starts
-no macOS or Windows runner. `publish` runs only on a tag.
+no macOS or Windows runner. `publish` runs only on a tag. A Linux or Windows
+package that did not build is left out of the release, and the `all-platforms`
+job then fails the run and names it. The arm64 Linux job adds 16 GB of swap,
+because the fat LTO link does not fit in that runner's memory.
 
 The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
 `release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`

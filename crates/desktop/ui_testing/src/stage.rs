@@ -41,6 +41,8 @@ pub struct StageOptions {
     /// Rest the pointer here (logical points) in a narrow window and wait for
     /// the tooltip under it.
     pub tooltip_at: Option<(f32, f32)>,
+    /// Rest the pointer here (logical points) for a hover state.
+    pub pointer_at: Option<(f32, f32)>,
     /// Open the emoji picker on the newest message, searching "kissing".
     pub picker: bool,
     /// Strip drawn above the timeline.
@@ -86,6 +88,9 @@ pub struct StageOptions {
     pub keep_on_top: bool,
     /// With `call_window`: render at the window's minimum size.
     pub call_min_size: bool,
+    /// With `call_window`: render in a tall window (the minimum width by
+    /// `TALL_CALL_HEIGHT`), where a short grid must sit in the middle.
+    pub call_tall: bool,
     /// With `call_window`: the chat panel is open at the right of the stage,
     /// showing the scenario's thread (as `parla::call_window` draws it).
     pub call_chat: bool,
@@ -851,6 +856,10 @@ impl Stage {
                 ts: ts.clone(),
             };
             timeline.update(cx, |t, cx| t.select(Some(id), cx));
+        }
+        if s.focus_timeline {
+            let handle = gpui::Focusable::focus_handle(timeline.read(cx), cx);
+            window.focus(&handle, cx);
         }
         if let Some(ts) = &s.hovered {
             let id = MessageId {
@@ -2080,6 +2089,11 @@ pub fn capture_frames(
             themes::metrics::LAYOUT_CALL_MINI_WIDTH,
             themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
         ))
+    } else if opts.call_tall {
+        Some((
+            themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
+            gpui::px(TALL_CALL_HEIGHT),
+        ))
     } else if opts.keep_on_top || opts.call_min_size {
         Some((
             themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
@@ -2089,6 +2103,7 @@ pub fn capture_frames(
         None
     };
     let tooltip_at = opts.tooltip_at;
+    let pointer_at = opts.pointer_at;
     let width = if tooltip_at.is_some() {
         TOOLTIP_STAGE_WIDTH
     } else if let Some((w, _)) = call_size {
@@ -2152,6 +2167,19 @@ pub fn capture_frames(
         h.settle();
         h.advance_clock(TOOLTIP_WAIT);
     }
+    if let Some((x, y)) = pointer_at {
+        h.settle();
+        h.app().update_window(w.into(), |_, window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: gpui::point(px(x), px(y)),
+                    pressed_button: None,
+                    modifiers: gpui::Modifiers::none(),
+                }),
+                cx,
+            );
+        })?;
+    }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {
         h.app().update(|app| {
@@ -2170,6 +2198,9 @@ const TOOLTIP_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Logical height of the stage for the reminder editor scenario.
 pub const EDIT_STAGE_HEIGHT: f32 = 800.0;
+
+/// The height of the tall call window scenarios.
+pub const TALL_CALL_HEIGHT: f32 = 800.0;
 
 /// All unreads with saved items: wide enough for the Later aside beside it.
 fn wide_later(s: &Scenario) -> bool {

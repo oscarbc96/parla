@@ -431,6 +431,9 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// The timeline has the keyboard focus (the selected row shows the Enter
+    /// hint).
+    pub focus_timeline: bool,
     /// Message under the pointer in the timeline.
     pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
@@ -691,6 +694,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        focus_timeline: false,
         hovered: None,
         draft: None,
         uploads: Vec::new(),
@@ -1764,6 +1768,19 @@ fn call_window_avatars() -> Scenario {
     s
 }
 
+/// The call window's grid with `count` cameras, this user's last, for a tall
+/// window (the grid sits in the middle of the stage).
+fn call_window_tall(name: &'static str, count: usize) -> Scenario {
+    let mut s = call_window_avatars();
+    s.name = name;
+    if let Some(video) = &mut s.video {
+        let own = video.cameras.pop();
+        video.cameras.truncate(count - 1);
+        video.cameras.extend(own);
+    }
+    s
+}
+
 /// The call window in the speaker view: Dev (speaking, no camera) large, and
 /// Bob (camera), Cleo (muted, avatar) and this user in the strip below.
 fn call_window_speaker() -> Scenario {
@@ -2595,6 +2612,52 @@ fn plugin_link_previews() -> Scenario {
             PluginPreviewState::Ready(preview_pull_request()),
         ),
     ];
+    s
+}
+
+/// A pull request card alone, with the buttons the GitHub plugin draws, for
+/// the shots with the pointer resting on it.
+fn plugin_link_preview_hover() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_preview_hover",
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Review please github.com/northwind/parla/pull/385",
+        )],
+    );
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let list = t.id(
+        0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vcaption("northwind/parla · #385"));
+    t.add(body, vheading("Parla Light and Parla Dark brand themes"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "checkout",
+        vbutton("gh pr checkout 385", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "pull-request",
+        url: "https://github.com/northwind/parla/pull/385",
+        plugin: "GitHub",
+        state: PluginPreviewState::Ready(t.arc()),
+    }];
     s
 }
 
@@ -4809,6 +4872,23 @@ fn timeline_selected() -> Scenario {
         ],
     );
     s.selected = Some(ts(&picked));
+    s
+}
+
+/// The keyboard on the last message, a grouped one-line follow-up above the
+/// composer: the Enter hint sits centred on its row.
+fn timeline_enter_hint() -> Scenario {
+    let picked = at(T0 + 60, 1);
+    let mut s = general(
+        "timeline_enter_hint",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 30, 1), "u3", "Yes, cut this morning."),
+            from("C1", &picked, "u3", "It is already in the database."),
+        ],
+    );
+    s.selected = Some(ts(&picked));
+    s.focus_timeline = true;
     s
 }
 
@@ -8077,9 +8157,11 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_enter_hint(),
         timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_link_preview_hover(),
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
@@ -8294,6 +8376,9 @@ pub fn all() -> Vec<Scenario> {
         call_window_ringing(),
         call_window_gestures(),
         call_window_avatars(),
+        call_window_tall("call_window_tall_1", 1),
+        call_window_tall("call_window_tall_2", 2),
+        call_window_tall("call_window_tall_3", 3),
         call_window_speaker(),
         call_window_on_top(),
         call_window_chat(),
