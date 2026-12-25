@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, HashSet};
 use crate::db::{Connection, OptionalExtension, params};
 use protocol::{Block, Content, Inline, Message, MessageKind};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use super::error::{Result, StoreError};
+use super::kept::message_updated;
 use super::ops::{self, Tx, i, u};
 use super::sqlite::SqliteStorage;
-use super::types::{Audience, Committed};
+use super::types::Committed;
 
 /// What is stored for a link.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -419,7 +419,7 @@ impl SqliteStorage {
                 changed |= visible;
             }
             if changed {
-                updated(tx, ws, conv, ts)?;
+                message_updated(tx, ws, conv, ts)?;
             }
             Ok(())
         })
@@ -466,7 +466,7 @@ impl SqliteStorage {
                 )?,
             };
             if n > 0 {
-                updated(tx, ws, conv, ts)?;
+                message_updated(tx, ws, conv, ts)?;
             }
             Ok(())
         })
@@ -569,14 +569,4 @@ impl SqliteStorage {
             )?)
         })
     }
-}
-
-fn updated(tx: &mut Tx, ws: &str, conv: &str, ts: u64) -> Result<()> {
-    tx.emit(
-        ws,
-        Some(conv),
-        Audience::Conversation,
-        "message_updated",
-        json!({ "conversation": conv, "ts": ts }),
-    )
 }

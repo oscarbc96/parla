@@ -62,6 +62,7 @@ mod clock;
 mod content;
 mod convs;
 mod creds;
+mod cursor;
 pub mod db;
 mod dnd;
 mod doc_notify;
