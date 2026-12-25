@@ -37,7 +37,7 @@ jobs:
           image='system-images;android-35;google_apis;x86_64'
           yes | sdkmanager emulator platform-tools "$image" >/dev/null || true
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          echo no | avdmanager create avd -n ci -k "$image" --force
+          echo no | avdmanager create avd -n ci -k "$image" --device pixel_6 --force
           emulator -avd ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
           adb wait-for-device
           timeout 600 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
