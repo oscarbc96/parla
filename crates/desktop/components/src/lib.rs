@@ -55,7 +55,6 @@ pub mod group_panel;
 pub mod header;
 pub mod icon;
 pub mod index_progress;
-pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;

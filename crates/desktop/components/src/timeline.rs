@@ -749,11 +749,6 @@ pub struct Timeline<S: TimelineSource + 'static> {
     highlighted: Option<MessageId>,
     /// The message the composer is editing: its row is marked.
     editing: Option<MessageId>,
-    /// The inline editor drawn in place of the edited message's body.
-    inline: Option<(
-        Entity<crate::inline_editor::InlineEditor>,
-        gpui::Subscription,
-    )>,
     /// Last jump this view acted on, so each jump is shown once.
     handled_jump: Option<MessageId>,
     highlight_timer: Option<gpui::Task<()>>,
@@ -953,7 +948,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             reveal: None,
             highlighted: None,
             editing: None,
-            inline: None,
             handled_jump: None,
             highlight_timer: None,
             status_wake: None,
@@ -1001,32 +995,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.selected.as_ref()
     }
 
-    /// Edits a message inline: `editor` takes the place of its body (and the
-    /// row is marked) until it is replaced or cleared with `None`.
-    pub fn set_inline_editor(
-        &mut self,
-        editor: Option<Entity<crate::inline_editor::InlineEditor>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.editing = editor.as_ref().map(|e| e.read(cx).message().clone());
-        self.inline = editor.map(|e| {
-            let sub = cx.subscribe(&e, |this, _, ev, cx| {
-                if matches!(ev, crate::inline_editor::InlineEditEvent::Resized) {
-                    this.remeasure_all();
-                    cx.notify();
-                }
-            });
-            (e, sub)
-        });
-        self.remeasure_all();
-        cx.notify();
-    }
-
     /// Marks the message the composer is editing (`None` clears it): its row
     /// shows the "Editing" chip and scrolls into view, without being
-    /// selected. Replaces any inline editor.
+    /// selected.
     pub fn set_editing(&mut self, id: Option<MessageId>, cx: &mut Context<Self>) {
-        self.inline = None;
         self.editing = id;
         self.remeasure_all();
         if let Some(ix) = self
@@ -1040,17 +1012,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Whether something in the timeline takes Escape itself: the message
-    /// actions menu, the "Remind me" presets, an inline editor or a picker.
+    /// actions menu, the "Remind me" presets or a picker.
     pub fn has_open_overlay(&self) -> bool {
-        self.menu.is_some()
-            || self.remind_menu.is_some()
-            || self.inline.is_some()
-            || self.picker.is_some()
-    }
-
-    /// The open inline editor, if a message is being edited in place.
-    pub fn inline_editor(&self) -> Option<&Entity<crate::inline_editor::InlineEditor>> {
-        self.inline.as_ref().map(|(e, _)| e)
+        self.menu.is_some() || self.remind_menu.is_some() || self.picker.is_some()
     }
 
     /// The jump target currently highlighted, if any.
@@ -3892,16 +3856,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
         let (a11y_name, a11y_time) = (crate::message_row::row_name(m, &author), time.clone());
-        let inline = self
-            .inline
-            .as_ref()
-            .filter(|_| self.editing.as_ref() == Some(&m.id))
-            .map(|(e, _)| e.clone().into_any_element());
         let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
         });
         let row = MessageRow {
-            rich: Some(inline.unwrap_or_else(|| {
+            rich: Some({
                 let el = render_rich_text(&rich, &rcx);
                 if system_line {
                     // Plain runs inherit the text colour: set it here too.
@@ -3913,7 +3872,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 } else {
                     el
                 }
-            })),
+            }),
             author,
             status,
             org: crate::external::org_label(author_member, &l),

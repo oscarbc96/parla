@@ -238,10 +238,6 @@ impl Onboarding {
         &self.sign_in_page
     }
 
-    pub fn first_sync_page(&self) -> &Entity<FirstSyncPage> {
-        &self.first_sync
-    }
-
     /// Replaces the screen shown at the sign-in step (another provider).
     pub fn set_sign_in(&mut self, screen: Entity<SignInScreen>, cx: &mut Context<Self>) {
         let focus = screen.read(cx).focus_handle(cx);

@@ -198,15 +198,6 @@ impl Popover {
         self
     }
 
-    /// A trigger built from the open state, for a selected or active look.
-    pub fn trigger_with(
-        mut self,
-        trigger: impl FnOnce(bool, &Window, &App) -> AnyElement + 'static,
-    ) -> Self {
-        self.trigger = Some(Box::new(trigger));
-        self
-    }
-
     pub fn content<E>(
         mut self,
         content: impl FnOnce(&mut PopoverState, &mut Window, &mut Context<PopoverState>) -> E + 'static,
