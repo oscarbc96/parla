@@ -443,7 +443,7 @@ crates apps` lists them.
 | 386 | `LAYOUT_INPUT_MIN` | 36 px | Token `layout.input-min`. |
 | 389 | `LAYOUT_TEXT_AREA_MIN` | 80 px | Token `layout.text-area-min`. |
 | 392 | `LAYOUT_HEADER_INFO_MAX` | 280 px | Token `layout.header-info-max`. |
-| 395 | `LAYOUT_TAB_HEIGHT` | 38 px | Proposed `layout.tab-height`: Height of the tab row under the channel header. Token `layout.tab-height`. |
+| 395 | `LAYOUT_TAB_HEIGHT` | 38 px | Height of the tab row under the channel header. Token `layout.tab-height`. |
 | 397 | `LAYOUT_HEADER_TOTAL` | 94 px | Proposed `layout.header-total`: The channel header strip plus its tab row (`LAYOUT_HEADER` + `LAYOUT_TAB_HEIGHT`). |
 | 399 | `LAYOUT_DETAILS_TAB_HEIGHT` | 40 px | Proposed `layout.details-tab-height`: Height of the tabs of the channel details panel. |
 | 401 | `LAYOUT_MEMBER_ROW` | 44 px | Proposed `layout.member-row`: Height of a person row in the channel details members tab. |
