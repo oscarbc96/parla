@@ -317,29 +317,33 @@ impl SlackSignIn {
         let Some(urls) = wv.take_urls() else {
             return failed("signin-error-window-open");
         };
-        // Below the host's top strip and our browser bar, right of the side
-        // panel and above the note; re-laid out on every resize.
-        let top_inset = self.top_inset.get();
-        let insets = self.insets.get();
-        let layout = move |wv: &LoginWebview, window: &dyn HostWindow| {
-            wv.set_bounds(sign_in::overlay_bounds(window.size(), top_inset, insets));
-        };
-        layout(&wv, window);
         let wv = std::rc::Rc::new(wv);
-        {
-            // Weak: dropping the sign-in task still closes the webview.
-            let wv = std::rc::Rc::downgrade(&wv);
-            *self.relayout.borrow_mut() = Some(Box::new(move |window| {
-                if let Some(wv) = wv.upgrade() {
-                    layout(&wv, window);
-                }
-            }));
-        }
+        // Weak: dropping the sign-in task still closes the webview.
+        let weak = std::rc::Rc::downgrade(&wv);
+        self.install_layout(window, move |bounds| {
+            if let Some(wv) = weak.upgrade() {
+                wv.set_bounds(bounds);
+            }
+        });
         self.run_with_webview(wv, urls, progress)
     }
 }
 
 impl SlackSignIn {
+    /// Places the provider window below the host's top strip and our browser
+    /// bar, right of the side panel and above the note: now, and again on every
+    /// later [`SignIn::layout_window`].
+    #[cfg(any(test, target_os = "macos"))]
+    fn install_layout(&self, window: &dyn HostWindow, set_bounds: impl Fn(sign_in::Rect) + 'static) {
+        let top_inset = self.top_inset.get();
+        let insets = self.insets.get();
+        let layout = move |window: &dyn HostWindow| {
+            set_bounds(sign_in::overlay_bounds(window.size(), top_inset, insets));
+        };
+        layout(window);
+        *self.relayout.borrow_mut() = Some(Box::new(layout));
+    }
+
     /// Runs the webview sign-in capture over any webview that implements
     /// [`AdderWebview`]; the host owns layout and passes the navigation URLs.
     pub fn run_with_webview<W: AdderWebview>(
@@ -811,6 +815,8 @@ impl slack_auth::webview::TeamLookup for HandoffLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
+    use sign_in::{Rect, SignInInsets};
     use futures::StreamExt as _;
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
     use sign_in::{RefreshOutcome, WorkspaceChoice};
@@ -839,6 +845,55 @@ mod tests {
             provider: ProviderId("slack".to_string()),
             id: WorkspaceId(id.to_string()),
         }
+    }
+
+    /// A host window of a given size with no native handle.
+    struct FakeWindow(f32, f32);
+
+    impl HasWindowHandle for FakeWindow {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            Err(HandleError::Unavailable)
+        }
+    }
+
+    impl HostWindow for FakeWindow {
+        fn size(&self) -> (f32, f32) {
+            (self.0, self.1)
+        }
+    }
+
+    #[test]
+    fn provider_window_follows_the_pane_the_host_reports_after_it_opened() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let sign_in = SlackSignIn::new(
+            rt.handle().clone(),
+            dir.path().join("accounts.json"),
+            Arc::new(slack_auth::MemoryStore::default()),
+        );
+        sign_in.set_top_inset(32.0);
+        let frames: std::rc::Rc<std::cell::RefCell<Vec<Rect>>> = Default::default();
+        let sink = frames.clone();
+        sign_in.install_layout(&FakeWindow(1100.0, 700.0), move |r| sink.borrow_mut().push(r));
+
+        // The waiting page is drawn after the window opened.
+        sign_in.set_window_insets(SignInInsets {
+            top: 44.0,
+            left: 330.0,
+            bottom: 32.0,
+        });
+        sign_in.layout_window(&FakeWindow(1100.0, 700.0));
+        let y = sign_in::host::overlay_top(32.0) + 44.0;
+        let pane = |w: f32, h: f32| Rect {
+            x: 330.0,
+            y,
+            w: w - 330.0,
+            h: h - y - 32.0,
+        };
+        assert_eq!(frames.borrow().last(), Some(&pane(1100.0, 700.0)));
+
+        sign_in.layout_window(&FakeWindow(900.0, 600.0));
+        assert_eq!(frames.borrow().last(), Some(&pane(900.0, 600.0)));
     }
 
     #[test]
