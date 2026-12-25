@@ -12,6 +12,8 @@ use gpui::{
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
+use themes::ActiveTheme as _;
+use themes::metrics::SPACE_5;
 
 fn setup(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -781,7 +783,10 @@ fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
     let thumbs: Vec<_> = quads
         .iter()
         .filter(|q| {
-            q.bounds.origin.x.0 >= b.right().as_f32() * scale && q.bounds.size.height.0 > 0.0
+            q.bounds.origin.x.0 >= b.right().as_f32() * scale
+                && q.bounds.size.height.0 > 0.0
+                // Not the transparent track, which is as wide as the inset and more.
+                && q.bounds.size.width.0 < SPACE_5.as_f32() * scale
         })
         .collect();
     assert_eq!(thumbs.len(), 1, "{thumbs:?}");
@@ -791,6 +796,8 @@ fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
         thumb.bounds.size.width.0 / 2.0,
         "{thumb:?}"
     );
+    let colour = vcx.update(|_, cx| cx.theme().colors().scrollbar_thumb);
+    assert_eq!(thumb.background, gpui::Background::from(colour));
 }
 
 struct InScroller {
