@@ -789,15 +789,20 @@ fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
                 && q.bounds.size.width.0 < SPACE_5.as_f32() * scale
         })
         .collect();
-    assert_eq!(thumbs.len(), 1, "{thumbs:?}");
-    let thumb = thumbs[0];
-    assert_eq!(
-        thumb.corner_radii.top_left.0,
-        thumb.bounds.size.width.0 / 2.0,
-        "{thumb:?}"
-    );
+    // GPUI paints a rounded quad as clipped pieces over one set of bounds.
     let colour = vcx.update(|_, cx| cx.theme().colors().scrollbar_thumb);
-    assert_eq!(thumb.background, gpui::Background::from(colour));
+    let thumb = thumbs.first().expect("a thumb");
+    assert!(
+        thumbs
+            .iter()
+            .all(|q| q.bounds == thumb.bounds && q.background == gpui::Background::from(colour)),
+        "{thumbs:?}"
+    );
+    let pill = thumb.bounds.size.width.0 / 2.0;
+    assert!(
+        thumbs.iter().any(|q| q.corner_radii.top_left.0 == pill),
+        "{thumbs:?}"
+    );
 }
 
 struct InScroller {
