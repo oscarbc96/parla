@@ -84,8 +84,27 @@ describe("theme coverage rules", () => {
     ]);
   });
 
-  test("a URL in a string is not a comment", () => {
-    expect(codeLines('a("https://x.test").p_2()')).toEqual(['a("https://x.test").p_2()']);
+  test("a comment sign in a string hides nothing after it", () => {
+    for (const s of ['"https://x.test"', '"image/*"', 'r#"a "/*" b"#', "'\"', '/', '*'"]) {
+      expect(rules(`a(${s});\ndiv().p_2()`)).toEqual(["helper"]);
+    }
+    expect(codeLines('a("https://x.test") // b')[0]!.trimEnd()).toBe('a("https://x.test")');
+  });
+
+  test("nested block comments end where they should", () => {
+    expect(rules("/* a /* b */ .p_2() */ div().p_3()")).toEqual(["helper"]);
+  });
+
+  test("a test-only field or statement skips only itself", () => {
+    const src = [
+      "struct A {",
+      "    #[cfg(test)]",
+      "    seen: Vec<(u8, u8)>,",
+      "    #[cfg(test)] last: u8",
+      "}",
+      "fn a() { div().p_3() }",
+    ].join("\n");
+    expect(scanFile(VIEW, src).map((g) => g.line)).toEqual([6]);
   });
 
   test("a metrics constant is one gap, its value is not counted again", () => {

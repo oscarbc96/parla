@@ -102,52 +102,76 @@ function neutral(rule: Rule, value: string | undefined): boolean {
   return n === 0 || n === 1;
 }
 
+/**
+ * `src` with comments blanked (`code`), and also with what strings hold blanked
+ * (`bare`, for counting braces). Offsets and lines stay as they were.
+ */
+function lex(src: string): { code: string; bare: string } {
+  const blank = (t: string) => t.replace(/[^\n]/g, " ");
+  let code = "";
+  let bare = "";
+  // Line comment, block comment, raw string, string, char (a lifetime has no
+  // closing quote), then anything else.
+  const token =
+    /\/\/[^\n]*|\/\*|\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n']+|\\'|[^\\'\n])'/g;
+  let at = 0;
+  for (let m = token.exec(src); m; m = token.exec(src)) {
+    const plain = src.slice(at, m.index);
+    let text = m[0];
+    let comment = text.startsWith("//");
+    if (text === "/*") {
+      // Rust block comments nest.
+      comment = true;
+      const edge = /\/\*|\*\//g;
+      edge.lastIndex = m.index;
+      let depth = 0;
+      let end = src.length;
+      for (let e = edge.exec(src); e; e = edge.exec(src)) {
+        depth += e[0] === "/*" ? 1 : -1;
+        if (depth === 0) {
+          end = edge.lastIndex;
+          break;
+        }
+      }
+      text = src.slice(m.index, end);
+    }
+    code += plain + (comment ? blank(text) : text);
+    bare += plain + blank(text);
+    at = m.index + text.length;
+    token.lastIndex = at;
+  }
+  return { code: code + src.slice(at), bare: bare + src.slice(at) };
+}
+
+/** Where the item that starts at `from` ends: its block, or its `;` or `,`. */
+function itemEnd(bare: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < bare.length; i++) {
+    const ch = bare[i]!;
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) {
+      depth--;
+      // The end of what holds a last field without a comma.
+      if (depth < 0) return i;
+      if (depth === 0 && ch === "}") return i + 1;
+    } else if (depth === 0 && (ch === ";" || ch === ",")) return i + 1;
+  }
+  return bare.length;
+}
+
 /** The lines of `src` with comments, and `#[cfg(test)]` items, blanked. */
 export function codeLines(src: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let skip: "no" | "wait" | "in" = "no";
-  let block = false;
-  for (const raw of src.split("\n")) {
-    let line = raw;
-    if (block) {
-      const end = line.indexOf("*/");
-      if (end < 0) {
-        out.push("");
-        continue;
-      }
-      line = line.slice(end + 2);
-      block = false;
-    }
-    // A `//` inside a string (a URL) follows a colon.
-    line = line.replace(/(^|[^:])\/\/.*$/, "$1");
-    line = line.replace(/\/\*.*?\*\//g, "");
-    if (line.includes("/*")) {
-      line = line.slice(0, line.indexOf("/*"));
-      block = true;
-    }
-    if (skip === "no" && /^\s*#\[cfg\((?:test|all\(test\b.*)\)\]/.test(line)) {
-      skip = "wait";
-      depth = 0;
-      out.push("");
-      continue;
-    }
-    if (skip !== "no") {
-      // Braces in strings and chars do not count.
-      const bare = line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'/g, "");
-      for (const ch of bare) {
-        if (ch === "{") {
-          depth++;
-          skip = "in";
-        } else if (ch === "}") depth--;
-      }
-      if (skip === "in" ? depth <= 0 : /;\s*$/.test(bare)) skip = "no";
-      out.push("");
-      continue;
-    }
-    out.push(line);
+  const { code, bare } = lex(src);
+  let out = "";
+  let at = 0;
+  const attr = /#\[cfg\((?:test|all\(test\b[^\]]*)\)\]/g;
+  for (let m = attr.exec(bare); m; m = attr.exec(bare)) {
+    const end = itemEnd(bare, attr.lastIndex);
+    out += code.slice(at, m.index) + code.slice(m.index, end).replace(/[^\n]/g, " ");
+    at = end;
+    attr.lastIndex = end;
   }
-  return out;
+  return (out + code.slice(at)).split("\n");
 }
 
 /** The gaps of one UI file. */

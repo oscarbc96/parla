@@ -22,6 +22,9 @@ reference and are not published; the tokens, the built-in themes, the
 - `motion.md`: the motion plan: what animates, the `motion.*` tokens, the
   GPUI approach (run on a state change, then stop), the reduced-motion
   fallback of each place, and the tickets that build it.
+- `theme-coverage.md`: every UI value a theme file cannot change (sizes, fonts,
+  shadows, motion, fixed opacities), with the token that would open it, and the
+  ratchet in `mise run lint:design` that keeps the list from growing.
 
 ## Built-in themes
 
