@@ -43,7 +43,7 @@
 ```
 
 - `Source::GitHubActions` (`parla login --github-actions`): asks `ACTIONS_ID_TOKEN_REQUEST_URL` with `audience=<the server's public URL>`. It is renewable, sets the run label to "`<workflow>` #`<run number>`" and the run URL to the run's page.
-- The action downloads the `parla-cli` archive of its own tag (Linux runners; on others it says so and stops), checks it against `SHA256SUMS`, adds it to `PATH`, sets `PARLA_ROLE`, and `PARLA_SESSION_FILE` inside `RUNNER_TEMP` and masks the access token. The post step runs `logout`.
+- The action downloads the `parla-cli` archive of its own tag (Linux runners; on others it says so and stops), checks it against `SHA256SUMS`, adds it to `PATH`, sets `PARLA_ACCOUNTS_DIR` inside `RUNNER_TEMP` and masks the access token. The post step runs `logout`.
 - `mise run agent:live-server` starts `parla-server` on a temporary directory with a given public URL, turns agents on, creates the issuer, the role from its arguments and `#live`, and prints the workspace id. Tasks 2 and 3 use it too.
 
 - [ ] **Step 1: Failing tests** in `apps/cli`: `the_github_source_asks_for_the_server_audience`, `a_missing_permission_is_explained` ("Add `permissions: id-token: write` to the job."), `the_run_label_and_link_are_set`.

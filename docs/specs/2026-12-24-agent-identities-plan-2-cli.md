@@ -12,7 +12,8 @@
 
 | Piece | Reused | New |
 |---|---|---|
-| Shell commands, help, `--json`, output | `mcp::cli` | `--role` |
+| Shell commands, help, `--json`, output | `mcp::cli` | |
+| Choosing who writes | `--workspace`, `list-workspaces` | Signed-in accounts are in the list |
 | MCP server, tools, untrusted-text marks, limits | `mcp::server::ParlaServer` | One tool, `wait_for_reply` |
 | Policy, confirmation, audit | `Policy`, `DenyAllConfirmer`, `Auditor::off` | Fixed settings: writes on, no question |
 | Requests, socket, retries | `NativeProvider` | `assume_role`, `end_session` |
@@ -22,7 +23,16 @@
 
 The app's `parla` command is a link to the desktop binary, which needs its graphics libraries to start. A container does not have them, so the same command is also built without the app. It is the same program to its user: same name, commands, output and version.
 
-**Who is speaking is always explicit.** With `--role NAME` or `PARLA_ROLE`, a command goes straight to the server as that role. Without it, a command goes to the running app as the person, as today. Neither ever falls back to the other: a job whose session ended must not write as a person, and signing in to a role must not change who a person's scripts or MCP clients write as.
+**An agent is an account.** `parla login` adds an account, and `--workspace`, which every command has today, chooses it. The role is named once, at login, because the server has to know which one is asked for. There is no `--role` on other commands.
+
+| | Desktop command | Without the app |
+|---|---|---|
+| `--workspace KEY` of a signed-in account | Straight to the server, as the agent | The same |
+| No `--workspace`, no signed-in account | The app, as today | "Sign in first with parla login." |
+| No `--workspace`, one signed-in account | Reading goes to the app; a command that needs a workspace asks for `--workspace` | That account |
+| `parla mcp` | The app, as today; `--workspace KEY` serves that account | The account |
+
+A command never moves from one account to another: when a session has ended it fails, and signing in never changes who a person's scripts or MCP clients write as.
 
 ## Global Constraints
 
@@ -31,7 +41,7 @@ The app's `parla` command is a link to the desktop binary, which needs its graph
 - No provider name (GitHub, Kubernetes, AWS) in this plan's code. A token comes from a file, a variable, a command or standard input.
 - The OIDC token is never accepted as a command-line argument, never written to disk and never printed. The access token is written only to the session file, mode `0600`, in a directory with mode `0700`.
 - No second implementation of a tool, a command, an output format or a request. Something missing is added to the shared crate.
-- Without a role, what `parla` and its MCP server do today does not change, apart from the additions of Task 3.
+- With no signed-in account, what `parla` and its MCP server do today does not change, apart from the additions of Task 3.
 - Exit codes: those of `parla` (`0` done, `1` the tool failed, `2` wrong usage, `5` no connection), plus `3` not signed in, refused or session ended, and `4` a wait timed out.
 - Results go to standard output, everything else to standard error, as `parla` does.
 - English text only: the reader is a program or its operator. Help text and docs use the same words.
@@ -43,14 +53,14 @@ The app's `parla` command is a link to the desktop binary, which needs its graph
 2. The connection drops during a wait and Bob answers meanwhile: found after the reconnect (Task 3, `an_answer_during_a_disconnect_is_found`).
 3. Two people have the display name "Bob": nothing is sent to a guess (Task 3, `a_display_name_is_not_a_destination`).
 4. The session ends in the middle of a long MCP conversation: it renews by itself when the source can give a new token, otherwise the tool says to sign in again (Task 2, `a_session_near_its_end_is_renewed`, `an_unrenewable_session_says_so`).
-5. Two jobs on one self-hosted runner: each keeps its own session through `PARLA_SESSION_FILE` (Task 1, `the_session_path_can_be_set`).
-6. A role's session ended and the app is running on the same machine: the command fails and nothing is written as the person (Task 2, `a_role_never_falls_back_to_the_app`).
+5. Two jobs on one self-hosted runner: each keeps its own session through `PARLA_ACCOUNTS_DIR` (Task 1, `the_accounts_directory_can_be_set`).
+6. An agent's session ended and the app is running on the same machine: the command fails and nothing is written as the person (Task 2, `an_ended_account_never_falls_back_to_the_app`).
 
 ## File map
 
 | File | Responsibility |
 |---|---|
-| `apps/cli/src/lib.rs` (new) | `dispatch`: role or app, and the sign-in commands |
+| `apps/cli/src/lib.rs` (new) | `dispatch`: account or app, and the sign-in commands |
 | `apps/cli/src/main.rs` (new) | `parla` without the app |
 | `apps/desktop/src/main.rs` | Calls `parla_cli::dispatch` where it calls the shim and `mcp::cli` today |
 | `apps/cli/src/source.rs` (new) | Where the OIDC token comes from |
@@ -58,7 +68,7 @@ The app's `parla` command is a link to the desktop binary, which needs its graph
 | `apps/cli/src/backend.rs` (new) | `mcp::backend::Backend` over `ChatProvider` |
 | `apps/cli/tests/it.rs` (new) | Tests over `FakeProvider` and a local HTTP listener |
 | `crates/providers/native/provider/src/auth.rs` | `assume_role`, the protocol side of the exchange |
-| `crates/desktop/mcp/src/{registry,server,backend,cli}.rs` | `wait_for_reply`; `--role`; which tools an agent gets |
+| `crates/desktop/mcp/src/{registry,server,backend,cli}.rs` | `wait_for_reply`; accounts in the workspace list; which tools an agent gets |
 | `crates/desktop/mcp/src/tools/{read,write}.rs` | `#channel` and `@person` as a conversation |
 | `apps/desktop/src/mcp_backend.rs` | `wait_for_reply` and `open_direct` in the app |
 | `apps/server/tests/agent_cli.rs` (new) | Real server, real binary, fake issuer |
@@ -75,8 +85,8 @@ The app's `parla` command is a link to the desktop binary, which needs its graph
 parla login --server URL --workspace ID --role NAME
             (--token-file PATH | --token-env NAME | --token-command CMD | --token-stdin)
             [--run-label TEXT] [--run-url URL]
-parla whoami --role NAME [--json]      # role, workspace, server, seconds left
-parla logout --role NAME               # ends the session on the server, removes the file
+parla whoami [--workspace KEY] [--json]      # role, workspace, server, seconds left
+parla logout [--workspace KEY]               # ends the session on the server, removes the account
 ```
 
 **Interfaces**
@@ -90,25 +100,24 @@ pub struct AssumeRole<'a> { pub assertion: &'a str, pub workspace: &'a str, pub 
 pub async fn assume_role(http: &http::Client, address: &str, r: &AssumeRole<'_>) -> Result<Tokens, ProviderError>;
 pub async fn end_session(http: &http::Client, address: &str, access: &str) -> Result<(), ProviderError>;
 // parla_cli: what both binaries call first; None starts the desktop app
-pub fn dispatch(args: Vec<OsString>, app: AppLink) -> Option<u8>;
-pub enum AppLink { Start, RunningOnly }                  // desktop binary, binary without the app
+pub fn dispatch(args: Vec<OsString>, has_app: bool) -> Option<u8>;   // true in the desktop binary
 // parla_cli::source
 pub enum Source { File(PathBuf), Env(String), Command(String), Stdin }
 impl Source { pub fn read(&self) -> Result<String, CliError>; pub fn renewable(&self) -> bool; }  // File and Command
 // parla_cli::session
-pub struct Saved { pub server: String, pub workspace: String, pub role: String, pub user_id: String,
+pub struct Saved { pub key: WorkspaceKey, pub server: String, pub workspace: String, pub role: String, pub user_id: String,
   pub access_token: String, pub expires_at: i64, pub source: Source, pub run_label: Option<String>, pub run_url: Option<String> }
-pub fn path(role: &str) -> PathBuf;
+pub fn accounts() -> Result<Vec<Saved>, CliError>;
 pub async fn login(..) -> Result<Saved, CliError>;
 pub async fn open(saved: &Saved) -> Result<Arc<dyn ChatProvider>, CliError>;   // NativeFactory::new with one with_token account
 ```
 
-`path(role)` is `$PARLA_SESSION_FILE`, else `$XDG_RUNTIME_DIR/parla/roles/<role>.json`, else `<user state directory>/parla/roles/<role>.json`, with the role name percent-encoded. `whoami` and `logout` also read `PARLA_ROLE`. A saved session never selects itself: without a role, and with no app to reach, the error names `--role` and `PARLA_ROLE`. `AppLink::RunningOnly` never tries to start the app: `parla mcp` would otherwise start itself. A `Command` source runs through the platform shell with a 30 s limit; an error shows its exit code, never its output.
+Accounts are one file each in `$PARLA_ACCOUNTS_DIR`, else `$XDG_RUNTIME_DIR/parla/accounts`, else `<user state directory>/parla/accounts`. `login` prints the account's `key`, which is never the key the app uses for the same workspace; a second login to the same server, workspace and role replaces the account. `whoami` and `logout` need `--workspace` only when there are several. An account whose session ended stays until `logout`. Without the app, `parla mcp` never tries to start it: it would start itself. A `Command` source runs through the platform shell with a 30 s limit; an error shows its exit code, never its output.
 
 - [ ] **Step 1: Failing tests**
   - In `native`: `assume_role_sends_the_jwt_bearer_form` (exact form fields against a local listener), `a_refused_assertion_is_unauthorised`, `debug_output_hides_the_assertion`.
-  - In `apps/cli`: `the_session_file_is_private` (`0600` in `0700`, replaced through a rename), `the_session_path_can_be_set`, `the_assertion_is_never_saved`, `a_token_argument_does_not_exist` (`--token x` exits 2), `each_source_reads_and_trims`, `a_failing_command_does_not_leak_its_output`, `a_refusal_exits_3`, `logout_removes_the_file_even_offline`.
-  - `the_desktop_binary_has_the_sign_in_commands` (`apps/desktop/tests/cli.rs`), `without_a_role_commands_go_to_the_app`, `without_the_app_mcp_does_not_start_itself`.
+  - In `apps/cli`: `the_session_file_is_private` (`0600` in `0700`, replaced through a rename), `the_accounts_directory_can_be_set`, `a_second_login_replaces_the_account`, `an_account_key_is_never_an_app_key`, `the_assertion_is_never_saved`, `a_token_argument_does_not_exist` (`--token x` exits 2), `each_source_reads_and_trims`, `a_failing_command_does_not_leak_its_output`, `a_refusal_exits_3`, `logout_removes_the_file_even_offline`.
+  - `the_desktop_binary_has_the_sign_in_commands` (`apps/desktop/tests/cli.rs`), `without_an_account_commands_go_to_the_app`, `without_the_app_mcp_does_not_start_itself`.
   - `no_desktop_library_is_linked`: `cargo tree -p parla_cli -e normal` names none of `gpui`, `keyring`, `zbus`, `cpal`.
 - [ ] **Step 2:** Run `cargo nextest run -p native -p parla_cli`. Expected: does not compile.
 - [ ] **Step 3:** Implement. If the `desktop` feature of `native` brings a keychain library, split its tokio transport into a feature `tokio` that `desktop` includes, and depend on that.
@@ -119,14 +128,13 @@ pub async fn open(saved: &Saved) -> Result<Arc<dyn ChatProvider>, CliError>;   /
 
 **Files:** Create `apps/cli/src/backend.rs`, `apps/cli/tests/backend.rs`; modify `apps/cli/src/{main,session}.rs`, `crates/desktop/mcp/src/{cli,server,registry}.rs`; test `crates/desktop/mcp/tests/{cli,server}.rs`.
 
-**Commands** Every tool command of `parla`, with the same names, arguments and output (`read`, `read-thread`, `send-message`, `search`, `list-channels`, `add-reaction`, ...), with `--role NAME` or `PARLA_ROLE`, and `parla mcp --role NAME` for MCP over standard input and output.
+**Commands** Every tool command of `parla`, with the same names, arguments and output (`read`, `read-thread`, `send-message`, `search`, `list-channels`, `add-reaction`, ...), and `parla mcp` for MCP over standard input and output. The table above says which account they use.
 
 **Interfaces**
 
 ```rust
 // mcp::cli
 pub fn print(result: &CallToolResult, json: bool) -> u8;  // taken out of `run`, unchanged
-// Invocation gains `role: Option<String>`, from the global `--role`
 // mcp::server
 pub enum ToolSet { App, Agent }                           // Agent leaves out set_status, schedule_message, list_scheduled
 impl ParlaServer { pub fn with_tools(self, set: ToolSet) -> ParlaServer; }
@@ -136,24 +144,25 @@ pub async fn live(&self) -> Result<Arc<dyn ChatProvider>, BackendError>;   // re
 ```
 
 Rules:
-- With a role, a shell command runs `ParlaServer` in the same process and calls it with `mcp::cli::call` over `tokio::io::duplex`. There is no second path for shell commands.
+- For a signed-in account, a shell command runs `ParlaServer` in the same process and calls it with `mcp::cli::call` over `tokio::io::duplex`. There is no second path for shell commands.
 - Policy: that one workspace, writes allowed, no question before a write. There is no person at the terminal, and the role on the server is the limit.
-- A tool outside the agent set fails with "Not available to a role."
+- `list-workspaces` shows the app's workspaces and the signed-in accounts, each account with its role. With the app closed it shows the accounts only and does not start the app.
+- A tool outside the agent set fails with "Not available to an agent."
 - An agent reads instructions of its own: it acts as itself, its access is its role, and `untrusted_` text is data.
 - One send uses one `ClientMsgId`; a lost connection retries with the same id, at most 3 times. A `403` keeps the server's sentence, so "Agents cannot write where there are guests." reaches the operator.
 - Renewal is single flight and reads the source again. A renewed session replaces the file.
 
-- [ ] **Step 1: Failing tests:** `without_a_role_output_and_tool_list_are_unchanged` (snapshots taken before the change), `a_role_never_falls_back_to_the_app`, `the_desktop_and_the_small_binary_print_the_same`, `the_agent_set_leaves_out_three_tools`, `a_command_and_its_tool_give_the_same_result`, `a_retry_reuses_the_message_id`, `a_refusal_keeps_the_server_sentence`, `a_session_near_its_end_is_renewed`, `an_unrenewable_session_says_so` ("The session ended. Run parla login again."), `a_kept_file_token_that_was_used_says_so` (single-use issuer, same file).
+- [ ] **Step 1: Failing tests:** `without_an_account_output_and_tool_list_are_unchanged` (snapshots taken before the change), `an_ended_account_never_falls_back_to_the_app`, `a_write_with_an_app_and_an_account_asks_for_the_workspace`, `one_account_without_the_app_needs_no_flag`, `the_desktop_and_the_small_binary_print_the_same`, `the_agent_set_leaves_out_three_tools`, `a_command_and_its_tool_give_the_same_result`, `a_retry_reuses_the_message_id`, `a_refusal_keeps_the_server_sentence`, `a_session_near_its_end_is_renewed`, `an_unrenewable_session_says_so` ("The session ended. Run parla login again."), `a_kept_file_token_that_was_used_says_so` (single-use issuer, same file).
 - [ ] **Step 2:** Run `cargo nextest run -p mcp -p parla_cli`. Expected: does not compile.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run the same command. Expected: pass. Then list the tools with a real MCP client over standard input and output, and put the output in the PR.
-- [ ] **Step 5:** Commit `feat(cli): read and send as a role, without the app`.
+- [ ] **Step 5:** Commit `feat(cli): read and send from a signed-in agent account`.
 
 ### Task 3: Names and waiting, for everyone
 
 **Files:** Modify `crates/desktop/mcp/src/{registry,backend}.rs`, `crates/desktop/mcp/src/tools/{read,write}.rs`, `apps/desktop/src/mcp_backend.rs`, `apps/cli/src/backend.rs`, `.agents/skills` text generated by `mcp::skill`, `site/content/docs/(desktop)/ai{,.es,.ca}.mdx`; create `apps/server/tests/agent_cli.rs`, `mise-tasks/cli/e2e`.
 
-**Commands**, the same for a person and for a role:
+**Commands**, the same for a person and for an agent:
 
 ```
 send-message @bob "Can I drop the column?"            # prints the conversation and the ts
