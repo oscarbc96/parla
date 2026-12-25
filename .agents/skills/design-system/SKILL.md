@@ -63,6 +63,7 @@ Parla has one design system. Its source of truth is
 | `bg.hover` | `theme.colors().element_hover` |
 | `bg.selected` | `theme.colors().element_selected` |
 | `border.default` | `theme.colors().border` |
+| `scrollbar.thumb` / `scrollbar.thumb-hover` | `theme.colors().scrollbar_thumb` / `scrollbar_thumb_hover` |
 | `text.default` / `text.muted` | `theme.colors().text` / `text_muted` |
 | `text.link`, `accent` | `theme.colors().text_accent` |
 | `code.bg` | `theme.colors().editor_background` |
