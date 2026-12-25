@@ -83,7 +83,13 @@ fn close_gives_the_sibling_subtree_the_whole_area_and_focuses_the_nearest() {
     assert_eq!(tree.close(bottom_left), Closed::Pane { focused: top_left });
     assert_eq!(tree.layout(AREA)[&top_left].height, 1000.0);
     assert!(tree.focus(top_left));
-    assert_eq!(tree.close(top_left), Closed::Pane { focused: top_right });
+    // Both right panes are as near: the one focused last wins.
+    assert_eq!(
+        tree.close(top_left),
+        Closed::Pane {
+            focused: bottom_right
+        }
+    );
     assert_eq!(ids(&tree), [top_right, bottom_right]);
 }
 
