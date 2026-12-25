@@ -77,6 +77,7 @@ mod plugin_progress;
 mod plugin_view;
 mod plugin_web;
 mod popover_dialog;
+mod popup_motion;
 mod profile_panel;
 mod quick_switcher;
 mod rail;

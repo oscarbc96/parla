@@ -1,0 +1,378 @@
+//! Popups fade and slide from their anchor (PAR-188): the helper over
+//! `Presence`, the popover, the value toggle and glide, the emoji category
+//! highlight and tooltips. Under reduced motion or a frozen harness every one
+//! is at its end on the first frame and asks for no frames.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use components::motion::{self, PopupSample, Slide};
+use components::popover::Popover;
+use components::{EmojiPicker, PickerCategory};
+use gpui::{
+    Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window, div,
+    px,
+};
+use themes::metrics::{DURATION_FAST, SPACE_2};
+
+use crate::common::{advance, assert_no_frames, frames_requested, settle, top};
+
+fn init(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+fn click(vcx: &mut VisualTestContext, sel: &'static str) {
+    let b = vcx
+        .debug_bounds(sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"));
+    vcx.simulate_click(b.center(), Modifiers::none());
+    draw(vcx);
+}
+
+fn hold_still(cx: &mut TestAppContext, frozen: bool) {
+    cx.update(|cx| {
+        if frozen {
+            components::set_motion(cx, components::Motion::Frozen);
+        } else {
+            cx.set_reduce_motion(true);
+        }
+    });
+}
+
+struct Host {
+    open: bool,
+    value: Option<Rc<()>>,
+    sample: Option<PopupSample>,
+    lingering: bool,
+    toggle: f32,
+}
+
+impl Render for Host {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sample = motion::popup("popup", self.open, Slide::Below, window, cx);
+        self.lingering =
+            motion::linger("linger", self.value.as_ref(), Slide::Above, window, cx).is_some();
+        self.toggle = motion::toggle("toggle", self.open, window, cx);
+        div().size_full()
+    }
+}
+
+fn host(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
+    init(cx);
+    let (view, vcx) = cx.add_window_view(|_, _| Host {
+        open: false,
+        value: None,
+        sample: None,
+        lingering: false,
+        toggle: 0.0,
+    });
+    draw(vcx);
+    (view, vcx)
+}
+
+fn set_open(view: &Entity<Host>, open: bool, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| {
+        v.open = open;
+        cx.notify();
+    });
+    draw(vcx);
+}
+
+#[gpui::test]
+fn a_popup_fades_and_slides_in_then_only_fades_out(cx: &mut TestAppContext) {
+    let (view, vcx) = host(cx);
+    assert_eq!(view.read_with(vcx, |v, _| v.sample), None);
+    set_open(&view, true, vcx);
+    let s = view.read_with(vcx, |v, _| v.sample).expect("shown");
+    // The curve at 0 is not quite zero.
+    assert!(s.opacity < 0.001, "{}", s.opacity);
+    assert_eq!((s.offset.y, s.leaving), (-SPACE_2, false));
+    assert!(frames_requested(vcx) > 0);
+    settle(vcx);
+    let s = view.read_with(vcx, |v, _| v.sample).expect("shown");
+    assert_eq!((s.opacity, s.offset.y), (1.0, px(0.0)));
+    assert_eq!(view.read_with(vcx, |v, _| v.toggle), 1.0);
+    assert_no_frames(vcx);
+    set_open(&view, false, vcx);
+    advance(vcx, DURATION_FAST / 2);
+    let s = view.read_with(vcx, |v, _| v.sample).expect("leaving");
+    assert!(s.leaving && s.opacity > 0.0 && s.opacity < 1.0);
+    assert_eq!(s.offset.y, px(0.0), "a close only fades");
+    settle(vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.sample), None);
+    assert_eq!(view.read_with(vcx, |v, _| v.toggle), 0.0);
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn linger_keeps_the_value_while_leaving_and_then_drops_it(cx: &mut TestAppContext) {
+    let (view, vcx) = host(cx);
+    let value = Rc::new(());
+    let weak = Rc::downgrade(&value);
+    view.update(vcx, |v, cx| {
+        v.value = Some(value);
+        cx.notify();
+    });
+    draw(vcx);
+    settle(vcx);
+    view.update(vcx, |v, cx| {
+        v.value = None;
+        cx.notify();
+    });
+    draw(vcx);
+    assert!(view.read_with(vcx, |v, _| v.lingering));
+    assert!(weak.upgrade().is_some(), "kept while leaving");
+    settle(vcx);
+    draw(vcx);
+    assert!(!view.read_with(vcx, |v, _| v.lingering));
+    assert!(weak.upgrade().is_none(), "nothing leaks");
+    assert_no_frames(vcx);
+}
+
+fn helpers_finish_at_once(cx: &mut TestAppContext, frozen: bool) {
+    let (view, vcx) = host(cx);
+    vcx.update(|_, cx| {
+        if frozen {
+            components::set_motion(cx, components::Motion::Frozen);
+        } else {
+            cx.set_reduce_motion(true);
+        }
+    });
+    set_open(&view, true, vcx);
+    let s = view.read_with(vcx, |v, _| v.sample).expect("shown");
+    assert_eq!((s.opacity, s.offset.y), (1.0, px(0.0)));
+    assert_eq!(view.read_with(vcx, |v, _| v.toggle), 1.0);
+    assert_no_frames(vcx);
+    set_open(&view, false, vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.sample), None);
+    assert_eq!(view.read_with(vcx, |v, _| v.toggle), 0.0);
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn helpers_finish_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    helpers_finish_at_once(cx, false);
+}
+
+#[gpui::test]
+fn helpers_finish_at_once_when_frozen(cx: &mut TestAppContext) {
+    helpers_finish_at_once(cx, true);
+}
+
+struct PopoverPage {
+    picks: Rc<Cell<usize>>,
+}
+
+impl Render for PopoverPage {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let picks = self.picks.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                Popover::new("motion-popover")
+                    .trigger(
+                        div()
+                            .debug_selector(|| "trigger".into())
+                            .w(px(120.))
+                            .h(px(32.)),
+                    )
+                    .content(move |_, _, _| {
+                        let picks = picks.clone();
+                        div()
+                            .id("row")
+                            .debug_selector(|| "content".into())
+                            .w(px(160.))
+                            .h(px(80.))
+                            .on_click(move |_, _, _| picks.set(picks.get() + 1))
+                    }),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "sibling".into())
+                    .w(px(40.))
+                    .h(px(20.)),
+            )
+    }
+}
+
+fn popover_page(cx: &mut TestAppContext) -> (Rc<Cell<usize>>, &mut VisualTestContext) {
+    init(cx);
+    let picks = Rc::new(Cell::new(0));
+    let p = picks.clone();
+    let (_, vcx) = cx.add_window_view(move |_, _| PopoverPage { picks: p });
+    draw(vcx);
+    (picks, vcx)
+}
+
+#[gpui::test]
+fn a_popover_slides_in_from_the_trigger_and_fades_out(cx: &mut TestAppContext) {
+    let (picks, vcx) = popover_page(cx);
+    let sibling = vcx.debug_bounds("sibling").expect("sibling");
+    click(vcx, "trigger");
+    let first = top(vcx, "content");
+    assert_eq!(vcx.debug_bounds("sibling"), Some(sibling), "nothing moves");
+    settle(vcx);
+    let end = top(vcx, "content");
+    assert_eq!(end - first, SPACE_2, "it starts 4 px nearer the trigger");
+    assert_no_frames(vcx);
+
+    click(vcx, "trigger");
+    assert!(vcx.debug_bounds("content").is_some(), "drawn while leaving");
+    click(vcx, "content");
+    assert_eq!(picks.get(), 0, "a leaving popover takes no click");
+    settle(vcx);
+    assert!(vcx.debug_bounds("content").is_none());
+    assert_eq!(vcx.debug_bounds("sibling"), Some(sibling));
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_trigger_reopens_a_closing_popover(cx: &mut TestAppContext) {
+    let (picks, vcx) = popover_page(cx);
+    click(vcx, "trigger");
+    settle(vcx);
+    click(vcx, "trigger");
+    advance(vcx, DURATION_FAST / 2);
+    click(vcx, "trigger");
+    settle(vcx);
+    click(vcx, "content");
+    assert_eq!(picks.get(), 1);
+    assert_no_frames(vcx);
+}
+
+fn popover_at_once(cx: &mut TestAppContext, frozen: bool) {
+    hold_still(cx, frozen);
+    let (_, vcx) = popover_page(cx);
+    click(vcx, "trigger");
+    let first = top(vcx, "content");
+    settle(vcx);
+    assert_eq!(top(vcx, "content"), first);
+    assert_no_frames(vcx);
+    click(vcx, "trigger");
+    assert!(vcx.debug_bounds("content").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_popover_is_at_its_end_under_reduce_motion(cx: &mut TestAppContext) {
+    popover_at_once(cx, false);
+}
+
+#[gpui::test]
+fn a_popover_is_at_its_end_when_frozen(cx: &mut TestAppContext) {
+    popover_at_once(cx, true);
+}
+
+fn emoji_picker(cx: &mut TestAppContext) -> (Entity<EmojiPicker>, &mut VisualTestContext) {
+    init(cx);
+    let (view, vcx) = cx.add_window_view(|_, cx| EmojiPicker::new(vec![], false, cx));
+    draw(vcx);
+    (view, vcx)
+}
+
+fn pick_category(view: &Entity<EmojiPicker>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| v.select_category(PickerCategory::Flags, cx));
+    draw(vcx);
+}
+
+#[gpui::test]
+fn the_category_highlight_slides_to_the_new_tab(cx: &mut TestAppContext) {
+    let (view, vcx) = emoji_picker(cx);
+    assert!(vcx.debug_bounds("picker-tab-highlight").is_none());
+    let from = vcx.debug_bounds("picker-category-0").expect("tab").origin.x;
+    pick_category(&view, vcx);
+    let to = vcx.debug_bounds("picker-category-5").expect("tab").origin.x;
+    advance(vcx, DURATION_FAST / 2);
+    let at = vcx
+        .debug_bounds("picker-tab-highlight")
+        .expect("moving")
+        .origin
+        .x;
+    assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
+    settle(vcx);
+    assert!(vcx.debug_bounds("picker-tab-highlight").is_none());
+    assert_no_frames(vcx);
+}
+
+fn category_at_once(cx: &mut TestAppContext, frozen: bool) {
+    hold_still(cx, frozen);
+    let (view, vcx) = emoji_picker(cx);
+    pick_category(&view, vcx);
+    assert!(vcx.debug_bounds("picker-tab-highlight").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_category_highlight_jumps_under_reduce_motion(cx: &mut TestAppContext) {
+    category_at_once(cx, false);
+}
+
+#[gpui::test]
+fn the_category_highlight_jumps_when_frozen(cx: &mut TestAppContext) {
+    category_at_once(cx, true);
+}
+
+struct Tipped;
+
+impl Render for Tipped {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            div()
+                .id("tipped")
+                .debug_selector(|| "tipped".into())
+                .w(px(40.))
+                .h(px(20.))
+                .tooltip(components::tooltip_view("Hint".into())),
+        )
+    }
+}
+
+fn hover_tooltip(cx: &mut TestAppContext) -> &mut VisualTestContext {
+    init(cx);
+    let (_, vcx) = cx.add_window_view(|_, _| Tipped);
+    draw(vcx);
+    let b = vcx.debug_bounds("tipped").expect("target");
+    vcx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    advance(vcx, Duration::from_millis(600));
+    vcx
+}
+
+#[gpui::test]
+fn a_tooltip_fades_in_and_stops(cx: &mut TestAppContext) {
+    let vcx = hover_tooltip(cx);
+    assert!(vcx.debug_bounds("tooltip-Hint").is_some());
+    assert!(frames_requested(vcx) > 0, "fading in");
+    settle(vcx);
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_tooltip_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    hold_still(cx, false);
+    let vcx = hover_tooltip(cx);
+    assert!(vcx.debug_bounds("tooltip-Hint").is_some());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_tooltip_appears_at_once_when_frozen(cx: &mut TestAppContext) {
+    hold_still(cx, true);
+    let vcx = hover_tooltip(cx);
+    assert!(vcx.debug_bounds("tooltip-Hint").is_some());
+    assert_no_frames(vcx);
+}

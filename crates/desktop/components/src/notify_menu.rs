@@ -19,6 +19,7 @@ use crate::emoji_picker::{
     Confirm, Dismiss, KEY_CONTEXT, SelectLeft, SelectNext, SelectPrev, SelectRight,
 };
 use crate::icon::{Icon, IconName};
+use crate::motion::{self, PopupSample, Slide};
 use crate::send_later::SendLaterConfig;
 use crate::submenu::{SubmenuAnchor, menu_panel, submenu};
 use crate::text_input::TextInput;
@@ -236,6 +237,8 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     highlight: Option<usize>,
     /// The Sound choices are shown in a submenu beside the Sound row.
     sound_open: bool,
+    /// The host's open or close motion this frame, see [`Self::set_fade`].
+    fade: Option<PopupSample>,
     /// The Sound row's window bounds, recorded while it paints: the
     /// submenu attaches to them.
     sound_row: SubmenuAnchor,
@@ -276,6 +279,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             levels_open: false,
             highlight: None,
             sound_open: false,
+            fade: None,
             sound_row: SubmenuAnchor::default(),
             levels_row: SubmenuAnchor::default(),
             focus: cx.focus_handle(),
@@ -466,6 +470,15 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             };
             self.session
                 .update(cx, |s, cx| s.set_notify_extras(c, next, cx));
+        }
+    }
+
+    /// The host's [`motion::popup`] sample: the host fades the panel, the
+    /// submenus follow it, and a leaving menu takes no keys.
+    pub fn set_fade(&mut self, fade: PopupSample, cx: &mut Context<Self>) {
+        if self.fade != Some(fade) {
+            self.fade = Some(fade);
+            cx.notify();
         }
     }
 
@@ -1013,7 +1026,21 @@ fn separator(cx: &App) -> AnyElement {
 }
 
 impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fade = self.fade;
+        let leaving = fade.is_some_and(|f| f.leaving);
+        // A submenu is drawn deferred, so it takes the host's fade itself.
+        let mut with_fade = |id: &'static str, open: bool| {
+            motion::popup(id, open, Slide::Right, window, cx).map(|mut s: PopupSample| {
+                if let Some(fade) = fade {
+                    s.opacity *= fade.opacity;
+                    s.leaving |= fade.leaving;
+                }
+                s
+            })
+        };
+        let levels = with_fade("notify-sub-levels", self.levels_open);
+        let sounds = with_fade("notify-sub-sound", self.sound_open);
         let colors = cx.theme().colors();
         let l = cx.localizer();
         let mut out: Vec<AnyElement> = Vec::new();
@@ -1107,7 +1134,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         .into_any_element(),
                     );
                 }
-                if self.levels_open {
+                if levels.is_some() {
                     let mut levels = vec![heading(t!(l, "notify-level-title").into_owned(), cx)];
                     let marked = match self.highlighted(cx) {
                         Some(Nav::Level(level)) => Some(level),
@@ -1182,7 +1209,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sound_choices(cx)))
                     .into_any_element(),
                 );
-                if self.sound_open {
+                if sounds.is_some() {
                     let mut choices = Vec::with_capacity(2);
                     for (ix, (on, label)) in [(true, sound_on), (false, sound_off)]
                         .into_iter()
@@ -1240,52 +1267,58 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 self.extra_rows(ix, e, &mut out, cx);
             }
         }
-        div()
-            .id("notify-menu-root")
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
-                    Some(Nav::Sound) => this.set_sound_open(true, cx),
-                    Some(Nav::Levels) => this.show_levels(true, cx),
-                    _ => {}
-                }),
-            )
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                this.set_sound_open(false, cx);
-                if this.levels_open {
-                    this.show_levels(false, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
-                // Escape steps back out of the Sound choices or the levels
-                // first, then closes.
-                if this.sound_open {
+        let root = div().id("notify-menu-root");
+        // A menu fading out in its host takes no keys.
+        let root = if leaving {
+            root
+        } else {
+            root.key_context(KEY_CONTEXT)
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+                .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
+                .on_action(
+                    cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
+                        Some(Nav::Sound) => this.set_sound_open(true, cx),
+                        Some(Nav::Levels) => this.show_levels(true, cx),
+                        _ => {}
+                    }),
+                )
+                .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
                     this.set_sound_open(false, cx);
-                } else if this.levels_open {
-                    this.show_levels(false, cx);
-                } else {
-                    cx.emit(DismissEvent);
-                }
-            }))
-            .child(menu_panel("notify-menu", out, cx))
-            .children(sub.map(|levels| {
+                    if this.levels_open {
+                        this.show_levels(false, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
+                    // Escape steps back out of the Sound choices or the levels
+                    // first, then closes.
+                    if this.sound_open {
+                        this.set_sound_open(false, cx);
+                    } else if this.levels_open {
+                        this.show_levels(false, cx);
+                    } else {
+                        cx.emit(DismissEvent);
+                    }
+                }))
+        };
+        root.child(menu_panel("notify-menu", out, cx))
+            .children(sub.zip(levels).map(|(rows, sample)| {
                 submenu(
                     "notify-submenu",
                     &self.levels_row,
-                    levels,
+                    rows,
+                    sample,
                     cx.listener(|this, _, _, cx| this.show_levels(false, cx)),
                     cx,
                 )
             }))
-            .children(sound_sub.map(|choices| {
+            .children(sound_sub.zip(sounds).map(|(rows, sample)| {
                 submenu(
                     "notify-sound-menu",
                     &self.sound_row,
-                    choices,
+                    rows,
+                    sample,
                     cx.listener(|this, _, _, cx| this.set_sound_open(false, cx)),
                     cx,
                 )

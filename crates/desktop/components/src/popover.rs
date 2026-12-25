@@ -19,6 +19,8 @@ use gpui::{
 use gpui_base::{Align, Placement, PopoverState, Positioner};
 use themes::{ActiveTheme as _, metrics};
 
+use crate::motion::{self, Slide};
+
 const CONTEXT: &str = "Popover";
 const CONTENT_CONTEXT: &str = "PopoverContent";
 
@@ -243,7 +245,15 @@ impl RenderOnce for Popover {
         });
 
         let open = state.read(cx).is_open();
-        track_open(&id, open, window, cx);
+        let slide = match self.placement {
+            Placement::Top => Slide::Above,
+            Placement::Left => Slide::Left,
+            Placement::Right => Slide::Right,
+            _ => Slide::Below,
+        };
+        let sample = motion::popup((id.clone(), "motion"), open, slide, window, cx);
+        // Still counted while it fades: a native view would cover it.
+        track_open(&id, open || sample.is_some(), window, cx);
         let content_focus = state.read(cx).focus_handle(cx);
         let trigger_focus = match self.trigger_focus.clone() {
             Some(focus) => focus,
@@ -318,9 +328,9 @@ impl RenderOnce for Popover {
                     ),
             );
 
-        if !open {
+        let Some(sample) = sample else {
             return root.into_any_element();
-        }
+        };
         let Some(content) = self.content else {
             return root.into_any_element();
         };
@@ -341,27 +351,32 @@ impl RenderOnce for Popover {
             .when_some(self.width, |this, width| this.w(width))
             .when_some(self.max_height, |this, height| this.max_h(height))
             .child(body);
-        let content = div()
-            .id("content")
-            .role(Role::Dialog)
-            .occlude()
-            .tab_group()
-            .track_focus(&content_focus)
-            .key_context(CONTENT_CONTEXT)
-            .on_action(window.listener_for(&state, PopoverState::on_action_cancel))
-            .on_mouse_down_out({
-                let state = state.clone();
-                move |_, window, cx| {
-                    // A press on the trigger toggles it closed itself; closing
-                    // here too would make that toggle open it again.
-                    if trigger_bounds.contains(&window.mouse_position()) {
-                        return;
+        // A leaving popup is drawn and nothing else.
+        let content = div().id("content").occlude();
+        let content = if sample.leaving {
+            content
+        } else {
+            content
+                .role(Role::Dialog)
+                .tab_group()
+                .track_focus(&content_focus)
+                .key_context(CONTENT_CONTEXT)
+                .on_action(window.listener_for(&state, PopoverState::on_action_cancel))
+                .on_mouse_down_out({
+                    let state = state.clone();
+                    move |_, window, cx| {
+                        // A press on the trigger toggles it closed itself;
+                        // closing here too would make that toggle open it
+                        // again.
+                        if trigger_bounds.contains(&window.mouse_position()) {
+                            return;
+                        }
+                        state.update(cx, |state, cx| state.dismiss(window, cx));
+                        cx.notify(parent_view);
                     }
-                    state.update(cx, |state, cx| state.dismiss(window, cx));
-                    cx.notify(parent_view);
-                }
-            })
-            .child(surface);
+                })
+        };
+        let content = content.child(sample.wrap(surface));
         let positioner = Positioner::side(trigger_bounds)
             .placement(self.placement)
             .align(self.align)

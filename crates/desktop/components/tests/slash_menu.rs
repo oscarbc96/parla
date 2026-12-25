@@ -729,3 +729,54 @@ fn slash_menu_scrolls_to_the_selected_row(cx: &mut TestAppContext) {
         "{last:?} in {list:?}"
     );
 }
+
+/// The list rises 4 px as it opens and the highlight slides between rows
+/// (PAR-188).
+#[gpui::test]
+fn the_slash_menu_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
+    let (_v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/");
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "slash-header");
+    crate::common::settle(vcx);
+    assert_eq!(
+        first - crate::common::top(vcx, "slash-header"),
+        themes::metrics::SPACE_2
+    );
+    assert!(vcx.debug_bounds("slash-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    let from = crate::common::top(vcx, "slash-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    let to = crate::common::top(vcx, "slash-row-1");
+    crate::common::advance(vcx, themes::metrics::DURATION_FAST / 2);
+    let at = crate::common::top(vcx, "slash-highlight");
+    assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("slash-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn the_slash_menu_is_at_once(cx: &mut TestAppContext) {
+    let (_v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/");
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "slash-header");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("slash-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    assert_eq!(crate::common::top(vcx, "slash-header"), first);
+}
+
+#[gpui::test]
+fn the_slash_menu_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    the_slash_menu_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_slash_menu_is_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    the_slash_menu_is_at_once(cx);
+}

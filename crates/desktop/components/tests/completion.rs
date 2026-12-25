@@ -593,3 +593,54 @@ fn a_person_row_shows_the_status_glyph_and_a_group_does_not(cx: &mut TestAppCont
     assert!(vcx.debug_bounds("completion-status-0").is_some(), "Ana");
     assert!(vcx.debug_bounds("completion-status-1").is_none(), "Anselm");
 }
+
+/// The list rises 4 px as it opens and the highlight slides between rows
+/// (PAR-188).
+#[gpui::test]
+fn the_completion_list_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
+    let (_v, _e, _u, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("@an");
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "completion-header");
+    crate::common::settle(vcx);
+    assert_eq!(
+        first - crate::common::top(vcx, "completion-header"),
+        themes::metrics::SPACE_2
+    );
+    assert!(vcx.debug_bounds("completion-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    let from = crate::common::top(vcx, "completion-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    let to = crate::common::top(vcx, "completion-row-1");
+    crate::common::advance(vcx, themes::metrics::DURATION_FAST / 2);
+    let at = crate::common::top(vcx, "completion-highlight");
+    assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("completion-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn the_completion_list_is_at_once(cx: &mut TestAppContext) {
+    let (_v, _e, _u, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("@an");
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "completion-header");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("completion-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    assert_eq!(crate::common::top(vcx, "completion-header"), first);
+}
+
+#[gpui::test]
+fn the_completion_list_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    the_completion_list_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_completion_list_is_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    the_completion_list_is_at_once(cx);
+}

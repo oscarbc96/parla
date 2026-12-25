@@ -63,12 +63,23 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
-| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `fade_in`, `pop`, `presence`, `popup`, `linger`, `toggle`, `glide` | finishes at once |
+| `components/src/popover.rs`, the Notify, conversation and Do Not Disturb menus (`apps/desktop` hosts), the pins popover | open: fade plus 4 px (`SPACE_2`) from the anchor side; close: fade | `motion::popup`, `motion::linger` (`fast`, standard in, exit out); a closing one takes no press or key | at once |
+| `components/src/submenu.rs` | a submenu slides 4 px out of its menu and fades out | `motion::popup`; it is drawn deferred, so it takes the parent menu's fade itself | at once |
+| `components/src/composer.rs` send later | the menu opens like a popover; its chevron turns 180 degrees | `motion::popup`, `motion::toggle` (`fast` standard) | at once |
+| slash menu, completion list, quick switcher | fade plus 4 px rise on open; the highlight slides between rows | `motion::popup`, `motion::glide` (`fast` standard) | at once |
+| emoji and GIF picker (composer, timeline, status dialog) | open and close as a popover; the emoji tab tile slides to the picked tab | `motion::linger`, `motion::glide` | at once |
+| `reactions.rs` tooltips | fade in | `with_animation` (`motion::fade_in`) | at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
 
-Everything else (popovers, menus, toasts, panels, the sidebar, badges,
-reactions, new messages, the pane split) appears and disappears in one frame.
+Everything else (toasts, panels, the sidebar and its menus, the thread window's
+more menu, the command palette, badges, reactions, new messages, the pane
+split) appears and disappears in one frame.
+
+Popups do not scale: GPUI cannot scale an element, so the planned 0.96 to 1
+is a follow-up for when it can. The GIF picker's tabs have no underline, so
+they switch at once.
 
 ## How to animate in GPUI
 
@@ -127,11 +138,6 @@ what reduced motion does. Ticket is the group it is filed under.
 
 | Place | Trigger | Purpose | Animation | Duration, curve | Fallback | Ticket |
 | --- | --- | --- | --- | --- | --- | --- |
-| Popovers and menus (`popover.rs`, `notify_menu.rs`, `conversation_menu.rs`, `submenu.rs`, `dnd_menu.rs`, `pins_popover.rs`) | open, close | show where it came from | fade in plus scale 0.96 to 1 from the anchor side, 4 px slide from the anchor; out: fade | in `fast` standard, out `fast` exit | fade only (`fast`) | PAR-188 |
-| Send-later chevron (`send_later.rs`, composer send button) | its menu opens or closes | tie the chevron to its menu | chevron turns 180 degrees; the menu opens as a popover above | `fast` standard | chevron flips at once | PAR-188 |
-| Slash menu, completion, quick switcher (`slash_menu.rs`, `completion.rs`, `quick_switcher.rs`) | open | appear under your typing without a flash | fade plus 4 px rise; the selected row's highlight slides between rows | in `fast` standard, highlight `fast` standard | no slide; fade only | PAR-188 |
-| Emoji picker (`emoji_picker.rs`, `gif_picker`) | open; category tab change | a friendly open; show which category you jumped to | popover open as above; the tab underline slides to the new tab | `fast` standard | no slide | PAR-188 |
-| Tooltips (`reactions.rs` tooltips) | hover settles | soften the pop-in | fade in | `fast` standard | none (instant) | PAR-188 |
 | Reaction added (`reactions.rs`, `message_row.rs`) | you add one, or a new emoji arrives | the reward for reacting | the new pill pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-189 |
 | Reaction count changes | someone else reacts | notice without noise | the count crossfades with a 4 px rise | `fast` standard | number swaps | PAR-189 |
 | Your own reaction toggled | you click a pill | confirm it is now yours | background and text crossfade to `accent.soft`, a 0.9 to 1 press | `fast` standard, press `fast` pop | colour swaps | PAR-189 |
@@ -174,7 +180,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | Ticket | Group | Size |
 | --- | --- | --- |
 | PAR-187 | Motion foundation: one reduced-motion helper, preset transitions, a frame-stop test helper (done) | S |
-| PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips | S |
+| PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips (done) | S |
 | PAR-189 | Reactions pop | S |
 | PAR-190 | Toasts and success check marks | S |
 | PAR-191 | Unread badges and sidebar rows | S |

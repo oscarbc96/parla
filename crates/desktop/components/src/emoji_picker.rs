@@ -15,6 +15,7 @@ use themes::{ActiveTheme, metrics};
 
 use crate::caret_bar::CaretBar;
 use crate::icon::{Icon, IconName};
+use crate::motion;
 use crate::reactions::{glyph, tooltip_shared};
 
 actions!(
@@ -697,7 +698,21 @@ impl Focusable for EmojiPicker {
 }
 
 impl Render for EmojiPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The active tab's tile, which slides to the tab picked next.
+        let active_tab = match self.tab {
+            PickerTab::Custom => Some(PickerCategory::ALL.len()),
+            PickerTab::Standard => PickerCategory::ALL
+                .into_iter()
+                .position(|c| c == self.category),
+        };
+        let step = metrics::LAYOUT_ICON_TILE + metrics::SPACE_1;
+        let (tab_x, sliding) = motion::glide(
+            "picker-tab-glide",
+            step * active_tab.unwrap_or(0) as f32,
+            window,
+            cx,
+        );
         self.renders += 1;
         let theme = cx.theme().clone();
         let colors = *theme.colors();
@@ -737,7 +752,7 @@ impl Render for EmojiPicker {
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(crate::controls::focus_style(&colors))
-                .when(active, |d| d.bg(colors.accent_soft))
+                .when(active && !sliding, |d| d.bg(colors.accent_soft))
                 .when(!active, |d| d.hover(move |d| d.bg(hover)))
                 .tooltip(crate::reactions::tooltip_view(label))
                 .child(
@@ -760,7 +775,20 @@ impl Render for EmojiPicker {
             .mt(metrics::SPACE_1)
             .pb(metrics::SPACE_4)
             .border_b_1()
-            .border_color(tokens.border_subtle);
+            .border_color(tokens.border_subtle)
+            .relative()
+            .when(sliding && active_tab.is_some(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "picker-tab-highlight".into())
+                        .absolute()
+                        .top_0()
+                        .left(tab_x)
+                        .size(metrics::LAYOUT_ICON_TILE)
+                        .rounded(metrics::RADIUS_CHROME)
+                        .bg(colors.accent_soft),
+                )
+            });
         for (i, c) in PickerCategory::ALL.into_iter().enumerate() {
             let active = self.tab == PickerTab::Standard && self.category == c;
             tabs = tabs.child(crate::controls::on_activate(

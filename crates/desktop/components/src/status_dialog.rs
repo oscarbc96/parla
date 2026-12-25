@@ -12,6 +12,7 @@ use themes::ActiveTheme as _;
 use crate::controls::ButtonKind;
 use crate::dnd_menu::parse_custom_minutes;
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
+use crate::motion::{self, Slide};
 use crate::text_input::TextInput;
 
 /// Key context of the dialog.
@@ -517,6 +518,13 @@ impl Render for StatusDialog {
             - themes::metrics::LAYOUT_DIALOG_TOP
             - themes::metrics::SPACE_9)
             .max(themes::metrics::LAYOUT_DIALOG_TOP);
+        let picker = motion::linger(
+            "status-picker",
+            self.picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
@@ -853,7 +861,7 @@ impl Render for StatusDialog {
                     .px(themes::metrics::SPACE_7)
                     .child(status_field),
             )
-            .children(self.picker.clone())
+            .children(picker.map(|(p, fade)| fade.wrap(p)))
             .child(
                 div()
                     .id("status-body")

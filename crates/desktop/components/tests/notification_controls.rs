@@ -933,3 +933,45 @@ fn the_conversation_menu_items_are_named(cx: &mut TestAppContext) {
     let names = common::menu_item_names(vcx);
     assert!(names.len() > 1, "{names:?}");
 }
+
+/// A submenu fades and slides beside its row, stays drawn while it leaves
+/// and then is gone (PAR-188).
+#[gpui::test]
+fn a_submenu_slides_in_and_fades_out(cx: &mut TestAppContext) {
+    let calls = Rc::default();
+    let (menu, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    vcx.run_until_parked();
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    let x = |vcx: &mut VisualTestContext| {
+        vcx.debug_bounds("notify-sound-menu")
+            .expect("submenu")
+            .origin
+            .x
+    };
+    let first = x(vcx);
+    crate::common::settle(vcx);
+    assert_eq!(x(vcx) - first, themes::metrics::SPACE_2);
+    crate::common::assert_no_frames(vcx);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_some(), "leaving");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_submenu_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let calls = Rc::default();
+    let (menu, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_some());
+    crate::common::assert_no_frames(vcx);
+    menu.update(vcx, |m, cx| m.toggle_sound_choices(cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+    crate::common::assert_no_frames(vcx);
+}

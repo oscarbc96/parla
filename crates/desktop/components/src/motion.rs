@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, App};
-use gpui_base::{Presence, Transition, TransitionId};
+use gpui::{Animation, App, Div, ElementId, Pixels, Point, Window, div, point, prelude::*};
+use gpui_base::{Interpolate, MotionStatus, Presence, Transition, TransitionId};
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
 /// Whether motion holds still: a frozen harness (screenshots, baselines) or
@@ -24,6 +24,12 @@ fn animation(duration: Duration, curve: [f32; 4]) -> Animation {
 /// Something that appears: [`DURATION_BASE`], standard curve.
 pub fn enter() -> Animation {
     animation(DURATION_BASE, metrics::EASING_STANDARD)
+}
+
+/// Something that appears and must not keep the reader waiting (a tooltip):
+/// [`DURATION_FAST`], standard curve.
+pub fn fade_in() -> Animation {
+    animation(DURATION_FAST, metrics::EASING_STANDARD)
 }
 
 /// Something that leaves: [`DURATION_FAST`], exit curve.
@@ -47,4 +53,135 @@ pub fn presence(id: impl Into<TransitionId>, open: bool, cx: &App) -> Presence {
     let duration = if still(cx) { Duration::ZERO } else { duration };
     Presence::new(id, open)
         .transition(Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t)))
+}
+
+/// The side of its anchor a popup sits on. It opens by moving
+/// [`metrics::SPACE_2`] away from the anchor; it closes by fading alone.
+/// Nothing scales: GPUI cannot scale an element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slide {
+    Below,
+    Above,
+    Left,
+    Right,
+}
+
+/// A popup's place in its motion, this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PopupSample {
+    pub opacity: f32,
+    pub offset: Point<Pixels>,
+    /// Closing: draw it, but it must not act (no handlers, no focus).
+    pub leaving: bool,
+}
+
+impl PopupSample {
+    /// Draws `child` at this opacity and offset without moving its siblings,
+    /// covered while leaving so nothing in it can be pressed.
+    pub fn wrap(self, child: impl IntoElement) -> Div {
+        div()
+            .relative()
+            .left(self.offset.x)
+            .top(self.offset.y)
+            .opacity(self.opacity)
+            .child(child)
+            .when(self.leaving, |d| {
+                d.child(div().absolute().top_0().left_0().size_full().occlude())
+            })
+    }
+}
+
+fn fast(curve: [f32; 4], cx: &App) -> Transition {
+    let duration = if still(cx) {
+        Duration::ZERO
+    } else {
+        DURATION_FAST
+    };
+    Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t))
+}
+
+/// A popup that fades and slides in while `open` turns true and fades out
+/// after it turns false, both [`DURATION_FAST`]. `None` once there is nothing
+/// left to draw. Call it every frame the owner renders.
+pub fn popup(
+    id: impl Into<ElementId>,
+    open: bool,
+    slide: Slide,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<PopupSample> {
+    let id = id.into();
+    let shown = window.use_keyed_state((id.clone(), "shown"), cx, |_, _| false);
+    if !open && !*shown.read(cx) {
+        return None;
+    }
+    let curve = match open {
+        true => metrics::EASING_STANDARD,
+        false => metrics::EASING_EXIT,
+    };
+    let sample = Presence::new((id, "popup"), open)
+        .transition(fast(curve, cx))
+        .sample(window, cx);
+    let draws = sample.should_render();
+    shown.update(cx, |shown, _| *shown = draws);
+    if !draws {
+        return None;
+    }
+    let away = match open {
+        true => metrics::SPACE_2 * (1.0 - sample.progress),
+        false => metrics::SPACE_0,
+    };
+    let offset = match slide {
+        Slide::Below => point(metrics::SPACE_0, -away),
+        Slide::Above => point(metrics::SPACE_0, away),
+        Slide::Left => point(away, metrics::SPACE_0),
+        Slide::Right => point(-away, metrics::SPACE_0),
+    };
+    Some(PopupSample {
+        opacity: sample.progress,
+        offset,
+        leaving: !open,
+    })
+}
+
+/// [`popup`] for an owner that drops `value` to close: keeps the last one (in
+/// window state) while it fades out, and lets go of it when done.
+pub fn linger<T: Clone + 'static>(
+    id: &'static str,
+    value: Option<&T>,
+    slide: Slide,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(T, PopupSample)> {
+    let kept = window.use_keyed_state((ElementId::from(id), "kept"), cx, |_, _| None::<T>);
+    if let Some(value) = value {
+        kept.update(cx, |kept, _| *kept = Some(value.clone()));
+    } else if kept.read(cx).is_none() {
+        return None;
+    }
+    let Some(sample) = popup(id, value.is_some(), slide, window, cx) else {
+        kept.update(cx, |kept, _| *kept = None);
+        return None;
+    };
+    kept.read(cx).clone().map(|value| (value, sample))
+}
+
+/// 0 while off, 1 while on, easing between them on the standard curve.
+pub fn toggle(id: &'static str, on: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let target = if on { 1.0 } else { 0.0 };
+    glide((ElementId::from(id), "toggle"), target, window, cx).0
+}
+
+/// `target`, reached over [`DURATION_FAST`] from wherever `id` was last, and
+/// whether it is still on the way.
+pub fn glide<T: Interpolate + PartialEq + 'static>(
+    id: impl Into<ElementId>,
+    target: T,
+    window: &mut Window,
+    cx: &mut App,
+) -> (T, bool) {
+    let policy = fast(metrics::EASING_STANDARD, cx);
+    let motion = gpui_base::transition_with_status(id.into(), target, policy, window, cx);
+    let moving = matches!(motion.status, MotionStatus::Delayed | MotionStatus::Running);
+    (motion.value, moving)
 }
