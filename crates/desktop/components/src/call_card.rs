@@ -43,7 +43,8 @@ pub enum CallAction {
 pub struct CallNode {
     /// "Call in #general", "Call ended", or a third-party call's title.
     pub heading: String,
-    /// The uppercase "LIVE" pill beside a live call's heading.
+    /// The uppercase pill beside a live call's heading: "LIVE", or "IN CALL"
+    /// when this device is in it.
     pub pill: Option<String>,
     /// The line under the heading: "Started by Ada · 3 here", "Lasted 15 min
     /// · 2 people joined", or a third-party call's provider. Empty: no line.
@@ -87,6 +88,10 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 && conversation
                     .as_ref()
                     .is_some_and(|c| cx.source.has_live_call(c));
+            let here = match &conversation {
+                Some(c) if live => cx.source.live_call_here(c),
+                _ => LiveCallHere::Out,
+            };
             let (heading, line) = if live {
                 // "Call in #name" for a channel; a direct message's live call
                 // is just "Call" (the conversation says who).
@@ -129,15 +134,23 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
             };
             CallNode {
                 heading,
-                pill: live.then(|| t!(l, "live-call-card-live").to_uppercase()),
+                pill: live.then(|| match here {
+                    LiveCallHere::Out => t!(l, "live-call-card-live").to_uppercase(),
+                    _ => t!(l, "live-call-card-in-call").to_uppercase(),
+                }),
                 detail: line,
                 people,
                 more,
                 live_call: true,
                 live,
-                join: conversation
-                    .filter(|_| live)
-                    .map(|c| (join_label, CallAction::JoinLiveCall(c))),
+                join: conversation.filter(|_| live).and_then(|c| match here {
+                    LiveCallHere::Out => Some((join_label, CallAction::JoinLiveCall(c))),
+                    LiveCallHere::Audio => None,
+                    LiveCallHere::Window => Some((
+                        t!(l, "call-card-open").into_owned(),
+                        CallAction::OpenLiveCall(c),
+                    )),
+                }),
             }
         }
         CallKind::External { provider } => {
@@ -198,7 +211,7 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
 /// (success tint while live, sunken once ended), the heading with the LIVE
 /// pill, the detail line, an overlapping avatar stack and Join. A live call
 /// takes the success border with a soft success glow and a success Join
-/// button. `id` gives the button its element id.
+/// button; the call this device is in has an outlined Open instead. `id` gives the button its element id.
 pub(crate) fn render_call(
     n: &CallNode,
     c: RichColors,
@@ -206,8 +219,8 @@ pub(crate) fn render_call(
     on_join: impl Fn(CallAction, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let live_call = n.live_call && n.live;
-    // Only a live call (joined through the session) gets the success Join;
-    // a third-party call keeps the link colour of its outlined button.
+    // Only a live call still to join gets the success Join; Open and a
+    // third-party call keep the link colour of the outlined button.
     let live_call_join = n.live && matches!(n.join, Some((_, CallAction::JoinLiveCall(_))));
     let mut heading = div()
         .flex()

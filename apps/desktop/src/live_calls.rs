@@ -46,6 +46,7 @@ impl WorkspaceSession {
     /// Opens the live_call of `c` per `calls.join_with`: through the call manager
     /// (call window, then the fallback ladder) when the app installed one.
     pub fn open_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
+        self.clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         let out = match manager {
             Some(m) => {
@@ -76,6 +77,7 @@ impl WorkspaceSession {
     /// a join. Without a call manager there is no way to start one: a notice
     /// says so.
     pub fn start_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
+        self.clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         match manager {
             Some(m) => {
@@ -108,6 +110,38 @@ impl WorkspaceSession {
             },
             cx,
         );
+    }
+
+    /// Drops what an earlier join or start said: a new attempt speaks for
+    /// itself, and a call that connects must not sit under "could not start".
+    /// Other notices (a failed upload or edit) stay.
+    fn clear_call_notice(&mut self, cx: &mut Context<Self>) {
+        let stale = matches!(
+            &self.files.notice,
+            Some(FileNotice::Error(t)) if matches!(
+                t.id.as_ref(),
+                "live-call-start-failed"
+                    | "live-call-open-in"
+                    | "call-native-fallback-browser"
+                    | "call-native-fallback-app"
+            )
+        );
+        if stale {
+            self.files.notice = None;
+            self.touch_timeline(cx);
+        }
+    }
+
+    /// The call this device is in changed; the timeline draws its card again.
+    pub(crate) fn set_call_here(
+        &mut self,
+        here: Option<(ConversationId, components::LiveCallHere)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.call_here != here {
+            self.call_here = here;
+            self.touch_timeline(cx);
+        }
     }
 
     /// Shows a call notice as the workspace's toast. "Open this live_call in
