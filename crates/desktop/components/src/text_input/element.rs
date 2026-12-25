@@ -1334,31 +1334,43 @@ impl Element for TextElement {
             dragged = Some(laid.index_at(point(p.x, y)));
         }
         laid.origin = bounds.origin - point(px(0.0), scroll_y);
-        self.input.update(cx, |i, cx| {
-            i.layout_writes += 1;
-            let overflowed = i.scroll.get().max() > px(0.0);
-            i.scroll.set(ScrollState {
-                y: scroll_y,
-                content_height: content_h,
-                viewport: bounds,
+        let scrolled = ScrollState {
+            y: scroll_y,
+            content_height: content_h,
+            viewport: bounds,
+        };
+        let overflows = |s: ScrollState| s.max() > px(0.0);
+        let toggled = {
+            let scroll = &self.input.read(cx).scroll;
+            let before = scroll.get();
+            scroll.set(scrolled);
+            overflows(before) != overflows(scrolled)
+        };
+        // Only when something changed: GPUI records an update made while
+        // drawing as a write, which costs the view around the input an
+        // allocation on every redraw.
+        if toggled || follow.is_some() || dragged.is_some() {
+            self.input.update(cx, |i, cx| {
+                i.layout_writes += 1;
+                // The scrollbar is built by `render`, before the text is
+                // measured: draw once more when it has to appear or go. A
+                // notify during a draw schedules no frame, so it waits for the
+                // draw to end.
+                if toggled {
+                    cx.spawn(async move |this, cx| this.update(cx, |_, cx| cx.notify()))
+                        .detach();
+                }
+                if let Some(head) = dragged {
+                    let anchor = i.buf.selection().anchor;
+                    i.buf.set_selection(anchor, head);
+                    sel = i.buf.selection();
+                }
+                if follow.is_some() || dragged.is_some() {
+                    let generation = i.buf.selection_generation();
+                    i.followed = Some((generation, i.rev, upstream, bounds.size));
+                }
             });
-            // The scrollbar is built by `render`, before the text is measured:
-            // draw once more when it has to appear or go. A notify during a
-            // draw schedules no frame, so it waits for the draw to end.
-            if overflowed != (i.scroll.get().max() > px(0.0)) {
-                cx.spawn(async move |this, cx| this.update(cx, |_, cx| cx.notify()))
-                    .detach();
-            }
-            if let Some(head) = dragged {
-                let anchor = i.buf.selection().anchor;
-                i.buf.set_selection(anchor, head);
-                sel = i.buf.selection();
-            }
-            let generation = i.buf.selection_generation();
-            if follow.is_some() || dragged.is_some() {
-                i.followed = Some((generation, i.rev, upstream, bounds.size));
-            }
-        });
+        }
         let (selection, caret) = if empty {
             (
                 Vec::new(),
