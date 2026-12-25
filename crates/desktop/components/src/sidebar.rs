@@ -871,7 +871,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             files,
             open_view: None,
             search_key: crate::keycap::search_key(
-                cx.platform_info().os == gpui::OperatingSystem::MacOS,
+                cx.platform_info().os == gpui::OperatingSystem::Mac,
             ),
             connection,
             texts: Vec::new(),

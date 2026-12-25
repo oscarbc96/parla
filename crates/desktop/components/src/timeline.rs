@@ -4682,7 +4682,7 @@ fn action_shortcut(
     let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
     Some(crate::keycap::binding_label(
         &keys.join(" "),
-        os == gpui::OperatingSystem::MacOS,
+        os == gpui::OperatingSystem::Mac,
     ))
 }
 
