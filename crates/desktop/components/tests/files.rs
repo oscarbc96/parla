@@ -687,3 +687,65 @@ fn startup_sweep_removes_orphaned_uploads_only() {
     // A missing folder is fine.
     sweep_orphans(&root.path().join("nope"));
 }
+
+/// Serves one PNG of the given pixel size for every image.
+struct Png(u32, u32);
+
+impl ::media::MediaFetcher for Png {
+    fn fetch(
+        &self,
+        _: &ImageRef,
+        _: u64,
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
+        let mut out = Vec::new();
+        image::DynamicImage::new_rgba8(self.0, self.1)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        Box::pin(async move { Ok(out) })
+    }
+}
+
+/// Draws the card of `f` with a picture of `w` x `h` pixels and returns the
+/// bounds of the card and of its filled preview.
+fn preview_bounds(
+    cx: &mut TestAppContext,
+    f: FileRef,
+    w: u32,
+    h: u32,
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    cx.update(|cx| {
+        cx.set_global(::media::ImageCache::new(
+            Arc::new(Png(w, h)),
+            path,
+            64 << 20,
+        ))
+    });
+    let (_d, mut vcx) = timeline_with(cx, vec![f]);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (
+        vcx.debug_bounds("file-card-F1").expect("card"),
+        vcx.debug_bounds("media-fill").expect("preview fills"),
+    )
+}
+
+/// The card's width less its padding (`SPACE_5` a side) and hairline border.
+fn content_width(card: gpui::Bounds<gpui::Pixels>) -> gpui::Pixels {
+    card.size.width - themes::metrics::SPACE_5 * 2.0 - gpui::px(2.0)
+}
+
+#[gpui::test]
+fn a_pdf_page_preview_fills_the_card_width_with_a_capped_height(cx: &mut TestAppContext) {
+    let (card, preview) = preview_bounds(cx, file(FileKind::Pdf), 720, 1018);
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, themes::metrics::LAYOUT_MEDIA_HEIGHT);
+}
+
+#[gpui::test]
+fn a_wide_image_preview_fills_the_card_width_and_keeps_its_aspect(cx: &mut TestAppContext) {
+    let (card, preview) = preview_bounds(cx, file(FileKind::Image), 720, 200);
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, gpui::px(100.0));
+}
