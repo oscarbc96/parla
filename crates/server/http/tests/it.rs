@@ -98,3 +98,4 @@ mod web_client;
 mod webhooks;
 mod workflows;
 mod workspaces;
+mod shots;
