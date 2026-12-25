@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, App};
+use gpui::{Animation, AnimationExt as _, AnyElement, App, ElementId, IntoElement, Styled, Window};
 use gpui_base::{Presence, Transition, TransitionId};
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
@@ -47,4 +47,50 @@ pub fn presence(id: impl Into<TransitionId>, open: bool, cx: &App) -> Presence {
     let duration = if still(cx) { Duration::ZERO } else { duration };
     Presence::new(id, open)
         .transition(Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t)))
+}
+
+/// The hello of an empty view: `el` fades in with a 4 px rise over [`enter`],
+/// once per mount of `id` (drawing it again does not replay it), and is in
+/// place at once when [`still`].
+pub fn hello<E>(id: impl Into<ElementId>, el: E, cx: &App) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    if still(cx) {
+        return el.into_any_element();
+    }
+    el.with_animation(id, enter(), |el, t| {
+        if t >= 1.0 {
+            el
+        } else {
+            el.top(metrics::SPACE_2 * (1.0 - t)).opacity(t)
+        }
+    })
+    .into_any_element()
+}
+
+/// The opacity of the content at `key`, which a skeleton may stand in for.
+/// Call it on every frame, with `loading` while the skeleton shows. Content
+/// that replaces a skeleton goes from 0 to 1 over [`DURATION_FAST`]; content
+/// that was there on the first frame, or that is [`still`], is 1.
+pub fn handoff(key: impl Into<ElementId>, loading: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let key = key.into();
+    // (a skeleton shows, how many skeletons have shown)
+    let state = window.use_keyed_state(key.clone(), cx, |_, _| (false, 0usize));
+    let (was_loading, mut loads) = *state.read(cx);
+    if loading != was_loading {
+        loads += usize::from(loading);
+        state.update(cx, |s, _| *s = (loading, loads));
+    }
+    if loads == 0 || still(cx) {
+        return 1.0;
+    }
+    let id = ElementId::NamedChild(key.into(), format!("load-{loads}").into());
+    let sample = Presence::new(id, !loading)
+        .transition(
+            Transition::new(DURATION_FAST)
+                .ease(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        )
+        .sample(window, cx);
+    if loading { 1.0 } else { sample.progress }
 }

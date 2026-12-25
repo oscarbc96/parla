@@ -777,14 +777,15 @@ impl Render for CatchUpView {
             .map(|(ix, ch)| self.card(ix, ch, cx))
             .collect();
         let empty = cards.is_empty().then(|| {
-            div()
+            let note = div()
                 .debug_selector(|| "catch-up-empty".into())
                 .flex()
                 .justify_center()
                 .py(metrics::SPACE_9)
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text_muted)
-                .child(t!(l, "catch-up-empty").into_owned())
+                .child(t!(l, "catch-up-empty").into_owned());
+            crate::motion::hello("catch-up-empty-hello", note, cx)
         });
         let people = self.people(cx);
         let header = self.header(cx);

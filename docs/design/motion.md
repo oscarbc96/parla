@@ -63,6 +63,9 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
+| Empty views (`timeline.rs` empty channel and intro, `aggregate_views.rs`, `later.rs`, `drafts_view.rs`, `saved_view.rs`, `threads_view.rs`, `catch_up.rs`, `catch_up_all.rs`) | the tile or note fades in with a 4 px rise, once per mount (`base`, standard) | `motion::hello` | in place at once |
+| Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists over the still skeleton, in the thread panel the reply rows alone | `motion::handoff` | swaps |
+| The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
@@ -159,10 +162,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-195 |
 | Incoming ring (`ring_banner.rs`) | a call rings | draw the eye while it rings | the two rings pulse while ringing (a loop with an end: the ring stops); the banner slides in | pulse at `typing-pulse` length; banner `base` standard | still rings (today's look) | PAR-195 |
 | Mute, camera toggles | toggle | confirm the new state | icon crossfades | `fast` standard | swaps | PAR-195 |
-| Empty states (`timeline.rs` empty channel tile, `aggregate_views.rs`, `drafts_view.rs`, `saved_view.rs`) | first shown | a friendly hello, not a blank | the tile and its text fade in with a 4 px rise, once per mount | `base` standard | appears at once | PAR-196 |
-| "All caught up" (`catch_up.rs`, `catch_up_all.rs`, `threads_view.rs`) | you read the last item | a small celebration | the logo bubble pops once | `base` pop | still logo | PAR-196 |
-| Loading skeleton to content (`load_state.rs`, `thread_panel.rs`, `list_view.rs`) | content arrives | no flash from grey to text | content fades in over the skeleton; the skeleton itself stays still | `fast` standard | swaps | PAR-196 |
-| First sync and the tour (`onboarding.rs`, `tour.rs`) | step changes | guide the eye | the coach card moves to the next spot; the spotlight follows | `base` standard | jumps | PAR-196 |
 | Typing indicator | someone types | already done (PAR-046) | | | | done |
 | Caret | focus | already done (PAR-047, PAR-110) | | | | done |
 | Copy buttons | copy | already done (PAR-028) | | | | done |
@@ -182,7 +181,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
 | PAR-194 | Hover, press and toggle feedback | M |
 | PAR-195 | Calls: join, participants, ring | M |
-| PAR-196 | Empty states, caught up, loading handoff and the tour | S |
+| PAR-196 | Empty states, caught up, loading handoff and the tour (done) | S |
 
 Each ticket's PR: test first (end state, reduced motion, no frames after the
 end), `mise run test:perf` and the `scroll` and `idle` perf scenarios in the

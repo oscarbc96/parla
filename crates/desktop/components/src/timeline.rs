@@ -5334,8 +5334,36 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             src.window(&self.conversation)
                 .is_none_or(|w| !w.is_loaded() && w.is_empty())
         };
+        let failed = first_page_pending && self.src(cx).history_failed(&self.conversation);
+        // The first page fades in over its skeleton once it lands.
+        let shown = crate::motion::handoff(
+            gpui::SharedString::from(format!("timeline-handoff-{}", self.conversation.0)),
+            first_page_pending && !failed,
+            window,
+            cx,
+        );
+        let fading = (shown < 1.0).then(|| {
+            let l = i18n::gpui::localizer(cx);
+            let text = domain::timeline::loading_text(&l).into_owned();
+            crate::load_state::skeleton("timeline-loading", 3, text, cx)
+        });
+        let hello_key = |part: &str| {
+            gpui::SharedString::from(format!("timeline-{part}-{}", self.conversation.0))
+        };
+        let empty_intro = empty_intro
+            .map(|intro| crate::motion::hello(hello_key("intro"), div().child(intro), cx));
+        let empty = empty.map(|(text, color)| {
+            let note = div()
+                .debug_selector(|| "timeline-empty".into())
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(color)
+                .child(text);
+            crate::motion::hello(hello_key("empty"), note, cx)
+        });
         let pending = first_page_pending.then(|| {
-            let failed = self.src(cx).history_failed(&self.conversation);
             let l = i18n::gpui::localizer(cx);
             if failed {
                 let conv = self.conversation.clone();
@@ -5407,7 +5435,24 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .min_h_0()
                     .w_full()
                     .relative()
-                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .when_some(fading, |d, el| {
+                        d.child(div().absolute().top_0().left_0().size_full().child(el))
+                    })
+                    .child(if shown < 1.0 {
+                        div()
+                            .size_full()
+                            .relative()
+                            .opacity(shown)
+                            .child(
+                                list(self.list.clone(), cx.processor(Self::render_item))
+                                    .size_full(),
+                            )
+                            .into_any_element()
+                    } else {
+                        list(self.list.clone(), cx.processor(Self::render_item))
+                            .size_full()
+                            .into_any_element()
+                    })
                     .when_some(pending, |d, el| {
                         d.child(
                             div()
@@ -5422,20 +5467,8 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .when_some(empty_intro, |d, intro| {
                         d.child(div().absolute().bottom_0().left_0().w_full().child(intro))
                     })
-                    .when_some(empty, |d, (text, color)| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "timeline-empty".into())
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_color(color)
-                                .child(text),
-                        )
+                    .when_some(empty, |d, note| {
+                        d.child(div().absolute().top_0().left_0().size_full().child(note))
                     }),
             )
             .when_some(detached, |d, text| {

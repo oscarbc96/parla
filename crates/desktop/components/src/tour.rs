@@ -5,8 +5,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement,
-    KeyDownEvent, Pixels, Render, Window, div, point, prelude::*,
+    App, Bounds, Context, Div, ElementId, EntityId, EventEmitter, FocusHandle, Focusable, Hsla,
+    IntoElement, KeyDownEvent, Pixels, Point, Render, Window, div, point, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -121,8 +121,36 @@ enum Target {
 
 const TIPS: [Target; 4] = [Target::Sidebar, Target::Rail, Target::None, Target::None];
 
+/// Where the spotlight and the coach card are drawn.
+#[derive(Clone, Copy)]
+struct Spot {
+    ring: Option<(Pixels, Pixels, Pixels, Pixels)>,
+    card: Point<Pixels>,
+}
+
+impl Spot {
+    /// The place `t` of the way from `from` to `self`.
+    fn from(self, from: Spot, t: f32) -> Spot {
+        let mix = |a: Pixels, b: Pixels| b + (a - b) * (1.0 - t);
+        Spot {
+            ring: match (from.ring, self.ring) {
+                (Some(a), Some(b)) => {
+                    Some((mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2), mix(a.3, b.3)))
+                }
+                _ => self.ring,
+            },
+            card: point(mix(from.card.x, self.card.x), mix(from.card.y, self.card.y)),
+        }
+    }
+}
+
 pub struct Tour {
     tip: usize,
+    /// The last painted place, and the one the card is moving away from.
+    drawn: Option<Spot>,
+    from: Option<Spot>,
+    /// Counts tip changes: each one is a new movement.
+    moves: usize,
     layout: TourLayout,
     keys: TourKeys,
     targets: TourTargets,
@@ -135,6 +163,9 @@ impl Tour {
     pub fn new(layout: TourLayout, cx: &mut Context<Self>) -> Self {
         Self {
             tip: 0,
+            drawn: None,
+            from: None,
+            moves: 0,
             layout,
             keys: TourKeys::default(),
             targets: TourTargets::default(),
@@ -198,14 +229,20 @@ impl Tour {
             return self.skip(cx);
         }
         self.tip += 1;
-        cx.notify();
+        self.start_move(cx);
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
         if self.tip > 0 {
             self.tip -= 1;
-            cx.notify();
+            self.start_move(cx);
         }
+    }
+
+    fn start_move(&mut self, cx: &mut Context<Self>) {
+        self.from = self.drawn;
+        self.moves += 1;
+        cx.notify();
     }
 
     /// Ends the tour (Skip tour, the close button, Escape, the last Done).
@@ -526,7 +563,53 @@ impl Render for Tour {
         let tokens = parla_tokens(cx.theme());
         let colors = *cx.theme().colors();
         let view = window.viewport_size();
-        let spot = self.spotlight(view.height);
+        // Board FirstRunTour: the rail tip rings the workspace stack only.
+        let ring = self.spotlight(view.height).map(|(x, y, w, h)| {
+            let h = if TIPS[self.tip] == Target::Rail {
+                h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT)
+            } else {
+                h
+            };
+            (x, y, w, h)
+        });
+        // The centred card is laid out by flex; this is where that lands.
+        let centre = point(
+            (view.width - metrics::LAYOUT_COACH_WIDTH) / 2.0,
+            (view.height - metrics::LAYOUT_COACH_HEIGHT) / 2.0,
+        );
+        let target = Spot {
+            ring,
+            card: ring.map_or(centre, |(x, y, w, _)| {
+                point(
+                    clamp_axis(
+                        x + w + metrics::SPACE_6,
+                        metrics::LAYOUT_COACH_WIDTH,
+                        view.width,
+                    ),
+                    clamp_axis(
+                        y + metrics::SPACE_9,
+                        metrics::LAYOUT_COACH_HEIGHT,
+                        view.height,
+                    ),
+                )
+            }),
+        };
+        let from = self.from.filter(|_| !crate::motion::still(cx));
+        let drawn = match from {
+            Some(from) => {
+                let id = ElementId::NamedInteger("tour-move".into(), self.moves as u64);
+                let t = crate::motion::presence(id, true, cx)
+                    .sample(window, cx)
+                    .progress;
+                if t >= 1.0 {
+                    self.from = None;
+                }
+                target.from(from, t.min(1.0))
+            }
+            None => target,
+        };
+        self.drawn = Some(drawn);
+        let spot = drawn.ring;
         let scrim = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| {
             div()
                 .absolute()
@@ -575,12 +658,6 @@ impl Render for Tour {
         match spot {
             Some((x, y, w, h)) => {
                 let right = x + w;
-                // Board FirstRunTour: the rail tip rings the workspace stack only.
-                let h = if TIPS[self.tip] == Target::Rail {
-                    h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT)
-                } else {
-                    h
-                };
                 root = root
                     .child(scrim(metrics::SPACE_0, metrics::SPACE_0, view.width, y))
                     .child(scrim(metrics::SPACE_0, y, x, h))
@@ -607,20 +684,13 @@ impl Render for Tour {
                     .child(
                         div()
                             .absolute()
-                            .left(clamp_axis(
-                                right + metrics::SPACE_6,
-                                metrics::LAYOUT_COACH_WIDTH,
-                                view.width,
-                            ))
-                            .top(clamp_axis(
-                                y + metrics::SPACE_9,
-                                metrics::LAYOUT_COACH_HEIGHT,
-                                view.height,
-                            ))
+                            .left(drawn.card.x)
+                            .top(drawn.card.y)
                             .child(coach),
                     );
             }
             None => {
+                let off = drawn.card - centre;
                 root = root
                     .child(
                         div()
@@ -630,7 +700,7 @@ impl Render for Tour {
                             .items_center()
                             .justify_center()
                             .bg(tokens.bg_overlay)
-                            .child(coach),
+                            .child(div().relative().left(off.x).top(off.y).child(coach)),
                     )
                     .child(pill);
             }

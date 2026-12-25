@@ -1,3 +1,4 @@
+use crate::common::{Mode, assert_hello};
 use std::sync::Arc;
 
 use crate::common;
@@ -1414,4 +1415,60 @@ fn threads_view_cards_and_close_are_named_buttons(cx: &mut TestAppContext) {
             "no pressable button {name:?} in {buttons:?}"
         );
     }
+}
+
+fn threads_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.inbox = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| ThreadsView::new(s, cx));
+    assert_hello(vcx, "threads-empty", mode);
+}
+
+fn saved_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    init(cx);
+    let s = src(cx, |s| {
+        s.saved = Some(Page {
+            items: vec![],
+            next: None,
+        });
+    });
+    let (_v, vcx) = cx.add_window_view(move |_w, cx| SavedView::new(s, cx));
+    assert_hello(vcx, "saved-empty", mode);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_reduced(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_thread_list_says_hello_frozen(cx: &mut TestAppContext) {
+    threads_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_reduced(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_saved_list_says_hello_frozen(cx: &mut TestAppContext) {
+    saved_hello(cx, Mode::Frozen);
 }

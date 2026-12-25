@@ -116,3 +116,63 @@ pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
 pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
     assert_eq!(frames_requested(vcx), 0, "frames still requested");
 }
+
+/// How a test window moves: live, or one of the two ways it holds still.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Live,
+    Reduced,
+    Frozen,
+}
+
+impl Mode {
+    /// Call before the view is made.
+    pub fn apply(self, cx: &mut gpui::TestAppContext) {
+        match self {
+            Mode::Live => {}
+            Mode::Reduced => cx.update(|cx| cx.set_reduce_motion(true)),
+            Mode::Frozen => cx.update(|cx| components::set_motion(cx, components::Motion::Frozen)),
+        }
+    }
+}
+
+/// Moves the test clock on by `by` and draws the window from scratch.
+pub fn advance(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+/// Past the end of a `base` animation.
+pub fn past_base() -> std::time::Duration {
+    themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1)
+}
+
+fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
+    vcx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .origin
+        .y
+}
+
+/// The hello of an empty view, drawn on its first frame just before the call:
+/// `selector` rises 4 px into place over `base` (live) or is in place at once,
+/// then asks for no frame, and drawing again (a theme change) does not replay.
+pub fn assert_hello(vcx: &mut gpui::VisualTestContext, selector: &'static str, mode: Mode) {
+    let first = top_of(vcx, selector);
+    advance(vcx, past_base());
+    let end = top_of(vcx, selector);
+    let rise = match mode {
+        Mode::Live => themes::metrics::SPACE_2,
+        _ => themes::metrics::SPACE_0,
+    };
+    assert_eq!(first - end, rise, "{selector}");
+    assert_no_frames(vcx);
+    vcx.update(|_, cx| cx.refresh_windows());
+    advance(vcx, std::time::Duration::ZERO);
+    assert_eq!(top_of(vcx, selector), end, "{selector} replayed");
+    assert_no_frames(vcx);
+}

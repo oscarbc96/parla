@@ -162,15 +162,14 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
             .max_w(LAYOUT_COLLECTION_COLUMN)
             .mx_auto();
         if rows.is_empty() {
-            list = list.child(
-                crate::controls::empty_state(
-                    t!(cx, "drafts-empty-title").into_owned(),
-                    t!(cx, "drafts-empty").into_owned(),
-                    colors,
-                )
-                .id("drafts-empty")
-                .debug_selector(|| "drafts-empty".to_string()),
-            );
+            let empty = crate::controls::empty_state(
+                t!(cx, "drafts-empty-title").into_owned(),
+                t!(cx, "drafts-empty").into_owned(),
+                colors,
+            )
+            .id("drafts-empty")
+            .debug_selector(|| "drafts-empty".to_string());
+            list = list.child(crate::motion::hello("drafts-hello", empty, cx));
         }
         for (n, r) in rows.into_iter().enumerate() {
             let icon = match r.kind {

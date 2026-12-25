@@ -90,6 +90,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     show_header: bool,
     /// Draws the window's toasts above the composer (see [`Self::set_dock_toasts`]).
     dock_toasts: bool,
+    /// Opacity of the replies while they fade in after loading.
+    shown: f32,
     /// Offer the pop-out button; a host that cannot open a window turns it off.
     can_pop_out: bool,
     _subs: Vec<Subscription>,
@@ -203,6 +205,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
             dock_toasts: false,
+            shown: 1.0,
             can_pop_out: true,
             _subs: subs,
         };
@@ -613,6 +616,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 }
             }))
             .w_full()
+            .when(!is_root && self.shown < 1.0, |d| d.opacity(self.shown))
             .when(m.broadcast && !is_root, |d| {
                 d.bg(parla_tokens(&theme).bg_broadcast)
             })
@@ -731,8 +735,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
             .read(cx)
             .thread(&self.root)
             .is_some_and(|t| !t.replies.is_loaded() && t.replies.is_empty());
+        let failed = replies_pending && self.session.read(cx).replies_failed(&self.root);
+        self.shown = crate::motion::handoff(
+            gpui::SharedString::from(format!("thread-handoff-{}", self.root.ts.0)),
+            replies_pending && !failed,
+            window,
+            cx,
+        );
         let status = replies_pending.then(|| {
-            let failed = self.session.read(cx).replies_failed(&self.root);
             let l = i18n::gpui::localizer(cx);
             if failed {
                 let root = self.root.clone();

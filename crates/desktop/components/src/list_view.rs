@@ -633,6 +633,12 @@ fn notice<T: 'static>(
 
 impl<S: ListSource> Render for ListView<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = crate::motion::handoff(
+            "list-view-handoff",
+            matches!(self.load, ListLoad::Loading),
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -791,20 +797,48 @@ impl<S: ListSource> Render for ListView<S> {
                         )
                         .into_any_element()
                 };
-                root.child(head).child(body).when(list.truncated, |d| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "list-truncated".into())
-                            .flex_none()
-                            .px(SPACE_6)
-                            .py(SPACE_4)
-                            .border_t_1()
-                            .border_color(tokens.border_subtle)
-                            .text_size(FONT_SIZE_XS)
-                            .text_color(tokens.text_subtle)
-                            .child(self.labels.truncated.clone()),
-                    )
-                })
+                let truncated = list.truncated.then(|| {
+                    div()
+                        .debug_selector(|| "list-truncated".into())
+                        .flex_none()
+                        .px(SPACE_6)
+                        .py(SPACE_4)
+                        .border_t_1()
+                        .border_color(tokens.border_subtle)
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(self.labels.truncated.clone())
+                });
+                if shown >= 1.0 {
+                    root.child(head).child(body).children(truncated)
+                } else {
+                    // The page fades in over the skeleton, which stays still.
+                    let skeleton = crate::load_state::skeleton(
+                        "list-loading",
+                        3,
+                        self.labels.loading.clone(),
+                        cx,
+                    );
+                    root.relative()
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .child(skeleton),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .size_full()
+                                .opacity(shown)
+                                .child(head)
+                                .child(body)
+                                .children(truncated),
+                        )
+                }
             }
         }
     }
