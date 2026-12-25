@@ -23,7 +23,7 @@ const PAGES = ["(desktop)", "mobile", "server", "protocol"];
 /** A site with working docs: `files` are paths under `content/docs`. */
 function site(
   files: Record<string, string> = {},
-  legacy = '{ "versions": [] }',
+  versions = '{ "sections": {} }',
 ) {
   const root = mkdtempSync(join(tmpdir(), "parla-docs-version-"));
   const docs = join(root, "content/docs");
@@ -33,7 +33,7 @@ function site(
     mkdirSync(dirname(join(docs, name)), { recursive: true });
     writeFileSync(join(docs, name), text);
   }
-  writeFileSync(join(root, "content/versions.json"), `${legacy}\n`);
+  writeFileSync(join(root, "content/versions.json"), `${versions}\n`);
   return root;
 }
 
@@ -145,7 +145,7 @@ describe("createSnapshot", () => {
     );
   });
 
-  test("an empty legacy list is migrated, a legacy list with lines is an error", () => {
+  test("an empty list gets its first line, a list without sections is an error", () => {
     const root = site(files);
     expect(readVersionLists(root)).toEqual({});
     createSnapshot(root, "server", "0.1");
@@ -153,10 +153,12 @@ describe("createSnapshot", () => {
       JSON.parse(readFileSync(join(root, "content/versions.json"), "utf8")),
     ).toEqual({ sections: { server: ["0.1"] } });
 
-    const legacy = site(files, '{ "versions": ["0.1"] }');
-    expect(() => readVersionLists(legacy)).toThrow(/legacy/);
-    expect(() => createSnapshot(legacy, "server", "0.2")).toThrow(/legacy/);
-    expect(existsSync(join(legacy, "content/versions"))).toBe(false);
+    const bad = site(files, '{ "versions": ["0.1"] }');
+    expect(() => readVersionLists(bad)).toThrow(/expected .*sections/);
+    expect(() => createSnapshot(bad, "server", "0.2")).toThrow(
+      /expected .*sections/,
+    );
+    expect(existsSync(join(bad, "content/versions"))).toBe(false);
   });
 
   test("a section that is not in the docs, or a bad id, writes nothing", () => {
