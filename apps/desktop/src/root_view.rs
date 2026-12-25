@@ -2331,7 +2331,7 @@ impl RootView {
                 cx.update(crate::removal::quit);
                 return;
             }
-            this.update(cx, |this, cx| {
+            this.update(cx, |_, cx| {
                 if let Err(e) = result {
                     let text = match &e {
                         crate::providers::RemoveError::Running => {

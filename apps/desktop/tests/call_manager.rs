@@ -2384,8 +2384,7 @@ const NATIVE_UNMUTED: &str = r#""join_with": "native", "mute_on_join": false"#;
 fn ended_with_notice(r: &Rig, cx: &mut TestAppContext) {
     assert!(bar(cx).is_none(), "the call ended");
     let notice = cx.read(crate::support::newest_toast);
-    assert!(notice.is_some(),
-        "and the user was told");
+    assert!(notice.is_some(), "and the user was told");
 }
 
 #[gpui::test]

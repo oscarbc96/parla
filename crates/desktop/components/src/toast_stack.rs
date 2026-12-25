@@ -670,9 +670,7 @@ impl Render for ToastStack {
             col = col.child(
                 div()
                     .id(("toast", n as usize))
-                    .debug_selector(move || {
-                        name.map_or_else(|| format!("toast-{n}"), Into::into)
-                    })
+                    .debug_selector(move || name.map_or_else(|| format!("toast-{n}"), Into::into))
                     .track_focus(&s.focus)
                     .role(role)
                     .aria_label(s.label.clone())
@@ -927,7 +925,11 @@ impl Toasts {
     /// key, else pushing it to the active one.
     pub fn upsert(cx: &mut App, toast: Toast) {
         let key = toast.key.clone();
-        let holder = key.and_then(|k| Self::stacks(cx).into_iter().find(|s| s.read(cx).has_key(&k)));
+        let holder = key.and_then(|k| {
+            Self::stacks(cx)
+                .into_iter()
+                .find(|s| s.read(cx).has_key(&k))
+        });
         match holder {
             Some(s) => {
                 s.update(cx, |s, cx| s.push(toast, cx));

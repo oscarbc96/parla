@@ -7,7 +7,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 use components::icon::{Icon, IconName};
 
 use crate::toast::ConfigBanner;
-use crate::updates::{UpdateNotice, UpdatePhase};
+use crate::updates::UpdateNotice;
 
 /// The "Update ready" card (board States: a 380px popover): a check in the
 /// success colour, the version that is in place, that drafts are kept, and

@@ -180,11 +180,8 @@ impl WorkspaceSession {
     /// Says a file or call action failed: an error toast, one per message id.
     pub(crate) fn file_error(&mut self, msg: i18n::LocalizedText, cx: &mut Context<Self>) {
         let l = i18n::gpui::localizer(cx);
-        let toast = components::Toast::new(
-            components::ToastKind::Error,
-            l.text(&msg).into_owned(),
-        )
-        .key(msg.id.to_string());
+        let toast = components::Toast::new(components::ToastKind::Error, l.text(&msg).into_owned())
+            .key(msg.id.to_string());
         components::Toasts::upsert(cx, toast);
     }
 

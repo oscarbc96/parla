@@ -151,10 +151,9 @@ fn update_strip_with(
                 };
                 if phase != parla::updates::UpdatePhase::Ready {
                     let notice = strip.notice(cx);
-                    cx.set_global(parla::toast::ConfigBanner {
-                        update: Some(notice),
-                        ..Default::default()
-                    });
+                    let mut banner = parla::toast::ConfigBanner::default();
+                    banner.update = Some(notice);
+                    cx.set_global(banner);
                     parla::update_toast::sync(cx);
                 }
                 strip

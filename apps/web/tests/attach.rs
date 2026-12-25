@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{ComposerSource, StagedState, TimelineSource};
+use components::{ComposerSource, StagedState};
 use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, msg, uid};
 use domain::{Capabilities, ChatProvider, ProviderError, ProviderEvent, UploadSource};
 use futures::channel::oneshot;

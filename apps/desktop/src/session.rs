@@ -9,9 +9,9 @@ use std::sync::Arc;
 use crate::notifications::Notifications;
 use crate::send_ledger::{Answer, Key, Keyed, Lookup, Request, SendError};
 use components::{
-    Completion, CompletionKind, ComposerSource, MemberIndex, SearchResults, SearchRow,
-    SearchScope, SearchSource, SearchTarget, SidebarRow, SidebarSource, ThreadSource,
-    TimelineSource, author_name, format_date_time,
+    Completion, CompletionKind, ComposerSource, MemberIndex, SearchResults, SearchRow, SearchScope,
+    SearchSource, SearchTarget, SidebarRow, SidebarSource, ThreadSource, TimelineSource,
+    author_name, format_date_time,
 };
 use domain::notify::{NotifyContext, decide};
 use domain::sync;
@@ -5257,7 +5257,6 @@ impl TimelineSource for WorkspaceSession {
     ) {
         self.defer_to(cx, move |s, cx| s.stage_files(c, thread, paths, cx));
     }
-
 
     fn mark_unread(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::mark_unread(s, id, cx));
