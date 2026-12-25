@@ -4,14 +4,16 @@
 //! The thread blocks on a single bounded channel (capture wake-ups, capture
 //! failures, stop). Captured frames wait in a three-slot drop-oldest queue,
 //! so a slow encoder costs latency, never memory. The thread never polls and
-//! has no timer: the source paces it.
+//! has no timer: the source paces it. A screen source sends nothing while the
+//! picture is still, so the thread keeps its last frame and encodes it again
+//! when a keyframe is forced: a viewer never waits for the picture to change.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::capture::{
     self, CameraRequest, CaptureEvent, CaptureEvents, ScreenRequest, ScreenTarget,
@@ -189,6 +191,9 @@ pub type SenderOut = Box<dyn FnMut(SenderEvent) + Send>;
 
 enum Event {
     Capture,
+    /// A keyframe was forced: answer now, with the last frame if no new one
+    /// waits.
+    Keyframe,
     Failed(VideoError),
     Stop,
 }
@@ -280,7 +285,8 @@ impl FrameTx {
 
 /// Asks a running sender for an IDR; cheap to clone, so a [`SenderOut`] (which
 /// is built before the sender exists) can hold one and ask from the sender
-/// thread. Requests coalesce.
+/// thread. Requests coalesce. The IDR comes with the next captured frame;
+/// [`VideoSender::force_keyframe`] does not wait for one.
 #[derive(Clone, Default)]
 pub struct KeyframeRequest(Arc<AtomicBool>);
 
@@ -414,9 +420,15 @@ impl VideoSender {
         KeyframeRequest(self.force_keyframe.clone())
     }
 
-    /// The next encoded frame is an IDR; coalesces.
+    /// Sends an IDR now: the next waiting frame, or the last one again when
+    /// the source is still. Before the first frame it does nothing more than
+    /// that frame, always an IDR, does. Coalesces.
     pub fn force_keyframe(&self) {
-        self.force_keyframe.store(true, Ordering::Release);
+        if !self.force_keyframe.swap(true, Ordering::AcqRel) {
+            // A full queue means the thread is about to run anyway, and it
+            // reads the flag on every event.
+            let _ = self.tx.try_send(Event::Keyframe);
+        }
     }
 
     /// Changes the encoder target from the next frame on.
@@ -541,6 +553,8 @@ fn run_sender(run: Run<'_>) {
 
     let mut first = true;
     let mut last_timestamp = 0u64;
+    // The newest encoded frame and when it was encoded.
+    let mut last: Option<(I420Frame, Instant)> = None;
     let mut applied_kbps = settings.bitrate_kbps;
     'thread: while let Ok(event) = rx.recv() {
         match event {
@@ -549,14 +563,27 @@ fn run_sender(run: Run<'_>) {
                 out(SenderEvent::Failed(e));
                 break;
             }
-            Event::Capture => {
-                // The wake-up is claimed; frames queued from now re-arm it.
-                pending.store(false, Ordering::Release);
+            event @ (Event::Capture | Event::Keyframe) => {
+                if matches!(event, Event::Capture) {
+                    // The wake-up is claimed; frames queued from now re-arm it.
+                    pending.store(false, Ordering::Release);
+                }
                 for _ in 0..MAX_ENCODES_PER_WAKE {
                     if stop.load(Ordering::Acquire) {
                         break 'thread;
                     }
-                    let Some(frame) = queue.pop() else { break };
+                    let frame = match queue.pop() {
+                        Some(frame) => frame,
+                        None if force_keyframe.load(Ordering::Acquire) => {
+                            let Some((mut frame, at)) = last.take() else {
+                                break;
+                            };
+                            frame.timestamp_us =
+                                last_timestamp.saturating_add(at.elapsed().as_micros() as u64);
+                            frame
+                        }
+                        None => break,
+                    };
                     if let Some((frames, key)) = &preview
                         && frames.wants(key)
                     {
@@ -584,7 +611,7 @@ fn run_sender(run: Run<'_>) {
                         last_timestamp + 1
                     };
                     last_timestamp = timestamp;
-                    let keyframe = first || force_keyframe.swap(false, Ordering::AcqRel);
+                    let keyframe = force_keyframe.swap(false, Ordering::AcqRel) || first;
                     first = false;
                     match encoder.encode(&frame, timestamp, keyframe) {
                         Ok(Some(encoded)) => out(SenderEvent::Frame(encoded)),
@@ -594,6 +621,7 @@ fn run_sender(run: Run<'_>) {
                             break 'thread;
                         }
                     }
+                    last = Some((frame, Instant::now()));
                 }
                 // A backlog re-arms the wake-up instead of spinning.
                 if !queue.is_empty() && !pending.swap(true, Ordering::AcqRel) {
@@ -608,7 +636,6 @@ fn run_sender(run: Run<'_>) {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
-    use std::time::Instant;
 
     use crate::frames::VideoKind;
     use crate::video::codec::FakeCodecs;
@@ -711,6 +738,101 @@ mod tests {
         }
         assert!(saw_keyframe, "no keyframe after force_keyframe");
         assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    /// The pictures region shares deliver: odd rects at 1x, 1.5x and Retina,
+    /// the smallest region and one larger than the screen profile.
+    fn region_sizes() -> Vec<(u32, u32)> {
+        use capture::RegionRect;
+        [
+            (1.0, (333, 217)),
+            (1.5, (333, 217)),
+            (2.0, (333, 217)),
+            (1.0, (32, 32)),
+            (2.0, (35, 701)),
+            (2.0, (1439, 899)),
+        ]
+        .into_iter()
+        .map(|(scale, (width, height))| {
+            let display = ((1440.0 * scale) as u32, (900.0 * scale) as u32);
+            let rect = RegionRect {
+                x: 1,
+                y: 1,
+                width,
+                height,
+            };
+            let max = (crate::video::SCREEN_WIDTH, crate::video::SCREEN_HEIGHT);
+            let size = capture::region_crop(display, scale, rect, max)
+                .expect("a region of the display")
+                .output;
+            assert_eq!((size.0 % 2, size.1 % 2), (0, 0), "{size:?}");
+            size
+        })
+        .collect()
+    }
+
+    /// Sends one still picture, loses its first keyframe (the call was not
+    /// negotiated yet), forces another and returns what a viewer decodes.
+    fn late_viewer_of_a_still_region(codecs: Arc<dyn VideoCodecs>, (w, h): (u32, u32)) {
+        let limit = Duration::from_secs(120);
+        let (tx, rx) = mpsc::sync_channel(64);
+        let previews = Arc::new(VideoFrames::default());
+        let sender = VideoSender::start(
+            crate::video::source::StillSource::input(w, h),
+            codecs.clone(),
+            Some((previews.clone(), TileKey::own())),
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        let Some(SenderEvent::Frame(first)) =
+            wait_for(&rx, |e| matches!(e, SenderEvent::Frame(_)), limit)
+        else {
+            panic!("no first frame at {w}x{h}");
+        };
+        // The sharer's own tile shows up after the only capture, too.
+        previews.set_visible(&TileKey::own(), true);
+        sender.force_keyframe();
+        let again = wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Frame(_)),
+            Duration::from_secs(5),
+        );
+        let Some(SenderEvent::Frame(again)) = again else {
+            panic!("a still {w}x{h} region sent nothing after force_keyframe");
+        };
+        assert!(again.keyframe);
+        assert!(again.timestamp_us > first.timestamp_us);
+        let shown = codecs
+            .decoder()
+            .expect("decoder")
+            .decode(&again.data)
+            .expect("decodes")
+            .expect("a picture from the keyframe alone");
+        assert_eq!((shown.width, shown.height), (w, h));
+        let preview = previews.take(&TileKey::own()).expect("a preview");
+        assert_eq!((preview.width, preview.height), (w, h));
+        // One request, one frame: nothing keeps encoding a still picture.
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_still_region_answers_a_forced_keyframe() {
+        for size in region_sizes() {
+            late_viewer_of_a_still_region(Arc::new(FakeCodecs), size);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_still_region_answers_a_forced_keyframe_with_video_toolbox() {
+        let codecs = crate::video::system_codecs(std::path::Path::new(""), false)
+            .expect("macOS has a system codec");
+        for size in region_sizes() {
+            late_viewer_of_a_still_region(codecs.clone(), size);
+        }
     }
 
     #[test]
