@@ -61,6 +61,8 @@ components = { path = ".", features = ["test-support"] }
 mcp = { path = "../mcp" }
 domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+# The provider window geometry the onboarding test checks against its pane.
+sign_in = { path = "../../core/sign_in" }
 insta.workspace = true
 # The accessibility tests read the window's accessibility tree dump.
 serde_json.workspace = true

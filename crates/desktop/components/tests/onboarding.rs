@@ -8,13 +8,15 @@ use components::onboarding::{
     Onboarding, OnboardingEvent, OnboardingStep, ProviderCard, SyncProgress, WorkspaceSync,
 };
 use components::sign_in::{
-    SignIn, SignInError, SignInOption, SignInResult, SignInScreen, SignInText, Step,
+    HostWindow, SignIn, SignInError, SignInInsets, SignInOption, SignInResult, SignInScreen,
+    SignInText, Step,
 };
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use settings::WorkspaceKey;
+use sign_in::{Rect, overlay_bounds};
 
 struct Fake;
 
@@ -677,4 +679,73 @@ async fn provider_cards_fill_three_fluid_columns(cx: &mut TestAppContext) {
         four.origin.y > one.origin.y,
         "the fourth card starts a second row"
     );
+}
+
+/// A provider window host: places its window from the insets the screen
+/// reports, the way a provider does, and records the frame.
+#[derive(Default)]
+struct WebHost {
+    insets: std::cell::Cell<SignInInsets>,
+    frame: std::cell::Cell<Option<Rect>>,
+}
+
+impl SignIn for WebHost {
+    fn provider_name(&self) -> String {
+        "Example".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        Waiting.options()
+    }
+    fn run(
+        &self,
+        option: &str,
+        values: Vec<(String, String)>,
+        progress: UnboundedSender<RefreshStep>,
+        host: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        Waiting.run(option, values, progress, host)
+    }
+    fn set_window_insets(&self, insets: SignInInsets) {
+        self.insets.set(insets);
+    }
+    fn layout_window(&self, window: &dyn HostWindow) {
+        // The test window has no titlebar strip above the page.
+        self.frame
+            .set(Some(overlay_bounds(window.size(), 0.0, self.insets.get())));
+    }
+    fn sign_out(&self, ws: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        Waiting.sign_out(ws)
+    }
+}
+
+#[gpui::test]
+async fn the_provider_window_covers_exactly_its_pane_also_after_a_resize(cx: &mut TestAppContext) {
+    let host = Rc::new(WebHost::default());
+    let (view, _, cx) = setup_with(cx, host.clone(), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
+    cx.run_until_parked();
+    for size in [(1100.0, 700.0), (900.0, 560.0)] {
+        cx.simulate_resize(gpui::size(gpui::px(size.0), gpui::px(size.1)));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let pane = cx.debug_bounds("sign-in-browser-pane").expect("pane drawn");
+        let frame = host.frame.get().expect("window laid out");
+        assert_eq!(
+            (frame.x, frame.y, frame.w, frame.h),
+            (
+                pane.left().as_f32(),
+                pane.top().as_f32(),
+                pane.size.width.as_f32(),
+                pane.size.height.as_f32()
+            ),
+            "at {size:?}"
+        );
+        let aside = cx.debug_bounds("sign-in-aside").expect("side panel");
+        assert!(aside.right().as_f32() <= frame.x, "side panel covered");
+    }
 }
