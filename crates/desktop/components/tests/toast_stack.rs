@@ -5,9 +5,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use components::{
-    MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, TOAST_ACTION_MIN, Toast, ToastKind, ToastStack, Toasts,
+    MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, TOAST_ACTION_MIN, Toast, ToastId, ToastKind, ToastStack,
+    Toasts,
 };
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
+use themes::metrics::{DURATION_BASE, DURATION_FAST, SPACE_2, SPACE_4};
+
+use crate::common::{assert_no_frames, frames_requested};
 
 /// A window that draws the stack at the bottom right, as the app does.
 struct Host(Entity<ToastStack>);
@@ -50,7 +54,12 @@ fn titles(s: &Entity<ToastStack>, cx: &mut VisualTestContext) -> Vec<String> {
 
 fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| {
+        // The stack is retained: without this an animation's next step, which
+        // the app gets from its frame request, is not drawn here.
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
 }
 
 fn advance(cx: &mut VisualTestContext, d: Duration) {
@@ -419,4 +428,114 @@ fn a_toast_shows_in_the_window_that_was_active_when_it_was_pushed(cx: &mut TestA
     });
     assert_eq!(b_stack.read_with(cx, |s, _| s.visible().len()), 1);
     assert_eq!(a_stack.read_with(cx, |s, _| s.visible().len()), 0);
+}
+
+// Motion: a toast slides up as it enters, fades and drops as it leaves, and
+// the toasts above it glide into the gap.
+
+fn top(vcx: &mut VisualTestContext, id: &'static str) -> Option<gpui::Pixels> {
+    vcx.debug_bounds(id).map(|b| b.top())
+}
+
+fn push(s: &Entity<ToastStack>, title: &str, vcx: &mut VisualTestContext) -> ToastId {
+    let title = title.to_string();
+    let id = s.update(vcx, |s, cx| s.push(Toast::new(ToastKind::Info, title), cx));
+    draw(vcx);
+    id
+}
+
+fn dismiss(s: &Entity<ToastStack>, id: ToastId, vcx: &mut VisualTestContext) {
+    s.update(vcx, |s, cx| s.dismiss(id, cx));
+    draw(vcx);
+}
+
+fn settle(vcx: &mut VisualTestContext) {
+    advance(vcx, DURATION_BASE + Duration::from_millis(1));
+}
+
+#[gpui::test]
+fn a_toast_slides_up_into_place_and_stops(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    push(&s, "one", vcx);
+    let start = top(vcx, "toast-0").expect("drawn at once");
+    assert!(frames_requested(vcx) > 0, "entering");
+    settle(vcx);
+    let end = top(vcx, "toast-0").unwrap();
+    assert_eq!(start - end, SPACE_4, "slid up 8 px");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_dismissed_toast_drops_and_leaves_and_stops(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let id = push(&s, "one", vcx);
+    settle(vcx);
+    let rest = top(vcx, "toast-0").unwrap();
+    dismiss(&s, id, vcx);
+    assert!(titles(&s, vcx).is_empty(), "gone for the app at once");
+    assert_eq!(s.read_with(vcx, |s, _| s.timers()), 0);
+    assert_eq!(top(vcx, "toast-0"), Some(rest), "still drawn while leaving");
+    advance(vcx, DURATION_FAST - Duration::from_millis(1));
+    let low = top(vcx, "toast-0").expect("leaving");
+    assert!(low > rest && low - rest <= SPACE_2, "drops up to 4 px");
+    advance(vcx, Duration::from_millis(2));
+    assert!(top(vcx, "toast-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_toast_above_glides_into_the_gap(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    push(&s, "one", vcx);
+    let second = push(&s, "two", vcx);
+    settle(vcx);
+    let before = top(vcx, "toast-0").unwrap();
+    dismiss(&s, second, vcx);
+    advance(vcx, DURATION_FAST + Duration::from_millis(1));
+    assert!(top(vcx, "toast-1").is_none());
+    assert_eq!(top(vcx, "toast-0"), Some(before), "starts where it was");
+    settle(vcx);
+    assert!(top(vcx, "toast-0").unwrap() > before, "moved down");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn dismissing_mid_enter_removes_the_toast_cleanly(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let id = push(&s, "one", vcx);
+    advance(vcx, DURATION_BASE / 2);
+    dismiss(&s, id, vcx);
+    advance(vcx, DURATION_FAST + Duration::from_millis(1));
+    assert!(top(vcx, "toast-0").is_none());
+    assert_eq!(s.read_with(vcx, |s, _| s.timers()), 0);
+    assert_no_frames(vcx);
+    // A second dismiss of the same id is harmless.
+    dismiss(&s, id, vcx);
+}
+
+fn toasts_hold_still(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    push(&s, "one", vcx);
+    let at = top(vcx, "toast-0").unwrap();
+    assert_no_frames(vcx);
+    let second = push(&s, "two", vcx);
+    let above = top(vcx, "toast-0").unwrap();
+    assert!(above < at, "moved up at once");
+    assert_no_frames(vcx);
+    dismiss(&s, second, vcx);
+    assert!(top(vcx, "toast-1").is_none(), "gone on the first frame");
+    assert_eq!(top(vcx, "toast-0"), Some(at), "moved down at once");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn toasts_hold_still_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    toasts_hold_still(cx);
+}
+
+#[gpui::test]
+fn toasts_hold_still_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    toasts_hold_still(cx);
 }

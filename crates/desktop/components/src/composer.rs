@@ -781,6 +781,8 @@ struct TypingShown {
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
+    /// Where the chevron's success mark shows after a schedule.
+    scheduled_mark: SharedString,
     /// The "is typing" line as drawn: kept past the end of the typing while
     /// it fades out.
     typing: Option<TypingShown>,
@@ -1113,9 +1115,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 });
             }
         });
+        let scheduled_mark = format!("schedule-{}", cx.entity_id()).into();
         Self {
             session,
             conversation,
+            scheduled_mark,
             typing: None,
             input,
             editing: None,
@@ -4857,6 +4861,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
+        crate::copy_feedback::succeed(self.scheduled_mark.clone(), cx);
         cx.notify();
     }
 
@@ -7275,7 +7280,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
-        let later_enabled = can_send_later && show_later;
+        // The split stays, empty field and all, while its check says "Scheduled".
+        let scheduled = crate::copy_feedback::is_copied(&self.scheduled_mark, cx);
+        let later_enabled = can_send_later && (show_later || scheduled);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7707,7 +7714,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later, |d| {
+                                            .when(show_later || scheduled, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -7748,13 +7755,27 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
                                                         .py_0()
                                                         .px(themes::metrics::SPACE_3)
-                                                        .child(
-                                                            crate::icon::Icon::new(
-                                                                IconName::ChevDown,
+                                                        .child(crate::copy_feedback::glyph(
+                                                            &self.scheduled_mark,
+                                                            IconName::ChevDown,
+                                                            themes::metrics::ICON_SIZE_SM,
+                                                            colors.text_on_accent,
+                                                            // On the accent fill the status
+                                                            // green does not read.
+                                                            colors.text_on_accent,
+                                                            cx,
+                                                        ))
+                                                        .when(scheduled, |d| {
+                                                            d.children(
+                                                                crate::copy_feedback::live_region_saying(
+                                                                    &self.scheduled_mark,
+                                                                    t!(cx, "success-mark-scheduled")
+                                                                        .into_owned()
+                                                                        .into(),
+                                                                    cx,
+                                                                ),
                                                             )
-                                                            .size(themes::metrics::ICON_SIZE_SM)
-                                                            .color(colors.text_on_accent),
-                                                        ),
+                                                        }),
                                                         cx,
                                                         |this, w, cx| {
                                                             this.send_later_action(

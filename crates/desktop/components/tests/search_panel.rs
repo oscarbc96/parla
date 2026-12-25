@@ -638,6 +638,17 @@ fn copy_link_puts_the_hit_link_on_the_clipboard(cx: &mut TestAppContext) {
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
         Some("https://example.invalid/1.000001")
     );
+    // The button itself says so, for a while.
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
 }
 
 #[test]

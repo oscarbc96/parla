@@ -59,7 +59,8 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/composer.rs` (`sync_typing`, `render_typing`) | the "is typing" line grows in (`base`, standard) and shrinks out (`fast`, exit) | `with_animation` (`motion::enter`, `motion::exit`), one timer per transition | shown or hidden at once |
 | `components/src/typing_dots.rs` | three dots brighten in turn | `with_animation(..).repeat()`, only while someone types | still dots |
 | `components/src/spinner.rs` | spinner turns after a 150 ms delay | `with_animation(..).repeat()` while loading | a still glyph |
-| `components/src/copy_feedback.rs` | "Copied" fades in (`base`), back after `feedback` | `with_animation`, one timer | no fade |
+| `components/src/copy_feedback.rs` | the success mark: a check pops (`base`, pop) on copy, save, remind, schedule and copy link, back after `feedback` | `with_animation` (`motion::pop`), one timer for the whole app | the check shows without the pop |
+| `components/src/toast_stack.rs` | a toast slides up 8 px and fades in (`base`, standard), drops 4 px and fades out (`fast`, exit); the others glide to their place (`base`, standard) | `motion::presence` per toast, GPUI Base `transition` for the glide; no timer beyond the toast's own stay | appears, moves and leaves at once |
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
@@ -67,7 +68,7 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
 
-Everything else (popovers, menus, toasts, panels, the sidebar, badges,
+Everything else (popovers, menus, panels, the sidebar, badges,
 reactions, new messages, the pane split) appears and disappears in one frame.
 
 ## How to animate in GPUI
@@ -136,8 +137,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Reaction count changes | someone else reacts | notice without noise | the count crossfades with a 4 px rise | `fast` standard | number swaps | PAR-189 |
 | Your own reaction toggled | you click a pill | confirm it is now yours | background and text crossfade to `accent.soft`, a 0.9 to 1 press | `fast` standard, press `fast` pop | colour swaps | PAR-189 |
 | Reaction removed | count reaches 0 | leave without a jump | pill fades and narrows out | `fast` exit | removed at once | PAR-189 |
-| Toasts (`toast_stack.rs`, `apps/desktop/src/toast.rs`) | shown, dismissed, timed out | arrive without startling | slide up 8 px plus fade; out: fade plus 4 px drop; the stack below moves with standard | in `base` standard, out `fast` exit | fade only | PAR-190 |
-| A successful action (reminder set, saved, link copied, scheduled) | the action succeeds | say "done" kindly | a check mark pops beside the label, then `feedback` later the control goes back (as `copy_feedback.rs` does) | `base` pop, hold `feedback` | the check shows without the pop | PAR-190 |
 | Unread badge appears (`sidebar.rs` `RowBadges`, `rail.rs`) | 0 to 1 unread or mention | catch the eye once | badge pops: scale 0.6 to 1 | `base`, `EASING_POP` | appears at once | PAR-191 |
 | Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
 | Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
@@ -176,7 +175,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-187 | Motion foundation: one reduced-motion helper, preset transitions, a frame-stop test helper (done) | S |
 | PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips | S |
 | PAR-189 | Reactions pop | S |
-| PAR-190 | Toasts and success check marks | S |
+| PAR-190 | Toasts and success check marks (done) | S |
 | PAR-191 | Unread badges and sidebar rows | S |
 | PAR-192 | Sending and new messages in the timeline | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |

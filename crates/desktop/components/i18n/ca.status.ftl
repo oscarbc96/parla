@@ -360,3 +360,8 @@ profile-editor-fields-loading = Carregant camps...
 profile-editor-fields-failed = No s'han pogut carregar els camps personalitzats.
 profile-editor-saving = Desant...
 message-actions-app-shortcuts = Dreceres d'apps
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Desat
+success-mark-reminded = Recordatori creat
+success-mark-scheduled = Programat

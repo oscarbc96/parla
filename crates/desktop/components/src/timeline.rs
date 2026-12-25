@@ -2662,7 +2662,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.remeasure_all();
         let now = crate::now(cx).to_zoned_datetime(self.remind_zone(cx));
         if let Some(at) = preset.at(&now) {
+            let mark = remind_mark(&id);
             self.session.update(cx, |s, cx| s.remind_about(id, at, cx));
+            crate::copy_feedback::succeed(mark, cx);
         }
         cx.notify();
     }
@@ -2802,9 +2804,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         match action {
             MessageAction::ReplyInThread => self.open_thread(id, cx),
             MessageAction::AddReaction => self.open_picker(id, window, cx),
-            MessageAction::Save | MessageAction::RemoveSaved => {
-                self.set_saved(id, action == MessageAction::Save, cx)
+            MessageAction::Save => {
+                let mark = save_mark(&id);
+                self.set_saved(id, true, cx);
+                crate::copy_feedback::succeed(mark, cx);
             }
+            MessageAction::RemoveSaved => self.set_saved(id, false, cx),
             MessageAction::Pin | MessageAction::Unpin => {
                 self.set_pinned(id, action == MessageAction::Pin, cx)
             }
@@ -3260,13 +3265,37 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let this = cx.entity().downgrade();
         let target = id.clone();
         let label: SharedString = t!(l, "message-actions-more").into_owned().into();
-        bar.child(
-            crate::controls::icon_button_sized(
-                ("timeline-hover-more", ix),
+        // Formatting the key only while some mark shows keeps the bar cheap.
+        let reminded = crate::copy_feedback::pending(cx)
+            .then(|| remind_mark(id))
+            .filter(|key| crate::copy_feedback::is_copied(key, cx));
+        let glyph = match &reminded {
+            Some(key) => crate::copy_feedback::glyph(
+                key,
                 crate::icon::IconName::More,
+                themes::metrics::ICON_SIZE_LG,
+                colors.text_muted,
+                theme.status().success,
+                cx,
+            ),
+            None => crate::icon::Icon::new(crate::icon::IconName::More)
+                .size(themes::metrics::ICON_SIZE_LG)
+                .color(colors.text_muted)
+                .into_any_element(),
+        };
+        let live = reminded.and_then(|key| {
+            let text = t!(l, "success-mark-reminded").into_owned().into();
+            crate::copy_feedback::live_region_saying(&key, text, cx)
+        });
+        bar.child(
+            crate::controls::icon_button_with_glyph(
+                ("timeline-hover-more", ix),
                 label.clone(),
                 crate::controls::IconButtonSize::Large,
+                false,
+                colors.element_hover,
                 colors,
+                glyph,
                 move |_, cx| {
                     this.update(cx, |t, cx| {
                         // This press closed the menu from outside: leave it closed.
@@ -3280,7 +3309,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             )
             .role(gpui::Role::Button)
             .aria_label(label)
-            .debug_selector(|| "message-more".into()),
+            .debug_selector(|| "message-more".into())
+            .children(live),
         )
         .into_any_element()
     }
@@ -4564,6 +4594,16 @@ fn hover_bar_width() -> Pixels {
     themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
 }
 
+/// Where the success mark of saving message `id` shows.
+fn save_mark(id: &MessageId) -> SharedString {
+    format!("save-{}", id.ts.0).into()
+}
+
+/// Where the success mark of a reminder about message `id` shows.
+fn remind_mark(id: &MessageId) -> SharedString {
+    format!("remind-{}", id.ts.0).into()
+}
+
 /// One icon button of the message hover bar: a tab stop with the focus ring,
 /// a tooltip, and its accessible label.
 fn hover_bar_button<S: TimelineSource + 'static>(
@@ -4578,27 +4618,58 @@ fn hover_bar_button<S: TimelineSource + 'static>(
     let this = cx.entity().downgrade();
     let target = id.clone();
     let label: SharedString = action.label(l).into();
-    crate::controls::icon_button_styled(
-        (
-            "timeline-hover-action",
-            ix.wrapping_mul(32).wrapping_add(action.ordinal()),
+    let button_id = (
+        "timeline-hover-action",
+        ix.wrapping_mul(32).wrapping_add(action.ordinal()),
+    );
+    let press = move |window: &mut Window, cx: &mut App| {
+        this.update(cx, |t, cx| t.run_action(action, target.clone(), window, cx))
+            .ok();
+        cx.stop_propagation();
+    };
+    let saved = (matches!(action, MessageAction::Save | MessageAction::RemoveSaved)
+        && crate::copy_feedback::pending(cx))
+    .then(|| save_mark(id))
+    .filter(|key| crate::copy_feedback::is_copied(key, cx));
+    let button = match &saved {
+        Some(key) => {
+            let glyph = crate::copy_feedback::glyph(
+                key,
+                action.icon(),
+                themes::metrics::ICON_SIZE_LG,
+                colors.text_muted,
+                cx.theme().status().success,
+                cx,
+            );
+            let text = t!(l, "success-mark-saved").into_owned().into();
+            crate::controls::icon_button_with_glyph(
+                button_id,
+                label.clone(),
+                crate::controls::IconButtonSize::Large,
+                active,
+                colors.element_hover,
+                colors,
+                glyph,
+                press,
+            )
+            .children(crate::copy_feedback::live_region_saying(key, text, cx))
+        }
+        None => crate::controls::icon_button_styled(
+            button_id,
+            action.icon(),
+            label.clone(),
+            crate::controls::IconButtonSize::Large,
+            None,
+            active,
+            colors,
+            press,
         ),
-        action.icon(),
-        label.clone(),
-        crate::controls::IconButtonSize::Large,
-        None,
-        active,
-        colors,
-        move |window, cx| {
-            this.update(cx, |t, cx| t.run_action(action, target.clone(), window, cx))
-                .ok();
-            cx.stop_propagation();
-        },
-    )
-    .role(gpui::Role::Button)
-    .aria_label(label)
-    .debug_selector(move || format!("message-hover-{action:?}"))
-    .into_any_element()
+    };
+    button
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .debug_selector(move || format!("message-hover-{action:?}"))
+        .into_any_element()
 }
 
 /// Who adds the entries of a message's plugins group: the previewer's

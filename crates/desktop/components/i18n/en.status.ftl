@@ -360,3 +360,8 @@ profile-editor-fields-loading = Loading fields...
 profile-editor-fields-failed = Custom fields could not be loaded.
 profile-editor-saving = Saving...
 message-actions-app-shortcuts = App shortcuts
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Saved
+success-mark-reminded = Reminder set
+success-mark-scheduled = Scheduled

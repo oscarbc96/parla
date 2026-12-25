@@ -102,6 +102,7 @@ mod slash_menu;
 mod snippet_card;
 mod spinner;
 mod status_mark;
+mod success_mark;
 mod text_input;
 mod text_input_blink;
 mod text_input_editing;
