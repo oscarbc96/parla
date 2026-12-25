@@ -513,6 +513,14 @@ fn timeline_with(
     cx: &mut TestAppContext,
     files: Vec<FileRef>,
 ) -> (Downloads, gpui::VisualTestContext) {
+    let (_view, downloads, vcx) = timeline_view(cx, files);
+    (downloads, vcx)
+}
+
+fn timeline_view(
+    cx: &mut TestAppContext,
+    files: Vec<FileRef>,
+) -> (Entity<Timeline>, Downloads, gpui::VisualTestContext) {
     init(cx);
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     let mut m = msg("C1", "1000.000001", "files");
@@ -535,11 +543,11 @@ fn timeline_with(
         state,
         downloads: d,
     });
-    let (_view, vcx) =
+    let (view, vcx) =
         cx.add_window_view(move |_w, cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    (downloads, vcx.clone())
+    (view, downloads, vcx.clone())
 }
 
 fn click(vcx: &mut gpui::VisualTestContext, sel: &'static str) {
@@ -722,7 +730,13 @@ fn preview_bounds(
             64 << 20,
         ))
     });
-    let (_d, mut vcx) = timeline_with(cx, vec![f]);
+    let (view, _d, mut vcx) = timeline_view(cx, vec![f]);
+    view.update(&mut vcx, |t, cx| {
+        t.set_inline_images(InlineImages::Always, cx)
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    // The first draw asks for the picture; the next one has it.
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     (
