@@ -287,7 +287,7 @@ describe("docsFromRef", () => {
     expect(readFileSync(join(dir, "server/index.mdx"), "utf8")).toBe(
       "released",
     );
-    writeFileSync(join(root, "content/versions.json"), '{ "versions": [] }\n');
+    writeFileSync(join(root, "content/versions.json"), '{ "sections": {} }\n');
     createSnapshot(root, "server", "0.1", dir);
     expect(
       readFileSync(
