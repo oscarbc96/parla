@@ -42,15 +42,6 @@ pub enum Session {
 /// How long before the session ends the "ends soon" warning shows (2 hours).
 pub const SESSION_EXPIRY_LEAD_SECS: i64 = 2 * 60 * 60;
 
-/// Where the conversation last opened had been read to when it was opened:
-/// the "New" divider sits below it and stays while the person reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenMarker {
-    pub conversation: ConversationId,
-    /// The last message read then; `None` when nothing was unread.
-    pub marker: Option<MessageTs>,
-}
-
 #[derive(Clone, Debug)]
 pub struct WorkspaceState {
     pub workspace: WorkspaceKey,
@@ -112,9 +103,13 @@ pub struct WorkspaceState {
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
     pub opened: Option<ConversationId>,
-    /// The new-messages marker of the conversation opened last (one slot:
-    /// opening another conversation replaces it).
-    pub open_marker: Option<OpenMarker>,
+    /// The new-messages marker of each open conversation (`opened_marker`):
+    /// only `main_marked` and `unfocused` ones, so bounded by open panes and
+    /// pop-outs.
+    pub(crate) open_markers: HashMap<ConversationId, Option<MessageTs>>,
+    /// The conversation the main view holds a marker for. Not `opened`, which
+    /// a pop-out moves too.
+    pub(crate) main_marked: Option<ConversationId>,
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
@@ -440,7 +435,8 @@ impl WorkspaceState {
             lean: false,
             thread_reads_by_focus: false,
             opened: None,
-            open_marker: None,
+            open_markers: HashMap::new(),
+            main_marked: None,
             refetching: None,
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),

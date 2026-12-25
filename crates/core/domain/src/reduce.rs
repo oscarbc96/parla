@@ -860,7 +860,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
         Input::OpenAt(id) => {
-            unread::capture_open_marker(state, &id.conversation);
+            unread::capture_main_marker(state, &id.conversation);
             crate::jump::jump_to(state, id, &mut fx)
         }
         Input::JumpToDate { conversation, at } => {
@@ -988,15 +988,17 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             }
         }
         Input::Open(c) => {
-            unread::capture_open_marker(state, &c);
+            unread::capture_main_marker(state, &c);
             open(state, c, &mut fx)
         }
         Input::OpenUnfocused(c) => {
             state.unfocused.insert(c.clone());
+            unread::capture_open_marker(state, &c);
             open(state, c, &mut fx)
         }
         Input::CloseUnfocused(c) => {
             state.unfocused.remove(&c);
+            unread::release_open_marker(state, &c);
         }
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
@@ -1633,13 +1635,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         any = true;
         state.gone_asked.remove(&id);
         state.conversations.remove(&id);
-        if state
-            .open_marker
-            .as_ref()
-            .is_some_and(|m| m.conversation == id)
-        {
-            state.open_marker = None;
-        }
+        state.open_markers.remove(&id);
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
         state.thread_reads.retain(|k, _| k.conversation != id);

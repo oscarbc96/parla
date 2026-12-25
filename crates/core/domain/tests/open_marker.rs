@@ -1,5 +1,6 @@
-//! The "new messages" marker of the open conversation: captured once when a
-//! conversation is opened unread, so the divider stays while it is read.
+//! The "new messages" markers of the open conversations: captured once when a
+//! conversation is opened unread, so the divider stays while it is read. One
+//! for the main view and one per conversation held unfocused (pop-outs).
 
 use std::sync::Arc;
 
@@ -12,13 +13,17 @@ fn state() -> WorkspaceState {
     unread.unread = true;
     unread.last_read = Some(ts("2.000000"));
     unread.latest = Some(ts("4.000000"));
+    let mut other = conv("c3", "more");
+    other.unread = true;
+    other.last_read = Some(ts("1.000000"));
+    other.latest = Some(ts("5.000000"));
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
     reduce(
         &mut s,
         Input::Bootstrapped(Bootstrap {
             self_user: uid("me"),
             workspace_name: Arc::from("W"),
-            conversations: vec![unread, conv("c2", "random"), conv("c3", "more")],
+            conversations: vec![unread, conv("c2", "random"), other],
             members: vec![],
         }),
     );
@@ -71,7 +76,7 @@ fn a_read_conversation_opens_with_no_marker() {
 }
 
 #[test]
-fn another_conversation_replaces_the_slot() {
+fn another_conversation_replaces_the_main_marker() {
     let mut s = state();
     reduce(&mut s, Input::Open(cid("c1")));
     reduce(&mut s, Input::Open(cid("c2")));
@@ -83,17 +88,44 @@ fn another_conversation_replaces_the_slot() {
 }
 
 #[test]
-fn a_pop_out_open_leaves_the_main_marker() {
+fn a_pop_out_open_keeps_both_markers() {
     // Main opens unread c1 (no rows yet, and it is read at once); a pop-out
-    // of c3 opens before c1's rows land. The timeline of c1 still asks for
-    // its marker later.
+    // of c3 opens before c1's rows land. Both timelines ask for theirs later.
     let mut s = state();
     reduce(&mut s, Input::Open(cid("c1")));
     reduce(&mut s, Input::OpenUnfocused(cid("c3")));
     assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
-    assert_eq!(s.opened_marker(&cid("c3")), None);
+    assert_eq!(s.opened_marker(&cid("c3")), Some(Some(ts("1.000000"))));
     // The pop-out is still opened: its window is asked for.
     assert_eq!(s.opened, Some(cid("c3")));
+}
+
+#[test]
+fn only_the_main_view_and_pop_outs_hold_a_marker() {
+    let mut s = state();
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::OpenUnfocused(cid("c3")));
+    reduce(&mut s, Input::Open(cid("c2")));
+    assert_eq!(s.opened_marker(&cid("c1")), None);
+    assert_eq!(s.opened_marker(&cid("c2")), Some(None));
+    assert_eq!(s.opened_marker(&cid("c3")), Some(Some(ts("1.000000"))));
+    reduce(&mut s, Input::CloseUnfocused(cid("c3")));
+    assert_eq!(s.opened_marker(&cid("c3")), None);
+}
+
+#[test]
+fn a_marker_outlives_whichever_holder_leaves_first() {
+    let mut s = state();
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::OpenUnfocused(cid("c1")));
+    // The main view moves on: the pop-out still holds c1.
+    reduce(&mut s, Input::Open(cid("c2")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+    // Back in the main view, then the pop-out closes: the main view holds it.
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::CloseUnfocused(cid("c1")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+    assert_eq!(s.opened_marker(&cid("c2")), None);
 }
 
 #[test]

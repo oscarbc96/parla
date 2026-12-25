@@ -5,7 +5,7 @@ use crate::model::PersistOp;
 use crate::model::{Conversation, ConversationKind, ConversationMeta, DeliveryState, Message};
 use crate::reduce::{Changed, Effect};
 use crate::rich::Mention;
-use crate::state::{OpenMarker, WorkspaceState};
+use crate::state::WorkspaceState;
 use crate::sync_types::ConversationCounts;
 use crate::user_groups::{UserGroups, mentions_my_group};
 
@@ -64,13 +64,10 @@ pub(crate) fn counts_as_mention(
 
 impl WorkspaceState {
     /// The new-messages marker kept for `c` when it was opened: `Some(None)`
-    /// when it had nothing unread, `None` when `c` is not the conversation
-    /// opened last.
+    /// when it had nothing unread, `None` when `c` is shown neither in the
+    /// main view nor in a pop-out.
     pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
-        self.open_marker
-            .as_ref()
-            .filter(|m| m.conversation == *c)
-            .map(|m| m.marker.clone())
+        self.open_markers.get(c).cloned()
     }
 
     pub fn totals(&self) -> UnreadTotals {
@@ -487,33 +484,40 @@ pub(crate) fn mark_read(
 }
 
 /// Keeps where `c` had been read to the first time it is shown (an unread
-/// conversation's `last_read`), before reading it moves that; showing the
-/// conversation already held leaves the slot as it is.
+/// conversation's `last_read`), before reading it moves that; showing a
+/// conversation already held leaves its marker as it is.
 pub(crate) fn capture_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
-    if state
-        .open_marker
-        .as_ref()
-        .is_some_and(|m| m.conversation == *c)
-    {
+    if state.open_markers.contains_key(c) {
         return;
     }
     let marker = state
         .conversations
         .get(c)
         .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten());
-    state.open_marker = Some(OpenMarker {
-        conversation: c.clone(),
-        marker,
-    });
+    state.open_markers.insert(c.clone(), marker);
+}
+
+/// The main view shows `c`: the marker of the conversation it leaves goes,
+/// unless a pop-out holds that one too.
+pub(crate) fn capture_main_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    let left = state.main_marked.replace(c.clone());
+    if let Some(left) = left.filter(|l| l != c) {
+        release_open_marker(state, &left);
+    }
+    capture_open_marker(state, c);
+}
+
+/// Drops the marker of `c` when neither the main view nor a pop-out holds it.
+pub(crate) fn release_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    if state.main_marked.as_ref() != Some(c) && !state.unfocused.contains(c) {
+        state.open_markers.remove(c);
+    }
 }
 
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
     // The "New" divider moves to the marked message: the row before it.
-    if state
-        .open_marker
-        .as_ref()
-        .is_some_and(|m| m.conversation == c)
+    if state.open_markers.contains_key(&c)
         && let Some(w) = state.windows.get(&c)
     {
         let before = w
@@ -523,10 +527,7 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             .last()
             .map(|m| m.id.ts.clone())
             .or_else(|| Some(id.ts.just_before()));
-        state.open_marker = Some(OpenMarker {
-            conversation: c.clone(),
-            marker: before,
-        });
+        state.open_markers.insert(c.clone(), before);
     }
     let prev: MessageTs = state
         .windows
