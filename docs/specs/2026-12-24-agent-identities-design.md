@@ -112,9 +112,9 @@ session: 15m
 # In the workflow. No secret is stored.
 permissions: { id-token: write }
 steps:
-  - uses: parla/assume-role@v1     # proposed, does not exist
+  - uses: OWNER/parla/actions/assume-role@agent-vX.Y.Z   # proposed, does not exist
     with: { server: https://chat.acme.dev, workspace: acme, role: release-agent }
-  - run: parla send "#releases" "v1.4 is out"
+  - run: parla-agent send "#releases" "v1.4 is out"
 ```
 
 - **The job names the role**, so one repository can use several (`release-agent` on `main`, `test-agent` on branches) and no rule order matters. The spike takes the first match and has no `role` parameter.
@@ -244,7 +244,7 @@ Kubernetes also needs reusable tokens and a longer lifetime limit (section 4).
 
 Each is useful alone and can stop there.
 
-1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, a new audit record (none exists today). Plus the custom, GitHub, Kubernetes and AWS presets, the `parla` command, which takes a token from any issuer, and MCP tools to chat.
+1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, a new audit record (none exists today). Plus the custom, GitHub, Kubernetes and AWS presets, a small `parla-agent` command, which takes a token from any issuer (`parla` itself is the desktop app and needs a signed-in person), and MCP tools to chat.
 2. **Asks**: the object, the message card in the desktop and web apps, pass to someone, stored answers.
 3. **My own agents**: the app mints tokens for agents I launch, sponsored by me.
 4. **Open mode**: ask addresses, requests, abuse limits. Last because it needs block and limits from phase 1 to be safe.

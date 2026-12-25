@@ -10,7 +10,7 @@
 
 **Spec:** `docs/specs/2026-12-24-agent-identities-design.md` (sections 3, 4, 5, 8; phase 1 of section 9)
 
-This is the first of four plans, each shippable alone: **1 server** (this), **2 command line** (`parla agent login`, headless `send` and `read`, MCP), **3 app** (admin page with presets, badge and sponsor, block), **4 real providers** (a run against GitHub, Kubernetes and AWS, then user docs that name them). Asks and `open` mode are later phases of the spec.
+This is the first of four plans, each shippable alone: **1 server** (this), **2 command line** (`parla-agent`: sign in, `send`, `read`, `wait`, MCP), **3 app** (admin page with presets, badge and sponsor, block), **4 real providers** (a run against GitHub, Kubernetes and AWS, then user docs that name them). Asks and `open` mode are later phases of the spec.
 
 ## Global Constraints
 
@@ -307,7 +307,7 @@ Record: the integration log gains `agent_role_created`, `agent_role_changed`, `a
 
 **Files:** Modify `store/src/{agents,ops}.rs`, `http/src/http/agents.rs`, the three `people` docs; test `http/tests/agents.rs`.
 
-**Interfaces** Uses `agent_blocks` from Task 2. Routes for any member: `GET /v1/me/blocked-agents`, `PUT` and `DELETE /v1/me/blocked-agents/{user}`. Plain bots can be blocked too; people cannot (`400`).
+**Interfaces** Uses `agent_blocks` from Task 2. Routes for any member: `GET /v1/me/blocked-agents`, `PUT` and `DELETE /v1/me/blocked-agents/{user}`. Plain bots can be blocked too; people cannot (`400`). Capability string `bot_blocks`, apart from `agents`, so an app knows whether to offer it.
 
 - [ ] **Step 1: Failing tests:** `a_blocked_agent_cannot_message_the_person` (new and existing direct conversation: `403`, "This person does not accept messages from this agent."); `a_blocked_agent_does_not_notify` (a mention in a shared channel raises no mention count or push for that person); `blocking_twice_and_unblocking`; `a_person_cannot_be_blocked`.
 - [ ] **Step 2:** Run the Task 4 command. Expected: fail.
