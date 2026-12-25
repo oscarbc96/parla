@@ -1,5 +1,5 @@
 /**
- * Serves `dist/` the way GitHub Pages does: under the `/parla` base, directory
+ * Serves `dist/` the way GitHub Pages does: from the root, directory
  * indexes, the root `404.html` for misses, gzip for text and long-lived caching
  * for fingerprinted assets. Used by Lighthouse CI.
  *
@@ -9,7 +9,6 @@ import { existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
-const base = "/parla";
 const root = join(process.cwd(), "dist");
 const compressible = new Set([
   ".html",
@@ -23,8 +22,7 @@ const compressible = new Set([
 ]);
 
 function resolveFile(pathname: string): string | undefined {
-  if (!pathname.startsWith(`${base}/`)) return undefined;
-  const rel = normalize(decodeURIComponent(pathname.slice(base.length)));
+  const rel = normalize(decodeURIComponent(pathname));
   if (rel.includes("..")) return undefined;
   let file = join(root, rel);
   if (pathname.endsWith("/")) file = join(file, "index.html");
@@ -64,4 +62,4 @@ Bun.serve({
     return new Response(body, { status, headers });
   },
 });
-console.log(`serving dist at http://localhost:${port}${base}/`);
+console.log(`serving dist at http://localhost:${port}/`);

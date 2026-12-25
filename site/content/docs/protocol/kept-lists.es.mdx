@@ -12,7 +12,7 @@ description: "Elementos guardados, fijados, marcadores, destacados, recordatorio
 | Recordatorios          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
 | Emoji personalizado    | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
 
-Formas (las listas usan [§6.6](/parla/es/docs/protocol/conventions/#pagination); las llamadas de creación llevan `idempotency_key`):
+Formas (las listas usan [§6.6](/es/docs/protocol/conventions/#pagination); las llamadas de creación llevan `idempotency_key`):
 
 - Fijado: `{ message, pinned_by, pinned_at }`.
 - Marcador: `{ id, title, url, emoji, position }`; la creación y el parche llevan
@@ -62,7 +62,7 @@ Donde la tabla anterior no dice nada, los servidores se comportan así.
   `open` llega a su vencimiento una vez: los sockets del propietario reciben
   `saved_due` (`{ conversation, ts,
 due }`, duradero, solo para ese usuario) y se añade un elemento de actividad de tipo `reminder`
-  ([§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)). Completar el elemento, eliminarlo o cambiar o
+  ([§9.60.1](/es/docs/protocol/activity-and-settings/#activity)). Completar el elemento, eliminarlo o cambiar o
   borrar `due` cancela el aviso pendiente; un `due` nuevo arma otro. Un `due` en
   el pasado se dispara de inmediato.
 - **Guardados para después.** Cualquiera que pueda leer un mensaje puede
@@ -158,7 +158,7 @@ due }`, duradero, solo para ese usuario) y se añade un elemento de actividad de
   raíz de hilo que aún tiene respuestas más nuevas se queda como lápida. El
   servidor anuncia una purga con un `conversation_updated` por cada conversación
   afectada y ningún `message_deleted` ni `file_deleted` por mensaje; los clientes
-  aplican la misma retención a sus propias cachés ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)), así que no
+  aplican la misma retención a sus propias cachés ([§7.2](/es/docs/protocol/workspace/#bootstrap)), así que no
   necesitan un evento por mensaje.
 - **Conversaciones archivadas** también son de solo lectura para estas listas:
   editar, eliminar (salvo por quien tiene `can.delete_any`), reaccionar, fijar,

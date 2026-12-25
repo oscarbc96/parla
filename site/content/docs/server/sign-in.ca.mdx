@@ -17,7 +17,7 @@ d'accés com a segon factor.
 Els intents fallits es limiten per adreça; darrere d'un servidor intermediari
 invers, defineix `server.trusted_proxies` perquè la limitació vegi l'adreça
 real del client (consulta
-[Desplegament](/parla/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
+[Desplegament](/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
 L'estat de la limitació es guarda a la base de dades, així que un reinici no
 anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
 només lectura), l'inici de sessió respon `503` en lloc de deixar passar
@@ -36,7 +36,7 @@ ningú més no pot restablir la contrasenya o el segon factor d'un propietari de
 de l'aplicació.
 
 Amb el correu configurat (consulta
-[Correu electrònic](/parla/ca/docs/server/email/)), el servidor també envia
+[Correu electrònic](/ca/docs/server/email/)), el servidor també envia
 enllaços per restablir la contrasenya, codis de verificació del registre i
 invitacions.
 

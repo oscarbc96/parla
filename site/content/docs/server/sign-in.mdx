@@ -14,7 +14,7 @@ codes) or a passkey as a second factor.
 
 Failed attempts are throttled per address; behind a reverse proxy, set
 `server.trusted_proxies` so the throttle sees the real client address (see
-[Deployment](/parla/docs/server/deployment/#trusted-proxies)). The throttle's
+[Deployment](/docs/server/deployment/#trusted-proxies)). The throttle's
 state is kept in the database, so a restart does not reset a lock-out. If it
 cannot be written (a full disk, a read-only database), sign-in answers `503`
 rather than letting the attempt through.
@@ -30,7 +30,7 @@ parla-server admin deactivate ada                             # in every workspa
 This is also the only way to recover an organisation owner: nobody else can
 reset an owner's password or second factor from the app.
 
-With mail configured (see [Email](/parla/docs/server/email/)), the server also
+With mail configured (see [Email](/docs/server/email/)), the server also
 sends password reset links, sign-up verification codes and invitations.
 
 ## Passkeys
