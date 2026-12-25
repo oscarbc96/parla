@@ -1243,7 +1243,6 @@ async fn the_reopen_budget_survives_unrelated_device_changes(cx: &mut TestAppCon
 
 #[gpui::test]
 async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
-    use components::TimelineSource as _;
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);
     e.say(CallEvent::Live);
@@ -2381,7 +2380,7 @@ const NATIVE_MUTED: &str =
 const NATIVE_UNMUTED: &str = r#""join_with": "native", "mute_on_join": false"#;
 
 /// The call is over and the user was told.
-fn ended_with_notice(r: &Rig, cx: &mut TestAppContext) {
+fn ended_with_notice(_r: &Rig, cx: &mut TestAppContext) {
     assert!(bar(cx).is_none(), "the call ended");
     let notice = cx.read(crate::support::newest_toast);
     assert!(notice.is_some(), "and the user was told");

@@ -489,7 +489,7 @@ impl Render for Host {
         let notice = cx.global::<ConfigBanner>().update.clone();
         let card = notice
             .filter(|n| n.phase == UpdatePhase::Ready)
-            .map(|n| parla::update_banner::update_ready_card(cx, &n));
+            .map(|n| parla::update_banner::update_ready_card(cx, &n).into_any_element());
         div()
             .relative()
             .size_full()
