@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use parla_server_ext::MessageChange;
 use protocol::{
     CreateReminder, CreateScheduled, ErrorCode, Message, Page, PatchScheduled, Reminder, Scheduled,
     SnoozeReminder,
@@ -14,6 +15,7 @@ use super::discovery::workspace_role;
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as Body, OptJson, P};
 use crate::realtime::FanoutLive;
+use crate::services::jobs::hook_scheduled;
 use crate::services::policy;
 use crate::state::AppState;
 use crate::store::{LiveRef, StoreError, sql};
@@ -105,11 +107,29 @@ pub async fn scheduled_send(
         presence: st.people.presence.clone(),
     })));
     let u = auth.user().to_owned();
+    let mut hctx = None;
+    if st.has_hooks() {
+        let (w2, u2, id2) = (w.clone(), u.clone(), id.clone());
+        let own = st
+            .read(&auth.org, move |s| {
+                sql(s).own_scheduled_post(&w2, &u2, &id2)
+            })
+            .await?;
+        // Not the caller's, or gone: the send below says so.
+        if let Some((conv, post)) = own {
+            let ctx = st.hook_ctx(&auth.org.org_id, &w, &conv, &u);
+            hook_scheduled(&st, &auth.org, &id, &ctx, post).await??;
+            hctx = Some(ctx);
+        }
+    }
     let r = st
         .commit(&auth.org, move |s| {
             sql(s).send_scheduled_now(&w, &u, &id, &perms)
         })
         .await?;
+    if let Some(ctx) = hctx {
+        st.hooks_after(ctx, MessageChange::Posted(r.value.clone()));
+    }
     Ok((StatusCode::CREATED, Json(r.value)))
 }
 
