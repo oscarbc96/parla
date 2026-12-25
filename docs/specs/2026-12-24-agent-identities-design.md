@@ -23,7 +23,7 @@ Success looks like this: a job in CI needs a decision, Bob gets a direct message
 | Outbound safety | One guarded fetcher (address rules, limits) | Needs a JSON kind; reused as is otherwise |
 | Restriction | Workspace permissions, organisation settings | No setting for outside agents |
 | The recipient's say | Mute, do not disturb | No accept, decline or block for a first contact |
-| Audit | Access logs only, which are explicitly not an audit log | An append-only record of agent events, with export for enterprises |
+| Audit | Access logs only, which are explicitly not an audit log | Agent events in the server's action record, with export for enterprises |
 
 So this is mostly an identity and consent feature. Messaging is already there.
 
@@ -31,11 +31,23 @@ So this is mostly an identity and consent feature. Messaging is already there.
 
 Three things are kept apart, because mixing them is what makes agent bots untrustworthy:
 
-- **Agent**: a stable member ("Release agent"). It is a bot row plus its trust origin. One agent serves many runs, so launching 500 jobs does not create 500 members (the limit is 100 bots per workspace).
+- **Agent**: a stable member ("Release agent"). It is a bot with one more way to sign in (see "One account, three ways to get a token" below). One agent serves many runs, so launching 500 jobs does not create 500 members (the limit is 100 bots per workspace).
 - **Sponsor**: the person accountable for it, always shown. This is the existing bot owner. When the sponsor leaves, the agent stops.
-- **Run**: one execution, with a label and an optional link ("release.yml #812"). Shown on each ask, kept in the new audit record, never a member.
+- **Run**: one execution, with a label and an optional link ("release.yml #812"). Shown on each ask, kept with the session, never a member.
 
 An agent acts as itself. It never posts as its sponsor and gains none of the sponsor's access.
+
+### One account, three ways to get a token
+
+Owner (2026-12-25): are an agent, a bot and an app not the same thing in the end? Yes, on the server they are: a `users` row with `is_bot` and a `bots` row with an owner. Only the way to get a token differs.
+
+| Called | Gets its token from | Extra data |
+|---|---|---|
+| Bot | A token its owner copies | None |
+| App | An OAuth install (`integrations`) | Its client and granted scopes |
+| Agent | An outside OIDC token | A role: trusted claims, reach, session length |
+
+So a role is settings on a bot, not a second object beside it. Its name is the bot's handle and its sponsor is the bot's owner. Creating, renaming, the picture, taking over, deleting and the limit of 100 bots are what bots have today. People still see AGENT or APP, because it matters to them whether a program was installed or signed in by itself. The guest rule and the channel limits apply to bots with a role; other bots do not change (decided 2026-12-25).
 
 **Owner (2026-12-24): an agent is like any other person, not only a sender of asks.** So it has a profile and presence, can be found, mentioned and messaged first, holds normal conversations, and takes part in channels, threads, reactions and files. Its access follows membership, as a person's does:
 
@@ -124,6 +136,8 @@ steps:
 - **A role without a channel list** behaves like a member (section 3). The admin form asks for the choice, with "only these channels" selected.
 - **Conditions are exact.** A pattern is allowed later for `ref` only, and never as the sole condition: loose trust patterns are the classic mistake with this model on AWS.
 - Removing a grant removes the membership at once, including for running jobs.
+- **Two jobs can hold one role at the same time**, and then they share one direct chat with Bob. Each question is answered in its own thread, so no job takes the answer to another's question.
+- **A role never holds** the scopes `admin`, `subscriptions` or `commands`: the last two would keep working after the session ends.
 
 ### One generic core, three presets
 
@@ -152,9 +166,9 @@ One workspace setting, `agent_access`, with an organisation ceiling that a works
 | `registered` | Only agents matching a rule an admin wrote | Enterprise |
 | `open` | Rules, plus requests from issuers on the allowed list; the list may be "any" | Communities, open source, public teams |
 
-Organisation controls on top: allowed issuers, maximum scopes and token lifetime, who may sponsor, which people or groups may be asked, one button that stops every agent, and an audit row per exchange, refusal, approval and ask. A request in `open` mode can be routed to admins, or to the person being asked.
+Organisation controls on top: allowed issuers, maximum scopes and token lifetime, who may sponsor, which people or groups may be asked, one button that stops every agent, and an entry in the action record per exchange, refusal, approval and ask. A request in `open` mode can be routed to admins, or to the person being asked.
 
-**Limits, in every mode.** Agents do not write where there are guests, channels included, until an admin allows it. A few limits are fixed, not settings: 100 roles per workspace, 500 live sessions per role and 60 messages at once and then one a second per agent. They stop accidents, such as an agent in a loop. They do not stop someone who changes the source.
+**Limits, in every mode.** Agents do not write where there are guests, channels included, until an admin allows it. A few limits are fixed, not settings: 100 bots per workspace, agents included, 500 live sessions per role and 60 messages at once and then one a second per agent. They stop accidents, such as an agent in a loop. They do not stop someone who changes the source.
 
 **Even in `open`, an outside agent that nobody has approved yet:**
 
@@ -169,7 +183,7 @@ An issuer proves "this token came from GitHub, repository 456789". It does not p
 Four seams keep this extensible:
 
 - One decision point answers "may this issuer, role, scope and lifetime be used here". The built-in one is complete; a replacement can only tighten it.
-- Exchanges, refusals, approvals, role changes and revocations are emitted through the server's `EventObserver`, with issuer, subject and role, and never a token.
+- Exchanges, refusals, approvals, role changes and revocations are written to the server's action record (PAR-304), the one record of every change, with issuer, subject and role, and never a token. Observers read it from there. Agents have no log of their own.
 - Roles and issuers have stable ids and an API.
 - Token verification is a library that knows nothing about agents, so sign-in for people can reuse it.
 
@@ -230,7 +244,7 @@ The branch holds a working server path, with a fake OIDC issuer in the tests. In
 | Opening a DM needs `channels_manage`, which also creates channels and joins any public channel whose id is known, with its history | Normal for a registered agent, which is like a member. Too much for an outside one, which needs guest limits first |
 | The recipient cannot block or leave a bot's DM; hiding it lasts until the next message | Block must ship with the first phase |
 | A click while the agent is offline gives the person a `503` and is lost | Answers must be stored, so asks cannot be built on today's buttons alone |
-| Turning the mode off, or deleting a rule, leaves issued tokens working until they expire (one hour at most) | Both must revoke at once, or the "stop every agent" button is false |
+| Turning the mode off, or deleting a rule, leaves issued tokens working until they expire (one hour at most) | Both must revoke at once, or the "stop every agent" button is false. Stopping also deactivates the bot, because a scheduled message goes out without any session (read in code, 2026-12-25) |
 | A bot may hold 10 live tokens. Expired ones counted too (fixed in the spike) | An 11th run inside the token lifetime is refused. Federated tokens need their own, higher limit, or runs must release theirs on exit |
 | The pending queue holds 100 per workspace, and any subject of an allowed public issuer can add one | Strangers could fill it and lock out real agents. Needs limits per owner or organisation claim, and expiry |
 | Waiting for approval counts as failed sign-ins from that address (30 free) | Pending needs a slower poll and separate accounting, as CI runners share addresses |
@@ -244,7 +258,7 @@ Kubernetes also needs reusable tokens and a longer lifetime limit (section 4).
 
 Each is useful alone and can stop there.
 
-1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, a new audit record (none exists today). Plus the custom, GitHub, Kubernetes and AWS presets, signing in from the `parla` command with a token from any issuer, also on machines without the app, and its MCP tools to chat.
+1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, entries in the server's action record. Plus signing in from the `parla` command with a token from any issuer, also on machines without the app, and its MCP tools to chat. Order (owner, 2026-12-25): the server, with a real GitHub token checked right after the verifier; then the command and the badge; then we use it ourselves; only then the admin page, the build without the app, and the GitHub, Kubernetes and AWS presets, each added once its check against the real provider passes.
 2. **Asks**: the object, the message card in the desktop and web apps, pass to someone, stored answers.
 3. **My own agents**: the app mints tokens for agents I launch, sponsored by me.
 4. **Open mode**: ask addresses, requests, abuse limits. Last because it needs block and limits from phase 1 to be safe.

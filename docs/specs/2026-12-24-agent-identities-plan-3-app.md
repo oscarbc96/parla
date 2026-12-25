@@ -4,7 +4,7 @@
 
 **Goal:** People see who is behind an agent and can block it, and an admin manages agents from the app without writing JSON.
 
-**Architecture:** Provider-neutral types and `ChatProvider` methods in `domain`, implemented by the native provider over the admin API of plan 1. The badge and block live in the shared components, so the desktop and browser apps both get them. Administration is a new Settings page in the desktop app only.
+**Architecture:** Provider-neutral types and `ChatProvider` methods in `domain`, implemented by the native provider over the admin API of plan 1. The badge and block live in the shared components, so the desktop and browser apps both get them. Administration is a new Settings page in the desktop app only. An agent is a bot with a role, so its id is the bot's user id everywhere.
 
 **Tech Stack:** Rust, GPUI, `domain`, `native`, Fluent catalogs, visual baselines.
 
@@ -28,9 +28,10 @@ The app has no workspace administration today, so the Agents page is the first. 
 
 1. The sponsor's name is not loaded yet: the profile shows "Agent" and fills in the name later, never an id (Task 1, `an_unknown_sponsor_is_not_shown_as_an_id`).
 2. The admin loses the admin role while the page is open: the page closes to a sentence, nothing is retried in a loop (Task 4, `losing_admin_closes_the_page`).
-3. Two admins edit one role: the second save shows the server's answer and keeps what was typed (Task 5, `a_failed_save_keeps_the_form`).
-4. Two workspaces, admin in one only: the page offers only that one (Task 4, `only_administered_workspaces_are_offered`).
-5. The admin switches agents off by mistake: a confirmation says how many live sessions end (Task 4, `turning_off_names_the_live_sessions`).
+3. Creating an agent fails after its bot was made: trying again uses the same bot (Task 5, `trying_again_makes_no_second_bot`).
+4. Two admins edit one role: the second save shows the server's answer and keeps what was typed (Task 5, `a_failed_save_keeps_the_form`).
+5. Two workspaces, admin in one only: the page offers only that one (Task 4, `only_administered_workspaces_are_offered`).
+6. The admin switches agents off by mistake: a confirmation says how many live sessions end (Task 4, `turning_off_names_the_live_sessions`).
 
 ## File map
 
@@ -42,7 +43,7 @@ The app has no workspace administration today, so the Agents page is the first. 
 | `crates/providers/native/provider/src/{map,provider}.rs`, `agents.rs` (new) | Mapping and requests |
 | `crates/desktop/components/src/{message_row,profile_panel}.rs` and the other `app_tag` users | Badge, sponsor line, block |
 | `crates/desktop/settings_window/src/agents_page.rs` (new) | Access, roles, sessions |
-| `crates/desktop/settings_window/src/agent_form.rs`, `agent_presets.rs` (new) | Role form; presets without IO |
+| `crates/desktop/settings_window/src/agent_form.rs` (new) | Role form |
 | `crates/desktop/settings_window/src/{lib,host}.rs`, `apps/desktop/src/settings_window.rs` | Page, host methods |
 
 ---
@@ -105,19 +106,21 @@ pub enum AgentMode { Off, Registered }
 pub struct AgentAccess { pub mode: AgentMode, pub guests: bool }
 pub struct AgentIssuer { pub id: Arc<str>, pub url: Arc<str>, pub label: Arc<str>, pub single_use: bool,
   pub max_lifetime_s: u64, pub keys: Option<Arc<str>> }                       // uploaded JWKS text
-pub struct AgentRole { pub id: Arc<str>, pub user: UserId, pub disabled: bool, pub spec: AgentRoleSpec }
+pub struct AgentRole { pub user: UserId, pub handle: Arc<str>, pub name: Arc<str>, pub disabled: bool, pub spec: AgentRoleSpec }
 pub struct AgentRoleSpec { /* the fields of plan 1 `RoleSpec`, with domain ids */ }
 pub struct AgentSession { pub run_label: Option<Arc<str>>, pub run_url: Option<Arc<str>>, pub created: i64, pub last_used: Option<i64>, pub expires: i64 }
 pub trait AgentAdmin: Send + Sync {        // ChatProvider::agent_admin(&self) -> Option<&dyn AgentAdmin>, default None
   fn access(&self) -> ..; fn set_access(&self, mode: Option<AgentMode>, guests: Option<bool>) -> ..;
   fn issuers(&self) -> ..; fn save_issuer(&self, id: Option<&str>, i: &AgentIssuer) -> ..; fn delete_issuer(&self, id: &str) -> ..;
-  fn roles(&self) -> ..; fn save_role(&self, id: Option<&str>, s: &AgentRoleSpec) -> ..; fn delete_role(&self, id: &str) -> ..;
-  fn set_disabled(&self, id: &str, disabled: bool) -> ..; fn sessions(&self, id: &str) -> ..;
-  fn test(&self, role: &str, token: &str) -> ..;
+  fn agents(&self) -> ..;                                        // GET /bots, those with `agent`
+  fn create_bot(&self, handle: &str, name: &str) -> ..;          // POST /bots, as today; returns its UserId
+  fn save_role(&self, bot: &UserId, s: &AgentRoleSpec) -> ..; fn delete_agent(&self, bot: &UserId) -> ..;   // DELETE /bots/{id}
+  fn set_disabled(&self, bot: &UserId, disabled: bool) -> ..; fn sessions(&self, bot: &UserId) -> ..;
+  fn test(&self, bot: &UserId, token: &str) -> ..;
 }
 ```
 
-Every method returns `BoxFuture<'_, Result<T, ProviderError>>` with the matching type above; `test` returns `Option<Arc<str>>`, the failed check. A separate trait keeps eleven methods out of `ChatProvider`. These answers are never stored on the device.
+Every method returns `BoxFuture<'_, Result<T, ProviderError>>` with the matching type above; `test` returns `Option<Arc<str>>`, the failed check. A separate trait keeps twelve methods out of `ChatProvider`. These answers are never stored on the device.
 
 - [ ] **Step 1: Failing tests:** `each_method_sends_its_route` (table of method, path and body against a local listener), `a_member_has_no_agent_admin`, `an_old_server_has_no_agent_admin`, `a_refusal_keeps_the_server_sentence`, `the_tested_token_is_not_in_debug_output`.
 - [ ] **Step 2:** Run `cargo nextest run -p domain -p native`. Expected: does not compile.
@@ -157,37 +160,29 @@ Opening a role shows its running sessions (label, link, started, ends). `...` ho
 - [ ] **Step 4:** Scenarios `settings-agents`, `settings-agents-empty`, `settings-agents-off`; run `mise run test:visual:shots`, `mise run test`, `mise run lint`. Expected: pass.
 - [ ] **Step 5:** Commit `feat(desktop): see and stop the agents of a workspace`.
 
-### Task 5: Role form and presets
+### Task 5: Role form
 
-**Files:** Create `settings_window/src/{agent_form,agent_presets}.rs`; modify `agents_page.rs`, catalogs, the `agents` docs.
+The form knows no provider. GitHub Actions, Kubernetes and AWS each add their preset in plan 4, in the PR whose check against the real provider passes.
+
+**Files:** Create `settings_window/src/agent_form.rs`; modify `agents_page.rs`, catalogs, the `agents` docs.
 
 **Interfaces**
 
 ```rust
-pub enum Preset { GitHubActions, Kubernetes, Aws, Custom }
-pub struct Filled { pub issuer: AgentIssuer, pub claims: BTreeMap<String, String> }
-pub fn fill(p: Preset, input: &PresetInput) -> Result<Filled, FieldError>;
-pub fn warnings(issuer: &AgentIssuer, claims: &BTreeMap<String, String>) -> Vec<Warning>;
-pub enum Warning { NoSubject, NameInsteadOfId, AnyBranch }
+pub fn warnings(claims: &BTreeMap<String, String>) -> Vec<Warning>;
+pub enum Warning { NoSubject }        // no `sub` among the claims
 ```
 
-| Preset | Asks for | Saves |
-|---|---|---|
-| GitHub Actions | Repository id, and a branch or an environment | Issuer `https://token.actions.githubusercontent.com`; `repository_id` and `ref = refs/heads/<branch>` or `environment` |
-| Kubernetes | Issuer, namespace, service account, optional keys | `sub = system:serviceaccount:<ns>:<name>`; `single_use = false`, `max_lifetime_s = 7200` |
-| AWS | Issuer URL of the account, role ARN | `sub = <ARN>` |
-| Custom | Issuer, claims | As typed |
+The admin types the issuer's URL and the claims; "More" holds single use, longest lifetime and uploaded keys. The warning reads "These claims may match more than one job. Check that one of them names the job." An issuer that already exists in the workspace is reused, and its settings are shown before they change.
 
-The repository id is typed, with the command that prints it beside the field (`gh api repos/OWNER/REPO --jq .id`). The app makes no request to GitHub. An issuer that already exists in the workspace is reused, and its settings are shown before they change.
+The form then asks: name, handle (made from the name, fixed once saved), sponsor (the admin by default), "Only these channels" (selected) or "Like a member", read or write for each channel, groups, whom it may message first, session length. "Test a token" pastes a token, shows which check failed, and clears the field.
 
-The form then asks: name, sponsor (the admin by default), "Only these channels" (selected) or "Like a member", read or write for each channel, groups, whom it may message first, session length. "Test a token" pastes a token, shows which check failed, and clears the field.
-
-- [ ] **Step 1: Failing tests:** one for each preset row, exact values; `a_branch_name_with_a_slash_works`; `warnings_name_the_unsafe_conditions` (only `repository`: `NameInsteadOfId`; only `repository_id`: `AnyBranch`; only `ref`: `NoSubject`); `only_these_channels_is_the_default`; `a_failed_save_keeps_the_form`; `a_tested_token_is_cleared_and_not_kept`; `editing_a_role_shows_custom_when_no_preset_matches`.
+- [ ] **Step 1: Failing tests:** `the_form_saves_what_was_typed` (issuer, claims, reach, exact values); `claims_without_a_subject_show_a_warning`; `trying_again_makes_no_second_bot`; `only_these_channels_is_the_default`; `a_failed_save_keeps_the_form`; `a_tested_token_is_cleared_and_not_kept`.
 - [ ] **Step 2:** Run `cargo nextest run -p settings_window`. Expected: does not compile.
 - [ ] **Step 3:** Implement. Warnings do not block saving.
-- [ ] **Step 4:** Scenarios `settings-agent-form` for each preset; run `mise run test:visual:shots`, `mise run test`, `mise run i18n:check`, `mise run lint`. Expected: pass. Then create a role in the real window against a local server with `mise run app:shot`, and run `parla login` with it if plan 2 is merged.
+- [ ] **Step 4:** Scenarios `settings-agent-form` and `settings-agent-form-warning`; run `mise run test:visual:shots`, `mise run test`, `mise run i18n:check`, `mise run lint`. Expected: pass. Then create a role in the real window against a local server with `mise run app:shot`, and run `parla login` with it if plan 2 is merged.
 - [ ] **Step 5:** Commit `feat(desktop): add an agent role from a form`.
 
 ## Delivery
 
-One PR for each task. Tasks 1 and 3 need plan 1 Task 7, and can run at the same time. Task 2 needs Task 1 and plan 1 Task 8. Task 4 needs Task 3, and Task 5 needs Task 4. A `design-reviewer` pass on Tasks 1, 2, 4 and 5; a `reviewer` pass on Task 5, because a wrong preset lets the wrong job in.
+One PR for each task. Tasks 1 and 3 need plan 1 Task 7. Task 2 needs Task 1 and plan 1 Task 8. Task 4 needs Task 3, and Task 5 needs Task 4. Tasks 3 to 5 also wait until we have used an agent ourselves (plan 2, Task 3, and Task 1 here) and the owner gives the go-ahead. A `design-reviewer` pass on Tasks 1, 2, 4 and 5; a `reviewer` pass on Task 5, because a wrong condition lets the wrong job in.
