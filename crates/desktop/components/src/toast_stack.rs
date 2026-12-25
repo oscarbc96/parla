@@ -48,19 +48,42 @@ pub struct ToastId(u64);
 
 type ActionFn = Rc<dyn Fn(&mut App)>;
 
+/// One button of a toast.
+#[derive(Clone)]
+struct Action {
+    label: SharedString,
+    run: ActionFn,
+    /// The element's debug selector, when the caller names it.
+    selector: Option<&'static str>,
+    /// Filled, not link-style.
+    primary: bool,
+    /// Running it leaves the toast up: the owner of the state removes it.
+    sticky: bool,
+}
+
 /// A toast to show. Text is already localised by the caller.
 #[derive(Clone)]
 pub struct Toast {
     kind: ToastKind,
     title: SharedString,
     detail: Option<SharedString>,
-    /// The link-style buttons, in order.
-    actions: Vec<(SharedString, ActionFn)>,
+    /// The buttons, in order.
+    actions: Vec<Action>,
     /// Replaces the kind's icon (a copied link shows `Link`).
     icon: Option<IconName>,
     timeout: Option<Duration>,
     /// 0 to 1, drawn under the detail as a progress bar.
     progress: Option<f32>,
+    /// Pushing a toast with the key of one already there replaces it.
+    key: Option<SharedString>,
+    persistent: bool,
+    /// The toast's debug selector, when the caller names it.
+    selector: Option<&'static str>,
+    closable: bool,
+    /// Runs when the close button is pressed (not on a timeout).
+    on_close: Option<ActionFn>,
+    close_selector: Option<&'static str>,
+    progress_selector: Option<&'static str>,
 }
 
 impl Toast {
@@ -73,7 +96,46 @@ impl Toast {
             icon: None,
             timeout: None,
             progress: None,
+            key: None,
+            persistent: false,
+            selector: None,
+            closable: true,
+            on_close: None,
+            close_selector: None,
+            progress_selector: None,
         }
+    }
+
+    /// Names what the toast is about: a second push with the same key replaces
+    /// the first instead of stacking.
+    pub fn key(mut self, key: impl Into<SharedString>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// No timer: it stays until closed or removed.
+    pub fn persistent(mut self) -> Self {
+        self.persistent = true;
+        self
+    }
+
+    /// Names the toast's element for tests.
+    pub fn selector(mut self, selector: &'static str) -> Self {
+        self.selector = Some(selector);
+        self
+    }
+
+    /// Drops the close button (a step that cannot be left).
+    pub fn unclosable(mut self) -> Self {
+        self.closable = false;
+        self
+    }
+
+    /// Runs `run` when the close button (named `selector`) is pressed.
+    pub fn on_close(mut self, selector: &'static str, run: impl Fn(&mut App) + 'static) -> Self {
+        self.close_selector = Some(selector);
+        self.on_close = Some(Rc::new(run));
+        self
     }
 
     /// A second, muted line under the title.
@@ -89,7 +151,45 @@ impl Toast {
         label: impl Into<SharedString>,
         run: impl Fn(&mut App) + 'static,
     ) -> Self {
-        self.actions.push((label.into(), Rc::new(run)));
+        self.actions.push(Action {
+            label: label.into(),
+            run: Rc::new(run),
+            selector: None,
+            primary: false,
+            sticky: false,
+        });
+        self
+    }
+
+    /// A button named `selector` that leaves the toast up: whatever it changes
+    /// replaces or removes the toast.
+    pub fn sticky_action(
+        mut self,
+        selector: &'static str,
+        label: impl Into<SharedString>,
+        run: impl Fn(&mut App) + 'static,
+    ) -> Self {
+        self.actions.push(Action {
+            label: label.into(),
+            run: Rc::new(run),
+            selector: Some(selector),
+            primary: false,
+            sticky: true,
+        });
+        self
+    }
+
+    /// Like [`Self::sticky_action`], filled: the toast's main button.
+    pub fn primary_action(
+        mut self,
+        selector: &'static str,
+        label: impl Into<SharedString>,
+        run: impl Fn(&mut App) + 'static,
+    ) -> Self {
+        self = self.sticky_action(selector, label, run);
+        if let Some(a) = self.actions.last_mut() {
+            a.primary = true;
+        }
         self
     }
 
@@ -109,6 +209,12 @@ impl Toast {
     /// A progress bar under the detail, from 0 to 1 (clamped when drawn).
     pub fn progress(mut self, fraction: f32) -> Self {
         self.progress = Some(fraction.clamp(0.0, 1.0));
+        self
+    }
+
+    /// Names the progress bar's element for tests.
+    pub fn progress_selector(mut self, selector: &'static str) -> Self {
+        self.progress_selector = Some(selector);
         self
     }
 
@@ -133,6 +239,14 @@ impl Toast {
             && self.icon == other.icon
             && self.actions.is_empty()
             && other.actions.is_empty()
+            && self.key == other.key
+    }
+}
+
+fn label_of(toast: &Toast) -> SharedString {
+    match &toast.detail {
+        Some(d) => format!("{}. {}", toast.title, d).into(),
+        None => toast.title.clone(),
     }
 }
 
@@ -144,6 +258,8 @@ pub struct Shown {
     pub detail: Option<SharedString>,
     /// 0 to 1, drawn under the detail as a progress bar.
     pub progress: Option<f32>,
+    /// The key it was pushed with, if any.
+    pub key: Option<SharedString>,
     /// Title and detail as one accessible label, built once.
     label: SharedString,
     toast: Toast,
@@ -186,6 +302,19 @@ impl ToastStack {
 
     /// Adds `toast`: shown now when there is room, else queued. Returns its id.
     pub fn push(&mut self, toast: Toast, cx: &mut Context<Self>) -> ToastId {
+        if let Some(key) = toast.key.clone() {
+            if let Some(i) = self.position_of(&key) {
+                return self.replace(i, toast, cx);
+            }
+            if let Some(w) = self
+                .waiting
+                .iter_mut()
+                .find(|(_, t)| t.key.as_ref() == Some(&key))
+            {
+                w.1 = toast;
+                return w.0;
+            }
+        }
         if let Some(i) = self.shown.iter().position(|s| s.toast.same_as(&toast)) {
             let id = self.shown[i].id;
             if !(self.shown[i].hovered || self.shown[i].focused) {
@@ -214,6 +343,49 @@ impl ToastStack {
         }
         cx.notify();
         id
+    }
+
+    fn position_of(&self, key: &str) -> Option<usize> {
+        self.shown
+            .iter()
+            .position(|s| s.toast.key.as_ref().is_some_and(|k| k.as_ref() == key))
+    }
+
+    /// Whether a toast with `key` is shown or waiting.
+    pub fn has_key(&self, key: &str) -> bool {
+        self.position_of(key).is_some()
+            || self
+                .waiting
+                .iter()
+                .any(|(_, t)| t.key.as_ref().is_some_and(|k| k.as_ref() == key))
+    }
+
+    /// Puts `toast` where the one at `index` is, keeping its id and focus.
+    fn replace(&mut self, index: usize, toast: Toast, cx: &mut Context<Self>) -> ToastId {
+        let s = &mut self.shown[index];
+        s.kind = toast.kind;
+        s.title = toast.title.clone();
+        s.detail = toast.detail.clone();
+        s.progress = toast.progress;
+        s.label = label_of(&toast);
+        s.key = toast.key.clone();
+        s.toast = toast;
+        let id = s.id;
+        if !(s.hovered || s.focused) {
+            self.arm(index, cx);
+        }
+        cx.notify();
+        id
+    }
+
+    /// Removes the toast with `key`, shown or waiting.
+    pub fn dismiss_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.waiting
+            .retain(|(_, t)| t.key.as_ref().is_none_or(|k| k.as_ref() != key));
+        if let Some(i) = self.position_of(key) {
+            let id = self.shown[i].id;
+            self.dismiss(id, cx);
+        }
     }
 
     /// Removes a toast (shown or waiting); the next waiting one takes the slot.
@@ -249,16 +421,14 @@ impl ToastStack {
     }
 
     fn show(&mut self, id: ToastId, toast: Toast, cx: &mut Context<Self>) {
-        let label: SharedString = match &toast.detail {
-            Some(d) => format!("{}. {}", toast.title, d).into(),
-            None => toast.title.clone(),
-        };
+        let label = label_of(&toast);
         self.shown.push(Shown {
             id,
             kind: toast.kind,
             title: toast.title.clone(),
             detail: toast.detail.clone(),
             progress: toast.progress,
+            key: toast.key.clone(),
             label,
             toast,
             timer: None,
@@ -274,6 +444,10 @@ impl ToastStack {
     /// (Re)starts the timer of the shown toast at `index`; replacing it cancels the old one.
     fn arm(&mut self, index: usize, cx: &mut Context<Self>) {
         let id = self.shown[index].id;
+        if self.shown[index].toast.persistent {
+            self.shown[index].timer = None;
+            return;
+        }
         let stay = self.shown[index].toast.stay();
         self.shown[index].timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(stay).await;
@@ -303,16 +477,32 @@ impl ToastStack {
         }
     }
 
-    fn run_action(&mut self, id: ToastId, index: usize, cx: &mut Context<Self>) {
-        let Some(run) = self
+    /// The close button: dismisses and tells the toast's owner.
+    fn close(&mut self, id: ToastId, cx: &mut Context<Self>) {
+        let on_close = self
             .shown
             .iter()
             .find(|s| s.id == id)
-            .and_then(|s| s.toast.actions.get(index).map(|(_, f)| f.clone()))
+            .and_then(|s| s.toast.on_close.clone());
+        self.dismiss(id, cx);
+        if let Some(run) = on_close {
+            cx.defer(move |cx| run(cx));
+        }
+    }
+
+    fn run_action(&mut self, id: ToastId, index: usize, cx: &mut Context<Self>) {
+        let Some((run, sticky)) = self
+            .shown
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.toast.actions.get(index))
+            .map(|a| (a.run.clone(), a.sticky))
         else {
             return;
         };
-        self.dismiss(id, cx);
+        if !sticky {
+            self.dismiss(id, cx);
+        }
         // Later, outside this update: the action may push or dismiss a toast.
         cx.defer(move |cx| run(cx));
     }
@@ -376,8 +566,18 @@ impl Render for ToastStack {
                 body = body.child(div().text_color(colors.text_muted).child(d.clone()));
             }
             if let Some(p) = s.progress {
+                let name = s.toast.progress_selector;
                 body = body.child(
                     div()
+                        .id(("toast-progress", n as usize))
+                        .debug_selector(move || {
+                            name.map_or_else(|| format!("toast-progress-{n}"), Into::into)
+                        })
+                        .role(gpui::Role::ProgressIndicator)
+                        .aria_label(s.title.clone())
+                        .aria_min_numeric_value(0.0)
+                        .aria_max_numeric_value(100.0)
+                        .aria_numeric_value(f64::from((p * 100.0).round()))
                         .mt(metrics::SPACE_4)
                         .h(metrics::SPACE_2)
                         .rounded(metrics::RADIUS_SM)
@@ -397,16 +597,25 @@ impl Render for ToastStack {
                 let mut row = div()
                     .id(("toast-actions", n as usize))
                     .flex()
+                    .flex_wrap()
                     // No gap: each label's padding keeps them 12px apart.
                     .mt(metrics::SPACE_3);
-                for (i, (label, _)) in s.toast.actions.iter().enumerate() {
-                    row = row.child(
+                for (i, action) in s.toast.actions.iter().enumerate() {
+                    let label = action.label.clone();
+                    let name = action.selector;
+                    let primary = action.primary;
+                    let button = if primary {
+                        controls::compact(controls::button(
+                            ("toast-action", i),
+                            label.to_string(),
+                            controls::ButtonKind::Primary,
+                            true,
+                            colors,
+                        ))
+                        .mr(metrics::SPACE_3)
+                    } else {
                         div()
                             .id(("toast-action", i))
-                            .debug_selector(move || match i {
-                                0 => format!("toast-action-{n}"),
-                                _ => format!("toast-action-{n}-{i}"),
-                            })
                             .role(gpui::Role::Button)
                             .aria_label(label.clone())
                             .tab_stop(true)
@@ -424,7 +633,15 @@ impl Render for ToastStack {
                             .hover(move |d| d.bg(hover))
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_color(colors.text_accent)
-                            .child(label.clone())
+                            .child(label)
+                    };
+                    row = row.child(
+                        button
+                            .debug_selector(move || match (name, i) {
+                                (Some(name), _) => name.into(),
+                                (None, 0) => format!("toast-action-{n}"),
+                                (None, _) => format!("toast-action-{n}-{i}"),
+                            })
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.run_action(id, i, cx)),
                             ),
@@ -441,15 +658,21 @@ impl Render for ToastStack {
                 {
                     let me = cx.entity().downgrade();
                     move |_, cx| {
-                        me.update(cx, |this, cx| this.dismiss(id, cx)).ok();
+                        me.update(cx, |this, cx| this.close(id, cx)).ok();
                     }
                 },
-            )
-            .debug_selector(move || format!("toast-dismiss-{n}"));
+            );
+            let close_name = s.toast.close_selector;
+            let close = close.debug_selector(move || {
+                close_name.map_or_else(|| format!("toast-dismiss-{n}"), Into::into)
+            });
+            let name = s.toast.selector;
             col = col.child(
                 div()
                     .id(("toast", n as usize))
-                    .debug_selector(move || format!("toast-{n}"))
+                    .debug_selector(move || {
+                        name.map_or_else(|| format!("toast-{n}"), Into::into)
+                    })
                     .track_focus(&s.focus)
                     .role(role)
                     .aria_label(s.label.clone())
@@ -477,7 +700,7 @@ impl Render for ToastStack {
                             .child(Icon::new(icon).size(metrics::ICON_SIZE_LG).color(tint)),
                     )
                     .child(body)
-                    .child(close),
+                    .when(s.toast.closable, |d| d.child(close)),
             );
         }
         col
@@ -691,6 +914,37 @@ impl Toasts {
             .or_else(|| reg.stacks.iter().find(|(k, _)| k.is_some()))
             .or_else(|| reg.stacks.first())
             .map(|(_, e)| e.clone())
+    }
+
+    /// Every window's stack.
+    pub fn stacks(cx: &App) -> Vec<Entity<ToastStack>> {
+        cx.try_global::<Registry>()
+            .map(|r| r.stacks.iter().map(|(_, e)| e.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Shows a keyed `toast`: replacing it in the window that already has that
+    /// key, else pushing it to the active one.
+    pub fn upsert(cx: &mut App, toast: Toast) {
+        let key = toast.key.clone();
+        let holder = key.and_then(|k| Self::stacks(cx).into_iter().find(|s| s.read(cx).has_key(&k)));
+        match holder {
+            Some(s) => {
+                s.update(cx, |s, cx| s.push(toast, cx));
+            }
+            None => {
+                Self::push(cx, toast);
+            }
+        }
+    }
+
+    /// Removes the toast with `key` from every window.
+    pub fn remove(cx: &mut App, key: &str) {
+        for s in Self::stacks(cx) {
+            if s.read(cx).has_key(key) {
+                s.update(cx, |s, cx| s.dismiss_key(key, cx));
+            }
+        }
     }
 
     /// Shows `toast` in the window that is active (the one the user acted in).

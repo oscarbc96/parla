@@ -293,3 +293,26 @@ pub fn last_popout(
     })
     .expect("a pop-out window is open")
 }
+
+/// The keys of the keyed toasts on show, oldest first.
+pub fn toast_keys(cx: &gpui::App) -> Vec<String> {
+    components::Toasts::stacks(cx)
+        .iter()
+        .flat_map(|s| s.read(cx).visible())
+        .filter_map(|t| t.key.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+/// The title of the toast with `key`, if it is on show.
+pub fn toast_title(cx: &gpui::App, key: &str) -> Option<String> {
+    components::Toasts::stacks(cx)
+        .iter()
+        .flat_map(|s| s.read(cx).visible())
+        .find(|t| t.key.as_ref().is_some_and(|k| k == key))
+        .map(|t| t.title.to_string())
+}
+
+/// The key of the newest keyed toast: for a failed action, its message id.
+pub fn newest_toast(cx: &gpui::App) -> Option<String> {
+    toast_keys(cx).pop()
+}

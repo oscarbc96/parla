@@ -269,28 +269,6 @@ fn report(url: Option<&RemoteUrl>) -> FileRef {
 }
 
 #[gpui::test]
-async fn a_file_error_and_its_dismissal_draw_the_timeline(cx: &mut TestAppContext) {
-    let (r, cx) = start(cx);
-    let before = renders(&r, cx);
-    // A file with nothing to download is a notice under the list.
-    r.session.update(cx, |s, cx| s.download(&report(None), cx));
-    settle(cx);
-    assert!(r.session.read_with(cx, |s, _| {
-        components::TimelineSource::file_notice(s).is_some()
-    }));
-    assert!(renders(&r, cx) > before, "the notice draws");
-    let before = renders(&r, cx);
-    r.session.update(cx, |s, cx| {
-        components::TimelineSource::dismiss_file_notice(s, cx)
-    });
-    settle(cx);
-    assert!(r.session.read_with(cx, |s, _| {
-        components::TimelineSource::file_notice(s).is_none()
-    }));
-    assert!(renders(&r, cx) > before, "dismissing it draws");
-}
-
-#[gpui::test]
 async fn a_live_call_update_draws_the_timeline(cx: &mut TestAppContext) {
     let (r, cx) = start(cx);
     let call = domain::LiveCall {

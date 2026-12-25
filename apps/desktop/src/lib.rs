@@ -95,6 +95,7 @@ pub mod toast;
 pub mod tour_state;
 pub mod tray;
 pub mod update_banner;
+pub mod update_toast;
 pub mod updates;
 pub use app_core::window_options;
 pub mod window_state;

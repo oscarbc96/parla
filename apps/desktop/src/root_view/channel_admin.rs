@@ -214,7 +214,7 @@ impl RootView {
                 self.message_person(one.clone(), name, window, cx);
             }
             _ => {
-                self.notice = None;
+                components::Toasts::remove(cx, "shell-group-failed");
                 self.pending_group = true;
                 session.update(cx, |s, cx| s.open_group_now(users, cx));
             }
@@ -234,8 +234,8 @@ impl RootView {
             return;
         }
         let l = i18n::gpui::localizer(cx);
-        self.notice = Some(t!(l, "shell-group-failed", reason = why.to_string()).into_owned());
-        cx.notify();
+        let said = t!(l, "shell-group-failed", reason = why.to_string()).into_owned();
+        super::say_failed("shell-group-failed", said, cx);
     }
 
     /// The active session when its provider has channel admin.
@@ -754,8 +754,8 @@ impl RootView {
             }
             (_, _, Err(why)) => {
                 let l = i18n::gpui::localizer(cx);
-                self.notice = Some(t!(l, "shell-admin-failed", reason = why.clone()).into_owned());
-                cx.notify();
+                let said = t!(l, "shell-admin-failed", reason = why.clone()).into_owned();
+                super::say_failed("shell-admin-failed", said, cx);
             }
             _ => {}
         }

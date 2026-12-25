@@ -208,8 +208,8 @@ async fn window_failure_opens_browser_once_with_toast(cx: &mut TestAppContext) {
         cx.opened_url().as_deref(),
         Some("https://fake.example.test/live-call/C1")
     );
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
     assert_eq!(phase(cx), None, "the failed call is over");
 }
 
@@ -748,8 +748,8 @@ async fn native_failure_without_window_opens_the_browser(cx: &mut TestAppContext
         Some("https://fake.example.test/live-call/C1")
     );
     assert!(bar(cx).is_none());
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -765,8 +765,8 @@ async fn failure_after_media_is_an_error_without_fallback(cx: &mut TestAppContex
     assert_eq!(r.fake.spawns(), 0, "no fallback after media");
     assert_eq!(cx.opened_url(), None);
     assert!(bar(cx).is_none());
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -777,8 +777,8 @@ async fn missing_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCon
     e.say(CallEvent::CaptureUnavailable("no device".into()));
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -789,8 +789,8 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     e.say(CallEvent::CaptureDenied);
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -1070,7 +1070,7 @@ async fn stream_errors_reopen_the_failed_device(cx: &mut TestAppContext) {
         ]
     );
     // A reopened microphone is no failure: the call goes on without a notice.
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
+    let notice = cx.read(crate::support::newest_toast);
     assert!(notice.is_none(), "{notice:?}");
 }
 
@@ -1086,8 +1086,8 @@ async fn a_failing_device_is_not_reopened_forever(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     assert_eq!(e.reopens().len(), parla::call_manager::MAX_REOPENS);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -1253,8 +1253,8 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     cx.run_until_parked();
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
-    r.session.update(cx, |s, cx| s.dismiss_file_notice(cx));
+    let mic = cx.read(crate::support::newest_toast).expect("a notice");
+    cx.update(|cx| components::Toasts::remove(cx, &mic));
     cx.run_until_parked();
     for _ in 0..5 {
         e.say(CallEvent::CaptureError("broken".into()));
@@ -1263,7 +1263,7 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     assert!(
-        r.session.read_with(cx, |s, _| s.file_notice()).is_none(),
+        cx.read(crate::support::newest_toast).is_none(),
         "the microphone notice is not repeated"
     );
     // The speaker has its own notice.
@@ -1273,7 +1273,7 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     cx.run_until_parked();
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
+    assert!(cx.read(crate::support::newest_toast).is_some());
 }
 
 #[gpui::test]
@@ -1918,10 +1918,8 @@ fn start(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) {
 }
 
 fn error_id(r: &Rig, cx: &mut TestAppContext) -> Option<String> {
-    match r.session.read_with(cx, |s, _| s.file_notice()) {
-        Some(components::FileNotice::Error(t)) => Some(t.id.to_string()),
-        _ => None,
-    }
+    let _ = r;
+    cx.read(crate::support::newest_toast)
 }
 
 #[gpui::test]
@@ -2211,7 +2209,7 @@ async fn a_failed_region_share_stops_with_a_notice(cx: &mut TestAppContext) {
     assert!(sharing(cx).is_none());
     assert_eq!(video_controls(cx).screen, VideoControl::Off);
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
+    assert!(cx.read(crate::support::newest_toast).is_some());
 }
 
 #[gpui::test]
@@ -2256,7 +2254,7 @@ async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAp
         video_controls(cx).screen
     );
     assert!(
-        r.session.read_with(cx, |s, _| s.file_notice()).is_none(),
+        cx.read(crate::support::newest_toast).is_none(),
         "nothing was sharing, so nothing stopped"
     );
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
@@ -2385,11 +2383,9 @@ const NATIVE_UNMUTED: &str = r#""join_with": "native", "mute_on_join": false"#;
 /// The call is over and the user was told.
 fn ended_with_notice(r: &Rig, cx: &mut TestAppContext) {
     assert!(bar(cx).is_none(), "the call ended");
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(
-        matches!(notice, Some(components::FileNotice::Error(_))),
-        "and the user was told"
-    );
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some(),
+        "and the user was told");
 }
 
 #[gpui::test]

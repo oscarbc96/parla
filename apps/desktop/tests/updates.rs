@@ -471,10 +471,9 @@ async fn manual_check_notice(
             .await;
     }
     let out = cx.update(|cx| {
-        cx.global::<parla::toast::ConfigBanner>()
-            .notices
+        crate::support::toast_keys(cx)
             .iter()
-            .map(|(_, t)| t.clone())
+            .filter_map(|k| crate::support::toast_title(cx, k))
             .collect()
     });
     drop(server);

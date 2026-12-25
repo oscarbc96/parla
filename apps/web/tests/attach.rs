@@ -8,13 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::{ComposerSource, FileNotice, StagedState, TimelineSource};
+use components::{ComposerSource, StagedState, TimelineSource};
 use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, msg, uid};
 use domain::{Capabilities, ChatProvider, ProviderError, ProviderEvent, UploadSource};
 use futures::channel::oneshot;
 use futures::future::LocalBoxFuture;
 use gpui::{AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
-use i18n::LocalizedText;
 use parla_web::attach::{FileChooser, MAX_STAGED, MAX_STAGED_BYTES, PickedFile};
 use parla_web::{Route, Shell, WebSession};
 
@@ -146,16 +145,15 @@ fn staged(w: &World, cx: &VisualTestContext) -> Vec<components::StagedFile> {
         .read_with(cx, |s, _| ComposerSource::staged(s, &cid("c1"), None))
 }
 
-fn notice(w: &World, cx: &VisualTestContext) -> Option<FileNotice> {
-    w.session
-        .read_with(cx, |s, _| TimelineSource::file_notice(s))
-}
-
+/// The message id of the newest keyed toast on show.
 fn notice_id(w: &World, cx: &VisualTestContext) -> Option<String> {
-    match notice(w, cx) {
-        Some(FileNotice::Error(LocalizedText { id, .. })) => Some(id.to_string()),
-        _ => None,
-    }
+    w.session.read_with(cx, |_, app| {
+        components::Toasts::stacks(app)
+            .iter()
+            .flat_map(|s| s.read(app).visible())
+            .filter_map(|t| t.key.as_ref().map(ToString::to_string))
+            .last()
+    })
 }
 
 fn uploads(w: &World) -> Vec<Call> {
@@ -546,7 +544,7 @@ fn a_chip_removed_while_its_file_is_read_stays_removed(cx: &mut TestAppContext) 
     go.send(()).ok();
     cx.run_until_parked();
     assert!(staged(&w, cx).is_empty());
-    assert!(notice(&w, cx).is_none());
+    assert!(notice_id(&w, cx).is_none());
     // Its room is free again.
     stage(&w, cx, vec![file("b.txt", b"b")]);
     assert_eq!(staged(&w, cx).len(), 1);

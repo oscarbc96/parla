@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use components::upload::{cleanup_temp, plan, uploads_dir};
-use components::{FileNotice, StagedFile, StagedState};
+use components::{StagedFile, StagedState};
 use domain::{Connection, ConversationId, FileRef, Input, MessageTs, ProviderEvent, Upload};
 use futures::future::{AbortHandle, abortable};
 use gpui::{App, AppContext as _, Context};
@@ -108,7 +108,6 @@ pub(crate) struct FileState {
     /// Comments of removed failed uploads, waiting to go back into their draft.
     restored: HashMap<StageKey, String>,
     next_id: u64,
-    pub(crate) notice: Option<FileNotice>,
 }
 
 impl FileState {
@@ -178,14 +177,15 @@ impl WorkspaceSession {
         self.files.upload_dir = Some(dir);
     }
 
-    /// Latest download or upload result.
-    pub fn file_notice(&self) -> Option<FileNotice> {
-        self.files.notice.clone()
-    }
-
+    /// Says a file or call action failed: an error toast, one per message id.
     pub(crate) fn file_error(&mut self, msg: i18n::LocalizedText, cx: &mut Context<Self>) {
-        self.files.notice = Some(FileNotice::Error(msg));
-        self.touch_timeline(cx);
+        let l = i18n::gpui::localizer(cx);
+        let toast = components::Toast::new(
+            components::ToastKind::Error,
+            l.text(&msg).into_owned(),
+        )
+        .key(msg.id.to_string());
+        components::Toasts::upsert(cx, toast);
     }
 
     /// Saves `file` into the downloads folder under a unique name. Never opens it.
@@ -251,15 +251,15 @@ impl WorkspaceSession {
                                 None => cx.open_with_system(&dest),
                             }
                         }
-                        s.files.notice = None;
                         components::toast_saved(dest, cx);
                     }
                     Err(e) => {
                         let _ = std::fs::remove_file(&dest);
-                        s.files.notice = Some(FileNotice::Error(
+                        s.file_error(
                             i18n::LocalizedText::new("parla", "file-error-download-failed")
                                 .with("reason", e),
-                        ));
+                            cx,
+                        );
                     }
                 }
                 s.touch_timeline(cx);
@@ -341,10 +341,10 @@ impl WorkspaceSession {
         if !planned.refused.is_empty() {
             let reasons =
                 components::upload::refusals_text(&planned.refused, &i18n::gpui::localizer(cx));
-            self.files.notice = Some(FileNotice::Error(
+            self.file_error(
                 i18n::LocalizedText::new("parla", "file-error-refused").with("reasons", reasons),
-            ));
-            self.bump_timeline();
+                cx,
+            );
         }
         if planned.accepted.is_empty() {
             cleanup_temp(&paths, &temp_dir);
