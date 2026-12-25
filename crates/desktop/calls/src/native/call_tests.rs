@@ -185,9 +185,8 @@ struct HostStats {
     sending: AtomicBool,
     /// The network loses one audio packet in this many (0: none).
     lose_one_in: AtomicU64,
-    /// Audio packets sent, lost ones included, and those lost.
+    /// Audio packets sent, lost ones included.
     sent: AtomicU64,
-    lost: AtomicU64,
     /// Frames the client sent on its camera section, in arrival order.
     camera: Mutex<Vec<HostVideo>>,
     connected: AtomicBool,
@@ -212,9 +211,7 @@ impl HostStats {
         }
         let n = self.sent.fetch_add(1, Ordering::Relaxed);
         let one_in = self.lose_one_in.load(Ordering::Relaxed);
-        let lost = one_in > 0 && n % one_in == one_in - 1;
-        self.lost.fetch_add(u64::from(lost), Ordering::Relaxed);
-        lost
+        one_in > 0 && n % one_in == one_in - 1
     }
 }
 
@@ -1151,33 +1148,13 @@ async fn a_tone_travels_both_ways_and_participants_arrive() {
     call.leave();
 }
 
-/// A lost packet costs its own 20 ms, rebuilt from the next packet. It must
-/// not hold up the audio behind it: that empties the speaker, and then too
-/// much arrives at once for the jitter buffer.
+/// The call's own counters see a loss (what it sounds like is measured without
+/// a real clock, in `call::unit_tests`).
 #[tokio::test]
-async fn a_lost_packet_does_not_cut_the_audio() {
-    let Live {
-        call,
-        stats,
-        played,
-        ..
-    } = live_call().await;
-    let frames = || played.lock().unwrap().len() / FRAME_SAMPLES;
-    wait_for(|| frames() > 12).await;
-    let (before, frames_before) = (call.audio_stats(), frames());
-    let from = stats.sent.load(Ordering::Relaxed);
-    stats.lose_one_in.store(40, Ordering::Relaxed);
-    wait_for(|| stats.sent.load(Ordering::Relaxed) >= from + 400).await;
-    let (lost, after) = (stats.lost.load(Ordering::Relaxed), call.audio_stats());
-    let heard = frames() - frames_before;
-    let seen = format!("{lost} lost, {heard} frames played, {before:?} -> {after:?}");
-    assert!(lost >= 9, "{seen}");
-    // Not a speaker that stopped, which counts nothing.
-    assert!(heard >= 300, "{seen}");
-    assert!(after.concealed > before.concealed, "{seen}");
-    // A loaded machine may add a cut or a late packet of its own.
-    assert!(after.underruns - before.underruns <= lost / 3, "{seen}");
-    assert!(after.discarded - before.discarded <= lost, "{seen}");
+async fn the_call_counts_the_audio_it_had_to_conceal() {
+    let Live { call, stats, .. } = live_call().await;
+    stats.lose_one_in.store(5, Ordering::Relaxed);
+    wait_for(|| call.audio_stats().concealed > 0).await;
     call.leave();
 }
 

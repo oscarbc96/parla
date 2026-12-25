@@ -3111,6 +3111,130 @@ a=fmtp:97 apt=96\r\n";
         assert!(out.contains(&CallEvent::Speaking(vec![])), "{out:?}");
     }
 
+    /// Runs `peer` until it only waits: what it sends and what it reports.
+    fn poll(peer: &mut Rtc) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let (mut sent, mut events) = (Vec::new(), Vec::new());
+        loop {
+            match peer.poll_output().expect("poll") {
+                RtcOutput::Timeout(_) => return (sent, events),
+                RtcOutput::Transmit(t) => sent.push(t.contents.to_vec()),
+                RtcOutput::Event(e) => events.push(e),
+            }
+        }
+    }
+
+    /// Hands `peer` one datagram and returns what it did with it.
+    fn deliver(
+        peer: &mut Rtc,
+        now: Instant,
+        (source, destination): (SocketAddr, SocketAddr),
+        datagram: &[u8],
+    ) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let receive = Receive {
+            proto: Protocol::Udp,
+            source,
+            destination,
+            contents: datagram.try_into().expect("datagram"),
+        };
+        peer.handle_input(RtcInput::Receive(now, receive))
+            .expect("receive");
+        poll(peer)
+    }
+
+    /// A lost packet costs its own 20 ms, rebuilt from the next packet. It
+    /// must not hold up the audio behind it: that empties the speaker, and
+    /// then more arrives at once than the jitter buffer takes. Both peers, the
+    /// network and the speaker run on a clock the test moves, so a busy
+    /// machine cannot add a cut of its own.
+    #[test]
+    fn a_lost_packet_does_not_cut_the_audio() {
+        use super::super::FRAME_SAMPLES;
+        use super::super::jitter::{JitterBuffer, Playout};
+        use super::super::pipeline::SINK_TARGET_SAMPLES;
+
+        const PACKETS: u64 = 400;
+        const LOSE_ONE_IN: u64 = 40;
+        let step = Duration::from_millis(20);
+        let ours: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let theirs: SocketAddr = "127.0.0.1:6000".parse().unwrap();
+
+        let mut rtp = Rtp::new(ours, false).expect("rtp");
+        let mut now = Instant::now();
+        let mut host = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_ice_lite(true)
+            .build(now);
+        host.add_local_candidate(Candidate::host(theirs, "udp").unwrap());
+        let offer = rtp.offer.take().expect("offer");
+        let offer = str0m::change::SdpOffer::from_sdp_string(&offer).unwrap();
+        let answer = host.sdp_api().accept_offer(offer).unwrap();
+        rtp.accept_answer(&answer.to_sdp_string()).unwrap();
+
+        let mut jitter = JitterBuffer::new();
+        let (mut sent, mut lost, mut arrived) = (0, 0, 0);
+        let (mut queued, mut playing, mut cuts) = (0, false, 0);
+        for _ in 0..PACKETS + 250 {
+            now += step;
+            rtp.rtc.handle_input(RtcInput::Timeout(now)).unwrap();
+            host.handle_input(RtcInput::Timeout(now)).unwrap();
+            let up = rtp.rtc.is_connected() && host.is_connected();
+            if up && sent < PACKETS {
+                let writer = host.writer(rtp.mid).expect("writer");
+                let pt = writer.payload_params().next().expect("opus").pt();
+                let time = MediaTime::new(sent * 960, Frequency::FORTY_EIGHT_KHZ);
+                writer.write(pt, now, time, vec![0; 40]).unwrap();
+                // str0m makes the packet on its next timeout: this step's.
+                host.handle_input(RtcInput::Timeout(now)).unwrap();
+                sent += 1;
+            }
+
+            // The network: no delay, and one audio packet in 40 is lost.
+            let mut to_host = poll(&mut rtp.rtc).0;
+            let mut to_us = poll(&mut host).0;
+            while !(to_host.is_empty() && to_us.is_empty()) {
+                for datagram in std::mem::take(&mut to_host) {
+                    to_us.extend(deliver(&mut host, now, (ours, theirs), &datagram).0);
+                }
+                for datagram in std::mem::take(&mut to_us) {
+                    let audio = datagram[0] >> 6 == 2 && datagram[1] & 0x7f == 111;
+                    if audio && sent % LOSE_ONE_IN == 0 {
+                        lost += 1;
+                        continue;
+                    }
+                    let (out, events) = deliver(&mut rtp.rtc, now, (theirs, ours), &datagram);
+                    to_host.extend(out);
+                    for event in events {
+                        if let RtcEvent::MediaData(d) = event {
+                            arrived += 1;
+                            jitter.push(**d.seq_range.end() as u16, d.data.to_vec());
+                        }
+                    }
+                }
+            }
+
+            // The speaker plays 20 ms, then the media thread tops it up.
+            playing |= queued >= SINK_TARGET_SAMPLES * 3 / 4;
+            if playing && sent < PACKETS {
+                if queued < FRAME_SAMPLES {
+                    cuts += 1;
+                    playing = false;
+                }
+                queued = queued.saturating_sub(FRAME_SAMPLES);
+            }
+            while queued < SINK_TARGET_SAMPLES && jitter.pop() != Playout::Empty {
+                queued += FRAME_SAMPLES;
+            }
+        }
+
+        let stats = jitter.stats();
+        let seen = format!("{sent} sent, {lost} lost, {arrived} arrived, {cuts} cuts, {stats:?}");
+        assert_eq!((sent, lost), (PACKETS, PACKETS / LOSE_ONE_IN), "{seen}");
+        assert_eq!(arrived, sent - lost, "{seen}");
+        assert_eq!(cuts, 0, "{seen}");
+        assert_eq!(stats.late + stats.overflow, 0, "{seen}");
+    }
+
     #[test]
     fn a_new_stream_id_for_the_same_tile_resets_its_decoder() {
         use crate::video::{EncoderSettings, FakeCodecs, test_pattern};
