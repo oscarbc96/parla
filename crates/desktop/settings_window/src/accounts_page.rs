@@ -212,9 +212,12 @@ impl SettingsView {
                 }
                 (org, user) => org.or(user),
             };
+            // In a narrow window the buttons wrap below, so the name stays whole.
             let row = div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .justify_end()
                 .gap(metrics::SPACE_5)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_5)
@@ -229,17 +232,17 @@ impl SettingsView {
                     div()
                         .flex()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(metrics::LAYOUT_SETTINGS_LABEL)
                         .flex_col()
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .gap(metrics::SPACE_4)
                                 .child(
                                     div()
-                                        .truncate()
                                         .text_size(metrics::FONT_SIZE_MD)
                                         .font_weight(metrics::FONT_WEIGHT_BOLD)
                                         .debug_selector(move || {
@@ -496,6 +499,7 @@ impl SettingsView {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .text_size(metrics::FONT_SIZE_MD)
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .child(t!(l, "settings-accounts-credentials-title").into_owned()),

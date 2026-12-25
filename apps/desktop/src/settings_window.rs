@@ -282,8 +282,8 @@ impl SettingsHost for AppHost {
         crate::call_manager::device_lister(cx)
     }
 
-    fn play_ringtone(&self, id: &str) -> Option<Box<dyn FnOnce()>> {
-        crate::platform::play_ringtone(id, false)
+    fn play_ringtone(&self, id: &str, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
+        crate::platform::play_ringtone_on(id, false, output)
     }
 
     fn export_diagnostics(

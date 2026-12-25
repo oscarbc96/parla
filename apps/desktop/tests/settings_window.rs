@@ -1451,3 +1451,35 @@ impl parla::settings_window::SettingsHost for OneAccountHost {
         }]
     }
 }
+
+#[derive(Default)]
+struct RingHost(std::sync::Mutex<Vec<Option<String>>>);
+
+impl parla::settings_window::SettingsHost for RingHost {
+    fn play_ringtone(&self, _: &str, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
+        self.0.lock().unwrap().push(output.map(str::to_owned));
+        None
+    }
+}
+
+#[gpui::test]
+fn test_sound_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"calls":{"output_device":"Desk speaker"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let host = std::sync::Arc::new(RingHost::default());
+    let installed = host.clone();
+    cx.update(|cx| parla::settings_window::install(cx, installed));
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-test-sound");
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        vec![Some("Desk speaker".to_string())]
+    );
+}

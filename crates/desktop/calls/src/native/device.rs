@@ -109,6 +109,17 @@ pub fn output_device_names() -> Vec<String> {
     names(cpal::default_host().output_devices().ok())
 }
 
+/// The host's id of the speaker called `name` (the CoreAudio UID on macOS),
+/// `None` when it is not connected.
+pub fn output_device_id(name: &str) -> Option<String> {
+    cpal::default_host()
+        .output_devices()
+        .ok()?
+        .find(|d| device_name(d).as_deref() == Some(name))
+        .and_then(|d| d.id().ok())
+        .map(|id| id.id().to_string())
+}
+
 fn names(devices: Option<impl Iterator<Item = Device>>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in devices

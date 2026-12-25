@@ -28,7 +28,7 @@ pub use call::{CallEvent, CallEvents, Devices, NativeCall, Participant, RemoteVi
 pub use codec::{FrameDecoder, FrameEncoder};
 pub use device::{
     CpalSink, CpalSource, InputStream, input_device_label, input_device_names, open_input,
-    output_device_names,
+    output_device_id, output_device_names,
 };
 pub use events::{EventSender, channel as call_events};
 pub use jitter::{JitterBuffer, Playout};
