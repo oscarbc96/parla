@@ -520,7 +520,7 @@ fn timeline_with(
 fn timeline_view(
     cx: &mut TestAppContext,
     files: Vec<FileRef>,
-) -> (Entity<Timeline>, Downloads, gpui::VisualTestContext) {
+) -> (Entity<Timeline<DlSrc>>, Downloads, gpui::VisualTestContext) {
     init(cx);
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     let mut m = msg("C1", "1000.000001", "files");
