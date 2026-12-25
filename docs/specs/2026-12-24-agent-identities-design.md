@@ -244,7 +244,7 @@ Kubernetes also needs reusable tokens and a longer lifetime limit (section 4).
 
 Each is useful alone and can stop there.
 
-1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, a new audit record (none exists today). Plus the custom, GitHub, Kubernetes and AWS presets, a small `parla-agent` command, which takes a token from any issuer (`parla` itself is the desktop app and needs a signed-in person), and MCP tools to chat.
+1. **Agents as members**, modes `off` and `registered`: exchange, roles with channel and group access, member-like access, profile and badge with sponsor, block, immediate revocation, admin page, a new audit record (none exists today). Plus the custom, GitHub, Kubernetes and AWS presets, signing in from the `parla` command with a token from any issuer, also on machines without the app, and its MCP tools to chat.
 2. **Asks**: the object, the message card in the desktop and web apps, pass to someone, stored answers.
 3. **My own agents**: the app mints tokens for agents I launch, sponsored by me.
 4. **Open mode**: ask addresses, requests, abuse limits. Last because it needs block and limits from phase 1 to be safe.
