@@ -187,7 +187,7 @@ The form then asks: name, sponsor (the admin by default), "Only these channels" 
 - [ ] **Step 1: Failing tests:** one for each preset row, exact values; `a_branch_name_with_a_slash_works`; `warnings_name_the_unsafe_conditions` (only `repository`: `NameInsteadOfId`; only `repository_id`: `AnyBranch`; only `ref`: `NoSubject`); `only_these_channels_is_the_default`; `a_failed_save_keeps_the_form`; `a_tested_token_is_cleared_and_not_kept`; `editing_a_role_shows_custom_when_no_preset_matches`.
 - [ ] **Step 2:** Run `cargo nextest run -p settings_window`. Expected: does not compile.
 - [ ] **Step 3:** Implement. Warnings do not block saving.
-- [ ] **Step 4:** Scenarios `settings-agent-form` for each preset; run `mise run test:visual:shots`, `mise run test`, `mise run i18n:check`, `mise run lint`. Expected: pass. Then create a role in the real window against a local server with `mise run app:shot`, and run `parla-agent login` with it if plan 2 is merged.
+- [ ] **Step 4:** Scenarios `settings-agent-form` for each preset; run `mise run test:visual:shots`, `mise run test`, `mise run i18n:check`, `mise run lint`. Expected: pass. Then create a role in the real window against a local server with `mise run app:shot`, and run `parla login` with it if plan 2 is merged.
 - [ ] **Step 5:** Commit `feat(desktop): add an agent role from a form`.
 
 ## Delivery
