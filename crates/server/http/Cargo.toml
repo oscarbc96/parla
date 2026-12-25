@@ -12,8 +12,6 @@ description = "HTTP layer, application state and services of the Parla server (r
 # Embeds the browser client and its call module from `apps/web/dist` (or
 # `PARLA_WEB_DIST`); see build.rs. Forwarded by the `parla_server` feature.
 web-client = []
-# Deprecated alias of `web-client`; it goes away in the next release.
-guest-page = ["web-client"]
 
 [dependencies]
 protocol.workspace = true

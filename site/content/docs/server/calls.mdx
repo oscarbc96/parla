@@ -109,10 +109,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 The first command builds the browser app and its call module into
 `apps/web/dist` (the call page is about 3 MB), checking every dependency with
-`cargo deny`; the second embeds them. The old `guest-page` feature is a
-deprecated alias of `web-client` and goes away in the next release; it fails
-the build when `PARLA_GUEST_PAGE_DIST` is set (no longer read) or the build has
-no call module.
+`cargo deny`; the second embeds them.
 
 What to know when you serve it:
 

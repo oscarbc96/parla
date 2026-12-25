@@ -13,9 +13,6 @@ autotests = false
 # `PARLA_WEB_DIST`), built by `mise run web:build`. Without it the server
 # builds without the wasm toolchain and has no client and no guest links.
 web-client = ["server_http/web-client"]
-# Deprecated alias of `web-client` (the standalone guest page it once embedded
-# is gone); it goes away in the next release.
-guest-page = ["web-client", "server_http/guest-page"]
 
 [lib]
 name = "parla_server"
