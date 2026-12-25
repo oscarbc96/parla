@@ -711,6 +711,7 @@ plain_tests!(
     call_bar_connecting,
     call_bar_people,
     call_bar_devices,
+    call_bar_cameras,
     call_video_grid,
     call_video_screen,
     call_video_live,

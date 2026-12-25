@@ -262,7 +262,9 @@ call-bar-speaking-more =
        *[other] { $name } y { $count } personas más están hablando
     }
 call-bar-more = +{ $count }
-call-bar-devices = Dispositivos
+call-bar-mic-devices = Micrófono y altavoz
+call-bar-camera-devices = Elegir cámara
+call-bar-device-camera = Cámara
 call-bar-device-default = Predeterminado del sistema
 call-bar-device-input = Micrófono
 call-bar-device-output = Altavoz

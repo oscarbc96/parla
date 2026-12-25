@@ -262,7 +262,9 @@ call-bar-speaking-more =
        *[other] { $name } and { $count } more are speaking
     }
 call-bar-more = +{ $count }
-call-bar-devices = Devices
+call-bar-mic-devices = Microphone and speaker
+call-bar-camera-devices = Choose camera
+call-bar-device-camera = Camera
 call-bar-device-default = System default
 call-bar-device-input = Microphone
 call-bar-device-output = Speaker
