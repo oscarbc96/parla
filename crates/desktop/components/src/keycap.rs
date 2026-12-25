@@ -7,8 +7,8 @@
 //! [`glyph_row`] turns the symbols into icons when it draws, and gives the row an
 //! accessible label that speaks the key names.
 //!
-//! The symbols live here as constants (and in `parla::shortcuts`, which maps
-//! keymap keys to caps); no other source file may write them (see
+//! The symbols live here, as constants and in [`key_caps`], which maps keymap
+//! keys to caps; no other source file may write them (see
 //! `tests/glyph_guard.rs`).
 
 use gpui::{
