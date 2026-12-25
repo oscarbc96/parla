@@ -262,7 +262,10 @@ async fn the_unsubscribe_link_turns_mail_off_and_nothing_else() {
     done.expect(200);
     let done = String::from_utf8_lossy(&done.body).into_owned();
     assert!(done.contains("class=\"status ok\""), "{done}");
-    assert!(done.contains("You will not get notification emails"), "{done}");
+    assert!(
+        done.contains("You will not get notification emails"),
+        "{done}"
+    );
     assert!(done.contains("content=\"noindex\""), "{done}");
     let boot = serde_json::to_value(b.bootstrap().await).unwrap();
     assert_eq!(boot["prefs"]["email_notifications"]["mode"], "off");

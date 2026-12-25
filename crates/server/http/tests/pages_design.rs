@@ -259,8 +259,14 @@ async fn the_unsubscribe_pages_are_styled() {
     for (status, r) in [
         (200, c.get("/v1/unsubscribe/abc").await),
         (404, c.get("/v1/unsubscribe/not.a.token").await),
-        (404, c.post_json("/v1/unsubscribe/wrong-token", &json!({})).await),
-        (404, c.post_json("/v1/unsubscribe/not.a.token", &json!({})).await),
+        (
+            404,
+            c.post_json("/v1/unsubscribe/wrong-token", &json!({})).await,
+        ),
+        (
+            404,
+            c.post_json("/v1/unsubscribe/not.a.token", &json!({})).await,
+        ),
     ] {
         let body = String::from_utf8_lossy(&r.body).into_owned();
         assert_eq!(r.status, status, "{body}");
