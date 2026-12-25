@@ -2,7 +2,7 @@
 
 use call_crypto::SUITE_NAME;
 use native_call_member::wire::{
-    b64, commit_body, commits_input, group_body, group_id, input_of, key_package_body, roster,
+    b64, commit_body, commits_input, group_body, group_id, input_of, key_package_body, roster_of,
     unb64,
 };
 use native_call_member::{CommitsAfter, Input, OutgoingCommit, RosterDevice};
@@ -149,7 +149,7 @@ fn the_call_objects_roster_keeps_guests_and_missing_keys() {
     }))
     .unwrap();
     assert_eq!(
-        roster(&call),
+        roster_of(&call.roster),
         vec![
             RosterDevice {
                 user: "u_alice".into(),
