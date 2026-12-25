@@ -278,7 +278,7 @@ overhead; run it on a quiet machine.
 Elastic License 2.0 (`apps/server/LICENSE`). It is source available, not open
 source: anyone may run, change and self-host the server, but not offer it
 to others as a hosted or managed service. The wire types in
-`protocol/` are Apache-2.0 OR MIT, so anyone may
+`crates/core/protocol/` are Apache-2.0 OR MIT, so anyone may
 write clients and servers for the protocol, as is `call_crypto`. The guest page the
 server embeds also builds in `native_call_guest` (MPL-2.0, in the root workspace), so
 the server binary carries that MPL-2.0 code. The client is MPL-2.0.
