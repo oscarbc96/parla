@@ -598,7 +598,10 @@ impl Render for ToastStack {
                     .id(("toast-actions", n as usize))
                     .flex()
                     .flex_wrap()
-                    // No gap: each label's padding keeps them 12px apart.
+                    // No gap: each label's padding keeps them 12px apart. The
+                    // negative margin lines every wrapped line up with the
+                    // title; the padding is hit area.
+                    .ml(-metrics::SPACE_3)
                     .mt(metrics::SPACE_3);
                 for (i, action) in s.toast.actions.iter().enumerate() {
                     let label = action.label.clone();
@@ -612,7 +615,7 @@ impl Render for ToastStack {
                             true,
                             colors,
                         ))
-                        .mr(metrics::SPACE_3)
+                        .mx(metrics::SPACE_3)
                     } else {
                         div()
                             .id(("toast-action", i))
@@ -625,9 +628,6 @@ impl Render for ToastStack {
                             .items_center()
                             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                             .px(metrics::SPACE_3)
-                            // The first label lines up with the title; the
-                            // padding is hit area.
-                            .when(i == 0, |d| d.ml(-metrics::SPACE_3))
                             .rounded(metrics::RADIUS_SM)
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
