@@ -519,7 +519,7 @@ pub fn continue_page(ctx: &Ctx<'_>, csrf: &str, who: &str, req: &str) -> String 
         et("p.continue.ask"),
         action("allow", "", "p.continue.button"),
         action("deny", "plain", "p.cancel"),
-        action("switch", "ghost", "p.switch")
+        action("switch", "quiet", "p.switch")
     );
     page(
         t("p.continue.title"),
@@ -583,7 +583,7 @@ fn consent_form(
         "<input type=\"hidden\" name=\"req\" value=\"{}\">{}<p>{text}</p>\
          <ul class=\"scopes\">{list}</ul>{hint}<div class=\"acts\">{}{}</div>",
         esc(req),
-        who_row(who, &action("switch", "ghost", "p.switch")),
+        who_row(who, &action("switch", "quiet", "p.switch")),
         action("deny", "plain", "p.deny"),
         action("allow", "", "p.allow")
     );
