@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::support::call_fake::{Fake, Silent};
-use components::{CallBarPhase, VideoControl};
+use components::{CallBarPhase, LiveCallHere, VideoControl};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
     CallSurface, Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, ProviderEvent,
@@ -1992,6 +1992,140 @@ async fn a_start_without_native_says_so_and_opens_nothing(cx: &mut TestAppContex
     assert_eq!(r.fake.spawns(), 0);
     assert_eq!(cx.opened_url(), None);
     assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+}
+
+/// Start pressed without the reducer's own "a call runs here" shortcut, as when
+/// the provider has not reported the new call yet.
+fn start_unreported(r: &Rig, c: &str, cx: &mut TestAppContext) {
+    r.session.update(cx, |s, cx| {
+        s.start_live_call(&cid(c), cx);
+    });
+    cx.run_until_parked();
+}
+
+fn shows(r: &Rig) -> usize {
+    r.fake
+        .lines()
+        .iter()
+        .filter(|l| l.to_lowercase().contains("show"))
+        .count()
+}
+
+#[gpui::test]
+async fn a_start_in_the_window_calls_conversation_shows_the_window(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "window", true);
+    join(&r.session, "C1", cx);
+    r.fake.live();
+    cx.run_until_parked();
+    assert_eq!(shows(&r), 0);
+    start_unreported(&r, "C1", cx);
+    assert_eq!(error_id(&r, cx), None, "no start-failed while in the call");
+    assert_eq!(shows(&r), 1, "{:?}", r.fake.lines());
+    join(&r.session, "C1", cx);
+    assert_eq!(shows(&r), 2, "{:?}", r.fake.lines());
+    assert_eq!(r.fake.spawns(), 1, "still the one call");
+}
+
+#[gpui::test]
+async fn a_new_attempt_clears_the_failed_starts_notice(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+    start(&r.session, "D1", cx);
+    assert!(bar(cx).is_some(), "the second start connected");
+    assert_eq!(error_id(&r, cx), None, "the old failure is gone");
+}
+
+#[gpui::test]
+async fn joining_clears_the_failed_starts_notice(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    join(&r.session, "C1", cx);
+    assert_eq!(error_id(&r, cx), None);
+}
+
+fn here(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) -> LiveCallHere {
+    s.read_with(cx, |s, _| {
+        components::TimelineSource::live_call_here(s, &cid(c))
+    })
+}
+
+fn shown_rev(s: &Entity<WorkspaceSession>, cx: &mut TestAppContext) -> Option<u64> {
+    s.read_with(cx, |s, _| components::TimelineSource::shown_rev(s))
+}
+
+#[gpui::test]
+async fn the_timeline_follows_the_call_you_are_in(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+    let idle = shown_rev(&r.session, cx);
+    join(&r.session, "C1", cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Window);
+    assert_eq!(here(&r.session, "D1", cx), LiveCallHere::Out);
+    let joined = shown_rev(&r.session, cx);
+    assert_ne!(joined, idle, "the timeline draws the card again");
+
+    // The call's own chatter leaves the timeline alone.
+    e.say(CallEvent::Live);
+    e.say(CallEvent::Muted(false));
+    cx.run_until_parked();
+    assert_eq!(shown_rev(&r.session, cx), joined);
+
+    // A session created during the call (a re-login) knows it too.
+    let (_p, again) = session(cx, "w1", native_caps());
+    assert_eq!(here(&again, "C1", cx), LiveCallHere::Window);
+    drop(again);
+
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+}
+
+#[gpui::test]
+async fn leaving_the_call_gives_the_card_its_join_back(cx: &mut TestAppContext) {
+    let (r, _e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let joined = shown_rev(&r.session, cx);
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+    assert_ne!(shown_rev(&r.session, cx), joined);
+}
+
+#[gpui::test]
+async fn an_audio_call_has_no_window_to_open(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Audio);
+}
+
+#[gpui::test]
+async fn the_timeline_follows_a_window_call_and_a_failed_start(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "window", true);
+    join(&r.session, "C1", cx);
+    r.fake.live();
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Window);
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
+        .update(cx, |m, cx| {
+            m.shutdown();
+            cx.notify();
+        });
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+}
+
+#[gpui::test]
+async fn a_failed_start_leaves_no_in_call_state(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    assert_eq!(here(&r.session, "D1", cx), LiveCallHere::Out);
 }
 
 // Share a region of a display (PAR-053).

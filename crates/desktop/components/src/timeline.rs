@@ -345,7 +345,13 @@ pub trait TimelineSource {
     fn has_live_call(&self, _c: &ConversationId) -> bool {
         false
     }
-    /// Joins the live call of `c` (opens it per the call settings).
+    /// Whether this device is in the live call of `c` (its card then offers
+    /// Open, not Join).
+    fn live_call_here(&self, _c: &ConversationId) -> crate::call_card::LiveCallHere {
+        Default::default()
+    }
+    /// Joins the live call of `c` (opens it per the call settings), or raises
+    /// it when this device is in it.
     fn join_live_call(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Opens the direct message with `user`, when there is one.
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}

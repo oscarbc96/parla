@@ -14,12 +14,26 @@ use crate::sidebar::best_name;
 /// Most avatars a card shows before "+N".
 pub const MAX_CARD_AVATARS: usize = 3;
 
+/// Where this device stands in a conversation's live call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LiveCallHere {
+    /// Not in it (another of the user's devices may be).
+    #[default]
+    Out,
+    /// In it with nothing to raise: a call without video lives in the call bar.
+    Audio,
+    /// In it, with a call window to open or raise.
+    Window,
+}
+
 /// What a card's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallAction {
     /// Join the conversation's live call (the session opens it per
     /// `calls.join_with`).
     JoinLiveCall(ConversationId),
+    /// Raise the window of the live call this device is in.
+    OpenLiveCall(ConversationId),
     /// Open a third-party call's link in the default browser.
     OpenUrl(String),
 }
