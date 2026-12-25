@@ -154,7 +154,7 @@ One workspace setting, `agent_access`, with an organisation ceiling that a works
 
 Organisation controls on top: allowed issuers, maximum scopes and token lifetime, who may sponsor, which people or groups may be asked, one button that stops every agent, and an audit row per exchange, refusal, approval and ask. A request in `open` mode can be routed to admins, or to the person being asked.
 
-**Limits, in every mode.** Agents do not write where there are guests, channels included, until an admin allows it. A few limits are fixed, not settings: 100 roles per workspace, 500 live sessions per role and 60 messages a minute per agent. They stop accidents, such as an agent in a loop. They do not stop someone who changes the source.
+**Limits, in every mode.** Agents do not write where there are guests, channels included, until an admin allows it. A few limits are fixed, not settings: 100 roles per workspace, 500 live sessions per role and 60 messages at once and then one a second per agent. They stop accidents, such as an agent in a loop. They do not stop someone who changes the source.
 
 **Even in `open`, an outside agent that nobody has approved yet:**
 
