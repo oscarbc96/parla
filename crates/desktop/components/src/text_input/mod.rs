@@ -255,6 +255,8 @@ pub struct TextInput {
     seen: Option<(Selection, Option<Range<usize>>, u64)>,
     caret_subs: Vec<gpui::Subscription>,
     renders: usize,
+    /// How often laying the text out changed the input, see the text element.
+    layout_writes: usize,
     /// Live formatting (composer): typed markers become styles, painted in place.
     live_format: bool,
     /// The live-format looks and text runs of the last frame, reused while unchanged.
@@ -325,6 +327,7 @@ impl TextInput {
             seen: None,
             caret_subs: Vec::new(),
             renders: 0,
+            layout_writes: 0,
             live_format: false,
             format_cache: Default::default(),
             _settings: cx.observe_global::<settings::SettingsStore>(|this, cx| {
@@ -532,6 +535,11 @@ impl TextInput {
     #[doc(hidden)]
     pub fn caret_renders_for_test(&self, cx: &App) -> usize {
         self.caret.read(cx).renders()
+    }
+
+    #[doc(hidden)]
+    pub fn layout_writes_for_test(&self) -> usize {
+        self.layout_writes
     }
 
     #[doc(hidden)]
