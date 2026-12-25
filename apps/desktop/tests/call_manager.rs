@@ -482,7 +482,11 @@ impl NativeEngine for FakeEngine {
         &self,
         sources: &[components::ShareSource],
     ) -> Vec<(components::ShareSource, components::ShareThumbnail)> {
-        self.0.thumbnail_rounds.lock().unwrap().push(sources.to_vec());
+        self.0
+            .thumbnail_rounds
+            .lock()
+            .unwrap()
+            .push(sources.to_vec());
         sources
             .iter()
             .map(|s| {
@@ -1757,10 +1761,7 @@ async fn a_display_share_with_parla_windows_has_no_preview(cx: &mut TestAppConte
     }
     let _ = e;
     let tile = stage(cx).screen.expect("a placeholder tile");
-    assert!(
-        tile.own && !tile.camera,
-        "no frames, so no hall of mirrors"
-    );
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
 }
 
 #[gpui::test]
@@ -1782,7 +1783,12 @@ async fn the_picker_fetches_thumbnails_only_while_open(cx: &mut TestAppContext) 
     cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
     cx.run_until_parked();
     assert_eq!(rounds().last().unwrap(), &vec![ShareSource::Window(7)]);
-    assert!(picker(cx).unwrap().thumbnail(ShareSource::Window(7)).is_some());
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Window(7))
+            .is_some()
+    );
 
     let before = rounds().len();
     cx.executor().advance_clock(Duration::from_secs(2));

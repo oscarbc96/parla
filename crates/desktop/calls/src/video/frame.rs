@@ -96,13 +96,23 @@ impl I420Frame {
     /// BT.601 limited-range integer coefficients, the range H.264 uses here.
     /// Alpha is always opaque.
     pub fn to_bgra(&self) -> BgraFrame {
+        self.to_bgra_step(1)
+    }
+
+    /// [`to_bgra`](Self::to_bgra) keeping every `step`th pixel of every
+    /// `step`th row: a cheap downscale for previews.
+    pub fn to_bgra_step(&self, step: u32) -> BgraFrame {
+        let step = step.max(1) as usize;
         let (w, h) = (self.width as usize, self.height as usize);
+        let (out_w, out_h) = (w / step, h / step);
         let y = self.y();
         let u = self.u();
         let v = self.v();
-        let mut data = vec![0u8; w * h * 4];
-        for row in 0..h {
-            for col in 0..w {
+        let mut data = vec![0u8; out_w * out_h * 4];
+        for out_row in 0..out_h {
+            let row = out_row * step;
+            for out_col in 0..out_w {
+                let col = out_col * step;
                 let luma = i32::from(y[row * w + col]) - 16;
                 let c = (row / 2) * (w / 2) + col / 2;
                 let d = i32::from(u[c]) - 128;
@@ -110,7 +120,7 @@ impl I420Frame {
                 let r = (298 * luma + 409 * e + 128) >> 8;
                 let g = (298 * luma - 100 * d - 208 * e + 128) >> 8;
                 let b = (298 * luma + 516 * d + 128) >> 8;
-                let out = (row * w + col) * 4;
+                let out = (out_row * out_w + out_col) * 4;
                 data[out] = clamp_u8(b);
                 data[out + 1] = clamp_u8(g);
                 data[out + 2] = clamp_u8(r);
@@ -118,8 +128,8 @@ impl I420Frame {
             }
         }
         BgraFrame {
-            width: self.width,
-            height: self.height,
+            width: out_w as u32,
+            height: out_h as u32,
             timestamp_us: self.timestamp_us,
             data,
         }

@@ -22,7 +22,7 @@ use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs};
 use super::frame::I420Frame;
 use super::source::{SyntheticSource, VideoSource};
 use super::{CAMERA_FPS, CAMERA_KBPS, SCREEN_FPS, SCREEN_KBPS, VideoError};
-use crate::frames::{TileKey, VideoFrame, VideoFrames};
+use crate::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 
 /// Events queued to the sender thread; capture wake-ups coalesce.
 const EVENTS: usize = 8;
@@ -30,6 +30,10 @@ const EVENTS: usize = 8;
 const SOURCE_QUEUE: usize = 3;
 /// Frames encoded per wake, so a flood cannot starve stop.
 const MAX_ENCODES_PER_WAKE: usize = 4;
+/// The widest self preview of a shared screen.
+const SCREEN_PREVIEW_MAX_WIDTH: u32 = 960;
+/// The least time between two of those previews (about 5 a second).
+const SCREEN_PREVIEW_INTERVAL: Duration = Duration::from_millis(200);
 /// How long dropping a sender waits for its thread.
 const STOP_WITHIN: Duration = Duration::from_secs(1);
 
@@ -552,6 +556,7 @@ fn run_sender(run: Run<'_>) {
     out(SenderEvent::Started { width, height });
 
     let mut first = true;
+    let mut last_preview = None;
     let mut last_timestamp = 0u64;
     // The newest encoded frame and when it was encoded.
     let mut last: Option<(I420Frame, Instant)> = None;
@@ -586,8 +591,17 @@ fn run_sender(run: Run<'_>) {
                     };
                     if let Some((frames, key)) = &preview
                         && frames.wants(key)
+                        && (key.kind != VideoKind::Screen
+                            || last_preview
+                                .is_none_or(|t: Instant| t.elapsed() >= SCREEN_PREVIEW_INTERVAL))
                     {
-                        let bgra = frame.to_bgra();
+                        let step = if key.kind == VideoKind::Screen {
+                            last_preview = Some(Instant::now());
+                            frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH)
+                        } else {
+                            1
+                        };
+                        let bgra = frame.to_bgra_step(step);
                         frames.put(
                             key,
                             VideoFrame {

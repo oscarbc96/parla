@@ -270,6 +270,40 @@ pub async fn shareable_content(include_own_windows: bool) -> Result<ShareableCon
     imp::shareable_content(include_own_windows).await
 }
 
+/// A source to take a still of, for the share picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThumbTarget {
+    Display(u32),
+    Window(u32),
+}
+
+/// One still: packed BGRA, `width * height * 4` bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thumbnail {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// Stills of `targets` that fit `max_width` x `max_height`; a target that
+/// cannot be captured is left out. Blocks until they are taken. macOS 14+
+/// only: empty elsewhere.
+pub fn thumbnails(
+    targets: &[ThumbTarget],
+    max_width: u32,
+    max_height: u32,
+) -> Vec<(ThumbTarget, Thumbnail)> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::thumbnails(targets, max_width, max_height)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (targets, max_width, max_height);
+        Vec::new()
+    }
+}
+
 /// True where the system shows its own share dialog (Linux: the portal),
 /// so a share is started with [`ScreenTarget::System`] rather than from
 /// Parla's own picker.

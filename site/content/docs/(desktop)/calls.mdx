@@ -125,7 +125,10 @@ on Linux.) Its
 its **Window** tab lists the open windows of other apps by app and title, and
 its **Region** tab shares part of a display. Choose one,
 then **Share**; **Cancel**, Escape or a click outside closes the
-picker without sharing. Two options apply to the share:
+picker without sharing. On macOS 14 and later each card shows a still of its
+display or window, refreshed every couple of seconds only while the picker is
+open (it needs the Screen Recording permission); elsewhere, or without it, a
+card shows an icon. Two options apply to the share:
 
 - **Hide Parla windows from the share** (on by default, displays only): your
   messages and notifications stay out of a display share. Parla never lists
@@ -134,7 +137,12 @@ picker without sharing. Two options apply to the share:
 
 While you share, a pill at the top of the call window says what you share,
 "You are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the
-call bar, ends the share.
+call bar, ends the share. While nobody else is sharing, the large view of the
+call window also shows a small, low-rate preview of what you share, taken from
+the same capture. The preview is paused when the shared display or region holds
+the call window (**Hide Parla windows from the share** turned off), so the
+window does not show inside itself, and on Linux, where the system dialog does
+not say what you picked.
 
 #### Sharing a region
 

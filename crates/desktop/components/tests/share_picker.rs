@@ -41,9 +41,7 @@ fn listed() -> SharePickerModel {
 
 #[test]
 fn a_thumbnail_replaces_the_old_one_and_is_handed_back() {
-    let image = || {
-        components::frame_image(2, 2, vec![255; 16]).expect("an image")
-    };
+    let image = || components::frame_image(2, 2, vec![255; 16]).expect("an image");
     let mut m = listed();
     let source = ShareSource::Display(1);
     assert!(m.thumbnail(source).is_none());

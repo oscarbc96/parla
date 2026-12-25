@@ -786,7 +786,9 @@ fn my_own_shared_screen_has_no_viewer_controls_and_says_when_paused(cx: &mut Tes
             mode: StageLayout::Grid,
         };
         assert_eq!(
-            model.visible_ids().contains(&SharedString::from("own-screen")),
+            model
+                .visible_ids()
+                .contains(&SharedString::from("own-screen")),
             camera
         );
         let content = cx.update(|cx| model.content(cx));
@@ -798,9 +800,6 @@ fn my_own_shared_screen_has_no_viewer_controls_and_says_when_paused(cx: &mut Tes
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("video-screen").is_some());
         assert!(vcx.debug_bounds("video-screen-controls").is_none());
-        assert_eq!(
-            vcx.debug_bounds("video-screen-paused").is_some(),
-            !camera
-        );
+        assert_eq!(vcx.debug_bounds("video-screen-paused").is_some(), !camera);
     }
 }

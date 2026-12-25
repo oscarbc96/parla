@@ -60,6 +60,12 @@ impl TileKey {
         Self::new(String::new(), VideoKind::Camera)
     }
 
+    /// The self view of this person's own shared screen (downscaled and at a
+    /// low rate).
+    pub fn own_screen() -> Self {
+        Self::new(String::new(), VideoKind::Screen)
+    }
+
     pub fn is_own(&self) -> bool {
         self.user.is_empty()
     }

@@ -274,6 +274,7 @@ call-bar-title = Llamada con { $name }
 call-bar-title-empty = Llamada
 call-video-speaking = { $name }, hablando
 call-video-screen-of = Pantalla de { $name }
+call-share-preview-paused = Vista previa en pausa para que esta ventana no se vea dentro de sí misma
 call-video-more = +{ $count } más
 call-layout-grid = Vista de cuadrícula
 call-layout-speaker = Vista de orador
