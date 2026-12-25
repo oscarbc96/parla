@@ -444,7 +444,7 @@ pub struct ScreenViewer {
 /// the speaker view and the strip; a call window's grid measures its own room.
 pub fn video_stage(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     cx: &App,
 ) -> impl IntoElement {
@@ -454,7 +454,7 @@ pub fn video_stage(
 /// [`video_stage`] with the [`ScreenViewer`] controls over a shared screen.
 pub fn video_stage_with(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     cx: &App,
@@ -503,7 +503,7 @@ fn name_tag(text: SharedString, speaking: bool, selector: Option<String>, cx: &A
 fn tile_element(
     i: usize,
     t: &VideoTileContent,
-    frame: Option<Arc<RenderImage>>,
+    frame: Option<VideoPicture>,
     width: Pixels,
     height: Pixels,
     selector: Option<String>,
@@ -518,7 +518,7 @@ fn tile_element(
         Some(frame) => div()
             .debug_selector(move || format!("video-tile-{i}-image"))
             .size_full()
-            .child(img(frame).size_full().object_fit(ObjectFit::Cover))
+            .child(frame.element(ObjectFit::Cover))
             .into_any_element(),
         None => {
             // A strip tile is too short for the large avatar: a small one
@@ -661,7 +661,7 @@ pub struct LayoutToggle {
 /// [`video_stage_with`] with the [`LayoutToggle`] too.
 pub fn video_stage_full(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     toggle: Option<LayoutToggle>,
@@ -724,10 +724,9 @@ pub fn video_stage_full(
         let controls = viewer.map(|v| screen_controls(v, cx));
         stage = stage.child(
             view.child(match image(&s.id) {
-                Some(i) => img(i)
+                Some(i) => i
+                    .element(fit)
                     .debug_selector(|| "video-screen-image".to_string())
-                    .size_full()
-                    .object_fit(fit)
                     .into_any_element(),
                 None => div()
                     .text_size(metrics::FONT_SIZE_SM)
@@ -828,7 +827,7 @@ pub fn video_stage_full(
     // gives it; inline, the tiles keep their token size and the grid scrolls
     // vertically.
     if content.fill {
-        let frames: Vec<Option<Arc<RenderImage>>> = content
+        let frames: Vec<Option<VideoPicture>> = content
             .tiles
             .iter()
             .map(|t| if t.camera { image(&t.id) } else { None })
@@ -900,10 +899,7 @@ fn call_grid(count: usize, width: Pixels, height: Pixels) -> VideoGrid {
 /// The call window's grid, sized at layout time to the room it really has
 /// (the chat panel and the window's chrome take some of the window). It is
 /// centred when it fits; a taller one starts at the top and scrolls.
-fn fitted_grid(
-    content: VideoStageContent,
-    frames: Vec<Option<Arc<RenderImage>>>,
-) -> impl IntoElement {
+fn fitted_grid(content: VideoStageContent, frames: Vec<Option<VideoPicture>>) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
             // "+3 more" takes a cell of its own.
@@ -1041,9 +1037,46 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
         .children(full)
 }
 
-/// A decoded frame (BGRA, as GPUI paints) as a tile's image, taking the
-/// buffer as it is: no copy. `None` when the size does not match it.
-pub fn frame_image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
-    let buf = image::RgbaImage::from_raw(width, height, bgra)?;
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+/// A video frame as an element paints it.
+#[derive(Clone, Debug)]
+pub enum VideoPicture {
+    /// BGRA, uploaded to the sprite atlas. The host drops it from there
+    /// ([`Self::into_image`]) once another frame replaced it.
+    Image(Arc<RenderImage>),
+    /// A YUV pixel buffer the GPU samples where it is and converts while it
+    /// paints: no upload, nothing to drop.
+    #[cfg(target_os = "macos")]
+    Surface(objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>),
+}
+
+impl VideoPicture {
+    /// A BGRA frame, taking the buffer as it is: no copy. `None` when the
+    /// size does not match it.
+    pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
+        let buf = image::RgbaImage::from_raw(width, height, bgra)?;
+        let image = RenderImage::new(vec![image::Frame::new(buf)]);
+        Some(Self::Image(Arc::new(image)))
+    }
+
+    /// What the host has to drop from the atlas when this picture goes.
+    pub fn into_image(self) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Image(image) => Some(image),
+            #[cfg(target_os = "macos")]
+            Self::Surface(_) => None,
+        }
+    }
+
+    /// Fills its parent with the picture, cut at the parent's edges.
+    pub fn element(self, fit: ObjectFit) -> gpui::Div {
+        let picture = match self {
+            Self::Image(image) => img(image).size_full().object_fit(fit).into_any_element(),
+            #[cfg(target_os = "macos")]
+            Self::Surface(buffer) => gpui::surface(buffer)
+                .size_full()
+                .object_fit(fit)
+                .into_any_element(),
+        };
+        div().size_full().overflow_hidden().child(picture)
+    }
 }
