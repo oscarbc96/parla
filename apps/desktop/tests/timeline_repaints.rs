@@ -12,9 +12,8 @@ use components::Timeline;
 
 use domain::test_support::{FakeProvider, Op, cid, conv, member, mid, uid};
 use domain::{
-    Block, Capabilities, ContentParser, CustomEmoji, EmojiRef, FileId, FileKind, FileRef, ImageRef,
-    Inline, Message, ProviderError, ProviderEvent, ProviderExt, Reaction, RemoteUrl, RichText,
-    Style,
+    Block, Capabilities, ContentParser, CustomEmoji, EmojiRef, ImageRef, Inline, Message,
+    ProviderError, ProviderEvent, Reaction, RemoteUrl, RichText, Style,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use parla::root_view::{Phase, RootView};
@@ -247,25 +246,6 @@ async fn a_failed_history_page_draws_the_timeline(cx: &mut TestAppContext) {
         "the failure bumped the revision"
     );
     assert!(renders(&r, cx) > before);
-}
-
-fn report(url: Option<&RemoteUrl>) -> FileRef {
-    FileRef {
-        id: FileId(Arc::from("F1")),
-        name: Arc::from("report.pdf"),
-        title: None,
-        mime: Arc::from("application/pdf"),
-        size: 3,
-        kind: FileKind::Pdf,
-        thumbs: Arc::from([]),
-        animated: [].into(),
-        download: url.cloned(),
-        preview: None,
-        video: None,
-        tombstone: false,
-        lines: None,
-        ext: ProviderExt::none(),
-    }
 }
 
 #[gpui::test]
