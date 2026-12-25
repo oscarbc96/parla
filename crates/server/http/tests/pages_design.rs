@@ -8,7 +8,7 @@ use common::apps::{CB, flow};
 use common::auth::*;
 use common::http::{Client, TestServer};
 use serde_json::{Value, json};
-use server_http::store::sql;
+use server_http::store::{Storage, sql};
 
 /// The one style block of a page.
 fn style(body: &str) -> &str {
