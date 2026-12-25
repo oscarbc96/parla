@@ -30,8 +30,7 @@ pub const OPTION_WINDOW: &str = "window";
 pub const OPTION_PASTE: &str = "paste";
 
 /// The docs' step-by-step guide to finding the token and cookie.
-const PASTE_GUIDE_URL: &str =
-    "https://oscarbc96.github.io/parla/docs/sign-in/#paste-a-token-and-cookie";
+const PASTE_GUIDE_URL: &str = "https://justparla.com/docs/sign-in/#paste-a-token-and-cookie";
 
 /// A sign-in text from the provider catalog (namespace `slack`).
 pub(crate) fn text(id: &str) -> SignInText {
