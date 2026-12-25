@@ -120,10 +120,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 La primera ordre compila l'app de navegador i el seu mòdul de trucades a
 `apps/web/dist` (la pàgina de la trucada fa uns 3 MB) i comprova cada
-dependència amb `cargo deny`; la segona els integra. L'antiga funcionalitat
-`guest-page` és un àlies obsolet de `web-client` i desapareixerà a la
-propera versió; fa fallar la compilació si `PARLA_GUEST_PAGE_DIST` està
-definida (ja no es llegeix) o si la compilació no té mòdul de trucades.
+dependència amb `cargo deny`; la segona els integra.
 
 Què cal saber quan la serveixes:
 
