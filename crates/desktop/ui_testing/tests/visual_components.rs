@@ -1710,6 +1710,7 @@ fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app
                 provider_display: Arc::from("Fakechat"),
                 self_user: None,
                 caps: domain::Capabilities::default(),
+                signed_out: false,
             },
             as_user: Some(Arc::from("Marta Vidal")),
             in_app,

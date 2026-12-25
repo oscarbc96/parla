@@ -121,6 +121,10 @@ A session stops working when the cookie expires or when you sign out everywhere.
 Parla marks the workspace as expired, keeps cached messages readable, and makes
 the composer read-only until you sign in again.
 
+If the session had already expired when Parla started, or its credentials are
+missing, opening that workspace shows the sign-in screen instead of its messages.
+If it could not start for another reason, it shows the error.
+
 A banner offers **Sign in again**. On macOS, Parla also shows one notification
 titled "Sign in to the workspace again" for each expiry; click it to bring Parla
 forward and open the sign-in window. Parla cannot refresh the session by itself.

@@ -440,9 +440,11 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-Si una eina necessita un espai de treball i només n'hi ha un de compartit, pots
-ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
-`parla list-workspaces`. La sortida és text llegible per defecte. `--json`
+Si una eina necessita un espai de treball i només n'hi ha un de compartit i a
+punt, pots ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
+`parla list-workspaces`, que també dona el `state` de cada espai: `ready` (a
+punt), `starting` (arrencant), `signed_out` (torna a iniciar la sessió a Parla) o
+`failed` (no ha pogut arrencar). La sortida és text llegible per defecte. `--json`
 imprimeix el resultat estructurat de l'eina, útil per a scripts.
 
 Les crides de la CLI usen la mateixa aplicació en marxa, les mateixes polítiques

@@ -421,9 +421,10 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-If a tool needs a workspace and exactly one workspace is shared, `--workspace`
-may be omitted. With more than one, pass the key shown by
-`parla list-workspaces`. Output is human-readable text by default. `--json`
+If a tool needs a workspace and exactly one shared workspace is ready,
+`--workspace` may be omitted. With more than one, pass the key shown by
+`parla list-workspaces`, which also gives each workspace's `state`: `ready`,
+`starting`, `signed_out` (sign in again in Parla) or `failed`. Output is human-readable text by default. `--json`
 prints the tool's structured result, which is convenient for scripts.
 
 CLI calls use the same running app, workspace policies and limits as every

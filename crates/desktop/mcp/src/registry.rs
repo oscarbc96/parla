@@ -81,7 +81,7 @@ impl ToolSpec {
 pub(crate) const TOOLS: &[ToolSpec] = &[
     read::<ListWorkspacesArgs>(
         "list_workspaces",
-        "List the workspaces the user shared with MCP clients, with whether writes are allowed.",
+        "List the workspaces the user shared with MCP clients, with their state (ready, starting, signed_out or failed) and whether writes are allowed.",
     )
     .examples(&["parla list-workspaces"]),
     read::<ListChannelsArgs>(
