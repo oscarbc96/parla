@@ -11,7 +11,8 @@ lists them under `[patch.crates-io]`; the exact `=` pins stay.
 
 - `gpui-fast/`, `gpui-fast-web/`, `gpui-fast-macos/`: the upstream files, byte for byte, plus the
   Parla patches applied on top (the accessibility bridge for wasm, untracked entity reads,
-  and freeing a closed macOS window's GPU memory; see `patches/`).
+  freeing a closed macOS window's GPU memory, and releasing the layout nodes of a reset
+  list's rows; see `patches/`).
 - `patches/<crate>/NNNN-name.patch`: Parla's changes, applied in order with
   `git apply -p1`, so they are crate-relative (make them with `git diff --relative` from inside
   the crate directory). A patched file gets a `// Modified by the Parla contributors`

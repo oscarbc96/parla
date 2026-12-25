@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: the rows of a reset list do not linger.
 //! Taffy layout nodes retained across frames, and the style fingerprint that decides whether a retained node can be left alone.
 
 use crate::{
@@ -87,6 +88,12 @@ pub(crate) struct LayoutRetention {
     /// How many list rows are being laid out, nested. See
     /// [`RetainedNode::lingers`].
     list_rows: usize,
+    /// The list whose row is being laid out, the outermost one when nested,
+    /// by the layout key its rows are keyed under.
+    row_list: u64,
+    /// The lists reset since their last prepaint, whose old rows are gone for
+    /// good. See [`forget_rows_of_reset_list`].
+    reset_lists: SmallVec<[u64; 2]>,
     /// Nodes another node took a child from. Taffy detaches a child from its
     /// old parent when a new one is given it, so the old parent no longer
     /// holds the tree it was laid out with. Requesting it again writes its
@@ -345,6 +352,9 @@ struct RetainedNode {
     /// moved is laid out again as the list prepaints the row, outside the
     /// row's own layout, and its nodes are still the row's.
     lingers: bool,
+    /// The list the row is of, when `lingers`. See
+    /// [`LayoutRetention::row_list`].
+    list: u64,
 }
 
 /// The measurements Taffy took of one measured node since the node was last
@@ -502,7 +512,10 @@ impl TaffyLayoutEngine {
             return Claim::Unkeyed;
         }
         node.claimed_in_frame = frame;
-        node.lingers |= retention.list_rows > 0;
+        if retention.list_rows > 0 {
+            node.lingers = true;
+            node.list = retention.row_list;
+        }
         retention.claimed_this_frame += 1;
         retention.stats.nodes_reused += 1;
         if retention.open_key_recordings > 0 {
@@ -684,6 +697,7 @@ impl TaffyLayoutEngine {
                 measurement: None,
                 measure_log: None,
                 lingers: retention.list_rows > 0,
+                list: retention.row_list,
             },
         );
         retention.claimed_this_frame += 1;
@@ -1060,9 +1074,12 @@ pub(crate) fn release_unclaimed_nodes(engine: &mut TaffyLayoutEngine) {
         let unstretched_styles = &mut retention.unstretched_styles;
         let robbed_parents = &mut retention.robbed_parents;
         let freed = &mut retention.stats.nodes_freed;
+        let reset_lists = &retention.reset_lists;
         retention.retained.retain(|_, node| {
             if node.claimed_in_frame == frame
-                || node.lingers && frame - node.claimed_in_frame < linger_frames
+                || node.lingers
+                    && frame - node.claimed_in_frame < linger_frames
+                    && !reset_lists.contains(&node.list)
             {
                 return true;
             }
@@ -1075,6 +1092,7 @@ pub(crate) fn release_unclaimed_nodes(engine: &mut TaffyLayoutEngine) {
     }
 
     retention.claimed_this_frame = 0;
+    retention.reset_lists.clear();
     retention.carried_leaves.clear();
     retention.frame += 1;
 }
@@ -1343,10 +1361,27 @@ pub(crate) fn replay_pending_measures(
 /// Runs `f`, laying out a list row: the nodes it claims linger. See
 /// [`RetainedNode::lingers`].
 pub(crate) fn laying_out_list_row<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
-    window.layout_engine.as_mut().unwrap().retention.list_rows += 1;
+    let list = crate::fast::layout_key::prepaint_scope(window);
+    let retention = &mut window.layout_engine.as_mut().unwrap().retention;
+    if retention.list_rows == 0 {
+        retention.row_list = list;
+    }
+    retention.list_rows += 1;
     let result = f(window);
     window.layout_engine.as_mut().unwrap().retention.list_rows -= 1;
     result
+}
+
+/// Notes that the list being prepainted was reset: its rows are others now,
+/// so the nodes of the old ones, which no scrolling back asks for, are
+/// released at the end of this frame unless a new row claims them, instead of
+/// lingering. An app showing one conversation after another in one list would
+/// otherwise hold the rows of all those shown in the last
+/// [`LIST_ROW_NODE_LINGER_FRAMES`], and the tree's storage never shrinks.
+pub(crate) fn forget_rows_of_reset_list(window: &mut Window) {
+    let list = crate::fast::layout_key::prepaint_scope(window);
+    let retention = &mut window.layout_engine.as_mut().unwrap().retention;
+    retention.reset_lists.push(list);
 }
 
 /// Whether a list row is being laid out: see [`laying_out_list_row`].
