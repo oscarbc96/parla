@@ -256,10 +256,6 @@ impl AuditLogView {
         self.workspace.as_ref()
     }
 
-    pub fn tool_filter(&self) -> Option<&str> {
-        self.tool.as_deref()
-    }
-
     pub fn writes_only(&self) -> bool {
         self.writes_only
     }

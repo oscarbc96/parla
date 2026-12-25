@@ -2930,7 +2930,7 @@ impl RootView {
         }
         // The composer runs `composer::Cancel` first and only propagates when it
         // has nothing to close. The timeline's own Escape handlers (actions menu,
-        // "Remind me" presets, inline edit) are key-down listeners that run after
+        // "Remind me" presets) are key-down listeners that run after
         // key bindings: leave the key to them while one is open, and act only
         // when the timeline root itself holds the focus.
         let timeline = chat.timeline.read(cx);

@@ -3,9 +3,9 @@
 //! it drives ([`ClipBackend`], wired by the app, faked in tests) and the
 //! level waveform.
 //!
-//! Nothing here keeps a timer: the backend reports a level for every
-//! [`LEVEL_STEP_MS`] of captured audio, and that report carries the clock,
-//! so the recorder repaints only while audio arrives.
+//! Nothing here keeps a timer: the backend reports a level for every step
+//! of captured audio, and that report carries the clock, so the recorder
+//! repaints only while audio arrives.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -18,9 +18,6 @@ pub const MAX_CLIP_MS: u64 = 5 * 60 * 1000;
 
 /// Bars in the level waveform.
 pub const WAVE_BARS: usize = 40;
-
-/// Captured audio between two level reports.
-pub const LEVEL_STEP_MS: u64 = 100;
 
 /// Level reports that may wait for the UI; more are dropped (the next one
 /// carries the clock again).

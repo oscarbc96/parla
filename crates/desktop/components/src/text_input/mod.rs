@@ -353,10 +353,6 @@ impl TextInput {
         self.buf.selection_generation()
     }
 
-    pub fn is_live_format(&self) -> bool {
-        self.live_format
-    }
-
     /// The style ranges over the text.
     pub fn styles(&self) -> &Styles {
         self.buf.styles()
@@ -592,10 +588,6 @@ impl TextInput {
     /// [`Self::text`] for the host, but never reaches the clipboard or the IME.
     pub fn set_masked(&mut self, on: bool) {
         self.masked = on;
-    }
-
-    pub fn is_masked(&self) -> bool {
-        self.masked
     }
 
     /// Keeps the text on one line: newlines in pasted or committed text become spaces.
