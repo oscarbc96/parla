@@ -12,7 +12,7 @@ use axum::routing::get;
 use protocol::{PermalinkTarget, encode_component};
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, OrgOnly, P};
+use super::extract::{Authed, Org, OrgOnly, P};
 use crate::lang::{Lang, text};
 use crate::state::AppState;
 use crate::store::sql;
@@ -87,7 +87,14 @@ fn hand_over(st: &AppState, org: &str, kind: &str, uuid: &str) -> ApiResult<Resp
 
 /// A page of the mail link, in the language of the request.
 fn page(l: Lang, org: Option<&str>, title: &str, lead: &str, body: &str) -> Response {
-    let mut r = Html(super::pages_ui::shell(l, title, org, false, lead, body)).into_response();
+    let html = super::pages_ui::shell(l, title, org, false, lead, body);
+    // The address carries a token: keep these pages out of search indexes.
+    let html = html.replacen(
+        "<head>",
+        "<head><meta name=\"robots\" content=\"noindex\">",
+        1,
+    );
+    let mut r = Html(html).into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(l.code()));
     h.insert(
@@ -101,19 +108,40 @@ fn esc(s: &str) -> String {
     super::pages_ui::esc(s)
 }
 
+/// A mail link that does not work: the status of `e` on a page, not as JSON.
+async fn failed(st: &AppState, org: &Org, headers: &HeaderMap, e: ApiError) -> Response {
+    let l = crate::lang::for_request(st, org, headers).await;
+    let name = super::org_name(st, org).await;
+    let status = e.into_response().status();
+    let (title, what) = if status == StatusCode::NOT_FOUND {
+        ("p.unsub.bad.title", "p.unsub.bad.text")
+    } else {
+        ("p.unsub.failed.title", "p.unsub.failed.text")
+    };
+    let mut r = page(
+        l,
+        name.as_deref(),
+        text(l, title),
+        &super::pages_ui::tile(super::pages_ui::BAD_LINK),
+        &format!("<p class=\"muted\">{}</p>", esc(text(l, what))),
+    );
+    *r.status_mut() = status;
+    r
+}
+
 /// A link in an email is fetched by mail scanners: `GET` only shows a button.
 pub async fn unsubscribe_page(
     State(st): State<Arc<AppState>>,
     OrgOnly(org): OrgOnly,
     headers: HeaderMap,
     P(token): P<String>,
-) -> ApiResult<Response> {
+) -> Response {
     if !id_ok(&token) {
-        return Err(ApiError::not_found("page"));
+        return failed(&st, &org, &headers, ApiError::not_found("page")).await;
     }
     let l = crate::lang::for_request(&st, &org, &headers).await;
     let name = super::org_name(&st, &org).await;
-    Ok(page(
+    page(
         l,
         name.as_deref(),
         text(l, "p.unsub.ask"),
@@ -122,7 +150,7 @@ pub async fn unsubscribe_page(
             "<form method=\"post\"><button type=\"submit\">{}</button></form>",
             esc(text(l, "p.unsub.button"))
         ),
-    ))
+    )
 }
 
 pub async fn unsubscribe(
@@ -130,15 +158,19 @@ pub async fn unsubscribe(
     OrgOnly(org): OrgOnly,
     headers: HeaderMap,
     P(token): P<String>,
-) -> ApiResult<Response> {
+) -> Response {
     if !id_ok(&token) {
-        return Err(ApiError::not_found("subscription"));
+        return failed(&st, &org, &headers, ApiError::not_found("subscription")).await;
     }
-    st.commit(&org, move |s| sql(s).unsubscribe_email(&token))
-        .await?;
+    if let Err(e) = st
+        .commit(&org, move |s| sql(s).unsubscribe_email(&token))
+        .await
+    {
+        return failed(&st, &org, &headers, e.into()).await;
+    }
     let l = crate::lang::for_request(&st, &org, &headers).await;
     let name = super::org_name(&st, &org).await;
-    Ok(page(
+    page(
         l,
         name.as_deref(),
         text(l, "p.unsub.done.title"),
@@ -147,7 +179,7 @@ pub async fn unsubscribe(
             "<p class=\"muted\">{}</p>",
             esc(text(l, "p.unsub.done.text"))
         ),
-    ))
+    )
 }
 
 pub fn routes() -> Router<Arc<AppState>> {

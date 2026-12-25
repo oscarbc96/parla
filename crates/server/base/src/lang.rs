@@ -964,6 +964,30 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Ya no recibirás notificaciones por correo.",
         "Ja no rebràs notificacions per correu.",
     ),
+    (
+        "p.unsub.bad.title",
+        "This link does not work",
+        "Este enlace no funciona",
+        "Aquest enllaç no funciona",
+    ),
+    (
+        "p.unsub.bad.text",
+        "It may be incomplete or out of date. You can change email notifications in the app.",
+        "Puede que esté incompleto o caducado. Puedes cambiar las notificaciones por correo en la aplicación.",
+        "Pot ser que sigui incomplet o caducat. Pots canviar les notificacions per correu a l'aplicació.",
+    ),
+    (
+        "p.unsub.failed.title",
+        "Something went wrong",
+        "Algo ha fallado",
+        "Alguna cosa ha fallat",
+    ),
+    (
+        "p.unsub.failed.text",
+        "Your settings did not change. Try the link again in a moment.",
+        "Tus ajustes no han cambiado. Vuelve a probar el enlace en un momento.",
+        "La configuració no ha canviat. Torna a provar l'enllaç d'aquí a una estona.",
+    ),
     // ---- mail
     (
         "m.invite.subject",
