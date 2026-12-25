@@ -255,16 +255,20 @@ async fn notices_carry_a_status_icon() {
 async fn the_unsubscribe_pages_are_styled() {
     let srv = start().await;
     let c = Client::raw(&srv.base, "");
-    for r in [
-        c.get("/v1/unsubscribe/abc").await,
-        c.post_json("/v1/unsubscribe/wrong-token", &json!({})).await,
+    // The question, and both ways a link can be wrong: no raw JSON.
+    for (status, r) in [
+        (200, c.get("/v1/unsubscribe/abc").await),
+        (404, c.get("/v1/unsubscribe/not.a.token").await),
+        (404, c.post_json("/v1/unsubscribe/wrong-token", &json!({})).await),
+        (404, c.post_json("/v1/unsubscribe/not.a.token", &json!({})).await),
     ] {
-        if r.status == 404 {
-            continue;
-        }
         let body = String::from_utf8_lossy(&r.body).into_owned();
+        assert_eq!(r.status, status, "{body}");
+        let kind = r.headers["content-type"].to_str().unwrap();
+        assert!(kind.starts_with("text/html"), "{kind} {body}");
         assert!(style(&body).contains("--bg-app"), "{body}");
         assert!(body.contains("class=\"card\""), "{body}");
+        assert!(body.contains("content=\"noindex\""), "{body}");
         let csp = r.headers["content-security-policy"].to_str().unwrap();
         assert!(csp.contains("style-src 'sha256-"), "{csp}");
     }

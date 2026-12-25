@@ -256,17 +256,24 @@ async fn the_unsubscribe_link_turns_mail_off_and_nothing_else() {
     assert!(String::from_utf8_lossy(&page.body).contains("<form"));
     let boot = serde_json::to_value(b.bootstrap().await).unwrap();
     assert_eq!(boot["prefs"]["email_notifications"]["mode"], "mentions");
-    anon.post_json(url.strip_prefix(&srv.base).unwrap(), &json!({}))
-        .await
-        .expect(200);
+    let done = anon
+        .post_json(url.strip_prefix(&srv.base).unwrap(), &json!({}))
+        .await;
+    done.expect(200);
+    let done = String::from_utf8_lossy(&done.body).into_owned();
+    assert!(done.contains("class=\"status ok\""), "{done}");
+    assert!(done.contains("You will not get notification emails"), "{done}");
+    assert!(done.contains("content=\"noindex\""), "{done}");
     let boot = serde_json::to_value(b.bootstrap().await).unwrap();
     assert_eq!(boot["prefs"]["email_notifications"]["mode"], "off");
     // Alice is untouched; a wrong token is a 404.
     let boot = serde_json::to_value(a.bootstrap().await).unwrap();
     assert_eq!(boot["prefs"]["email_notifications"]["mode"], "mentions");
-    anon.post_json("/v1/unsubscribe/wrong-token", &json!({}))
-        .await
-        .expect_error(404, ErrorCode::NotFound);
+    let wrong = anon
+        .post_json("/v1/unsubscribe/wrong-token", &json!({}))
+        .await;
+    wrong.expect(404);
+    assert!(String::from_utf8_lossy(&wrong.body).contains("class=\"card\""));
 }
 
 // ------------------------------------------- list items in the digest
