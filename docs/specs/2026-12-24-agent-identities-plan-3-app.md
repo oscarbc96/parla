@@ -41,7 +41,7 @@ The app has no workspace administration today, so the Agents page is the first. 
 | `crates/core/store_sqlite`, `crates/core/store_indexeddb` | Keep `Member.agent` |
 | `crates/providers/native/provider/src/{map,provider}.rs`, `agents.rs` (new) | Mapping and requests |
 | `crates/desktop/components/src/{message_row,profile_panel}.rs` and the other `app_tag` users | Badge, sponsor line, block |
-| `crates/desktop/settings_window/src/agents_page.rs` (new) | Access, roles, sessions, log |
+| `crates/desktop/settings_window/src/agents_page.rs` (new) | Access, roles, sessions |
 | `crates/desktop/settings_window/src/agent_form.rs`, `agent_presets.rs` (new) | Role form; presets without IO |
 | `crates/desktop/settings_window/src/{lib,host}.rs`, `apps/desktop/src/settings_window.rs` | Page, host methods |
 
@@ -108,17 +108,16 @@ pub struct AgentIssuer { pub id: Arc<str>, pub url: Arc<str>, pub label: Arc<str
 pub struct AgentRole { pub id: Arc<str>, pub user: UserId, pub disabled: bool, pub spec: AgentRoleSpec }
 pub struct AgentRoleSpec { /* the fields of plan 1 `RoleSpec`, with domain ids */ }
 pub struct AgentSession { pub run_label: Option<Arc<str>>, pub run_url: Option<Arc<str>>, pub created: i64, pub last_used: Option<i64>, pub expires: i64 }
-pub struct AgentLogEntry { pub at: i64, pub kind: Arc<str>, pub role: Option<Arc<str>>, pub subject: Option<Arc<str>>, pub reason: Option<Arc<str>> }
 pub trait AgentAdmin: Send + Sync {        // ChatProvider::agent_admin(&self) -> Option<&dyn AgentAdmin>, default None
   fn access(&self) -> ..; fn set_access(&self, mode: Option<AgentMode>, guests: Option<bool>) -> ..;
   fn issuers(&self) -> ..; fn save_issuer(&self, id: Option<&str>, i: &AgentIssuer) -> ..; fn delete_issuer(&self, id: &str) -> ..;
   fn roles(&self) -> ..; fn save_role(&self, id: Option<&str>, s: &AgentRoleSpec) -> ..; fn delete_role(&self, id: &str) -> ..;
   fn set_disabled(&self, id: &str, disabled: bool) -> ..; fn sessions(&self, id: &str) -> ..;
-  fn test(&self, role: &str, token: &str) -> ..; fn log(&self) -> ..;
+  fn test(&self, role: &str, token: &str) -> ..;
 }
 ```
 
-Every method returns `BoxFuture<'_, Result<T, ProviderError>>` with the matching type above; `test` returns `Option<Arc<str>>`, the failed check. A separate trait keeps twelve methods out of `ChatProvider`. These answers are never stored on the device.
+Every method returns `BoxFuture<'_, Result<T, ProviderError>>` with the matching type above; `test` returns `Option<Arc<str>>`, the failed check. A separate trait keeps eleven methods out of `ChatProvider`. These answers are never stored on the device.
 
 - [ ] **Step 1: Failing tests:** `each_method_sends_its_route` (table of method, path and body against a local listener), `a_member_has_no_agent_admin`, `an_old_server_has_no_agent_admin`, `a_refusal_keeps_the_server_sentence`, `the_tested_token_is_not_in_debug_output`.
 - [ ] **Step 2:** Run `cargo nextest run -p domain -p native`. Expected: does not compile.
@@ -148,7 +147,6 @@ Agents                                   [workspace, when more than one]
  Roles                                                      [Add role]
    Release agent   for Alice   2 running            [Stop] [...]
    Test agent      for Bob     Stopped              [Allow] [...]
- Recent activity     refusals first line says why; newest 200
 ```
 
 Opening a role shows its running sessions (label, link, started, ends). `...` holds Edit and Delete. Delete says that its messages stay.

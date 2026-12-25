@@ -6,7 +6,7 @@
 
 **Architecture:** A provider-neutral token verifier (`auth/oidc.rs`) feeds the OAuth `jwt-bearer` grant. Issuers, roles and grants live in new tables; each role owns one bot user, and channel access is that bot's ordinary membership plus one store module (`agents.rs`) that answers "may this agent do this here". Access tokens are ordinary bot tokens tied to a role.
 
-**Tech Stack:** Rust, axum, rusqlite and PostgreSQL (both schemas), `ring`, nextest.
+**Tech Stack:** Rust, axum, rusqlite and PostgreSQL (both schemas), `jsonwebtoken`, nextest.
 
 **Spec:** `docs/specs/2026-12-24-agent-identities-design.md` (sections 3, 4, 5, 8; phase 1 of section 9)
 
@@ -17,9 +17,10 @@ This is the first of four plans, each shippable alone: **1 server** (this), **2 
 - Start a fresh branch from `origin/main`. The code on `spike/agent-identities` is a reference: port `oidc.rs`, `Kind::Json` and the test signer and issuer helpers; do not merge the branch.
 - No provider name in server code, only in docs and tests: GitHub, Kubernetes and AWS are claims and a URL.
 - Grant type `urn:ietf:params:oauth:grant-type:jwt-bearer`. Every refusal answers `400 invalid_grant`, "The assertion was not accepted."; the reason goes to the security log only. Tokens never reach a log, an event or an error.
+- Reuse before building. Replay state is `auth_state`, the message limit is the server's `RateLimiter`, group membership is `user_group_members`, the policy hook is `PolicyProvider`, the record is the integration and security logs. Do not add a table, limiter, trait or log beside them.
 - Verifier: RS256 and ES256, algorithm decided by the key, RSA at least 2048 bits, `aud` equal to the server's public URL, 60 s leeway, token at most 16 KiB, no request to an issuer that is not listed.
 - Issuer defaults: `single_use = true`, `max_lifetime_s = 3600` (range 60 to 86400). Role session `ttl_s` 60 to 3600, default 900.
-- Fixed limits, not settings: 32 issuers and 100 roles per workspace, 500 live sessions per role, 20 claims per role, 60 new messages a minute per agent (Task 5). Claims match by exact string only. The limits stop accidents, such as an agent in a loop; they are not a licence check.
+- Fixed limits, not settings: 32 issuers and 100 roles per workspace, 500 live sessions per role, 20 claims per role, 60 new messages at once and then one a second per agent (Task 5). Claims match by exact string only. The limits stop accidents, such as an agent in a loop; they are not a licence check.
 - Agents do not talk with guests unless an admin allows it (`guests`, default `false`). Plain bots do not change.
 - Task 2 creates every table of this plan. A merged migration is never edited, because each merge can ship as a beta. Every table goes into both `migrations/0002_agents.sql` and `migrations_pg/0002_agents.sql`, with `min_binary: 2` and `BINARY_LEVEL = 2`: an older binary would ignore the channel limits.
 - An agent is never an admin. The `admin` scope is refused in a role.
@@ -41,9 +42,9 @@ This is the first of four plans, each shippable alone: **1 server** (this), **2 
 | File (under `crates/server/`) | Responsibility |
 |---|---|
 | `http/src/auth/oidc.rs` (new) | Verify a token against an issuer. Knows nothing of agents |
-| `store/src/agents.rs` (new) | Issuers, roles, grants, sessions, used tokens, access questions |
+| `store/src/agents.rs` (new) | Issuers, roles, grants, sessions, access questions |
 | `store/src/migrations{,_pg}/0002_agents.sql` (new) | Schema |
-| `ext/src/agents.rs` (new) | `AgentPolicy`, the replaceable decision point |
+| `ext/src/policy.rs` | `PolicyProvider` also decides on agents |
 | `http/src/http/agents.rs` (new) | Admin routes and the grant |
 | `http/tests/agents.rs`, `store/tests/agents.rs` (new) | Tests; add each as `mod agents;` in its `it.rs` |
 | `store/src/{ops,convs,people,search,automation,access_logs}.rs` | Call the access questions; new log kinds |
@@ -80,9 +81,10 @@ pub async fn issuer() -> Issuer;
   - `an_unknown_kid_refetches_once_a_minute`: 5 tokens with a new `kid`, at most 2 fetches of `/jwks`.
   - `a_discovery_document_naming_another_issuer_is_refused` (`/liar`).
 - [ ] **Step 2:** Run `cargo nextest run -p server_http -E 'test(/^oidc::/)'`. Expected: does not compile, `Verifier` missing.
-- [ ] **Step 3:** Port the spike's `oidc.rs`, moving the lifetime limit into `IssuerPolicy` and removing `Replay` and `settings`. Move the signer and issuer helpers to `test_support`.
-- [ ] **Step 4:** Run the same command. Expected: all pass.
-- [ ] **Step 5:** Commit `feat(server): verify tokens of outside OIDC issuers`.
+- [ ] **Step 3:** Use `jsonwebtoken` 12 (`default-features = false, features = ["rust_crypto"]`: pure Rust, the same `p256` and `sha2` the server has) for decoding, signature and `exp`, `nbf` and `aud`. The spike did this by hand; do not port that part. Allow only the algorithm of the chosen key, turn `nbf` checking on and set the leeway to 60 s. The library does not check these, so they stay ours: token size, any `crit`, RSA under 2048 bits, `use` and `alg` of the key, `iat`, lifetime, `sub`, `token_key`. If `cargo deny check` refuses the library, stop and ask; do not go back to hand-written code.
+- [ ] **Step 4:** Port the rest of the spike's `oidc.rs` (discovery and the key cache), moving the lifetime limit into `IssuerPolicy` and removing `Replay` and `settings`. Move the signer and issuer helpers to `test_support`.
+- [ ] **Step 5:** Run the same command, then `mise exec -- cargo deny check` in `apps/server`. Expected: all pass.
+- [ ] **Step 6:** Commit `feat(server): verify tokens of outside OIDC issuers`.
 
 ### Task 2: Issuers and roles in the store
 
@@ -102,19 +104,15 @@ CREATE TABLE agent_roles (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, name TEX
 CREATE UNIQUE INDEX agent_roles_bot ON agent_roles(bot);
 CREATE TABLE agent_grants (role TEXT NOT NULL, conversation TEXT NOT NULL, access TEXT NOT NULL,
   PRIMARY KEY (role, conversation));
-CREATE TABLE agent_role_groups (role TEXT NOT NULL, "group" TEXT NOT NULL, kind TEXT NOT NULL,
-  PRIMARY KEY (role, "group", kind));
-CREATE TABLE agent_used_tokens (key TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-CREATE INDEX agent_used_tokens_expires ON agent_used_tokens(expires);
+CREATE TABLE agent_message_groups (role TEXT NOT NULL, "group" TEXT NOT NULL,
+  PRIMARY KEY (role, "group"));                                         -- whom it may message first
 CREATE TABLE agent_sessions (pat TEXT PRIMARY KEY, role TEXT NOT NULL, run_label TEXT, run_url TEXT);
 CREATE INDEX agent_sessions_role ON agent_sessions(role);
-CREATE TABLE agent_counters (agent TEXT PRIMARY KEY, window_start INTEGER NOT NULL,
-  n INTEGER NOT NULL);                                                  -- Task 5: messages this minute
 CREATE TABLE agent_blocks (user TEXT NOT NULL, agent TEXT NOT NULL, created INTEGER NOT NULL,
   PRIMARY KEY (user, agent));                                           -- Task 8
 ```
 
-`agent_role_groups.kind` is `member` (the role belongs to the group) or `message` (it may message that group first).
+The groups a role belongs to are not stored here: its bot is a row in the existing `user_group_members`, and `RoleSpec.groups` is read from and written there. Used tokens go in the existing `auth_state` (Task 4).
 
 **Interfaces**
 
@@ -165,7 +163,8 @@ pub fn update_agent_role(&self, ws, actor, id, spec: RoleSpec) -> Result<Committ
 ```
 
 Rules:
-- `reconcile` makes the bot's channel memberships equal to its listed channels plus the linked channels of its `member` groups. It drops others only for `Listed`. It runs on create, on update, and when a group's channels or members change.
+- `reconcile` makes the bot's channel memberships equal to its listed channels plus the linked channels of the groups its bot is in. Joining is the existing `join_group_channels`; `reconcile` adds what that does not do, the removals. It drops others only for `Listed`. It runs on create, on update, and when a group's channels or members change.
+- Only a workspace admin may add an agent to a user group, even where members manage groups: the group's channels widen the role.
 - `Listed` agents cannot join, create or be invited to channels. `Member` agents read, search and join public channels as a member does; today's plain bots do not change.
 - `require_write` refuses a channel granted as `read`: messages, edits, files, reactions, pins and topic. Direct messages are always writable.
 - `require_first_contact` runs in `open_direct` only when the conversation does not exist yet. A person may always open one with an agent.
@@ -179,7 +178,7 @@ Rules:
   - `a_member_agent_reads_and_joins_public_channels`; and `a_plain_bot_still_cannot_read_unjoined_channels`.
   - `first_contact_follows_the_groups`: `engineers` allowed, another member `Forbidden`, `Nobody` refuses all, and after that member writes first the agent can answer.
   - `a_private_channel_needs_its_member`: an admin outside it gets `NotFound`.
-  - `narrowing_a_role_removes_it_from_the_channel`; `a_channel_added_to_the_group_reaches_the_agent`.
+  - `narrowing_a_role_removes_it_from_the_channel`; `a_channel_added_to_the_group_reaches_the_agent`; `only_an_admin_adds_an_agent_to_a_group`.
 - [ ] **Step 2:** Run the Task 2 command. Expected: the new tests fail on assertions.
 - [ ] **Step 3:** Implement the functions and call them from `require_read`, `join_conversation`, `create_conversation_chain`, `add_members_inner`, `open_direct`, `require_can_post`, the reaction and pin writes, `search.rs:394`, `set_group_channels`, `set_group_members` and `delete_user_group`.
 - [ ] **Step 4:** Run `cargo nextest run -p server_store -p server_http`. Expected: all pass, `bots::` included.
@@ -187,17 +186,17 @@ Rules:
 
 ### Task 4: Assuming a role
 
-**Files:** Create `ext/src/agents.rs`, `http/src/http/agents.rs`, `http/tests/agents.rs`; modify `http/src/http/{auth,mod}.rs`, `store/src/{agents,automation}.rs`, `ext/src/lib.rs`, `http/src/state.rs`.
+**Files:** Create `http/src/http/agents.rs`, `http/tests/agents.rs`; modify `http/src/http/{auth,mod}.rs`, `store/src/{agents,auth_state,automation}.rs`, `ext/src/{lib,policy}.rs`, `http/src/state.rs`.
 
 **Interfaces**
 
 Consumes: `Verifier::verify`, `RoleRow`. Produces:
 
 ```rust
-// ext: the built-in AllowAll is complete; a replacement can only refuse.
+// ext/src/policy.rs: one more method of the existing trait. It can only refuse; the built-in allows.
 pub struct AgentRequest<'a> { pub org: &'a str, pub workspace: &'a str, pub issuer: &'a str, pub subject: &'a str,
   pub role: &'a str, pub scopes: &'a [String], pub ttl_s: u64 }
-pub trait AgentPolicy: Send + Sync + 'static { fn allow(&self, r: &AgentRequest<'_>) -> Result<(), &'static str>; }
+pub trait PolicyProvider { /* adjust, check, and: */ fn check_agent(&self, _r: &AgentRequest<'_>) -> Option<String> { None } }  // Some(reason): security log only
 // store
 pub struct NewSession<'a> { pub role: &'a str, pub token_key: Option<&'a str>, pub token_expires_s: u64,
   pub shown: &'a str, pub hash: &'a str, pub expires_us: u64, pub run_label: Option<&'a str>, pub run_url: Option<&'a str> }
@@ -206,7 +205,7 @@ pub fn open_agent_session(&self, ws: &str, s: NewSession<'_>) -> Result<PatRow>;
 
 Request form: `grant_type`, `assertion`, `workspace`, `role` (its name), optional `run_label` (80 characters) and `run_url` (https, 500). The run fields are the job's own words, so they are stored as unverified. Answer: `access_token`, `token_type`, `expires_in`, `scope`, `user_id`; no refresh token.
 
-`open_agent_session` does everything in one transaction: role enabled, sponsor active, `token_key` unused (`None` when the issuer allows reuse), insert. Task 5 adds the session limit. It also deletes expired rows. The mode is the workspace setting `agent_access`, `off` or `registered`, default `off`.
+`open_agent_session` does everything in one transaction: role enabled, sponsor active, `token_key` unused (`None` when the issuer allows reuse), insert. A used token is an `auth_state` row of kind `agent_token` that expires with the token; split the body of `auth_state_put_new` into a function that takes the open transaction and call that. The hourly job already purges the table. Task 5 adds the session limit. It also deletes expired rows. The mode is the workspace setting `agent_access`, `off` or `registered`, default `off`.
 
 - [ ] **Step 1: Failing tests** in `http/tests/agents.rs`:
   - `a_job_assumes_a_role_and_talks`: exchange, post in `#releases`, message Bob, receive Bob's reply on the socket.
@@ -225,7 +224,7 @@ Request form: `grant_type`, `assertion`, `workspace`, `role` (its name), optiona
 
 ### Task 5: Limits and guests
 
-**Files:** Modify `store/src/{agents,ops,convs}.rs`, `http/src/http/error.rs`; test `store/tests/agents.rs`, `http/tests/agents.rs`.
+**Files:** Modify `store/src/{agents,ops,convs}.rs`, `http/src/http/{limits,call_guests,messages,commands,content_extras}.rs`; test `store/tests/agents.rs`, `http/tests/agents.rs`.
 
 **Interfaces**
 
@@ -233,28 +232,26 @@ Consumes: Task 3 `reach_of` and `require_write`, Task 4 `open_agent_session`. Pr
 
 ```rust
 pub const MAX_AGENT_SESSIONS: u32 = 500;               // live, per role
-pub const AGENT_MESSAGES_PER_MINUTE: u32 = 60;         // per agent, all its sessions together
+pub const AGENT_MESSAGES_PER_MINUTE: u32 = 60;         // per agent, all its sessions together; used by http
 pub fn agent_guests(&self, ws, actor) -> Result<bool>;                 // default false
 pub fn set_agent_guests(&self, ws, actor, allowed: bool) -> Result<()>;
-pub(crate) fn count_message(tx: &mut Tx, agent: &str) -> Result<()>;
 ```
 
 Rules:
 - The guest switch is `agent_guests` in the workspace's `settings_json`. It is the only setting of this task.
-- The counter is a row, not memory, so all sessions and server nodes share it. `count_message` runs in the transaction of the write; a refused or failed write counts nothing. The window is fixed: a row whose `window_start` is 60 s old or more starts again at 0.
-- Only new messages count, not edits or reactions. An idempotent retry does not count twice.
-- Over the limit: `StoreError::Rejected` with code `RateLimited` and `detail` `{retry_after_s}`, answered `429` with `Retry-After`.
+- The message limit is a bucket of the existing `RateLimiter`, keyed by organisation and bot, not by token: 60 at once, then one a second. Use the `take` helper of `http/call_guests.rs`, moved to `http/limits.rs`, and call it beside each `policy_check(.., "post")` when the author is an agent. It lives in memory, so each server node counts apart and a restart starts again: enough to stop a loop.
+- Only new messages count, not edits or reactions. A scheduled message counts when it is scheduled.
+- Over the limit: `429` with `Retry-After` and `detail` `{retry_after_s}`, as the helper already answers.
 - Too many sessions: `400 invalid_grant` like every refusal, reason `too_many_sessions` in the security log.
 - With `agent_guests` false, `require_write` refuses an agent in any conversation that has a guest, channels included, and `open_direct` refuses a conversation that has both an agent and a guest, whoever opens it. `Forbidden`: "Agents cannot write where there are guests. An admin can allow it." Reading is unaffected. The check runs at each write, so a person who becomes a guest counts at once.
 
 - [ ] **Step 1: Failing tests:**
   - `session_501_is_refused_and_expired_ones_do_not_count`.
-  - `message_61_in_a_minute_waits`: two sessions of one role share the 60; `429` with `Retry-After` of 1 to 60; allowed after the clock moves 60 s; a person and a plain bot in the same channel are not limited.
-  - `an_idempotent_retry_is_not_counted`.
+  - `message_61_waits`: two sessions of one role share the 60; with the clock still, the 61st answers `429` with `Retry-After`; allowed after the clock moves 1 s; a person and a plain bot in the same channel are not limited.
   - `guests_are_off_by_default`: agent to guest, guest to agent, and a group conversation with both are `Forbidden`; all work after `set_agent_guests(true)`; a plain member cannot change it.
   - `a_guest_joining_silences_the_agent_there`: the next post is `Forbidden`, history still reads, and posting works after the guest leaves.
 - [ ] **Step 2:** Run `cargo nextest run -p server_store -p server_http -E 'test(/^agents::/)'`. Expected: does not compile, `set_agent_guests` missing.
-- [ ] **Step 3:** Implement. Call `count_message` from `post_message_via` only when `reach_of` is `Some`, so people pay one indexed lookup at most.
+- [ ] **Step 3:** Implement. Check the limit only for agents, so people pay one indexed lookup at most.
 - [ ] **Step 4:** Run the same command, then the PostgreSQL suite. Expected: pass.
 - [ ] **Step 5:** Commit `feat(server): slow down looping agents and keep agents away from guests`.
 
@@ -294,9 +291,9 @@ pub fn end_agent_session(&self, bearer_hash: &str) -> Result<Option<Id>>;       
 
 `Member` gains `#[serde(default, skip_serializing_if = "Option::is_none")] pub agent: Option<AgentInfo>` with `AgentInfo { sponsor: Id, issuer_label: String }`. Capability string `agents`.
 
-Record: the integration log gains `agent_role_created`, `agent_role_changed`, `agent_role_removed`, `agent_stopped`. Exchanges and refusals go to the security log as `agent_session` and `agent_refused`, with org, workspace, issuer, subject, role and reason, so an `EventObserver` receives them. The newest 200 of each workspace are readable at `GET /agent-access/log`.
+Record: the integration log gains `agent_role_created`, `agent_role_changed`, `agent_role_removed`, `agent_stopped`. Exchanges and refusals go to the security log as `agent_session` and `agent_refused`, with org, workspace, issuer, subject, role and reason, so an `EventObserver` receives them. There is no new log route: admins read role changes in the integration log, find why a job is refused with `/agent-roles/test`, and the operator reads refusals in the security log.
 
-- [ ] **Step 1: Failing tests:** `admin_routes_refuse_members_bots_and_tokens_without_admin` (every route in the table); `the_member_list_shows_the_sponsor`; `an_observer_sees_exchanges_and_refusals_without_the_token` (search every field for the assertion and the access token); `the_role_test_names_the_failed_check_and_uses_nothing`; `the_log_keeps_200`; `a_partial_access_change_keeps_the_rest`; and the existing scope-table test, which fails for an unlisted route.
+- [ ] **Step 1: Failing tests:** `admin_routes_refuse_members_bots_and_tokens_without_admin` (every route in the table); `the_member_list_shows_the_sponsor`; `an_observer_sees_exchanges_and_refusals_without_the_token` (search every field for the assertion and the access token); `the_role_test_names_the_failed_check_and_uses_nothing`; `role_changes_are_in_the_integration_log`; `a_partial_access_change_keeps_the_rest`; and the existing scope-table test, which fails for an unlisted route.
 - [ ] **Step 2:** Run the Task 4 command. Expected: fail.
 - [ ] **Step 3:** Implement. Check the role before parsing the body, so a member always gets `403`.
 - [ ] **Step 4:** Write the docs in the three languages, with one custom issuer example, the fixed limits and the guest rule. Do not claim support for a named provider before plan 4.
