@@ -1354,10 +1354,8 @@ async fn polls_run_the_hooks_on_the_question_and_every_option() {
 async fn sending_a_scheduled_message_now_runs_the_hooks() {
     let clk = clock();
     let hook = Arc::new(Words::default());
-    let srv = TestServer::start_built(|_| {}, |b| {
-        b.message_hook(hook.clone()).clock(clk.clone())
-    })
-    .await;
+    let srv =
+        TestServer::start_built(|_| {}, |b| b.message_hook(hook.clone()).clock(clk.clone())).await;
     let a = srv.client("alice").await;
     let g = a.conversation("general").await;
     let send = async |text: &str| {
