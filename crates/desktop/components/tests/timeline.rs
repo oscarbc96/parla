@@ -583,6 +583,50 @@ fn a_conversation_change_cancels_the_pending_delete(cx: &mut TestAppContext) {
     );
 }
 
+/// Browsing shows one conversation after another in one list. The layout nodes
+/// of the rows of those left go with them: GPUI keeps the nodes of rows that
+/// scrolled away for a while, and its node storage never shrinks (PAR-208).
+#[gpui::test]
+fn browsing_conversations_does_not_pile_up_layout_nodes(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(60), false, all_caps());
+    let first = vcx.update(|w, _| w.layout_node_count());
+    let mut most = first;
+    for c in 2..32 {
+        let id = cid(&format!("C{c}"));
+        // Every conversation has its own length, so its last rows, those
+        // shown, are at other places in the list.
+        let messages = (0..60 + c * 40)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(&format!("C{c}"), &ts, "hi");
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect();
+        src.update(vcx, |s, cx| {
+            reduce(
+                &mut s.state,
+                Input::HistoryLoaded {
+                    conversation: id.clone(),
+                    page: HistoryPage {
+                        messages,
+                        has_more: false,
+                        thread_read: None,
+                    },
+                },
+            );
+            cx.notify();
+        });
+        view.update(vcx, |v, cx| v.set_conversation(id, cx));
+        vcx.run_until_parked();
+        most = most.max(vcx.update(|w, _| w.layout_node_count()));
+    }
+    assert!(
+        most < first * 2,
+        "{first} layout nodes for one conversation, {most} at most while browsing"
+    );
+}
+
 #[gpui::test]
 fn capabilities_gate_edit_delete(cx: &mut TestAppContext) {
     let mine = m("2000000.000001", "u1");
