@@ -85,17 +85,15 @@ fn hand_over(st: &AppState, org: &str, kind: &str, uuid: &str) -> ApiResult<Resp
     Ok(r)
 }
 
-fn page(l: Lang, inner: &str) -> Response {
-    let mut r = Html(format!(
-        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-<meta name=\"robots\" content=\"noindex\"><title>{}</title></head><body>{inner}</body></html>",
-        l.code(),
-        esc(text(l, "p.unsub.title"))
-    ))
-    .into_response();
-    r.headers_mut()
-        .insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(l.code()));
+/// A page of the mail link, in the language of the request.
+fn page(l: Lang, org: Option<&str>, title: &str, lead: &str, body: &str) -> Response {
+    let mut r = Html(super::pages_ui::shell(l, title, org, false, lead, body)).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(l.code()));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(super::pages_ui::csp()),
+    );
     r
 }
 
@@ -114,11 +112,14 @@ pub async fn unsubscribe_page(
         return Err(ApiError::not_found("page"));
     }
     let l = crate::lang::for_request(&st, &org, &headers).await;
+    let name = super::org_name(&st, &org).await;
     Ok(page(
         l,
+        name.as_deref(),
+        text(l, "p.unsub.ask"),
+        &super::pages_ui::tile(super::pages_ui::MUTE),
         &format!(
-            "<h1>{}</h1><form method=\"post\"><button type=\"submit\">{}</button></form>",
-            esc(text(l, "p.unsub.ask")),
+            "<form method=\"post\"><button type=\"submit\">{}</button></form>",
             esc(text(l, "p.unsub.button"))
         ),
     ))
@@ -136,11 +137,14 @@ pub async fn unsubscribe(
     st.commit(&org, move |s| sql(s).unsubscribe_email(&token))
         .await?;
     let l = crate::lang::for_request(&st, &org, &headers).await;
+    let name = super::org_name(&st, &org).await;
     Ok(page(
         l,
+        name.as_deref(),
+        text(l, "p.unsub.done.title"),
+        &super::pages_ui::tile(super::pages_ui::OK),
         &format!(
-            "<h1>{}</h1><p>{}</p>",
-            esc(text(l, "p.unsub.done.title")),
+            "<p class=\"muted\">{}</p>",
             esc(text(l, "p.unsub.done.text"))
         ),
     ))

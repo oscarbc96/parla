@@ -96,7 +96,10 @@ async fn the_consent_page_marks_the_scopes_that_reach_further() {
     }
     for s in ["history_read", "chat_write"] {
         let li = row(&page.body, s);
-        assert!(!li.contains("sensitive") && !li.contains("Sensitive"), "{li}");
+        assert!(
+            !li.contains("sensitive") && !li.contains("Sensitive"),
+            "{li}"
+        );
     }
     // Deny comes first, and both answers are full-width buttons.
     let deny = page.body.find("value=\"deny\"").unwrap();
@@ -120,7 +123,9 @@ async fn an_app_that_posts_as_you_is_marked() {
 /// `#rrggbb` of a token, following `{color.x.y}` references.
 fn token(t: &Value, path: &str) -> String {
     let v = path.split('.').fold(t, |v, k| &v[k]);
-    let v = v["$value"].as_str().unwrap_or_else(|| panic!("no token {path}"));
+    let v = v["$value"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no token {path}"));
     match v.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
         Some(r) => token(t, r),
         None => v.to_lowercase(),
@@ -143,10 +148,8 @@ fn rule<'a>(css: &'a str, marker: &str) -> &'a str {
 
 #[tokio::test]
 async fn the_page_colours_and_type_come_from_the_tokens() {
-    let tokens: Value = serde_json::from_str(include_str!(
-        "../../../../docs/design/parla.tokens.json"
-    ))
-    .unwrap();
+    let tokens: Value =
+        serde_json::from_str(include_str!("../../../../docs/design/parla.tokens.json")).unwrap();
     let srv = start().await;
     let page = Browser::new(&srv).get(&authorize_path(&auth_req())).await;
     let css = style(&page.body);
@@ -189,9 +192,8 @@ async fn the_page_colours_and_type_come_from_the_tokens() {
         }
     }
     assert!(css.contains("font:400 14px/1.5 Inter,system-ui,sans-serif"));
-    assert!(css.contains("border-radius:12px"), "card radius");
-    assert!(css.contains("height:44px"), "large buttons");
-    assert!(css.contains("height:40px"), "inputs");
+    assert!(css.contains("border-radius:14px"), "card radius");
+    assert!(css.contains("height:44px"), "inputs and large buttons");
 }
 
 #[tokio::test]
