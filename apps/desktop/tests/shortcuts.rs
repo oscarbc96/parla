@@ -315,3 +315,31 @@ fn the_sheet_shows_workspace_switching_as_one_row() {
         .expect("one row");
     assert_eq!(range.keys, ["\u{2318}", "1\u{2026}9"]);
 }
+
+/// Escape marks a conversation read globally and each context takes it first:
+/// the shipped layering is no conflict.
+#[test]
+fn the_default_keymaps_have_no_conflicts() {
+    for (platform, text) in [
+        (
+            "macos",
+            include_str!("../../../assets/keymaps/default-macos.json"),
+        ),
+        (
+            "linux",
+            include_str!("../../../assets/keymaps/default-linux.json"),
+        ),
+        (
+            "windows",
+            include_str!("../../../assets/keymaps/default-windows.json"),
+        ),
+    ] {
+        let rows = shortcuts::shortcuts(text, "");
+        let hits: Vec<_> = rows
+            .iter()
+            .filter(|r| shortcuts::in_conflict(&rows, r))
+            .map(|r| (&r.action, &r.keystrokes, &r.context))
+            .collect();
+        assert!(hits.is_empty(), "{platform}: {hits:?}");
+    }
+}

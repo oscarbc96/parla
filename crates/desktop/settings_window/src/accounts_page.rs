@@ -242,6 +242,9 @@ impl SettingsView {
                                         .truncate()
                                         .text_size(metrics::FONT_SIZE_MD)
                                         .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                        .debug_selector(move || {
+                                            format!("settings-account-{i}-name")
+                                        })
                                         .child(account.name.to_string()),
                                 )
                                 .child({
