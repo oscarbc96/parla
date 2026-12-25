@@ -1634,7 +1634,6 @@ dependencies = [
  "uuid",
  "web-time",
  "write_confirm",
- "zeroize",
 ]
 
 [[package]]
@@ -6498,7 +6497,6 @@ dependencies = [
  "dirs 7.0.0",
  "domain",
  "futures",
- "governor",
  "insta",
  "interprocess",
  "jiff",
@@ -6867,7 +6865,6 @@ dependencies = [
  "log",
  "native",
  "protocol",
- "reqwest",
  "send_wrapper",
  "serde",
  "serde_json",
@@ -8658,7 +8655,6 @@ dependencies = [
  "i18n",
  "image",
  "jiff",
- "log",
  "lru",
  "minisign",
  "minisign-verify",
@@ -10367,7 +10363,6 @@ dependencies = [
  "gpui-fast",
  "i18n",
  "jiff",
- "log",
  "mcp",
  "plugin_runtime",
  "semver",
@@ -10448,12 +10443,9 @@ dependencies = [
 name = "sign_in_api"
 version = "0.0.32"
 dependencies = [
- "domain",
- "futures",
  "gpui-fast",
  "i18n",
  "raw-window-handle",
- "settings",
  "sign_in",
  "themes",
 ]
@@ -10630,7 +10622,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
  "url",
  "wiremock",
  "zeroize",
@@ -10640,9 +10631,7 @@ dependencies = [
 name = "slack_auth"
 version = "0.0.32"
 dependencies = [
- "cookie",
  "futures",
- "reqwest",
  "serde",
  "serde_json",
  "settings",
@@ -10652,7 +10641,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
  "url",
  "web_view",
  "wiremock",
@@ -10708,7 +10696,6 @@ dependencies = [
  "redact",
  "regex",
  "serde_json",
- "tempfile",
  "url",
 ]
 

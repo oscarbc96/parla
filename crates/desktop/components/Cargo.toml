@@ -30,7 +30,6 @@ test-support = []
 [dependencies]
 domain.path = "../../core/domain"
 client_plugin_view.path = "../../plugins/client_plugin_view"
-zeroize.workspace = true
 web-time.workspace = true
 themes.path = "../themes"
 media = { path = "../media", default-features = false }

@@ -79,7 +79,6 @@ lto = false
 
 [dependencies]
 protocol.workspace = true
-server_base.workspace = true
 server_http.workspace = true
 parla_server_ext.workspace = true
 serde.workspace = true
@@ -88,44 +87,29 @@ tokio = { workspace = true, features = ["fs", "io-util", "process"] }
 axum.workspace = true
 futures-util.workspace = true
 rusqlite = { version = "0.44", features = ["bundled", "trace", "functions", "backup"] }
-uuid = { version = "1", features = ["v7", "v4"] }
 sha2 = "0.11"
-serde_urlencoded = "0.7"
 jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-hmac = "0.13"
-sha1 = "0.11"
-getrandom = "0.4"
 url = "2"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bytes = "1"
-postgres = { version = "0.19", default-features = false }
-# `std` carries the deadline (`Instant`) support the merge budget needs.
 # Call media (spec 8.6): the wire format of the relay, pinned exactly to 9.0.0, the types of
 # videocall-client 7 that the guest call page and the browser call module run on, and WebTransport.
 videocall-types = "=9.0.0"
-web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
 
 [dev-dependencies]
 # Used by the tests that build PDFs, zip files and signal child processes.
-lopdf = { version = "0.48", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"
 server_conformance = { path = "../../crates/server/conformance" }
 test_support = { workspace = true, features = ["http"] }
-proptest = { version = "1", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form"] }
 tokio-tungstenite = "0.30"
 futures = "0.3"
-# A self-signed certificate made at test time, never committed.
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 # Real MLS output (openmls through the clients' own crate) for the E2EE parser and
 # route tests. A dev-dependency only: the server itself has no MLS library (D 6.5).
 call_crypto = { path = "../../crates/core/call_crypto" }
