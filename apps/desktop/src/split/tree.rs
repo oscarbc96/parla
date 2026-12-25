@@ -164,25 +164,26 @@ struct Saved {
 }
 
 impl TryFrom<Saved> for Tree {
+    /// A code, not prose: it only reaches serde's error.
     type Error = &'static str;
 
     fn try_from(saved: Saved) -> Result<Self, Self::Error> {
         let mut panes = Vec::new();
         saved.root.leaves(&mut panes);
         if panes.len() > MAX_PANES {
-            return Err("too many panes");
+            return Err("too-many-panes");
         }
         if (1..panes.len()).any(|i| panes[..i].contains(&panes[i])) {
-            return Err("repeated pane id");
+            return Err("repeated-pane-id");
         }
         if !panes.contains(&saved.focused) || saved.zoomed.is_some_and(|id| !panes.contains(&id)) {
-            return Err("unknown focused or zoomed pane");
+            return Err("unknown-focused-or-zoomed-pane");
         }
         if panes.iter().any(|id| id.0 >= saved.next_id) {
-            return Err("next pane id already used");
+            return Err("next-pane-id-already-used");
         }
         if !saved.root.ratios_valid() {
-            return Err("ratio out of range");
+            return Err("ratio-out-of-range");
         }
         Ok(Self {
             root: saved.root,
