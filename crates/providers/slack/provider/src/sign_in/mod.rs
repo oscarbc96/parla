@@ -334,7 +334,11 @@ impl SlackSignIn {
     /// bar, right of the side panel and above the note: now, and again on every
     /// later [`SignIn::layout_window`].
     #[cfg(any(test, target_os = "macos"))]
-    fn install_layout(&self, window: &dyn HostWindow, set_bounds: impl Fn(sign_in::Rect) + 'static) {
+    fn install_layout(
+        &self,
+        window: &dyn HostWindow,
+        set_bounds: impl Fn(sign_in::Rect) + 'static,
+    ) {
         let top_inset = self.top_inset.get();
         // Read on every pass: the host reports its pane once it has drawn the
         // waiting page, after the window has opened.
@@ -821,10 +825,10 @@ impl slack_auth::webview::TeamLookup for HandoffLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
-    use sign_in::{Rect, SignInInsets};
     use futures::StreamExt as _;
+    use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
+    use sign_in::{Rect, SignInInsets};
     use sign_in::{RefreshOutcome, WorkspaceChoice};
     use slack_auth::webview::testing::{C2, CONFIG2, FakeWebview, dcookie, scripted};
     use slack_auth::webview::{CaptureFailure, TeamOutcome};
@@ -880,7 +884,9 @@ mod tests {
         sign_in.set_top_inset(32.0);
         let frames: std::rc::Rc<std::cell::RefCell<Vec<Rect>>> = Default::default();
         let sink = frames.clone();
-        sign_in.install_layout(&FakeWindow(1100.0, 700.0), move |r| sink.borrow_mut().push(r));
+        sign_in.install_layout(&FakeWindow(1100.0, 700.0), move |r| {
+            sink.borrow_mut().push(r)
+        });
 
         // The waiting page is drawn after the window opened.
         sign_in.set_window_insets(SignInInsets {

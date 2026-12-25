@@ -713,11 +713,8 @@ impl SignIn for WebHost {
     }
     fn layout_window(&self, window: &dyn HostWindow) {
         // The test window has no titlebar strip above the page.
-        self.frame.set(Some(overlay_bounds(
-            window.size(),
-            0.0,
-            self.insets.get(),
-        )));
+        self.frame
+            .set(Some(overlay_bounds(window.size(), 0.0, self.insets.get())));
     }
     fn sign_out(&self, ws: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
         Waiting.sign_out(ws)
