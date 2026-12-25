@@ -769,6 +769,30 @@ fn dragging_the_scrollbar_thumb_scrolls(cx: &mut TestAppContext) {
     assert!(scroll_y(&i, vcx) < bottom, "{:?}", scroll_y(&i, vcx));
 }
 
+/// The thumb is a pill in the theme's thumb colour, not a square grey bar.
+#[gpui::test]
+fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
+    let (_, vcx, _) = full(cx);
+    let b = input_bounds(vcx);
+    vcx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    vcx.run_until_parked();
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // The thumb is the only quad in the inset right of the text.
+    let thumbs: Vec<_> = quads
+        .iter()
+        .filter(|q| {
+            q.bounds.origin.x.0 >= b.right().as_f32() * scale && q.bounds.size.height.0 > 0.0
+        })
+        .collect();
+    assert_eq!(thumbs.len(), 1, "{thumbs:?}");
+    let thumb = thumbs[0];
+    assert_eq!(
+        thumb.corner_radii.top_left.0,
+        thumb.bounds.size.width.0 / 2.0,
+        "{thumb:?}"
+    );
+}
+
 struct InScroller {
     input: Entity<TextInput>,
     outer: gpui::ScrollHandle,
