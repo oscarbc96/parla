@@ -2,7 +2,7 @@
 
 The in-house chat server for Parla. Design: `docs/specs/2026-11-20-server-design.md`.
 Wire protocol: `docs/providers/native/protocol.md`.
-Self-hosting guide: the Server section of the site docs, https://oscarbc96.github.io/parla/docs/server/ (source `site/content/docs/server/`).
+Self-hosting guide: the Server section of the site docs, https://justparla.com/docs/server/ (source `site/content/docs/server/`).
 
 This directory is its own cargo workspace, separate from the client, with its
 own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.

@@ -23,7 +23,7 @@ use i18n::Translate as _;
 
 /// Where the onboarding footer's Privacy link goes. Keep in step with
 /// `apps/desktop/src/about.rs`.
-pub const PRIVACY_URL: &str = "https://oscarbc96.github.io/parla/docs/privacy/";
+pub const PRIVACY_URL: &str = "https://justparla.com/docs/privacy/";
 /// The licence the product ships under (the footer's "Licence MPL-2.0").
 pub const LICENCE_URL: &str = "https://mozilla.org/MPL/2.0/";
 
