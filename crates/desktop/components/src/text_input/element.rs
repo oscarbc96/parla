@@ -1335,6 +1335,7 @@ impl Element for TextElement {
         }
         laid.origin = bounds.origin - point(px(0.0), scroll_y);
         self.input.update(cx, |i, cx| {
+            i.layout_writes += 1;
             let overflowed = i.scroll.get().max() > px(0.0);
             i.scroll.set(ScrollState {
                 y: scroll_y,

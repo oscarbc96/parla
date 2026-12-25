@@ -815,3 +815,28 @@ fn wheel_over_a_full_input_does_not_scroll_its_parent(cx: &mut TestAppContext) {
         assert_eq!(outer.offset().y, px(0.), "after {dy}");
     }
 }
+
+/// GPUI records every entity update made while drawing as a write, and a view
+/// that holds the input pays an allocation for it on each redraw.
+#[gpui::test]
+fn redrawing_an_unchanged_input_does_not_write_to_it(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    let writes = |vcx: &mut VisualTestContext| i.read_with(vcx, |t, _| t.layout_writes_for_test());
+    let tall = "line\n".repeat(40);
+    for text in ["", "hello", tall.as_str()] {
+        i.update(vcx, |t, cx| t.set_text(text, cx));
+        vcx.run_until_parked();
+        let (before, renders) = i.read_with(vcx, |t, _| {
+            (t.layout_writes_for_test(), t.renders_for_test())
+        });
+        for _ in 0..3 {
+            vcx.update(|_, cx| cx.refresh_windows());
+            vcx.run_until_parked();
+        }
+        assert!(
+            i.read_with(vcx, |t, _| t.renders_for_test()) >= renders + 3,
+            "the input was redrawn"
+        );
+        assert_eq!(writes(vcx), before, "{} bytes of text", text.len());
+    }
+}
