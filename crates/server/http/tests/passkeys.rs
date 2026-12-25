@@ -891,6 +891,9 @@ async fn the_management_page_registers_renames_and_removes() {
     assert_eq!(list["items"][0]["name"], "Phone");
     let page = t.b.get("/security/passkeys").await;
     assert!(page.body.contains("Phone"));
+    if let Ok(d) = std::env::var("PARLA_SHOTS") {
+        std::fs::write(format!("{d}/passkeys.html"), &page.body).unwrap();
+    }
     let id = B64.encode(&a.id);
     // Rename and remove with plain forms.
     let p =
