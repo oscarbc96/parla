@@ -1065,7 +1065,13 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
 /// The live call's card while you are in that call: "In call" and Open.
 fn live_call_card_in_call() -> Scenario {
     let mut s = live_call_awareness("live_call_card_in_call", true);
-    s.call = call_bar("live_call_card_in_call", true).call;
+    // The bar counts the same three people as the card.
+    s.call = call_bar("live_call_card_in_call", true)
+        .call
+        .map(|c| components::CallBarModel {
+            participants: 3,
+            ..c
+        });
     s
 }
 

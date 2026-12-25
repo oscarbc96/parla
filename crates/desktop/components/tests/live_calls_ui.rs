@@ -405,6 +405,10 @@ fn the_card_of_the_call_you_are_in_opens_it_instead_of_joining() {
     assert_eq!(c.heading, "Call in #general");
     assert_eq!(c.pill.as_deref(), Some("IN CALL"));
     assert!(c.live, "the call is still live");
+    // The wider pill and button take the avatars' room, so the channel's name
+    // stays readable in a narrow window; the detail line has the count.
+    assert!(c.people.is_empty() && c.more.is_none());
+    assert_eq!(c.detail, "2 here");
     assert_eq!(
         c.join,
         Some(("Open".into(), CallAction::OpenLiveCall(cid("C1"))))

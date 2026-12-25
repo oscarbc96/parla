@@ -132,6 +132,12 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                     detail([lasted, joined]),
                 )
             };
+            // The call bar and window show who is there; without the avatars
+            // the wider pill and button leave the heading its room.
+            let (people, more) = match here {
+                LiveCallHere::Out => (people, more),
+                _ => (Vec::new(), None),
+            };
             CallNode {
                 heading,
                 pill: live.then(|| match here {
@@ -211,7 +217,8 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
 /// (success tint while live, sunken once ended), the heading with the LIVE
 /// pill, the detail line, an overlapping avatar stack and Join. A live call
 /// takes the success border with a soft success glow and a success Join
-/// button; the call this device is in has an outlined Open instead. `id` gives the button its element id.
+/// button; the call this device is in has an outlined Open and no avatars
+/// instead. `id` gives the button its element id.
 pub(crate) fn render_call(
     n: &CallNode,
     c: RichColors,
