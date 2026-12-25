@@ -25,6 +25,13 @@ fn setup(cx: &mut TestAppContext) -> Fixture {
 }
 
 fn setup_with(cx: &mut TestAppContext, caps: domain::Capabilities) -> Fixture {
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     provider.add_conversation(conv("C1", "general"));
     provider.add_conversation(conv("C2", "random"));
