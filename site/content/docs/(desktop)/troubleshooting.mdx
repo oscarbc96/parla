@@ -7,7 +7,7 @@ description: Fix common problems with sign-in, notifications, the cache, search,
 
 Desktop notifications on macOS need the app bundle. Build and run Parla with
 `mise run run` or `mise run bundle`, not the plain binary. See
-[Install](/parla/docs/install/).
+[Install](/docs/install/).
 
 Also check that desktop notifications are not set to **Nothing**, that the
 conversation is not muted, that quiet hours are not active and that the
@@ -17,7 +17,7 @@ at does not notify.
 ## I cannot sign in
 
 If your identity provider refuses the embedded sign-in window, use **Paste token
-and cookie** instead. See [Sign in](/parla/docs/sign-in/).
+and cookie** instead. See [Sign in](/docs/sign-in/).
 
 If Parla says no workspace was found, sign in to the workspace in the window
 until its page opens, then try again. If a workspace needs SSO or two-factor,
@@ -93,7 +93,7 @@ If a camera or a shared screen does not work, use **Open in browser**. Parla
 sends your camera from macOS and Linux and shares your screen from macOS,
 Windows and Linux; on Linux both need Cisco's OpenH264, and a platform that
 cannot send something still joins the call. See
-[Calls](/parla/docs/calls/) for the controls and permissions.
+[Calls](/docs/calls/) for the controls and permissions.
 
 ## Windows warns about the installer
 
@@ -105,13 +105,13 @@ Download it only from
 
 Signing will not end the warnings at once. SmartScreen also rates reputation,
 which builds as more people install signed releases. See the
-[code signing policy](/parla/docs/code-signing/).
+[code signing policy](/docs/code-signing/).
 
 ## An update fails
 
 Parla leaves the installed app untouched and says which step failed. Choose
 **Try again**, or **Download** to get the release by hand. Parla never installs a
-package whose signature does not match. See [Updates](/parla/docs/updates/).
+package whose signature does not match. See [Updates](/docs/updates/).
 
 If the notice says macOS blocked Parla from replacing itself, open System
 Settings, Privacy & Security, App Management, turn Parla on, and click **Try
@@ -128,7 +128,7 @@ Choose **Open plugin settings** to look at the plugin in Settings, Plugins,
 where you can update or uninstall it, or **Turn it back on** to try it again.
 If Parla closes again while loading it, it is turned off again. The log names
 the plugin, and a crash report may also be waiting; see
-[Settings](/parla/docs/settings/).
+[Settings](/docs/settings/).
 
 ## Where are the logs and diagnostics?
 
@@ -149,7 +149,7 @@ support it.
 
 No. Parla talks to the chat service with your session. The project runs no
 servers for Parla and receives no message data. See
-[Privacy](/parla/docs/privacy/).
+[Privacy](/docs/privacy/).
 
 ### Do I need to create an app or ask an admin?
 
@@ -166,7 +166,7 @@ switch with the rail, `cmd-1` to `cmd-9` or the quick switcher.
 
 The code targets macOS, Windows and Linux. GitHub Releases has packages for all
 three; the Windows and Linux ones are not code-signed (see
-[Install](/parla/docs/install/)). macOS is the supported platform for now, and
+[Install](/docs/install/)). macOS is the supported platform for now, and
 some features depend on macOS.
 
 ### Does Parla support video calls?
@@ -174,12 +174,12 @@ some features depend on macOS.
 Parla carries call audio on every platform. It sends your camera from macOS
 and Linux and shares your screen from macOS, Windows and Linux; every platform
 receives video, and Linux needs Cisco's OpenH264. Sending your camera has not
-been checked on a live call yet. See [Calls](/parla/docs/calls/).
+been checked on a live call yet. See [Calls](/docs/calls/).
 
 ### Is my local data encrypted?
 
 Each workspace's local database is encrypted, and its key is in the operating
 system keychain. Cached images and other files may be stored unencrypted, so keep
-full-disk encryption on. See [Privacy](/parla/docs/privacy/).
+full-disk encryption on. See [Privacy](/docs/privacy/).
 
-Next: [Privacy](/parla/docs/privacy/).
+Next: [Privacy](/docs/privacy/).

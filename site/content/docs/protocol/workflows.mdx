@@ -52,7 +52,7 @@ created, updated }`. `state` is `draft`, `published` or `inactive`;
   when it is published: at most 20 steps and 64 KiB of JSON, unknown fields and types are `400`, and the message names the path (`steps[2].to`).
   At most 100 workflows per workspace (`413 too_large`).
 - **Who.** Workspace owners and admins create workflows; a plain member may
-  when the workspace permission `create_workflows` ([§11](/parla/docs/protocol/administration/)) is `members`
+  when the workspace permission `create_workflows` ([§11](/docs/protocol/administration/)) is `members`
   (default `admins`; `403 forbidden`, `detail.policy` `create_workflows`
   otherwise; also in `policies.can`). Guests and bots may not. The owner and
   workspace admins list, read, change, publish, unpublish, run and delete a
@@ -77,16 +77,16 @@ created, by, trigger, steps }`, newest first. `POST
 description }] }`, the published manual workflows the caller may start in
     that conversation, for a client's shortcut menu.
   - `schedule`: `{ kind, at }` (one run, at a time in microseconds) or `{
-kind, recurrence }` with `recurrence` one of `daily`, `weekly`, `monthly`, `yearly` or `weekdays` (as in [§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)); recurring
-    times are read in the **owner's time zone** ([§9.1](/parla/docs/protocol/people/), or the workspace
-    default). The scheduler ([§5.6](/parla/docs/protocol/authentication/#failure)) runs them; a missed run during downtime is
+kind, recurrence }` with `recurrence` one of `daily`, `weekly`, `monthly`, `yearly` or `weekdays` (as in [§9.4.1](/docs/protocol/kept-lists/#kept-list-rules)); recurring
+    times are read in the **owner's time zone** ([§9.1](/docs/protocol/people/), or the workspace
+    default). The scheduler ([§5.6](/docs/protocol/authentication/#failure)) runs them; a missed run during downtime is
     run once when the server returns.
   - `member_joined`: `{ kind, conversation }`; fires when a person other than a
     bot becomes a member of that conversation.
   - `reaction_added`: `{ kind, conversation, emoji? }`; fires when someone adds
     a reaction (any, or the named one) to a message there.
   - `message_posted`: `{ kind, conversation, phrase }`; fires when a message
-    contains the phrase as a whole phrase, ignoring case (the rule of [§9.9.5](/parla/docs/protocol/automation/#automatic-replies)).
+    contains the phrase as a whole phrase, ignoring case (the rule of [§9.9.5](/docs/protocol/automation/#automatic-replies)).
   - `channel_created` (capability `workflow_actions`): `{ kind }`; fires when
     a **public** channel is created in the workspace (never for private
     channels, direct or group conversations) by a person; the owner must be
@@ -103,7 +103,7 @@ kind, recurrence }` with `recurrence` one of `daily`, `weekly`, `monthly`, `year
 /v1/workflow-hooks/{secret}` needs no other credential, takes a JSON object
     of the declared variables (strings of at most 1000 characters; undeclared
     names are ignored) and answers `202 { run }`, or `404` for an unknown or
-    unpublished secret. Webhook calls are limited per secret ([§6.7](/parla/docs/protocol/conventions/#rate-limits)).
+    unpublished secret. Webhook calls are limited per secret ([§6.7](/docs/protocol/conventions/#rate-limits)).
 - **Variables.** Text of steps may use `{{name}}`. Built-in: `trigger.kind`,
   `trigger.user` and `trigger.user_handle` (the person who caused the run, if any), `input.{name}` (variables of a manual run), `trigger.conversation`,
   `trigger.message` (the text that matched), `trigger.message_ts` (the timestamp
@@ -125,7 +125,7 @@ kind, recurrence }` with `recurrence` one of `daily`, `weekly`, `monthly`, `year
   - `create_document`: `{ template, title }`; `add_list_row`: `{ list, values }`.
     They act with the owner's rights; an unknown template or list fails the step with `not_found`. When the server has no lists (checked when the step runs), `add_list_row` is recorded `failed` with error `feature_unavailable` and the run goes on.
   - `webhook`: `{ url, body?, map? }` posts JSON (`body` is a template string)
-    through the guarded fetcher of [§15](/parla/docs/protocol/security/#security-considerations) with the same address rules as
+    through the guarded fetcher of [§15](/docs/protocol/security/#security-considerations) with the same address rules as
     subscriptions (`https` only, no private addresses, no redirects, answer
     read up to 64 KiB). `map` is `{ variable: "/json/pointer" }`; each mapped
     value is stored as text of at most 2000 characters, the rest of the answer
@@ -154,7 +154,7 @@ conversation?, message_ts? }` posts `text` as the workflow bot under the
   - `create_channel`: `{ name, private?, topic? }` makes a public (or, with
     `private`, private) channel as the owner would by hand: the owner is its
     creator and member, the owner's channel-creation permission applies
-    (`forbidden`) and the name rules of [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, also for a name that
+    (`forbidden`) and the name rules of [§8.6](/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, also for a name that
     is taken). A definition holds at most 3 `create_channel` steps, both arms
     of an `if` counted (`400`), and one person's workflows create at most 20
     channels an hour (the step then fails `invalid`). The step sets the variables `channel.id` and `channel.name`
@@ -163,10 +163,10 @@ conversation?, message_ts? }` posts `text` as the workflow bot under the
   - `set_topic`: `{ topic, conversation? }` (`conversation` defaults to
     `{{trigger.conversation}}`; `topic` at most 250 characters after
     rendering, else `invalid`; an empty topic clears it) with the owner's
-    rights over the conversation, as `PATCH /conversations/{c}` ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)).
+    rights over the conversation, as `PATCH /conversations/{c}` ([§8.6](/docs/protocol/conversations-and-messages/#managing-conversations)).
   - `add_reaction`: `{ emoji, conversation?, message_ts? }` (defaults as for
     `reply_in_thread`) adds the reaction as the workflow bot. The owner must be
-    a member of the conversation (`forbidden`); the emoji rules of [§8.3](/parla/docs/protocol/conversations-and-messages/#writing)
+    a member of the conversation (`forbidden`); the emoji rules of [§8.3](/docs/protocol/conversations-and-messages/#writing)
     apply (`invalid`). A reaction that is already there is not an error.
   - `update_list_row`: `{ list, row, values }` merges `values` (column id to
     text; text may use variables) into a row of a list the owner may edit, as
@@ -196,7 +196,7 @@ label }` (labels at most 75, values at most 100). With `interactive_elements`
   characters without credentials or white space), `file` (the id of a file the
   submitter may use: their own upload, or a file of a message they can read,
   checked when the form is submitted, else the field is refused; no `initial`)
-  and `rich_text` (a `{ blocks }` of rich text, [§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text): paragraphs, headings,
+  and `rich_text` (a `{ blocks }` of rich text, [§8.7](/docs/protocol/conversations-and-messages/#rich-text): paragraphs, headings,
   quotes, lists, code and dividers, at most 4000 characters of text and 16 KiB;
   card and call blocks are refused). `min`, `max` and `decimal` are `400` on any
   other type, `min` above `max` is `400`. A field may carry `initial` (a
@@ -214,7 +214,7 @@ workflow, name }` and `expires` 24 hours after. The handle is bound to that
   with `detail.fields` `{ field: message }` and the form stays open; a
   success is `200 { ok: true }` and spends the handle (`410 gone` after, or
   after `expires`). `DELETE /forms/{handle}` cancels it (`204`; the run ends
-  `stopped`). The same call and event carry modals ([§9.12](/parla/docs/protocol/apps/#bot-surfaces)): `source.kind` is
+  `stopped`). The same call and event carry modals ([§9.12](/docs/protocol/apps/#bot-surfaces)): `source.kind` is
   then `bot`.
 - **Runs.** `GET /workflows/{id}/runs` (newest first, `{ items, next_cursor }`)
   and `GET /workflows/{id}/runs/{run}` show `{ id, workflow, version, status,
@@ -252,7 +252,7 @@ finished? }` to the owner and admins. `status` is `queued`, `running`,
   `updated`, `deleted`) and `trigger.user`. A change made by a workflow's own
   run (`update_list_row`, `add_list_row`) never starts that workflow; it starts
   others only when they allow automated starts, one level deeper (the depth
-  limit of [§9.11](/parla/docs/protocol/workflows/#workflows) applies).
+  limit of [§9.11](/docs/protocol/workflows/#workflows) applies).
 - **Steps supplied by apps.** A bot registers a step of its own with `POST
 /workflow-steps` `{ name, description?, inputs, outputs }` (a person who
   manages the bot adds `bot`): `201` when new, `200` when it replaces one.
@@ -266,13 +266,13 @@ finished? }` to the owner and admins. `status` is `queued`, `running`,
 - **Using it.** A workflow step `{ type: "app", bot, step, as?, inputs: { name:
 template } }`. Creating, editing or publishing a workflow refuses (`400`) a
   step that is not registered, an input it does not take or a required input
-  that is missing. Steps per definition and run rates are those of [§9.11](/parla/docs/protocol/workflows/#workflows).
+  that is missing. Steps per definition and run rates are those of [§9.11](/docs/protocol/workflows/#workflows).
 - **Running.** When the run reaches the step, inputs are rendered and checked
   against their types (`number` and `boolean` from their text; a `user` must be
   a member, a `channel` one the owner can read); a mismatch fails the step with
   `invalid`, a registration that has gone with `broken`. The run is saved
   `waiting` and holds no thread or timer, only one job due 15 minutes later. The bot gets an `interaction`
-  ([§9.9.4](/parla/docs/protocol/automation/#interactive-messages)) whose `data` is `{ kind: "step_executed", run, step, name, inputs,
+  ([§9.9.4](/docs/protocol/automation/#interactive-messages)) whose `data` is `{ kind: "step_executed", run, step, name, inputs,
 workflow, user, deadline }` (`inputs` typed). A bot that is not
   listening fails the step with `unavailable`. Interactions of different steps
   are not ordered.
@@ -294,7 +294,7 @@ workflow, user, deadline }` (`inputs` typed). A bot that is not
 - **Buttons.** `send_message` takes `buttons: [{ id, label }]` (1 to 5, ids
   of 1 to 64 letters, digits, `_ - .`, distinct, labels 1 to 30). The message
   gets an `actions` block of buttons and the run waits. A click through `POST
-/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/parla/docs/protocol/automation/#interactive-messages)) by any member who can
+/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/docs/protocol/automation/#interactive-messages)) by any member who can
   see the message continues the run (`202 { run }`) with variables
   `button.action`, `button.label`, `button.value` and `button.user`.
   `button.value` is the value the message's button carries (its id); a `value`

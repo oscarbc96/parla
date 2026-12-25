@@ -17,7 +17,7 @@ acceso como segundo factor.
 Los intentos fallidos se limitan por dirección; detrás de un proxy inverso,
 define `server.trusted_proxies` para que la limitación vea la dirección real del
 cliente (consulta
-[Despliegue](/parla/es/docs/server/deployment/#proxies-de-confianza)). El estado
+[Despliegue](/es/docs/server/deployment/#proxies-de-confianza)). El estado
 de la limitación se guarda en la base de datos, así que un reinicio no anula un
 bloqueo. Si no se puede escribir (un disco lleno, una base de datos de solo
 lectura), el inicio de sesión responde `503` en lugar de dejar pasar el intento.
@@ -35,7 +35,7 @@ nadie más puede restablecer la contraseña o el segundo factor de un propietari
 desde la aplicación.
 
 Con el correo configurado (consulta
-[Correo electrónico](/parla/es/docs/server/email/)), el servidor también envía
+[Correo electrónico](/es/docs/server/email/)), el servidor también envía
 enlaces para restablecer la contraseña, códigos de verificación de registro e
 invitaciones.
 
