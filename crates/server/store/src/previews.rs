@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::{Result, StoreError};
 use super::kept::message_updated;
-use super::ops::{self, Tx, i, u};
+use super::ops::{self, i, u};
 use super::sqlite::SqliteStorage;
 use super::types::Committed;
 
