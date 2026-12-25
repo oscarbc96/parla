@@ -3,7 +3,8 @@
 
 use components::IconName;
 use components::keycap::{
-    Glyphs, Piece, RETURN, SHIFT_RETURN, binding_label, glyph_icon, glyph_row, has_glyphs, pieces, search_key, spoken,
+    Glyphs, Piece, RETURN, SHIFT_RETURN, binding_label, glyph_icon, glyph_row, has_glyphs, pieces,
+    search_key, spoken,
 };
 use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
@@ -119,10 +120,7 @@ fn a_capped_row_draws_the_key_caps(cx: &mut TestAppContext) {
 
 #[test]
 fn a_menu_binding_draws_mac_symbols_and_words_elsewhere() {
-    assert_eq!(
-        binding_label("cmd-shift-t", true),
-        "\u{2318}\u{21E7}T"
-    );
+    assert_eq!(binding_label("cmd-shift-t", true), "\u{2318}\u{21E7}T");
     assert_eq!(binding_label("cmd-backspace", true), "\u{2318}\u{232B}");
     assert_eq!(binding_label("ctrl-shift-t", false), "Ctrl Shift T");
     assert_eq!(binding_label("ctrl-backspace", false), "Ctrl Backspace");

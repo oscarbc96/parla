@@ -4645,7 +4645,8 @@ impl PluginEntries {
     }
 }
 
-/// The keys the keymap binds to the action on the timeline ("⌘⇧T"), if any.
+/// The keys the keymap binds to the action on the timeline ("⌘⇧T", or
+/// "Ctrl Shift T" off macOS), if any.
 /// Remind me and Open in new window have no timeline binding of their own.
 fn action_shortcut(
     action: MessageAction,
@@ -4679,7 +4680,10 @@ fn action_shortcut(
     };
     let binding = bindings.last()?;
     let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
-    Some(keys.join(" ").into())
+    Some(crate::keycap::binding_label(
+        &keys.join(" "),
+        os == gpui::OperatingSystem::MacOS,
+    ))
 }
 
 impl<S: TimelineSource + 'static> Focusable for Timeline<S> {
