@@ -74,6 +74,23 @@ impl AccentDefaults {
     }
 }
 
+/// The initials avatar fill of `hue` (0 to 1): the theme's saturation and
+/// lightness, else Parla's (darker in the built-in high contrast themes).
+pub(crate) fn avatar_colour(
+    hue: f32,
+    saturation: Option<f32>,
+    lightness: Option<f32>,
+    high_contrast: bool,
+) -> Hsla {
+    let default = if high_contrast { 0.22 } else { 0.38 };
+    gpui::hsla(
+        hue,
+        saturation.unwrap_or(0.45),
+        lightness.unwrap_or(default),
+        1.0,
+    )
+}
+
 /// Black or white, whichever reads better on `fill`: one of them always
 /// reaches 4.5:1.
 pub(crate) fn black_or_white(fill: Hsla) -> Hsla {

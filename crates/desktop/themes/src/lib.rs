@@ -143,14 +143,12 @@ pub fn rendered_names(cx: &App, sel: &ThemeSelection) -> (String, String) {
 /// A theme file sets `parla.avatar_saturation` and `parla.avatar_lightness`.
 pub fn avatar_fill(hue: f32, theme: &Theme) -> gpui::Hsla {
     let own = theme.parla_overrides();
-    let lightness = own
-        .avatar_lightness
-        .unwrap_or(if theme.kind() == ThemeKind::HighContrast {
-            0.22
-        } else {
-            0.38
-        });
-    gpui::hsla(hue, own.avatar_saturation.unwrap_or(0.45), lightness, 1.0)
+    parla_tokens::avatar_colour(
+        hue,
+        own.avatar_saturation,
+        own.avatar_lightness,
+        theme.kind() == ThemeKind::HighContrast,
+    )
 }
 
 /// Why a theme selection could not be honoured exactly.

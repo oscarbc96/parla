@@ -25,13 +25,15 @@ fn solid(mut c: Hsla) -> Hsla {
 }
 
 /// `want`, lowered until `text` reads at 4.5:1 on `fill` at that strength over
-/// every ground.
+/// every ground. A ground where the theme's own text already reads below that
+/// does not count: no strength fixes it, and zero would hide the selection.
 fn legible(fill: Hsla, want: f32, text: Hsla, grounds: &[Hsla]) -> f32 {
     let mut strength = want;
     while strength > 0.0 {
         let mut top = fill;
         top.a = strength;
-        if grounds.iter().all(|g| contrast(text, over(top, *g)) >= 4.5) {
+        let reads = |g: &Hsla| contrast(text, *g) < 4.5 || contrast(text, over(top, *g)) >= 4.5;
+        if grounds.iter().all(reads) {
             return strength;
         }
         strength -= 0.01;
@@ -96,13 +98,22 @@ impl Theme {
         let own = self.parla_overrides().accents;
         let d = AccentDefaults::of(self.appearance);
         let mut c: ThemeColors = *self.colors();
-        let grounds = [c.background, c.panel_background, c.surface_background];
+        // A file's own values are also held to the raised ground (popovers,
+        // menus, dialogs).
+        let all = [
+            c.background,
+            c.panel_background,
+            c.surface_background,
+            c.elevated_surface_background,
+        ];
+        let custom = own_fill || own.wash.is_some() || own.tint.is_some();
+        let grounds = &all[..if custom { 4 } else { 3 }];
         let mut wash = own.wash.unwrap_or(d.wash);
         let mut tint = own.tint.unwrap_or(d.tint);
         // Only a file's own values can break the pairs below; a theme without
         // them looks as it always has.
-        if own_fill || own.wash.is_some() || own.tint.is_some() {
-            wash = legible(fill, wash, c.text, &grounds);
+        if custom {
+            wash = legible(fill, wash, c.text, grounds);
             tint = legible(fill, tint, c.text, &[c.panel_background]);
         }
         c.element_background = fill;
@@ -116,16 +127,16 @@ impl Theme {
         } else {
             black_or_white(fill)
         };
-        c.text_accent = readable(fill, c.text, &grounds, 4.5);
+        c.text_accent = readable(fill, c.text, grounds, 4.5);
         c.accent_soft = fill;
         c.accent_soft.a = wash;
         // Focus ring: 3:1 against every ground (WCAG non-text contrast).
-        c.border_focused = readable(fill, c.text, &grounds, 3.0);
+        c.border_focused = readable(fill, c.text, grounds, 3.0);
         // Selected row: an opaque tint of the fill, so body text stays readable.
         let mut selected = fill;
         selected.a = tint;
         c.element_selected = over(selected, c.panel_background);
-        let soft = grounds.map(|g| over(c.accent_soft, g));
+        let soft: Vec<Hsla> = grounds.iter().map(|g| over(c.accent_soft, *g)).collect();
         let mut parla = self.parla_overrides();
         parla.accent_soft_text = Some(readable(fill, c.text, &soft, 4.5));
         Theme::new(self.name.clone(), self.appearance, c, *self.status(), parla)

@@ -108,7 +108,13 @@ fn text_on_an_accent_reads_for_any_value(cx: &mut TestAppContext) {
                 contrast(c.text_on_accent, c.element_background) >= 4.5,
                 "{tag}: text on the fill"
             );
-            for ground in [c.background, c.panel_background, c.surface_background] {
+            for ground in [
+                c.background,
+                c.panel_background,
+                c.surface_background,
+                c.elevated_surface_background,
+            ] {
+                assert!(contrast(c.text_accent, ground) >= 4.5, "{tag}: accent text");
                 let soft = over(c.accent_soft, ground);
                 assert!(contrast(soft_text, soft) >= 4.5, "{tag}: soft text");
                 assert!(contrast(c.text, soft) >= 4.5, "{tag}: text on the wash");
@@ -119,6 +125,20 @@ fn text_on_an_accent_reads_for_any_value(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+#[gpui::test]
+fn a_theme_with_faint_text_keeps_a_visible_selection(cx: &mut TestAppContext) {
+    // The theme's own text is under 4.5:1 on its ground: no strength fixes that.
+    let json = family(
+        r##"{ "text": "#657b83", "background": "#fdf6e3", "panel.background": "#fdf6e3",
+            "surface.background": "#fdf6e3", "elevated_surface.background": "#fdf6e3",
+            "accents.ember": "#2a1a6e" }"##,
+        "light",
+    );
+    let (c, _) = active(cx, &json, AccentPreset::Ember);
+    assert!(c.accent_soft.a > 0.0);
+    assert_ne!(c.element_selected, c.panel_background);
 }
 
 #[gpui::test]

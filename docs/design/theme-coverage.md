@@ -49,7 +49,7 @@ The web pages and the mobile apps are outside the scan.
 
 | Group | Gaps | Counted as |
 | --- | --- | --- |
-| [Colours](#colours) | 7 | `colour` |
+| [Colours](#colours) | 6 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
 | [Fonts, weights and line heights](#fonts-weights-and-line-heights) | 26 | `font` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
@@ -58,7 +58,7 @@ The web pages and the mobile apps are outside the scan.
 | [Metrics constants](#metrics-constants) | 347 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **755** | |
+| **Total** | **754** | |
 
 By surface:
 
