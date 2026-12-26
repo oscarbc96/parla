@@ -18,7 +18,9 @@
 //   same safety code (Verify);
 // - the member sends a plain audio packet (the relay drops it) and a sealed one
 //   with a bit flipped (forwarded, refused by each guest);
+// - Ana mutes: Ben's tile of her gets the mark;
 // - Cat joins and is denied: "Nobody let you in";
+// - Dee leaves the waiting room and rejoins;
 // - Ana leaves: "You left the call"; the member removes her leaf and Ben moves
 //   to the new epoch with the member's new code; alice leaves, the call ends
 //   for Ben: "The call has ended".
@@ -413,6 +415,17 @@ try {
   );
   }
 
+  // A muted guest gets a mark on the other's tile, and none before that. It
+  // takes heartbeats, sent every five seconds.
+  const mark = "#tiles figure:not(.self) .muted-mark";
+  check(!(await ben.isVisible(mark)), "Ben: no mute mark on Ana's tile while her microphone is on");
+  await ana.click("#mic");
+  await ben.waitForSelector(mark, { state: "visible", timeout: 30_000 });
+  check(
+    (await ben.getAttribute(mark, "aria-label"))?.endsWith("microphone off") ?? false,
+    "Ben: Ana's tile says her microphone is off",
+  );
+
   for (const [n, p] of [["Ana", ana], ["Ben", ben]] as const) {
     const g = await p.evaluate(() => (window as unknown as { __wk: { generator?: number } }).__wk.generator ?? 0);
     check(g === 0, `${n}: MediaStreamTrackGenerator never constructed (${g})`);
@@ -421,6 +434,18 @@ try {
   await api("POST", `/v1/workspaces/${W}/calls/${CALL}/guests/${await guestId("Cat")}/deny`);
   await cat.waitForSelector("#s-done:not([hidden])", { timeout: 15_000 });
   check((await cat.textContent("#done-msg"))?.startsWith("Nobody let you in") ?? false, "Cat: denied");
+
+  // Leaving the waiting room: the title takes the focus, and Rejoin loads the
+  // join form again.
+  const dee = await guest("Dee");
+  await dee.click("#wait-leave");
+  await dee.waitForSelector("#s-done:not([hidden])", { timeout: 10_000 });
+  check((await dee.textContent("#done-msg")) === "You left the call.", "Dee: left the waiting room");
+  check((await dee.evaluate(() => document.activeElement?.id)) === "done-title", "Dee: the end state has the focus");
+  check((await dee.textContent("#done-action")) === "Rejoin", "Dee: offered to rejoin");
+  await dee.click("#done-action");
+  await dee.waitForSelector("#s-setup:not([hidden])", { timeout: 30_000 });
+  check(true, "Dee: Rejoin shows the join form");
 
   const codeWithAna = memberCode();
   const epochsBefore = memberEvents.filter((e) => e.event === "epoch").length;
