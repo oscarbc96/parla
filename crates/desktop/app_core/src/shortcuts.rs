@@ -192,11 +192,20 @@ pub fn conflict<'a>(
     })
 }
 
-/// Whether live row `row` shares its keys with another action's row.
+/// Whether live row `row` shares its keys with another action's row: in the
+/// same context, or across a global and a context binding when the user made
+/// either one. The default keymap layers contexts over global keys on
+/// purpose (Escape marks read unless something nearer takes it).
 pub fn in_conflict(rows: &[Shortcut], row: &Shortcut) -> bool {
-    row.keystrokes
-        .as_deref()
-        .is_some_and(|k| conflict(rows, k, row).is_some())
+    let Some(keys) = row.keystrokes.as_deref().map(canonical_keys) else {
+        return false;
+    };
+    rows.iter().any(|r| {
+        r.action != row.action
+            && r.keystrokes.as_deref().map(canonical_keys).as_deref() == Some(keys.as_str())
+            && contexts_meet(r.context.as_deref(), row.context.as_deref())
+            && (r.context == row.context || r.source == Source::User || row.source == Source::User)
+    })
 }
 
 /// Contexts where the user types text, so a bare key would be swallowed.
