@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.0.9...client-plugin-github-v0.0.10) (2026-12-26)
+
+
+### Features
+
+* **github:** click a pull request card to open its panel ([#941](https://github.com/oscarbc96/parla/issues/941)) ([83a74a4](https://github.com/oscarbc96/parla/commit/83a74a45037a681f4368a723b5c122a371c7fb5b))
+
+
+### Fixes
+
+* **github:** show only the actions the pull request and your access allow ([#905](https://github.com/oscarbc96/parla/issues/905)) ([2f6cbd2](https://github.com/oscarbc96/parla/commit/2f6cbd27b472a14ef1f037123db3c50b3574e4d7))
+* **github:** show the Unified or Split control on the Files tab only ([#940](https://github.com/oscarbc96/parla/issues/940)) ([3da529d](https://github.com/oscarbc96/parla/commit/3da529daa87e239935cab5c766f0abe47e9da3e6))
+* **github:** tint the whole card on hover and open issues from their card ([#985](https://github.com/oscarbc96/parla/issues/985)) ([a8097a0](https://github.com/oscarbc96/parla/commit/a8097a0b9c7c20150fbaa70e11c7ab59a702fff8))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.1.1...client-plugin-github-v0.0.9) (2026-12-12)
 
 
