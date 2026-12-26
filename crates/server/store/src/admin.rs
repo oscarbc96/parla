@@ -464,6 +464,7 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
         return Err(bad("the body must be an object"));
     };
     let events_before = tx.events.len();
+    let view_before = settings(tx.conn, ws, actor)?;
     // Name and profile fields keep their own rules.
     let name = match obj.get("name") {
         None => None,
@@ -742,7 +743,9 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
     if before != after {
         tx.emit(ws, None, Audience::Workspace, "policies_changed", json!({}))?;
     }
-    settings(tx.conn, ws, actor)
+    let view = settings(tx.conn, ws, actor)?;
+    tx.record_settings(actor, Some(ws), &view_before, &view)?;
+    Ok(view)
 }
 
 // ---------------------------------------------------------------- primary owner and roles
@@ -1806,6 +1809,7 @@ impl SqliteStorage {
                     "enrol a second factor yourself before requiring it".into(),
                 ));
             }
+            let before = org_view(t.conn)?;
             let mut v = org_settings_value(t.conn)?;
             if !v.is_object() {
                 v = json!({});
@@ -1840,7 +1844,9 @@ impl SqliteStorage {
             }
             t.conn
                 .execute("UPDATE org SET settings_json = ?1", [v.to_string()])?;
-            org_view(t.conn)
+            let view = org_view(t.conn)?;
+            t.record_settings(actor, None, &before, &view)?;
+            Ok(view)
         })
     }
 
