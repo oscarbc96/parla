@@ -90,10 +90,16 @@ pub(crate) fn header_is_narrow(width: Pixels) -> bool {
     width < metrics::LAYOUT_CALL_PILL_ROW_NARROW
 }
 
-/// A header row `width` wide has no room for the pill's whole label either: it
-/// shortens before anything else clips.
+/// A header row `width` wide has no room for its people, star and other
+/// buttons beside the pill either.
 pub(crate) fn header_is_tight(width: Pixels) -> bool {
     width < metrics::LAYOUT_CALL_PILL_TIGHT
+}
+
+/// A header row `width` wide, beside a side panel, is under the centre pane's
+/// minimum: the pill's chevron goes too, before it paints over Mute.
+pub(crate) fn header_is_bare(width: Pixels) -> bool {
+    width < metrics::LAYOUT_CENTER_MIN
 }
 
 /// The bottom of a pill centred in its row at the window's top, until a paint
@@ -232,7 +238,7 @@ impl CallPill {
     /// Takes the width of the header row the pill sits in; repaints only when
     /// that changes what the pill shows.
     pub fn set_row(&mut self, width: Pixels, cx: &mut Context<Self>) {
-        let step = |w| (header_is_narrow(w), header_is_tight(w));
+        let step = |w| (header_is_narrow(w), header_is_bare(w));
         if self.row.replace(width).map(step) != Some(step(width)) {
             cx.notify();
         }
@@ -927,8 +933,11 @@ impl Render for CallPill {
             Some(row) => header_is_narrow(row),
             None => window.viewport_size().width < metrics::LAYOUT_CALL_PILL_NARROW,
         };
-        let tight = self.row.is_some_and(header_is_tight);
-        let bottom = self.bottom.clone();
+        // In a header row the label shortens before anything else clips: how long
+        // it is depends on the call's state and the language.
+        let shrinks = CALL_PILL_PLACE == CallPillPlace::Header;
+        let bare = self.row.is_some_and(header_is_bare);
+        let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
         let avatars = (total > 0 && !narrow).then(|| {
             let faces = self.model.people.iter().take(others).chain(&self.me);
             let more = total.saturating_sub(MAX_PILL_AVATARS);
@@ -958,7 +967,7 @@ impl Render for CallPill {
             .track_focus(&self.focus)
             .flex()
             .flex_none()
-            .when(tight, |d| d.flex_shrink_1().min_w_0())
+            .when(shrinks, |d| d.flex_shrink_1().min_w_0())
             .items_center()
             .gap(metrics::SPACE_4)
             .h(metrics::LAYOUT_CALL_PILL_BUTTON)
@@ -983,7 +992,7 @@ impl Render for CallPill {
                 div()
                     .debug_selector(|| "call-pill-time".to_string())
                     .flex_none()
-                    .when(tight, |d| {
+                    .when(shrinks, |d| {
                         d.flex_shrink_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -994,11 +1003,18 @@ impl Render for CallPill {
                     .child(time),
             )
             .children(avatars)
-            .child(
-                Icon::new(IconName::ChevDown)
-                    .size(metrics::ICON_SIZE_SM)
-                    .color(text),
-            )
+            .when(!bare, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "call-pill-chevron".to_string())
+                        .flex_none()
+                        .child(
+                            Icon::new(IconName::ChevDown)
+                                .size(metrics::ICON_SIZE_SM)
+                                .color(text),
+                        ),
+                )
+            })
             // Capture phase: the panel's press-outside close also runs in
             // capture, after this one (the panel paints later).
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.open_at_down = this.open))
@@ -1092,7 +1108,7 @@ impl Render for CallPill {
             .relative()
             .flex()
             .flex_none()
-            .when(tight, |d| d.flex_shrink_1().min_w_0())
+            .when(shrinks, |d| d.flex_shrink_1().min_w_0())
             .items_center()
             .gap(metrics::SPACE_2)
             .h(metrics::LAYOUT_CALL_PILL_HEIGHT)
@@ -1124,10 +1140,16 @@ impl Render for CallPill {
             .child(
                 gpui::canvas(
                     |_, _, _| (),
-                    // Whole pixels, as `resting_bottom`: a row's border puts the
-                    // pill on a half one, and the panel would move on the paint
-                    // after its first.
-                    move |bounds, _, _, _| bottom.set(bounds.bottom().ceil()),
+                    // A row's border and pixel snapping move the pill by one:
+                    // only a real move, such as a banner over the row, sizes the
+                    // panel again.
+                    move |bounds, _, _, cx| {
+                        let now = bounds.bottom().ceil();
+                        if (now - bottom.get()).abs() > metrics::SPACE_1 {
+                            bottom.set(now);
+                            cx.defer(move |cx| cx.notify(pill));
+                        }
+                    },
                 )
                 .absolute()
                 .top_0()

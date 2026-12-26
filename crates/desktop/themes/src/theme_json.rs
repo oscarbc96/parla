@@ -383,7 +383,7 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 }
 
 /// Whichever of `a` and `b` has the higher contrast ratio against `fill`.
-pub(crate) fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
+pub fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
     if contrast(fill, a) >= contrast(fill, b) {
         a
     } else {

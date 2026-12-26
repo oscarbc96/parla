@@ -254,7 +254,7 @@
     "call-pill-control": { "$value": "36px", "$description": "Height of the controls and of Leave in the call pill's panel (board CallTopPill)." },
     "call-pill-narrow": { "$value": "1000px", "$description": "Window width under which the call pill in the title bar hides its avatars, so mute and leave always fit." },
     "call-pill-row-narrow": { "$value": "860px", "$description": "Width of a pane's header row under which the call pill in it hides its avatars, the row hides the live call badge and All unreads puts its actions on a line of their own, so mute and leave always fit." },
-    "call-pill-tight": { "$value": "600px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too, and the pill's label may shorten." },
+    "call-pill-tight": { "$value": "600px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too." },
     "dialog-md": { "$value": "520px", "$description": "Width of a medium dialog or palette." },
     "dialog-status": { "$value": "500px", "$description": "Width of the set-status dialog (board Profile)." },
     "dialog-lg": { "$value": "560px", "$description": "Width of a large dialog: create a channel (board CreateChannel)." },

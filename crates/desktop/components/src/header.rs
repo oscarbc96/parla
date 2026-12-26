@@ -588,8 +588,8 @@ pub fn conversation_header(
     let pill_row = actions.width.filter(|_| actions.call.is_some());
     let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
     let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
-    let bare = actions.title_menu.is_some()
-        && pill_row.is_some_and(|w| w < themes::metrics::LAYOUT_CENTER_MIN);
+    let bare =
+        actions.title_menu.is_some() && pill_row.is_some_and(crate::call_pill::header_is_bare);
     let mut title = div()
         .flex()
         .items_center()
@@ -644,8 +644,15 @@ pub fn conversation_header(
         .flex_col()
         .flex_1()
         .min_w_0()
-        // Its icon and chevron: the pill's label gives way before them.
-        .when(tight, |d| d.min_w(themes::metrics::SPACE_10))
+        // Its icon and chevron, and the star while it shows: the pill's label
+        // gives way before them.
+        .when(pill_row.is_some(), |d| {
+            d.min_w(if tight {
+                themes::metrics::SPACE_10
+            } else {
+                themes::metrics::SPACE_10 * 2.0
+            })
+        })
         .child(title)
         .when_some(subtitle, |d, line| {
             d.child(
@@ -674,6 +681,11 @@ pub fn conversation_header(
             ))
         });
     left = left.debug_selector(|| "conversation-title".into());
+    let edge = if bare {
+        themes::metrics::SPACE_4
+    } else {
+        themes::metrics::SPACE_7
+    };
     let mut row = div()
         .debug_selector(|| "conversation-header".into())
         .flex()
@@ -686,11 +698,8 @@ pub fn conversation_header(
         } else {
             themes::metrics::LAYOUT_HEADER_DM
         })
-        .pr(themes::metrics::SPACE_7)
-        .pl(actions
-            .titlebar
-            .as_ref()
-            .map_or(themes::metrics::SPACE_7, |t| t.inset))
+        .pr(edge)
+        .pl(actions.titlebar.as_ref().map_or(edge, |t| t.inset))
         .bg(colors.surface_background)
         .border_b_1()
         .border_color(tokens.border_subtle)
@@ -718,8 +727,9 @@ pub fn conversation_header(
         })
         .child(left);
     // Signed out: what shows is the local copy and nothing can be sent (board
-    // States, "Session expired").
-    if state.session == domain::Session::Expired {
+    // States, "Session expired"). The workspace's rail tile and the composer say
+    // it too, so a narrow row beside the pill leaves it out.
+    if state.session == domain::Session::Expired && !narrow {
         row = row.child(
             div()
                 .debug_selector(|| "header-read-only".into())
@@ -833,7 +843,9 @@ pub fn conversation_header(
                 let join_label = t!(&l, "header-join-live-call").into_owned();
                 if pill_row.is_some() {
                     // Beside the pill of the call this user is in, the button
-                    // of another one is its icon: the label has no room.
+                    // of another one is its icon: the label has no room. Alone,
+                    // it takes whichever colour reads on the green.
+                    let on = themes::readable_on(success, on, colors.surface_background);
                     icon_button_styled_hover(
                         "header-live-call",
                         IconName::Phone,
