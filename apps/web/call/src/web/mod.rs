@@ -22,9 +22,9 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
     AnalyserNode, AudioContext, CloseEvent, Document, Element, HtmlButtonElement,
-    HtmlCanvasElement, HtmlInputElement, HtmlTextAreaElement, HtmlVideoElement, MediaStream,
-    MediaStreamConstraints, MessageEvent, RequestCredentials, RequestInit, RequestMode, Response,
-    WebSocket, Window, Worker,
+    HtmlCanvasElement, HtmlElement, HtmlInputElement, HtmlTextAreaElement, HtmlVideoElement,
+    MediaStream, MediaStreamConstraints, MessageEvent, RequestCredentials, RequestInit,
+    RequestMode, Response, WebSocket, Window, Worker,
 };
 
 use crate::e2ee::{FrameKeys, SenderState};
@@ -809,6 +809,9 @@ fn render(app: &Rc<App>) {
         Phase::Connecting | Phase::InCall => "s-call",
         Phase::Done(_) => "s-done",
     };
+    // The button that was focused (Leave) goes away with its view.
+    let ending = matches!(m.phase, Phase::Done(_))
+        && el(doc, "s-done").is_some_and(|e| e.has_attribute("hidden"));
     show_only(doc, section);
     set_text(
         doc,
@@ -850,6 +853,13 @@ fn render(app: &Rc<App>) {
     );
     if let Phase::Done(o) = m.phase {
         show_end(doc, o);
+        // Focus on the title reads it and, described by it, what happened.
+        if ending
+            && let Some(title) =
+                el(doc, "done-title").and_then(|e| e.dyn_into::<HtmlElement>().ok())
+        {
+            let _ = title.focus();
+        }
     }
     for list in ["people", "people-call"] {
         if let Some(ul) = el(doc, list) {
