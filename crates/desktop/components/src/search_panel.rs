@@ -1080,7 +1080,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     fn copy_query(&mut self, _: &CopyText, _: &mut Window, cx: &mut Context<Self>) {
         let input = self.input.read(cx);
         if !self.pills.is_empty() && input.selection().range() == (0..input.text().len()) {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.query.clone()));
+            crate::text_input::copy_in_place_of_selection(self.query.clone(), cx);
             cx.stop_propagation();
         }
     }
@@ -2251,12 +2251,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .text_color(tokens.accent_soft_text)
             .text_size(FONT_SIZE_SM)
             .font_weight(FONT_WEIGHT_MEDIUM)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(format!("{filter} {value}")),
-            )
+            .child(div().min_w_0().truncate().child([filter, value].join(" ")))
             .child(
                 crate::controls::no_focus_on_click(remove)
                     .debug_selector(move || format!("search-pill-remove-{ix}")),

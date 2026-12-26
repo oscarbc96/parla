@@ -197,6 +197,12 @@ const MAX_ROWS: f32 = 10.0;
 /// Resolves the image to draw in place of a span's text (a custom emoji).
 pub type SpanImages = Rc<dyn Fn(&domain::Inline, &App) -> Option<domain::ImageRef>>;
 
+/// Copy of a field whose host holds more than the text shows (the search
+/// pills): `whole` goes to the clipboard in place of the selection.
+pub(crate) fn copy_in_place_of_selection(whole: String, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(whole));
+}
+
 pub struct TextInput {
     buf: Buffer,
     history: History,
