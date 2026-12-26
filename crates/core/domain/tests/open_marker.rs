@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use domain::test_support::{cid, conv, mid, msg, ts, uid};
-use domain::{Bootstrap, HistoryPage, Input, WorkspaceState, reduce};
+use domain::{Bootstrap, HistoryPage, Input, ProviderEvent, WorkspaceState, reduce};
 use settings::WorkspaceKey;
 
 fn state() -> WorkspaceState {
@@ -124,8 +124,34 @@ fn a_marker_outlives_whichever_holder_leaves_first() {
     // Back in the main view, then the pop-out closes: the main view holds it.
     reduce(&mut s, Input::Open(cid("c1")));
     reduce(&mut s, Input::CloseUnfocused(cid("c1")));
-    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("2.000000"))));
+    // It arrived from c2 and c1 was read by then: no divider.
+    assert_eq!(s.opened_marker(&cid("c1")), Some(None));
     assert_eq!(s.opened_marker(&cid("c2")), None);
+}
+
+#[test]
+fn a_post_in_a_popped_out_conversation_gets_the_divider_in_the_main_view() {
+    let mut s = state();
+    reduce(&mut s, Input::OpenUnfocused(cid("c1")));
+    reduce(&mut s, Input::Open(cid("c2")));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "6.000000", "new"))),
+    );
+    assert!(s.conversations[&cid("c1")].unread);
+    reduce(&mut s, Input::Open(cid("c1")));
+    // Above the new post: where it had been read to before this open.
+    assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("4.000000"))));
+}
+
+#[test]
+fn returning_to_a_conversation_read_in_its_pop_out_shows_no_divider() {
+    let mut s = state();
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, Input::OpenUnfocused(cid("c1")));
+    reduce(&mut s, Input::Open(cid("c2")));
+    reduce(&mut s, Input::Open(cid("c1")));
+    assert_eq!(s.opened_marker(&cid("c1")), Some(None));
 }
 
 #[test]
