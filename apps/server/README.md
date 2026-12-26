@@ -91,6 +91,8 @@ are rejected with their line number; secrets can be read from files
 | `rate_limits.search_per_second` | `PARLA_SERVER_RATE_LIMITS_SEARCH_PER_SECOND` | `50` | Refill of searches, per second. |
 | `rate_limits.auth_burst` | `PARLA_SERVER_RATE_LIMITS_AUTH_BURST` | `300` | Burst of sign-in and token requests (the bucket's size). |
 | `rate_limits.auth_per_second` | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND` | `30` | Refill of sign-in and token requests, per second. |
+| `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | `true` | Keep the caller's address in action records. |
+| `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | `90` | Days an action record is kept before it is trimmed. |
 | `rate_limits.webhook_burst` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST` | `120` | Burst of posts to one incoming webhook (the bucket's size). |
 | `rate_limits.webhook_per_second` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND` | `20` | Refill of posts to one incoming webhook, per second. |
 | `rate_limits.socket_burst` | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST` | `200` | Burst of frames a client sends on one event socket (the bucket's size). |

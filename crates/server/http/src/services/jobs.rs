@@ -785,6 +785,7 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
                         job_armed: false,
                         ended_access: vec![],
                         audience: vec![],
+                        actions: vec![],
                     })
                 })
                 .await;
@@ -995,10 +996,13 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
         "hk_idempotency" => {
             let older = now.saturating_sub(st.config.limits.idempotency_s * 1_000_000);
             let max_s = st.auth.cfg.throttle.max_s;
+            let days = st.config.actions.retention_days;
+            let actions_older = now.saturating_sub(days.saturating_mul(24 * HOUR_US));
             store::blocking(&org.storage, move |s| {
                 sql(s).auth_state_purge(now, max_s)?;
                 sql(s).purge_email_seen(now)?;
                 sql(s).purge_access_logs(now)?;
+                s.trim_actions(actions_older)?;
                 s.trim_idempotency(older)
             })
             .await
@@ -1020,6 +1024,7 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
                         job_armed: false,
                         ended_access: vec![],
                         audience: vec![],
+                        actions: vec![],
                     })
                 })
                 .await?;

@@ -2,6 +2,7 @@
 //! reads take a plain connection. Nothing here logs content.
 
 use crate::db::{Connection, OptionalExtension, Row, params};
+use parla_server_ext::ActionRecord;
 use protocol::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -32,6 +33,8 @@ pub struct Tx<'a> {
     pub ended_access: std::cell::RefCell<Vec<(String, Vec<String>)>>,
     /// See [`Committed::audience`](super::types::Committed::audience).
     pub audience: std::cell::RefCell<Vec<String>>,
+    /// See [`Committed::actions`](super::types::Committed::actions).
+    pub actions: Vec<ActionRecord>,
 }
 
 impl Tx<'_> {

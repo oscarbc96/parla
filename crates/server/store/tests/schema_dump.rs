@@ -149,7 +149,7 @@ fn sqlite_schema_matches_the_fixture() {
         })
         .unwrap();
     check("sqlite", &sqlite_dump(&c));
-    assert_eq!((version, min), (1, 1), "a fresh database records schema 1");
+    assert_eq!((version, min), (3, 1), "a fresh database records schema 3");
 }
 
 fn pg_lines(c: &mut postgres::Client, label: &str, sql: &str) -> Vec<String> {
@@ -282,5 +282,5 @@ fn postgres_schema_matches_the_fixture() {
         .unwrap()
     });
     check("postgres", &dump.0);
-    assert_eq!(dump.1, (1, 1), "a fresh database records schema 1");
+    assert_eq!(dump.1, (3, 1), "a fresh database records schema 3");
 }

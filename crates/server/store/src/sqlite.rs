@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use parla_server_ext::{ActionCursor, ActionPage, ActionRecord, NewAction};
 use protocol::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
@@ -15,7 +16,7 @@ use super::migrate;
 use super::ops::{self, Tx};
 use super::types::*;
 use super::{Storage, frames};
-use super::{reactions, threads};
+use super::{actions, reactions, threads};
 
 /// The store over either back end: SQLite (one database file) or PostgreSQL
 /// (one database). The area code is written against [`Db`] and does not know
@@ -184,11 +185,13 @@ impl SqlStorage {
             job_armed: Default::default(),
             ended_access: Default::default(),
             audience: Default::default(),
+            actions: vec![],
         };
         let value = f(&mut t)?;
-        let (events, replayed) = (t.events, t.replayed);
+        let (events, replayed) = (std::mem::take(&mut t.events), t.replayed);
         let (job_armed, ended_access) = (t.job_armed.get(), t.ended_access.take());
         let audience = t.audience.take();
+        let actions = std::mem::take(&mut t.actions);
         tx.commit()?;
         self.files.sweep(&*guard);
         Ok(Committed {
@@ -198,6 +201,7 @@ impl SqlStorage {
             job_armed,
             ended_access,
             audience,
+            actions,
         })
     }
 
@@ -224,11 +228,13 @@ impl SqlStorage {
             job_armed: Default::default(),
             ended_access: Default::default(),
             audience: Default::default(),
+            actions: vec![],
         };
         let value = f(&mut tx)?;
-        let (events, replayed) = (tx.events, tx.replayed);
+        let (events, replayed) = (std::mem::take(&mut tx.events), tx.replayed);
         let (job_armed, ended_access) = (tx.job_armed.get(), tx.ended_access.take());
         let audience = tx.audience.take();
+        let actions = std::mem::take(&mut tx.actions);
         if let Some(t) = conn.into_tx() {
             t.commit().map_err(super::db::pg::to_sqlite_error)?;
         }
@@ -242,6 +248,7 @@ impl SqlStorage {
             job_armed,
             ended_access,
             audience,
+            actions,
         })
     }
 
@@ -564,5 +571,14 @@ impl Storage for SqlStorage {
             )? as u64)
         })?;
         Ok(c.value)
+    }
+    fn record_action(&self, action: NewAction) -> Result<Committed<ActionRecord>> {
+        self.write(|t| t.record(action))
+    }
+    fn read_actions(&self, after: Option<&ActionCursor>, limit: u32) -> Result<ActionPage> {
+        self.read(|c| actions::read(c, after, limit))
+    }
+    fn trim_actions(&self, older_than: Micros) -> Result<u64> {
+        Ok(self.write(|t| actions::trim(t, older_than))?.value)
     }
 }
