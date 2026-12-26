@@ -404,16 +404,18 @@ pub struct NativeCall {
 impl NativeCall {
     /// Starts joining. Returns at once; progress arrives as events.
     pub fn join(join: NativeCallJoin, devices: Devices) -> (Self, CallEvents) {
-        Self::join_as(join, devices, Role::Normal, None)
+        Self::join_as(join, devices, Role::Normal, None, None)
     }
 
     /// A camera to start as soon as the call opens (the screen share child's
-    /// content stream).
+    /// content stream); `screen_preview` is then the owning call's frames,
+    /// where its self preview goes.
     fn join_as(
         join: NativeCallJoin,
         devices: Devices,
         role: Role,
         initial_camera: Option<VideoInput>,
+        screen_preview: Option<Arc<VideoFrames>>,
     ) -> (Self, CallEvents) {
         let (events_tx, events_rx) = events::channel();
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
@@ -440,6 +442,7 @@ impl NativeCall {
             roster: Roster::default(),
             role,
             pending_screen: None,
+            screen_preview,
             diag_sources: None,
         };
         let spawned = std::thread::Builder::new()
@@ -641,6 +644,9 @@ struct Engine {
     role: Role,
     /// A screen share start waiting for the previous share's child to leave.
     pending_screen: Option<VideoInput>,
+    /// On the share's own call: the person's call, whose window shows the
+    /// shared source.
+    screen_preview: Option<Arc<VideoFrames>>,
     /// The source count last written to the log, so it is logged on change.
     diag_sources: Option<usize>,
 }
@@ -1497,7 +1503,14 @@ impl Engine {
             }
             match request {
                 Some(input) => {
-                    match start_camera(v, input, generation, status.clone(), frames.clone()) {
+                    // On the share's own call the captured frames are the
+                    // screen: preview them in the person's call.
+                    let preview = match &self.screen_preview {
+                        Some(owner) => (owner.clone(), TileKey::own_screen()),
+                        None => (v.frames.clone(), TileKey::own()),
+                    };
+                    let status = status.clone();
+                    match start_camera(v, input, preview, generation, status, frames.clone()) {
                         Ok(()) => {}
                         Err(e) => self.emit(CallEvent::LocalVideo {
                             kind: VideoKind::Camera,
@@ -1561,7 +1574,13 @@ impl Engine {
             sink: Box::new(|| Ok(Box::new(NullSink) as Box<dyn super::pipeline::AudioSink>)),
             video: Some(codecs),
         };
-        let (child, events) = NativeCall::join_as(join, devices, Role::Content, Some(input));
+        let (child, events) = NativeCall::join_as(
+            join,
+            devices,
+            Role::Content,
+            Some(input),
+            Some(v.frames.clone()),
+        );
         child.mute(true);
         *content = Some(Content {
             call: Some(child),
@@ -1765,6 +1784,7 @@ fn failure_state(error: &crate::video::VideoError) -> LocalVideoState {
 fn start_camera(
     video: &mut Video,
     input: VideoInput,
+    preview: (Arc<VideoFrames>, TileKey),
     generation: u64,
     status: tokio::sync::mpsc::Sender<SenderStatus>,
     frames: tokio::sync::mpsc::Sender<SentFrame>,
@@ -1787,12 +1807,7 @@ fn start_camera(
             let _ = status_tx.try_send(SenderStatus::Failed { generation, error });
         }
     });
-    let sender = VideoSender::start(
-        input,
-        video.codecs.clone(),
-        Some((video.frames.clone(), TileKey::own())),
-        out,
-    )?;
+    let sender = VideoSender::start(input, video.codecs.clone(), Some(preview), out)?;
     video.camera = Some(Camera {
         sender,
         generation,
