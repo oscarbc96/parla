@@ -234,7 +234,7 @@ fn people_cells_draw_avatars(cx: &mut TestAppContext) {
 fn a_date_near_today_reads_as_a_word(cx: &mut TestAppContext) {
     let mut l = sample_list("F1");
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::system())
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
         .date();
     l.rows[0].cells[2] = domain::ListCell::Date(today.to_string().into());
     let (_, _, vcx) = open(cx, vec![Ok(l)]);
