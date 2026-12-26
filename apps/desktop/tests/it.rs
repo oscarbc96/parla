@@ -130,6 +130,7 @@ mod switcher_destinations;
 mod theme_editor;
 mod timeline_repaints;
 mod title_menu;
+mod titlebar;
 mod toasts;
 mod tray;
 mod typing;

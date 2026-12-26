@@ -30,6 +30,11 @@ pub fn ring(colors: &ThemeColors) -> Vec<BoxShadow> {
     }]
 }
 
+/// A panel that floats over the window: the shadow of a popover.
+pub fn floating<E: Styled>(panel: E) -> E {
+    panel.shadow_lg()
+}
+
 /// Style applied while a control has the keyboard focus: the frame border goes
 /// transparent and the ring shows inside it (the board's `.input:focus`).
 pub fn focus_style(colors: &ThemeColors) -> impl FnOnce(StyleRefinement) -> StyleRefinement {

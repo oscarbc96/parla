@@ -43,7 +43,7 @@ crates/desktop/components/src/composer.rs shadow 6
 crates/desktop/components/src/composer/recorder.rs helper 9
 crates/desktop/components/src/composer/recorder.rs shadow 3
 crates/desktop/components/src/controls.rs alpha 1
-crates/desktop/components/src/controls.rs shadow 1
+crates/desktop/components/src/controls.rs shadow 2
 crates/desktop/components/src/emoji_picker.rs colour 6
 crates/desktop/components/src/emoji_picker.rs helper 2
 crates/desktop/components/src/emoji_picker.rs shadow 4
@@ -63,7 +63,6 @@ crates/desktop/components/src/onboarding.rs font 4
 crates/desktop/components/src/onboarding.rs helper 8
 crates/desktop/components/src/onboarding.rs shadow 1
 crates/desktop/components/src/picker.rs shadow 1
-crates/desktop/components/src/pins_popover.rs shadow 1
 crates/desktop/components/src/plugin_install.rs shadow 2
 crates/desktop/components/src/plugin_view.rs font 1
 crates/desktop/components/src/plugin_view.rs helper 2
@@ -138,7 +137,5 @@ crates/desktop/settings_window/src/lib.rs shadow 1
 crates/desktop/settings_window/src/live_readout.rs font 1
 crates/desktop/settings_window/src/mcp_page.rs font 1
 crates/desktop/settings_window/src/theme_editor_page.rs shadow 1
-crates/desktop/themes/src/accent.rs colour 5
 crates/desktop/themes/src/base_theme.rs font 1
-crates/desktop/themes/src/lib.rs colour 1
-crates/desktop/themes/src/metrics.rs token 347
+crates/desktop/themes/src/metrics.rs token 359

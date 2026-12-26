@@ -37,8 +37,13 @@ pub trait LiveCallSource {
     fn can_start_live_call(&self) -> bool {
         false
     }
-    /// The running call is this conversation's live call (the call bar shows it).
+    /// The running call is this conversation's live call.
     fn in_call_here(&self, _c: &ConversationId, _cx: &App) -> bool {
+        false
+    }
+    /// This conversation's live call is the one the app's call pill shows, so
+    /// it draws no strip of its own above the timeline.
+    fn call_in_pill(&self, _c: &ConversationId, _cx: &App) -> bool {
         false
     }
 }
@@ -130,9 +135,13 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
         }
     }
 
-    /// The bar's content; `None` when the conversation has no live call.
+    /// The bar's content; `None` when the conversation has no live call, or
+    /// its call is the running one the app's pill already shows.
     pub fn view(&self, cx: &App) -> Option<BarView> {
         let s = self.session.read(cx);
+        if s.call_in_pill(&self.conversation, cx) {
+            return None;
+        }
         let h = s.live_call(&self.conversation)?;
         let l = i18n::Translate::localizer(cx);
         let me_in = s.self_user().is_some_and(|me| h.participants.contains(me));
@@ -311,7 +320,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .py(metrics::SPACE_2)
                     .rounded(metrics::RADIUS_MD)
                     .bg(theme.status().success)
-                    .text_color(colors.text_on_accent)
+                    .text_color(tokens.on_success)
                     .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))

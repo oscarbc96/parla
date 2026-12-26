@@ -142,7 +142,7 @@ impl<S: DraftsSource + 'static> Focusable for DraftsView<S> {
 }
 
 impl<S: DraftsSource + 'static> Render for DraftsView<S> {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -336,7 +336,8 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                 .text_color(colors.text_muted)
                                 .child(count.to_string()),
                         )
-                    }),
+                    })
+                    .children(crate::header_call_pill(window, cx)),
             )
             .child(
                 div()
