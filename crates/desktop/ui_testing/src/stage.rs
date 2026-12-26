@@ -1773,7 +1773,6 @@ impl Render for Stage {
                 let pane_w =
                     window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
                 if components::CALL_PILL_PLACE == components::CallPillPlace::Header
-                    && session.read(cx).full_header
                     && let Some(pill) = &call_pill
                 {
                     pill.update(cx, |p, cx| p.set_row(pane_w, cx));
