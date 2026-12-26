@@ -268,6 +268,9 @@ struct Ready {
     /// The one open right-column panel (search, profile, details, thread or
     /// plugin): opening another replaces it.
     right: Option<RightPanel>,
+    /// Threads and member lists the session still holds for a panel that is
+    /// sliding out; released when the slide ends or the panel is replaced.
+    leaving: Vec<Leaving>,
     /// A workspace view (Threads, Later, Scheduled, Reminders, Drafts, People
     /// or a catch-up) filling the centre column. Written only through
     /// `set_collection`.
@@ -277,6 +280,20 @@ struct Ready {
     _sub: Subscription,
     _events: Subscription,
     _sidebar_events: Subscription,
+}
+
+/// The right column as last drawn, for its slide out.
+struct PanelExit {
+    session: gpui::EntityId,
+    view: gpui::AnyView,
+    focus: gpui::FocusHandle,
+    width: gpui::Pixels,
+}
+
+/// What a closed panel still shows while it slides out.
+enum Leaving {
+    Thread(MessageId),
+    Group(Arc<str>),
 }
 
 /// What fills the right column. Only one at a time.
@@ -310,7 +327,9 @@ impl RightPanel {
 
 impl Ready {
     /// Empties the right column. A thread there keeps its composer text as a
-    /// draft and is closed on the session.
+    /// draft. The session lets go of a thread or a member list once the panel
+    /// has slid out (see [`Ready::release_leaving`]), or at once when motion
+    /// holds still.
     fn close_right(&mut self, cx: &mut App) {
         match self.right.take() {
             Some(RightPanel::Thread(t)) => {
@@ -318,13 +337,15 @@ impl Ready {
                 let root = panel.root().clone();
                 let composer = panel.composer().clone();
                 let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                self.session.update(cx, |s, cx| {
-                    s.set_draft(thread_key(&root), text, cx);
-                    s.close_thread(root, cx)
-                });
+                self.session
+                    .update(cx, |s, cx| s.set_draft(thread_key(&root), text, cx));
+                self.leaving.push(Leaving::Thread(root));
             }
             // The member list on the session goes with the panel.
-            Some(RightPanel::Group(_)) => self.session.update(cx, |s, cx| s.hide_user_group(cx)),
+            Some(RightPanel::Group(p)) => {
+                let id = p.panel.read(cx).group_id().clone();
+                self.leaving.push(Leaving::Group(id));
+            }
             // A plugin's panel replaced by another view is closed the way
             // the user closing it is: the plugin hears `Closed`, and the
             // panel leaves the plugin UI (its page's web view and WebKit
@@ -342,6 +363,32 @@ impl Ready {
                 }
             }
             _ => {}
+        }
+        if components::motion::still(cx) {
+            self.release_leaving(cx);
+        }
+    }
+
+    /// Lets go of what closed panels held on the session. A member list a
+    /// group panel on screen now uses stays.
+    fn release_leaving(&mut self, cx: &mut App) {
+        for leaving in std::mem::take(&mut self.leaving) {
+            match leaving {
+                Leaving::Thread(root) => self.session.update(cx, |s, cx| s.close_thread(root, cx)),
+                Leaving::Group(id) => {
+                    let shown = matches!(self.right, Some(RightPanel::Group(_)));
+                    let held = self
+                        .session
+                        .read(cx)
+                        .state()
+                        .user_group_members
+                        .as_ref()
+                        .is_some_and(|m| m.id == id);
+                    if held && !shown {
+                        self.session.update(cx, |s, cx| s.hide_user_group(cx));
+                    }
+                }
+            }
         }
     }
 
@@ -684,9 +731,9 @@ pub struct RootView {
     sidebar_drag: Option<DragPreview>,
     /// The width the side panel's edge drag previews; `None` when none runs.
     panel_drag: Option<gpui::Pixels>,
-    /// The side panel as last drawn (its session, view and width), kept so it
-    /// can slide out after it closed; dropped once it has.
-    panel_exit: Option<(gpui::EntityId, gpui::AnyView, gpui::Pixels)>,
+    /// The side panel as last drawn, kept so it can slide out after it closed;
+    /// dropped once it has.
+    panel_exit: Option<PanelExit>,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -2490,6 +2537,7 @@ impl RootView {
                     });
                 }
                 old.close_right(cx);
+                old.release_leaving(cx);
                 old.set_collection(None, cx);
             }
         }
@@ -2498,6 +2546,7 @@ impl RootView {
             sidebar,
             chat: None,
             right: None,
+            leaving: Vec::new(),
             collection: None,
             pins: None,
             _sub: sub,
@@ -4336,15 +4385,26 @@ impl RootView {
         if matches!(ready.right, Some(RightPanel::Group(_))) {
             ready.close_right(cx);
         }
-        // The directory the group came from is still open in the centre.
-        if let Some(CollectionKind::People(v)) = ready.collection.as_ref().map(|c| &c.kind) {
-            let focus = v.read(cx).grid_focus();
-            window.focus(&focus, cx);
-            cx.notify();
-            return;
-        }
-        self.focus_composer(window, cx);
+        self.focus_after_panel(window, cx);
         cx.notify();
+    }
+
+    /// Where the keyboard goes when a thread or group panel closes: the
+    /// People directory it came from, else the composer, else the window.
+    fn focus_after_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let people = self
+            .ready
+            .as_ref()
+            .and_then(|r| r.collection.as_ref())
+            .and_then(|c| match &c.kind {
+                CollectionKind::People(v) => Some(v.read(cx).grid_focus()),
+                _ => None,
+            });
+        match people {
+            Some(focus) => window.focus(&focus, cx),
+            None if self.composer_shown() => self.focus_composer(window, cx),
+            None => window.focus(&self.focus, cx),
+        }
     }
 
     fn close_profile_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6699,28 +6759,33 @@ impl RootView {
         let session = ready.session.clone();
         let session_for_draft = session.clone();
         let panel = cx.new(|cx| ThreadPanel::new(session, root.clone(), clock, cx));
-        let sub = cx.subscribe(&panel, |this, panel, ev: &ThreadPanelEvent, cx| match ev {
-            ThreadPanelEvent::Close(root) => {
-                if let Some(r) = this.ready.as_mut() {
-                    let composer = panel.read(cx).composer().clone();
-                    let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                    let key = thread_key(root);
-                    r.session.update(cx, |s, cx| {
-                        s.set_draft(key, text, cx);
-                        s.close_thread(root.clone(), cx);
-                    });
-                    if matches!(r.right, Some(RightPanel::Thread(_))) {
-                        r.right = None;
+        let sub = cx.subscribe_in(
+            &panel,
+            window,
+            |this, _, ev: &ThreadPanelEvent, window, cx| match ev {
+                ThreadPanelEvent::Close(_) => {
+                    if let Some(r) = this.ready.as_mut()
+                        && matches!(r.right, Some(RightPanel::Thread(_)))
+                    {
+                        r.close_right(cx);
+                    }
+                    // The panel is still drawn while it slides out: it must
+                    // not keep the keyboard.
+                    this.focus_after_panel(window, cx);
+                    cx.notify();
+                }
+                ThreadPanelEvent::PopOut(root) => {
+                    if let Some(ws) = this.account.clone() {
+                        crate::popout::open_thread(
+                            ws,
+                            root.conversation.clone(),
+                            root.ts.clone(),
+                            cx,
+                        );
                     }
                 }
-                cx.notify();
-            }
-            ThreadPanelEvent::PopOut(root) => {
-                if let Some(ws) = this.account.clone() {
-                    crate::popout::open_thread(ws, root.conversation.clone(), root.ts.clone(), cx);
-                }
-            }
-        });
+            },
+        );
         let thread_composer = panel.read(cx).composer().clone();
         restore_draft_for(&session_for_draft, &thread_composer, &thread_key(&root), cx);
         let focus = panel.read(cx).composer().read(cx).focus_handle(cx);
@@ -7356,19 +7421,19 @@ impl Render for RootView {
             let width = components::search_context_width(avail);
             panel.update(cx, |p, _| p.set_context_width(width));
         }
-        let side: Option<gpui::AnyView> = if self.aggregate.is_some() {
+        let side: Option<(gpui::AnyView, gpui::FocusHandle)> = if self.aggregate.is_some() {
             None
         } else {
-            self.ready
-                .as_ref()
-                .and_then(|r| r.right.as_ref())
-                .map(|p| match p {
+            self.ready.as_ref().and_then(|r| r.right.as_ref()).map(|p| {
+                let view = match p {
                     RightPanel::Profile(p) => p.panel.clone().into(),
                     RightPanel::Group(p) => p.panel.clone().into(),
                     RightPanel::Details(p) => p.panel.clone().into(),
                     RightPanel::Thread(p) => p.panel.clone().into(),
                     RightPanel::Plugin(p) => p.panel.clone().into(),
-                })
+                };
+                (view, p.focus_handle(cx))
+            })
         };
         let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
         // The panel slides in from the right by its width and out again. Keyed
@@ -7393,23 +7458,47 @@ impl Render for RootView {
             cx,
         );
         let shown_panel = match (side, session) {
-            (Some(view), Some(session)) => {
+            (Some((view, focus)), Some(session)) => {
                 if !plugin {
-                    self.panel_exit = Some((session, view.clone(), panel_w));
+                    self.panel_exit = Some(PanelExit {
+                        session,
+                        view: view.clone(),
+                        focus,
+                        width: panel_w,
+                    });
                 }
                 Some((view, panel_w))
             }
             _ => {
-                let exit = self.panel_exit.as_ref();
-                let leaving = exit
-                    .filter(|(s, ..)| openness > 0.0 && Some(*s) == session)
-                    .map(|(_, view, width)| (view.clone(), *width));
+                let leaving = self
+                    .panel_exit
+                    .as_ref()
+                    .filter(|e| openness > 0.0 && Some(e.session) == session)
+                    .map(|e| (e.view.clone(), e.width));
                 if leaving.is_none() {
                     self.panel_exit = None;
                 }
                 leaving
             }
         };
+        // The slide is over, or another panel took its place.
+        let replaced = panel_open || shown_panel.is_none();
+        if replaced && self.ready.as_ref().is_some_and(|r| !r.leaving.is_empty()) {
+            cx.defer_in(window, |this, _, cx| {
+                if let Some(ready) = this.ready.as_mut() {
+                    ready.release_leaving(cx);
+                }
+            });
+        }
+        // A panel closed some other way may still hold the keyboard.
+        if !panel_open
+            && self
+                .panel_exit
+                .as_ref()
+                .is_some_and(|e| e.focus.contains_focused(window, cx))
+        {
+            self.focus_after_panel(window, cx);
+        }
         let panel_target = if panel_open { panel_w } else { px(0.0) };
         let panel_anim = shown_panel
             .as_ref()
@@ -7468,8 +7557,8 @@ impl Render for RootView {
                 panel.child(body)
             }
         });
-        // While either side slides, the centre is laid out once at the width it
-        // ends with and clipped, so the timeline does not reflow every frame.
+        // While either side slides, the centre has the width it ends with and is
+        // clipped, so the timeline is laid out again but its text does not rewrap.
         let moving_to = (sidebar_moving || panel_moving).then(|| {
             window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - panel_target
         });
