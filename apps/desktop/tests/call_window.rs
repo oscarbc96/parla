@@ -146,11 +146,21 @@ fn boot(cx: &mut TestAppContext, caps: Capabilities) -> Boot {
 
 /// [`boot`] with its channel as given (`C1`).
 fn boot_in(cx: &mut TestAppContext, caps: Capabilities, channel: domain::Conversation) -> Boot {
+    boot_locale(cx, caps, channel, "en")
+}
+
+/// [`boot_in`] in the language `locale`.
+fn boot_locale(
+    cx: &mut TestAppContext,
+    caps: Capabilities,
+    channel: domain::Conversation,
+    locale: &str,
+) -> Boot {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(
         &paths.settings,
-        r#"{ "locale": "en", "calls": { "join_with": "native" } }"#,
+        format!(r#"{{ "locale": "{locale}", "calls": {{ "join_with": "native" }} }}"#),
     )
     .unwrap();
     let fake = Fake::default();
@@ -654,7 +664,8 @@ async fn mute_and_leave_never_clip_in_a_narrow_window(cx: &mut TestAppContext) {
         if let (Some(star), Some(title)) = (
             vcx.debug_bounds("header-star"),
             vcx.debug_bounds("conversation-title"),
-        ) && star.right() > title.right()
+        ) && PILL_IN_HEADER
+            && star.right() > title.right()
         {
             clipped.push(format!("{at}: header-star {star:?} in {title:?}; {seen:?}"));
         }
@@ -677,6 +688,228 @@ async fn mute_and_leave_never_clip_in_a_narrow_window(cx: &mut TestAppContext) {
         check(&format!("{width:?} with a side panel"), vcx);
     }
     assert!(clipped.is_empty(), "{clipped:#?}");
+}
+
+/// The pill sits in the header row, which then gives it room; on macOS it is
+/// in the title bar and the row stays as it was.
+const PILL_IN_HEADER: bool = matches!(
+    components::CALL_PILL_PLACE,
+    components::CallPillPlace::Header
+);
+
+/// What a sweep of window widths opens beside the call of `C1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shown {
+    /// The call's own channel.
+    Call,
+    /// A direct message, its peer in the header.
+    Direct,
+    /// Another channel, with a live call of its own to join.
+    OtherCall,
+}
+
+/// Everything the header can carry, in the language with the longest labels:
+/// at no width do Mute and Leave leave the row, nor the star the name.
+fn sweep(cx: &mut TestAppContext, shown: Shown) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let caps = Capabilities {
+        pins: true,
+        ..native_caps()
+    };
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let app = boot_locale(cx, caps, channel, "es");
+    let open = match shown {
+        Shown::Call => cid("C1"),
+        Shown::Direct => {
+            let mut dm = conv("D1", "Ada");
+            dm.kind = domain::ConversationKind::Direct;
+            dm.peer = Some(uid("u2"));
+            app.provider.add_conversation(dm);
+            cid("D1")
+        }
+        Shown::OtherCall => {
+            let mut other = conv("C2", "design");
+            other.member_count = Some(128);
+            app.provider.add_conversation(other);
+            cid("C2")
+        }
+    };
+    let mut pins = Vec::new();
+    for (n, user) in ["u1", "u2", "u3"].iter().enumerate() {
+        let mut m = msg(open.0.as_ref(), &format!("{}.000000", n + 1), "hello there");
+        m.author = Some(uid(user));
+        pins.push(domain::Pin {
+            message: m.id.clone(),
+            by: None,
+            at: 0,
+        });
+        app.provider.add_message(m);
+    }
+    app.provider.set_pins(&open, pins);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    if shown == Shown::OtherCall {
+        app.provider
+            .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+                id: LiveCallId(Arc::from("H-C2")),
+                conversation: open.clone(),
+                participants: vec![uid("u3")].into(),
+                started: 0,
+                created_by: Some(uid("u3")),
+                is_dm: false,
+                webinar: None,
+                thread: None,
+                invited: Default::default(),
+                declined: Default::default(),
+            }));
+    }
+    session.update(vcx, |s, cx| s.open(open, cx));
+    vcx.run_until_parked();
+
+    let row = if PILL_IN_HEADER {
+        "conversation-header"
+    } else {
+        "titlebar"
+    };
+    let mut bad = Vec::new();
+    let widest = gpui::px(1500.0);
+    let step = gpui::px(20.0);
+    for panel in [false, true] {
+        vcx.simulate_resize(gpui::size(widest, LAYOUT_WINDOW_MIN_HEIGHT));
+        draw(vcx);
+        // The widest window has it all: the sweep measures something.
+        for id in ["header-star", "header-pins", "header-more"] {
+            assert!(vcx.debug_bounds(id).is_some(), "{shown:?}: {id}");
+        }
+        if shown == Shown::OtherCall {
+            assert!(vcx.debug_bounds("header-live-call").is_some(), "Join");
+        }
+        if panel {
+            let details = vcx.debug_bounds("header-details").unwrap();
+            vcx.simulate_click(details.center(), gpui::Modifiers::none());
+        }
+        let mut width = widest;
+        while width >= LAYOUT_WINDOW_MIN_WIDTH {
+            vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+            draw(vcx);
+            let bounds = vcx.debug_bounds(row).expect("the pill's row");
+            let pane = vcx.debug_bounds("conversation-header").expect("header");
+            let mut over = Vec::new();
+            for id in ["call-pill-mute", "call-pill-leave"] {
+                let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+                if b.right() > bounds.right() || b.left() < bounds.left() {
+                    over.push(format!("{id} by {:?}", b.right() - bounds.right()));
+                }
+            }
+            if PILL_IN_HEADER
+                && let (Some(star), Some(title)) = (
+                    vcx.debug_bounds("header-star"),
+                    vcx.debug_bounds("conversation-title"),
+                )
+                && star.right() > title.right()
+            {
+                over.push(format!("star by {:?}", star.right() - title.right()));
+            }
+            // Below the row's own steps a keyboard still reaches the rest.
+            if vcx.debug_bounds("header-more").is_none() {
+                over.push("no More menu".into());
+            }
+            if !over.is_empty() {
+                bad.push(format!(
+                    "panel {panel}, window {width:?}, row {:?}: {}",
+                    pane.size.width,
+                    over.join(", ")
+                ));
+            }
+            width -= step;
+        }
+    }
+    assert!(bad.is_empty(), "{shown:?}: {bad:#?}");
+}
+
+#[gpui::test]
+async fn the_calls_own_channel_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Call);
+}
+
+#[gpui::test]
+async fn a_direct_message_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Direct);
+}
+
+#[gpui::test]
+async fn another_live_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::OtherCall);
+}
+
+/// The panes that are not a conversation carry the pill in their own header:
+/// Mute and Leave stay whole there too in the narrowest window.
+#[gpui::test]
+async fn mute_and_leave_never_clip_in_the_other_panes(cx: &mut TestAppContext) {
+    use components::AggregateKind;
+    use parla::session::SessionEvent;
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let mut channel = conv("C1", "general");
+    channel.unread = true;
+    let app = boot_locale(cx, native_caps(), channel, "es");
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    vcx.simulate_resize(gpui::size(
+        LAYOUT_WINDOW_MIN_WIDTH,
+        LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+
+    let mut bad = Vec::new();
+    let mut check = |pane: &str, vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        draw(vcx);
+        for id in ["call-pill-mute", "call-pill-leave"] {
+            match vcx.debug_bounds(id) {
+                Some(b) if b.right() <= LAYOUT_WINDOW_MIN_WIDTH => {}
+                b => bad.push(format!("{pane}: {id} {b:?}")),
+            }
+        }
+    };
+    for (pane, ev) in [
+        ("scheduled", SessionEvent::ShowScheduled),
+        ("reminders", SessionEvent::ShowReminders),
+        ("threads", SessionEvent::ShowThreads),
+        ("later", SessionEvent::ShowLater),
+        ("drafts", SessionEvent::ShowDrafts),
+        ("people", SessionEvent::ShowPeople),
+        ("files", SessionEvent::ShowFiles),
+    ] {
+        session.update(vcx, |_, cx| cx.emit(ev));
+        check(pane, vcx);
+    }
+    for kind in [
+        AggregateKind::Unreads,
+        AggregateKind::Mentions,
+        AggregateKind::Activity,
+    ] {
+        view.update_in(vcx, |v, w, cx| v.open_aggregate(kind, w, cx));
+        check(&format!("{kind:?}"), vcx);
+    }
+    view.update_in(vcx, |v, w, cx| v.open_catch_up(w, cx));
+    check("catch up", vcx);
+    view.update_in(vcx, |v, w, cx| v.open_catch_up_all(w, cx));
+    check("catch up, all workspaces", vcx);
+    view.update_in(vcx, |v, w, cx| v.open_search(w, cx));
+    check("search", vcx);
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// Every centre pane shows the pill once, so Leave is always at hand.
