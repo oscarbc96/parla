@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/server-v0.0.10...server-v0.0.11) (2026-12-26)
+
+
+### Features
+
+* **server:** keep a durable, typed action record for observers ([454098a](https://github.com/oscarbc96/parla/commit/454098a4b4e04093fb48d138ddb779f943682940))
+* **server:** keep a durable, typed action record for observers ([#1030](https://github.com/oscarbc96/parla/issues/1030)) ([454098a](https://github.com/oscarbc96/parla/commit/454098a4b4e04093fb48d138ddb779f943682940))
+* **server:** let a custom server build reuse the parla-server command line ([#1040](https://github.com/oscarbc96/parla/issues/1040)) ([40c9ae7](https://github.com/oscarbc96/parla/commit/40c9ae78e6e4db291704be8738e76c2a7edeac04))
+
+
+### Fixes
+
+* **server:** give the server pages Parla's design and flag sensitive permissions ([#1002](https://github.com/oscarbc96/parla/issues/1002)) ([cf5298e](https://github.com/oscarbc96/parla/commit/cf5298e2b22c7e4462a576d417bfc638939ef8be))
+* **server:** message rules now apply to polls and to scheduled messages sent early ([#1005](https://github.com/oscarbc96/parla/issues/1005)) ([1a0185a](https://github.com/oscarbc96/parla/commit/1a0185a458582e1110139cd9d9de53a699671dcc))
+* **server:** remove two end-to-end tasks that could not run ([#1045](https://github.com/oscarbc96/parla/issues/1045)) ([ebe3c13](https://github.com/oscarbc96/parla/commit/ebe3c139b4dd7d95e24bda968a774aca9a7dee5a))
+* **server:** require the admin scope for every administration call ([#1038](https://github.com/oscarbc96/parla/issues/1038)) ([dc83c40](https://github.com/oscarbc96/parla/commit/dc83c40cb0cbebed703e4351172cef11a9b0fb6d))
+* **server:** show threads and reactions on PostgreSQL 15 ([#1033](https://github.com/oscarbc96/parla/issues/1033)) ([e1b82ec](https://github.com/oscarbc96/parla/commit/e1b82ecbdbe7371a637427d76347fdb906af3d80))
+
+
+### Docs
+
+* **server:** correct the source paths and release status in the install guide ([#991](https://github.com/oscarbc96/parla/issues/991)) ([17514c7](https://github.com/oscarbc96/parla/commit/17514c787c9a26b382ebe71430d65be035f31aac))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/server-v0.0.9...server-v0.0.10) (2026-12-13)
 
 
