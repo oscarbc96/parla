@@ -267,7 +267,7 @@ fn bad_strengths_are_clamped_or_dropped(cx: &mut TestAppContext) {
     let json = family(r#"{ "accents.wash": -1, "accents.tint": 0 }"#, "light");
     let (c, _) = active(cx, &json, AccentPreset::Coral);
     // The lowest strength that can be seen.
-    assert!((c.accent_soft.a - 0.06).abs() < 1e-6, "{}", c.accent_soft.a);
+    assert!((c.accent_soft.a - 0.05).abs() < 1e-6, "{}", c.accent_soft.a);
     assert_ne!(c.element_selected, c.panel_background);
     let json = family(
         r#"{ "accents.wash": "0.5", "accents.tint": null,

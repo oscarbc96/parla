@@ -25,7 +25,7 @@ fn solid(mut c: Hsla) -> Hsla {
 }
 
 /// The lowest wash or tint: a weaker selection cannot be seen.
-const VISIBLE: f32 = 0.06;
+const VISIBLE: f32 = 0.05;
 
 /// The contrast of `text` on an opaque `ground`, as drawn (with its alpha).
 fn reads(text: Hsla, ground: Hsla) -> f32 {
