@@ -798,7 +798,7 @@ queues.
   `videocall-codecs`. Order: audio first (pure Rust), then video, then
   screen sharing. Native VP9 decoding upstream uses libvpx, a C dependency;
   whether to accept it or wait for a pure-Rust decoder is a client decision.
-  Status: not built. The desktop app cannot hold a call through the relay:
+  Status: not in this tree. The desktop app cannot hold a call through the relay:
   it has no relay transport (WebSocket or WebTransport), no videocall-rs
   packet layout and no VP9 decoder, and `crates/desktop/calls` has no
   `relay` module. A call that uses the built-in relay, webinars included,
@@ -892,8 +892,8 @@ then the binary hardens the account pages:
 | C-1 (spike) | Relay over WebSocket with tickets, two upstream command-line clients in a call; licences and advisories of the new dependencies through `cargo deny`; first numbers for §8.6.9 |
 | C-2 | Relay complete (filter, limits, departure rule, end-of-access), WebTransport, protocol and conformance |
 | C-3 | Guest links, admission, the join page bundle |
-| C-4 | Desktop client audio over the relay (not built, §8.6.10) |
-| C-5 | Desktop client video and screen sharing over the relay (not built, §8.6.10; VP9 decoding through libvpx accepted by the owner, §17) |
+| C-4 | Desktop client audio over the relay (not in this tree, §8.6.10) |
+| C-5 | Desktop client video and screen sharing over the relay (not in this tree, §8.6.10; VP9 decoding through libvpx accepted by the owner, §17) |
 | C-E | End-to-end media encryption (§8.6.8): design document, desktop client, guest page. Calls are released only after C-E |
 
 ### 8.7 Retention (workspace-wide)

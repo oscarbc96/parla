@@ -282,6 +282,12 @@ the device at the server on sign-out.
 
 ## Calls media (video)
 
+> Status: most of this section describes code that is not in this tree. There
+> is no relay call, no VP9 or libvpx decoder (`vpx.rs`, `mise run
+> deps:libvpx`), no videocall-rs crate and no `video` feature. The video
+> pipeline in `crates/desktop/calls/src/video` is H.264, with camera and
+> screen capture, and is not connected to the relay.
+
 The native huddle video pipeline (server spec stage C-5) lives in
 `crates/desktop/calls/src/video`; the relay call that carries it (stage C-5c, below) is
 described by the protocol, but this tree has no `calls::relay` module yet: the calls
