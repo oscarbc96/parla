@@ -367,6 +367,9 @@ pub struct WorkspaceSession {
     /// The live post being reduced, so `MaybeNotify` can read it even when
     /// it lives in no loaded window (a reply in a closed thread).
     live_post: Option<Message>,
+    /// The last messages that arrived by a live event, oldest first and at
+    /// most [`ARRIVALS_MAX`]: their rows may fade in.
+    arrivals: std::collections::VecDeque<MessageId>,
     /// `/msg` text waiting for the direct message the provider is opening,
     /// by person; an entry goes when the answer arrives, either way.
     pub(crate) pending_msg: HashMap<UserId, String>,
@@ -723,6 +726,7 @@ impl WorkspaceSession {
             bootstrap_seq: 0,
             files: Default::default(),
             live_post: None,
+            arrivals: Default::default(),
             pending_msg: HashMap::new(),
             typing_wake: None,
             expiry_wake: None,
@@ -3125,6 +3129,10 @@ impl WorkspaceSession {
         }
         if let Input::Provider(ProviderEvent::MessagePosted(m)) = &input {
             self.live_post = Some(m.clone());
+            if self.arrivals.len() == ARRIVALS_MAX {
+                self.arrivals.pop_front();
+            }
+            self.arrivals.push_back(m.id.clone());
         }
         // The open conversation is left or archived (here or elsewhere): the
         // next sidebar row opens instead, or none.
@@ -4818,7 +4826,14 @@ impl WorkspaceSession {
     }
 }
 
+/// Live messages remembered for the timeline to fade in.
+const ARRIVALS_MAX: usize = 32;
+
 impl TimelineSource for WorkspaceSession {
+    fn arrived_live(&self, id: &MessageId) -> bool {
+        self.arrivals.contains(id)
+    }
+
     fn link_previews(&self, m: &Message, cx: &App) -> Vec<components::timeline::LinkPreview> {
         // Asked per visible row on every frame, so it only reads: a render
         // that is due is queued, and `link_preview_starter` starts it after

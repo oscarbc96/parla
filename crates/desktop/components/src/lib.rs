@@ -126,6 +126,8 @@ pub mod thread_summary;
 pub mod threads_view;
 pub mod timeline;
 pub mod timeline_dividers;
+pub mod timeline_motion;
+pub use timeline_motion::RowPart;
 pub mod toast_stack;
 pub mod tour;
 pub mod tree_filter;

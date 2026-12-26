@@ -526,6 +526,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
         });
         let row = MessageRow {
+            failed_opacity: None,
             rich: Some({
                 let el = render_rich_text(&rich, &rcx);
                 if notice {

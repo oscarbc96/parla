@@ -64,11 +64,14 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
+| `components/src/timeline_motion.rs` (your sent row, a live message while you are at the bottom) | the row fades in with a 4 px (`SPACE_2`) rise (`base`, standard); never for history, scrollback, a channel switch or a reload | state per row; `request_animation_frame` until the run ends (the timeline draws each of those frames: GPUI cannot redraw one list row) | appears at once |
+| `components/src/timeline_motion.rs` (pending and failed sends) | pending is drawn at `opacity.dimmed` and fades to full on confirm (`fast`); a failed send's error line fades in (`fast`), no shake | the same row view | dimmed, then full or the error line at once |
+| `components/src/timeline_motion.rs` ("New" divider, jump-to-latest pill) | the divider fades in; the pill slides up 8 px (`SPACE_4`) with a fade (`base`) | the same row view | appear at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
 
 Everything else (popovers, menus, toasts, panels, the sidebar, badges,
-reactions, new messages, the pane split) appears and disappears in one frame.
+reactions, the pane split) appears and disappears in one frame.
 
 ## How to animate in GPUI
 
@@ -142,10 +145,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Unread count changes | count goes up | notice, not nag | number crossfades with a 4 px rise | `fast` standard | number swaps | PAR-191 |
 | Row becomes unread | first unread | the bold weight does not snap | text colour crossfades to `sidebar.text-strong` | `fast` standard | swaps | PAR-191 |
 | Badge clears | you read it | the reward for catching up | badge fades and scales to 0.8 | `fast` exit | removed at once | PAR-191 |
-| Sending a message (`timeline.rs`, `message_row.rs`, `composer.rs`) | you press Send | the message leaves the composer and lands | your new row fades in with a 4 px rise at the bottom; while pending it is drawn at `opacity.dimmed`, and it fades to full when the provider confirms | in `base` standard, confirm `fast` standard | row appears at once; dimmed then full | PAR-192 |
-| A message fails to send | provider error | make the failure clear | the row's error line fades in; no shake | `fast` standard | appears at once | PAR-192 |
-| New message arriving | a live message while you are at the bottom | notice life in the channel | the new row fades in with a 4 px rise; only for live events in view, never for history, scrollback or a channel switch | `base` standard | appears at once | PAR-192 |
-| "New messages" divider and the jump-to-latest pill (`timeline_dividers.rs`) | new messages below the fold | point at what is new | pill slides up 8 px plus fade; the divider fades in | `base` standard | appears at once | PAR-192 |
 | Message hover bar (`message_actions.rs`) | hover a row | calm the toolbar flicker when the mouse crosses rows | fade in after the pointer settles; out at once | `fast` standard | no fade | PAR-194 |
 | Thread and detail panels (`thread_panel.rs`, `channel_details.rs`, `profile_panel.rs`) | open, close | keep your place: it came from the right | slide in from the right edge by its width plus fade; the timeline narrows with it; out reversed | in `base` standard, out `fast` exit | appears at once | PAR-193 |
 | Sidebar collapse (`sidebar_handle.rs`, `sidebar_resize.rs`) | toggle | show where the sidebar went | width transition to 0 and back; contents clipped, not reflowed | `base` standard | at once | PAR-193 |
@@ -178,7 +177,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-189 | Reactions pop | S |
 | PAR-190 | Toasts and success check marks | S |
 | PAR-191 | Unread badges and sidebar rows | S |
-| PAR-192 | Sending and new messages in the timeline | M |
+| PAR-192 | Sending and new messages in the timeline (done) | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
 | PAR-194 | Hover, press and toggle feedback | M |
 | PAR-195 | Calls: join, participants, ring | M |
