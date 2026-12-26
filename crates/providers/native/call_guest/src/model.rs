@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 
 use protocol::{CallGuestFrame, CallGuestParticipant, MediaTransport};
 
+use crate::e2ee::SenderState;
 use crate::group::{Security, security};
 use crate::strings::Text;
 use crate::webinar::{
@@ -244,18 +245,62 @@ pub fn initials(display_name: &str) -> String {
     picked.to_uppercase()
 }
 
+/// What the page knows of one person's microphone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mic {
+    On,
+    Off,
+    /// Nothing says either way, so the page says nothing.
+    Unknown,
+}
+
+/// The media states the library has published for one peer (its
+/// `peer_status` event). Its "microphone off" is also the default before it
+/// has heard anything, so "off" needs proof of a heartbeat: the library also
+/// publishes on a first video or screen frame, but such a report has a
+/// picture on and never comes twice with the same flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PeerReports {
+    /// One bit per combination of the three flags.
+    seen: u8,
+    heartbeat: bool,
+}
+
+impl PeerReports {
+    pub fn note(&mut self, audio: bool, video: bool, screen: bool) {
+        let bit = 1u8 << (u8::from(audio) | u8::from(video) << 1 | u8::from(screen) << 2);
+        if self.seen & bit != 0 || !(audio || video || screen) {
+            self.heartbeat = true;
+        }
+        self.seen |= bit;
+    }
+
+    /// `audio_on` is what the library says now.
+    pub fn mic(&self, audio_on: bool, protection: Protection, sender: SenderState) -> Mic {
+        if protection == Protection::Securing || sender != SenderState::Ok {
+            Mic::Unknown
+        } else if audio_on {
+            Mic::On
+        } else if self.heartbeat {
+            Mic::Off
+        } else {
+            Mic::Unknown
+        }
+    }
+}
+
 /// What a tile shows about its person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileState {
-    /// The microphone is off.
+    /// The microphone is known to be off.
     pub muted: bool,
     /// Shown in place of a picture: neither camera nor screen is on.
     pub initials: Option<String>,
 }
 
-pub fn tile_state(name: &str, audio_on: bool, video_on: bool, screen_on: bool) -> TileState {
+pub fn tile_state(name: &str, mic: Mic, video_on: bool, screen_on: bool) -> TileState {
     TileState {
-        muted: !audio_on,
+        muted: mic == Mic::Off,
         initials: (!video_on && !screen_on).then(|| initials(name)),
     }
 }

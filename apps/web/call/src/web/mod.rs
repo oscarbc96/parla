@@ -15,7 +15,7 @@ use videocall_client::{
     CameraEncoder, MediaDeviceList, MicrophoneEncoderTrait, VideoCallClient,
     VideoCallClientOptions, create_microphone_encoder,
 };
-use videocall_diagnostics::MetricValue;
+use videocall_diagnostics::{Metric, MetricValue};
 use videocall_types::Callback;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -31,8 +31,8 @@ use crate::e2ee::{FrameKeys, SenderState};
 mod member; // member hook
 use crate::group::{Action, GuestE2ee, KEYS_WAIT};
 use crate::model::{
-    Effect, EndAction, Event, Model, Outcome, Phase, Place, Protection, Transport, parse_events,
-    parse_place, refusal, tile_state,
+    Effect, EndAction, Event, Mic, Model, Outcome, PeerReports, Phase, Place, Protection,
+    Transport, parse_events, parse_place, refusal, tile_state,
 };
 use crate::strings::Text;
 use crate::support::{Support, verdict};
@@ -98,6 +98,8 @@ struct Tile {
     /// Whether the library took its canvases. `on_peer_added` fires while
     /// the library holds its own state, so they are handed over later.
     attached: bool,
+    /// What the library has published about the peer's media.
+    reports: PeerReports,
 }
 
 struct Socket {
@@ -868,7 +870,8 @@ fn render_self(doc: &Document, m: &Model) {
         .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
         .map(|i| i.value())
         .unwrap_or_default();
-    let state = tile_state(&name, m.mic, m.camera, false);
+    let mic = if m.mic { Mic::On } else { Mic::Off };
+    let state = tile_state(&name, mic, m.camera, false);
     set_text(doc, "self-avatar", state.initials.as_deref().unwrap_or(""));
     set_hidden(doc, "self-avatar", state.initials.is_none());
     set_hidden(doc, "self-muted", !state.muted);
@@ -1614,10 +1617,10 @@ fn page_clock() -> std::time::Duration {
     std::time::Duration::from_secs_f64(ms.max(0.0) / 1000.0)
 }
 
-/// Who is speaking, from the library's own event bus: each remote audio
-/// decoder publishes a `peer_speaking` event when its level or speaking state
-/// changes. Drawn as an outline and a `data-level` on the tile. Ends with
-/// the media.
+/// The library's own event bus. Each remote audio decoder publishes a
+/// `peer_speaking` event when its level or speaking state changes, drawn as
+/// an outline and a `data-level` on the tile; `peer_status` says what a peer
+/// sends ([`PeerReports`]). Ends with the media.
 fn listen_levels(app: &Rc<App>, client: &VideoCallClient, generation: u32) {
     let mut rx = client.subscribe_global_diagnostics();
     let a = app.clone();
@@ -1632,6 +1635,10 @@ fn listen_levels(app: &Rc<App>, client: &VideoCallClient, generation: u32) {
             };
             if a.media_gen.get() != generation {
                 break;
+            }
+            if ev.subsystem == "peer_status" {
+                note_status(&a, &ev.metrics);
+                continue;
             }
             if ev.subsystem != "peer_speaking" {
                 continue;
@@ -1652,6 +1659,24 @@ fn listen_levels(app: &Rc<App>, client: &VideoCallClient, generation: u32) {
             }
         }
     });
+}
+
+fn note_status(app: &App, metrics: &[Metric]) {
+    let (mut peer, mut flags) = (None, [false; 3]);
+    for m in metrics {
+        match (m.name, &m.value) {
+            ("to_peer", MetricValue::Text(t)) => peer = Some(t),
+            ("audio_enabled", MetricValue::U64(v)) => flags[0] = *v != 0,
+            ("video_enabled", MetricValue::U64(v)) => flags[1] = *v != 0,
+            ("screen_enabled", MetricValue::U64(v)) => flags[2] = *v != 0,
+            _ => {}
+        }
+    }
+    let [audio, video, screen] = flags;
+    let Some(peer) = peer else { return };
+    if let Some(tile) = app.tiles.borrow_mut().get_mut(peer) {
+        tile.reports.note(audio, video, screen);
+    }
 }
 
 fn disconnect_media(app: &Rc<App>) {
@@ -1793,6 +1818,7 @@ fn add_tile(app: &Rc<App>, sid: &str) {
         Tile {
             el: tile,
             attached: false,
+            reports: PeerReports::default(),
         },
     );
     // The library is inside its own packet handler now; the canvases go to
@@ -1867,12 +1893,12 @@ fn refresh_tiles(app: &Rc<App>) {
             .and_then(|u| model.participants.iter().find(|p| p.user == u))
             .map(|p| p.display_name.clone())
             .unwrap_or_default();
-        let seen = tile_state(
-            &person,
+        let mic = tile.reports.mic(
             m.client.is_audio_enabled_for_peer(sid),
-            video,
-            screen,
+            model.protection,
+            state,
         );
+        let seen = tile_state(&person, mic, video, screen);
         if let Ok(Some(avatar)) = tile.el.query_selector(".avatar") {
             avatar.set_text_content(seen.initials.as_deref());
             let _ = avatar.toggle_attribute_with_force("hidden", seen.initials.is_none());

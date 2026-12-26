@@ -1,8 +1,9 @@
 //! The page's states: what each end state offers, what a tile says about
 //! its person, and the promise made while the call is being secured.
 
+use native_call_guest::e2ee::SenderState;
 use native_call_guest::model::{
-    EndAction, Event, Model, Outcome, Phase, Protection, initials, tile_state,
+    EndAction, Event, Mic, Model, Outcome, PeerReports, Phase, Protection, initials, tile_state,
 };
 use native_call_guest::strings::{Strings, Text};
 use protocol::{CallE2ee, CallGuestFrame, MediaTransport};
@@ -47,14 +48,62 @@ fn every_end_state_has_a_title_and_something_to_do() {
 
 #[test]
 fn a_tile_says_who_is_muted_and_stands_in_for_a_missing_picture() {
-    let on = tile_state("Ada Lovelace", true, true, false);
+    let on = tile_state("Ada Lovelace", Mic::On, true, false);
     assert!(!on.muted);
     assert_eq!(on.initials, None);
-    let off = tile_state("Ada Lovelace", false, false, false);
+    let off = tile_state("Ada Lovelace", Mic::Off, false, false);
     assert!(off.muted);
     assert_eq!(off.initials.as_deref(), Some("AL"));
+    // Not known is not muted: no mark, so nothing is said about it.
+    assert!(!tile_state("Ada", Mic::Unknown, false, false).muted);
     // A shared screen is a picture too.
-    assert_eq!(tile_state("Ada", false, false, true).initials, None);
+    assert_eq!(tile_state("Ada", Mic::Off, false, true).initials, None);
+}
+
+/// The library's "off" before it has heard anything is only a default.
+#[test]
+fn a_microphone_is_unknown_until_a_heartbeat_says_so() {
+    let mic = |r: &PeerReports, on| r.mic(on, Protection::Secured, SenderState::Ok);
+    let mut r = PeerReports::default();
+    assert_eq!(mic(&r, false), Mic::Unknown);
+    // A first video frame, then a first screen frame: the library publishes
+    // both with the microphone still at its default.
+    r.note(false, true, false);
+    assert_eq!(mic(&r, false), Mic::Unknown);
+    r.note(false, true, true);
+    assert_eq!(mic(&r, false), Mic::Unknown);
+    // Those guesses never repeat; a heartbeat does.
+    r.note(false, true, true);
+    assert_eq!(mic(&r, false), Mic::Off);
+    assert_eq!(mic(&r, true), Mic::On);
+}
+
+#[test]
+fn a_report_with_everything_off_is_a_heartbeat() {
+    let mut r = PeerReports::default();
+    r.note(false, false, false);
+    assert_eq!(r.mic(false, Protection::Plain, SenderState::Ok), Mic::Off);
+}
+
+#[test]
+fn a_microphone_heard_on_is_on_before_any_heartbeat() {
+    let r = PeerReports::default();
+    assert_eq!(r.mic(true, Protection::Plain, SenderState::Ok), Mic::On);
+}
+
+#[test]
+fn a_microphone_is_unknown_while_securing_and_for_a_sender_that_does_not_decrypt() {
+    let mut r = PeerReports::default();
+    r.note(false, false, false);
+    for on in [false, true] {
+        assert_eq!(
+            r.mic(on, Protection::Securing, SenderState::Ok),
+            Mic::Unknown
+        );
+        for s in [SenderState::WaitingForKeys, SenderState::CantDecrypt] {
+            assert_eq!(r.mic(on, Protection::Secured, s), Mic::Unknown);
+        }
+    }
 }
 
 #[test]
