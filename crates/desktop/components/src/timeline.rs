@@ -2809,10 +2809,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 self.set_saved(id, true, cx);
                 crate::copy_feedback::succeed(mark, cx);
             }
-            MessageAction::RemoveSaved => {
-                crate::copy_feedback::clear(&crate::copy_feedback::save_key(&id), cx);
-                self.set_saved(id, false, cx);
-            }
+            MessageAction::RemoveSaved => self.set_saved(id, false, cx),
             MessageAction::Pin | MessageAction::Unpin => {
                 self.set_pinned(id, action == MessageAction::Pin, cx)
             }

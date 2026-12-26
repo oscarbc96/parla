@@ -3074,6 +3074,11 @@ impl WorkspaceSession {
     }
 
     pub(crate) fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
+        // Nothing is saved any more, so nothing says it is: here because every
+        // surface that removes a save (timeline, Later) comes through.
+        if let Input::SetSaved { id, saved: false } = &input {
+            components::copy_feedback::clear(&components::copy_feedback::save_key(id), cx);
+        }
         // The one member this input can change, for the People directory.
         self.member_touch = match &input {
             Input::Provider(ProviderEvent::MemberUpdated(m)) => Some(m.id.clone()),

@@ -749,7 +749,7 @@ fn the_copied_mark_stays_with_the_image_it_copied(cx: &mut TestAppContext) {
     };
     let w = open_items(cx, vec![item("A"), item("B")]);
     // What a copy of the image on screen leaves, without the disk read.
-    let key = format!("media-viewer-copy-{}", w.entity(cx).unwrap().entity_id());
+    let key = format!("media-viewer-copy-{}-A", w.entity(cx).unwrap().entity_id());
     cx.update(|cx| components::copy_feedback::succeed(key.clone(), cx));
     w.update(cx, |v, window, cx| {
         v.set_gallery(
@@ -832,5 +832,8 @@ fn a_pdf_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext
     );
     assert!(!check_drawn(cx, w), "B was not copied");
     let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
-    assert!(vcx.debug_bounds("media-viewer-copy").is_some(), "B can copy");
+    assert!(
+        vcx.debug_bounds("media-viewer-copy").is_some(),
+        "B can copy"
+    );
 }

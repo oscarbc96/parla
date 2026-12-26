@@ -124,7 +124,7 @@ pub struct MediaViewer {
     focus: FocusHandle,
     /// Last mouse position of a drag that pans the image.
     drag: Option<Point<Pixels>>,
-    /// This viewer's key in `components::copy_feedback`.
+    /// The key in `components::copy_feedback` of the file on screen.
     copy_key: gpui::SharedString,
     watch: Option<Subscription>,
     pdf: Option<pdf::PdfView>,
@@ -166,13 +166,11 @@ impl MediaViewer {
             host,
             focus: cx.focus_handle(),
             drag: None,
-            copy_key: gpui::SharedString::from(format!(
-                "media-viewer-copy-{}",
-                cx.entity_id().as_u64()
-            )),
+            copy_key: Default::default(),
             watch: None,
             pdf: None,
         };
+        v.copy_key = v.shown_key(cx);
         cx.on_release(|v, cx| v.close_pdf(cx)).detach();
         v.load(cx);
         v
@@ -253,9 +251,15 @@ impl MediaViewer {
         self.shown_changed(cx);
     }
 
+    fn shown_key(&self, cx: &Context<Self>) -> gpui::SharedString {
+        let file = self.gallery.current().map_or("", |it| &*it.file.id.0);
+        format!("media-viewer-copy-{}-{file}", cx.entity_id().as_u64()).into()
+    }
+
     fn shown_changed(&mut self, cx: &mut Context<Self>) {
         // The "Copied" mark was about the file shown before.
         components::copy_feedback::clear(&self.copy_key, cx);
+        self.copy_key = self.shown_key(cx);
         self.view = ViewState::default();
         self.drag = None;
         self.load(cx);
@@ -471,6 +475,8 @@ impl MediaViewer {
         let Some(path) = self.images.cached_path(&src) else {
             return;
         };
+        // The file copied, not whatever is on screen when the read ends.
+        let key = self.copy_key.clone();
         cx.spawn(async move |this, cx| {
             let bytes = cx
                 .background_executor()
@@ -479,12 +485,8 @@ impl MediaViewer {
             let Some(image) = bytes.and_then(clipboard_image) else {
                 return;
             };
-            let _ = this.update(cx, |v, cx| {
-                components::copy_feedback::copy(
-                    v.copy_key.clone(),
-                    gpui::ClipboardItem::new_image(&image),
-                    cx,
-                );
+            let _ = this.update(cx, |_, cx| {
+                components::copy_feedback::copy(key, gpui::ClipboardItem::new_image(&image), cx);
             });
         })
         .detach();
