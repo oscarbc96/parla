@@ -330,3 +330,24 @@ fn a_saved_copy_holds_the_ten_keys_and_only_those_set(cx: &mut TestAppContext) {
         assert!(!plain.contains(&format!("\"{key}\"")), "{key} was written");
     }
 }
+
+/// The success text is derived, so it is saved only when a file or an edit
+/// sets it.
+#[gpui::test]
+fn a_success_text_set_by_the_file_or_an_edit_is_saved(cx: &mut TestAppContext) {
+    let save = |cx: &mut TestAppContext, style: &str, edits: &[(&str, Hsla)]| {
+        active(cx, &family(style, "light"), AccentPreset::Ember);
+        cx.update(|cx| {
+            let theme = ThemeRegistry::global(cx).get("Mine").unwrap();
+            to_family_json(&theme, "Mine", edits)
+        })
+    };
+    let from_file = save(cx, r##"{ "parla": { "on_success": "#112233" } }"##, &[]);
+    assert!(
+        from_file.contains(r##""on_success": "#112233"##),
+        "{from_file}"
+    );
+    let ink = parse_color("#445566").unwrap();
+    let edited = save(cx, "{}", &[("parla.on_success", ink)]);
+    assert!(edited.contains(r##""on_success": "#445566"##), "{edited}");
+}

@@ -1049,11 +1049,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 disabled = true;
                 let kind = ctl.kind;
                 let primary = i == 0 && kind == domain::ControlKind::Button;
-                let (fill, border, text) = if primary {
-                    (c.accent, c.accent, c.on_success)
+                let style = if primary {
+                    domain::ControlStyle::Primary
                 } else {
-                    (c.raised, c.border, c.text)
+                    domain::ControlStyle::Default
                 };
+                let (fill, border, text) = crate::app_controls::frame_colors(style, &c);
                 let button = div()
                     .id(next_id(cx, ids))
                     .debug_selector(move || format!("app-control-{i}"))
