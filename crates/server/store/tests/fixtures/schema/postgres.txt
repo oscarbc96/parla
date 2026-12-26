@@ -465,6 +465,7 @@ column actions | 10 | source_ip | text | null | NULL | NULL | NULL | NULL
 column actions | 11 | device_id | text | null | NULL | NULL | NULL | NULL
 column actions | 12 | outcome | text | not null | NULL | NULL | NULL | NULL
 column actions | 13 | ids_json | text | not null | NULL | NULL | NULL | NULL
+column actions | 14 | counts_json | text | not null | NULL | NULL | NULL | NULL
 column activity | 1 | seq | bigint | not null | nextval('activity_seq_seq'::regclass) | NULL | NULL | public.activity_seq_seq
 column activity | 2 | id | text | not null | NULL | NULL | NULL | NULL
 column activity | 3 | workspace | text | not null | NULL | NULL | NULL | NULL

@@ -19,7 +19,7 @@ const MAX_LEN: usize = 128;
 const MAX_WORD: usize = 32;
 /// Longest prefix of an id, without its `_`.
 const MAX_PREFIX: usize = 8;
-/// Most entries in [`NewAction::ids`].
+/// Most entries in [`NewAction::ids`], and in [`NewAction::counts`].
 const MAX_IDS: usize = 8;
 
 /// Who did it.
@@ -102,9 +102,11 @@ impl NewAction {
     ///
     /// So anything with a `.`, `-`, `:`, `/`, `@`, a space, an upper-case
     /// letter or other digits is refused: file names, IP and email addresses,
-    /// URLs, tokens and sentences. `action`, `target.kind` and the keys of
-    /// `ids` are lower-case names of letters, digits, `_` and `.` (and `-` in
-    /// the extension name of `ext.{name}.`), never an IP address.
+    /// URLs, tokens and sentences. `action` is a lower-case name of letters,
+    /// digits, `_` and `.` (and `-` in the extension name of `ext.{name}.`),
+    /// never an IP address. `target.kind` and the keys of `ids` and `counts`
+    /// are names of lower-case letters, digits and `_`. `ids` and `counts`
+    /// each hold at most eight entries.
     ///
     /// Nothing more can be checked: a single lower-case word, or content
     /// shaped like an id or a name, passes. Keeping content out is the duty
@@ -170,6 +172,9 @@ impl NewAction {
         }
         if self.ids.len() > MAX_IDS || !self.ids.iter().all(|(k, v)| key(k) && id(v)) {
             return bad("ids");
+        }
+        if self.counts.len() > MAX_IDS || !self.counts.keys().all(|k| key(k)) {
+            return bad("counts");
         }
         Ok(())
     }

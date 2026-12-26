@@ -15,7 +15,8 @@ use super::ops::{self, Tx, i, u};
 const PAGE_MAX: u32 = 1000;
 
 const COLUMNS: &str = "seq, id, time, workspace, action, actor_kind, actor_id, target_kind, \
-                       target_id, source_ip, device_id, outcome, ids_json";
+                       target_id, source_ip, device_id, outcome, ids_json, \
+                       counts_json";
 
 impl Tx<'_> {
     /// Writes a record with this transaction: it commits or rolls back with
@@ -52,11 +53,12 @@ impl Tx<'_> {
         };
         let id = new_id("act_");
         let ids = serde_json::to_string(&action.ids)?;
+        let counts = serde_json::to_string(&action.counts)?;
         self.conn
             .prepare_cached(
                 "INSERT INTO actions (seq, id, time, workspace, action, actor_kind, actor_id,
-                 target_kind, target_id, source_ip, device_id, outcome, ids_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                 target_kind, target_id, source_ip, device_id, outcome, ids_json, counts_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             )?
             .execute(params![
                 seq,
@@ -71,7 +73,8 @@ impl Tx<'_> {
                 action.source_ip.map(|a| a.to_string()),
                 action.device,
                 outcome,
-                ids
+                ids,
+                counts
             ])?;
         let cursor = ActionCursor {
             epoch: org.epoch,
@@ -92,8 +95,8 @@ impl Tx<'_> {
 
 impl Tx<'_> {
     /// Runs `f` under a savepoint. When it fails, its writes and the events
-    /// and records it added are undone and its error is the inner result; the rest of the
-    /// transaction goes on.
+    /// and records it added are undone and its error is the inner result; the
+    /// rest of the transaction goes on.
     pub fn savepoint<T>(
         &mut self,
         name: &'static str,
@@ -151,7 +154,7 @@ fn row(r: &Row, epoch: &str, org: &str) -> rusqlite::Result<ActionRecord> {
             device: r.get(10)?,
             outcome,
             ids: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
-            counts: Default::default(),
+            counts: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
         },
     })
 }

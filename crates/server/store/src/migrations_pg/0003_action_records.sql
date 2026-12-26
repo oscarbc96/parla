@@ -25,6 +25,7 @@ CREATE TABLE actions (
     source_ip TEXT,
     device_id TEXT,
     outcome TEXT NOT NULL,
-    ids_json TEXT NOT NULL
+    ids_json TEXT NOT NULL,
+    counts_json TEXT NOT NULL
 );
 CREATE INDEX actions_time ON actions (time);

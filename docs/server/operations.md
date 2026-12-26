@@ -1020,17 +1020,22 @@ write any yet; an extension adds its own, under `ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
-  optional source address and device id, the outcome and at most eight further
-  identifiers.
+  optional source address and device id, the outcome, at most eight further
+  identifiers and at most eight counts.
+- A count is a name and a whole number from 0 up (unsigned 64-bit), for
+  example `messages` removed by a run. There are none unless the writer adds
+  them, and `ActionLog::read` returns them with the record.
 - The target id, actor id, workspace, device and each further identifier must
   be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
   digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
   Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
-  token validator or storage must use the same form. Action names, target kinds
-  and the names of further identifiers are lower-case letters, digits, `_` and
-  `.` (`-` only in the extension name), and never an IP address.
+  token validator or storage must use the same form. Action names are
+  lower-case letters, digits, `_` and `.` (`-` only in the extension name), and
+  never an IP address. Target kinds and the names of further identifiers and
+  counts are lower-case letters, digits and `_`, without a `.`. Each of these
+  names is at most 128 bytes.
 - That is all the server can check. A single lower-case word, or content shaped
   like an id or a name, passes: keeping content out of a record is the duty of
   the extension that writes it.
