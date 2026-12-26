@@ -79,7 +79,7 @@ impl Render for TypingDots {
         let rest = cx.theme().colors().opacity.typing_rest.unwrap_or(REST);
         // The three dots of the Main board at rest: full, 0.6 and 0.3.
         let still = [1.0, (2.0 * rest).min(1.0), rest];
-        if crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion() {
+        if crate::motion::still(cx) {
             return dots(color, still).into_any_element();
         }
         dots(color, still)

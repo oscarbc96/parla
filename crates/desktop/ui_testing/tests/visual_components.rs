@@ -25,7 +25,26 @@ fn plain(name: &str) {
 
 fn session_expired() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
-        parla::expiry_banner::expiry_banner(cx, "Example Workspace", |_, _| {}).into_any_element()
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", true, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn session_expired_uncached() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", false, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn start_failed() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::root_view::start_failed_strip(
+            cx,
+            "network error: offline",
+            Some(Box::new(|_, _| {})),
+        )
+        .into_any_element()
     })
 }
 
@@ -1013,6 +1032,22 @@ fn composer_session_expired() {
 fn banner_session_expired() {
     run("banner_session_expired", || StageOptions {
         banner: Some(session_expired()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_session_expired_uncached() {
+    run("banner_session_expired_uncached", || StageOptions {
+        banner: Some(session_expired_uncached()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_start_failed() {
+    run("banner_start_failed", || StageOptions {
+        banner: Some(start_failed()),
         ..Default::default()
     });
 }

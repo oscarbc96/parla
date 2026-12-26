@@ -70,7 +70,10 @@ fn pg(e: postgres::Error) -> StoreError {
 }
 
 /// Every PostgreSQL migration, by version: the twin of each SQLite one.
-const PG_FILES: &[(u32, &str)] = &[(1, include_str!("../migrations_pg/0001_init.sql"))];
+const PG_FILES: &[(u32, &str)] = &[
+    (1, include_str!("../migrations_pg/0001_init.sql")),
+    (3, include_str!("../migrations_pg/0003_action_records.sql")),
+];
 
 /// The highest migration version of the PostgreSQL schema.
 pub fn latest_pg_version() -> u32 {

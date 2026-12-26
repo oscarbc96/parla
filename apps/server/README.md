@@ -91,6 +91,8 @@ are rejected with their line number; secrets can be read from files
 | `rate_limits.search_per_second` | `PARLA_SERVER_RATE_LIMITS_SEARCH_PER_SECOND` | `50` | Refill of searches, per second. |
 | `rate_limits.auth_burst` | `PARLA_SERVER_RATE_LIMITS_AUTH_BURST` | `300` | Burst of sign-in and token requests (the bucket's size). |
 | `rate_limits.auth_per_second` | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND` | `30` | Refill of sign-in and token requests, per second. |
+| `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | `true` | Keep the caller's address in action records. |
+| `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | `90` | Days an action record is kept before it is trimmed. |
 | `rate_limits.webhook_burst` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST` | `120` | Burst of posts to one incoming webhook (the bucket's size). |
 | `rate_limits.webhook_per_second` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND` | `20` | Refill of posts to one incoming webhook, per second. |
 | `rate_limits.socket_burst` | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST` | `200` | Burst of frames a client sends on one event socket (the bucket's size). |
@@ -222,6 +224,23 @@ data directory and speaks HTTP (`reqwest`) and WebSocket (`tokio-tungstenite`)
 with `protocol` types. The reusable client is `crates/server/test_support/src/http.rs`
 (`TestServer`, `Client`, `Events`). Each crate keeps its tests in its own
 `tests/it.rs`.
+
+The tests use SQLite, and those about PostgreSQL skip with a message unless
+`PARLA_TEST_POSTGRES_URL` names a PostgreSQL 15 or newer whose user may create
+databases (each test creates its own and drops it). With
+`PARLA_TEST_BACKEND=postgres` as well, the black-box tests run every server on
+PostgreSQL, and the tests that need the SQLite file skip:
+
+```sh
+docker run --rm -d --name parla-test-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:15
+export PARLA_TEST_POSTGRES_URL=postgresql://postgres:test@127.0.0.1:5432/postgres
+mise run server:test
+PARLA_TEST_BACKEND=postgres mise run server:test
+```
+
+The `Server` workflow runs both against a throwaway PostgreSQL. In CI (`CI` is
+set) a missing URL or an unreachable database fails the tests instead of
+skipping them.
 
 Beyond the per-feature tests:
 

@@ -41,6 +41,8 @@ pub enum WorkspacesEvent {
     LatePrompt(WorkspaceKey),
     /// A workspace could not start (an expired session included).
     StartFailed(WorkspaceKey, ProviderError),
+    /// A failed start is being tried again.
+    Retrying(WorkspaceKey),
     /// A queued link is ready to open now.
     OpenLink(String),
 }
@@ -434,6 +436,15 @@ impl Workspaces {
             .ok();
         })
         .detach();
+    }
+
+    /// Starts `key` again after a failed start. Nothing while it runs or is
+    /// starting, so each click starts it once.
+    pub fn retry(&mut self, key: &WorkspaceKey, cx: &mut Context<Self>) {
+        if self.start_errors.contains_key(key) {
+            cx.emit(WorkspacesEvent::Retrying(key.clone()));
+            self.start(key.clone(), cx);
+        }
     }
 
     /// A new or re-signed-in account: starts it and makes it the active one.
