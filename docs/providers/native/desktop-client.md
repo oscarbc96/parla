@@ -403,14 +403,15 @@ In a relay call (C-5c):
 - Decoded frames reach the window through one latest-frame slot per tile
   (`calls::frames`), only for the tiles the window shows: a newer frame
   replaces an unread one, one coalesced wake-up per batch, no timer.
-  On macOS the frame stays YUV: VideoToolbox decodes into a full range NV12
-  `CVPixelBuffer` (`calls::video::PixelSurface`), the window paints it as a
-  surface and the GPU's shader converts it, so no pixel is touched on the
-  CPU. That shader knows BT.601 only, so the decoder has VideoToolbox bring a
-  stream tagged BT.709 to BT.601 first. If VideoToolbox
-  refuses, such a stream is converted on the CPU with its own matrix. The self view copies its I420 frame
-  into a pooled buffer of the same kind. Elsewhere, or when no buffer can be
-  made, `I420Frame::to_bgra` converts on the CPU in a loop the compiler
+  On macOS the frame stays YUV: the window paints a full range BT.601 NV12
+  `CVPixelBuffer` (`calls::video::PixelSurface`) as a surface and the GPU's
+  shader, which knows only that layout, converts it. VideoToolbox decodes to
+  the range the stream has, and `SurfacePool` brings the samples to that
+  layout, BT.709 streams included, in one loop the compiler vectorises.
+  VideoToolbox could deliver full range itself, but on a busy virtual Mac its
+  converter held up single frames until the receive queue overflowed. The
+  self view copies its I420 frame into a pooled buffer of the same kind.
+  Elsewhere, or when no buffer can be made, `I420Frame::to_bgra` converts on the CPU in a loop the compiler
   vectorises; the window turns that buffer into the tile's image without a
   copy and drops the image it replaced from the sprite atlas.
 - The app's `video` feature (`parla/video`, passing through to
