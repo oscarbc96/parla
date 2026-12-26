@@ -1,7 +1,7 @@
 //! Export jobs: an organisation owner starts an export of the
 //! organisation, any member one of their own data. The archive is built by
 //! the job scheduler; the requester then asks for a short-lived, single-use
-//! download link. See `server/docs/archive-format.md`.
+//! download link. See `docs/server/archive-format.md`.
 
 use std::sync::Arc;
 

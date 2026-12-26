@@ -192,7 +192,7 @@ nova a la més antiga, com a màxim 50) i sobre `.../{id}` donen `{ id, scope, s
 .../{id}/link` sobre una exportació acabada respon `{ url, expires_at,
 single_use }`: l'URL (sota `/v1/exports/download/`) no necessita inici de sessió,
 funciona una vegada durant deu minuts i serveix l'arxiu tar de
-`server/docs/archive-format.md`. Només s'executa una exportació d'una persona
+`docs/server/archive-format.md`. Només s'executa una exportació d'una persona
 alhora (`409`). Límits diaris per persona i tipus: 10 per a l'organització, 1 per
 a les dades pròpies del membre, 3 per espai de treball per a les exportacions de
 l'espai de treball (`429`, `detail.retry_after_s`). L'exportació de l'espai de

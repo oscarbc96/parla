@@ -191,7 +191,7 @@ primero, 50 como máximo) y sobre `.../{id}` dan `{ id, scope, state (queued, ru
 failed), created, finished, size, error }`, y `POST .../{id}/link`
 sobre una exportación terminada responde `{ url, expires_at, single_use }`: la URL
 (bajo `/v1/exports/download/`) no necesita sesión, funciona una vez durante diez
-minutos y sirve el archivo tar de `server/docs/archive-format.md`. Solo se ejecuta
+minutos y sirve el archivo tar de `docs/server/archive-format.md`. Solo se ejecuta
 una exportación de una persona a la vez (`409`). Límites diarios por persona y tipo:
 10 para la organización, 1 para los datos propios del miembro, 3 por espacio de
 trabajo para las exportaciones de espacio de trabajo (`429`,

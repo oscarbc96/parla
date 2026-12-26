@@ -112,12 +112,24 @@ pub fn output_device_names() -> Vec<String> {
 /// The host's id of the speaker called `name` (the CoreAudio UID on macOS),
 /// `None` when it is not connected.
 pub fn output_device_id(name: &str) -> Option<String> {
-    cpal::default_host()
-        .output_devices()
-        .ok()?
-        .find(|d| device_name(d).as_deref() == Some(name))
-        .and_then(|d| d.id().ok())
-        .map(|id| id.id().to_string())
+    find_named(
+        cpal::default_host().output_devices().ok()?,
+        name,
+        device_name,
+    )
+    .and_then(|d| d.id().ok())
+    .map(|id| id.id().to_string())
+}
+
+/// The first device called `name`; `None` when it is not connected.
+fn find_named<D>(
+    devices: impl IntoIterator<Item = D>,
+    name: &str,
+    name_of: impl Fn(&D) -> Option<String>,
+) -> Option<D> {
+    devices
+        .into_iter()
+        .find(|d| name_of(d).as_deref() == Some(name))
 }
 
 fn names(devices: Option<impl Iterator<Item = Device>>) -> Vec<String> {
@@ -523,5 +535,19 @@ mod stream_error_tests {
         ] {
             assert_eq!(reported(kind), 1, "{kind:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    #[test]
+    fn a_speaker_that_is_gone_is_not_found() {
+        // A fake device host: the names that are connected.
+        let host = ["Built-in", "Desk speaker"];
+        let find = |name| find_named(host, name, |d: &&str| Some((*d).to_string()));
+        assert_eq!(find("Desk speaker"), Some("Desk speaker"));
+        assert_eq!(find("Unplugged headset"), None);
     }
 }
