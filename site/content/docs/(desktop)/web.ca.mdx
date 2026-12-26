@@ -19,6 +19,17 @@ Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
 des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
 segures), la pàgina ho indica en lloc de carregar.
 
+Si el servidor s'actualitza amb una pestanya oberta, Parla ho detecta quan torna
+la connexió i ofereix **Recarrega** en un avís. Fins que no recarreguis, la
+pestanya continua executant la versió anterior. **Recarrega** desa primer el que
+hi ha escrit al quadre de missatges de la conversa oberta, i no recarrega si no
+pot. Una recàrrega no conserva una resposta sense enviar en un fil, un missatge
+que estàs editant ni els fitxers adjuntats: Parla ho avisa i ofereix
+**Recarrega igualment** o **Continua aquí**. En una finestra que no desa res al
+dispositiu, això val per a qualsevol missatge sense enviar. No s'ofereix
+recarregar mentre entres o ets en una trucada; l'avís arriba quan s'acaba.
+Recarregar amb el botó del navegador se salta tot això.
+
 ## Inicia la sessió
 
 Iniciar la sessió surt de la pàgina cap a les pàgines d'accés del teu servidor

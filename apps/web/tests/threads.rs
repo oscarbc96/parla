@@ -13,7 +13,7 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use parla_web::{Route, Shell, WebSession};
 
 pub(crate) struct Rig {
-    shell: Entity<Shell>,
+    pub(crate) shell: Entity<Shell>,
     pub(crate) session: Entity<WebSession>,
     pub(crate) fake: Arc<FakeProvider>,
 }

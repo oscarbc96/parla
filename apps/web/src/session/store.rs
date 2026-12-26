@@ -7,6 +7,7 @@ use super::*;
 
 use ::effects::{Write, Writer};
 use domain::{ComposedText, DraftKey, OutboxOp};
+use futures::FutureExt as _;
 
 impl WebSession {
     /// The writer's task, spawned once at start.
@@ -210,6 +211,79 @@ impl WebSession {
             body,
             edited,
         ));
+    }
+
+    /// Writes the open composer's draft (`None`: it has nothing to say about
+    /// the stored one) and answers, once every write pushed so far settled,
+    /// whether the store took it. Always writes what it is given: an earlier
+    /// write of the same text may have failed.
+    pub(crate) fn save_draft_now(
+        &mut self,
+        open: Option<(ConversationId, ComposedText)>,
+        cx: &mut Context<Self>,
+    ) -> futures::future::BoxFuture<'static, bool> {
+        if self.closed {
+            return futures::future::ready(false).boxed();
+        }
+        let answer = open.and_then(|(c, body)| {
+            let key = DraftKey {
+                conversation: c,
+                thread: None,
+            };
+            let body = (!body.text.trim().is_empty()).then_some(body);
+            if body.is_none()
+                && !self.drafts.contains_key(&key)
+                && !self.drafts_touched.contains(&key)
+            {
+                return None;
+            }
+            let edited = match (&body, self.drafts.get(&key)) {
+                (Some(b), Some((old, at))) if old == b => *at,
+                _ => components::now_secs(cx),
+            };
+            self.drafts_touched.insert(key.clone());
+            match &body {
+                Some(b) => {
+                    self.drafts.insert(key.clone(), (b.clone(), edited));
+                }
+                None => {
+                    self.drafts.remove(&key);
+                }
+            }
+            Some(
+                self.writer
+                    .draft_answered(self.state.workspace.clone(), key, body, edited),
+            )
+        });
+        // Drafts of conversations left just before may still be in flight.
+        let flushed = self.writer.flushed();
+        async move {
+            let taken = match answer {
+                Some(a) => a.await.unwrap_or(false),
+                None => true,
+            };
+            flushed.await.is_ok() && taken
+        }
+        .boxed()
+    }
+
+    /// Unsent text a reload would discard apart from the open composer's:
+    /// thread replies (not the one of `open_thread`, whose composer says), and
+    /// where nothing outlives the tab the drafts and unsent messages too.
+    pub(crate) fn holds_unsent_text(&self, open_thread: Option<&MessageId>) -> bool {
+        self.thread_drafts
+            .iter()
+            .any(|(root, _)| Some(root) != open_thread)
+            || (!self.durable && (!self.drafts.is_empty() || !self.state.outbox().is_empty()))
+    }
+
+    /// Whether what is stored outlives the tab (see [`crate::Started`]).
+    pub(crate) fn set_durable(&mut self, durable: bool) {
+        self.durable = durable;
+    }
+
+    pub(crate) fn durable(&self) -> bool {
+        self.durable
     }
 
     /// Adds the recent searches the store held behind the ones made since.

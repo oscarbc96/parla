@@ -23,6 +23,7 @@ mod call;
 mod files;
 mod message_actions;
 mod pane;
+mod reload;
 mod search;
 mod switcher;
 mod threads;
@@ -133,9 +134,16 @@ impl Shell {
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
-            let SessionEvent::Opened(c) = ev else {
-                cx.emit(ShellEvent::SessionEnded);
-                return;
+            let c = match ev {
+                SessionEvent::Opened(c) => c,
+                SessionEvent::Ended => {
+                    cx.emit(ShellEvent::SessionEnded);
+                    return;
+                }
+                SessionEvent::Reload { anyway } => {
+                    this.reload_asked(*anyway, None, cx);
+                    return;
+                }
             };
             this.wanted = None;
             this.wanted_message = None;
