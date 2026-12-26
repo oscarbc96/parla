@@ -24,35 +24,52 @@
     <h1 id="t-unsupported"></h1>
     <p id="t-use-another"></p>
     <ul id="missing"></ul>
+    <button id="copy-link" type="button"></button>
+    <p id="copy-status" class="hint" role="status"></p>
+    <input id="copy-field" class="link" readonly hidden aria-labelledby="copy-status">
   </section>
 
   <section id="s-setup" hidden>
-    <h1 id="t-heading"></h1>
-    <form id="join-form" autocomplete="off">
-      <label id="t-name" for="name"></label>
-      <input id="name" name="name" maxlength="80" required>
-      <p id="t-name-hint" class="hint"></p>
-      <p id="name-error" class="error" role="alert"></p>
-      <div class="row">
-        <button id="check" type="button" class="plain"></button>
-        <button id="setup-mic" type="button" class="plain" aria-pressed="false"></button>
-        <button id="setup-cam" type="button" class="plain" aria-pressed="false"></button>
+    <form id="join-form" class="join" autocomplete="off">
+      <div class="preview-col">
+        <div class="preview-box">
+          <video id="preview" muted autoplay playsinline hidden></video>
+        </div>
+        <meter id="level" class="level" min="0" max="100" value="0" hidden></meter>
+        <div class="row controls">
+          <button id="setup-mic" type="button" class="icon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+          <button id="setup-cam" type="button" class="icon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+          <button id="check" type="button" class="plain"></button>
+        </div>
+        <p id="devices-msg" class="hint" role="status"></p>
       </div>
-      <video id="preview" muted autoplay playsinline hidden></video>
-      <meter id="level" class="level" min="0" max="100" value="0" hidden></meter>
-      <p id="devices-msg" class="hint" role="status"></p>
-      <p id="join-error" class="error" role="alert"></p>
-      <button id="join" type="submit"></button>
+      <div class="join-col">
+        <h1 id="t-heading"></h1>
+        <label id="t-name" for="name"></label>
+        <input id="name" name="name" maxlength="80" required>
+        <p id="t-name-hint" class="hint"></p>
+        <p id="name-error" class="error" role="alert"></p>
+        <p id="join-error" class="error" role="alert"></p>
+        <button id="join" type="submit"></button>
+        <ol class="steps">
+          <li id="t-step-admit"></li>
+          <li id="t-step-devices"></li>
+        </ol>
+      </div>
     </form>
   </section>
 
   <section id="s-wait" hidden>
+    <div class="spinner" aria-hidden="true"></div>
     <p id="t-waiting" role="status"></p>
+    <p id="t-waiting-hint" class="hint"></p>
     <h2 id="t-people"></h2>
     <ul id="people"></ul>
+    <button id="wait-leave" type="button" class="plain"></button>
   </section>
 
   <section id="s-call" hidden>
+    <div class="stage">
     <div class="row head">
       <p id="call-status" class="hint" role="status"></p>
       <p id="e2ee-mark" class="mark" role="status" hidden></p>
@@ -78,18 +95,20 @@
         <button id="notice-close" type="button" class="plain"></button>
       </div>
     </div>
+    <p id="securing-note" class="notice-line" role="status" hidden></p>
     <div id="tiles" class="tiles">
       <figure id="self-tile" class="tile self">
         <video id="self-view" muted autoplay playsinline hidden></video>
+        <div id="self-avatar" class="avatar" aria-hidden="true" hidden></div>
         <p id="self-status" class="tile-status" role="status"></p>
-        <figcaption id="t-self"></figcaption>
+        <figcaption><span id="t-self"></span><span id="self-muted" class="muted-mark" role="img" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></span></figcaption>
       </figure>
     </div>
-    <div class="row">
-      <button id="mic" type="button" class="plain" aria-pressed="false"></button>
-      <button id="cam" type="button" class="plain" aria-pressed="false"></button>
+    <div class="row controls">
+      <button id="mic" type="button" class="icon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+      <button id="cam" type="button" class="icon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/><path class="slash" d="M4 4l16 16"/></svg></button>
       <button id="hand" type="button" class="plain" aria-pressed="false" hidden></button>
-      <button id="leave" type="button" class="bad"></button>
+      <button id="leave" type="button" class="icon bad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c5-6 13-6 18 0l-3 3-3-2v-3c-2-1-4-1-6 0v3l-3 2z"/></svg></button>
     </div>
     <div id="webinar" hidden>
       <div id="reaction-bar" class="row" role="group">
@@ -99,8 +118,11 @@
     </div>
     <h2 id="t-people-call"></h2>
     <ul id="people-call"></ul>
+    </div>
     <section id="qa" class="panel" hidden>
       <h2 id="t-questions"></h2>
+      <p id="no-questions" class="hint"></p>
+      <ol id="questions" class="questions"></ol>
       <form id="ask-form" autocomplete="off">
         <label id="t-ask" for="ask-text"></label>
         <textarea id="ask-text" name="ask-text" rows="2" maxlength="500"></textarea>
@@ -108,13 +130,17 @@
         <p id="ask-error" class="error" role="alert"></p>
         <button id="ask" type="submit"></button>
       </form>
-      <p id="no-questions" class="hint"></p>
-      <ol id="questions" class="questions"></ol>
     </section>
   </section>
 
   <section id="s-done" hidden>
+    <svg class="status" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16v1"/></svg>
+    <h1 id="done-title" tabindex="-1" aria-describedby="done-msg"></h1>
     <p id="done-msg" role="status"></p>
+    <p id="done-hint" class="hint"></p>
+    <button id="done-action" type="button" hidden></button>
+    <p id="done-copied" class="hint" role="status"></p>
+    <input id="done-field" class="link" readonly hidden aria-labelledby="done-copied">
   </section>
 </main>
 </body>
