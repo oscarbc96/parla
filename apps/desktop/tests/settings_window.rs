@@ -1483,3 +1483,25 @@ fn test_sound_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
         vec![Some("Desk speaker".to_string())]
     );
 }
+
+#[gpui::test]
+fn ringtone_preview_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"calls":{"output_device":"Desk speaker"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let host = std::sync::Arc::new(RingHost::default());
+    let installed = host.clone();
+    cx.update(|cx| parla::settings_window::install(cx, installed));
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-ringtone-play-carillon");
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        vec![Some("Desk speaker".to_string())]
+    );
+}

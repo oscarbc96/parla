@@ -46,16 +46,18 @@ impl Drop for RingtoneHandle {
 
 /// Plays the ringtone: the platform's in the app, a recorder in tests.
 pub trait RingtonePlayer {
-    /// Plays the ringtone `id` (an unknown id plays the default).
-    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle>;
+    /// Plays the ringtone `id` (an unknown id plays the default) on the
+    /// speaker called `output`; `None`, or a speaker that is not connected,
+    /// is the system output.
+    fn play(&self, id: &str, looped: bool, output: Option<&str>) -> Option<RingtoneHandle>;
 }
 
 /// The platform player (`NSSound` on macOS, silent elsewhere until M7).
 pub struct SystemPlayer;
 
 impl RingtonePlayer for SystemPlayer {
-    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle> {
-        crate::platform::play_ringtone(id, looped).map(RingtoneHandle::new)
+    fn play(&self, id: &str, looped: bool, output: Option<&str>) -> Option<RingtoneHandle> {
+        crate::platform::play_ringtone_on(id, looped, output).map(RingtoneHandle::new)
     }
 }
 
@@ -78,6 +80,8 @@ pub struct RingStart {
     pub play: Play,
     /// The ringtone id (`calls.ringtone`).
     pub ringtone: String,
+    /// The speaker to ring on (`calls.output_device`).
+    pub output: Option<String>,
     /// The sound of a missed-call notice (`notifications.mention_sound`).
     pub missed_sound: Option<Arc<str>>,
 }
@@ -191,8 +195,8 @@ impl Ringer {
         hub.ring(&s.workspace, &s.ring, &s.caller, cx);
         let chime = match s.play {
             Play::Off => None,
-            Play::Once => self.0.player.play(&s.ringtone, false),
-            Play::Loop => self.0.player.play(&s.ringtone, true),
+            Play::Once => self.0.player.play(&s.ringtone, false, s.output.as_deref()),
+            Play::Loop => self.0.player.play(&s.ringtone, true, s.output.as_deref()),
         };
         let wait = RING_TIMEOUT.saturating_sub(s.ring.since.elapsed());
         let timer = self.arm(wait, s.workspace.clone(), s.ring.since, cx);
@@ -460,6 +464,7 @@ impl WorkspaceSession {
                 conversation,
                 play,
                 ringtone: settings.calls.ringtone.clone(),
+                output: None,
                 missed_sound: missed_sound(&settings.notifications),
             },
             cx,
