@@ -97,7 +97,6 @@ fn composer(cx: &mut TestAppContext) -> (Entity<Composer<ComposerSrc>>, &mut Vis
             Ok(GifPage {
                 items: vec![item("a", "A cat", 4, 3)],
                 next: None,
-                attribution: None,
             })
         };
         let source = FakeGifSource::new(vec![tab])
