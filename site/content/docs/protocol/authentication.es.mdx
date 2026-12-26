@@ -101,6 +101,22 @@ solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
 El cliente de escritorio solicita `chat admin`; el servidor concede lo que permite
 el rol del usuario y devuelve el ámbito concedido.
 
+Una llamada de administración necesita el rol y también el ámbito `admin`, con
+cualquier tipo de token. Una sesión sin ese ámbito (la de un navegador es `chat`)
+recibe `403 forbidden` con `detail.scope` `admin`, sea cual sea el rol del
+usuario. Además de [§11](/es/docs/protocol/administration/), son administración:
+decidir solicitudes de invitación y de aplicaciones, los clientes de aplicaciones,
+la lista de permisos concedidos a aplicaciones por los miembros y el registro de
+integración, los inicios de sesión de otro miembro, las vistas previas y los
+dominios de enlaces, los grupos de conversaciones, eliminar una conversación, las
+respuestas automáticas, asumir el control de un bot o un flujo de trabajo,
+`GET /storage` y, para una persona, las suscripciones a eventos. Donde un miembro
+puede hacer lo mismo con lo suyo (webhooks, aplicaciones instaladas, solicitudes de aplicaciones,
+revocar un permiso de aplicación, crear un espacio de trabajo), un administrador
+sin el ámbito cuenta como un miembro. Un miembro al que la política
+`invite_workspace` deja invitar lo hace con cualquier sesión; un administrador
+necesita el ámbito para ello.
+
 ### 5.3.1 Ámbitos con nombre (capacidad `named_scopes`) [#named-scopes]
 
 Los tokens de bot, los clientes de integración y los tokens de acceso personal llevan

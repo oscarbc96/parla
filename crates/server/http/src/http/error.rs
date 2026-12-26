@@ -73,6 +73,15 @@ impl ApiError {
         self
     }
 
+    /// `403` for an administration call whose token lacks the `admin` scope.
+    pub fn needs_admin_scope() -> Self {
+        Self::new(
+            ErrorCode::Forbidden,
+            "This call needs a token with the admin scope.",
+        )
+        .with_detail(serde_json::json!({ "scope": "admin" }))
+    }
+
     pub fn not_found(what: &str) -> Self {
         Self::new(ErrorCode::NotFound, format!("{what} not found"))
     }

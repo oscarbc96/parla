@@ -250,6 +250,19 @@ for 60 seconds. It differs in four ways.
 The desktop client requests `chat admin`; the server grants what the user's
 role allows and returns the granted scope.
 
+An administration call needs both the role and the `admin` scope, on every kind
+of token. A session without the scope (a browser's is `chat`) is `403 forbidden`
+with `detail.scope` `admin`, whatever the user's role. Besides §11 these are
+administration: deciding invite and app requests, app clients, the list of
+members' app grants and the integration log, another member's sign-ins, link
+previews and link domains, conversation groups, deleting a conversation,
+automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
+person, event subscriptions. Where a member may do the same for what is theirs
+(webhooks, installed apps, app requests, revoking an app grant, creating a
+workspace), an administrator without the scope counts as a member. A member the
+`invite_workspace` policy lets invite does so with any session; an administrator
+needs the scope for it.
+
 #### 5.3.1 Named scopes (capability `named_scopes`)
 
 Bot tokens, integration clients and personal access tokens carry fine-grained
@@ -4405,7 +4418,8 @@ only through the OAuth exchange, with scopes never wider than were granted:
 people cannot mint or rotate its tokens (`403`). Only an admin or the original
 installer reinstalls an integration, and only an admin widens its scopes. A code
 redeemed twice revokes the token it issued. `/workspaces/{w}/integrations/...`
-needs the `admin` scope on a personal access token (and so does approving or
+needs the `admin` scope on a personal access token, and a session needs it for
+what is not its member's own (§5.3) (and so does approving or
 denying an invite request; listing one's own and submitting stay `read` and
 `write`). The consent form carries a hidden `req` field, a digest of the
 request it shows (client, redirect, scopes, state, challenge): `allow` and
@@ -4958,7 +4972,7 @@ leaves the server through one.
   the member, to organisation owners and to an admin of `w` who outranks the
   member in every workspace they are in (the account rule of §11); `403`
   otherwise, `404` for someone not in `w`. A user token (§9.13a) cannot read
-  either, and a personal or bot token reads another member's only with the
+  either, and any other token reads another member's only with the
   `admin` scope.
 - **Integration log.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (workspace admins, scope `admin`) lists `{ id, at, actor, kind, target: {

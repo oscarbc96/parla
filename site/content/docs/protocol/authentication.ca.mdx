@@ -100,6 +100,22 @@ d'autorització amb PKCE `S256`, `state` i `iss` a la redirecció, codis d'un so
 El client d'escriptori demana `chat admin`; el servidor atorga el que permet el
 rol de l'usuari i retorna l'àmbit atorgat.
 
+Una crida d'administració necessita el rol i també l'àmbit `admin`, amb qualsevol
+mena de testimoni. Una sessió sense aquest àmbit (la d'un navegador és `chat`) rep
+`403 forbidden` amb `detail.scope` `admin`, sigui quin sigui el rol de l'usuari. A
+més de [§11](/ca/docs/protocol/administration/), són administració: decidir
+sol·licituds d'invitació i d'aplicacions, els clients d'aplicacions, la llista de
+permisos concedits a aplicacions pels membres i el registre d'integracions, els
+inicis de sessió d'un altre membre, les previsualitzacions i els dominis
+d'enllaços, els grups de converses, eliminar una conversa, les respostes
+automàtiques, assumir un bot o un flux de treball, `GET /storage` i, per a una
+persona, les subscripcions a esdeveniments. On un membre pot fer el mateix amb el
+que és seu (webhooks, aplicacions instal·lades, sol·licituds d'aplicacions, revocar
+un permís d'aplicació, crear un espai de treball), un administrador sense l'àmbit
+compta com un membre. Un membre a qui la política `invite_workspace` deixa
+convidar ho fa amb qualsevol sessió; un administrador necessita l'àmbit per
+fer-ho.
+
 ### 5.3.1 Àmbits amb nom (capacitat `named_scopes`) [#named-scopes]
 
 Els testimonis de bot, els clients d'integració i els testimonis d'accés personal

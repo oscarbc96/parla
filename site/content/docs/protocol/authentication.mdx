@@ -99,6 +99,19 @@ for 60 seconds. It differs in four ways.
 The desktop client requests `chat admin`; the server grants what the user's
 role allows and returns the granted scope.
 
+An administration call needs both the role and the `admin` scope, on every kind
+of token. A session without the scope (a browser's is `chat`) is `403 forbidden`
+with `detail.scope` `admin`, whatever the user's role. Besides [§11](/docs/protocol/administration/) these are
+administration: deciding invite and app requests, app clients, the list of
+members' app grants and the integration log, another member's sign-ins, link
+previews and link domains, conversation groups, deleting a conversation,
+automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
+person, event subscriptions. Where a member may do the same for what is theirs
+(webhooks, installed apps, app requests, revoking an app grant, creating a
+workspace), an administrator without the scope counts as a member. A member the
+`invite_workspace` policy lets invite does so with any session; an administrator
+needs the scope for it.
+
 ### 5.3.1 Named scopes (capability `named_scopes`) [#named-scopes]
 
 Bot tokens, integration clients and personal access tokens carry fine-grained
