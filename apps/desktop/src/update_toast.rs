@@ -3,7 +3,7 @@
 //! installed update is announced by the card instead ([`crate::update_banner`]).
 
 use components::{Toast, ToastKind, Toasts};
-use gpui::App;
+use gpui::{App, WindowId};
 
 use crate::toast::ConfigBanner;
 use crate::updates::{UpdateNotice, UpdatePhase};
@@ -12,7 +12,7 @@ use crate::updates::{UpdateNotice, UpdatePhase};
 const KEY: &str = "update";
 
 /// Makes the toast match the notice in [`ConfigBanner`]: shown, replaced or
-/// removed. Runs whenever the banner changes and when a window opens.
+/// removed. Runs whenever the banner changes and when a window closes.
 pub fn sync(cx: &mut App) {
     let notice = cx
         .try_global::<ConfigBanner>()
@@ -25,6 +25,12 @@ pub fn sync(cx: &mut App) {
         }
         None => Toasts::remove(cx, KEY),
     }
+}
+
+/// A window closed, maybe the one showing the toast: shows it in another.
+pub fn window_closed(cx: &mut App, wid: WindowId) {
+    Toasts::forget(cx, wid);
+    sync(cx);
 }
 
 fn toast(cx: &App, notice: &UpdateNotice) -> Toast {

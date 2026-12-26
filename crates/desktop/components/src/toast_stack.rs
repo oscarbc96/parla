@@ -835,6 +835,16 @@ impl Toasts {
         e
     }
 
+    /// Drops the stack and card of the window `wid`, which closed: a toast
+    /// keyed there no longer counts as shown.
+    pub fn forget(cx: &mut App, wid: WindowId) {
+        if cx.has_global::<Registry>() {
+            let reg = registry(cx);
+            reg.stacks.retain(|(k, _)| *k != Some(wid));
+            reg.cards.retain(|(k, _)| *k != wid);
+        }
+    }
+
     /// Where the card floating over `window`'s bottom right corner is, or
     /// `None` without one. The window redraws when it moves, so call it on
     /// every frame that has or drops the card.
