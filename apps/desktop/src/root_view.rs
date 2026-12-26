@@ -146,6 +146,32 @@ pub(crate) fn say_failed(key: &'static str, said: String, cx: &mut gpui::App) {
     );
 }
 
+/// The error strip of a workspace that could not start, with a Retry button
+/// when `on_retry` can start it again.
+pub fn start_failed_strip(
+    cx: &App,
+    text: &str,
+    on_retry: Option<Box<dyn Fn(&mut Window, &mut App)>>,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = cx.theme().colors();
+    let strip = error_strip(colors, parla_tokens(cx.theme()).danger_soft, text);
+    let Some(on_retry) = on_retry else {
+        return strip;
+    };
+    strip.child(components::controls::on_activate_app(
+        components::controls::compact(components::controls::button(
+            "retry-start",
+            t!(cx, "shell-retry").to_string(),
+            components::controls::ButtonKind::Secondary,
+            true,
+            colors,
+        ))
+        .flex_none()
+        .debug_selector(|| "retry-start".into()),
+        on_retry,
+    ))
+}
+
 /// A visible one-line error strip: danger-soft ground, a bold title then plain
 /// text (split at the first colon), room for an action after it.
 pub fn error_strip(
@@ -6802,39 +6828,24 @@ impl RootView {
                 ))
                 .into_any_element(),
             (Phase::Failed(msg), _) => {
-                let mut strip = error_strip(
-                    &colors,
-                    parla_tokens(cx.theme()).danger_soft,
-                    &i18n::gpui::localizer(cx).text(msg),
-                );
                 // Only a failed start can be started again (not an unknown
                 // provider or a failed removal).
-                if let Some(key) = self
+                let retry = self
                     .account
                     .clone()
                     .filter(|k| self.workspaces.read(cx).start_error(k).is_some())
-                {
-                    let workspaces = self.workspaces.clone();
-                    strip = strip.child(components::controls::on_activate_app(
-                        components::controls::compact(components::controls::button(
-                            "retry-start",
-                            t!(cx, "shell-retry").to_string(),
-                            components::controls::ButtonKind::Secondary,
-                            true,
-                            &colors,
-                        ))
-                        .flex_none()
-                        .debug_selector(|| "retry-start".into()),
-                        move |_, cx| {
+                    .map(|key| {
+                        let workspaces = self.workspaces.clone();
+                        Box::new(move |_: &mut Window, cx: &mut App| {
                             workspaces.update(cx, |w, cx| w.retry(&key, cx));
-                        },
-                    ));
-                }
+                        }) as Box<dyn Fn(&mut Window, &mut App)>
+                    });
+                let text = i18n::gpui::localizer(cx).text(msg);
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .child(strip)
+                    .child(start_failed_strip(cx, &text, retry))
                     .child(message(&t!(cx, "shell-start-failed")))
                     .into_any_element()
             }
