@@ -1131,6 +1131,113 @@ fn choosing_an_action_keeps_the_hover_bar(cx: &mut TestAppContext) {
     });
 }
 
+/// Neither the hover bar of message `ts` nor the hover tint at `at` is drawn.
+fn assert_not_hovered(vcx: &mut gpui::VisualTestContext, ts: &str, at: gpui::Point<gpui::Pixels>) {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(
+        vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+            .is_none(),
+        "no bar"
+    );
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(!common::painted_under(vcx, at, hover), "no hover tint");
+    common::assert_no_frames(vcx);
+}
+
+/// The pointer left the window from beside the menu's row, so it is on no
+/// message when Escape closes the menu.
+#[gpui::test]
+fn closing_the_menu_with_the_pointer_outside_leaves_no_bar(cx: &mut TestAppContext) {
+    let ms = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let more = vcx.debug_bounds("message-more").expect("More is drawn");
+    vcx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    let edge = point(row.left() + px(1.), row.center().y);
+    vcx.simulate_mouse_move(edge, None, gpui::Modifiers::none());
+    vcx.simulate_event(gpui::MouseExitEvent {
+        position: edge,
+        pressed_button: None,
+        modifiers: gpui::Modifiers::none(),
+    });
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    assert_not_hovered(vcx, "2000000.000001", row.center());
+}
+
+/// A timeline with a composer's worth of window under it.
+struct AboveComposer(Entity<Timeline<Src>>);
+
+impl gpui::Render for AboveComposer {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(gpui::div().w_full().h(px(600.)).child(self.0.clone()))
+            .child(gpui::div().w_full().h(px(300.)).occlude())
+    }
+}
+
+/// A tall message runs on under the composer: a click there closes its menu
+/// with the pointer on the composer, not on the message.
+#[gpui::test]
+fn closing_the_menu_over_the_composer_leaves_no_bar(cx: &mut TestAppContext) {
+    let mut ms = n_msgs(20);
+    ms[0].text = Arc::from("line\n".repeat(60));
+    let (src, _, _) = setup(cx, ms, false, every_capability());
+    let (_host, vcx) = cx.add_window_view(move |_w, cx| {
+        AboveComposer(cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx)))
+    });
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the tall row");
+    assert!(
+        row.top() < px(500.) && row.bottom() > px(800.),
+        "the row runs under the composer: {row:?}"
+    );
+    let on_row = point(row.center().x, row.top().max(px(0.)) + px(40.));
+    right_click(vcx, on_row);
+    common::rest(vcx);
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    let on_composer = point(row.left() + px(2.), px(780.));
+    assert!(
+        !menu.contains(&on_composer),
+        "the menu is clear of the click"
+    );
+    vcx.simulate_mouse_move(on_composer, None, gpui::Modifiers::none());
+    vcx.simulate_click(on_composer, gpui::Modifiers::none());
+    assert_not_hovered(vcx, "1000000.000001", on_row);
+}
+
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());

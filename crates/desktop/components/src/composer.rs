@@ -868,6 +868,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// An outside press just closed this picker (so the press on its button
     /// does not reopen it).
     picker_just_closed: crate::menu_toggle::JustClosed<PickerKind>,
+    /// The ground last given to Send, for [`Self::send_ground`].
+    send_ground: gpui::Hsla,
     /// The text the edit started from, to leave the message alone when nothing changed.
     edit_original: Option<ComposedText>,
     _picker_subs: Vec<Subscription>,
@@ -1160,6 +1162,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             emoji_picker: None,
             gif_picker: None,
             picker_just_closed: Default::default(),
+            send_ground: gpui::transparent_black(),
             edit_original: None,
             _picker_subs: Vec::new(),
             _gif_subs: Vec::new(),
@@ -4627,6 +4630,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// The colour Send is painted on, part way while it crossfades.
+    #[doc(hidden)]
+    pub fn send_ground(&self) -> gpui::Hsla {
+        self.send_ground
+    }
+
     /// The strip's line for the first finding ("<message> · from <plugin>
     /// plugin"), while findings show.
     pub fn presend_text(&self, cx: &App) -> Option<String> {
@@ -7287,6 +7296,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let tokens = themes::parla_tokens(theme);
         let subtle = tokens.text_subtle;
         let colors = &colors_v;
+        self.send_ground = colors.element_background.opacity(0.5 + 0.5 * send_on);
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let border = if focused {
             gpui::transparent_black()
@@ -7696,9 +7706,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
                                                 .py_0()
                                                 .px(themes::metrics::SPACE_5)
-                                                .bg(colors
-                                                    .element_background
-                                                    .opacity(0.5 + 0.5 * send_on))
+                                                .bg(self.send_ground)
                                                 .child(
                                                     crate::icon::Icon::new(if editing {
                                                         IconName::Check

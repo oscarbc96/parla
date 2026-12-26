@@ -215,20 +215,33 @@ fn files(dir: &std::path::Path, names: &[&str]) -> Vec<PathBuf> {
 }
 
 /// A staged file enables Send with no text, so its ground is all that moves.
+/// The painted quad sits in a rounded clip that `painted_quads` leaves out, so
+/// the ground is read as given to the button.
 #[gpui::test]
 fn send_colour_crossfades_then_stops(cx: &mut TestAppContext) {
     let (comp, src, _log, vcx) = setup(cx, false);
     settle(&src, vcx);
     common::assert_no_frames(vcx);
+    let full = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_background
+    });
+    let ground = |vcx: &mut VisualTestContext| comp.read_with(vcx, |c, _| c.send_ground());
+    assert_eq!(ground(vcx), full.opacity(0.5), "disabled");
     let dir = tempfile::tempdir().unwrap();
     let paths = files(dir.path(), &["a.txt"]);
     comp.update(vcx, |c, cx| c.attach_paths(paths, cx));
     settle(&src, vcx);
+    assert_eq!(ground(vcx), full.opacity(0.5), "starts from disabled");
     assert!(common::frames_requested(vcx) > 0, "crossfading");
     vcx.executor()
         .advance_clock(themes::metrics::DURATION_FAST * 2);
     vcx.run_until_parked();
-    vcx.update(|w, _| w.refresh());
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert_eq!(ground(vcx), full, "enabled");
     common::assert_no_frames(vcx);
 }
 
