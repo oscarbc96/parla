@@ -579,17 +579,23 @@ fn sub_by_id(conn: &Connection, id: &str) -> Result<SubRow> {
 }
 
 /// Who is asking about subscriptions.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Who {
     Bot,
+    /// An administrator with the `admin` scope: every subscription.
     Admin,
+    /// An administrator without it: those of the bots they own.
+    Owner,
 }
 
-fn sub_who(conn: &Connection, ws: &str, actor: &str) -> Result<Who> {
+fn sub_who(conn: &Connection, ws: &str, actor: &str, admin: bool) -> Result<Who> {
     let role = ops::require_ws_member(conn, ws, actor)?;
     if is_bot(conn, actor)? {
         Ok(Who::Bot)
-    } else if is_admin_role(&role) {
+    } else if administers(&role, admin) {
         Ok(Who::Admin)
+    } else if is_admin_role(&role) {
+        Ok(Who::Owner)
     } else {
         Err(StoreError::Forbidden(
             "only a bot or an admin manages subscriptions".into(),
@@ -597,31 +603,40 @@ fn sub_who(conn: &Connection, ws: &str, actor: &str) -> Result<Who> {
     }
 }
 
-fn sub_for(conn: &Connection, ws: &str, actor: &str, id: &str) -> Result<SubRow> {
-    let who = sub_who(conn, ws, actor)?;
+fn owns_bot(conn: &Connection, actor: &str, bot: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bots WHERE id = ?1 AND owner = ?2)",
+        [bot, actor],
+        |r| r.get(0),
+    )?)
+}
+
+/// The subscription, for whoever may list, switch off and delete it;
+/// `not_found` for everyone else.
+fn sub_for(conn: &Connection, ws: &str, actor: &str, admin: bool, id: &str) -> Result<SubRow> {
+    let who = sub_who(conn, ws, actor, admin)?;
     let s = sub_by_id(conn, id)?;
-    if s.workspace != ws || (matches!(who, Who::Bot) && s.bot != actor) {
-        return Err(StoreError::NotFound("subscription".into()));
+    let reaches = s.workspace == ws
+        && match who {
+            Who::Bot => s.bot == actor,
+            Who::Admin => true,
+            Who::Owner => owns_bot(conn, actor, &s.bot)?,
+        };
+    if reaches {
+        Ok(s)
+    } else {
+        Err(StoreError::NotFound("subscription".into()))
     }
-    Ok(s)
 }
 
 /// [`sub_for`] for a change of the subscription itself: an admin who does
-/// not own the bot may only list and delete.
-fn sub_owned(conn: &Connection, ws: &str, actor: &str, id: &str) -> Result<SubRow> {
-    let who = sub_who(conn, ws, actor)?;
-    let s = sub_for(conn, ws, actor, id)?;
-    if matches!(who, Who::Admin) {
-        let owner: Option<String> = conn
-            .query_row("SELECT owner FROM bots WHERE id = ?1", [&s.bot], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        if owner.as_deref() != Some(actor) {
-            return Err(StoreError::Forbidden(
-                "only the bot's owner changes its subscription".into(),
-            ));
-        }
+/// not own the bot may only list, switch off and delete.
+fn sub_owned(conn: &Connection, ws: &str, actor: &str, admin: bool, id: &str) -> Result<SubRow> {
+    let s = sub_for(conn, ws, actor, admin, id)?;
+    if s.bot != actor && !owns_bot(conn, actor, &s.bot)? {
+        return Err(StoreError::Forbidden(
+            "only the bot's owner changes its subscription".into(),
+        ));
     }
     Ok(s)
 }
@@ -1722,9 +1737,15 @@ impl SqliteStorage {
 
     /// The bot a new subscription belongs to, after the checks that come
     /// before verifying the URL.
-    pub fn subscription_bot(&self, ws: &str, actor: &str, bot: Option<&str>) -> Result<String> {
+    pub fn subscription_bot(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        bot: Option<&str>,
+    ) -> Result<String> {
         self.read(|c| {
-            let who = sub_who(c, ws, actor)?;
+            let who = sub_who(c, ws, actor, admin)?;
             let id = match who {
                 Who::Bot => {
                     if bot.is_some_and(|b| b != actor) {
@@ -1732,13 +1753,14 @@ impl SqliteStorage {
                     }
                     actor.to_owned()
                 }
-                Who::Admin => bot.ok_or_else(|| bad("name the bot"))?.to_owned(),
+                Who::Admin | Who::Owner => bot.ok_or_else(|| bad("name the bot"))?.to_owned(),
             };
             let b = bot_row(c, ws, &id).map_err(|_| bad("no such bot"))?;
-            if matches!(who, Who::Admin) && b.owner != actor {
-                return Err(StoreError::Forbidden(
-                    "only the bot's owner subscribes for it".into(),
-                ));
+            if who != Who::Bot && b.owner != actor {
+                return Err(match who {
+                    Who::Owner => bad("no such bot"),
+                    _ => StoreError::Forbidden("only the bot's owner subscribes for it".into()),
+                });
             }
             let n: i64 = c.query_row(
                 "SELECT COUNT(*) FROM subscriptions WHERE bot = ?1",
@@ -1776,20 +1798,25 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    pub fn list_subscriptions(&self, ws: &str, actor: &str) -> Result<Vec<SubRow>> {
+    pub fn list_subscriptions(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<SubRow>> {
         self.read(|c| {
-            let who = sub_who(c, ws, actor)?;
+            let who = sub_who(c, ws, actor, admin)?;
             let mut st = c.prepare(&format!(
-                "SELECT {SUB_COLS} FROM subscriptions s WHERE s.workspace = ?1 AND (?3 OR s.bot = ?2) ORDER BY s.created, s.id"
+                "SELECT {SUB_COLS} FROM subscriptions s WHERE s.workspace = ?1
+                   AND (?3 OR s.bot = ?2 OR (?4 AND s.bot IN (SELECT id FROM bots WHERE owner = ?2)))
+                 ORDER BY s.created, s.id"
             ))?;
             Ok(st
-                .query_map(params![ws, actor, matches!(who, Who::Admin)], sub_map)?
+                .query_map(
+                    params![ws, actor, who == Who::Admin, who == Who::Owner],
+                    sub_map,
+                )?
                 .collect::<std::result::Result<_, _>>()?)
         })
     }
 
-    pub fn get_subscription(&self, ws: &str, actor: &str, id: &str) -> Result<SubRow> {
-        let mut s = self.read(|c| sub_for(c, ws, actor, id))?;
+    pub fn get_subscription(&self, ws: &str, actor: &str, admin: bool, id: &str) -> Result<SubRow> {
+        let mut s = self.read(|c| sub_for(c, ws, actor, admin, id))?;
         self.open_sub_secret(&mut s)?;
         Ok(s)
     }
@@ -1829,10 +1856,12 @@ impl SqliteStorage {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn patch_subscription(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         events: Option<&[String]>,
         url: Option<&str>,
@@ -1841,12 +1870,12 @@ impl SqliteStorage {
         let enable = enabled == Some(true);
         let disable = enabled == Some(false);
         self.write(|t| {
-            // Switching a subscription off is open to every admin (and to the
-            // bot itself); any other change is the owner's.
+            // Switching a subscription off is open to every admin with the scope
+            // (and to the bot itself); any other change is the owner's.
             let s = if disable && events.is_none() && url.is_none() {
-                sub_for(t.conn, ws, actor, id)?
+                sub_for(t.conn, ws, actor, admin, id)?
             } else {
-                sub_owned(t.conn, ws, actor, id)?
+                sub_owned(t.conn, ws, actor, admin, id)?
             };
             if let Some(e) = events {
                 let e = clean_events(e)?;
@@ -1880,9 +1909,9 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    pub fn delete_subscription(&self, ws: &str, actor: &str, id: &str) -> Result<()> {
+    pub fn delete_subscription(&self, ws: &str, actor: &str, admin: bool, id: &str) -> Result<()> {
         self.write(|t| {
-            sub_for(t.conn, ws, actor, id)?;
+            sub_for(t.conn, ws, actor, admin, id)?;
             t.conn
                 .execute("DELETE FROM sub_deliveries WHERE subscription = ?1", [id])?;
             t.conn
@@ -1896,11 +1925,12 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         secret: &str,
     ) -> Result<SubRow> {
         self.write(|t| {
-            sub_owned(t.conn, ws, actor, id)?;
+            sub_owned(t.conn, ws, actor, admin, id)?;
             let stored = self.seal_sub_secret(id, secret)?;
             t.conn.execute(
                 "UPDATE subscriptions SET secret = ?2 WHERE id = ?1",

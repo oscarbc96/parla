@@ -174,11 +174,13 @@ Un bot s'assabenta del que passa de dues maneres, que pot combinar.
      subscripció `{ id, bot, url, events, state: "active", failures, dropped,
 created, secret }`; `secret` (`whsec_` i 43 caràcters aleatoris) es mostra
      només ara i en la rotació.
-   - **Gestió.** `GET /subscriptions` (les del mateix bot, o totes per als administradors),
+   - **Gestió.** `GET /subscriptions` (les del mateix bot; per a un
+     administrador, totes amb l'àmbit `admin` i, sense, les dels bots que són
+     seus: qualsevol altra subscripció és `404 not_found`),
      `PATCH /subscriptions/{id}` amb `events`, `url` (verificada de nou) o
      `enabled: true` (reactiva una subscripció desactivada, reinicia `failures`) o
      `enabled: false` (la desactiva i buida la seva cua; ho pot fer qualsevol administrador de l'espai de treball
-     o el mateix bot, mentre que editar o activar queda per al propietari
+     amb l'àmbit `admin`, el propietari del bot o el mateix bot, mentre que editar o activar queda per al propietari
      del bot i el bot),
      `DELETE /subscriptions/{id}` (`204`) i `POST /subscriptions/{id}/rotate`
      (secret nou, l'antic queda invàlid de seguida). `state` és `active` o `disabled`.

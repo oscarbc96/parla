@@ -174,12 +174,14 @@ A bot learns what happens in two ways, which it may combine.
      subscription `{ id, bot, url, events, state: "active", failures, dropped,
 created, secret }`; `secret` (`whsec_` and 43 random characters) is shown
      only now and on rotation.
-   - **Managing.** `GET /subscriptions` (the bot's own, or all for admins),
+   - **Managing.** `GET /subscriptions` (the bot's own; for an
+     administrator all of them with the `admin` scope, without it those of the
+     bots they own, and any other subscription is `404 not_found`),
      `PATCH /subscriptions/{id}` with `events`, `url` (verified again) or
      `enabled: true` (re-enables a disabled subscription, resets `failures`) or
      `enabled: false` (disables it and empties its queue; any workspace admin
-     or the bot itself may, while editing or enabling stays with the bot's
-     owner and the bot),
+     with the `admin` scope, the bot's owner or the bot itself may, while
+     editing or enabling stays with the bot's owner and the bot),
      `DELETE /subscriptions/{id}` (`204`) and `POST /subscriptions/{id}/rotate`
      (new secret, old one invalid at once). `state` is `active` or `disabled`.
    - **Delivery.** One request per event: `POST` with `Content-Type:
