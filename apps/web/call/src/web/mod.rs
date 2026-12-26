@@ -428,14 +428,33 @@ fn show_end(doc: &Document, o: Outcome) {
     }
 }
 
-/// Puts the page's address on the clipboard and says so in `status`.
-fn copy_link(win: &Window, doc: &Document, status: &'static str) {
+/// Puts the page's address on the clipboard and says so in `status`. If it
+/// cannot, `field` shows the address, selected, to copy by hand.
+fn copy_link(win: &Window, doc: &Document, status: &'static str, field: &'static str) {
     let href = win.location().href().unwrap_or_default();
-    let written = JsFuture::from(win.navigator().clipboard().write_text(&href));
+    let navigator = win.navigator();
+    // An insecure origin has no clipboard at all.
+    let written = Reflect::get(&navigator, &"clipboard".into())
+        .is_ok_and(|c| !c.is_undefined())
+        .then(|| JsFuture::from(navigator.clipboard().write_text(&href)));
     let doc = doc.clone();
     spawn_local(async move {
-        if written.await.is_ok() {
-            set_text(&doc, status, Text::LinkCopied.get());
+        let copied = match written {
+            Some(w) => w.await.is_ok(),
+            None => false,
+        };
+        let said = if copied {
+            Text::LinkCopied
+        } else {
+            Text::CopyFailed
+        };
+        set_text(&doc, status, said.get());
+        set_hidden(&doc, field, copied);
+        if let Some(input) = el(&doc, field).and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+            && !copied
+        {
+            input.set_value(&href);
+            input.select();
         }
     });
 }
@@ -446,7 +465,7 @@ fn wire_copy(win: &Window, doc: &Document) {
         return;
     };
     let (w, d) = (win.clone(), doc.clone());
-    let c = Closure::<dyn FnMut()>::new(move || copy_link(&w, &d, "copy-status"));
+    let c = Closure::<dyn FnMut()>::new(move || copy_link(&w, &d, "copy-status", "copy-field"));
     let _ = b.add_event_listener_with_callback("click", c.as_ref().unchecked_ref());
     c.forget();
 }
@@ -527,7 +546,7 @@ fn wire(app: &Rc<App>) {
             Some(EndAction::Rejoin | EndAction::TryAgain) => {
                 let _ = a.win.location().reload();
             }
-            Some(EndAction::CopyLink) => copy_link(&a.win, &a.doc, "done-copied"),
+            Some(EndAction::CopyLink) => copy_link(&a.win, &a.doc, "done-copied", "done-field"),
             None => {}
         }
     });

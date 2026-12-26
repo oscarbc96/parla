@@ -136,6 +136,7 @@ texts! {
     TryAgain => "try-again",
     CopyLink => "copy-link",
     LinkCopied => "link-copied",
+    CopyFailed => "copy-failed",
     AskForNewLink => "ask-for-new-link",
     MicMuted => "mic-muted",
 }

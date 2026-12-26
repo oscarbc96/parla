@@ -15,6 +15,7 @@ h2{font-size:1rem;margin:1rem 0 .5rem}
 label{display:block;margin:.75rem 0 .25rem;font-size:13px;font-weight:500}
 input,textarea{width:100%;padding:.6rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
 textarea{resize:vertical}
+input.link{margin-top:.5rem;font-size:13px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button{margin-top:1rem;min-height:2.5rem;padding:0 1rem;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--accent-fg);font:500 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}

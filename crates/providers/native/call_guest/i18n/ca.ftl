@@ -99,5 +99,6 @@ rejoin = Torna a entrar
 try-again = Torna-ho a provar
 copy-link = Copia l'enllaç
 link-copied = Enllaç copiat
+copy-failed = No s'ha pogut copiar. Selecciona l'enllaç i copia'l.
 ask-for-new-link = Demana'n un de nou a qui te l'ha enviat.
 mic-muted = { $name }, micròfon apagat

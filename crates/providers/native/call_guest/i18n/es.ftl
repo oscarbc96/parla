@@ -99,5 +99,6 @@ rejoin = Volver a entrar
 try-again = Reintentar
 copy-link = Copiar el enlace
 link-copied = Enlace copiado
+copy-failed = No se ha podido copiar. Selecciona el enlace y cópialo.
 ask-for-new-link = Pide uno nuevo a quien te lo envió.
 mic-muted = { $name }, micrófono apagado
