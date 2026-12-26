@@ -1410,3 +1410,30 @@ fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
     assert!(warning.bottom() <= height, "{warning:?}");
     assert!(cancel.right() <= width, "{cancel:?}");
 }
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_file_it_copied(cx: &mut TestAppContext) {
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-copy");
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(
+            gallery(code_file(Some("b\n"), 2)),
+            None,
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-viewer-copy").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+}

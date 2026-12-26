@@ -1903,3 +1903,27 @@ fn the_remove_photo_row_reads_on_the_menu_ground_in_dark(cx: &mut TestAppContext
     let ratio = themes::contrast(text, ground);
     assert!(ratio >= 4.5, "remove row text is {ratio:.2}:1 on the menu");
 }
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_address_it_copied(cx: &mut TestAppContext) {
+    let mut bob = profile("u2", "Bob");
+    bob.email = Some(Arc::from("bob@example.com"));
+    let mut s = with(bob);
+    let mut cleo = profile("u3", "Cleo");
+    cleo.email = Some(Arc::from("cleo@example.com"));
+    s.profiles.insert(cleo.user.clone(), cleo);
+    s.shown = Some(uid("u2"));
+    let (src, _panel, vcx) = setup(cx, s);
+    vcx.run_until_parked();
+    let copy = vcx.debug_bounds("profile-email-copy").expect("Copy");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    src.update(vcx, |s, cx| {
+        s.shown = Some(uid("u3"));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("profile-email-copy").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
+}

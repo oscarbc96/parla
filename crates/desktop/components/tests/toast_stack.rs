@@ -539,3 +539,25 @@ fn toasts_hold_still_when_frozen(cx: &mut TestAppContext) {
     cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
     toasts_hold_still(cx);
 }
+
+#[gpui::test]
+fn the_same_message_pushed_while_it_leaves_is_a_new_toast(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let push = |s: &Entity<ToastStack>, vcx: &mut VisualTestContext| {
+        s.update(vcx, |s, cx| {
+            s.push(Toast::new(ToastKind::Info, "Link copied"), cx)
+        })
+    };
+    let first = push(&s, vcx);
+    draw(vcx);
+    s.update(vcx, |s, cx| s.dismiss(first, cx));
+    draw(vcx);
+    let second = push(&s, vcx);
+    draw(vcx);
+    assert_ne!(first, second);
+    assert_eq!(titles(&s, vcx), ["Link copied"]);
+    assert_eq!(s.read_with(vcx, |s, _| s.timers()), 1);
+    // The old one finishes leaving; the new one stays.
+    advance(vcx, Duration::from_secs(1));
+    assert_eq!(titles(&s, vcx), ["Link copied"]);
+}

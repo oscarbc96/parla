@@ -738,3 +738,28 @@ fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_some());
 }
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_image_it_copied(cx: &mut TestAppContext) {
+    let item = |id: &str| ViewerItem {
+        file: image(id),
+        message: msg("C1", "1000.000001", "").id,
+        sender: "Bob".into(),
+        created: None,
+    };
+    let w = open_items(cx, vec![item("A"), item("B")]);
+    // What a copy of the image on screen leaves, without the disk read.
+    let key = format!("media-viewer-copy-{}", w.entity(cx).unwrap().entity_id());
+    cx.update(|cx| components::copy_feedback::succeed(key.clone(), cx));
+    w.update(cx, |v, window, cx| {
+        v.set_gallery(
+            Gallery::new(vec![item("B")], 0),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    assert!(!cx.update(|cx| components::copy_feedback::is_copied(&key, cx)));
+}
