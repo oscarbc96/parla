@@ -1,6 +1,8 @@
 //! The action record: who did what to which thing, written with the change it
 //! describes and read back by cursor. Records hold ids and short identifiers,
 //! never message text, file names, secrets or email addresses.
+//! [`NewAction::validate`] says what the server can check; the rest is the
+//! duty of whoever writes a record.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -11,8 +13,12 @@ use protocol::Id;
 
 use crate::BoxFuture;
 
-/// Longest action name, id or map value, in bytes.
+/// Longest action name, target kind or map key, in bytes.
 const MAX_LEN: usize = 128;
+/// Longest enum word in place of an id.
+const MAX_WORD: usize = 32;
+/// Longest prefix of an id, without its `_`.
+const MAX_PREFIX: usize = 8;
 /// Most entries in [`NewAction::ids`].
 const MAX_IDS: usize = 8;
 
@@ -80,24 +86,62 @@ impl NewAction {
         }
     }
 
-    /// Refuses anything that is not a short identifier: no spaces, `@` or
-    /// slashes, so text, file names, addresses and URLs do not fit. The error
-    /// names the field and never repeats its value.
+    /// Checks the record's shape. The error names the field and never
+    /// repeats its value.
+    ///
+    /// `target.id`, the actor id, `workspace`, `device` and each value of
+    /// `ids` must be one of:
+    ///
+    /// - an id in the server's form: a prefix of one to eight lower-case
+    ///   letters and `_` (twice for `dev_u_`), then 32 lower-case hex digits;
+    /// - an enum word: lower-case letters in groups joined by `_`, at most 32
+    ///   bytes.
+    ///
+    /// So anything with a `.`, `-`, `:`, `/`, `@`, a space, an upper-case
+    /// letter or other digits is refused: file names, IP and email addresses,
+    /// URLs, tokens and sentences. `action`, `target.kind` and the keys of
+    /// `ids` are lower-case names of letters, digits, `_` and `.` (and `-` in
+    /// the extension name of `ext.{name}.`), never an IP address.
+    ///
+    /// Nothing more can be checked: a single lower-case word, or content
+    /// shaped like an id or a name, passes. Keeping content out is the duty
+    /// of whoever writes the record.
     pub fn validate(&self) -> Result<(), ActionError> {
-        fn name(s: &str) -> bool {
+        fn chars(s: &str, extra: &[u8]) -> bool {
             !s.is_empty()
-                && s.len() <= MAX_LEN
                 && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.".contains(&b))
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || extra.contains(&b))
+        }
+        fn name(s: &str) -> bool {
+            s.len() <= MAX_LEN && chars(s, b"_.") && s.parse::<IpAddr>().is_err()
+        }
+        fn action_name(s: &str) -> bool {
+            match s.strip_prefix("ext.").and_then(|r| r.split_once('.')) {
+                Some((ext, rest)) => s.len() <= MAX_LEN && chars(ext, b"_-") && name(rest),
+                None => name(s),
+            }
+        }
+        fn word(s: &str) -> bool {
+            s.len() <= MAX_WORD
+                && s.split('_')
+                    .all(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
+        }
+        fn server_id(s: &str) -> bool {
+            let Some((prefixes, hex)) = s.rsplit_once('_') else {
+                return false;
+            };
+            hex.len() == 32
+                && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && prefixes.split('_').count() <= 2
+                && prefixes.split('_').all(|p| {
+                    (1..=MAX_PREFIX).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase())
+                })
         }
         fn id(s: &str) -> bool {
-            !s.is_empty()
-                && s.len() <= MAX_LEN
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+            server_id(s) || word(s)
         }
         let bad = |field: &str| Err(ActionError::Invalid(field.to_owned()));
-        if !name(&self.action) {
+        if !action_name(&self.action) {
             return bad("action");
         }
         if !name(&self.target.kind) {
@@ -124,18 +168,26 @@ impl NewAction {
     }
 }
 
-/// A position in an organisation's records. Store it as text
+/// A position in an organisation's records: just after one record, which it
+/// names, so a log that was restored from a backup and written again cannot be
+/// read on from a cursor that no longer matches it. Store it as text
 /// ([`Display`](fmt::Display), [`FromStr`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionCursor {
     /// The log epoch: it changes after a restore or an import.
     pub epoch: String,
     pub seq: u64,
+    /// The id of the record at `seq`; `None` before the first record.
+    pub id: Option<Id>,
 }
 
 impl fmt::Display for ActionCursor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.epoch, self.seq)
+        write!(f, "{}:{}", self.epoch, self.seq)?;
+        match &self.id {
+            Some(id) => write!(f, ":{id}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -143,14 +195,15 @@ impl FromStr for ActionCursor {
     type Err = ActionError;
 
     fn from_str(s: &str) -> Result<Self, ActionError> {
-        s.rsplit_once(':')
-            .and_then(|(epoch, seq)| {
-                Some(Self {
-                    epoch: epoch.to_owned(),
-                    seq: seq.parse().ok()?,
-                })
-            })
-            .ok_or(ActionError::UnknownCursor)
+        let mut parts = s.splitn(3, ':');
+        match (parts.next(), parts.next().map(str::parse)) {
+            (Some(epoch), Some(Ok(seq))) => Ok(Self {
+                epoch: epoch.to_owned(),
+                seq,
+                id: parts.next().map(str::to_owned),
+            }),
+            _ => Err(ActionError::UnknownCursor),
+        }
     }
 }
 
@@ -181,7 +234,7 @@ pub enum ActionError {
     /// Records after the cursor were trimmed; `oldest` is the first one left.
     #[error("records before {oldest} were trimmed")]
     Trimmed { oldest: u64 },
-    /// The cursor is not from this log (restore, import or bad text).
+    /// The cursor does not match this log (restore, import or bad text).
     #[error("the cursor is not from this record log")]
     UnknownCursor,
     #[error("invalid action record: {0}")]

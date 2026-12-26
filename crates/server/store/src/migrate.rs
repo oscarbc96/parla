@@ -106,6 +106,17 @@ fn applied_versions(conn: &Connection) -> Result<Vec<u32>> {
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+/// The migrations this binary has that the database has not run, in order.
+/// Compared one by one: a database can lack a lower version than its highest.
+pub fn pending_versions(conn: &Connection) -> Result<Vec<u32>> {
+    let done = applied_versions(conn)?;
+    Ok(FILES
+        .iter()
+        .map(|f| f.0)
+        .filter(|v| !done.contains(v))
+        .collect())
+}
+
 /// Brings the schema up to date (when `migrate`) under an exclusive lock, or
 /// verifies it is. Every version is tracked on its own (`schema_applied`), so
 /// a database that applied a higher number still applies a missing lower one,

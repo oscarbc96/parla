@@ -1021,8 +1021,25 @@ write any yet; an extension adds its own, under `ext.<name>.`.
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
   optional source address and device id, the outcome and at most eight further
-  identifiers. It holds ids only: values with spaces, `@` or slashes are
-  refused, so text, file names and email addresses do not fit.
+  identifiers.
+- The target id, actor id, workspace, device and each further identifier must
+  be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
+  digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
+  Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
+  `@`, a space, an upper-case letter or other digits, so file names, IP and
+  email addresses, URLs, tokens and sentences do not fit. Ids from a custom
+  token validator or storage must use the same form. Action names, target kinds
+  and the names of further identifiers are lower-case letters, digits, `_` and
+  `.` (`-` only in the extension name), and never an IP address.
+- That is all the server can check. A single lower-case word, or content shaped
+  like an id or a name, passes: keeping content out of a record is the duty of
+  the extension that writes it.
+- An extension's job source needs a name that fits an action name: a
+  lower-case letter, then letters, digits, `-` and `_`, at most 32. The server
+  refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
+  resolvers also hold the storage itself, and are trusted code: what they write
+  there is not checked against any prefix.
 - It is written in the same transaction as the change it describes, on SQLite
   and on PostgreSQL. A write that rolls back leaves no record.
 - `EventObserver::action` is called after the commit. It is a hint: it is lost
@@ -1031,9 +1048,16 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   has a stable id, so a repeated delivery can be recognised.
 - Records are trimmed after `actions.retention_days` (default 90) by the hourly
   housekeeping. Reading from a cursor behind the trim fails with `Trimmed`,
-  which names the oldest record left. A cursor from before a restore or an
-  import fails with `UnknownCursor`. In both cases start again without a
+  which names the oldest record left.
+- A cursor names the record it stands after. After a restore from a backup, a
+  cursor whose record is not at that place in the restored log fails with
+  `UnknownCursor`, on SQLite and on PostgreSQL, with no extra step. A cursor
+  also fails that way after an import. In both cases start again without a
   cursor.
-- `actions.source_address = false` stores no source address.
+- `actions.source_address = false` stores no source address from then on.
+  Records already stored keep theirs until they are trimmed. The setting covers
+  `ActionLog` and the storage the server opens itself: a program that passes its
+  own storage or organisation resolver sets `record_source_address` on the
+  `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.

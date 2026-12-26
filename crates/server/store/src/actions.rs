@@ -21,6 +21,11 @@ impl Tx<'_> {
     /// Writes a record with this transaction: it commits or rolls back with
     /// the change it describes. The commit returns it in
     /// [`Committed::actions`](super::types::Committed::actions).
+    ///
+    /// No name prefix is checked here: the code that holds a `Tx` is trusted.
+    /// The source address is kept or dropped by this store's own
+    /// [`StoreLimits::record_source_address`](super::types::StoreLimits), which
+    /// is `actions.source_address` only in storage the server opened itself.
     pub fn record(&mut self, mut action: NewAction) -> Result<ActionRecord> {
         action
             .validate()
@@ -73,6 +78,7 @@ impl Tx<'_> {
             cursor: ActionCursor {
                 epoch: org.epoch,
                 seq: u(seq),
+                id: Some(id.clone()),
             },
             org: org.id,
             time: self.now,
@@ -84,8 +90,8 @@ impl Tx<'_> {
 }
 
 impl Tx<'_> {
-    /// Runs `f` under a savepoint. When it fails, its writes and the events it
-    /// added are undone and its error is the inner result; the rest of the
+    /// Runs `f` under a savepoint. When it fails, its writes and the events
+    /// and records it added are undone and its error is the inner result; the rest of the
     /// transaction goes on.
     pub fn savepoint<T>(
         &mut self,
@@ -93,12 +99,13 @@ impl Tx<'_> {
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<Result<T>> {
         self.conn.execute_batch(&format!("SAVEPOINT {name}"))?;
-        let events = self.events.len();
+        let (events, actions) = (self.events.len(), self.actions.len());
         let r = f(self);
         if r.is_err() {
             self.conn
                 .execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;
             self.events.truncate(events);
+            self.actions.truncate(actions);
         } else {
             self.conn.execute_batch(&format!("RELEASE {name}"))?;
         }
@@ -121,12 +128,14 @@ fn row(r: &Row, epoch: &str, org: &str) -> rusqlite::Result<ActionRecord> {
         _ => Outcome::Failed,
     };
     let source_ip: Option<String> = r.get(9)?;
+    let id: String = r.get(1)?;
     Ok(ActionRecord {
-        id: r.get(1)?,
         cursor: ActionCursor {
             epoch: epoch.to_owned(),
             seq: u(r.get(0)?),
+            id: Some(id.clone()),
         },
+        id,
         org: org.to_owned(),
         time: u(r.get(2)?),
         action: NewAction {
@@ -151,12 +160,12 @@ pub(crate) fn read(
     limit: u32,
 ) -> Result<ActionPage> {
     let org = ops::org(conn)?;
-    let (head, floor): (i64, i64) = conn.query_row(
-        "SELECT head, floor FROM action_state WHERE id = 1",
+    let (head, floor, floor_id): (i64, i64, Option<String>) = conn.query_row(
+        "SELECT head, floor, floor_id FROM action_state WHERE id = 1",
         [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let start = match after {
+    let (start, start_id) = match after {
         Some(c) if c.epoch != org.epoch || c.seq > u(head) => {
             return Err(StoreError::CursorUnknown);
         }
@@ -165,8 +174,22 @@ pub(crate) fn read(
                 oldest: u(floor) + 1,
             });
         }
-        Some(c) => c.seq,
-        None => u(floor),
+        Some(c) => {
+            // The record at the cursor must be the one it was taken at: after
+            // a restore the same position can hold another.
+            let held: Option<String> = if c.seq == u(floor) {
+                floor_id
+            } else {
+                conn.query_row("SELECT id FROM actions WHERE seq = ?1", [i(c.seq)], |r| {
+                    r.get(0)
+                })?
+            };
+            if held != c.id {
+                return Err(StoreError::CursorUnknown);
+            }
+            (c.seq, held)
+        }
+        None => (u(floor), floor_id),
     };
     let limit = limit.clamp(1, PAGE_MAX) as usize;
     let mut st = conn.prepare_cached(&format!(
@@ -183,6 +206,7 @@ pub(crate) fn read(
         || ActionCursor {
             epoch: org.epoch.clone(),
             seq: start,
+            id: start_id,
         },
         |r| r.cursor.clone(),
     );
@@ -202,13 +226,15 @@ pub(crate) fn trim(tx: &mut Tx, older_than: u64) -> Result<u64> {
         |r| r.get(0),
     )?;
     let Some(cutoff) = cutoff else { return Ok(0) };
+    // Before the delete: the floor keeps the id of the last record removed.
+    tx.conn.execute(
+        "UPDATE action_state SET floor = ?1,
+         floor_id = (SELECT id FROM actions WHERE seq = ?1) WHERE id = 1",
+        [cutoff],
+    )?;
     let removed = tx
         .conn
         .execute("DELETE FROM actions WHERE seq <= ?1", [cutoff])?;
-    tx.conn.execute(
-        "UPDATE action_state SET floor = ?1 WHERE id = 1 AND floor < ?1",
-        [cutoff],
-    )?;
     Ok(removed as u64)
 }
 

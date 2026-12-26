@@ -157,7 +157,7 @@ pub use identity::*;
 pub use lists::KIND_LIST_DUE;
 pub use lists::{due_on_import as lists_due_on_import, index_list, index_row as index_list_row};
 pub use mentions::rebuild_imported;
-pub use migrate::{BINARY_LEVEL, latest_version};
+pub use migrate::{BINARY_LEVEL, latest_version, pending_versions};
 pub use people::{EmailAccess, PeopleFilter};
 pub use people::{defined_fields, set_field_value};
 pub use pg::doctor as pg_doctor;
@@ -465,6 +465,13 @@ pub trait Storage: Send + Sync + 'static {
 
     // ---- action records ----
     /// Writes a record on its own (see [`Tx::record`] to write it with a change).
+    ///
+    /// No name prefix is checked here, unlike [`ActionLog::record`]: in-process
+    /// code with the storage, such as a job source or a resolver, is trusted
+    /// and can write any name, including the server's own. The source address
+    /// follows this store's [`StoreLimits`].
+    ///
+    /// [`ActionLog::record`]: parla_server_ext::ActionLog::record
     fn record_action(&self, action: NewAction) -> Result<Committed<ActionRecord>>;
     /// Records after `after` (`None`: from the oldest kept), in commit order.
     fn read_actions(&self, after: Option<&ActionCursor>, limit: u32) -> Result<ActionPage>;

@@ -1,12 +1,14 @@
 -- min_binary: 1
 -- Action records (PostgreSQL twin). `head` allocates `seq` inside the write
 -- transaction, so `seq` order is commit order; `floor` is the highest `seq`
--- trimmed. No foreign keys: deleting a workspace keeps its records.
+-- trimmed and `floor_id` the id of that record. No foreign keys: deleting a
+-- workspace keeps its records.
 
 CREATE TABLE action_state (
     id BIGINT PRIMARY KEY CHECK (id = 1),
     head BIGINT NOT NULL,
-    floor BIGINT NOT NULL
+    floor BIGINT NOT NULL,
+    floor_id TEXT
 );
 INSERT INTO action_state (id, head, floor) VALUES (1, 0, 0);
 

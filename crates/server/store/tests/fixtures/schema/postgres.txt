@@ -451,6 +451,7 @@ relation workspaces_pkey | i
 column action_state | 1 | id | bigint | not null | NULL | NULL | NULL | NULL
 column action_state | 2 | head | bigint | not null | NULL | NULL | NULL | NULL
 column action_state | 3 | floor | bigint | not null | NULL | NULL | NULL | NULL
+column action_state | 4 | floor_id | text | null | NULL | NULL | NULL | NULL
 column actions | 1 | seq | bigint | not null | NULL | NULL | NULL | NULL
 column actions | 2 | id | text | not null | NULL | NULL | NULL | NULL
 column actions | 3 | time | bigint | not null | NULL | NULL | NULL | NULL
@@ -1935,4 +1936,4 @@ sequence list_rows_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence lists_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence search_docs_id_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence web_sessions_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
-row action_state: {"id":1,"head":0,"floor":0}
+row action_state: {"id":1,"head":0,"floor":0,"floor_id":null}

@@ -43,7 +43,7 @@ impl<T> Committed<T> {
             job_armed: self.job_armed,
             ended_access: self.ended_access,
             audience: self.audience,
-            actions: vec![],
+            actions: self.actions,
         }
     }
 
@@ -52,6 +52,7 @@ impl<T> Committed<T> {
         self.events.extend(next.events);
         self.ended_access.extend(next.ended_access);
         self.audience.extend(next.audience);
+        self.actions.extend(next.actions);
         Committed {
             value: next.value,
             events: self.events,
@@ -59,7 +60,7 @@ impl<T> Committed<T> {
             job_armed: self.job_armed || next.job_armed,
             ended_access: self.ended_access,
             audience: self.audience,
-            actions: vec![],
+            actions: self.actions,
         }
     }
 }
@@ -256,7 +257,9 @@ pub struct StoreLimits {
     pub history_max: u32,
     /// `limits.reactions_per_message`: distinct reactions on one message.
     pub reactions_per_message: u32,
-    /// `actions.source_address`: whether action records keep it.
+    /// `actions.source_address`: whether action records keep it. The server
+    /// sets it from its configuration only for the storage it opens itself;
+    /// whoever opens storage for a resolver or `Server::storage` sets it here.
     pub record_source_address: bool,
 }
 

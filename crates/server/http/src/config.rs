@@ -83,7 +83,11 @@ pub struct Config {
 /// `actions.*`.
 #[derive(Clone, Copy, Debug)]
 pub struct ActionsConfig {
-    /// Whether records keep the source address.
+    /// Whether records keep the source address. It covers [`ActionLog`] and the
+    /// storage the server opens itself; storage from `Server::storage` or an
+    /// organisation resolver follows its own `StoreLimits`.
+    ///
+    /// [`ActionLog`]: parla_server_ext::ActionLog
     pub source_address: bool,
     /// Records older than this are trimmed.
     pub retention_days: u64,
