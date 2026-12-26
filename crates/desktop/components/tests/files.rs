@@ -733,7 +733,11 @@ fn a_pdf_page_preview_fills_the_card_width_with_a_capped_height(cx: &mut TestApp
 fn a_wide_image_preview_fills_the_card_width_and_keeps_its_aspect(cx: &mut TestAppContext) {
     let (card, preview) = preview_bounds(cx, file(FileKind::Image), 720, 200);
     assert_eq!(preview.size.width, content_width(card));
-    assert_eq!(preview.size.height, gpui::px(100.0));
+    // The height follows the drawn width, not the 360 px box.
+    assert_near(
+        preview.size.height,
+        content_width(card).as_f32() * 200.0 / 720.0,
+    );
 }
 
 /// A picture much taller than the card is wide enough to fill it, however
@@ -818,6 +822,13 @@ fn assert_near(actual: gpui::Pixels, expected: f32) {
     );
 }
 
+/// Under scale 1 the hairline border is a whole device pixel (1.25 px at
+/// 0.8), so the card's content is a little under `content_width`.
+fn assert_fills_content(card: gpui::Bounds<gpui::Pixels>, preview: gpui::Bounds<gpui::Pixels>) {
+    let gap = (content_width(card) - preview.size.width).as_f32();
+    assert!((0.0..=2.0).contains(&gap), "{gap} px short of the card");
+}
+
 #[gpui::test]
 fn a_wide_picture_in_a_narrow_column_leaves_no_gap(cx: &mut TestAppContext) {
     let preview = narrow_preview(cx, 250.0, 720, 200, 2.0);
@@ -837,15 +848,18 @@ fn a_tall_picture_in_a_very_narrow_column_leaves_no_gap(cx: &mut TestAppContext)
 fn a_wide_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
     let (card, preview) = drawn_preview(cx, file(FileKind::Image), 720, 200, 0.8);
     let preview = preview.expect("preview fills");
-    assert_near(preview.size.width, content_width(card).as_f32());
-    assert_near(preview.size.height, 100.0);
+    assert_fills_content(card, preview);
+    assert_near(
+        preview.size.height,
+        preview.size.width.as_f32() * 200.0 / 720.0,
+    );
 }
 
 #[gpui::test]
 fn a_tall_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
     let (card, preview) = drawn_preview(cx, file(FileKind::Image), 1080, 2340, 0.8);
     let preview = preview.expect("preview fills");
-    assert_near(preview.size.width, content_width(card).as_f32());
+    assert_fills_content(card, preview);
     assert_near(
         preview.size.height,
         themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32(),

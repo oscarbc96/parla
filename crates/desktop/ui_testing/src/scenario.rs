@@ -4946,8 +4946,9 @@ fn thread_open() -> Scenario {
     s
 }
 
-/// `thread_open` whose root carries a wide picture: the panel is narrower than
-/// the preview box, so the card must not leave a gap under it.
+/// A thread open beside the channel, whose root carries a wide picture: the
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
 fn thread_file_preview() -> Scenario {
     let root_ts = at(T0, 1);
     let mut root = from("C1", &root_ts, "u2", "The header alone.");
