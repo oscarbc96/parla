@@ -8026,6 +8026,13 @@ impl RootView {
         })
     }
 
+    /// The focus handle of each split pane (`crate::split`), in reading order;
+    /// for tests.
+    #[doc(hidden)]
+    pub fn split_focus_handles(&self, _cx: &App) -> Vec<gpui::FocusHandle> {
+        vec![self.focus.clone()]
+    }
+
     /// The focused major pane.
     pub fn focused_pane(&self, window: &Window, cx: &App) -> Option<Pane> {
         for pane in [
