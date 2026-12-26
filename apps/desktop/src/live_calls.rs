@@ -2,7 +2,7 @@
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
-use components::{FileNotice, LiveCallSource};
+use components::LiveCallSource;
 use domain::{ConversationId, LiveCall, Member, UserId};
 use gpui::{App, Context};
 use settings::JoinWith;
@@ -121,8 +121,7 @@ impl WorkspaceSession {
         } else {
             text
         };
-        self.files.notice = Some(FileNotice::Error(text));
-        self.touch_timeline(cx);
+        self.file_error(text, cx);
     }
 
     /// The workspace's live_calls changed: lets the call manager end a call whose

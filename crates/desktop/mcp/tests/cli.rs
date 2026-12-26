@@ -425,3 +425,83 @@ async fn a_signed_out_workspace_does_not_make_the_inferred_one_ambiguous() {
     assert_ne!(result["isError"], json!(true), "{result}");
     assert!(result.to_string().contains("hello"), "{result}");
 }
+
+fn help_of(name: &str) -> String {
+    let mut app = mcp::cli::app();
+    app.build();
+    let command = app.find_subcommand_mut(name).unwrap();
+    command.render_long_help().to_string()
+}
+
+#[test]
+fn help_shows_required_positionals_as_required() {
+    for (command, usage) in [
+        ("send-message", "[OPTIONS] <CONVERSATION> <TEXT>"),
+        ("schedule-message", "[OPTIONS] <CONVERSATION> <AT> <TEXT>"),
+        ("add-reaction", "[OPTIONS] <CONVERSATION> <TS> <EMOJI>"),
+        ("read-thread", "[OPTIONS] <CONVERSATION> <TS>"),
+        ("read-channel", "[OPTIONS] <CONVERSATION>"),
+        ("search-messages", "[OPTIONS] <QUERY>"),
+        ("set-status", "[OPTIONS] [TEXT]"),
+    ] {
+        let help = help_of(command);
+        let line = help.lines().find(|line| line.starts_with("Usage:"));
+        assert_eq!(
+            line,
+            Some(format!("Usage: parla {command} {usage}").as_str()),
+            "{help}"
+        );
+    }
+}
+
+#[test]
+fn a_required_positional_may_still_be_given_as_an_option() {
+    let invocation = command(&["send-message", "--conversation", "C1", "--text", "hi"]);
+    assert_eq!(invocation.arguments["conversation"], "C1");
+    assert_eq!(invocation.arguments["text"], "hi");
+    let args = ["send-message", "C1"].map(String::from);
+    let error = mcp::cli::parse(&args).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+}
+
+#[test]
+fn list_channels_kind_lists_and_checks_its_values() {
+    let help = help_of("list-channels");
+    assert!(
+        help.contains("[possible values: channel, private, dm, group]"),
+        "{help}"
+    );
+    let invocation = command(&["list-channels", "--kind", "dm"]);
+    assert_eq!(invocation.arguments["kind"], "dm");
+    let args = ["list-channels", "--kind", "bogus"].map(String::from);
+    let error = mcp::cli::parse(&args).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidValue);
+}
+
+#[test]
+fn set_status_with_nothing_to_do_is_rejected_before_connecting() {
+    for args in [
+        vec!["set-status"],
+        vec!["set-status", "--workspace", "fake/W1"],
+        vec!["set-status", "--expires", "2030-01-02T09:00:00Z"],
+        vec!["set_status", "--clear=false"],
+    ] {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        let error = mcp::cli::parse(&args).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument, "{args:?}");
+        let message = error.to_string();
+        assert!(
+            message.contains("give a status text, --emoji or --clear"),
+            "{message}"
+        );
+    }
+    for args in [
+        &["set-status", "lunch"][..],
+        &["set-status", "--text", "lunch"],
+        &["set-status", "--emoji", "tada"],
+        &["set-status", "--clear"],
+        &["set-status", "--clear=true"],
+    ] {
+        command(args);
+    }
+}

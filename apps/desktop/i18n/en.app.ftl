@@ -30,7 +30,6 @@ update-ready-title = Update ready
 update-ready-detail = Parla { $version } is installed. Restart to use it; drafts are kept.
 update-restart-now = Restart now
 update-later = Later
-update-dismiss = Dismiss this notice
 update-download-failed = Could not download Parla { $version }
 update-signature-invalid = Parla { $version } did not pass the signature check and was not installed
 update-install-failed = Could not install Parla { $version }

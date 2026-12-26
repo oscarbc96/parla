@@ -408,6 +408,33 @@ impl MediaFetcher for IconFetcher {
             ImageRef::Provider(u) => u.0.strip_prefix("https://avatars.example.test/"),
             ImageRef::Local(_) => None,
         };
+        // `page-<w>x<h>`: a document page of that many pixels, a dark title
+        // bar over ruled lines, so cropping and scaling of a preview show.
+        if let Some(name) = avatar.and_then(|n| n.strip_prefix("page-")) {
+            let (w, h) = name
+                .split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .unwrap_or((400, 560));
+            let img = RgbaImage::from_fn(w, h, |x, y| {
+                let margin = x >= 32 && x + 32 < w;
+                let title = margin && (28..60).contains(&y) && x < w / 2;
+                let rule = margin && y > 90 && y % 24 < 6;
+                let v = if title {
+                    40
+                } else if rule {
+                    170
+                } else {
+                    250
+                };
+                image::Rgba([v, v, v, 255])
+            });
+            let mut out = std::io::Cursor::new(Vec::new());
+            let r = img
+                .write_to(&mut out, image::ImageFormat::Png)
+                .map(|()| out.into_inner())
+                .map_err(|_| MediaError::Decode);
+            return Box::pin(std::future::ready(r));
+        }
         if let Some(name) = avatar {
             // `edge-*`: a flat picture with dark blue corners, so a square
             // photo leaking outside its rounded edge shows.

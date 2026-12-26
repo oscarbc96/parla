@@ -444,7 +444,7 @@ disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
 interruptor queda activado si se indica solo; desactívalo con `=`, como en
 `--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
 guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
-argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión.
+argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión. La ayuda marca un valor obligatorio como `<CONVERSATION>` y uno opcional como `[TEXT]`, y enumera los valores de opciones como `--kind` (`channel`, `private`, `dm`, `group`). `set-status` necesita un texto de estado, `--emoji` o `--clear`.
 
 ```sh
 parla search "hello"
@@ -469,8 +469,9 @@ auditoría con `parla-cli` como cliente.
 programación a usarlo. Parla enumera los agentes que encuentra (Claude Code,
 opencode y Codex); marca los que quieras. Escribe `parla/SKILL.md` en
 `~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
-que lee Codex). La skill enumera cada comando con sus argumentos y ejemplos, y
-las reglas para las escrituras, con el mismo texto que `parla --help`. Después de una actualización, Parla reescribe
+que lee Codex). La skill tiene una tabla de los comandos con sus argumentos y un ejemplo de
+cada uno, el orden en que usarlos y las reglas para las escrituras y los
+reintentos, con las mismas definiciones que `parla --help`. Después de una actualización, Parla reescribe
 las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
 **Quitar skill para agentes** borra solo los suyos.
 

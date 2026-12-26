@@ -8,7 +8,6 @@ apps/desktop/src/media_viewer/pdf.rs shadow 1
 apps/desktop/src/popout.rs shadow 1
 apps/desktop/src/root_view.rs helper 3
 apps/desktop/src/root_view.rs size 2
-apps/desktop/src/update_banner.rs helper 2
 apps/desktop/src/update_banner.rs shadow 1
 crates/desktop/app_core/src/titlebar.rs alpha 2
 crates/desktop/calls/src/helper/window.rs size 2
@@ -114,7 +113,7 @@ crates/desktop/components/src/text_input/code_label.rs shadow 1
 crates/desktop/components/src/text_input/element.rs alpha 1
 crates/desktop/components/src/thread_panel.rs helper 1
 crates/desktop/components/src/threads_view.rs size 1
-crates/desktop/components/src/timeline.rs helper 13
+crates/desktop/components/src/timeline.rs helper 10
 crates/desktop/components/src/timeline.rs shadow 4
 crates/desktop/components/src/timeline_dividers.rs font 2
 crates/desktop/components/src/toast_stack.rs shadow 1
