@@ -3506,6 +3506,58 @@ fn settings_theme_editor() {
     }
 }
 
+/// The editor's groups with state colour rows, each on a window tall enough to
+/// list all of its rows.
+fn theme_editor_group(name: &'static str, group: &'static str) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let height: f32 = themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            height * 1.5,
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Appearance,
+                    )
+                })
+            },
+        );
+        h.app()
+            .update(|cx| {
+                w.update(cx, |v, _, cx| {
+                    v.open_theme_editor(cx);
+                    v.theme_editor_select_group(group, cx);
+                })
+            })
+            .unwrap();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn settings_theme_editor_surfaces() {
+    theme_editor_group("settings_theme_editor_surfaces", "surfaces");
+}
+
+#[test]
+fn settings_theme_editor_text() {
+    theme_editor_group("settings_theme_editor_text", "text");
+}
+
+#[test]
+fn settings_theme_editor_accent() {
+    theme_editor_group("settings_theme_editor_accent", "accent");
+}
+
+#[test]
+fn settings_theme_editor_status() {
+    theme_editor_group("settings_theme_editor_status", "status");
+}
+
 /// The MCP page with the server on and one workspace shared with writes.
 #[test]
 fn settings_mcp() {
