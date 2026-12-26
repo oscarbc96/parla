@@ -449,9 +449,11 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-Si una herramienta necesita un espacio de trabajo y solo hay uno compartido,
-puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
-`parla list-workspaces`. La salida es texto legible de forma predeterminada.
+Si una herramienta necesita un espacio de trabajo y solo hay uno compartido y
+listo, puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
+`parla list-workspaces`, que también da el `state` de cada espacio: `ready`
+(listo), `starting` (arrancando), `signed_out` (vuelve a iniciar sesión en Parla)
+o `failed` (no pudo arrancar). La salida es texto legible de forma predeterminada.
 `--json` imprime el resultado estructurado de la herramienta, útil para scripts.
 
 Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas

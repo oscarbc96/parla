@@ -274,7 +274,7 @@ pub fn parse(args: &[String]) -> Result<Option<Invocation>, clap::Error> {
 pub struct CliError(String);
 
 /// Calls one tool over `stream`, inferring the workspace only when the tool
-/// requires it and exactly one workspace is shared.
+/// requires it and exactly one shared workspace is ready.
 pub async fn call<S>(stream: S, invocation: &Invocation) -> Result<CallToolResult, CliError>
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
@@ -299,7 +299,15 @@ where
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let [workspace] = workspaces.as_slice() else {
+        // One that is signed out or not running does not make the choice
+        // ambiguous.
+        let ready: Vec<Value> = workspaces
+            .iter()
+            .filter(|w| w["state"] == "ready")
+            .cloned()
+            .collect();
+        let candidates = if ready.is_empty() { workspaces } else { ready };
+        let [workspace] = candidates.as_slice() else {
             return Err(CliError(
                 "more than one or no workspace is shared; pass --workspace with a key from `parla list-workspaces`"
                     .to_string(),

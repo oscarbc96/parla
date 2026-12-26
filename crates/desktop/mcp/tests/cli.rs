@@ -404,3 +404,24 @@ fn boolean_options_are_plain_switches() {
     let text = command(&["send-message", "C1", "--", "--remote=false"]);
     assert_eq!(text.arguments["text"], json!("--remote=false"));
 }
+
+#[tokio::test]
+async fn a_signed_out_workspace_does_not_make_the_inferred_one_ambiguous() {
+    let p = provider("W1");
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(&cid("C1"), vec![text_msg("C1", 1, "hello")]);
+    let w = World::new(Lifecycle::Initialize, vec![p], &["W1", "W2"]).await;
+    w.warm().await;
+    w.backend.set_stopped(vec![mcp::backend::StoppedWorkspace {
+        key: settings::WorkspaceKey::new("fake", "W2"),
+        name: "W2".into(),
+        provider_display: "Fake".into(),
+        state: mcp::backend::WorkspaceState::SignedOut,
+    }]);
+    let result = mcp::cli::call(w.cli_stream().await, &command(&["read", "C1"]))
+        .await
+        .unwrap();
+    let result = serde_json::to_value(result).unwrap();
+    assert_ne!(result["isError"], json!(true), "{result}");
+    assert!(result.to_string().contains("hello"), "{result}");
+}

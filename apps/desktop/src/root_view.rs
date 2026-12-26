@@ -130,6 +130,14 @@ pub enum Phase {
     Failed(i18n::LocalizedText),
 }
 
+/// What a window shows for a workspace whose start ended with `e`.
+fn start_error_phase(e: &ProviderError) -> Phase {
+    match e {
+        ProviderError::SessionExpired => Phase::Expired,
+        e => Phase::Failed(crate::error_text::provider_error(e)),
+    }
+}
+
 /// A visible one-line error strip: danger-soft ground, a bold title then plain
 /// text (split at the first colon), room for an action after it.
 pub fn error_strip(
@@ -983,8 +991,17 @@ impl RootView {
             workspaces.update(cx, |w, cx| w.start_all(cx));
         }
         this.account = workspaces.read(cx).shown_in(this.window_id).cloned();
-        // Sessions that started before this window existed are shown now.
-        if workspaces.read(cx).sessions().next().is_some() {
+        // Sessions that started, or failed to, before this window existed are
+        // shown now.
+        let settled = {
+            let w = workspaces.read(cx);
+            w.sessions().next().is_some()
+                || this
+                    .account
+                    .as_ref()
+                    .is_some_and(|k| w.start_error(k).is_some())
+        };
+        if settled {
             this.sync_active(window, cx);
         }
         this
@@ -1229,13 +1246,10 @@ impl RootView {
                 match e {
                     ProviderError::SessionExpired => {
                         crate::log::info("session expired at start");
-                        self.phase = Phase::Expired;
                     }
-                    e => {
-                        crate::log::error(&format!("start failed: {e}"));
-                        self.phase = Phase::Failed(crate::error_text::provider_error(e));
-                    }
+                    e => crate::log::error(&format!("start failed: {e}")),
                 }
+                self.phase = start_error_phase(e);
                 cx.notify();
             }
             WorkspacesEvent::OpenLink(url) => {
@@ -1272,8 +1286,16 @@ impl RootView {
                 }
             }
             (Some(key), None) => {
+                let failed = self.workspaces.read(cx).start_error(&key);
+                let failed = failed.map(start_error_phase);
+                let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
-                if self.ready.take().is_some() {
+                let left = self.ready.take().is_some();
+                if let Some(phase) = failed {
+                    // Its start ended before this window showed it: nothing
+                    // else will say so.
+                    self.phase = phase;
+                } else if left || switched {
                     self.phase = Phase::Starting;
                 }
             }
