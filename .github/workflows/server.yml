@@ -57,7 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # A throwaway database for the PostgreSQL tests; the password lives as long
-    # as this run. 15 is the oldest version the server supports.
+    # as this run. 15 is the oldest version the server supports. The data stays
+    # in memory: every test creates a database, which is slow on a disk.
     services:
       postgres:
         image: postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
@@ -66,6 +67,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s
           --health-timeout 5s
