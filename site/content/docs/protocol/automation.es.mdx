@@ -23,10 +23,11 @@ avatar_file? }` devuelve `201` con el bot. Los propietarios y administradores de
   pueden. Un handle ocupado es `409 conflict`. Como máximo 100 bots activos por espacio de trabajo
   (`413 too_large`).
 - **Lectura y cambios.** `GET /bots` devuelve paginados los bots que gestiona quien llama
-  (`{ items, next_cursor }`; los administradores ven todos, un miembro ve los que
-  posee); `GET /bots/{id}`; `PATCH /bots/{id}` con `display_name`,
+  (`{ items, next_cursor }`; los administradores con el ámbito `admin` ven todos,
+  los demás solo los que poseen); `GET /bots/{id}`; `PATCH /bots/{id}` con `display_name`,
   `description`, `avatar_file` (`null` lo borra). El propietario y los administradores
-  del espacio de trabajo gestionan un bot; cualquier otra persona recibe `404`. `DELETE /bots/{id}` lo elimina
+  del espacio de trabajo con el ámbito `admin` gestionan un bot; cualquier otra persona,
+  también un administrador sin el ámbito, recibe `404`. `DELETE /bots/{id}` lo elimina
   (`204`): sus tokens se revocan y sus sockets se cierran con `4003`,
   sus comandos y suscripciones se eliminan, sale de todas las conversaciones,
   y el miembro queda desactivado (`member_updated`). Sus mensajes antiguos
@@ -44,7 +45,7 @@ name, scopes?, expires_in_s? }` (sin `scopes`: todos los ámbitos con nombre de
   nunca lleva `admin` (`400`). Como máximo 10 tokens activos por bot. Solo el
   **propietario** del bot crea o rota tokens (un administrador que no es el propietario recibe `403`):
   de lo contrario, un administrador podría leer conversaciones privadas a través del bot. Los administradores
-  pueden listar y revocar tokens, desactivar o eliminar el bot, o hacerse cargo de él.
+  con el ámbito `admin` pueden listar y revocar tokens, desactivar o eliminar el bot, o hacerse cargo de él.
 - **El propietario se marcha.** Cuando el propietario de un bot se desactiva o se le elimina del
   espacio de trabajo, los tokens del bot se revocan, sus suscripciones se desactivan, sus
   sockets se cierran (`4003`) y el miembro del bot se desactiva (`deactivated:
@@ -76,13 +77,13 @@ true`). Un administrador puede `POST /bots/{id}/takeover` (`200`, el bot): el ad
 
 - **Registro.** `POST /commands` con `{ name, description, usage?, bot? }`
   devuelve `201` con `{ name, description, usage, builtin: false, bot,
-created }`. Un token de bot registra para sí mismo; un propietario o un administrador nombran el
-  `bot`. `name` tiene de 1 a 32 caracteres de `a-z`, `0-9`, `_` y `-`, empieza
+created }`. Un token de bot registra para sí mismo; su propietario, o un administrador
+  con el ámbito `admin`, nombra el `bot`. `name` tiene de 1 a 32 caracteres de `a-z`, `0-9`, `_` y `-`, empieza
   por una letra o un dígito, se convierte a minúsculas y es único en el
   espacio de trabajo (`409 conflict`; un nombre integrado siempre es `409`). `description`
   tiene de 1 a 200 caracteres, `usage` como máximo 100 (por ejemplo `<when> <text>`).
   Como máximo 50 comandos por bot. `DELETE /commands/{name}` (`204`) es para el
-  bot que lo posee y para los administradores. Registrar o eliminar envía
+  bot que lo posee, el propietario del bot y los administradores con el ámbito `admin`. Registrar o eliminar envía
   `commands_changed` al espacio de trabajo.
 - **Listado.** `GET /commands` devuelve `{ items }` de `{ name, description,
 usage, builtin, bot? }`, incluidos los integrados, ordenados por nombre, para el
@@ -364,7 +365,8 @@ las entregas usan la cola, los reintentos, la firma y los presupuestos de [§9.9
 Una app pide desplegar enlaces en dominios que ha aprobado un administrador.
 
 - `PUT /bots/{id}/link-domains` con `{ domains }` sustituye los dominios de la app
-  (el propio bot, su propietario o un administrador; como máximo 10, si no `413`). Un dominio es
+  (el propio bot, su propietario o un administrador con el ámbito `admin`; como máximo
+  10, si no `413`). Un dominio es
   un nombre de host simple en minúsculas de dos o más etiquetas (`docs.example.com`; sin
   comodín, puerto, esquema ni dirección, si no `400`). Un dominio nuevo
   queda `approved` de inmediato cuando escribe la lista un administrador cuyo token tiene el

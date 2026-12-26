@@ -15,7 +15,8 @@ description: "Fluxos de treball amb activadors, passos, branques i passos execut
 owner_lost_access`).
 - Només el propietari canvia la definició (activador, passos, `allow_automated`),
   publica i rota el secret del webhook (`403` per a qualsevol altre). Els
-  administradors poden llegir, despublicar, suprimir i assumir. Una presa de
+  administradors amb l'àmbit `admin` poden llegir, despublicar, suprimir i assumir;
+  sense ell, el flux d'un altre membre és `404` també per a ells. Una presa de
   control cancel·la les execucions en cua, en curs i en espera i els formularis
   oberts del propietari anterior, i esborra el secret del webhook d'entrada (se
   n'emet un de nou a la propera publicació o rotació).
@@ -68,7 +69,7 @@ created, updated }`. `state`
   canvien, publiquen, despublicen, executen i suprimeixen un flux de treball;
   qualsevol altre obté `404`.
 - **Crides.** `POST /workflows` (`201`), `GET /workflows` (`{ items }`: tots per
-  als administradors, els propis de qui crida per a un membre), `GET /workflows/{id}`, `PATCH
+  als administradors amb l'àmbit `admin`, els propis de qui crida per a la resta), `GET /workflows/{id}`, `PATCH
 /workflows/{id}` amb `name`, `description`, `trigger`,
   `steps`, `allow_automated` (un canvi de la definició apuja `version` en un i
   retorna un flux de treball publicat a `draft`), `DELETE /workflows/{id}`
@@ -244,7 +245,7 @@ workflow, name }` i `expires` 24 hores després. El handle està
   `source.kind` és aleshores `bot`.
 - **Execucions.** `GET /workflows/{id}/runs` (més recents primer, `{ items, next_cursor }`) i `GET /workflows/{id}/runs/{run}` mostren `{ id, workflow, version, status,
 trigger, depth, steps: [{ index, type, status, error?, at, path?, branch? }], started,
-finished? }` al propietari i als administradors.
+finished? }` al propietari i als administradors amb l'àmbit `admin`.
   `status` és `queued`, `running`, `waiting`, `completed`, `failed` o `stopped`;
   un pas és `ok`, `skipped`, `failed` o `waiting`. `path` és el lloc del pas a la
   definició (`2`, `2.then.0`, `2.else.1`; `index` compta els passos en l'ordre

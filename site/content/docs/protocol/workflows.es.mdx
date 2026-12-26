@@ -15,7 +15,8 @@ description: "Flujos de trabajo con disparadores, pasos, ramas y pasos ejecutado
 owner_lost_access`).
 - Solo el propietario cambia la definición (disparador, pasos, `allow_automated`),
   publica y rota el secreto del webhook (`403` para cualquier otro). Los
-  administradores pueden leer, despublicar, eliminar y asumir el control. Una
+  administradores con el ámbito `admin` pueden leer, despublicar, eliminar y asumir el
+  control; sin él, el flujo de otro miembro es `404` también para ellos. Una
   toma de control cancela las ejecuciones en cola, en curso y en espera y los
   formularios abiertos del antiguo propietario, y borra el secreto del webhook
   entrante (la siguiente publicación o rotación emite uno nuevo).
@@ -64,8 +65,8 @@ created, updated }`. `state` es `draft`, `published` o `inactive`;
   en caso contrario; también en `policies.can`). Los invitados y los bots no pueden. El propietario y
   los administradores del espacio de trabajo listan, leen, cambian, publican, despublican, ejecutan y eliminan un
   flujo de trabajo; cualquier otro recibe `404`.
-- **Llamadas.** `POST /workflows` (`201`), `GET /workflows` (`{ items }`: todas para
-  administradores, las propias de quien llama para un miembro), `GET /workflows/{id}`, `PATCH
+- **Llamadas.** `POST /workflows` (`201`), `GET /workflows` (`{ items }`: todos para
+  administradores con el ámbito `admin`, los propios de quien llama para los demás), `GET /workflows/{id}`, `PATCH
 /workflows/{id}` con `name`, `description`, `trigger`, `steps`,
   `allow_automated` (un cambio de la definición aumenta `version` en uno y
   devuelve un flujo de trabajo publicado a `draft`), `DELETE /workflows/{id}` (`204`),
@@ -227,7 +228,7 @@ workflow, name }` y `expires` 24 horas después. El identificador está vinculad
 - **Ejecuciones.** `GET /workflows/{id}/runs` (de la más reciente a la más antigua, `{ items, next_cursor }`)
   y `GET /workflows/{id}/runs/{run}` muestran `{ id, workflow, version, status,
 trigger, depth, steps: [{ index, type, status, error?, at, path?, branch? }], started,
-finished? }` al propietario y a los administradores. `status` es `queued`, `running`,
+finished? }` al propietario y a los administradores con el ámbito `admin`. `status` es `queued`, `running`,
   `waiting`, `completed`, `failed` o `stopped`; un paso es `ok`, `skipped`,
   `failed` o `waiting`. `path` es el lugar del paso en la definición (`2`,
   `2.then.0`, `2.else.1`; `index` cuenta los pasos en el orden en que la ejecución los

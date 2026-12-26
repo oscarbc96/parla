@@ -35,12 +35,12 @@ last_used, address }`. `address` (`{random}@{inbound domain}`, una parte local
   puede crear diez de golpe, luego diez por hora (`429
 rate_limited`).
 - `GET /email-addresses?conversation=` lista `{ items }` sin la dirección: un
-  administrador ve todas las direcciones activas del espacio de trabajo, un
-  miembro las suyas. `disabled` es `true` después de que el creador haya perdido
+  administrador con el ámbito `admin` ve todas las direcciones activas del espacio de
+  trabajo, cualquier otro miembro las suyas. `disabled` es `true` después de que el creador haya perdido
   el derecho a publicar (más abajo); una dirección desactivada permanece hasta
   que se revoca.
 - `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
-  administrador; cualquier otro, y un id revocado o desconocido, recibe `404`.
+  administrador con el ámbito `admin`; cualquier otro, y un id revocado o desconocido, recibe `404`.
   Una dirección revocada deja de funcionar de inmediato y su hueco queda libre
   otra vez; el servidor borra su registro y los Message-ID que recordaba.
 

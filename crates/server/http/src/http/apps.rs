@@ -51,11 +51,12 @@ pub async fn domains_list(
     auth: Authed,
     P((w, bot)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let items = st
         .read(&auth.org, move |s| {
-            sql(s).list_link_domains(&w, &u, Some(&bot))
+            sql(s).list_link_domains(&w, &u, admin, Some(&bot))
         })
         .await?;
     Ok(Json(json!({ "items": items })))
@@ -66,10 +67,13 @@ pub async fn domains_all(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let items = st
-        .read(&auth.org, move |s| sql(s).list_link_domains(&w, &u, None))
+        .read(&auth.org, move |s| {
+            sql(s).list_link_domains(&w, &u, admin, None)
+        })
         .await?;
     Ok(Json(json!({ "items": items })))
 }

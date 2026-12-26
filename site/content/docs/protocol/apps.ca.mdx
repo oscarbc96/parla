@@ -154,8 +154,8 @@ content, updated }` per a qui crida (la seva pròpia vista, si no la per
 - **Dreceres (`bot_shortcuts`).** Un bot en registra amb `POST /shortcuts` `{
 id, kind, name, description?, bot? }` (`kind` `global` o `message`; `id` d'1
   a 64 caràcters de `a-z`, `0-9`, `_`, `-`, `.`; `name` com a màxim 40;
-  `description` com a màxim 100; àmbit `commands`; un propietari o
-  administrador nomena `bot`; com a màxim 20 per bot; `409` per a un id
+  `description` com a màxim 100; àmbit `commands`; el propietari del bot, o un
+  administrador amb l'àmbit `admin`, nomena `bot`; com a màxim 20 per bot; `409` per a un id
   duplicat), n'elimina amb `DELETE /shortcuts/{bot}/{id}` (`204`), i tothom les
   llista amb `GET /shortcuts` (`{ items: [{ bot, id,
 kind, name, description }] }`). L'esdeveniment `shortcuts_changed` (a l'espai
@@ -177,8 +177,8 @@ kind, name, description }] }`). L'esdeveniment `shortcuts_changed` (a l'espai
 **Regles de seguretat (additives, tercera ronda).** El bot d'una integració
 obté testimonis només mitjançant l'intercanvi OAuth, amb àmbits mai més amplis
 que els concedits: les persones no poden encunyar ni rotar els seus testimonis
-(`403`). Només un administrador o l'instal·lador original reinstal·la una
-integració, i només un administrador en POT ampliar els àmbits. Un codi
+(`403`). Només qui va instal·lar una integració la
+reinstal·la, i només un administrador POT ampliar els àmbits de la seva. Un codi
 bescanviat dues vegades revoca el testimoni que va emetre.
 `/workspaces/{w}/integrations/...` necessita l'àmbit `admin` en un testimoni
 d'accés personal, i una sessió el necessita per al que no és del seu membre
@@ -221,7 +221,13 @@ ca } }`) donen a cada àmbit una descripció simple d'una línia en les tres
   ell es refusa). L'aprovació la fa un administrador de l'espai de treball, o
   qualsevol membre quan el permís `install_integrations`
   ([§11](/ca/docs/protocol/administration/), per defecte `admins`) és `members`; qui no
-  en té permís veu el refús i la redirecció porta `error=access_denied`. L'aprovació
+  en té permís veu el refús i la redirecció porta `error=access_denied`. Una
+  aplicació que va instal·lar un altre membre no s'aprova aquí, sigui quin sigui el
+  rol de la persona: la pàgina (`403`) ho diu sense anomenar aquest membre. O bé la
+  reinstal·la qui la va instal·lar, o bé un administrador la desinstal·la amb l'àmbit
+  `admin` (`DELETE /integrations/{id}`) i la torna a instal·lar. Una instal·lació nova
+  és un bot nou, amb un altre id: el bot anterior ha sortit de les seves converses, i
+  les seves ordres, dreceres i subscripcions desapareixen. L'aprovació
   redirigeix amb `code`, `state` i `iss`; la denegació, amb
   `error=access_denied`.
 - **Instal·lació.** `POST /oauth/token` amb `grant_type=authorization_code`,
@@ -232,8 +238,7 @@ ca } }`) donen a cada àmbit una descripció simple d'una línia en les tres
   concedits i la fila de la instal·lació. El secret es compara en temps
   constant; un secret incorrecte és `401 invalid_client`. La resposta és `{
 access_token, token_type: "Bearer", scope, workspace, bot, installation }`
-  sense testimoni de refresc. Una segona aprovació del mateix client
-  substitueix el testimoni i els àmbits del mateix bot.
+  sense testimoni de refresc. Una segona aprovació de la mateixa persona substitueix el testimoni i els àmbits del mateix bot.
 - **Gestió.** `GET /integrations` llista `{ items: [{ id, client, name, bot,
 scopes, installed_by, created }] }` per als administradors (un membre veu les
   que ha instal·lat); `DELETE /integrations/{id}` (`204`, administradors i

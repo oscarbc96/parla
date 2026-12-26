@@ -252,8 +252,11 @@ canvia res:
 
 Cada clau de `policies.can` de [§7.2](/ca/docs/protocol/workspace/#bootstrap) és el rol de la persona comparat amb el nivell
 del seu permís (més els fixos `post`, `upload`, `delete_any`, `manage_workspace`
-i `edit_own`). Un canvi en una regla envia `policies_changed` a cada membre, amb
-les polítiques d'aquest membre. Cada ruta fa complir la seva política: `403
+i `edit_own`). Per a `create_webhooks`, `manage_user_groups` i
+`set_conversation_retention`, un administrador amb un testimoni sense l'àmbit `admin`
+compta com un membre, de manera que la clau diu el que farà la crida. Un canvi en una
+regla envia `policies_changed` a cada membre, amb les polítiques d'aquest membre tal
+com les veu el testimoni de la connexió. Cada ruta fa complir la seva política: `403
 forbidden` amb `detail.policy` que nomena la clau (`edit_own` i `delete_own` per
 als missatges). Una política que un servidor estableix per altres motius no queda
 afectada.

@@ -142,6 +142,15 @@ pub(crate) fn is_admin_role(role: &str) -> bool {
     matches!(role, "owner" | "admin")
 }
 
+/// Whether the caller acts as an administrator of what belongs to other
+/// members: the role, in a session or token that holds the `admin` scope
+/// (`admin`). A browser session never holds it, so there an administrator
+/// counts as a member: other people's bots, tokens, commands and workflows are
+/// not theirs to see or change.
+pub(crate) fn administers(role: &str, admin: bool) -> bool {
+    admin && is_admin_role(role)
+}
+
 // ---------------------------------------------------------------- bots
 
 #[derive(Clone, Debug)]
@@ -200,11 +209,18 @@ pub(crate) fn bot_row(conn: &Connection, ws: &str, id: &str) -> Result<BotRow> {
     })
 }
 
-/// The bot, for its owner and for admins; `not_found` for everyone else.
-pub(crate) fn manage(conn: &Connection, ws: &str, actor: &str, id: &str) -> Result<BotRow> {
+/// The bot, for its owner and for whoever [`administers`] the workspace;
+/// `not_found` for everyone else.
+pub(crate) fn manage(
+    conn: &Connection,
+    ws: &str,
+    actor: &str,
+    admin: bool,
+    id: &str,
+) -> Result<BotRow> {
     let role = ops::require_ws_member(conn, ws, actor)?;
     let b = bot_row(conn, ws, id)?;
-    if b.owner == actor || is_admin_role(&role) {
+    if b.owner == actor || administers(&role, admin) {
         Ok(b)
     } else {
         Err(StoreError::NotFound("bot".into()))
@@ -443,8 +459,8 @@ pub struct Invocation {
 
 /// The bot, for its owner only. An admin who is not the owner is refused:
 /// minting credentials for a bot would let them read what the bot reads.
-fn own(conn: &Connection, ws: &str, actor: &str, id: &str) -> Result<BotRow> {
-    let b = manage(conn, ws, actor, id)?;
+fn own(conn: &Connection, ws: &str, actor: &str, admin: bool, id: &str) -> Result<BotRow> {
+    let b = manage(conn, ws, actor, admin, id)?;
     if b.owner == actor {
         Ok(b)
     } else {
@@ -1044,34 +1060,36 @@ impl SqliteStorage {
         })
     }
 
-    pub fn list_bots(&self, ws: &str, actor: &str) -> Result<Vec<BotRow>> {
+    pub fn list_bots(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<BotRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
             let mut st = c.prepare(
                 "SELECT id FROM bots WHERE workspace = ?1 AND deleted = 0 AND (?3 OR owner = ?2) ORDER BY created, id",
             )?;
             let ids: Vec<String> = st
-                .query_map(params![ws, actor, is_admin_role(&role)], |r| r.get(0))?
+                .query_map(params![ws, actor, administers(&role, admin)], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             ids.iter().map(|id| bot_row(c, ws, id)).collect()
         })
     }
 
-    pub fn get_bot(&self, ws: &str, actor: &str, id: &str) -> Result<BotRow> {
-        self.read(|c| manage(c, ws, actor, id))
+    pub fn get_bot(&self, ws: &str, actor: &str, admin: bool, id: &str) -> Result<BotRow> {
+        self.read(|c| manage(c, ws, actor, admin, id))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn patch_bot(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         display_name: Option<&str>,
         description: Option<&str>,
         avatar_file: Option<Option<&str>>,
     ) -> Result<Committed<BotRow>> {
         self.write(|t| {
-            manage(t.conn, ws, actor, id)?;
+            manage(t.conn, ws, actor, admin, id)?;
             if let Some(n) = display_name {
                 check_text(n, "display_name", 1, 80)?;
                 t.conn.execute(
@@ -1111,20 +1129,27 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         keep: &[String],
     ) -> Result<Committed<Narrowed>> {
         self.write(|t| {
-            manage(t.conn, ws, actor, id)?;
+            manage(t.conn, ws, actor, admin, id)?;
             narrow_scopes_of(t, id, keep)
         })
     }
 
     /// Removes a bot: its tokens, commands and subscriptions go, it leaves
     /// every conversation and its member row is deactivated.
-    pub fn delete_bot(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
+    pub fn delete_bot(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
-            manage(t.conn, ws, actor, id)?;
+            manage(t.conn, ws, actor, admin, id)?;
             let name = ops::get_user(t.conn, id)
                 .map(|u| u.display_name)
                 .unwrap_or_default();
@@ -1208,6 +1233,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         name: &str,
         prefix: &str,
@@ -1216,7 +1242,7 @@ impl SqliteStorage {
         expires: Option<u64>,
     ) -> Result<PatRow> {
         self.write(|t| {
-            own(t.conn, ws, actor, bot)?;
+            own(t.conn, ws, actor, admin, bot)?;
             no_integration_bot(t.conn, bot)?;
             check_text(name, "name", 1, 100)?;
             insert_pat(t, bot, name, prefix, hash, scopes, expires)
@@ -1224,9 +1250,15 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    pub fn list_bot_tokens(&self, ws: &str, actor: &str, bot: &str) -> Result<Vec<PatRow>> {
+    pub fn list_bot_tokens(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        bot: &str,
+    ) -> Result<Vec<PatRow>> {
         self.read(|c| {
-            manage(c, ws, actor, bot)?;
+            manage(c, ws, actor, admin, bot)?;
             let mut st = c.prepare(
                 "SELECT id, name, prefix, scopes, expires, created, last_used FROM pats
                  WHERE user = ?1 AND revoked = 0 ORDER BY created, id",
@@ -1238,9 +1270,16 @@ impl SqliteStorage {
     }
 
     /// Revokes one token of the bot; returns its id.
-    pub fn revoke_bot_token(&self, ws: &str, actor: &str, bot: &str, tid: &str) -> Result<()> {
+    pub fn revoke_bot_token(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        bot: &str,
+        tid: &str,
+    ) -> Result<()> {
         self.write(|t| {
-            manage(t.conn, ws, actor, bot)?;
+            manage(t.conn, ws, actor, admin, bot)?;
             let n = t.conn.execute(
                 "UPDATE pats SET revoked = 1 WHERE id = ?1 AND user = ?2 AND revoked = 0",
                 [tid, bot],
@@ -1266,13 +1305,14 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         tid: &str,
         prefix: &str,
         hash: &str,
     ) -> Result<PatRow> {
         self.write(|t| {
-            own(t.conn, ws, actor, bot)?;
+            own(t.conn, ws, actor, admin, bot)?;
             no_integration_bot(t.conn, bot)?;
             let old = t
                 .conn
@@ -1329,12 +1369,14 @@ impl SqliteStorage {
 
     // ---- commands ----
 
-    /// Registers a command. A bot registers for itself; an admin or the
-    /// bot's owner names `bot`.
+    /// Registers a command. A bot registers for itself; the bot's owner, or an
+    /// admin with the `admin` scope, names `bot`.
+    #[allow(clippy::too_many_arguments)]
     pub fn register_command(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: Option<&str>,
         name: &str,
         description: &str,
@@ -1351,7 +1393,7 @@ impl SqliteStorage {
             } else {
                 let b = bot.ok_or_else(|| bad("name the bot the command belongs to"))?;
                 let row = bot_row(t.conn, ws, b).map_err(|_| bad("no such bot"))?;
-                if row.owner != actor && !is_admin_role(&role) {
+                if row.owner != actor && !administers(&role, admin) {
                     return Err(StoreError::Forbidden("you do not manage that bot".into()));
                 }
                 b.to_owned()
@@ -1385,7 +1427,13 @@ impl SqliteStorage {
         })
     }
 
-    pub fn delete_command(&self, ws: &str, actor: &str, name: &str) -> Result<Committed<()>> {
+    pub fn delete_command(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        name: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let role = ops::require_ws_member(t.conn, ws, actor)?;
             let name = name.trim().to_lowercase();
@@ -1401,7 +1449,7 @@ impl SqliteStorage {
                     .conn
                     .query_row("SELECT owner FROM bots WHERE id = ?1", [&bot], |r| r.get(0))
                     .optional()?;
-                if owner.as_deref() != Some(actor) && !is_admin_role(&role) {
+                if owner.as_deref() != Some(actor) && !administers(&role, admin) {
                     return Err(StoreError::Forbidden(
                         "you do not manage that command".into(),
                     ));

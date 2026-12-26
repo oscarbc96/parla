@@ -95,11 +95,12 @@ pub async fn list(
     P(w): P<String>,
     Q(q): Q<ListQuery>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     st.config.inbound_mail.as_ref().ok_or_else(not_set_up)?;
     let u = auth.user().to_owned();
     let rows = st
         .read(&auth.org, move |s| {
-            sql(s).list_email_addresses(&w, &u, q.conversation.as_deref())
+            sql(s).list_email_addresses(&w, &u, admin, q.conversation.as_deref())
         })
         .await?;
     Ok(Json(
@@ -112,11 +113,14 @@ pub async fn revoke(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     st.config.inbound_mail.as_ref().ok_or_else(not_set_up)?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).revoke_email_address(&w, &u, &id))
-        .await?;
+    st.commit(&auth.org, move |s| {
+        sql(s).revoke_email_address(&w, &u, admin, &id)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

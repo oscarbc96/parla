@@ -620,6 +620,36 @@ pub fn consent_page(
     )
 }
 
+/// Instead of the consent page when another member holds the install: what to
+/// do next, with nothing to approve. It does not name that member.
+pub fn installed_page(
+    ctx: &Ctx<'_>,
+    csrf: &str,
+    who: &str,
+    client: &str,
+    workspace: &str,
+    req: &str,
+) -> String {
+    let text = rich(
+        "p.installed.text",
+        &[("client", strong(client)), ("workspace", strong(workspace))],
+    );
+    let inner = format!(
+        "<input type=\"hidden\" name=\"req\" value=\"{}\">{}<p>{text}</p><p>{}</p>\
+         <div class=\"acts\">{}</div>",
+        esc(req),
+        who_row(who, &action("switch", "quiet", "p.switch")),
+        et("p.installed.next"),
+        action("deny", "plain", "p.cancel")
+    );
+    page_with(
+        t("p.consent.title"),
+        true,
+        "",
+        &form(ctx, "/oauth/continue", csrf, &inner),
+    )
+}
+
 /// The consent page of an app that asks to act for the member: who asks, in
 /// which workspace, and what it will be allowed to do for them.
 pub fn user_consent_page(

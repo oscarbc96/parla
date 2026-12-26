@@ -168,6 +168,34 @@ pub fn compute_policies(role: &str, s: &Value, retention_days: Option<u32>) -> P
     }
 }
 
+/// The permissions of `can` that administer what belongs to others: the calls
+/// count an administrator without the `admin` scope as a member.
+const SCOPED_PERMISSIONS: [&str; 3] = [
+    "create_webhooks",
+    "manage_user_groups",
+    "set_conversation_retention",
+];
+
+/// [`policies_in`] for a session or token: `can` says what the calls answer to
+/// it, so without the `admin` scope (`admin`) an administrator is told a
+/// member's right for [`SCOPED_PERMISSIONS`].
+pub(crate) fn policies_for(
+    conn: &Connection,
+    ws: &str,
+    role: &str,
+    admin: bool,
+) -> Result<Policies> {
+    let mut p = policies_in(conn, ws, role)?;
+    if !admin && is_admin_role(role) {
+        let s = settings_value(conn, ws)?;
+        for key in SCOPED_PERMISSIONS {
+            let member = rank("member") >= level_rank(&level_of(&s, key));
+            p.can.insert(key.to_owned(), member);
+        }
+    }
+    Ok(p)
+}
+
 /// The policies of a user with `role` in `ws`, from the stored settings.
 pub(crate) fn policies_in(conn: &Connection, ws: &str, role: &str) -> Result<Policies> {
     let s = settings_value(conn, ws)?;
@@ -1626,12 +1654,30 @@ impl SqliteStorage {
         self.write(|t| patch_settings(t, ws, actor, patch))
     }
 
-    /// The `policies` object of `user` in `ws`.
-    pub fn policies_of(&self, ws: &str, user: &str) -> Result<Policies> {
+    /// The `policies` object of `user` in `ws`, for a session or token with
+    /// the `admin` scope or without it (`admin`).
+    pub fn policies_of(&self, ws: &str, user: &str, admin: bool) -> Result<Policies> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, user)?;
-            policies_in(c, ws, &role)
+            policies_for(c, ws, &role, admin)
         })
+    }
+
+    /// Makes the `policies_changed` events of `viewer` say what
+    /// [`policies_of`](Self::policies_of) says to a session without the
+    /// `admin` scope.
+    pub fn unscoped_policies(
+        &self,
+        ws: &str,
+        viewer: &str,
+        events: &mut [protocol::DurableEvent],
+    ) -> Result<()> {
+        for e in events {
+            if let protocol::Event::PoliciesChanged { policies } = &mut e.event {
+                *policies = self.policies_of(ws, viewer, false)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn change_member(

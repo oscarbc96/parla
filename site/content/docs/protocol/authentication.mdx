@@ -107,14 +107,16 @@ members' app grants and the integration log, another member's sign-ins, link
 previews and link domains, conversation groups, deleting a conversation,
 automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
 person, event subscriptions. Where a member may do the same for what is theirs
-(webhooks, installed apps, app requests, revoking an app grant, creating a
-workspace, setting an app's link domains, setting a conversation's retention),
-an administrator without the scope counts as a member. Moderating a conversation
+(bots and their tokens, commands, shortcuts, workflow steps and link domains,
+workflows and their runs, webhooks, posting addresses, invite requests,
+installed apps, app requests, revoking an app grant, creating a workspace, user
+groups, setting a conversation's retention), an administrator without the scope
+counts as a member: lists hold only their own items, and another member's item
+is answered as it is to a member who does not own it. Moderating a conversation
 one is in (removing a member, a message or somebody in a call) needs the role alone, and
 so do the policies of what a member may do (archiving, custom emoji, creating
-bots). Known limits: managing another member's bots, bot tokens, commands and
-workflows, the lists of webhooks, invite requests and posting addresses, and an
-install through the consent page still check the role alone. A member the
+bots). The consent page carries no scope, so there an administrator
+counts as a member toward an app another member installed ([§9.13](/docs/protocol/apps/#installable-integrations)). A member the
 `invite_workspace` policy lets invite does so with any session; an administrator
 needs the scope for it.
 
@@ -314,7 +316,8 @@ avatar_file?, can_broadcast? }` and returns `201` with `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) is shown once,
   at creation and at rotation. `GET` lists `{ items }` without it (an admin
-  sees every webhook of the workspace, a member their own); `PATCH
+  with the `admin` scope sees every webhook of the workspace, anyone else their
+  own); `PATCH
 .../{id}` renames; `DELETE .../{id}` revokes (`204`); `POST
 .../{id}/rotate` issues a new secret and the old URL stops at once.
 - Creating needs `policies.can.create_webhooks` (admins by default;

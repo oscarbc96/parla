@@ -110,15 +110,17 @@ inicis de sessió d'un altre membre, les previsualitzacions i els dominis
 d'enllaços, els grups de converses, eliminar una conversa, les respostes
 automàtiques, assumir un bot o un flux de treball, `GET /storage` i, per a una
 persona, les subscripcions a esdeveniments. On un membre pot fer el mateix amb el
-que és seu (webhooks, aplicacions instal·lades, sol·licituds d'aplicacions, revocar
-un permís d'aplicació, crear un espai de treball, fixar els dominis d'enllaços d'una
-aplicació o la retenció d'una conversa), un administrador sense l'àmbit
-compta com un membre. Moderar una conversa on s'és (treure'n un membre, un missatge o algú d'una trucada) només necessita el rol,
+que és seu (bots i els seus testimonis, ordres, dreceres, passos de fluxos de
+treball i dominis d'enllaços, fluxos de treball i les seves execucions, webhooks,
+adreces de publicació, sol·licituds d'invitació, aplicacions instal·lades,
+sol·licituds d'aplicacions, revocar un permís d'aplicació, crear un espai de
+treball, grups d'usuaris o fixar la retenció d'una conversa), un administrador
+sense l'àmbit compta com un membre: les llistes contenen només el que és seu, i el
+que és d'un altre membre se li respon com a un membre que no n'és el propietari. Moderar una conversa on s'és (treure'n un membre, un missatge o algú d'una trucada) només necessita el rol,
 igual que les polítiques del que un membre pot fer (arxivar, emojis
-personalitzats, crear bots). Límits coneguts: gestionar els bots, testimonis de
-bot, ordres i fluxos de treball d'un altre membre, les llistes de webhooks,
-sol·licituds d'invitació i adreces de publicació, i una instal·lació des de la
-pàgina de consentiment encara comproven només el rol. Un membre a qui la política `invite_workspace` deixa
+personalitzats, crear bots). La pàgina de consentiment no porta cap àmbit, de manera
+que allà un administrador compta com un membre davant d'una aplicació que va
+instal·lar un altre membre ([§9.13](/ca/docs/protocol/apps/#installable-integrations)). Un membre a qui la política `invite_workspace` deixa
 convidar ho fa amb qualsevol sessió; un administrador necessita l'àmbit per
 fer-ho.
 
@@ -323,7 +325,8 @@ avatar_file?, can_broadcast? }` i retorna `201` amb `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) es mostra un cop,
   en crear-lo i en rotar-lo. `GET` llista `{ items }` sense l'URL (un administrador
-  veu tots els webhooks de l'espai de treball, un membre els seus); `PATCH
+  amb l'àmbit `admin` veu tots els webhooks de l'espai de treball, la resta només
+  els seus); `PATCH
 .../{id}` reanomena; `DELETE .../{id}` revoca (`204`); `POST
 .../{id}/rotate` emet un secret nou i l'URL antic deixa de funcionar de seguida.
 - Crear-ne necessita `policies.can.create_webhooks` (els administradors per defecte;

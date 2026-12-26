@@ -39,6 +39,9 @@ struct Socket {
     /// The scopes of a personal or bot token: the durable events it hears are
     /// the ones those scopes cover. `None` for every other credential.
     scope: Option<Arc<str>>,
+    /// The session or token holds the `admin` scope: `policies_changed` tells
+    /// an administrator without it a member's right to administer.
+    admin: bool,
     /// Users whose presence this socket receives (`presence_subscribe`).
     subs: Mutex<HashSet<Id>>,
     tx: mpsc::Sender<Outbound>,
@@ -199,11 +202,13 @@ impl Fanout {
         device: Id,
         head: u64,
     ) -> Registration {
-        self.register_scoped(key, storage, user, device, None, head)
+        self.register_scoped(key, storage, user, device, None, true, head)
     }
 
     /// [`register_for`](Self::register_for) for a token with named scopes: the
-    /// socket hears only the durable events those scopes cover.
+    /// socket hears only the durable events those scopes cover. `admin` says
+    /// whether the session or token holds the `admin` scope.
+    #[allow(clippy::too_many_arguments)]
     pub fn register_scoped(
         self: &Arc<Self>,
         key: WsKey,
@@ -211,6 +216,7 @@ impl Fanout {
         user: Id,
         device: Id,
         scope: Option<String>,
+        admin: bool,
         head: u64,
     ) -> Registration {
         let (tx, rx) = mpsc::channel(self.queue_cap);
@@ -225,6 +231,7 @@ impl Fanout {
             user,
             device,
             scope: scope.map(Arc::from),
+            admin,
             subs: Mutex::new(HashSet::new()),
             tx,
             close: close_tx,
@@ -808,7 +815,11 @@ impl Hub {
         let mut shared = viewer_independent(&row.kind);
         let maybe_shared = shareable_unless_reacted(&row.kind) && !saved_by_someone;
         let mut shared_frame: Option<Option<Utf8Bytes>> = None;
-        let mut per_user: HashMap<Id, Option<Utf8Bytes>> = HashMap::new();
+        // Keyed by viewer and, where the frame depends on it, by whether the
+        // socket holds the `admin` scope.
+        let mut per_user: HashMap<(Id, bool), Option<Utf8Bytes>> = HashMap::new();
+        let by_scope = row.kind == "policies_changed";
+        let key = |s: &Socket| (s.user.clone(), s.admin || !by_scope);
         let mut dead: Vec<u64> = vec![];
         // A change made by a request that names its connection is not echoed
         // to that connection (`draft_changed`, protocol 9.6).
@@ -819,11 +830,16 @@ impl Hub {
             if origin.is_some() && lock(&s.conn).as_deref() == origin {
                 continue;
             }
-            let build = |viewer: &str| -> Option<(Utf8Bytes, bool)> {
+            let build = |s: &Socket| -> Option<(Utf8Bytes, bool)> {
                 let mut v = self
                     .storage
-                    .frames(&self.ws, viewer, std::slice::from_ref(row))
+                    .frames(&self.ws, &s.user, std::slice::from_ref(row))
                     .ok()?;
+                if by_scope && !s.admin {
+                    server_store::sql(&*self.storage)
+                        .unscoped_policies(&self.ws, &s.user, &mut v)
+                        .ok()?;
+                }
                 let frame = ServerFrame::Event(v.pop()?);
                 let per_viewer = has_reactions(&frame);
                 let bytes = to_frame(&frame)?;
@@ -838,34 +854,34 @@ impl Hub {
             };
             let frame = if row.kind == "member_updated" && guest_view(s) {
                 per_user
-                    .entry(s.user.clone())
-                    .or_insert_with(|| build(&s.user).map(|(f, _)| f))
+                    .entry(key(s))
+                    .or_insert_with(|| build(s).map(|(f, _)| f))
                     .clone()
             } else if shared {
                 shared_frame
-                    .get_or_insert_with(|| build(&s.user).map(|(f, _)| f))
+                    .get_or_insert_with(|| build(s).map(|(f, _)| f))
                     .clone()
             } else if maybe_shared && shared_frame.is_none() && per_user.is_empty() {
                 // The first viewer decides whether the frame can be shared.
-                match build(&s.user) {
+                match build(s) {
                     Some((f, false)) => {
                         shared = true;
                         shared_frame = Some(Some(f.clone()));
                         Some(f)
                     }
                     Some((f, true)) => {
-                        per_user.insert(s.user.clone(), Some(f.clone()));
+                        per_user.insert(key(s), Some(f.clone()));
                         Some(f)
                     }
                     None => {
-                        per_user.insert(s.user.clone(), None);
+                        per_user.insert(key(s), None);
                         None
                     }
                 }
             } else {
                 per_user
-                    .entry(s.user.clone())
-                    .or_insert_with(|| build(&s.user).map(|(f, _)| f))
+                    .entry(key(s))
+                    .or_insert_with(|| build(s).map(|(f, _)| f))
                     .clone()
             };
             let Some(frame) = frame else { continue };

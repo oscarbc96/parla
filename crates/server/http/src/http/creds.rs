@@ -241,9 +241,10 @@ pub async fn list_hooks(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_webhooks(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_webhooks(&w, &u, admin))
         .await?;
     Ok(Json(
         json!({ "items": rows.iter().map(hook_json).collect::<Vec<_>>() }),

@@ -111,16 +111,19 @@ integración, los inicios de sesión de otro miembro, las vistas previas y los
 dominios de enlaces, los grupos de conversaciones, eliminar una conversación, las
 respuestas automáticas, asumir el control de un bot o un flujo de trabajo,
 `GET /storage` y, para una persona, las suscripciones a eventos. Donde un miembro
-puede hacer lo mismo con lo suyo (webhooks, aplicaciones instaladas, solicitudes de aplicaciones,
-revocar un permiso de aplicación, crear un espacio de trabajo, fijar los dominios de
-enlaces de una aplicación o la retención de una conversación), un administrador
-sin el ámbito cuenta como un miembro. Moderar una conversación en la que se está
+puede hacer lo mismo con lo suyo (bots y sus tokens, comandos, atajos, pasos de flujos de
+trabajo y dominios de enlaces, flujos de trabajo y sus ejecuciones, webhooks,
+direcciones de publicación, solicitudes de invitación, aplicaciones instaladas,
+solicitudes de aplicaciones, revocar un permiso de aplicación, crear un espacio de
+trabajo, grupos de usuarios o fijar la retención de una conversación), un
+administrador sin el ámbito cuenta como un miembro: las listas contienen solo lo
+suyo, y lo de otro miembro se le responde como a un miembro que no es su
+propietario. Moderar una conversación en la que se está
 (quitar a un miembro, un mensaje o a alguien de una llamada) solo necesita el
 rol, igual que las políticas de lo que un miembro puede hacer (archivar, emojis
-personalizados, crear bots). Límites conocidos: gestionar los bots, tokens de bot,
-comandos y flujos de trabajo de otro miembro, las listas de webhooks, solicitudes
-de invitación y direcciones de publicación, y una instalación desde la página de
-consentimiento todavía comprueban solo el rol. Un miembro al que la política
+personalizados, crear bots). La página de consentimiento no lleva ámbito, así
+que en ella un administrador cuenta como un miembro ante una aplicación que instaló
+otro miembro ([§9.13](/es/docs/protocol/apps/#installable-integrations)). Un miembro al que la política
 `invite_workspace` deja invitar lo hace con cualquier sesión; un administrador
 necesita el ámbito para ello.
 
@@ -320,7 +323,8 @@ avatar_file?, can_broadcast? }` y devuelve `201` con `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) se muestra una vez,
   al crear y al rotar. `GET` lista `{ items }` sin ella (un administrador
-  ve todos los webhooks del espacio de trabajo, un miembro los suyos); `PATCH
+  con el ámbito `admin` ve todos los webhooks del espacio de trabajo, los demás solo
+  los suyos); `PATCH
 .../{id}` renombra; `DELETE .../{id}` revoca (`204`); `POST
 .../{id}/rotate` emite un secreto nuevo y la URL antigua deja de funcionar de inmediato.
 - Crear necesita `policies.can.create_webhooks` (los administradores por defecto;
