@@ -444,6 +444,9 @@ where
                     if got < want {
                         // Underrun (or still priming): silence, then refill.
                         block[got..want].fill(0.0);
+                        if primed {
+                            out.demand.underrun();
+                        }
                         primed = false;
                     }
                     for (frame, sample) in chunk.chunks_mut(channels).zip(&block[..want]) {

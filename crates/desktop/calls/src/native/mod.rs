@@ -35,7 +35,7 @@ pub use jitter::{JitterBuffer, Playout};
 pub use pipeline::{
     AudioSink, AudioSource, CaptureTx, EncodedFrame, EventOut, MediaPipeline, PacketOut,
     PipelineError, PipelineEvent, PipelineStats, PlayoutTx, RtpPacket, SINK_TARGET_SAMPLES,
-    SinkFactory, SourceFactory,
+    SinkFactory, SourceFactory, StatsReader,
 };
 pub use resample::Resampler;
 pub use ring::Ring;
