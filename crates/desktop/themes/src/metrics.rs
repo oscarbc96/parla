@@ -202,6 +202,9 @@ pub const LAYOUT_TITLEBAR_BUTTON: Pixels = px(28.0);
 /// Token `layout.titlebar-search`.
 pub const LAYOUT_TITLEBAR_SEARCH: Pixels = px(520.0);
 
+/// Token `layout.titlebar-search-min`.
+pub const LAYOUT_TITLEBAR_SEARCH_MIN: Pixels = px(240.0);
+
 /// Token `layout.titlebar-lights`.
 pub const LAYOUT_TITLEBAR_LIGHTS: Pixels = px(88.0);
 
@@ -509,8 +512,17 @@ pub const LAYOUT_CALL_PILL_ROW: Pixels = px(40.0);
 /// Token `layout.call-pill-control`.
 pub const LAYOUT_CALL_PILL_CONTROL: Pixels = px(36.0);
 
-/// Token `layout.call-pill-narrow`.
-pub const LAYOUT_CALL_PILL_NARROW: Pixels = px(1000.0);
+/// Token `layout.call-pill-max`.
+pub const LAYOUT_CALL_PILL_MAX: Pixels = px(270.0);
+
+/// Token `layout.call-pill-few`.
+pub const LAYOUT_CALL_PILL_FEW: Pixels = px(246.0);
+
+/// Token `layout.call-pill-compact`.
+pub const LAYOUT_CALL_PILL_COMPACT: Pixels = px(176.0);
+
+/// Token `layout.call-pill-min`.
+pub const LAYOUT_CALL_PILL_MIN: Pixels = px(152.0);
 
 /// Token `layout.call-pill-row-narrow`.
 pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(860.0);

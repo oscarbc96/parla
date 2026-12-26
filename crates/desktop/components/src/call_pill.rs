@@ -37,6 +37,9 @@ use crate::reactions::tooltip_shared;
 /// Most avatars the pill shows before "+N".
 const MAX_PILL_AVATARS: usize = 3;
 
+/// Avatars the pill keeps in a title bar short of room: this user and one more.
+const FEW_PILL_AVATARS: usize = 2;
+
 /// Rows of people the panel shows before it scrolls.
 const PANEL_ROWS: usize = 5;
 
@@ -100,6 +103,47 @@ pub(crate) fn header_is_tight(width: Pixels) -> bool {
 /// minimum: the pill's chevron goes too, before it paints over Mute.
 pub(crate) fn header_is_bare(width: Pixels) -> bool {
     width < metrics::LAYOUT_CENTER_MIN
+}
+
+/// What the pill shows beside the call's state, Mute and Leave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PillFit {
+    /// Most avatars before "+N"; none hides them all.
+    faces: usize,
+    chevron: bool,
+}
+
+impl PillFit {
+    const FULL: Self = Self {
+        faces: MAX_PILL_AVATARS,
+        chevron: true,
+    };
+
+    /// In a header row `width` wide.
+    fn in_row(width: Pixels) -> Self {
+        Self {
+            faces: if header_is_narrow(width) {
+                0
+            } else {
+                MAX_PILL_AVATARS
+            },
+            chevron: !header_is_bare(width),
+        }
+    }
+
+    /// In a title bar with `room` for the pill.
+    fn in_room(room: Pixels) -> Self {
+        Self {
+            faces: if room >= metrics::LAYOUT_CALL_PILL_MAX {
+                MAX_PILL_AVATARS
+            } else if room >= metrics::LAYOUT_CALL_PILL_FEW {
+                FEW_PILL_AVATARS
+            } else {
+                0
+            },
+            chevron: room >= metrics::LAYOUT_CALL_PILL_COMPACT,
+        }
+    }
 }
 
 /// The bottom of a pill centred in its row at the window's top, until a paint
@@ -180,8 +224,10 @@ pub struct CallPill {
     /// The people list, a tab stop only while it scrolls.
     people_focus: FocusHandle,
     people_scroll: ScrollHandle,
-    /// The width of the header row the pill sits in, from a host that knows it.
-    row: Option<Pixels>,
+    /// Where the pill sits, for the ground its text is on.
+    place: CallPillPlace,
+    /// What it has room for, from a host that knows its room.
+    fit: PillFit,
     /// Where the pill ends in the window, as last painted: the panel under it
     /// has the rest of the height.
     bottom: Rc<Cell<Pixels>>,
@@ -211,7 +257,8 @@ impl CallPill {
             focus_picker: false,
             people_focus: cx.focus_handle().tab_stop(true),
             people_scroll: ScrollHandle::new(),
-            row: None,
+            place: CALL_PILL_PLACE,
+            fit: PillFit::FULL,
             bottom: Rc::new(Cell::new(resting_bottom())),
             tick: None,
             tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
@@ -238,8 +285,18 @@ impl CallPill {
     /// Takes the width of the header row the pill sits in; repaints only when
     /// that changes what the pill shows.
     pub fn set_row(&mut self, width: Pixels, cx: &mut Context<Self>) {
-        let step = |w| (header_is_narrow(w), header_is_bare(w));
-        if self.row.replace(width).map(step) != Some(step(width)) {
+        self.set_fit(CallPillPlace::Header, PillFit::in_row(width), cx);
+    }
+
+    /// Takes the most width a title bar gives the pill; repaints only when
+    /// that changes what the pill shows.
+    pub fn set_room(&mut self, room: Pixels, cx: &mut Context<Self>) {
+        self.set_fit(CallPillPlace::Titlebar, PillFit::in_room(room), cx);
+    }
+
+    fn set_fit(&mut self, place: CallPillPlace, fit: PillFit, cx: &mut Context<Self>) {
+        if (self.place, self.fit) != (place, fit) {
+            (self.place, self.fit) = (place, fit);
             cx.notify();
         }
     }
@@ -916,7 +973,7 @@ impl Render for CallPill {
             tokens.presence_away
         };
         // The title bar is on the sidebar's dark ground, a header row is not.
-        let (text, hover) = match CALL_PILL_PLACE {
+        let (text, hover) = match self.place {
             CallPillPlace::Titlebar => (tokens.sidebar_text_strong, tokens.sidebar_hover),
             CallPillPlace::Header => (colors.text, colors.element_hover),
         };
@@ -928,26 +985,19 @@ impl Render for CallPill {
         };
         // This user keeps the last avatar, whoever else is hidden.
         let total = self.model.people.len() + usize::from(self.me.is_some());
-        let others = MAX_PILL_AVATARS - usize::from(self.me.is_some());
-        let narrow = match self.row {
-            Some(row) => header_is_narrow(row),
-            None => window.viewport_size().width < metrics::LAYOUT_CALL_PILL_NARROW,
-        };
-        // In a header row the label shortens before anything else clips: how long
-        // it is depends on the call's state and the language.
-        let shrinks = CALL_PILL_PLACE == CallPillPlace::Header;
-        let bare = self.row.is_some_and(header_is_bare);
+        let PillFit { faces, chevron } = self.fit;
+        let others = faces.saturating_sub(usize::from(self.me.is_some()));
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
-        let avatars = (total > 0 && !narrow).then(|| {
-            let faces = self.model.people.iter().take(others).chain(&self.me);
-            let more = total.saturating_sub(MAX_PILL_AVATARS);
+        let avatars = (total > 0 && faces > 0).then(|| {
+            let shown = self.model.people.iter().take(others).chain(&self.me);
+            let more = total.saturating_sub(faces);
             div()
                 .debug_selector(|| "call-pill-avatars".to_string())
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .children(faces.map(|p| {
+                .children(shown.map(|p| {
                     avatar_decorative(
                         p.name.clone(),
                         initials_shared(&p.name),
@@ -966,8 +1016,10 @@ impl Render for CallPill {
             .debug_selector(|| "call-pill-main".to_string())
             .track_focus(&self.focus)
             .flex()
-            .flex_none()
-            .when(shrinks, |d| d.flex_shrink_1().min_w_0())
+            // The label shortens before anything else clips: how long it is
+            // depends on the call's state and the language.
+            .flex_shrink_1()
+            .min_w_0()
             .items_center()
             .gap(metrics::SPACE_4)
             .h(metrics::LAYOUT_CALL_PILL_BUTTON)
@@ -991,19 +1043,16 @@ impl Render for CallPill {
             .child(
                 div()
                     .debug_selector(|| "call-pill-time".to_string())
-                    .flex_none()
-                    .when(shrinks, |d| {
-                        d.flex_shrink_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                    })
+                    .flex_shrink_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .font_features(self.tabular.clone())
                     .child(time),
             )
             .children(avatars)
-            .when(!bare, |d| {
+            .when(chevron, |d| {
                 d.child(
                     div()
                         .debug_selector(|| "call-pill-chevron".to_string())
@@ -1107,8 +1156,8 @@ impl Render for CallPill {
             .aria_label(t!(l, "call-pill-group").into_owned())
             .relative()
             .flex()
-            .flex_none()
-            .when(shrinks, |d| d.flex_shrink_1().min_w_0())
+            .flex_shrink_1()
+            .min_w_0()
             .items_center()
             .gap(metrics::SPACE_2)
             .h(metrics::LAYOUT_CALL_PILL_HEIGHT)
