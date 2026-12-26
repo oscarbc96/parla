@@ -2435,7 +2435,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 /// pattern (a tile whose id starts with `pending:` has none yet).
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
-    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    images: std::collections::HashMap<gpui::SharedString, components::VideoPicture>,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
 }
@@ -2464,7 +2464,7 @@ impl StageVideo {
                     bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
                 }
             }
-            if let Some(img) = components::frame_image(w, h, bgra) {
+            if let Some(img) = components::VideoPicture::bgra(w, h, bgra) {
                 images.insert(t.id.clone(), img);
             }
         }

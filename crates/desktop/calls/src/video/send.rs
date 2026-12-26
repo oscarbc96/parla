@@ -22,10 +22,10 @@ use super::capture::{
     self, CameraRequest, CaptureEvent, CaptureEvents, ScreenRequest, ScreenTarget,
 };
 use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs};
-use super::frame::I420Frame;
+use super::frame::{I420Frame, Painter};
 use super::source::{SyntheticSource, VideoSource};
 use super::{CAMERA_FPS, CAMERA_KBPS, SCREEN_FPS, SCREEN_KBPS, VideoError};
-use crate::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
+use crate::frames::{TileKey, VideoFrames, VideoKind};
 
 /// Events queued to the sender thread; capture wake-ups coalesce.
 const EVENTS: usize = 8;
@@ -325,7 +325,7 @@ pub struct VideoSender {
 
 impl VideoSender {
     /// Returns at once; `Started` or `Failed` arrives through `out`. `preview`: when given, every captured frame whose tile is wanted
-    /// (`frames.wants(key)`) is converted to BGRA and put there before encoding (the self view).
+    /// (`frames.wants(key)`) is made a picture ([`Painter`]) and put there before encoding (the self view).
     pub fn start(
         input: VideoInput,
         codecs: Arc<dyn VideoCodecs>,
@@ -396,6 +396,7 @@ impl VideoSender {
                     preview: preview.map(|(frames, key)| SelfView {
                         frames,
                         key,
+                        painter: Painter::default(),
                         shown: None,
                         due: None,
                     }),
@@ -526,6 +527,8 @@ struct Run<'a> {
 struct SelfView {
     frames: Arc<VideoFrames>,
     key: TileKey,
+    /// Makes the camera's pictures.
+    painter: Painter,
     /// When a screen preview was last put.
     shown: Option<Instant>,
     /// When the frame the rate limit held back is due.
@@ -539,8 +542,7 @@ impl SelfView {
         if !self.frames.wants(&self.key) {
             return;
         }
-        let mut step = 1;
-        if self.key.kind == VideoKind::Screen {
+        let picture = if self.key.kind == VideoKind::Screen {
             if let Some(at) = self.shown.map(|t| t + SCREEN_PREVIEW_INTERVAL)
                 && Instant::now() < at
             {
@@ -548,17 +550,14 @@ impl SelfView {
                 return;
             }
             self.shown = Some(Instant::now());
-            step = frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH);
-        }
-        let bgra = frame.to_bgra_step(step);
-        self.frames.put(
-            &self.key,
-            VideoFrame {
-                width: bgra.width,
-                height: bgra.height,
-                bgra: bgra.data,
-            },
-        );
+            // Small and rare, so the CPU shrinks and converts it in one pass.
+            frame
+                .to_bgra_step(frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH))
+                .into()
+        } else {
+            self.painter.picture(frame)
+        };
+        self.frames.put(&self.key, picture);
     }
 }
 
@@ -721,7 +720,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
 
-    use crate::frames::VideoKind;
+    use crate::frames::{FramePixels, VideoFrame};
     use crate::video::codec::FakeCodecs;
     use crate::video::source::test_pattern;
 
@@ -943,7 +942,11 @@ mod tests {
         }
         let preview = preview.expect("a preview frame");
         assert_eq!((preview.width, preview.height), (64, 36));
-        assert_eq!(preview.bgra.len(), 64 * 36 * 4);
+        #[cfg(target_os = "macos")]
+        assert!(
+            matches!(preview.pixels, FramePixels::Surface(_)),
+            "the GPU converts the self view"
+        );
 
         frames.set_visible(&key, false);
         let _ = frames.take(&key);
@@ -972,7 +975,7 @@ mod tests {
         let mut previews = Vec::new();
         while started.elapsed() < Duration::from_millis(1000) {
             if let Some(f) = frames.take(&key) {
-                previews.push((f.width, f.height, f.bgra.len()));
+                previews.push((f.width, f.height, bgra(f).len()));
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1008,6 +1011,15 @@ mod tests {
         }
     }
 
+    /// The bytes of a screen preview, which the CPU shrinks on every platform.
+    fn bgra(frame: VideoFrame) -> Vec<u8> {
+        match frame.pixels {
+            FramePixels::Bgra(bytes) => bytes,
+            #[cfg(target_os = "macos")]
+            FramePixels::Surface(_) => panic!("a screen preview is BGRA"),
+        }
+    }
+
     fn next_preview(frames: &VideoFrames, key: &TileKey, limit: Duration) -> Option<VideoFrame> {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
@@ -1037,7 +1049,7 @@ mod tests {
             shown = Some(f);
         }
         assert_eq!(
-            shown.expect("a preview").bgra,
+            bgra(shown.expect("a preview")),
             newest,
             "the preview ends on the last picture"
         );
@@ -1389,7 +1401,6 @@ mod tests {
         }
         let got = got.unwrap_or_else(|| panic!("no decoded frame after {pushed} pushes"));
         assert_eq!((got.width, got.height), (320, 180));
-        assert_eq!(got.bgra.len(), 320 * 180 * 4);
         assert!(sender.stop_within(Duration::from_secs(2)));
         assert!(receiver.stop_within(Duration::from_secs(2)));
     }
