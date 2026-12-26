@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.0.47](https://github.com/oscarbc96/parla/compare/android-v0.0.46...android-v0.0.47) (2026-12-26)
+
+
+### Features
+
+* **android:** jump anywhere from the quick switcher and search on a full screen ([#915](https://github.com/oscarbc96/parla/issues/915)) ([76edd58](https://github.com/oscarbc96/parla/commit/76edd584e62643701114391c77e7460c7eb9948f))
+* **android:** language label, colours and copy button on code blocks ([#907](https://github.com/oscarbc96/parla/issues/907)) ([76edd58](https://github.com/oscarbc96/parla/commit/76edd584e62643701114391c77e7460c7eb9948f))
+* **android:** load remote images, styles and fonts in an HTML preview on request ([#931](https://github.com/oscarbc96/parla/issues/931)) ([4452c52](https://github.com/oscarbc96/parla/commit/4452c52fb4ef24de5d3a6014651d8fbb5e3dbbf6))
+* **android:** open links and mentions in messages ([#863](https://github.com/oscarbc96/parla/issues/863)) ([18a2665](https://github.com/oscarbc96/parla/commit/18a26653032bea0f511486599385b60e7298d9d0))
+* **android:** open links to other signed-in workspaces ([#875](https://github.com/oscarbc96/parla/issues/875)) ([450ed17](https://github.com/oscarbc96/parla/commit/450ed1736122e7e511d4e77f068c40fa4057c49d))
+* **android:** open links to your other workspaces ([#876](https://github.com/oscarbc96/parla/issues/876)) ([1d9e16d](https://github.com/oscarbc96/parla/commit/1d9e16deed7c7cc30fc58139e2a64549972868a2))
+* **android:** open your last workspace on its sidebar ([#833](https://github.com/oscarbc96/parla/issues/833)) ([27dab41](https://github.com/oscarbc96/parla/commit/27dab41ffc9b9da0ce6fb6cb004b2a2be56b57a1))
+* **android:** preview HTML files in a locked-down page on macOS ([#922](https://github.com/oscarbc96/parla/issues/922)) ([76edd58](https://github.com/oscarbc96/parla/commit/76edd584e62643701114391c77e7460c7eb9948f))
+* **android:** read a conversation's messages ([#855](https://github.com/oscarbc96/parla/issues/855)) ([445d009](https://github.com/oscarbc96/parla/commit/445d0097ea0f6a916edd5311ca82e1d4b27e9ba3))
+* **android:** read and reply in threads ([#868](https://github.com/oscarbc96/parla/issues/868)) ([ab55230](https://github.com/oscarbc96/parla/commit/ab5523054010b1a3eabe9c909132a4d4c4de231e))
+* **android:** reopen the last workspace and sign in again to an expired one ([#828](https://github.com/oscarbc96/parla/issues/828)) ([afb4795](https://github.com/oscarbc96/parla/commit/afb4795adaf047de6779d0d3633d935569273b03))
+* **android:** show a person's profile ([#872](https://github.com/oscarbc96/parla/issues/872)) ([ec1f40d](https://github.com/oscarbc96/parla/commit/ec1f40db97bad94b91099bfd0eb0a178c95eee38))
+* **android:** show each service's logo in the provider picker ([#949](https://github.com/oscarbc96/parla/issues/949)) ([5402cb4](https://github.com/oscarbc96/parla/commit/5402cb439dbe58355f488257a8dca4caea15a42b))
+* **android:** show live presence on visible direct messages ([#846](https://github.com/oscarbc96/parla/issues/846)) ([066ec87](https://github.com/oscarbc96/parla/commit/066ec871e8cbbcb999eb85cb5c1041030173cc4d))
+* **android:** show who a conversation is with at the start of its history ([#857](https://github.com/oscarbc96/parla/issues/857)) ([03149b8](https://github.com/oscarbc96/parla/commit/03149b87c419c1f94961e605bd5a2aacd33641ef))
+* **android:** write and send messages ([#860](https://github.com/oscarbc96/parla/issues/860)) ([f2da9b5](https://github.com/oscarbc96/parla/commit/f2da9b5a055be6e056d451339a0f31d39de19037))
+* **github:** colour pull request diffs by their file's language ([#923](https://github.com/oscarbc96/parla/issues/923)) ([13abe3e](https://github.com/oscarbc96/parla/commit/13abe3eaecbd24e25a9c44ea3c865bf43157b9e4))
+* **ios:** open a conversation and read its messages ([#859](https://github.com/oscarbc96/parla/issues/859)) ([40d71e3](https://github.com/oscarbc96/parla/commit/40d71e347c02a6818d681f9bde16ef22d81610d8))
+* **ios:** show a person's profile ([#874](https://github.com/oscarbc96/parla/issues/874)) ([83e4437](https://github.com/oscarbc96/parla/commit/83e4437761797f8155fc600412d453049441099b))
+* **ios:** show the workspace sidebar after sign-in ([#819](https://github.com/oscarbc96/parla/issues/819)) ([e7cf4c3](https://github.com/oscarbc96/parla/commit/e7cf4c37db0102ea0839ddaa862f84db2e9e4e43))
+* **media:** read PDF files inside the file viewer ([#917](https://github.com/oscarbc96/parla/issues/917)) ([83eff49](https://github.com/oscarbc96/parla/commit/83eff4979b6ed0fe3cf114d4cdb543a49abc674b))
+* **mobile:** drafts and sending for the phone composer ([#858](https://github.com/oscarbc96/parla/issues/858)) ([198f753](https://github.com/oscarbc96/parla/commit/198f753e56d3bd403427cfae7d9c13773beb8ae4))
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** open links and mentions from messages ([#861](https://github.com/oscarbc96/parla/issues/861)) ([696a61e](https://github.com/oscarbc96/parla/commit/696a61eca0c3346e825c0307c3ba3df97989cbb4))
+* **mobile:** phone apps get a ready-to-draw conversation timeline ([#853](https://github.com/oscarbc96/parla/issues/853)) ([884d9d9](https://github.com/oscarbc96/parla/commit/884d9d9945aded1de4fad0f42ea5d20eadceed3f))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+* **mobile:** phone conversations open with the right intro, and the demo workspace has messages ([#856](https://github.com/oscarbc96/parla/issues/856)) ([6dbd351](https://github.com/oscarbc96/parla/commit/6dbd351c43c0274a3f0ef61869f5d2877cf1f995))
+* **mobile:** read and reply in threads ([#866](https://github.com/oscarbc96/parla/issues/866)) ([172d48b](https://github.com/oscarbc96/parla/commit/172d48b463faa264f4c23c414a39613eb34ae142))
+* **mobile:** show a person's profile ([#871](https://github.com/oscarbc96/parla/issues/871)) ([4df053b](https://github.com/oscarbc96/parla/commit/4df053b46f011b4a6484f8f1380a3e7f59d9b9ee))
+
+
+### Fixes
+
+* **android:** bring an expired workspace back after signing in again ([#946](https://github.com/oscarbc96/parla/issues/946)) ([4e9c83f](https://github.com/oscarbc96/parla/commit/4e9c83fc534ee94887207350d068e8f34412ed84))
+* **android:** debug builds reopen their own cache; Settings shows when it is not open ([#899](https://github.com/oscarbc96/parla/issues/899)) ([8d66881](https://github.com/oscarbc96/parla/commit/8d66881ddff735343b2d037589c189dfafe51b84))
+* **android:** emoji and GIF buttons open with VoiceOver ([#885](https://github.com/oscarbc96/parla/issues/885)) ([fbbc50b](https://github.com/oscarbc96/parla/commit/fbbc50b442571a57ed05e3410bcfe01e51c5bfb7))
+* **android:** keep the New divider in pop-out windows ([#1017](https://github.com/oscarbc96/parla/issues/1017)) ([5402cb4](https://github.com/oscarbc96/parla/commit/5402cb439dbe58355f488257a8dca4caea15a42b))
+* **android:** keep the sign-in web view inside its pane ([#998](https://github.com/oscarbc96/parla/issues/998)) ([34e309e](https://github.com/oscarbc96/parla/commit/34e309ec579385e479f03f5d727e3ba527381287))
+* **android:** let the app reach the network ([#1003](https://github.com/oscarbc96/parla/issues/1003)) ([0169b48](https://github.com/oscarbc96/parla/commit/0169b487715a867827460f86d938aaf460bf3559))
+* **android:** offer sign-in again for a workspace whose session expired at start ([#1007](https://github.com/oscarbc96/parla/issues/1007)) ([5402cb4](https://github.com/oscarbc96/parla/commit/5402cb439dbe58355f488257a8dca4caea15a42b))
+* **android:** show app pictures and clickable card titles ([#928](https://github.com/oscarbc96/parla/issues/928)) ([5876a84](https://github.com/oscarbc96/parla/commit/5876a8418b2f0a23a6180e95a2a22e009fce5892))
+* **android:** store sign-ins under the shared keychain name; sign in to Slack once more after this update ([#929](https://github.com/oscarbc96/parla/issues/929)) ([5876a84](https://github.com/oscarbc96/parla/commit/5876a8418b2f0a23a6180e95a2a22e009fce5892))
+* **android:** the phone sidebar follows your stored sidebar settings ([#837](https://github.com/oscarbc96/parla/issues/837)) ([8a32538](https://github.com/oscarbc96/parla/commit/8a325385a6d2550aaa4fa867ceff281b04d1802c))
+* **components:** round the message box's scrollbar thumb ([#1013](https://github.com/oscarbc96/parla/issues/1013)) ([a91aa99](https://github.com/oscarbc96/parla/commit/a91aa99fa024c8fd39769e7acbf4f9a48bef2e61))
+
+
+### Performance
+
+* **android:** stop the settings file watcher waking an idle app twice a second ([#854](https://github.com/oscarbc96/parla/issues/854)) ([b8e68d6](https://github.com/oscarbc96/parla/commit/b8e68d6fa46b55b1d16dbecdc379b81a1af0c3de))
+* **android:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([1210f34](https://github.com/oscarbc96/parla/commit/1210f34265375c34740e7a56ceee1eff682d4221))
+* **android:** use less memory after browsing and closing pop-outs ([#921](https://github.com/oscarbc96/parla/issues/921)) ([76edd58](https://github.com/oscarbc96/parla/commit/76edd584e62643701114391c77e7460c7eb9948f))
+
 ## [0.0.46](https://github.com/oscarbc96/parla/compare/android-v0.0.45...android-v0.0.46) (2026-12-19)
 
 
