@@ -617,11 +617,25 @@ async fn another_issuer_host_is_named_before_the_page_is_left() {
         Arc::new(Nav::default()),
     );
     let typed = s.uri().replace("127.0.0.1", "localhost");
-    let _run = run_typed(&typed, kv, nav.clone()).await;
+    let run = run_typed(&typed, kv.clone(), nav.clone()).await;
     assert!(
         nav.0.lock().unwrap().is_empty(),
         "the page was left before the other host was named"
     );
+    let Some(Ok(sign_in::SignInResult::ConfirmHost(confirm))) = run else {
+        panic!("the other host is named");
+    };
+    assert_eq!(
+        (confirm.typed.as_str(), confirm.host.as_str()),
+        ("localhost", "127.0.0.1")
+    );
+    let f = flow(kv, nav.clone());
+    assert!(f.pending().is_none(), "nothing is kept yet");
+
+    let left = tokio::time::timeout(Duration::from_millis(50), (confirm.proceed)()).await;
+    assert!(left.is_err(), "the page is being left");
+    assert_eq!(nav.0.lock().unwrap().len(), 1);
+    assert_eq!(f.pending().unwrap().address, typed);
 }
 
 #[tokio::test]

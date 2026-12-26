@@ -341,7 +341,7 @@ pub fn parse_callback(b: &Begin, target: &str) -> Result<Callback, ProviderError
 /// Starts a sign-in at `address` (what the user typed): reads discovery and
 /// the issuer's metadata, and builds the authorisation request whose browser
 /// returns to `http://127.0.0.1:{port}/callback`. The sign-in screen shows
-/// [`Begin::issuer_host`] first when it differs from the address typed.
+/// [`Begin::other_host`] first when it differs from the address typed.
 pub async fn start_sign_in(address: &str, port: u16) -> Result<Begin, ProviderError> {
     let http = crate::factory::http_client()?;
     let d = crate::api::discover(&http, address).await?;
@@ -392,12 +392,33 @@ pub async fn complete(b: &Begin, code: &str, device_name: &str) -> Result<Tokens
     exchange(&http, b, code, device_name).await
 }
 
-impl Begin {
-    /// The host of the issuer, for the sign-in screen.
-    pub fn issuer_host(&self) -> Option<String> {
-        Url::parse(&self.issuer.issuer)
+/// Two hosts a sign-in involves, in ASCII (punycode) form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherHost {
+    pub typed: String,
+    pub issuer: String,
+}
+
+/// The hosts of the typed `address` and of `issuer` when they are not the same
+/// one. The URL parser lowercases them and turns international names into
+/// punycode; scheme, port and path do not count.
+pub fn other_host(address: &str, issuer: &str) -> Result<Option<OtherHost>, ProviderError> {
+    let host = |url: &str| {
+        Url::parse(url)
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
+            .ok_or_else(|| ProviderError::Other("an address without a host".into()))
+    };
+    let typed = host(&crate::api::normalise_address(address)?)?;
+    let issuer = host(issuer)?;
+    Ok((typed != issuer).then_some(OtherHost { typed, issuer }))
+}
+
+impl Begin {
+    /// The issuer's host when it is not the one of the typed `address`: the
+    /// sign-in screen names it before the browser opens (section 5.1).
+    pub fn other_host(&self, address: &str) -> Result<Option<OtherHost>, ProviderError> {
+        other_host(address, &self.issuer.issuer)
     }
 }
 

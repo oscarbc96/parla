@@ -117,6 +117,8 @@ struct ExampleSignIn {
     long: bool,
     /// A sign-in that never finishes, so the screen stays on the browser bar.
     waiting: bool,
+    /// The sign-in page is on another host than the typed address.
+    other_host: bool,
 }
 
 impl SignIn for ExampleSignIn {
@@ -223,6 +225,15 @@ impl SignIn for ExampleSignIn {
     ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         if self.waiting {
             return Box::pin(std::future::pending());
+        }
+        if self.other_host {
+            return components::sign_in::host_ready(Ok(SignInResult::ConfirmHost(
+                components::sign_in::HostConfirm {
+                    typed: "chat.example.org".into(),
+                    host: "id.example.net".into(),
+                    proceed: Box::new(|| Box::pin(std::future::pending())),
+                },
+            )));
         }
         components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
@@ -609,11 +620,12 @@ impl Stage {
                     Rc::new(ExampleSignIn {
                         long: s.sign_in_long,
                         waiting: s.sign_in_waiting,
+                        other_host: s.sign_in_other_host,
                     }),
                     cx,
                 )
             });
-            if s.sign_in_waiting {
+            if s.sign_in_waiting || s.sign_in_other_host {
                 screen.update(cx, |screen, cx| {
                     screen.set_consent(true, cx);
                     screen.choose("window", window, cx);

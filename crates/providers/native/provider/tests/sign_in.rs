@@ -304,11 +304,37 @@ async fn another_issuer_host_is_named_before_the_browser_opens() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::default();
     let typed = s.uri().replace("127.0.0.1", "localhost");
-    let _run = run_typed(&typed, dir.path(), &host).await;
+    let run = run_typed(&typed, dir.path(), &host).await;
     assert!(
         host.0.borrow().is_empty(),
         "the browser opened before the other host was named"
     );
+    let Some(Ok(sign_in::SignInResult::ConfirmHost(confirm))) = run else {
+        panic!("the other host is named");
+    };
+    assert_eq!(
+        (confirm.typed.as_str(), confirm.host.as_str()),
+        ("localhost", "127.0.0.1")
+    );
+
+    // Going on opens the browser, and its answer finishes the sign-in.
+    let answer = async {
+        while host.0.borrow().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let url = host.0.borrow()[0].clone();
+        browser(s.uri(), "code=the-code")(url);
+    };
+    let (done, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!((confirm.proceed)(), answer)
+    })
+    .await
+    .unwrap();
+    let Ok(sign_in::SignInResult::Workspaces(found)) = done else {
+        panic!("signed in");
+    };
+    assert_eq!(found[0].key, WorkspaceKey::new("native", "w1"));
+    assert_eq!(host.0.borrow().len(), 1);
 }
 
 #[tokio::test]
@@ -319,4 +345,37 @@ async fn the_typed_host_opens_the_browser_at_once() {
     let run = run_typed(&s.uri(), dir.path(), &host).await;
     assert!(run.is_none(), "it waits for the browser");
     assert_eq!(host.0.borrow().len(), 1);
+}
+
+#[test]
+fn hosts_are_compared_without_case_scheme_port_or_path() {
+    let other = |typed: &str, issuer: &str| native::auth::other_host(typed, issuer).unwrap();
+    for typed in [
+        "chat.example.org",
+        "Chat.Example.ORG",
+        "chat.example.org:8443",
+        "https://chat.example.org/team",
+    ] {
+        assert_eq!(other(typed, "https://chat.example.org"), None, "{typed}");
+    }
+    assert_eq!(
+        other("b\u{fc}cher.example", "https://xn--bcher-kva.example"),
+        None,
+        "one name in two spellings"
+    );
+    let found = other("chat.example.org:8443", "https://id.example.org/a").unwrap();
+    assert_eq!(
+        (found.typed.as_str(), found.issuer.as_str()),
+        ("chat.example.org", "id.example.org")
+    );
+}
+
+#[test]
+fn a_look_alike_host_is_named_in_punycode() {
+    // The first letter is a Cyrillic "a".
+    let found = native::auth::other_host("apple.example", "https://\u{430}pple.example")
+        .unwrap()
+        .expect("another host");
+    assert_eq!(found.typed, "apple.example");
+    assert!(found.issuer.starts_with("xn--"), "{}", found.issuer);
 }

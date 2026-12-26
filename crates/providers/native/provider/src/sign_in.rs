@@ -8,17 +8,16 @@
 //! the index file. Nothing here logs or shows a token.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use domain::ProviderError;
-use futures::FutureExt as _;
-use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedSender;
 use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
-use sign_in::{AbortOnDrop, HostTask, SignIn, SignInHost, SignInResult};
+use sign_in::{AbortOnDrop, HostConfirm, HostTask, SignIn, SignInHost, SignInResult};
 use sign_in::{
     Candidate, Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText,
 };
@@ -169,17 +168,16 @@ async fn wait_for_code(
     }
 }
 
-/// The whole sign-in. `open` is handed the authorisation URL to show in the
-/// browser (the screen opens it; a test plays the browser). On success the
-/// tokens are in `secrets` and the account in `accounts_path`.
-pub async fn browser_flow(
-    address: &str,
-    accounts_path: &Path,
-    secrets: &dyn SecretStore,
-    done_page: &str,
-    wait: Duration,
-    open: impl FnOnce(String),
-) -> Result<Candidate, FlowError> {
+/// A sign-in ready to open the browser: the server answered and the loopback
+/// listener is up. Dropping it ends the sign-in.
+struct Prepared {
+    address: String,
+    listener: TcpListener,
+    begin: Begin,
+}
+
+/// The first half of a sign-in: everything before the browser opens.
+async fn prepare(address: &str) -> Result<Prepared, FlowError> {
     let address = address.trim();
     if address.is_empty() {
         return Err(FlowError::Address);
@@ -192,6 +190,44 @@ pub async fn browser_flow(
         .map_err(|e| FlowError::Other(e.to_string()))?
         .port();
     let begin = auth::start_sign_in(address, port).await?;
+    Ok(Prepared {
+        address: address.to_owned(),
+        listener,
+        begin,
+    })
+}
+
+/// The whole sign-in, without the question [`NativeSignIn`] asks when the
+/// issuer is on another host. `open` is handed the authorisation URL to show in
+/// the browser (a test plays the browser). On success the tokens are in
+/// `secrets` and the account in `accounts_path`.
+pub async fn browser_flow(
+    address: &str,
+    accounts_path: &Path,
+    secrets: &dyn SecretStore,
+    done_page: &str,
+    wait: Duration,
+    open: impl FnOnce(String),
+) -> Result<Candidate, FlowError> {
+    let prepared = prepare(address).await?;
+    finish(prepared, accounts_path, secrets, done_page, wait, open).await
+}
+
+/// The second half: opens the browser, waits for the code and keeps the
+/// account.
+async fn finish(
+    prepared: Prepared,
+    accounts_path: &Path,
+    secrets: &dyn SecretStore,
+    done_page: &str,
+    wait: Duration,
+    open: impl FnOnce(String),
+) -> Result<Candidate, FlowError> {
+    let Prepared {
+        address,
+        listener,
+        begin,
+    } = prepared;
     open(begin.url.clone());
     let code = tokio::time::timeout(wait, wait_for_code(&listener, &begin, done_page))
         .await
@@ -201,7 +237,7 @@ pub async fn browser_flow(
 
     // Who and where: the session of the new tokens.
     let http = http_client()?;
-    let d = api::discover(&http, address).await?;
+    let d = api::discover(&http, &address).await?;
     let creds = Arc::new(Credentials::new(tokens.clone(), None, None));
     let session: p::Session = Api::new(http, &d.api_url, creds, String::new())
         .get(p::paths::SESSION)
@@ -211,7 +247,7 @@ pub async fn browser_flow(
     let row = Account {
         workspace: key.clone(),
         name: ws.name.clone(),
-        address: address.to_owned(),
+        address,
         user_id: session.user.id.clone(),
     };
 
@@ -234,6 +270,45 @@ pub async fn browser_flow(
         name: row.name,
         ready: true,
     })
+}
+
+/// What the second half of a sign-in needs from the screen's call.
+struct Finish {
+    rt: tokio::runtime::Handle,
+    accounts_path: PathBuf,
+    secrets: Arc<dyn SecretStore>,
+    done_page: String,
+    open_url: Rc<dyn Fn(&str)>,
+}
+
+impl Finish {
+    /// Runs [`finish`] on the runtime and opens its URL from the screen's
+    /// thread.
+    async fn run(self, prepared: Prepared) -> Result<SignInResult, SignInError> {
+        let (url_tx, url_rx) = futures::channel::oneshot::channel::<String>();
+        let (path, secrets, done_page) = (self.accounts_path, self.secrets, self.done_page);
+        let mut task = AbortOnDrop(self.rt.spawn(async move {
+            finish(prepared, &path, &*secrets, &done_page, WAIT, move |u| {
+                let _ = url_tx.send(u);
+            })
+            .await
+        }));
+        if let Ok(url) = url_rx.await {
+            (self.open_url)(&url);
+        }
+        joined((&mut task.0).await).map(|c| SignInResult::Workspaces(vec![c]))
+    }
+}
+
+/// The outcome of a task on the runtime, in the screen's words.
+fn joined<T>(
+    result: Result<Result<T, FlowError>, tokio::task::JoinError>,
+) -> Result<T, SignInError> {
+    match result {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(SignInError::Failed(e.text())),
+        Err(_) => Err(SignInError::Failed(FlowError::Timeout.text())),
+    }
 }
 
 pub struct NativeSignIn {
@@ -315,35 +390,27 @@ impl SignIn for NativeSignIn {
             .localizer()
             .text(&i18n::LocalizedText::new("native", "signin-done-page"))
             .into_owned();
-        let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<String>();
-        let (path, secrets) = (self.accounts_path.clone(), self.secrets.clone());
+        let next = Finish {
+            rt: self.rt.clone(),
+            accounts_path: self.accounts_path.clone(),
+            secrets: self.secrets.clone(),
+            done_page,
+            open_url: host.url_opener(),
+        };
         let mut task = AbortOnDrop(self.rt.spawn(async move {
-            browser_flow(&address, &path, &*secrets, &done_page, WAIT, move |u| {
-                let _ = url_tx.unbounded_send(u);
-            })
-            .await
+            let prepared = prepare(&address).await?;
+            let other = prepared.begin.other_host(&address)?;
+            Ok::<_, FlowError>((prepared, other))
         }));
-        let open_url = host.url_opener();
         Box::pin(async move {
-            let mut watching = true;
-            let joined = loop {
-                if !watching {
-                    break (&mut task.0).await;
-                }
-                futures::select_biased! {
-                    url = url_rx.next() => match url {
-                        Some(u) => {
-                            open_url(&u);
-                        }
-                        None => watching = false,
-                    },
-                    r = (&mut task.0).fuse() => break r,
-                }
-            };
-            match joined {
-                Ok(Ok(c)) => Ok(SignInResult::Workspaces(vec![c])),
-                Ok(Err(e)) => Err(SignInError::Failed(e.text())),
-                Err(_) => Err(SignInError::Failed(FlowError::Timeout.text())),
+            let (prepared, other) = joined((&mut task.0).await)?;
+            match other {
+                None => next.run(prepared).await,
+                Some(hosts) => Ok(SignInResult::ConfirmHost(HostConfirm {
+                    typed: hosts.typed,
+                    host: hosts.issuer,
+                    proceed: Box::new(move || Box::pin(next.run(prepared))),
+                })),
             }
         })
     }
