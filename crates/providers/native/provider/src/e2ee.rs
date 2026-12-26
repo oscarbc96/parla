@@ -158,7 +158,7 @@ impl KeyRouter {
         };
         if let Some((call, s)) = webinar {
             if keys && matches!(s, CallSignal::Audience { .. }) {
-                // The stage checks its attendees' leaves (webinar E2EE).
+                // The stage checks its attendees' leaves (encrypted webinars).
                 self.send(&call, CallKeyEvent::Audience);
             }
             if signals {
