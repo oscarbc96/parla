@@ -504,18 +504,27 @@ pub struct CallBar {
 }
 
 /// The wash behind a call's mark, in the mark's own colour.
+// design: allow a return type, not a colour literal
 pub(crate) fn call_mark_ground(mark: Hsla) -> Hsla {
     mark.opacity(0.16)
 }
 
 /// The fill of a soft red control under the pointer.
+// design: allow a return type, not a colour literal
 pub(crate) fn danger_soft_hover(error: Hsla) -> Hsla {
     error.opacity(0.24)
 }
 
 /// The fill of a solid red control under the pointer.
+// design: allow a return type, not a colour literal
 pub(crate) fn danger_hover(error: Hsla) -> Hsla {
     error.opacity(0.9)
+}
+
+/// The ring round a person in the call: `signal` while they speak, else `rest`.
+pub(crate) fn speaking_ring<E: Styled>(face: E, speaking: bool, signal: Hsla, rest: Hsla) -> E {
+    face.border_2()
+        .border_color(if speaking { signal } else { rest })
 }
 
 /// To the next turn of the second, plus a little so an elapsed label has
@@ -1589,11 +1598,8 @@ impl Render for CallBar {
                         .items_center()
                         .justify_center()
                         .rounded(metrics::RADIUS_SM)
-                        .border_2()
-                        .border_color(if a.speaking {
-                            tokens.signal
-                        } else {
-                            tokens.sidebar_background
+                        .map(|d| {
+                            speaking_ring(d, a.speaking, tokens.signal, tokens.sidebar_background)
                         })
                         .bg(tokens.sidebar_active)
                         .text_color(tokens.sidebar_text_strong)

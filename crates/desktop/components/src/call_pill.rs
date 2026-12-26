@@ -23,7 +23,7 @@ use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
     DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, until_next_second,
+    danger_hover, danger_soft_hover, device_row, speaking_ring, until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -314,11 +314,13 @@ impl CallPill {
                             .flex_none()
                             .p(metrics::SPACE_1)
                             .rounded(metrics::RADIUS_FLOATING)
-                            .border_2()
-                            .border_color(if p.speaking {
-                                tokens.signal
-                            } else {
-                                gpui::transparent_black()
+                            .map(|d| {
+                                speaking_ring(
+                                    d,
+                                    p.speaking,
+                                    tokens.signal,
+                                    gpui::transparent_black(),
+                                )
                             })
                             .child(avatar_decorative(
                                 p.name.clone(),
