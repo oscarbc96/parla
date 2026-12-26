@@ -66,6 +66,8 @@ impl LiveCallAction {
 /// One participant avatar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Avatar {
+    /// The participant's user id.
+    pub id: SharedString,
     pub name: SharedString,
     pub initials: SharedString,
 }
@@ -159,6 +161,7 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
                     .map(|n| n.to_string())
                     .unwrap_or_default();
                 Avatar {
+                    id: SharedString::from(u.0.clone()),
                     initials: SharedString::from(initials(&name)),
                     name: SharedString::from(name),
                 }

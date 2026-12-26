@@ -165,6 +165,8 @@ pub struct VideoButtons {
 /// One person in the call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallPerson {
+    /// Stays the same while they are in the call; a name may change or repeat.
+    pub id: SharedString,
     pub name: SharedString,
     pub speaking: bool,
     pub muted: bool,
@@ -262,6 +264,8 @@ pub struct DeviceMenu {
 /// One avatar as painted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallAvatar {
+    /// [`CallPerson::id`].
+    pub id: SharedString,
     pub name: SharedString,
     pub initials: SharedString,
     pub speaking: bool,
@@ -667,6 +671,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
             .iter()
             .take(MAX_CALL_AVATARS)
             .map(|p| CallAvatar {
+                id: p.id.clone(),
                 label: if p.muted {
                     t!(l, "call-bar-person-muted", name = p.name.to_string()).into_owned()
                 } else {

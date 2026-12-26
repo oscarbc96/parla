@@ -100,6 +100,7 @@ fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<
 
 fn person(name: &str) -> CallPerson {
     CallPerson {
+        id: name.to_string().into(),
         name: name.to_string().into(),
         speaking: false,
         muted: false,

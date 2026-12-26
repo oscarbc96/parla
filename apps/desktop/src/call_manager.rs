@@ -2090,6 +2090,7 @@ impl CallManager {
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
                 CallPerson {
+                    id: SharedString::from(p.attendee_id.clone()),
                     name: SharedString::from(name),
                     speaking: n.speaking.contains(&p.attendee_id),
                     muted: p.muted,
