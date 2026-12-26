@@ -409,11 +409,13 @@ impl SqliteStorage {
         })
     }
 
-    /// Revokes a grant: its member, or an administrator of its workspace.
+    /// Revokes a grant: its member, or an administrator of its workspace whose
+    /// token carries the `admin` scope (`admin`).
     /// Returns the member whose token it was.
     pub fn revoke_app_grant(
         &self,
         actor: &str,
+        admin: bool,
         id: &str,
         ws_only: Option<&str>,
     ) -> Result<Committed<String>> {
@@ -434,7 +436,7 @@ impl SqliteStorage {
                 // Not found rather than forbidden for people with no say, so
                 // a grant of another workspace is not even confirmed.
                 match ops::workspace_role(t.conn, &ws, actor)? {
-                    Some(role) if is_admin_role(&role) => {}
+                    Some(role) if admin && is_admin_role(&role) => {}
                     _ => return Err(StoreError::NotFound("grant".into())),
                 }
             }

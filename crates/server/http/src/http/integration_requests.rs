@@ -61,10 +61,11 @@ pub async fn list(
     Q(q): Q<ListParams>,
 ) -> ApiResult<Json<Value>> {
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let state = q.state.unwrap_or_else(|| "pending".into());
     let items = st
         .read(&auth.org, move |s| {
-            sql(s).list_integration_requests(&w, &u, &state)
+            sql(s).list_integration_requests(&w, &u, admin, &state)
         })
         .await?;
     Ok(Json(json!({ "items": items })))

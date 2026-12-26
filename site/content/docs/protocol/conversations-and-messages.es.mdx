@@ -276,7 +276,8 @@ Reglas de las conversaciones.
   defecto del espacio de trabajo). Necesita el permiso
   `set_conversation_retention` ([§11](/es/docs/protocol/administration/); `admins` por
   defecto, `403` con `detail.policy` `set_conversation_retention` en caso
-  contrario, y en `policies.can`). `conversation_updated` lleva el valor en el
+  contrario, y en `policies.can`); un administrador cuyo token no tiene el
+  ámbito `admin` cuenta aquí como un miembro. `conversation_updated` lleva el valor en el
   `policies.retention_days` de la conversación; la purga ([§9.4.1](/es/docs/protocol/kept-lists/#kept-list-rules)) ya lo
   respeta.
 - **Eliminar.** `DELETE /conversations/{c}` (propietario o administrador, `204`)

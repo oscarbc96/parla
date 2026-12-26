@@ -67,10 +67,7 @@ struct StartBody {
 
 async fn require_owner(st: &AppState, auth: &Authed) -> ApiResult<()> {
     if !auth.has_scope("admin") {
-        return Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "This call needs a token with the admin scope.",
-        ));
+        return Err(ApiError::needs_admin_scope());
     }
     let u = auth.user().to_owned();
     let user = st.read(&auth.org, move |s| s.get_user(&u)).await?;
@@ -329,10 +326,7 @@ async fn admin_link(
 /// organisation owner's full export.
 async fn require_workspace_admin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<String> {
     if !auth.has_scope("admin") {
-        return Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "This call needs a token with the admin scope.",
-        ));
+        return Err(ApiError::needs_admin_scope());
     }
     let role = super::discovery::workspace_role(st, auth, w).await?;
     if crate::store::is_admin(&role) {

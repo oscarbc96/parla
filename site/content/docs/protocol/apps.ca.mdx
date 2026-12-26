@@ -181,7 +181,8 @@ que els concedits: les persones no poden encunyar ni rotar els seus testimonis
 integració, i només un administrador en POT ampliar els àmbits. Un codi
 bescanviat dues vegades revoca el testimoni que va emetre.
 `/workspaces/{w}/integrations/...` necessita l'àmbit `admin` en un testimoni
-d'accés personal (i el mateix val per aprovar o denegar una sol·licitud
+d'accés personal, i una sessió el necessita per al que no és del seu membre
+([§5.3](/ca/docs/protocol/authentication/#scopes)) (i el mateix val per aprovar o denegar una sol·licitud
 d'invitació; llistar les pròpies i enviar-les continuen sent `read` i `write`).
 El formulari de consentiment porta un camp `req` ocult, un resum de la petició
 que mostra (client, redirecció, àmbits, estat, repte): `allow` i `deny` amb un

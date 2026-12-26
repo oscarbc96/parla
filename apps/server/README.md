@@ -171,6 +171,10 @@ version
 Exit codes: 0 success, 1 failure, 2 usage or configuration error, 4
 migrations pending (`migrate --check`).
 
+A custom build (a program that replaces seams) keeps this command line with
+`parla_server::cli::main_with_builder`: see "Custom builds" in
+`docs/operations.md` and `examples/custom.rs`.
+
 ## Operations endpoints
 
 | Path | Meaning |

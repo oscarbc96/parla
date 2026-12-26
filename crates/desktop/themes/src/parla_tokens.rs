@@ -170,6 +170,8 @@ pub struct ParlaTokens {
     pub clip_thumb_glow: Hsla,
     /// The marker square on the General settings page.
     pub marker: Hsla,
+    /// Styles of every syntax class; unset classes keep the default look.
+    pub syntax: crate::syntax::Syntax,
     custom: Custom,
 }
 
@@ -319,6 +321,7 @@ pub(crate) fn resolve(
         code_comment: o.code_comment.unwrap_or(colors.text_muted),
         code_number: o.code_number.unwrap_or(status.warning),
         code_type: o.code_type.unwrap_or(status.error),
+        syntax: o.syntax,
         selection_background: o
             .selection_background
             .unwrap_or_else(|| colors.text_accent.opacity(0.3)),

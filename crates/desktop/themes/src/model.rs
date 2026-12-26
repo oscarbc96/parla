@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{App, Global, Hsla, SharedString};
 
 use crate::parla_tokens::ParlaTokens;
+use crate::syntax::Syntax;
 
 /// Whether a theme is light or dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +134,8 @@ pub struct ParlaOverrides {
     pub code_comment: Option<Hsla>,
     pub code_number: Option<Hsla>,
     pub code_type: Option<Hsla>,
+    /// The `syntax` block, styles included.
+    pub syntax: Syntax,
     pub logo_background: Option<Hsla>,
     pub logo_bubble: Option<Hsla>,
     pub logo_rim: Option<Hsla>,

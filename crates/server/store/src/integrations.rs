@@ -530,7 +530,10 @@ impl SqliteStorage {
         })
     }
 
-    pub fn list_integrations(&self, ws: &str, actor: &str) -> Result<Vec<Value>> {
+    /// An administrator sees every installation, a member their own. `admin`
+    /// says whether the caller's token carries the `admin` scope; without it
+    /// an administrator counts as a member (here and below).
+    pub fn list_integrations(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<Value>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
             let mut st = c.prepare(
@@ -538,7 +541,7 @@ impl SqliteStorage {
                  FROM integrations i LEFT JOIN integration_clients c ON c.id = i.client
                  WHERE i.workspace = ?1 AND (?3 OR i.installed_by = ?2) ORDER BY i.created, i.id",
             )?;
-            let rows = st.query_map(params![ws, actor, is_admin_role(&role)], |r| {
+            let rows = st.query_map(params![ws, actor, admin && is_admin_role(&role)], |r| {
                 let scopes: String = r.get(4)?;
                 let list: Vec<String> = scopes.split_whitespace().map(str::to_owned).collect();
                 Ok(json!({
@@ -557,6 +560,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
     ) -> Result<Committed<Vec<String>>> {
         self.write(|t| {
@@ -570,7 +574,7 @@ impl SqliteStorage {
                 )
                 .optional()?;
             let by = by.ok_or_else(|| StoreError::NotFound("integration".into()))?;
-            if by != actor && !is_admin_role(&role) {
+            if by != actor && !(admin && is_admin_role(&role)) {
                 return Err(StoreError::Forbidden(
                     "only the installer or an admin removes it".into(),
                 ));

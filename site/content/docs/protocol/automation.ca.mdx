@@ -367,9 +367,12 @@ Una aplicació demana de desplegar enllaços en dominis que un administrador ha 
 - `PUT /bots/{id}/link-domains` amb `{ domains }` substitueix els dominis de l'aplicació
   (el mateix bot, el seu propietari o un administrador; com a màxim 10, o si no `413`). Un domini és
   un nom de host pla en minúscules de dues o més etiquetes (`docs.example.com`; sense
-  comodí, port, esquema ni adreça, o si no `400`). Una llista escrita per un administrador
-  queda `approved` de seguida; qualsevol altra espera com a `pending` fins que un administrador fa
-  `POST /bots/{id}/link-domains/{domain}/approve` (`403` per a qualsevol altre).
+  comodí, port, esquema ni adreça, o si no `400`). Un domini nou
+  queda `approved` de seguida quan escriu la llista un administrador amb un testimoni que té
+  l'àmbit `admin`; qualsevol altre (també el de la sessió `chat` d'un administrador) espera com a
+  `pending` fins que un administrador fa
+  `POST /bots/{id}/link-domains/{domain}/approve` (`403` per a qualsevol altre, i sense
+  l'àmbit). Un domini que ja és a la llista conserva el seu estat.
   `GET /bots/{id}/link-domains` els llista amb el seu `state`, i
   `GET /link-domains` (administradors) llista tot l'espai de treball. Un domini coincideix amb el
   host mateix i els seus subdominis.

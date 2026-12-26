@@ -367,9 +367,12 @@ An app asks to unfurl links on domains an admin approved.
 - `PUT /bots/{id}/link-domains` with `{ domains }` replaces the app's domains
   (the bot itself, its owner or an admin; at most 10, else `413`). A domain is
   a plain lower-case host name of two or more labels (`docs.example.com`; no
-  wildcard, port, scheme or address, else `400`). A list written by an admin
-  is `approved` at once; any other waits as `pending` until an admin calls
-  `POST /bots/{id}/link-domains/{domain}/approve` (`403` for anyone else).
+  wildcard, port, scheme or address, else `400`). A new domain is
+  `approved` at once when an admin whose token has the `admin` scope writes the
+  list; any other (an admin's `chat` session included) waits as `pending` until
+  an admin calls `POST /bots/{id}/link-domains/{domain}/approve` (`403` for
+  anyone else, and without the scope). A domain already in the list keeps its
+  state.
   `GET /bots/{id}/link-domains` lists them with their `state`, and
   `GET /link-domains` (admins) lists the whole workspace. A domain matches the
   host itself and its subdomains.

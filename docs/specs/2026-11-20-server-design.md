@@ -1146,8 +1146,10 @@ let that resume land on another process.
 implementations in `parla_server`. A program that wants different behaviour
 depends on both crates, assembles the server with `Server::builder(config)`
 (replacing what it wants, then `.build()` and `.serve(listener)`) and
-everything else stays built in. `server/examples/custom.rs` is a complete
-small example. The seams are generic; this repository ships one
+everything else stays built in. To keep the `parla-server` command line too,
+it calls `cli::main_with_builder(args, customise)` instead, and `serve` builds
+through the same builder. `server/examples/custom.rs` is a complete small
+example. The seams are generic; this repository ships one
 implementation of each.
 
 | Trait | Decides | Built-in |

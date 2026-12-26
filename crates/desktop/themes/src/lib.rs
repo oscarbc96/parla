@@ -13,6 +13,7 @@ mod load;
 pub mod metrics;
 mod model;
 mod parla_tokens;
+mod syntax;
 mod theme_json;
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub use model::{
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{
     color_entries, contrast, drafted_entries, follows_base, parse_color, to_family_json, to_hex,
 };

@@ -1,12 +1,13 @@
 # Theme coverage: what a theme file cannot change
 
 A theme file sets **colours** (the keys of `color_entries` in
-`crates/desktop/themes/src/theme_json.rs`: `style`, `parla` and `syntax`) and
-the **strengths of faded states** (`style.opacity`: `disabled`, `pending`,
-`done`, `receded`, `inactive`, `elsewhere`, `typing-rest`). Every colour of
-the theme model has a key. Sizes, radii, fonts, line heights, shadows and
-motion are fixed when the app is compiled; the font families and sizes are
-user settings, not theme values.
+`crates/desktop/themes/src/theme_json.rs`: `style`, `parla` and `syntax`), the
+**font style and weight of syntax classes** and the **strengths of faded
+states** (`style.opacity`: `disabled`, `pending`, `done`, `receded`,
+`inactive`, `elsewhere`, `typing-rest`). Every colour of the theme model has a
+key. Sizes, radii, fonts, line heights, shadows and motion are fixed when the
+app is compiled; the font families and sizes are user settings, not theme
+values.
 
 This page lists the values the check below counts, and under
 [Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
@@ -70,7 +71,6 @@ By surface:
 | Scrollbars | A pill thumb; thumb, hovered thumb and track have keys (`parla.scrollbar_*`). Width and inset are fixed: [Seen by hand](#seen-by-hand). |
 | Focus rings | Colour is `border.focused`; width and offset are fixed: [Shadows and rings](#shadows-and-rings). |
 | Selection | List rows use `element.selected`, selected text `parla.selection_background`. |
-| Syntax highlighting | Six classes have a key; the rest, and bold or italic, do not: [Syntax highlighting](#syntax-highlighting). |
 | Call UI | Colours, hovers and the rings of an incoming call follow the theme; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | No theme file at all: [Mobile](#mobile). |
 
@@ -246,15 +246,6 @@ strong text, so a key would change the drawing and nothing in the app.
 
 `themes/parla_tokens.rs` derives a colour at a fixed strength when a theme
 leaves its key out. Those are defaults: the theme can set each key.
-
-## Syntax highlighting
-
-`themes/theme_json.rs:187` to `:192` read `syntax.keyword`, `string`,
-`function`, `comment`, `number` and `type`, colour only. Anything else in a
-theme's `syntax` block is ignored: other classes (`variable`, `property`,
-`operator`, `punctuation`, `constant`, `tag`, `attribute`) draw in the text
-colour. Proposed: `syntax.<class>` for those, and `font_style` and
-`font_weight` on each, as in a Zed theme.
 
 ## Icons
 
