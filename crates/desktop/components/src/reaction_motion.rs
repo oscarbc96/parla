@@ -9,10 +9,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use domain::{EmojiRef, ImageRef, Message, MessageId, Reaction};
 use themes::metrics::{self, DURATION_FAST};
+use web_time::Instant;
 
 /// Where one pill is in its animations, eased.
 #[derive(Default)]
