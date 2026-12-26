@@ -232,8 +232,11 @@ administrator, scope `admin`) work on one object; absent fields stay,
 
 Each `policies.can` key of [§7.2](/docs/protocol/workspace/#bootstrap) is the person's role compared with the level
 of its permission (plus the fixed `post`, `upload`, `delete_any`,
-`manage_workspace` and `edit_own`). A change to a rule sends `policies_changed`
-to every member, carrying that member's policies. Every route enforces its
+`manage_workspace` and `edit_own`). For `create_webhooks`, `manage_user_groups` and
+`set_conversation_retention` an administrator whose token has no `admin` scope
+counts as a member, so the key says what the call will do. A change to a rule sends
+`policies_changed` to every member, carrying that member's policies as the
+connection's token sees them. Every route enforces its
 policy: `403 forbidden` with `detail.policy` naming the key (`edit_own` and
 `delete_own` for messages). A policy a server sets for other reasons is
 unaffected.

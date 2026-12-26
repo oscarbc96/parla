@@ -264,14 +264,11 @@ pub(crate) fn thread_key(root: &MessageId) -> DraftKey {
     }
 }
 
-/// The call bar and what it listens to.
-struct CallBarHost {
-    bar: Entity<components::CallBar>,
-    /// The running call's video, under the bar while the call window is closed.
-    video: Entity<crate::call_video::CallVideoView>,
-    /// Whether the call window had the stage at the last check.
-    window_open: bool,
-    _sub: Subscription,
+/// The running call's pill and what it listens to. It is all the main window
+/// draws of a call: the video lives in the call window and the mini window.
+struct CallPillHost {
+    pill: Entity<components::CallPill>,
+    _subs: [Subscription; 2],
 }
 
 /// A major pane focus can move to.
@@ -794,7 +791,7 @@ pub struct RootView {
         std::collections::HashMap<WorkspaceKey, Option<gpui::Hsla>>,
     )>,
     /// The call bar while a call runs.
-    call_bar: Option<CallBarHost>,
+    call_pill: Option<CallPillHost>,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
     _plugin_ui_sub: Option<Subscription>,
@@ -934,7 +931,7 @@ impl RootView {
             rail_probe: None,
             rail_subs: Vec::new(),
             rail_marks: Default::default(),
-            call_bar: None,
+            call_pill: None,
             rail_accents: None,
             lock_focus: None,
             _plugin_ui_sub: None,
@@ -959,9 +956,9 @@ impl RootView {
         if let Some(r) = cx.try_global::<crate::ringer::Ringer>() {
             cx.observe(&r.state(), |_, _, cx| cx.notify()).detach();
         }
-        // The call bar appears and goes with the call (no timer: the manager
+        // The call pill appears and goes with the call (no timer: the manager
         // notifies on each change). A change inside a running call (speaking,
-        // mute, people) repaints the bar alone, not this whole view.
+        // mute, people) repaints the pill alone, not this whole view.
         if let Some(m) = cx.try_global::<crate::call_manager::CallManagerHandle>() {
             cx.observe(&m.0.clone(), |this, _, cx| this.call_changed(cx))
                 .detach();
@@ -4840,6 +4837,21 @@ impl RootView {
         panel.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar)
     }
 
+    /// The centre pane's width on screen: the window's without the rail, the
+    /// sidebar and an open side panel.
+    fn pane_width(&self, window: &Window, cx: &App) -> gpui::Pixels {
+        let viewport = window.viewport_size().width;
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
+        let panel = if self.has_sized_panel() {
+            self.panel_shown(viewport, sidebar, cx)
+        } else {
+            themes::metrics::SPACE_0
+        };
+        viewport - themes::metrics::LAYOUT_RAIL - sidebar - panel
+    }
+
     /// Changes the shared panel width and saves it once.
     fn edit_panel(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PanelWidth)) {
         self.sidebar_model.update(cx, |m, cx| {
@@ -6999,6 +7011,8 @@ impl RootView {
                                 self.menu_opened_by(MenuButton::Title),
                                 cx,
                             );
+                            actions.call = components::header_call_pill(window, cx);
+                            actions.width = Some(self.pane_width(window, cx));
                             actions.canvas = chat.canvas.is_some();
                             actions.tab = if chat.files.is_some() {
                                 components::ConversationTab::Files
@@ -7106,69 +7120,85 @@ impl RootView {
 }
 
 impl RootView {
-    /// The call manager changed: an existing bar takes the new model itself
-    /// (it repaints only when the model differs); only a bar that appears or
-    /// goes repaints this view.
-    fn call_changed(&mut self, cx: &mut Context<Self>) {
-        use crate::call_manager::CallManagerHandle;
-        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
-            Some(h) => {
-                let m = h.0.read(cx);
-                (
-                    m.bar_model(cx),
-                    m.video_place() != crate::call_manager::VideoPlace::Inline,
-                )
-            }
-            None => (None, false),
-        };
-        if let Some(h) = self.call_bar.as_mut()
-            && h.window_open != window_open
-        {
-            h.window_open = window_open;
-            cx.notify();
+    /// The running call's pill, while there is a call.
+    pub fn call_pill(&self) -> Option<&Entity<components::CallPill>> {
+        self.call_pill.as_ref().map(|h| &h.pill)
+    }
+
+    /// The centre pane shows a header row, which ends with the call's pill
+    /// where the pill sits there.
+    fn has_header_row(&self, cx: &App) -> bool {
+        if self.aggregate.is_some() {
+            return true;
         }
-        match (model, self.call_bar.as_ref()) {
-            (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
-            _ => cx.notify(),
+        let (Phase::Ready, Some(r)) = (&self.phase, &self.ready) else {
+            return false;
+        };
+        r.collection.is_some()
+            || r.chat.as_ref().is_some_and(|c| {
+                r.session
+                    .read(cx)
+                    .state()
+                    .conversations
+                    .contains_key(&c.conversation)
+            })
+    }
+
+    /// The call manager changed: the pill takes the new model itself (it
+    /// repaints only when the model differs); only a pill that appears or goes
+    /// repaints the window, once, with the cached header rows in it.
+    fn call_changed(&mut self, cx: &mut Context<Self>) {
+        if self.sync_call_pill(None, cx) {
+            if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
+                cx.refresh_windows();
+            }
+            cx.notify();
         }
     }
 
-    /// Creates, updates or drops the call bar from the call manager's model.
-    fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
+    /// Creates, updates or drops the pill from the call manager's model. True
+    /// when it appeared or went. `row` is the width of the header row it sits
+    /// in, known at render.
+    fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
-        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
-            Some(h) => {
-                let m = h.0.read(cx);
-                (
-                    m.bar_model(cx),
-                    m.video_place() != crate::call_manager::VideoPlace::Inline,
-                )
-            }
-            None => (None, false),
-        };
-        if let Some(h) = self.call_bar.as_mut()
-            && h.window_open != window_open
-        {
-            h.window_open = window_open;
-            cx.notify();
-        }
-        match (model, self.call_bar.as_ref()) {
-            (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
-            (Some(m), None) => {
-                let bar = cx.new(|cx| components::CallBar::new(m, cx));
-                let video = cx.new(crate::call_video::CallVideoView::new);
-                let sub = cx.subscribe(&bar, |_, _, e: &components::CallBarEvent, cx| {
-                    CallManager::bar_event(e.clone(), cx)
+        let call = cx.try_global::<CallManagerHandle>().and_then(|h| {
+            let m = h.0.read(cx);
+            m.bar_model(cx).map(|model| (model, m.own_person(cx)))
+        });
+        match (call, &self.call_pill) {
+            (Some((model, me)), Some(h)) => {
+                h.pill.update(cx, |p, cx| {
+                    p.set_call(model, me, cx);
+                    if let Some(row) = row {
+                        p.set_row(row, cx);
+                    }
                 });
-                self.call_bar = Some(CallBarHost {
-                    bar,
-                    video,
-                    window_open,
-                    _sub: sub,
-                });
+                return false;
             }
-            (None, _) => self.call_bar = None,
+            (None, None) => return false,
+            (Some((model, me)), None) => {
+                let pill = cx.new(|cx| {
+                    let mut pill = components::CallPill::new(model, me, cx);
+                    if let Some(row) = row {
+                        pill.set_row(row, cx);
+                    }
+                    pill
+                });
+                let subs = [
+                    cx.subscribe(&pill, |_, _, e: &components::CallBarEvent, cx| {
+                        CallManager::bar_event(e.clone(), cx)
+                    }),
+                    // The open panel hides a plugin's native web view.
+                    cx.subscribe(&pill, |_, _, _: &components::CallPillEvent, cx| cx.notify()),
+                ];
+                self.call_pill = Some(CallPillHost { pill, _subs: subs });
+            }
+            (None, Some(_)) => self.call_pill = None,
         }
+        if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
+            components::set_header_call_pill(self.window_id, self.call_pill(), cx);
+        }
+        true
     }
 }
 
@@ -7244,7 +7274,10 @@ impl Render for RootView {
                 .child(titlebar::column(screen.clone()))
                 .into_any_element();
         }
-        self.sync_call_bar(cx);
+        // The header row's width, where the pill sits in one.
+        let row = (components::CALL_PILL_PLACE == components::CallPillPlace::Header)
+            .then(|| self.pane_width(window, cx));
+        self.sync_call_pill(row, cx);
 
         let items = self.rail_items(cx);
         let rail_me = self.rail_self(cx);
@@ -7404,6 +7437,20 @@ impl Render for RootView {
                     .into_any_element(),
                 None => self.center(window, cx),
             }))
+            // A pane without a header row still shows the pill, so Leave is
+            // always at hand.
+            .children(
+                (!self.has_header_row(cx))
+                    .then(|| components::header_call_pill(window, cx))
+                    .flatten()
+                    .map(|pill| {
+                        div()
+                            .absolute()
+                            .top(themes::metrics::SPACE_5)
+                            .right(themes::metrics::SPACE_6)
+                            .child(pill)
+                    }),
+            )
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(), |d| {
@@ -7424,14 +7471,7 @@ impl Render for RootView {
             );
         if let Some(panel) = self.search_panel() {
             // The context pane takes only what the hits can spare.
-            let beside = if self.has_sized_panel() {
-                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
-            } else {
-                themes::metrics::SPACE_0
-            };
-            let avail =
-                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
-            let width = components::search_context_width(avail);
+            let width = components::search_context_width(self.pane_width(window, cx));
             panel.update(cx, |p, _| p.set_context_width(width));
         }
         let side: Option<AnyElement> = if self.aggregate.is_some() {
@@ -7476,8 +7516,18 @@ impl Render for RootView {
                 .child(titlebar::body(div().size_full().child(p)))
         });
 
-        let titlebar_bar =
-            cfg!(target_os = "macos").then(|| titlebar::bar(self.titlebar_actions(cx), cx));
+        let titlebar_bar = cfg!(target_os = "macos").then(|| {
+            let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)
+                .then(|| self.call_pill().cloned())
+                .flatten();
+            titlebar::bar(
+                self.titlebar_actions(cx),
+                call,
+                titlebar::WindowControls::MAC,
+                window.viewport_size().width,
+                cx,
+            )
+        });
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let root = div()
             .flex()
@@ -7530,7 +7580,12 @@ impl Render for RootView {
         });
         // A native web view floats above everything GPUI draws, so it is
         // hidden while the panel is not the one shown or any overlay is up.
-        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), window, cx);
+        let call_panel = self.call_pill().is_some_and(|p| p.read(cx).is_open());
+        self.sync_plugin_web(
+            crash_dialog.is_some() || plugin_off.is_some() || call_panel,
+            window,
+            cx,
+        );
         let mut banner_el = None;
         let bar = || {
             div()
@@ -7787,12 +7842,6 @@ impl Render for RootView {
                 cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
             )
             .children(titlebar_bar)
-            .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
-            .children(
-                self.call_bar
-                    .as_ref()
-                    .and_then(|h| (!h.window_open).then(|| h.video.clone())),
-            )
             .child(
                 div()
                     .flex()
@@ -8229,6 +8278,8 @@ fn header_actions(
                 .ok();
         })),
         live_call: Some(header_live_call(&session)),
+        call: None,
+        width: None,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {

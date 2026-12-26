@@ -45,21 +45,22 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bytes = "1"
 postgres = { version = "0.19", default-features = false }
 mail-parser = "1.0.3"
-# Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
-videocall-types = "=9.0.0"
-web-transport-quinn = "0.14"
-protobuf = "=3.7.2"
 
 [dev-dependencies]
 test_support = { workspace = true, features = ["http"] }
 server_conformance = { path = "../conformance" }
+# Used by the call media tests: the relay's wire format, pinned exactly as in
+# server_media, and WebTransport.
+videocall-types = "=9.0.0"
+web-transport-quinn = "0.14"
+protobuf = "=3.7.2"
 # Used by the tests that build PDFs and zip files.
 lopdf = { version = "0.48", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"
 proptest = { version = "1", default-features = false, features = ["std"] }

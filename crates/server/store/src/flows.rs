@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::admin;
 use super::automation::{
-    Invocation, bot_row, check_text, contains_phrase, is_admin_role, is_bot, load_handle, manage,
-    new_handle,
+    Invocation, administers, bot_row, check_text, contains_phrase, is_admin_role, is_bot,
+    load_handle, manage, new_handle,
 };
 use super::clock::new_id;
 use super::content::{normalize, valid_action_id};
@@ -130,11 +130,18 @@ fn wf_row(conn: &Connection, ws: &str, id: &str) -> Result<WorkflowRow> {
     .ok_or_else(|| nf("workflow"))
 }
 
-/// The workflow for its owner and admins; `not_found` for everyone else.
-fn manage_wf(conn: &Connection, ws: &str, actor: &str, id: &str) -> Result<WorkflowRow> {
+/// The workflow for its owner and whoever [`administers`] the workspace;
+/// `not_found` for everyone else.
+fn manage_wf(
+    conn: &Connection,
+    ws: &str,
+    actor: &str,
+    admin: bool,
+    id: &str,
+) -> Result<WorkflowRow> {
     let role = ops::require_ws_member(conn, ws, actor)?;
     let w = wf_row(conn, ws, id)?;
-    if w.owner == actor || is_admin_role(&role) {
+    if w.owner == actor || administers(&role, admin) {
         Ok(w)
     } else {
         Err(nf("workflow"))
@@ -585,20 +592,26 @@ impl SqliteStorage {
         })
     }
 
-    pub fn list_workflows(&self, ws: &str, actor: &str) -> Result<Vec<WorkflowRow>> {
+    pub fn list_workflows(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<WorkflowRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
             let mut st = c.prepare(&format!(
                 "SELECT {WF_COLS} FROM workflows WHERE workspace = ?1 AND (?3 OR owner = ?2) ORDER BY created, id"
             ))?;
             Ok(st
-                .query_map(params![ws, actor, is_admin_role(&role)], wf_of)?
+                .query_map(params![ws, actor, administers(&role, admin)], wf_of)?
                 .collect::<std::result::Result<_, _>>()?)
         })
     }
 
-    pub fn get_workflow(&self, ws: &str, actor: &str, id: &str) -> Result<WorkflowRow> {
-        self.read(|c| manage_wf(c, ws, actor, id))
+    pub fn get_workflow(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<WorkflowRow> {
+        self.read(|c| manage_wf(c, ws, actor, admin, id))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -606,6 +619,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         name: Option<&str>,
         description: Option<&str>,
@@ -614,7 +628,7 @@ impl SqliteStorage {
         allow_automated: Option<bool>,
     ) -> Result<Committed<WorkflowRow>> {
         self.write(|t| {
-            let w = manage_wf(t.conn, ws, actor, id)?;
+            let w = manage_wf(t.conn, ws, actor, admin, id)?;
             if trigger.is_some() || steps.is_some() || allow_automated.is_some() {
                 owner_only(&w, actor)?;
             }
@@ -655,9 +669,15 @@ impl SqliteStorage {
         })
     }
 
-    pub fn delete_workflow(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
+    pub fn delete_workflow(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
-            manage_wf(t.conn, ws, actor, id)?;
+            manage_wf(t.conn, ws, actor, admin, id)?;
             t.conn.execute(
                 "DELETE FROM forms WHERE kind = 'workflow' AND target IN (SELECT id FROM workflow_runs WHERE workflow = ?1)",
                 [id],
@@ -676,10 +696,11 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
     ) -> Result<Committed<(WorkflowRow, Option<String>)>> {
         self.write(|t| {
-            let w = manage_wf(t.conn, ws, actor, id)?;
+            let w = manage_wf(t.conn, ws, actor, admin, id)?;
             owner_only(&w, actor)?;
             if w.state == "inactive" {
                 return Err(StoreError::Conflict(
@@ -720,10 +741,11 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
     ) -> Result<Committed<WorkflowRow>> {
         self.write(|t| {
-            let w = manage_wf(t.conn, ws, actor, id)?;
+            let w = manage_wf(t.conn, ws, actor, admin, id)?;
             if w.state == "published" {
                 t.conn.execute(
                     "UPDATE workflows SET state = 'draft', updated = ?2 WHERE id = ?1",
@@ -739,10 +761,11 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
     ) -> Result<Committed<(WorkflowRow, String)>> {
         self.write(|t| {
-            let w = manage_wf(t.conn, ws, actor, id)?;
+            let w = manage_wf(t.conn, ws, actor, admin, id)?;
             owner_only(&w, actor)?;
             if w.trigger["kind"] != "webhook" {
                 return Err(StoreError::Conflict("the trigger is not a webhook".into()));
@@ -790,9 +813,15 @@ impl SqliteStorage {
         })
     }
 
-    pub fn workflow_versions(&self, ws: &str, actor: &str, id: &str) -> Result<Vec<Value>> {
+    pub fn workflow_versions(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Vec<Value>> {
         self.read(|c| {
-            manage_wf(c, ws, actor, id)?;
+            manage_wf(c, ws, actor, admin, id)?;
             let mut st = c.prepare(
                 "SELECT version, created, author, definition_json FROM workflow_versions
                  WHERE workflow = ?1 ORDER BY version DESC",
@@ -1097,9 +1126,16 @@ impl SqliteStorage {
 
     // ---- runs: reading ----
 
-    pub fn get_run(&self, ws: &str, actor: &str, wf: &str, run: &str) -> Result<Value> {
+    pub fn get_run(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        wf: &str,
+        run: &str,
+    ) -> Result<Value> {
         self.read(|c| {
-            manage_wf(c, ws, actor, wf)?;
+            manage_wf(c, ws, actor, admin, wf)?;
             c.query_row(
                 &format!("SELECT {RUN_COLS} FROM workflow_runs WHERE id = ?1 AND workflow = ?2"),
                 [run, wf],
@@ -1114,12 +1150,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         wf: &str,
         limit: usize,
         cursor: Option<&str>,
     ) -> Result<(Vec<Value>, Option<String>)> {
         self.read(|c| {
-            manage_wf(c, ws, actor, wf)?;
+            manage_wf(c, ws, actor, admin, wf)?;
             let (cs, cid) = match cursor.and_then(|x| x.split_once('_')) {
                 Some((s, id)) => (s.parse::<i64>().unwrap_or(i64::MAX), id.to_owned()),
                 None => (i64::MAX, "\u{10ffff}".to_owned()),
@@ -2058,13 +2095,14 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         user: Option<&str>,
         content: Content,
     ) -> Result<Committed<()>> {
         self.write(|t| {
             if actor != bot {
-                manage(t.conn, ws, actor, bot)?;
+                manage(t.conn, ws, actor, admin, bot)?;
             } else {
                 bot_row(t.conn, ws, bot)?;
             }
@@ -2163,6 +2201,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: Option<&str>,
         id: &str,
         kind: &str,
@@ -2176,7 +2215,7 @@ impl SqliteStorage {
                 (true, Some(b)) if b == actor => actor,
                 (true, Some(_)) => return Err(StoreError::Forbidden("a bot registers for itself".into())),
                 (false, Some(b)) => {
-                    manage(t.conn, ws, actor, b)?;
+                    manage(t.conn, ws, actor, admin, b)?;
                     b
                 }
                 (false, None) => return Err(bad("bot is required")),
@@ -2215,12 +2254,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         id: &str,
     ) -> Result<Committed<()>> {
         self.write(|t| {
             if actor != bot {
-                manage(t.conn, ws, actor, bot)?;
+                manage(t.conn, ws, actor, admin, bot)?;
             }
             let n = t.conn.execute(
                 "DELETE FROM bot_shortcuts WHERE workspace = ?1 AND bot = ?2 AND id = ?3",

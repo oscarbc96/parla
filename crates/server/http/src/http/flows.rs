@@ -79,10 +79,11 @@ pub async fn list(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_workflows(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_workflows(&w, &u, admin))
         .await?;
     Ok(Json(items(&rows)))
 }
@@ -92,9 +93,10 @@ pub async fn get_one(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let r = st
-        .read(&auth.org, move |s| sql(s).get_workflow(&w, &u, &id))
+        .read(&auth.org, move |s| sql(s).get_workflow(&w, &u, admin, &id))
         .await?;
     Ok(Json(r.json()))
 }
@@ -122,6 +124,7 @@ pub async fn patch(
     P((w, id)): P<(String, String)>,
     Body(req): Body<PatchWorkflow>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     if req
         .schema_version
@@ -135,6 +138,7 @@ pub async fn patch(
             sql(s).patch_workflow(
                 &w,
                 &u,
+                admin,
                 &id,
                 req.name.as_deref(),
                 req.description.as_deref(),
@@ -152,10 +156,13 @@ pub async fn remove(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).delete_workflow(&w, &u, &id))
-        .await?;
+    st.commit(&auth.org, move |s| {
+        sql(s).delete_workflow(&w, &u, admin, &id)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -164,10 +171,13 @@ pub async fn publish(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| sql(s).publish_workflow(&w, &u, &id))
+        .commit(&auth.org, move |s| {
+            sql(s).publish_workflow(&w, &u, admin, &id)
+        })
         .await?;
     st.jobs.wake_org(&auth.org.org_id);
     let (row, secret) = r.value;
@@ -183,10 +193,13 @@ pub async fn unpublish(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| sql(s).unpublish_workflow(&w, &u, &id))
+        .commit(&auth.org, move |s| {
+            sql(s).unpublish_workflow(&w, &u, admin, &id)
+        })
         .await?;
     Ok(Json(r.value.json()))
 }
@@ -209,11 +222,12 @@ pub async fn rotate_hook(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
         .commit(&auth.org, move |s| {
-            sql(s).rotate_workflow_webhook(&w, &u, &id)
+            sql(s).rotate_workflow_webhook(&w, &u, admin, &id)
         })
         .await?;
     let (row, secret) = r.value;
@@ -227,9 +241,12 @@ pub async fn versions(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let v = st
-        .read(&auth.org, move |s| sql(s).workflow_versions(&w, &u, &id))
+        .read(&auth.org, move |s| {
+            sql(s).workflow_versions(&w, &u, admin, &id)
+        })
         .await?;
     Ok(Json(json!({ "items": v })))
 }
@@ -275,11 +292,12 @@ pub async fn runs(
     P((w, id)): P<(String, String)>,
     Q(q): Q<RunsQuery>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
     let (items, next) = st
         .read(&auth.org, move |s| {
-            sql(s).list_runs(&w, &u, &id, limit, q.cursor.as_deref())
+            sql(s).list_runs(&w, &u, admin, &id, limit, q.cursor.as_deref())
         })
         .await?;
     Ok(Json(json!({ "items": items, "next_cursor": next })))
@@ -290,9 +308,10 @@ pub async fn run_one(
     auth: Authed,
     P((w, id, run)): P<(String, String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     Ok(Json(
-        st.read(&auth.org, move |s| sql(s).get_run(&w, &u, &id, &run))
+        st.read(&auth.org, move |s| sql(s).get_run(&w, &u, admin, &id, &run))
             .await?,
     ))
 }
@@ -784,10 +803,11 @@ async fn put_home(
     user: Option<String>,
     req: PutHome,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     st.commit(&auth.org, move |s| {
-        sql(s).put_home(&w, &u, &bot, user.as_deref(), req.content)
+        sql(s).put_home(&w, &u, admin, &bot, user.as_deref(), req.content)
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -883,6 +903,7 @@ pub async fn shortcut_register(
     P(w): P<String>,
     Body(req): Body<NewShortcut>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
@@ -891,6 +912,7 @@ pub async fn shortcut_register(
             sql(s).register_shortcut(
                 &w,
                 &u,
+                admin,
                 req.bot.as_deref(),
                 &req.id,
                 &req.kind,
@@ -919,10 +941,11 @@ pub async fn shortcut_delete(
     auth: Authed,
     P((w, bot, id)): P<(String, String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     let u = auth.user().to_owned();
     st.commit(&auth.org, move |s| {
-        sql(s).delete_shortcut(&w, &u, &bot, &id)
+        sql(s).delete_shortcut(&w, &u, admin, &bot, &id)
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1169,6 +1192,7 @@ pub async fn step_register(
     P(w): P<String>,
     Body(req): Body<NewAppStep>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     take(&st, &auth.org.org_id, "wfstep", auth.user(), 30, 1.0)?;
@@ -1178,6 +1202,7 @@ pub async fn step_register(
             sql(s).register_app_step(
                 &w,
                 &u,
+                admin,
                 req.bot.as_deref(),
                 &req.name,
                 req.description.as_deref().unwrap_or(""),
@@ -1215,11 +1240,12 @@ pub async fn step_delete(
     auth: Authed,
     P((w, bot, name)): P<(String, String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     st.commit(&auth.org, move |s| {
-        sql(s).delete_app_step(&w, &u, &bot, &name)
+        sql(s).delete_app_step(&w, &u, admin, &bot, &name)
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)

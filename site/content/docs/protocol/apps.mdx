@@ -128,7 +128,8 @@ content, updated }` for the caller (their own view, else the default, else
 - **Shortcuts (`bot_shortcuts`).** A bot registers with `POST /shortcuts` `{
 id, kind, name, description?, bot? }` (`kind` `global` or `message`; `id` 1
   to 64 of `a-z`, `0-9`, `_`, `-`, `.`; `name` at most 40; `description` at most
-  100; scope `commands`; an owner or admin names `bot`; at most 20 per bot;
+  100; scope `commands`; the bot's owner, or an admin with the `admin`
+  scope, names `bot`; at most 20 per bot;
   `409` for a duplicate id), removes with `DELETE /shortcuts/{bot}/{id}`
   (`204`), and everyone lists with `GET /shortcuts` (`{ items: [{ bot, id,
 kind, name, description }] }`). The event `shortcuts_changed` (to the
@@ -146,8 +147,9 @@ kind, name, description }] }`). The event `shortcuts_changed` (to the
 
 **Security rules (additive, round three).** An integration's bot gets tokens
 only through the OAuth exchange, with scopes never wider than were granted:
-people cannot mint or rotate its tokens (`403`). Only an admin or the original
-installer reinstalls an integration, and only an admin widens its scopes. A code
+people cannot mint or rotate its tokens (`403`). Only the
+person who installed an integration reinstalls it, and only an admin widens the
+scopes of theirs. A code
 redeemed twice revokes the token it issued. `/workspaces/{w}/integrations/...`
 needs the `admin` scope on a personal access token, and a session needs it for
 what is not its member's own ([§5.3](/docs/protocol/authentication/#scopes)) (and so does approving or
@@ -184,6 +186,12 @@ ca } }`) give each scope a one-line plain description in the server's three
   is refused). Approval is by a workspace administrator, or by any member when
   the permission `install_integrations` ([§11](/docs/protocol/administration/), default `admins`) is `members`;
   a person who may not sees the refusal and the redirect carries `error=access_denied`.
+  An app that another member installed is not approved here, whatever the person's
+  role: the page (`403`) says so without naming that member. Either the person who
+  installed it reinstalls it, or an administrator uninstalls it with the `admin`
+  scope (`DELETE /integrations/{id}`) and installs it again. A new install is a
+  new bot, with a new id: the old bot has left its conversations, and its
+  commands, shortcuts and subscriptions are gone.
   Approval redirects with `code`, `state` and `iss`; denial with
   `error=access_denied`.
 - **Install.** `POST /oauth/token` with `grant_type=authorization_code`,
@@ -194,7 +202,7 @@ ca } }`) give each scope a one-line plain description in the server's three
   the granted scopes and the row of the installation. The secret is compared
   in constant time; a wrong secret is `401 invalid_client`. The answer is `{
 access_token, token_type: "Bearer", scope, workspace, bot, installation }`
-  without a refresh token. A second approval by the same client replaces the
+  without a refresh token. A second approval by the same person replaces the
   token and scopes of the same bot.
 - **Managing.** `GET /integrations` lists `{ items: [{ id, client, name, bot,
 scopes, installed_by, created }] }` for administrators (a member sees the

@@ -24,10 +24,11 @@ avatar_file? }` retorna `201` amb el bot. Els propietaris i administradors de
   poden. Un handle ja pres és `409 conflict`. Com a màxim 100 bots actius per espai de treball
   (`413 too_large`).
 - **Lectura i canvis.** `GET /bots` pagina els bots que gestiona el sol·licitant
-  (`{ items, next_cursor }`; els administradors els veuen tots, un membre veu els que
-  posseeix); `GET /bots/{id}`; `PATCH /bots/{id}` amb `display_name`,
+  (`{ items, next_cursor }`; els administradors amb l'àmbit `admin` els veuen tots,
+  la resta només els que posseeixen); `GET /bots/{id}`; `PATCH /bots/{id}` amb `display_name`,
   `description`, `avatar_file` (`null` l'esborra). El propietari i els administradors de
-  l'espai de treball gestionen un bot; qualsevol altre rep `404`. `DELETE /bots/{id}` l'elimina
+  l'espai de treball amb l'àmbit `admin` gestionen un bot; qualsevol altre, també un
+  administrador sense l'àmbit, rep `404`. `DELETE /bots/{id}` l'elimina
   (`204`): es revoquen els seus testimonis i es tanquen els seus sòcols amb `4003`,
   s'eliminen les seves ordres i subscripcions, surt de cada conversa,
   i el membre passa a desactivat (`member_updated`). Els seus missatges antics
@@ -45,7 +46,7 @@ name, scopes?, expires_in_s? }` (sense `scopes`: tots els àmbits amb nom de
   no porta mai `admin` (`400`). Com a màxim 10 testimonis actius per bot. Només el
   **propietari** del bot emet o renova testimonis (un administrador que no és el propietari rep `403`):
   altrament un administrador podria llegir converses privades a través del bot. Els administradors
-  poden llistar i revocar testimonis, desactivar o eliminar el bot, o prendre'l.
+  amb l'àmbit `admin` poden llistar i revocar testimonis, desactivar o eliminar el bot, o prendre'l.
 - **El propietari marxa.** Quan el propietari d'un bot es desactiva o s'elimina de
   l'espai de treball, es revoquen els testimonis del bot, es desactiven les seves subscripcions, es
   tanquen els seus sòcols (`4003`) i el membre bot passa a desactivat (`deactivated:
@@ -77,13 +78,13 @@ true`). Un administrador pot fer `POST /bots/{id}/takeover` (`200`, el bot): l'a
 
 - **Registre.** `POST /commands` amb `{ name, description, usage?, bot? }`
   retorna `201` amb `{ name, description, usage, builtin: false, bot,
-created }`. Un testimoni de bot registra per a ell mateix; un propietari o administrador nomena el
-  `bot`. `name` fa d'1 a 32 caràcters de `a-z`, `0-9`, `_` i `-`, comença
+created }`. Un testimoni de bot registra per a ell mateix; el seu propietari, o un administrador
+  amb l'àmbit `admin`, nomena el `bot`. `name` fa d'1 a 32 caràcters de `a-z`, `0-9`, `_` i `-`, comença
   amb una lletra o un dígit, es plega a minúscules i és únic a l'espai de
   treball (`409 conflict`; un nom integrat sempre és `409`). `description`
   fa d'1 a 200 caràcters, `usage` com a màxim 100 (per exemple `<when> <text>`).
   Com a màxim 50 ordres per bot. `DELETE /commands/{name}` (`204`) és per al
-  bot que la posseeix i per als administradors. Registrar o eliminar envia
+  bot que la posseeix, el propietari del bot i els administradors amb l'àmbit `admin`. Registrar o eliminar envia
   `commands_changed` a l'espai de treball.
 - **Llistat.** `GET /commands` retorna `{ items }` de `{ name, description,
 usage, builtin, bot? }`, amb les integrades incloses, ordenades per nom, per a
@@ -173,11 +174,13 @@ Un bot s'assabenta del que passa de dues maneres, que pot combinar.
      subscripció `{ id, bot, url, events, state: "active", failures, dropped,
 created, secret }`; `secret` (`whsec_` i 43 caràcters aleatoris) es mostra
      només ara i en la rotació.
-   - **Gestió.** `GET /subscriptions` (les del mateix bot, o totes per als administradors),
+   - **Gestió.** `GET /subscriptions` (les del mateix bot; per a un
+     administrador, totes amb l'àmbit `admin` i, sense, les dels bots que són
+     seus: qualsevol altra subscripció és `404 not_found`),
      `PATCH /subscriptions/{id}` amb `events`, `url` (verificada de nou) o
      `enabled: true` (reactiva una subscripció desactivada, reinicia `failures`) o
      `enabled: false` (la desactiva i buida la seva cua; ho pot fer qualsevol administrador de l'espai de treball
-     o el mateix bot, mentre que editar o activar queda per al propietari
+     amb l'àmbit `admin`, el propietari del bot o el mateix bot, mentre que editar o activar queda per al propietari
      del bot i el bot),
      `DELETE /subscriptions/{id}` (`204`) i `POST /subscriptions/{id}/rotate`
      (secret nou, l'antic queda invàlid de seguida). `state` és `active` o `disabled`.
@@ -365,7 +368,8 @@ els lliuraments fan servir la cua, els reintents, la signatura i els pressuposto
 Una aplicació demana de desplegar enllaços en dominis que un administrador ha aprovat.
 
 - `PUT /bots/{id}/link-domains` amb `{ domains }` substitueix els dominis de l'aplicació
-  (el mateix bot, el seu propietari o un administrador; com a màxim 10, o si no `413`). Un domini és
+  (el mateix bot, el seu propietari o un administrador amb l'àmbit `admin`; com a
+  màxim 10, o si no `413`). Un domini és
   un nom de host pla en minúscules de dues o més etiquetes (`docs.example.com`; sense
   comodí, port, esquema ni adreça, o si no `400`). Un domini nou
   queda `approved` de seguida quan escriu la llista un administrador amb un testimoni que té
