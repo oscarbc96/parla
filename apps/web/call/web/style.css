@@ -1,6 +1,7 @@
-/* The guest page; colours follow the server's sign-in pages. */
-:root{color-scheme:light dark;--bg:#f6f6f7;--fg:#1c1d1f;--card:#fff;--line:#c9ccd1;--accent:#2f5fd0;--accent-fg:#fff;--bad:#b3261e;--tile:#2a2c30}
-@media (prefers-color-scheme:dark){:root{--bg:#17181a;--fg:#e8e9ea;--card:#222427;--line:#44474c;--accent:#7a9cf0;--accent-fg:#101114;--bad:#f2a29c;--tile:#0e0f10}}
+/* The guest page. The variables are guest.* of docs/design/parla.tokens.json,
+   as on the server's pages (scripts/guest-palette.test.ts checks). */
+:root{color-scheme:light dark;--bg:#f8f7f5;--card:#ffffff;--line:#e5e2dd;--control:#8a857c;--fg:#1a1917;--accent:#211e4c;--accent-fg:#ffffff;--bad:#b5163a;--focus:#e44a14;--tile:#0e0d1f}
+@media (prefers-color-scheme:dark){:root{--bg:#121215;--card:#18181c;--line:#2a2a33;--control:#6b6b7b;--fg:#ededf3;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--focus:#ffffff;--tile:#0e0d1f}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
@@ -9,10 +10,11 @@ main{width:min(60rem,calc(100vw - 2rem));background:var(--card);border:1px solid
 h1{font-size:1.25rem;margin:0 0 1rem}
 h2{font-size:1rem;margin:1rem 0 .5rem}
 label{display:block;margin:.75rem 0 .25rem;font-size:.9rem}
-input{width:100%;padding:.55rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+input{width:100%;padding:.55rem .6rem;border:1px solid var(--control);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button{margin-top:1rem;padding:.55rem 1rem;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:var(--accent-fg);font:inherit;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
-button.plain{background:transparent;color:var(--fg);border-color:var(--line)}
+button.plain{background:transparent;color:var(--fg);border-color:var(--control)}
 button.plain[aria-pressed=true]{border-color:var(--accent)}
 button.bad{background:var(--bad);border-color:var(--bad);color:var(--accent-fg)}
 .row{display:flex;flex-wrap:wrap;gap:.5rem}
@@ -50,7 +52,7 @@ ul{padding-left:1.2rem;margin:.25rem 0}
 .reactions{font-size:1.4rem;margin:.5rem 0}
 .reactions .burst{display:inline-block;animation:rise 4s ease-out forwards}
 @keyframes rise{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-1.5rem)}}
-textarea{width:100%;padding:.55rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;resize:vertical}
+textarea{width:100%;padding:.55rem .6rem;border:1px solid var(--control);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;resize:vertical}
 label.check{display:flex;align-items:center;gap:.4rem}
 label.check input{width:auto}
 .questions{padding-left:0;list-style:none}

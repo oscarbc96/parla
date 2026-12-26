@@ -14,6 +14,7 @@ Parla Server compilat amb la funció `web-client` serveix l'app a `/app/`, per
 exemple `https://chat.example.org/app/`. També funciona darrere d'un servidor
 intermediari invers que serveixi el servidor sota una ruta com `/parla/`. Clar
 o fosc segueix el navegador.
+Mentre l'app es carrega, la pàgina fa servir els colors de fons, text i accent de l'últim tema que va mostrar en aquest navegador; la primera visita fa servir el tema inclòs.
 
 Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
 des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
@@ -168,6 +169,8 @@ trucada diu quan l'enllaç és a punt o copiat. Continua dient copiat fins que
 acaba la trucada, i pots triar el botó una altra vegada per copiar de nou. Si el
 servidor ho rebutja, la trucada continua. Sense seminaris web al servidor
 no apareix Inicia un seminari web.
+
+La pàgina de convidat fa servir els colors de Parla Light o Parla Dark, segons el navegador del convidat, igual que les pàgines d'inici de sessió del servidor. Qui administra el servidor no els pot canviar.
 
 ## En aquest dispositiu
 

@@ -29,6 +29,19 @@ const text = {
   },
 };
 
+// The colours of the last theme, which the app keeps (src/loader_colors.rs).
+// They go into CSS, so only hex colours pass; anything else keeps the built-in theme.
+function loaderColors(raw) {
+  try {
+    const { background, text, accent } = JSON.parse(raw);
+    const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+    if (![background, text, accent].every((c) => typeof c === "string" && hex.test(c))) return null;
+    return { "--bg-app": background, "--text": text, "--text-muted": text, "--accent": accent };
+  } catch {
+    return null;
+  }
+}
+
 const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
 const words = text[lang] || text.en;
 document.documentElement.lang = text[lang] ? lang : "en";
@@ -48,6 +61,16 @@ const applyTheme = () => {
 };
 applyTheme();
 dark.addEventListener("change", applyTheme);
+
+let saved = null;
+try {
+  saved = localStorage.getItem("parla.web.loader");
+} catch {
+  // Storage blocked: the built-in theme.
+}
+for (const [name, value] of Object.entries(loaderColors(saved) ?? {})) {
+  document.documentElement.style.setProperty(name, value);
+}
 
 // The app reports a failure after the module loaded (no window, bad config).
 addEventListener("parla-failed", () => setState("failed", words.failed));
