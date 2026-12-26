@@ -10,12 +10,18 @@ pub fn current(cx: &App) -> Density {
         .map_or(Density::Compact, |s| s.current().density)
 }
 
-/// Height of a sidebar row: 28 compact, 34 cozy.
+/// Height of a sidebar row: 28 compact, 34 cozy, taller when the theme's text
+/// needs it.
 pub fn row_height(d: Density) -> Pixels {
-    match d {
+    let least = match d {
         Density::Compact => themes::metrics::LAYOUT_ROW_COMPACT,
         Density::Cozy => themes::metrics::LAYOUT_ROW_COZY,
-    }
+    };
+    themes::metrics::text_row(
+        least,
+        themes::metrics::font_size_md(),
+        themes::metrics::line_height_body(),
+    )
 }
 
 /// Vertical padding of a message row: 6 compact, 10 cozy.

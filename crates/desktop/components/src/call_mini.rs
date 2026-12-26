@@ -272,7 +272,11 @@ impl Render for CallMini {
             .items_center()
             .gap(metrics::SPACE_3)
             .w_full()
-            .h(metrics::LAYOUT_CALL_MINI_BAR_HEIGHT)
+            .h(metrics::text_row(
+                metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+                metrics::font_size_xs(),
+                metrics::line_height_body(),
+            ))
             .px(metrics::SPACE_5)
             .bg(tokens.sidebar_background)
             .border_t_1()

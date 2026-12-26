@@ -589,7 +589,7 @@ pub fn sound_tile(
         .min_w_0()
         .items_center()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_SETTING_ROW)
+        .h(small_text_row(metrics::LAYOUT_SETTING_ROW))
         .pr(metrics::SPACE_3)
         .rounded(metrics::RADIUS_FLOATING)
         .border_1()
@@ -666,6 +666,11 @@ pub fn play_button(
         )
 }
 
+/// A row of `font.size.sm` text, at least `least` tall.
+fn small_text_row(least: Pixels) -> Pixels {
+    metrics::text_row(least, metrics::font_size_sm(), metrics::line_height_body())
+}
+
 /// One row of an open select list; the current one carries a check mark.
 pub fn select_option(
     id: impl Into<SharedString>,
@@ -678,7 +683,7 @@ pub fn select_option(
         .flex()
         .items_center()
         .justify_between()
-        .h(metrics::LAYOUT_MENU_ROW)
+        .h(small_text_row(metrics::LAYOUT_MENU_ROW))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::font_size_sm())
@@ -947,7 +952,7 @@ fn select_core(
                 div()
                     .debug_selector(move || empty_selector.clone())
                     .px(metrics::SPACE_5)
-                    .h(metrics::LAYOUT_MENU_ROW)
+                    .h(small_text_row(metrics::LAYOUT_MENU_ROW))
                     .flex()
                     .items_center()
                     .text_size(metrics::font_size_sm())

@@ -276,6 +276,8 @@ pub struct CodeViewer {
     host: Rc<dyn CodeHost>,
     fetcher: Option<Arc<dyn MediaFetcher>>,
     code_font: SharedString,
+    /// The theme typography the rows were last measured with.
+    typography: u64,
     /// Times a settings change made every row be measured again.
     remeasures: usize,
     task: Option<Task<()>>,
@@ -323,9 +325,11 @@ impl CodeViewer {
         });
         let on_settings = cx.observe_global::<settings::SettingsStore>(|v, cx| {
             let font = components::live_settings::code_font(cx);
-            if font != v.code_font {
+            let typography = themes::typography_generation();
+            if font != v.code_font || typography != v.typography {
                 v.code_font = font;
-                // Line heights and widths follow the font.
+                v.typography = typography;
+                // Line heights and widths follow the font and text size.
                 v.list.remeasure();
                 v.remeasures += 1;
                 cx.notify();
@@ -379,6 +383,7 @@ impl CodeViewer {
             host,
             fetcher,
             code_font: components::live_settings::code_font(cx),
+            typography: themes::typography_generation(),
             remeasures: 0,
             task: None,
             cache: LineCache::default(),
@@ -1244,12 +1249,17 @@ impl CodeViewer {
         let n = ix + 1;
         let on_current = self.find.current().is_some_and(|c| c.line == ix);
         let text = StyledText::new(line.text.clone()).with_highlights(line.styles.iter().cloned());
+        let line_height = m::text_row(
+            m::LAYOUT_CODE_VIEWER_LINE,
+            m::font_size_sm(),
+            m::line_height_code(),
+        );
         div()
             .debug_selector(move || format!("code-line-{n}"))
             .flex()
             .w_full()
-            .when(!self.wrap, |d| d.h(m::LAYOUT_CODE_VIEWER_LINE))
-            .line_height(m::LAYOUT_CODE_VIEWER_LINE)
+            .when(!self.wrap, |d| d.h(line_height))
+            .line_height(line_height)
             .when(on_current, |d| d.bg(colors.element_hover))
             .when(self.numbers, |d| {
                 d.child(

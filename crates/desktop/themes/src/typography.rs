@@ -30,7 +30,7 @@ pub const DEFAULT_UI_SIZE: f32 = 14.0;
 const UI_FAMILY_KEY: &str = "font.family.ui";
 const MONO_FAMILY_KEY: &str = "font.family.mono";
 
-/// The text size steps, in the order of [`SIZE_KEYS`].
+/// The text size steps, in the order of [`SIZE_STEPS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FontSize {
     Xs3,
@@ -48,6 +48,10 @@ pub enum FontSize {
     Title,
     Wordmark,
     Display,
+    /// Supporting text: code blocks in messages, details and notes.
+    Detail,
+    /// Headings inside a message.
+    Heading,
 }
 
 /// The font weights, in the order of [`WEIGHT_KEYS`].
@@ -70,26 +74,30 @@ pub enum LineHeight {
     Tight,
 }
 
-const SIZES: usize = 15;
+const SIZES: usize = 17;
 const WEIGHTS: usize = 4;
 const LINES: usize = 6;
 
-const SIZE_KEYS: [&str; SIZES] = [
-    "font.size.3xs",
-    "font.size.2xs",
-    "font.size.xs",
-    "font.size.sm",
-    "font.size.md",
-    "font.size.lg",
-    "font.size.xl",
-    "font.size.2xl",
-    "font.size.3xl",
-    "font.size.4xl",
-    "font.size.5xl",
-    "font.size.6xl",
-    "font.size.title",
-    "font.size.wordmark",
-    "font.size.display",
+/// The key and default in pixels of each size step, in [`FontSize`] order.
+/// [`size_range`] derives what a theme may set from it.
+const SIZE_STEPS: [(&str, f32); SIZES] = [
+    ("font.size.3xs", 10.0),
+    ("font.size.2xs", 11.0),
+    ("font.size.xs", 12.0),
+    ("font.size.sm", 13.0),
+    ("font.size.md", DEFAULT_UI_SIZE),
+    ("font.size.lg", 15.0),
+    ("font.size.xl", 17.0),
+    ("font.size.2xl", 20.0),
+    ("font.size.3xl", 24.0),
+    ("font.size.4xl", 32.0),
+    ("font.size.5xl", 44.0),
+    ("font.size.6xl", 72.0),
+    ("font.size.title", 28.0),
+    ("font.size.wordmark", 30.0),
+    ("font.size.display", 40.0),
+    ("font.size.detail", 14.0),
+    ("font.size.heading", 18.0),
 ];
 const WEIGHT_KEYS: [&str; WEIGHTS] = [
     "font.weight.regular",
@@ -106,7 +114,6 @@ const LINE_KEYS: [&str; LINES] = [
     "line-height.tight",
 ];
 
-const SIZE_RANGE: (f32, f32) = (6.0, 144.0);
 const WEIGHT_RANGE: (f32, f32) = (100.0, 900.0);
 const LINE_RANGE: (f32, f32) = (0.8, 3.0);
 const MAX_FAMILY_LEN: usize = 128;
@@ -136,7 +143,10 @@ impl Typography {
         Self {
             family_ui: family(UI_FAMILY_KEY),
             family_mono: family(MONO_FAMILY_KEY),
-            size: SIZE_KEYS.map(|k| number(k, SIZE_RANGE)),
+            size: std::array::from_fn(|i| {
+                let (key, default) = SIZE_STEPS[i];
+                number(key, size_range(i, default))
+            }),
             weight: WEIGHT_KEYS.map(|k| number(k, WEIGHT_RANGE)),
             line_height: LINE_KEYS.map(|k| number(k, LINE_RANGE)),
         }
@@ -153,13 +163,25 @@ impl Typography {
                 out.push((key, Value::from(name.as_ref()).to_string()));
             }
         }
-        let numbers = SIZE_KEYS
+        let numbers = SIZE_STEPS
             .iter()
+            .map(|(key, _)| key)
             .zip(&self.size)
             .chain(WEIGHT_KEYS.iter().zip(&self.weight))
             .chain(LINE_KEYS.iter().zip(&self.line_height));
         out.extend(numbers.filter_map(|(k, v)| v.map(|v| (*k, v.to_string()))));
         out
+    }
+}
+
+/// What a theme may set step `i` to: the interface size has the range of the
+/// user's Text size, every other 0.75 to 1.5 times its default in whole pixels.
+/// Narrow on purpose: a range can grow without breaking a theme.
+fn size_range(i: usize, default: f32) -> (f32, f32) {
+    if i == FontSize::Md as usize {
+        settings::UI_FONT_SIZE_RANGE
+    } else {
+        ((default * 0.75).round(), (default * 1.5).round())
     }
 }
 

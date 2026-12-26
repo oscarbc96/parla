@@ -20,9 +20,38 @@ Flat, dotted keys in the theme's `style`, next to the colours. All are optional.
 | --- | --- | --- |
 | `font.family.ui` | string, a font family | Inter |
 | `font.family.mono` | string, a font family | JetBrains Mono |
-| `font.size.<step>`: `3xs` `2xs` `xs` `sm` `md` `lg` `xl` `2xl` `3xl` `4xl` `5xl` `6xl` `title` `wordmark` `display` | number, px, 6 to 144 | `font.size.*` of `parla.tokens.json` |
+| `font.size.<step>`: `3xs` `2xs` `xs` `sm` `md` `lg` `xl` `2xl` `3xl` `4xl` `5xl` `6xl` `title` `wordmark` `display` `detail` `heading` | number, px, range per step (below) | below |
 | `font.weight.regular`, `.medium`, `.semibold`, `.bold` | number, 100 to 900 | 400, 500, 600, 700 |
 | `line-height.body`, `.message`, `.code`, `.display`, `.heading`, `.tight` | number, a multiple of the font size, 0.8 to 3 | 1.5, 1.55, 1.6, 1.1, 1.2, 1.35 |
+
+Each size step has a default and a range. `md` has the range of the user's Text
+size; every other step runs from 0.75 to 1.5 times its default, in whole pixels.
+
+| Step | Default | Range |
+| --- | --- | --- |
+| `3xs` | 10 | 8 to 15 |
+| `2xs` | 11 | 8 to 17 |
+| `xs` | 12 | 9 to 18 |
+| `sm` | 13 | 10 to 20 |
+| `md` | 14 | 10 to 24 |
+| `detail` (code blocks in messages, profile, reminder and recorder details) | 14 | 11 to 21 |
+| `lg` | 15 | 11 to 23 |
+| `xl` | 17 | 13 to 26 |
+| `heading` (headings inside a message) | 18 | 14 to 27 |
+| `2xl` | 20 | 15 to 30 |
+| `3xl` | 24 | 18 to 36 |
+| `title` | 28 | 21 to 42 |
+| `wordmark` | 30 | 23 to 45 |
+| `4xl` | 32 | 24 to 48 |
+| `display` | 40 | 30 to 60 |
+| `5xl` | 44 | 33 to 66 |
+| `6xl` | 72 | 54 to 108 |
+
+Sidebar rows, code viewer lines, menu rows, setting rows and the mini call bar
+keep their height unless the text needs more, and then follow it. A font that
+is not installed falls back to a system font, not to Inter or JetBrains Mono.
+`font.size.md` is also the size of text that names none of its own; it does not
+change the rem size.
 
 A value of the wrong type or out of range is dropped, like a colour that does
 not parse, and an unknown key is ignored. A saved copy of a theme (the theme

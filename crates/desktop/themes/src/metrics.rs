@@ -217,14 +217,20 @@ pub fn text_xs() -> AbsoluteLength {
     text(FontSize::Xs, 0.75)
 }
 
-/// The text size of GPUI's `.text_sm()`, or the theme's `font.size.sm`.
+/// The text size of GPUI's `.text_sm()`, or the theme's `font.size.detail`.
 pub fn text_sm() -> AbsoluteLength {
-    text(FontSize::Sm, 0.875)
+    text(FontSize::Detail, 0.875)
 }
 
-/// The text size of GPUI's `.text_lg()`, or the theme's `font.size.lg`.
+/// The text size of GPUI's `.text_lg()`, or the theme's `font.size.heading`.
 pub fn text_lg() -> AbsoluteLength {
-    text(FontSize::Lg, 1.125)
+    text(FontSize::Heading, 1.125)
+}
+
+/// The height of a row whose text a theme can enlarge: `least`, or one line of
+/// `size` at `line_height` when that is taller.
+pub fn text_row(least: Pixels, size: Pixels, line_height: f32) -> Pixels {
+    least.max((size * line_height).ceil())
 }
 
 fn sized(step: FontSize, default: f32) -> Pixels {
