@@ -138,7 +138,6 @@ crates/desktop/settings_window/src/lib.rs shadow 1
 crates/desktop/settings_window/src/live_readout.rs font 1
 crates/desktop/settings_window/src/mcp_page.rs font 1
 crates/desktop/settings_window/src/theme_editor_page.rs shadow 1
-crates/desktop/themes/src/accent.rs colour 5
 crates/desktop/themes/src/base_theme.rs font 1
 crates/desktop/themes/src/lib.rs colour 1
 crates/desktop/themes/src/metrics.rs token 347

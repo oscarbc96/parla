@@ -182,6 +182,30 @@ recargan cuando guardas. **Importar tema…**, tras las tarjetas de tema, copia 
 **Integrado** o **Tuyo**. Elígelos en Ajustes, Apariencia, o define `theme.light`
 y `theme.dark` en `settings.json` con el `name` del tema.
 
+Un archivo de tema también puede definir los acentos. Estas claves van en
+`style`, junto a las claves de color:
+
+| Clave              | Valor                                                          |
+| ------------------ | -------------------------------------------------------------- |
+| `accents.ember`    | Color del acento Ember                                         |
+| `accents.amber`    | Color del acento Amber                                         |
+| `accents.coral`    | Color del acento Coral                                         |
+| `accents.ink`      | Color del acento Ink                                           |
+| `accents.on_light` | Primer color de texto sobre un acento (blanco por omisión)     |
+| `accents.on_dark`  | Segundo color de texto sobre un acento (casi negro por omisión) |
+| `accents.wash`     | Intensidad del fondo suave del acento, de 0 a 1                |
+| `accents.tint`     | Intensidad del acento en una fila seleccionada, de 0 a 1       |
+
+Dentro del objeto `parla`, `avatar_saturation` y `avatar_lightness` (de 0 a 1)
+definen el color de los avatares con iniciales; el tono sigue saliendo del
+nombre.
+
+El texto sobre un acento siempre se lee a 4,5:1 o más. Parla usa el color de
+texto que mejor se lea de los dos, o negro o blanco si ninguno basta, y reduce
+`accents.wash` y `accents.tint` lo necesario. Una clave que no pongas conserva
+el valor de Parla. El editor de temas no muestra estas claves y las conserva al
+guardar una copia.
+
 Mientras un panel carga (el historial, las respuestas de un hilo, los
 archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del
 tema. Un tema sin esa clave usa su color de borde fuerte. Los marcadores no se

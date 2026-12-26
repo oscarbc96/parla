@@ -1,6 +1,7 @@
 //! Reads theme-family JSON: `{ "name", "author", "themes": [ { "name", "appearance",
 //! "style": { ... } } ] }`. Colour keys in `style` are dotted (`element.selected`),
-//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings. Comments and trailing
+//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings (strengths such as
+//! `accents.wash` are numbers from 0 to 1). Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
 
@@ -9,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
-use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 
 #[derive(Deserialize)]
 struct Family {
@@ -69,6 +70,56 @@ pub(crate) fn parse_family(bytes: &[u8]) -> anyhow::Result<Vec<Theme>> {
 
 fn color(style: &Map<String, Value>, key: &str) -> Option<Hsla> {
     style.get(key)?.as_str().and_then(parse_color)
+}
+
+/// A strength from 0 to 1; anything but a number is dropped.
+fn number(style: &Map<String, Value>, key: &str) -> Option<f32> {
+    Some((style.get(key)?.as_f64()? as f32).clamp(0.0, 1.0))
+}
+
+fn accents(style: &Map<String, Value>) -> Accents {
+    Accents {
+        ember: color(style, "accents.ember"),
+        amber: color(style, "accents.amber"),
+        coral: color(style, "accents.coral"),
+        ink: color(style, "accents.ink"),
+        on_light: color(style, "accents.on_light"),
+        on_dark: color(style, "accents.on_dark"),
+        wash: number(style, "accents.wash"),
+        tint: number(style, "accents.tint"),
+    }
+}
+
+/// The `accents.*` and avatar lines a fork writes: only those the theme sets,
+/// as `(style, parla)`.
+fn set_accents(o: &ParlaOverrides) -> (Vec<String>, Vec<String>) {
+    let a = o.accents;
+    let colours = [
+        ("ember", a.ember),
+        ("amber", a.amber),
+        ("coral", a.coral),
+        ("ink", a.ink),
+        ("on_light", a.on_light),
+        ("on_dark", a.on_dark),
+    ];
+    let strengths = [("wash", a.wash), ("tint", a.tint)];
+    let style = colours
+        .into_iter()
+        .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": \"{}\"", to_hex(v?))))
+        .chain(
+            strengths
+                .into_iter()
+                .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": {}", v?))),
+        )
+        .collect();
+    let parla = [
+        ("avatar_saturation", o.avatar_saturation),
+        ("avatar_lightness", o.avatar_lightness),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some(format!("          \"{k}\": {}", v?)))
+    .collect();
+    (style, parla)
 }
 
 /// The colour of syntax class `name` in the theme's `syntax` block.
@@ -201,6 +252,9 @@ fn build_theme(raw: RawTheme) -> Theme {
         logo_accent_1: color(t, "logo.accent_1"),
         logo_accent_2: color(t, "logo.accent_2"),
         logo_accent_3: color(t, "logo.accent_3"),
+        accents: accents(s),
+        avatar_saturation: number(t, "avatar_saturation"),
+        avatar_lightness: number(t, "avatar_lightness"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
 }
@@ -320,6 +374,7 @@ pub fn to_hex(c: Hsla) -> String {
 
 /// A theme-family file holding one theme named `name`: every key of
 /// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
+/// plus the `accents.*` and avatar keys the theme sets,
 /// so the file needs no fallback. One key per line, in [`color_entries`] order.
 pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> String {
     let quoted = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into());
@@ -349,6 +404,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
             style.push(format!("        \"{key}\": \"{hex}\""));
         }
     }
+    let (accent_style, avatar) = set_accents(&theme.parla_overrides());
+    style.extend(accent_style);
+    parla.extend(avatar);
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")

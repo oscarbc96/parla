@@ -167,6 +167,29 @@ into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
 them in Settings, Appearance, or set `theme.light` and `theme.dark` in
 `settings.json` to the theme's `name`.
 
+A theme file can also set the accent presets. These keys sit in `style`, beside
+the colour keys:
+
+| Key                | Value                                                               |
+| ------------------ | ------------------------------------------------------------------- |
+| `accents.ember`    | Colour of the Ember accent                                          |
+| `accents.amber`    | Colour of the Amber accent                                          |
+| `accents.coral`    | Colour of the Coral accent                                          |
+| `accents.ink`      | Colour of the Ink accent                                            |
+| `accents.on_light` | First text colour on an accent (white by default)                   |
+| `accents.on_dark`  | Second text colour on an accent (near black by default)             |
+| `accents.wash`     | Strength of the soft accent ground, from 0 to 1                     |
+| `accents.tint`     | Strength of the accent in a selected row, from 0 to 1               |
+
+Inside the `parla` object, `avatar_saturation` and `avatar_lightness` (from 0 to
+1\) set the colour of initials avatars; the hue still comes from the name.
+
+Text on an accent always reads at 4.5:1 or better. Parla uses whichever of the
+two text colours reads better, or black or white when neither is enough, and
+lowers `accents.wash` and `accents.tint` as far as needed. A key you leave out
+keeps Parla's value. The theme editor does not show these keys, and keeps them
+when it saves a copy.
+
 While a pane loads (history, a thread's replies, files), it shows still
 placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that
 key uses its strong border colour. The placeholders do not animate.

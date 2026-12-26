@@ -5,6 +5,7 @@ use gpui::Hsla;
 
 use crate::color::rgb_to_hsla;
 use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::theme_json::readable_on;
 
 /// Colours of the Parla logo (`assets/brand/logo.svg`). `rim` is the outline of
 /// the speech bubble; a fully transparent rim means no outline.
@@ -41,6 +42,42 @@ impl LogoTokens {
             },
         }
     }
+}
+
+/// Parla's values for the `accents.*` keys of one appearance, as `0xRRGGBB`
+/// and strengths from 0 to 1.
+pub(crate) struct AccentDefaults {
+    pub(crate) ember: u32,
+    pub(crate) amber: u32,
+    pub(crate) coral: u32,
+    pub(crate) ink: u32,
+    pub(crate) on_light: u32,
+    pub(crate) on_dark: u32,
+    pub(crate) wash: f32,
+    pub(crate) tint: f32,
+}
+
+impl AccentDefaults {
+    pub(crate) fn of(appearance: Appearance) -> Self {
+        let light = appearance == Appearance::Light;
+        let pick = |l, d| if light { l } else { d };
+        Self {
+            ember: pick(0xB83A0F, 0xFE6129),
+            amber: pick(0xA15C00, 0xFFA611),
+            coral: pick(0xB5163A, 0xFD3459),
+            ink: pick(0x4F4C99, 0xADAADB),
+            on_light: 0xFFFFFF,
+            on_dark: 0x16151F,
+            wash: if light { 0.12 } else { 0.16 },
+            tint: if light { 0.22 } else { 0.30 },
+        }
+    }
+}
+
+/// Black or white, whichever reads better on `fill`: one of them always
+/// reaches 4.5:1.
+pub(crate) fn black_or_white(fill: Hsla) -> Hsla {
+    readable_on(fill, gpui::black(), gpui::white())
 }
 
 /// Chat colours resolved for one theme.
