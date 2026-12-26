@@ -5,10 +5,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
-use domain::{Capabilities, MessageId};
+use components::GroupSource as _;
+use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
+use domain::{Capabilities, DraftKey, MessageId, UserGroup};
 use gpui::{
-    Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px, size,
+    Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -20,6 +22,16 @@ fn mid() -> MessageId {
 }
 
 fn window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext) {
+    let (view, _, vcx) = window_with(cx, 0);
+    (view, vcx)
+}
+
+/// The window on #general, holding one message with a reply and `more`
+/// messages after it.
+fn window_with(
+    cx: &mut TestAppContext,
+    more: usize,
+) -> (Entity<RootView>, Arc<FakeProvider>, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     // The host's own "Reduce motion" switch must not decide these tests.
     std::fs::write(
@@ -34,12 +46,30 @@ fn window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext)
     let p = Arc::new(
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
             threads: true,
+            user_groups: true,
             ..Default::default()
         }),
     );
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
     p.add_message(msg("C1", "1700000100.000000", "hello"));
+    let mut reply = msg("C1", "1700000101.000000", "a reply");
+    reply.thread_root = Some(mid().ts);
+    p.add_message(reply);
+    for i in 0..more {
+        let ts = format!("{}.000000", 1_700_000_200 + i);
+        p.add_message(msg("C1", &ts, "line"));
+    }
+    p.add_user_group(UserGroup {
+        id: "S1".into(),
+        handle: "design".into(),
+        name: "design".into(),
+        member_count: 1,
+        is_member: false,
+        description: "".into(),
+    });
+    p.add_user_group_members("S1", vec![uid("u1")]);
+    let provider = p.clone();
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(p));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
@@ -50,7 +80,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext)
     session.update(vcx, |s, cx| s.open(cid("C1"), cx));
     vcx.run_until_parked();
     frame(vcx);
-    (view, vcx)
+    (view, provider, vcx)
 }
 
 fn frame(vcx: &mut VisualTestContext) {
@@ -97,15 +127,20 @@ enum Panel {
     Thread,
     Details,
     Profile,
+    Group,
 }
 
-const PANELS: [Panel; 3] = [Panel::Thread, Panel::Details, Panel::Profile];
+const PANELS: [Panel; 4] = [Panel::Thread, Panel::Details, Panel::Profile, Panel::Group];
 
 fn open(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
     view.update_in(vcx, |v, w, cx| match panel {
         Panel::Thread => v.open_thread_panel(mid(), w, cx),
         Panel::Details => v.toggle_details(w, cx),
         Panel::Profile => v.open_profile_panel(w, cx),
+        Panel::Group => {
+            let session = v.session().unwrap().clone();
+            session.update(cx, |s, cx| s.open_user_group("S1".into(), cx));
+        }
     });
     frame(vcx);
 }
@@ -113,6 +148,10 @@ fn open(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
 fn close(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
     match panel {
         Panel::Details => view.update_in(vcx, |v, w, cx| v.toggle_details(w, cx)),
+        Panel::Group => {
+            let panel = view.read_with(vcx, |v, _| v.group_panel().unwrap().clone());
+            panel.update(vcx, |p, cx| p.close(cx));
+        }
         _ => vcx.simulate_keystrokes("escape"),
     }
     frame(vcx);
@@ -177,6 +216,11 @@ fn panels_are_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
 }
 
 #[gpui::test]
+fn the_group_panel_slides_in_and_out(cx: &mut TestAppContext) {
+    slides_in_and_out(Panel::Group, cx);
+}
+
+#[gpui::test]
 fn panels_appear_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     panels_are_at_once(cx, |cx| cx.set_reduce_motion(true));
 }
@@ -220,7 +264,7 @@ fn opening_twice_fast_ends_fully_open_or_closed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_centre_is_laid_out_at_its_final_width_once(cx: &mut TestAppContext) {
+fn the_centre_is_laid_out_at_its_final_width(cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
     open(&view, Panel::Details, vcx);
     advance(vcx, DURATION_BASE / 3);
@@ -323,4 +367,237 @@ fn a_drag_of_the_sidebar_edge_is_not_animated(cx: &mut TestAppContext) {
         MouseButton::Left,
         Modifiers::none(),
     );
+}
+
+/// Whether the session still holds the thread under the first message.
+fn thread_held(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> bool {
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.read_with(vcx, |s, _| s.state().threads.contains_key(&mid()))
+}
+
+/// Whether the session still holds the member list of the group.
+fn members_held(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> bool {
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.read_with(vcx, |s, _| {
+        s.group_state()
+            .user_group_members
+            .as_ref()
+            .is_some_and(|m| m.members.is_some())
+    })
+}
+
+fn thread_texts(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> Vec<String> {
+    let panel = view.read_with(vcx, |v, _| v.thread_panel().unwrap().clone());
+    panel.read_with(vcx, |p, cx| p.texts(cx))
+}
+
+/// Opens `panel`, closes it and stops half way through the slide out.
+fn mid_close(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
+    open(view, panel, vcx);
+    settle(vcx);
+    close(view, panel, vcx);
+    advance(vcx, DURATION_FAST / 2);
+    assert!(width(vcx, "side-panel") > px(0.0), "still sliding");
+}
+
+#[gpui::test]
+fn a_closing_thread_panel_keeps_its_messages(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    open(&view, Panel::Thread, vcx);
+    settle(vcx);
+    let panel = view.read_with(vcx, |v, _| v.thread_panel().unwrap().clone());
+    close(&view, Panel::Thread, vcx);
+    advance(vcx, DURATION_FAST / 2);
+    assert!(width(vcx, "side-panel") > px(0.0), "still sliding");
+    assert_eq!(
+        panel.read_with(vcx, |p, cx| p.texts(cx)),
+        ["hello", "a reply"]
+    );
+    settle(vcx);
+    assert!(!thread_held(&view, vcx), "released when the slide ends");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_closing_group_panel_keeps_its_members(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    mid_close(&view, Panel::Group, vcx);
+    assert!(members_held(&view, vcx));
+    settle(vcx);
+    assert!(!members_held(&view, vcx), "released when the slide ends");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn another_viewer_of_the_thread_keeps_it(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    // What a popped-out window of the same thread does.
+    session.update(vcx, |s, cx| s.open_thread(mid(), cx));
+    mid_close(&view, Panel::Thread, vcx);
+    settle(vcx);
+    assert!(thread_held(&view, vcx));
+}
+
+#[gpui::test]
+fn a_replaced_closing_panel_is_released(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    for (panel, held) in [
+        (Panel::Thread, thread_held as fn(&_, &mut _) -> bool),
+        (Panel::Group, members_held),
+    ] {
+        mid_close(&view, panel, vcx);
+        open(&view, Panel::Details, vcx);
+        assert!(!held(&view, vcx), "{panel:?}");
+        close(&view, Panel::Details, vcx);
+        settle(vcx);
+    }
+}
+
+#[gpui::test]
+fn reopening_a_closing_thread_shows_its_messages(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    mid_close(&view, Panel::Thread, vcx);
+    open(&view, Panel::Thread, vcx);
+    assert_eq!(thread_texts(&view, vcx), ["hello", "a reply"]);
+    settle(vcx);
+    assert_eq!(thread_texts(&view, vcx), ["hello", "a reply"]);
+    // Opened twice, one viewer: closing once lets go.
+    close(&view, Panel::Thread, vcx);
+    settle(vcx);
+    assert!(!thread_held(&view, vcx));
+}
+
+fn released_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
+    let (view, vcx) = window(cx);
+    vcx.update(|_, cx| set(cx));
+    open(&view, Panel::Thread, vcx);
+    close(&view, Panel::Thread, vcx);
+    assert!(!thread_held(&view, vcx));
+    open(&view, Panel::Group, vcx);
+    close(&view, Panel::Group, vcx);
+    assert!(!members_held(&view, vcx));
+}
+
+#[gpui::test]
+fn closed_panels_are_released_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    released_at_once(cx, |cx| cx.set_reduce_motion(true));
+}
+
+#[gpui::test]
+fn closed_panels_are_released_at_once_when_frozen(cx: &mut TestAppContext) {
+    released_at_once(cx, |cx| {
+        components::set_motion(cx, components::Motion::Frozen)
+    });
+}
+
+#[gpui::test]
+fn a_closing_thread_takes_no_keys(cx: &mut TestAppContext) {
+    let (view, p, vcx) = window_with(cx, 0);
+    open(&view, Panel::Thread, vcx);
+    settle(vcx);
+    let thread = view.read_with(vcx, |v, cx| {
+        v.thread_panel().unwrap().read(cx).composer().clone()
+    });
+    let main = view.read_with(vcx, |v, _| v.composer().unwrap().clone());
+    vcx.simulate_input("half reply");
+    close(&view, Panel::Thread, vcx);
+    advance(vcx, DURATION_FAST / 2);
+    assert!(width(vcx, "side-panel") > px(0.0), "still sliding");
+
+    vcx.simulate_input("abc");
+    assert_eq!(
+        main.read_with(vcx, |c, cx| c.draft_text(cx).text.to_string()),
+        "abc"
+    );
+    vcx.simulate_keystrokes("escape enter");
+    frame(vcx);
+    settle(vcx);
+
+    assert_eq!(
+        thread.read_with(vcx, |c, cx| c.draft_text(cx).text.to_string()),
+        "half reply"
+    );
+    assert!(
+        !p.calls().iter().any(|c| matches!(c, Call::Reply { .. })),
+        "nothing is sent from the closed thread"
+    );
+    let key = DraftKey {
+        conversation: cid("C1"),
+        thread: Some(mid().ts),
+    };
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    assert_eq!(
+        session.read_with(vcx, |s, _| s.draft(&key).map(|d| d.text.to_string())),
+        Some("half reply".to_string())
+    );
+}
+
+/// Lets `by` pass and draws only what asked to be drawn.
+fn tick(vcx: &mut VisualTestContext, by: Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_timeline_is_drawn_at_most_once_a_frame_of_a_slide(cx: &mut TestAppContext) {
+    let (view, vcx) = window(cx);
+    let timeline = view.read_with(vcx, |v, _| v.timeline().unwrap().clone());
+    let renders = |vcx: &mut VisualTestContext| timeline.read_with(vcx, |t, _| t.renders());
+    for _ in 0..2 {
+        view.update_in(vcx, |v, w, cx| v.toggle_details(w, cx));
+        vcx.run_until_parked();
+        let mut during = 0;
+        for _ in 0..DURATION_BASE.as_millis() / 16 {
+            let before = renders(vcx);
+            tick(vcx, Duration::from_millis(16));
+            let drawn = renders(vcx) - before;
+            assert!(drawn <= 1, "{drawn} renders in one frame");
+            during += drawn;
+        }
+        assert!(during > 0, "the slide draws the timeline");
+        tick(vcx, DURATION_BASE);
+        tick(vcx, Duration::from_millis(16));
+        let settled = renders(vcx);
+        for _ in 0..3 {
+            tick(vcx, Duration::from_millis(16));
+        }
+        assert_eq!(renders(vcx), settled, "none after the slide");
+    }
+}
+
+/// The top of the timeline row of message `ts`, if it is drawn.
+fn row_top(vcx: &mut VisualTestContext, ts: &'static str) -> Option<Pixels> {
+    vcx.debug_bounds(ts).map(|b| b.origin.y)
+}
+
+#[gpui::test]
+fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
+    let (view, _, vcx) = window_with(cx, 60);
+    let timeline = view.read_with(vcx, |v, _| v.timeline().unwrap().clone());
+    let at = vcx.debug_bounds("center-pane").unwrap().center();
+    vcx.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(400.0))),
+        ..Default::default()
+    });
+    frame(vcx);
+    assert!(!timeline.read_with(vcx, |t, _| t.is_at_bottom()));
+    let row: &'static str = (0..60)
+        .map(|i| &*format!("timeline-row-{}.000000", 1_700_000_200 + i).leak())
+        .find(|r| row_top(vcx, r).is_some_and(|y| y > px(150.0) && y < px(450.0)))
+        .expect("a row on screen");
+    let before = row_top(vcx, row);
+    for _ in 0..2 {
+        view.update_in(vcx, |v, w, cx| v.toggle_details(w, cx));
+        frame(vcx);
+        advance(vcx, DURATION_FAST / 2);
+        assert_eq!(row_top(vcx, row), before, "during");
+        settle(vcx);
+        assert_eq!(row_top(vcx, row), before, "after");
+    }
 }
