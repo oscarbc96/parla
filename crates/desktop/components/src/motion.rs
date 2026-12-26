@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, App};
+use gpui::{Animation, App, Window};
 use gpui_base::{Presence, Transition, TransitionId};
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
@@ -40,11 +40,65 @@ pub fn pop() -> Animation {
 /// [`exit`] timing while `open` changes, and finishes at once when [`still`].
 /// Call `.sample(window, cx)` and draw while `should_render()`.
 pub fn presence(id: impl Into<TransitionId>, open: bool, cx: &App) -> Presence {
-    let (duration, curve) = match open {
-        true => (DURATION_BASE, metrics::EASING_STANDARD),
-        false => (DURATION_FAST, metrics::EASING_EXIT),
+    Presence::new(id, open).transition(timing(open, false, cx))
+}
+
+/// How open the thing keyed by `id` is, from 0 to 1, as it follows `open`
+/// with [`timing`]. A change of mind mid-way reverses from where it is.
+pub fn openness(
+    id: impl Into<TransitionId>,
+    open: bool,
+    snap: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    follow(id, open, timing(open, snap, cx), window, cx)
+}
+
+/// [`openness`] with [`enter`]'s timing both ways: a width that collapses and
+/// comes back, such as the sidebar's, rather than something that leaves.
+pub fn collapse_openness(
+    id: impl Into<TransitionId>,
+    open: bool,
+    snap: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    follow(id, open, timing(true, snap, cx), window, cx)
+}
+
+fn follow(
+    id: impl Into<TransitionId>,
+    open: bool,
+    policy: Transition,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let target = if open { 1.0_f32 } else { 0.0 };
+    gpui_base::transition(id, target, policy, window, cx)
+}
+
+/// The timing of a value that moves, such as how open a panel is, for
+/// [`openness`]: [`enter`]'s while it opens, [`exit`]'s while it
+/// closes, and none when `snap` (a drag in progress) or [`still`].
+fn timing(opening: bool, snap: bool, cx: &App) -> Transition {
+    let (duration, curve) = if opening {
+        (DURATION_BASE, metrics::EASING_STANDARD)
+    } else {
+        (DURATION_FAST, metrics::EASING_EXIT)
     };
-    let duration = if still(cx) { Duration::ZERO } else { duration };
-    Presence::new(id, open)
-        .transition(Transition::new(duration).ease(move |t| metrics::cubic_bezier(curve, t)))
+    let duration = if snap || still(cx) {
+        Duration::ZERO
+    } else {
+        duration
+    };
+    // The bisection can end a hair short of 1, which would leave a closed
+    // panel drawn at almost no width.
+    Transition::new(duration).ease(move |t| {
+        if t < 1.0 {
+            metrics::cubic_bezier(curve, t)
+        } else {
+            1.0
+        }
+    })
 }

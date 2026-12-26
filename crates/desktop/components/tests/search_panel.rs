@@ -12,6 +12,7 @@ use components::{
 use domain::SearchSort;
 use domain::test_support::mid;
 use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use themes::metrics::{DURATION_BASE, DURATION_FAST};
 
 struct Src {
     queries: Vec<String>,
@@ -113,6 +114,8 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
+        // Panes move at once; the motion tests turn this off.
+        cx.set_reduce_motion(true);
     });
     let src = cx.new(|_| Src {
         queries: vec![],
@@ -938,4 +941,137 @@ fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppCon
         .filter(|(role, label)| role == "Image" && label == "Ana")
         .count();
     assert_eq!(avatars, 3, "one avatar node per context line");
+}
+
+fn with_hit(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Src>,
+    Entity<SearchPanel<Src>>,
+    &mut VisualTestContext,
+) {
+    let (src, view, vcx, _) = setup(cx);
+    find_hit(&src, &view, vcx);
+    (src, view, vcx)
+}
+
+/// Searches and gets one hit, which opens the context pane.
+fn find_hit(src: &Entity<Src>, view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+fn preview_width(vcx: &mut VisualTestContext) -> gpui::Pixels {
+    vcx.debug_bounds("search-context")
+        .map_or(gpui::px(0.0), |b| b.size.width)
+}
+
+fn step(vcx: &mut VisualTestContext, by: Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+fn close_context(view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |v, cx| v.close_context(cx));
+    step(vcx, Duration::ZERO);
+}
+
+#[gpui::test]
+fn the_context_pane_slides_out_and_stops(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = with_hit(cx);
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
+    step(vcx, DURATION_BASE + Duration::from_millis(1));
+    let full = preview_width(vcx);
+    assert!(full > gpui::px(0.0));
+    close_context(&view, vcx);
+    step(vcx, DURATION_FAST / 2);
+    let leaving = preview_width(vcx);
+    assert!(
+        leaving > gpui::px(0.0) && leaving < full,
+        "{leaving:?} {full:?}"
+    );
+    step(vcx, DURATION_FAST);
+    assert!(vcx.debug_bounds("search-context").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn context_closes_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
+    let (_src, view, vcx) = with_hit(cx);
+    vcx.update(|_, cx| set(cx));
+    step(vcx, Duration::ZERO);
+    close_context(&view, vcx);
+    assert!(vcx.debug_bounds("search-context").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_context_pane_closes_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    context_closes_at_once(cx, |cx| cx.set_reduce_motion(true));
+}
+
+#[gpui::test]
+fn the_context_pane_closes_at_once_when_frozen(cx: &mut TestAppContext) {
+    context_closes_at_once(cx, |cx| {
+        cx.set_reduce_motion(false);
+        components::set_motion(cx, components::Motion::Frozen)
+    });
+}
+
+#[gpui::test]
+fn the_context_pane_slides_in_and_stops(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
+    step(vcx, Duration::ZERO);
+    find_hit(&src, &view, vcx);
+    step(vcx, Duration::ZERO);
+    let first = preview_width(vcx);
+    step(vcx, DURATION_BASE / 2);
+    let half = preview_width(vcx);
+    step(vcx, DURATION_BASE);
+    step(vcx, Duration::from_millis(1));
+    let full = preview_width(vcx);
+    assert!(first < half && half < full, "{first:?} {half:?} {full:?}");
+    crate::common::assert_no_frames(vcx);
+}
+
+fn context_opens_at_once(cx: &mut TestAppContext, set: impl Fn(&mut gpui::App)) {
+    let (src, view, vcx, _) = setup(cx);
+    vcx.update(|_, cx| set(cx));
+    step(vcx, Duration::ZERO);
+    find_hit(&src, &view, vcx);
+    step(vcx, Duration::ZERO);
+    let first = preview_width(vcx);
+    assert!(first > gpui::px(0.0));
+    step(vcx, DURATION_BASE);
+    assert_eq!(preview_width(vcx), first, "full on the first frame");
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_context_pane_opens_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    context_opens_at_once(cx, |cx| cx.set_reduce_motion(true));
+}
+
+#[gpui::test]
+fn the_context_pane_opens_at_once_when_frozen(cx: &mut TestAppContext) {
+    context_opens_at_once(cx, |cx| {
+        cx.set_reduce_motion(false);
+        components::set_motion(cx, components::Motion::Frozen)
+    });
 }
