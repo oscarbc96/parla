@@ -5,7 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::gif_picker::{FakeGifSource, GifSources, GifTab, GifTabState};
+use components::gif_picker::fake::FakeGifSource;
+use components::gif_picker::{GifSources, GifTab, GifTabState};
 use components::motion::{self, Slide};
 use components::{Composer, ComposerSource, MenuKind, NotifyControls, NotifyMenu, SendLaterConfig};
 use domain::test_support::{cid, uid};
