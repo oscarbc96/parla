@@ -680,6 +680,52 @@ async fn a_passkey_signs_in_and_yields_an_authorisation_code() {
 }
 
 #[tokio::test]
+async fn a_passkey_sign_in_is_recorded_when_it_passes_and_when_it_fails() {
+    use crate::sign_in_records::{id_of, one, records};
+    use parla_server_ext::{Actor, Outcome};
+
+    let srv = start().await;
+    let mut a = alice_with_passkey(&srv).await;
+    let alice = user_id(&srv, "alice");
+    let before = records(&srv, "sign_in.completed").len();
+
+    // A credential nobody registered, then alice's own with a stale counter.
+    let mut stranger = Authn::new();
+    let st = Tab::open(&srv).await.passkey(&srv, &mut stranger).await.0;
+    assert_eq!(st, 401);
+    let r = one(&srv, "sign_in.failed");
+    assert_eq!(r.actor, Actor::System);
+    assert_eq!((&*r.target.kind, &*r.target.id), ("account", "unknown"));
+    assert_eq!(r.outcome, Outcome::Denied);
+    assert_eq!(id_of(&r, "method"), "passkey");
+    assert_eq!(id_of(&r, "reason"), "unknown_credential");
+    assert!(r.source_ip.is_some());
+
+    let mut clone = Authn {
+        key: a.key.clone(),
+        id: a.id.clone(),
+        count: 0,
+        uv: true,
+    };
+    let (st, j) = Tab::open(&srv).await.passkey(&srv, &mut a).await;
+    assert_eq!(st, 200, "{j}");
+    let ok = records(&srv, "sign_in.completed");
+    assert_eq!(ok.len(), before + 1, "{ok:?}");
+    let ok = ok.last().unwrap();
+    assert_eq!(ok.actor, Actor::User(alice.clone()));
+    assert_eq!(ok.target.id, alice);
+    assert_eq!(id_of(ok, "method"), "passkey");
+    assert!(ok.source_ip.is_some());
+
+    let st = Tab::open(&srv).await.passkey(&srv, &mut clone).await.0;
+    assert_eq!(st, 401);
+    let failed = records(&srv, "sign_in.failed");
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert_eq!(failed[1].target.id, alice);
+    assert_eq!(id_of(&failed[1], "reason"), "rejected");
+}
+
+#[tokio::test]
 async fn replays_and_cloned_authenticators_are_refused() {
     let srv = start().await;
     let mut a = alice_with_passkey(&srv).await;
