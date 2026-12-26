@@ -303,7 +303,7 @@ The app icon has a **Themed** style that reads the theme's `logo.*` colours.
 | `apps/web/web/boot.css:9` | Inter, then the system font | loader font | `font.family.ui` |
 | `apps/web/web/boot.css:19` to `:35`, `:56` to `:58` | 16, 480, 14, 24 and 2 px | loader sizes | `space.6`, `layout.loader-width`, `font.size.md`, `layout.loader-spinner` |
 | `apps/web/web/boot.css:38` | 0.9 s | loader spinner | `motion.duration.spin` |
-| `apps/web/call/web/style.css:5` to `:7` | `guest.light`, `guest.dark` and `guest.tile`, aliases of the built-in themes | guest call page colours, by the browser's light or dark; the call itself is always dark | none: not settable, see below |
+| `apps/web/call/web/style.css:5` to `:7` | `guest.light`, `guest.dark` and `guest.tile`, aliases of the built-in themes except `guest.tile.caption` (65% black) | guest call page colours, by the browser's light or dark; the call itself is always dark | none: not settable, see below |
 | `apps/web/call/web/style.css:8` onwards | rem and px sizes | guest page sizes | `guest.radius`, `guest.space` |
 | `crates/server/http/src/http/pages.css:5` to `:8` | the `theme.*` colours, high contrast included | the server's sign-in pages | none: not settable, see below |
 

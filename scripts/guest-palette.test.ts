@@ -87,6 +87,8 @@ describe("guest palette", () => {
     const got = Object.fromEntries([...body.matchAll(/--([a-z-]+):([^;]+)/g)].map((m) => [m[1], m[2].trim()]));
     const room = [...names.filter((name) => name !== "tile"), ...tileNames];
     expect(Object.keys(got).sort()).toEqual(room.sort());
+    // 65% black, or the mute mark loses contrast over a bright video.
+    expect(resolve("guest.tile.caption")).toBe("#000000a6");
     for (const name of room) {
       const path = tileNames.includes(name) ? `guest.tile.${name}` : `guest.dark.${name === "card" ? "bg" : name}`;
       expect([name, got[name]]).toEqual([name, resolve(path)]);

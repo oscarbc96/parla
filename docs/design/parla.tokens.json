@@ -488,7 +488,7 @@
       "tile": { "$value": "{theme.dark.viewer.bg}" }
     },
     "tile": {
-      "caption": { "$value": "{theme.dark.bg.overlay}" },
+      "caption": { "$value": "#000000a6", "$description": "Ground of a video tile caption, 65% black; not an alias: bg.overlay is too light for the mute mark." },
       "on-tile": { "$value": "{theme.dark.avatar.text}" },
       "avatar": { "$value": "{theme.light.accent.hover}" }
     }
