@@ -5,12 +5,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use components::GroupSource as _;
+use components::{GroupSource as _, TimelineSource as _};
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, DraftKey, MessageId, UserGroup};
 use gpui::{
-    Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    VisualTestContext, point, px, size,
+    Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TouchPhase, VisualTestContext, point, px, size,
 };
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -580,10 +580,12 @@ fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
     let (view, _, vcx) = window_with(cx, 60);
     let timeline = view.read_with(vcx, |v, _| v.timeline().unwrap().clone());
     let at = vcx.debug_bounds("center-pane").unwrap().center();
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.0), px(400.0))),
-        ..Default::default()
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
     });
     frame(vcx);
     assert!(!timeline.read_with(vcx, |t, _| t.is_at_bottom()));
