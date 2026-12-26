@@ -131,11 +131,6 @@ impl<T: Tag> CatchUpQueue<T> {
         next
     }
 
-    /// Whether a runner is taking jobs.
-    pub fn is_running(&self) -> bool {
-        self.running
-    }
-
     /// Drops every pending job and the running flag (the session closed).
     pub fn clear(&mut self) {
         self.pending.clear();
