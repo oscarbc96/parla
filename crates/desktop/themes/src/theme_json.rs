@@ -217,7 +217,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         text_subtle: color(t, "text_subtle"),
         mention_text: color(t, "mention_text"),
         accent_soft_text: color(t, "accent_soft_text"),
-        on_success: None,
+        on_success: color(t, "on_success"),
         border_subtle: color(t, "border_subtle"),
         success_soft: color(t, "success_soft"),
         warning_soft: color(t, "warning_soft"),
@@ -325,6 +325,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("parla.accent_soft_text", t.accent_soft_text),
         ("parla.border_subtle", t.border_subtle),
         ("parla.success_soft", t.success_soft),
+        ("parla.on_success", t.on_success),
         ("parla.warning_soft", t.warning_soft),
         ("parla.danger_soft", t.danger_soft),
         ("parla.info", t.info),
@@ -395,7 +396,13 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let mut style = Vec::new();
     let mut parla = Vec::new();
     let mut syntax = Vec::new();
+    // Follows `text.on_accent` until a file sets it or the editor edits it.
+    let derived = theme.parla_overrides().on_success.is_none()
+        && !edits.iter().any(|(k, _)| *k == "parla.on_success");
     for (key, v) in &entries {
+        if derived && *key == "parla.on_success" {
+            continue;
+        }
         let hex = value(key, *v);
         if let Some(rest) = key.strip_prefix("parla.") {
             parla.push(format!("          \"{rest}\": \"{hex}\""));
