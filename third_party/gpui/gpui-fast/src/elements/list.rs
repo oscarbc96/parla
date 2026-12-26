@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: the rows of a reset list do not linger.
 //! A list element that can be used to render a large number of differently sized elements
 //! efficiently. Clients of this API need to ensure that elements outside of the scrolled
 //! area do not change their height for this element to function correctly. If your elements
@@ -1688,7 +1689,9 @@ impl Element for List {
         cx: &mut App,
     ) -> ListPrepaintState {
         let state = &mut *self.state.0.borrow_mut();
-        state.reset = false;
+        if std::mem::take(&mut state.reset) {
+            crate::fast::layout::forget_rows_of_reset_list(window);
+        }
 
         let mut style = Style::default();
         style.refine(&self.style);
