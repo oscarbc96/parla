@@ -250,7 +250,10 @@ fn the_sidebar_collapses_and_reopens_clipped_not_reflowed(cx: &mut TestAppContex
     );
     assert_eq!(width(vcx, "sidebar-content"), LAYOUT_SIDEBAR - px(1.0));
     // It collapses over `base`, not the `fast` of something that leaves.
-    advance(vcx, DURATION_FAST - DURATION_BASE / 3 + Duration::from_millis(10));
+    advance(
+        vcx,
+        DURATION_FAST - DURATION_BASE / 3 + Duration::from_millis(10),
+    );
     assert!(width(vcx, "workspace-sidebar") > px(0.0));
     settle(vcx);
     assert!(vcx.debug_bounds("workspace-sidebar").is_none());

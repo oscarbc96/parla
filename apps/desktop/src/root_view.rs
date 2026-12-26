@@ -7442,15 +7442,18 @@ impl Render for RootView {
             let body = titlebar::body(div().size_full().child(view));
             if !panel_open {
                 // What it showed is already closed: it takes no more clicks.
-                panel.relative().overflow_hidden().child(
-                    div()
-                        .flex_none()
-                        .w(width - px(1.0))
-                        .h_full()
-                        .opacity(openness)
-                        .child(body),
-                )
-                .child(div().absolute().top_0().left_0().size_full().occlude())
+                panel
+                    .relative()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(width - px(1.0))
+                            .h_full()
+                            .opacity(openness)
+                            .child(body),
+                    )
+                    .child(div().absolute().top_0().left_0().size_full().occlude())
             } else if openness < 1.0 {
                 // Laid out at its final width and clipped, fading in.
                 panel.overflow_hidden().child(
