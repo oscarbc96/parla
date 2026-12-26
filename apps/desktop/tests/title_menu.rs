@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, uid};
 use domain::{Capabilities, ConversationKind};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use parla::session::WorkspaceSession;
@@ -288,4 +288,62 @@ async fn the_previews_entry_collapses_and_expands(cx: &mut TestAppContext) {
     let sel = entry(&view, cx, "Expand previews");
     click(cx, sel);
     assert!(!s.read_with(cx, |s, _| s.previews_collapsed(&cid("C1"))));
+}
+
+/// A picked entry closes the menu over its fade: it stays drawn, is no longer
+/// a menu to assistive technology, then goes, with the focus on the composer.
+#[gpui::test]
+async fn a_picked_menu_fades_out_and_goes(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = start(cx, false, "C1").await;
+    open_menu(&view, cx);
+    settle(cx);
+    assert!(menu_nodes(cx) > 0, "open");
+    // Details, Star.
+    cx.simulate_keystrokes("down down enter");
+    frames(cx);
+    assert!(view.read_with(cx, |v, _| v.notify_menu().is_none()));
+    assert!(cx.debug_bounds("notify-menu").is_some(), "leaving");
+    assert_eq!(menu_nodes(cx), 0, "leaving");
+    settle(cx);
+    assert!(cx.debug_bounds("notify-menu").is_none(), "gone");
+    cx.update(|window, cx| {
+        let composer = view.read(cx).composer().expect("composer").clone();
+        assert!(composer.read(cx).focus_handle(cx).is_focused(window));
+    });
+    cx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    frames(cx);
+    assert_eq!(cx.update(|w, cx| w.simulate_next_frame(cx)), 0);
+}
+
+/// Past the popup fade.
+fn settle(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1));
+    frames(cx);
+}
+
+/// The menu and menu item nodes in the accessibility tree.
+fn menu_nodes(cx: &mut VisualTestContext) -> usize {
+    if !cx.update(|w, _| w.is_a11y_active()) {
+        cx.simulate_accessibility_activation();
+    }
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    let json = cx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .filter(|n| {
+            n["aria"]["role"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("Menu") && r != "MenuBar")
+        })
+        .count()
 }
