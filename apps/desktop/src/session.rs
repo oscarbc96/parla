@@ -417,6 +417,9 @@ pub struct WorkspaceSession {
     /// Bumped whenever something a timeline shows changes besides its window
     /// (see [`TimelineSource::shown_rev`]).
     timeline_rev: u64,
+    /// The conversation of this workspace whose live call this device is in,
+    /// as the call manager last told it.
+    pub(crate) call_here: Option<(ConversationId, components::LiveCallHere)>,
     /// [`conversations_digest`] when `timeline_rev` last moved for a
     /// conversations change.
     conversations_digest: u64,
@@ -641,6 +644,9 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let window = message_window(provider.workspace(), cx);
+        // A session replaced during a call starts with that call; later
+        // changes come from the call manager.
+        let call_here = crate::call_manager::CallManager::here_in(provider.workspace(), cx);
         let send_ledger = crate::send_ledger::SendLedger::default();
         let ledger_owner = send_ledger.attach(provider.workspace());
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
@@ -745,6 +751,7 @@ impl WorkspaceSession {
             directory_people: Vec::new(),
             members_rev: 0,
             timeline_rev: 0,
+            call_here,
             conversations_digest: 0,
             member_log: std::collections::VecDeque::new(),
             member_log_floor: 0,
@@ -5177,6 +5184,13 @@ impl TimelineSource for WorkspaceSession {
 
     fn has_live_call(&self, c: &ConversationId) -> bool {
         self.state.live_calls.contains_key(c)
+    }
+
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        match &self.call_here {
+            Some((here, how)) if here == c => *how,
+            _ => components::LiveCallHere::Out,
+        }
     }
 
     fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {

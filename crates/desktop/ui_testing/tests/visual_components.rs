@@ -727,6 +727,7 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
+    live_call_card_in_call,
     call_bar_live,
     call_bar_connecting,
     call_bar_people,

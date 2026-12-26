@@ -151,7 +151,7 @@ pub use call_bar::{
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
     pending_label, pending_people,
 };
-pub use call_card::{CallAction, CallNode, call_node};
+pub use call_card::{CallAction, CallNode, LiveCallHere, call_node};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,

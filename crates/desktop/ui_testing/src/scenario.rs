@@ -1062,6 +1062,19 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
     s
 }
 
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The bar counts the same three people as the card.
+    s.call = call_bar("live_call_card_in_call", true)
+        .call
+        .map(|c| components::CallBarModel {
+            participants: 3,
+            ..c
+        });
+    s
+}
+
 /// A live native call: the people as avatars with the speaker ringed and
 /// named, a share Parla cannot show (Open in browser) and the device picker,
 /// closed or `open`.
@@ -8457,6 +8470,7 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
+        live_call_card_in_call(),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
         call_bar_native("call_bar_people", None),
