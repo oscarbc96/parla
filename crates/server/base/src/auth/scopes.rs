@@ -181,11 +181,11 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("w/admin/link-previews", "admin", "admin"),
     ("w/leave", "-", "chat_write"),
     ("w/settings", "channels_read", "admin"),
-    ("w/exports", "files_read", "chat_write"),
-    ("w/exports/{id}", "files_read", "-"),
-    ("w/export-schedules", "files_read", "chat_write"),
-    ("w/export-schedules/{id}", "-", "chat_write"),
-    ("w/exports/{id}/link", "-", "chat_write"),
+    ("w/exports", "admin", "admin"),
+    ("w/exports/{id}", "admin", "-"),
+    ("w/export-schedules", "admin", "admin"),
+    ("w/export-schedules/{id}", "-", "admin"),
+    ("w/exports/{id}/link", "-", "admin"),
     ("w/integration-log", "admin", "-"),
     ("w/members/{u}/sign-ins", "users_read", "-"),
     ("w/app-grants", "admin", "-"),
@@ -209,13 +209,13 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("w/webhooks/{id}/rotate", "-", "admin"),
     ("w/bots", "users_read", "chat_write"),
     ("w/bots/{id}", "users_read", "chat_write"),
-    ("w/bots/{id}/takeover", "-", "chat_write"),
+    ("w/bots/{id}/takeover", "-", "admin"),
     ("w/bots/{id}/tokens", "users_read", "chat_write"),
     ("w/bots/{id}/tokens/{tid}", "-", "chat_write"),
     ("w/bots/{id}/tokens/{tid}/rotate", "-", "chat_write"),
-    ("w/link-domains", "users_read", "-"),
+    ("w/link-domains", "admin", "-"),
     ("w/bots/{id}/link-domains", "users_read", "chat_write"),
-    ("w/bots/{id}/link-domains/{d}/approve", "-", "chat_write"),
+    ("w/bots/{id}/link-domains/{d}/approve", "-", "admin"),
     ("w/email-addresses", "channels_read", "channels_manage"),
     ("w/email-addresses/{id}", "-", "channels_manage"),
     // ---- conversations and messages
@@ -345,8 +345,8 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("w/reminders/{id}", "-", "reminders_write"),
     ("w/reminders/{id}/complete", "-", "reminders_write"),
     ("w/reminders/{id}/snooze", "-", "reminders_write"),
-    ("w/auto-replies", "channels_read", "chat_write"),
-    ("w/auto-replies/{id}", "-", "chat_write"),
+    ("w/auto-replies", "channels_read", "admin"),
+    ("w/auto-replies/{id}", "-", "admin"),
     // ---- people
     ("w/members", "users_read", "-"),
     ("w/members/{u}/profile", "users_read", "-"),
@@ -357,7 +357,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("w/user-groups/{id}/members/{u}", "-", "usergroups_write"),
     // ---- files, previews, emoji
     ("w/files", "-", "files_write"),
-    ("w/storage", "files_read", "-"),
+    ("w/storage", "admin", "-"),
     ("w/files/{f}", "files_read", "files_write"),
     ("w/files/{f}/upload/{t}", "-", "public"),
     ("w/files/{f}/complete", "-", "files_write"),
@@ -438,7 +438,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("w/workflows/{id}", "channels_read", "workflow_steps"),
     ("w/workflows/{id}/publish", "-", "workflow_steps"),
     ("w/workflows/{id}/unpublish", "-", "workflow_steps"),
-    ("w/workflows/{id}/takeover", "-", "workflow_steps"),
+    ("w/workflows/{id}/takeover", "-", "admin"),
     ("w/workflows/{id}/run", "-", "workflow_steps"),
     ("w/workflows/{id}/webhook/rotate", "-", "workflow_steps"),
     ("w/workflows/{id}/versions", "channels_read", "-"),
@@ -467,37 +467,33 @@ fn is_param(s: &str) -> bool {
 }
 
 /// How well `pattern` fits `seg` (the number of literal segments that match),
-/// or `None` when it does not fit.
+/// or `None` when it does not fit. It allocates nothing: every request of a
+/// browser session goes through the table.
 fn fit(pattern: &str, seg: &[&str]) -> Option<usize> {
-    let mut want: Vec<&str> = vec![];
-    for (i, p) in pattern.split('/').enumerate() {
-        if i == 0 && p == "w" {
-            want.push("v1");
-            want.push("workspaces");
-            want.push("{w}");
-        } else {
-            want.push(p);
-        }
-    }
-    if want.len() != seg.len() {
-        return None;
-    }
-    let mut score = 0;
-    for (p, s) in want.iter().zip(seg) {
+    let (pattern, mut score, seg) = match (pattern.strip_prefix("w/"), seg) {
+        (Some(rest), ["v1", "workspaces", _, seg @ ..]) => (rest, 2, seg),
+        (Some(_), _) => return None,
+        (None, _) => (pattern, 0, seg),
+    };
+    let mut seg = seg.iter();
+    for p in pattern.split('/') {
+        let s = seg.next()?;
         if is_param(p) {
             continue;
         }
-        if p == s {
-            score += 1;
-        } else {
+        if p != *s {
             return None;
         }
+        score += 1;
     }
-    Some(score)
+    seg.next().is_none().then_some(score)
 }
 
+/// A row of [`TABLE`].
+pub type Row = (&'static str, &'static str, &'static str);
+
 /// The table row for `path`: the best fitting pattern.
-pub fn row_for(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
+pub fn row_for(path: &str) -> Option<Row> {
     let seg = segments(path);
     TABLE
         .iter()
@@ -506,21 +502,64 @@ pub fn row_for(path: &str) -> Option<(&'static str, &'static str, &'static str)>
         .map(|(_, r)| r)
 }
 
-/// What a request needs, from its method and path. A route missing from the
-/// table needs `admin` (the table test keeps that from happening).
-pub fn need(method: &Method, path: &str) -> Need {
-    let read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+fn need_in(method: &Method, (pattern, r, w): Row) -> Need {
     // Deleting a conversation stays an administration action.
-    if *method == Method::DELETE && matches!(row_for(path), Some(("w/conversations/{c}", _, _))) {
+    if *method == Method::DELETE && pattern == "w/conversations/{c}" {
         return Need::Admin;
     }
-    let Some((_, r, w)) = row_for(path) else {
-        return Need::Admin;
-    };
+    let read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
     match need_of(if read { r } else { w }) {
         Need::NoSuch => Need::Admin,
         n => n,
     }
+}
+
+/// What a request needs, from its method and path. A route missing from the
+/// table needs `admin` (the table test keeps that from happening).
+pub fn need(method: &Method, path: &str) -> Need {
+    row_for(path).map_or(Need::Admin, |row| need_in(method, row))
+}
+
+/// `admin` calls of the table that a member may make for what is theirs, by
+/// method and pattern. A session without the `admin` scope is let through, and
+/// the handler refuses an administrator there or has the store count them as a
+/// member.
+const MEMBERS_OWN: &[(&str, &str)] = &[
+    ("POST", "v1/admin/workspaces"),
+    ("POST", "v1/admin/invites/{id}/resend"),
+    ("POST", "w/admin/invites"),
+    ("DELETE", "w/app-grants/{id}"),
+    ("GET", "w/integrations"),
+    ("DELETE", "w/integrations/{id}"),
+    ("GET", "w/integrations/requests"),
+    ("POST", "w/integrations/requests"),
+    ("POST", "w/webhooks"),
+    ("PATCH", "w/webhooks/{id}"),
+    ("DELETE", "w/webhooks/{id}"),
+    ("POST", "w/webhooks/{id}/rotate"),
+];
+
+/// Rows with a scope of their own for bots and personal tokens, where a person
+/// signed in is always administering.
+const PEOPLE_ADMINISTER: &[&str] = &[
+    "w/subscriptions",
+    "w/subscriptions/{id}",
+    "w/subscriptions/{id}/rotate",
+];
+
+/// Whether a session (which has no named scopes: `chat`, or `chat admin`)
+/// needs `admin` for a request. The role is checked besides, by the store. A
+/// path that is not in the table is an extension's, which decides for itself.
+pub fn session_needs_admin(method: &Method, path: &str) -> bool {
+    let Some(row) = row_for(path) else {
+        return false;
+    };
+    let verb = match *method {
+        Method::HEAD => "GET",
+        _ => method.as_str(),
+    };
+    PEOPLE_ADMINISTER.contains(&row.0)
+        || (need_in(method, row) == Need::Admin && !MEMBERS_OWN.contains(&(verb, row.0)))
 }
 
 /// Whether a principal's scope string allows a request that needs `need`.
@@ -677,6 +716,42 @@ mod tests {
             "/v1/workspaces/w_1/conversations/c_1/messages",
         );
         assert_eq!(n, Need::Scope("history_read"));
+    }
+
+    #[test]
+    fn a_session_needs_admin_for_administration_only() {
+        let w = |rest: &str| format!("/v1/workspaces/w_1/{rest}");
+        for (m, path) in [
+            (Method::POST, w("groups")),
+            (Method::GET, w("storage")),
+            (Method::HEAD, w("storage")),
+            (Method::DELETE, w("conversations/c_1")),
+            (Method::GET, w("subscriptions")),
+            (Method::POST, w("subscriptions/s_1/rotate")),
+            (Method::GET, "/v1/admin/workspaces".into()),
+            // A method the table does not name is refused, not let through.
+            (Method::POST, w("integration-log")),
+        ] {
+            assert!(session_needs_admin(&m, &path), "{m} {path}");
+        }
+        for (m, path) in [
+            (Method::GET, w("groups")),
+            (Method::PATCH, w("conversations/c_1")),
+            (Method::HEAD, w("integrations")),
+            (Method::POST, "/v1/admin/workspaces".into()),
+            // An extension's own route.
+            (Method::POST, w("billing/plan")),
+        ] {
+            assert!(!session_needs_admin(&m, &path), "{m} {path}");
+        }
+        for (m, pattern) in MEMBERS_OWN {
+            let row = TABLE.iter().find(|r| r.0 == *pattern).unwrap();
+            let m = Method::from_bytes(m.as_bytes()).unwrap();
+            assert_eq!(need_in(&m, *row), Need::Admin, "{m} {pattern}");
+        }
+        for p in PEOPLE_ADMINISTER {
+            assert!(TABLE.iter().any(|r| r.0 == *p), "{p}");
+        }
     }
 
     /// Every durable event kind has a socket scope, and a token with the

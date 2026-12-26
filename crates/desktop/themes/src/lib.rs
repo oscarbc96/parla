@@ -13,6 +13,7 @@ mod load;
 pub mod metrics;
 mod model;
 mod parla_tokens;
+mod syntax;
 mod theme_json;
 mod typography;
 
@@ -28,6 +29,7 @@ pub use model::{
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
 pub use typography::{
     DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, FontSize, Fonts,

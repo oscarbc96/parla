@@ -185,6 +185,28 @@ La nansa de la barra de desplaçament d'un missatge llarg a l'editor és
 arrodonida i fa servir els colors `scrollbar.thumb.background` i
 `scrollbar.thumb.hover_background` del tema.
 
+Els colors del codi surten del bloc `syntax`. Les classes són `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` i `attribute`. Cadascuna admet un
+`color`, un `font_style` (`normal`, `italic` o `oblique`) i un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una classe que no defineixis es dibuixa en el color del text, amb una
+excepció: una constant, propietat o atribut que Parla ja dibuixava com a tipus,
+funció o cadena es continua dibuixant com aquesta classe (el seu color, estil i
+gruix de lletra) en tot allò que no defineixis. Els comentaris van en cursiva tret
+que defineixis `font_style`, excepte al redactor de missatges, on van rectes si
+no el defineixes. El ressaltat de codi és senzill, així que no troba
+totes les paraules de cada classe.
+
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold i Bold) i JetBrains Mono (Regular, Medium i Bold) venen amb Parla, així que les fonts
@@ -257,7 +279,8 @@ Un camp que no és un color hexadecimal es marca en vermell i no s'aplica.
 **Previsualització** dibuixa una finestra petita amb els colors nous; **JSON**
 mostra el fitxer que escriu Desa, amb els teus canvis ressaltats.
 
-**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color, i
+**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color (una classe de `syntax` posterior a `type` sense
+definir s'omet, perquè segueixi el color del text), i
 el fa el teu tema per a aquella aparença. Un tema integrat es desa com una còpia
 anomenada `<nom> (personalitzat)`; una còpia que ja has desat s'actualitza.
 **Restableix** descarta els canvis sense desar. La fletxa de dalt torna a

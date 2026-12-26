@@ -250,6 +250,25 @@ for 60 seconds. It differs in four ways.
 The desktop client requests `chat admin`; the server grants what the user's
 role allows and returns the granted scope.
 
+An administration call needs both the role and the `admin` scope, on every kind
+of token. A session without the scope (a browser's is `chat`) is `403 forbidden`
+with `detail.scope` `admin`, whatever the user's role. Besides §11 these are
+administration: deciding invite and app requests, app clients, the list of
+members' app grants and the integration log, another member's sign-ins, link
+previews and link domains, conversation groups, deleting a conversation,
+automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
+person, event subscriptions. Where a member may do the same for what is theirs
+(webhooks, installed apps, app requests, revoking an app grant, creating a
+workspace, setting an app's link domains, setting a conversation's retention),
+an administrator without the scope counts as a member. Moderating a conversation
+one is in (removing a member, a message or somebody in a call) needs the role alone, and
+so do the policies of what a member may do (archiving, custom emoji, creating
+bots). Known limits: managing another member's bots, bot tokens, commands and
+workflows, the lists of webhooks, invite requests and posting addresses, and an
+install through the consent page still check the role alone. A member the
+`invite_workspace` policy lets invite does so with any session; an administrator
+needs the scope for it.
+
 #### 5.3.1 Named scopes (capability `named_scopes`)
 
 Bot tokens, integration clients and personal access tokens carry fine-grained
@@ -387,8 +406,8 @@ the user's devices as `{ id, name, kind, created, last_seen, current }`; `DELETE
   a session near its end cannot leave a token that outlives the cap. Bot and
   integration tokens are made by admins on their own routes and are not
   affected.
-- **Admin tokens.** `admin` needs a creator who is an owner or admin of some
-  workspace (`403`, `detail.scope` `admin`) and the organisation setting
+- **Admin tokens.** `admin` needs a session with the `admin` scope and a creator who is
+  an owner or admin of some workspace (`403`, `detail.scope` `admin`) and the organisation setting
   `allow_admin_tokens`, off by default (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (organisation owners,
   scope `admin`) read and change `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. A token is only as strong as its user: an
@@ -1152,7 +1171,8 @@ Conversation rules.
   conversation are kept (1 to 36500; `null` means the workspace default). It
   needs the permission `set_conversation_retention` (§11; `admins` by
   default, `403` with `detail.policy` `set_conversation_retention`
-  otherwise, and in `policies.can`). `conversation_updated` carries the value
+  otherwise, and in `policies.can`); an administrator whose token has no
+  `admin` scope counts as a member here. `conversation_updated` carries the value
   in the conversation's `policies.retention_days`; the purge (§9.4.1) already
   honours it.
 - **Delete.** `DELETE /conversations/{c}` (owner or admin, `204`) removes the
@@ -3243,9 +3263,12 @@ An app asks to unfurl links on domains an admin approved.
 - `PUT /bots/{id}/link-domains` with `{ domains }` replaces the app's domains
   (the bot itself, its owner or an admin; at most 10, else `413`). A domain is
   a plain lower-case host name of two or more labels (`docs.example.com`; no
-  wildcard, port, scheme or address, else `400`). A list written by an admin
-  is `approved` at once; any other waits as `pending` until an admin calls
-  `POST /bots/{id}/link-domains/{domain}/approve` (`403` for anyone else).
+  wildcard, port, scheme or address, else `400`). A new domain is
+  `approved` at once when an admin whose token has the `admin` scope writes the
+  list; any other (an admin's `chat` session included) waits as `pending` until
+  an admin calls `POST /bots/{id}/link-domains/{domain}/approve` (`403` for
+  anyone else, and without the scope). A domain already in the list keeps its
+  state.
   `GET /bots/{id}/link-domains` lists them with their `state`, and
   `GET /link-domains` (admins) lists the whole workspace. A domain matches the
   host itself and its subdomains.
@@ -4405,7 +4428,8 @@ only through the OAuth exchange, with scopes never wider than were granted:
 people cannot mint or rotate its tokens (`403`). Only an admin or the original
 installer reinstalls an integration, and only an admin widens its scopes. A code
 redeemed twice revokes the token it issued. `/workspaces/{w}/integrations/...`
-needs the `admin` scope on a personal access token (and so does approving or
+needs the `admin` scope on a personal access token, and a session needs it for
+what is not its member's own (§5.3) (and so does approving or
 denying an invite request; listing one's own and submitting stay `read` and
 `write`). The consent form carries a hidden `req` field, a digest of the
 request it shows (client, redirect, scopes, state, challenge): `allow` and
@@ -4958,7 +4982,7 @@ leaves the server through one.
   the member, to organisation owners and to an admin of `w` who outranks the
   member in every workspace they are in (the account rule of §11); `403`
   otherwise, `404` for someone not in `w`. A user token (§9.13a) cannot read
-  either, and a personal or bot token reads another member's only with the
+  either, and any other token reads another member's only with the
   `admin` scope.
 - **Integration log.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (workspace admins, scope `admin`) lists `{ id, at, actor, kind, target: {

@@ -33,7 +33,6 @@ use components::controls::{on_activate_app, ring};
 use components::media_viewer::{Gallery, ViewerItem};
 use components::plugin_web::WebBody;
 use components::settings_controls::{segment, segmented_group};
-use components::snippet_highlight::Class;
 use components::text_input::{TextInput, TextInputEvent};
 use components::{Icon, IconName};
 use domain::{FileRef, ImageRef, MessageId};
@@ -130,10 +129,10 @@ struct Line {
 }
 
 /// The colours a built line depends on; a theme or accent change rebuilds.
-type Palette = [Hsla; 9];
+type Palette = ([Hsla; 9], themes::Syntax);
 
 fn palette(colors: &ThemeColors, t: &ParlaTokens) -> Palette {
-    [
+    let colours = [
         colors.text,
         t.code_keyword,
         t.code_string,
@@ -143,7 +142,8 @@ fn palette(colors: &ThemeColors, t: &ParlaTokens) -> Palette {
         t.code_type,
         t.signal_soft,
         t.signal,
-    ]
+    ];
+    (colours, t.syntax)
 }
 
 /// Drawn lines by index, bounded to [`LINE_CACHE_MAX`].
@@ -1197,27 +1197,12 @@ impl CodeViewer {
         }
         let doc = self.doc.as_ref()?;
         let drawn = doc.drawn_line(ix);
-        let color = |c: Class| match c {
-            Class::Keyword => p[1],
-            Class::String => p[2],
-            Class::Function => p[3],
-            Class::Comment => p[4],
-            Class::Number => p[5],
-            Class::Type => p[6],
-        };
+        let (p, styles) = p;
+        let known = [p[1], p[2], p[3], p[4], p[5], p[6]];
         let syntax: Vec<(Range<usize>, HighlightStyle)> = doc
             .spans(ix)
             .into_iter()
-            .map(|(r, c)| {
-                (
-                    r,
-                    HighlightStyle {
-                        color: Some(color(c)),
-                        font_style: (c == Class::Comment).then_some(gpui::FontStyle::Italic),
-                        ..Default::default()
-                    },
-                )
-            })
+            .filter_map(|(r, c)| Some((r, c.drawn_style(styles, known, true)?)))
             .collect();
         let current = self.find.current();
         let marks: Vec<(Range<usize>, HighlightStyle)> = self

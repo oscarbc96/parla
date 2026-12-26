@@ -139,6 +139,8 @@ pub struct ParlaTokens {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Styles of every syntax class; unset classes keep the default look.
+    pub syntax: crate::syntax::Syntax,
 }
 
 /// Reads the `parla` extension object of `theme`, falling back to interface tokens:
@@ -227,6 +229,7 @@ pub(crate) fn resolve(
         code_comment: o.code_comment.unwrap_or(colors.text_muted),
         code_number: o.code_number.unwrap_or(status.warning),
         code_type: o.code_type.unwrap_or(status.error),
+        syntax: o.syntax,
     }
 }
 

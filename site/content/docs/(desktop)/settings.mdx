@@ -176,6 +176,26 @@ The scrollbar thumb of a long message in the composer is rounded and uses the
 theme's `scrollbar.thumb.background` and `scrollbar.thumb.hover_background`
 colours.
 
+Code colours come from the `syntax` block. The classes are `keyword`, `string`,
+`function`, `comment`, `number`, `type`, `variable`, `property`, `operator`,
+`punctuation`, `constant`, `tag` and `attribute`. Each takes a `color`, a
+`font_style` (`normal`, `italic` or `oblique`) and a `font_weight` (100 to 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+A class you leave out draws in the text colour, with one exception: a
+constant, property or attribute that Parla already drew as a type, a function or
+a string is still drawn as that class (its colour, font style and weight) for
+whatever you leave unset. Comments are italic unless you set `font_style`,
+except in the composer, where they are upright unless you set it.
+The code highlighter is a simple one, so it does not find every word of a class.
+
 The font and avatar controls write `ui_font_family`, `ui_font_size`,
 `buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) and
 JetBrains Mono (Regular, Medium and Bold) ship with Parla, so the default interface and code
@@ -247,7 +267,8 @@ the new colours; **JSON** shows the file that Save writes, with your changes
 highlighted.
 
 **Save** writes the theme as `themes/<name>.json`, with every colour key filled
-in, and makes it your theme for that appearance. A built-in theme is saved as a
+in (an unset `syntax` class past `type` is left out, so it keeps following the
+text colour), and makes it your theme for that appearance. A built-in theme is saved as a
 copy named `<name> (custom)`; a copy you saved before is updated in place.
 **Reset** drops your unsaved changes. The arrow at the top goes back to
 Appearance.

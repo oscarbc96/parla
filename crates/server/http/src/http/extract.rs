@@ -125,6 +125,16 @@ impl Authed {
         }
     }
 
+    /// Whether the caller is a person signed in, and not a personal or bot
+    /// token or an app's user token (those are checked by their named scopes).
+    fn is_session(&self) -> bool {
+        !self
+            .principal
+            .device_id
+            .starts_with(crate::auth::pat::ID_PREFIX)
+            && !self.is_user_token()
+    }
+
     /// Whether the caller is an app acting for a member (a user token).
     pub fn is_user_token(&self) -> bool {
         self.principal
@@ -281,7 +291,17 @@ impl Authed {
                         .with_detail(serde_json::json!({ "scope": name })));
                     }
                 }
-                Ok(Self { org, principal })
+                let auth = Self { org, principal };
+                // A person's own session: administration needs the `admin`
+                // scope here, for every route of the table, and the role in
+                // the store. A browser's session is `chat` whatever the role.
+                if auth.is_session()
+                    && !auth.has_scope("admin")
+                    && crate::auth::scopes::session_needs_admin(method, path)
+                {
+                    return Err(ApiError::needs_admin_scope());
+                }
+                Ok(auth)
             }
             Err(AuthError::Invalid) => Err(ApiError::unauthenticated("The token is not valid.")),
             Err(AuthError::Expired) => Err(ApiError::new(

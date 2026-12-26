@@ -621,6 +621,15 @@ struct LooksKey {
 }
 
 impl FormatCache {
+    pub(super) fn syntax_ranges(&self) -> Vec<Range<usize>> {
+        self.format
+            .iter()
+            .flat_map(|f| &f.looks)
+            .filter(|l| matches!(l.look, Look::Syntax(_)))
+            .map(|l| l.range.clone())
+            .collect()
+    }
+
     /// Whether the code font the looks were built with is no longer the setting.
     pub(super) fn code_font_changed(&self, cx: &App) -> bool {
         self.looks
@@ -706,6 +715,7 @@ impl Format {
             }
         }
         // After the block's own look, so a token's colour wins.
+        let known = crate::rich_text::class_colors(&colors);
         let mut blocks = Vec::new();
         for r in i.styles().ranges(StyleKind::CodeBlock) {
             let block = &i.text()[r.clone()];
@@ -722,6 +732,10 @@ impl Format {
             let mut at = r.start;
             for line in block.split('\n').take(crate::snippet::MAX_LINES) {
                 for (s, class) in crate::snippet_highlight::highlight(language, line) {
+                    // An unset class would cut a run that looks like its neighbours.
+                    if class.drawn_style(&colors.syntax, known, false).is_none() {
+                        continue;
+                    }
                     looks.push(LookRange {
                         range: display.disp(at + s.start)..display.disp(at + s.end),
                         look: Look::Syntax(class),
@@ -784,7 +798,14 @@ impl Format {
                 Look::Style(StyleKind::CodeBlock) => code = true,
                 Look::Style(StyleKind::Quote) => run.color = c.muted,
                 Look::Mention => mention = true,
-                Look::Syntax(class) => run.color = crate::rich_text::class_color(class, c),
+                Look::Syntax(class) => {
+                    let known = crate::rich_text::class_colors(c);
+                    if let Some(style) = class.drawn_style(&c.syntax, known, false) {
+                        run.color = style.color.unwrap_or(run.color);
+                        run.font.style = style.font_style.unwrap_or(run.font.style);
+                        run.font.weight = style.font_weight.unwrap_or(run.font.weight);
+                    }
+                }
             }
         }
         if code {

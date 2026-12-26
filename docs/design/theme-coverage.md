@@ -1,10 +1,10 @@
 # Theme coverage: what a theme file cannot change
 
-A theme file sets **colours** (the keys of `color_entries` in
-`crates/desktop/themes/src/theme_json.rs`: `style`, `parla` and `syntax`) and
-**typography** ([Typography keys](#typography-keys)). Sizes of spacing and
-chrome, radii, shadows, motion and opacities are fixed when the app is
-compiled.
+A theme file sets **colours**, the font style and weight of syntax classes (the
+keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
+`parla` and `syntax`) and **typography** ([Typography keys](#typography-keys)).
+Every colour of the theme model has a key. Sizes of spacing and chrome, radii,
+shadows, motion and opacities are fixed when the app is compiled.
 
 This page lists the values the check below counts, and under
 [Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
@@ -119,7 +119,6 @@ By surface:
 | Scrollbars | Colour follows `text`, at a fixed strength; no key of its own: [Seen by hand](#seen-by-hand). |
 | Focus rings | Colour is `border.focused`; width and offset are fixed: [Shadows and rings](#shadows-and-rings). |
 | Selection | List rows use `element.selected`. Selected text is the accent at a fixed 30%: `components/text_input/element.rs:1480`. |
-| Syntax highlighting | Six classes have a key; the rest, and bold or italic, do not: [Syntax highlighting](#syntax-highlighting). |
 | Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | No theme file at all: [Mobile](#mobile). |
 
@@ -305,15 +304,6 @@ theme leaves its key out. Those are defaults: the theme can set each key.
 `base_theme.rs` gives the Base widgets every palette colour, but no
 `ScrollbarTheme`, which is where the scrollbar keys would go
 (`components/text_input/mod.rs:1537` draws it).
-
-## Syntax highlighting
-
-`themes/theme_json.rs:187` to `:192` read `syntax.keyword`, `string`,
-`function`, `comment`, `number` and `type`, colour only. Anything else in a
-theme's `syntax` block is ignored: other classes (`variable`, `property`,
-`operator`, `punctuation`, `constant`, `tag`, `attribute`) draw in the text
-colour. Proposed: `syntax.<class>` for those, and `font_style` and
-`font_weight` on each, as in a Zed theme.
 
 ## Icons
 
