@@ -621,6 +621,15 @@ struct LooksKey {
 }
 
 impl FormatCache {
+    pub(super) fn syntax_ranges(&self) -> Vec<Range<usize>> {
+        self.format
+            .iter()
+            .flat_map(|f| &f.looks)
+            .filter(|l| matches!(l.look, Look::Syntax(_)))
+            .map(|l| l.range.clone())
+            .collect()
+    }
+
     /// Whether the code font the looks were built with is no longer the setting.
     pub(super) fn code_font_changed(&self, cx: &App) -> bool {
         self.looks
