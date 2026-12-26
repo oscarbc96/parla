@@ -1,0 +1,200 @@
+//! Action records: written in the transaction of the change they describe,
+//! read back in commit order after a cursor.
+
+use parla_server_ext::{
+    ActionCursor, ActionError, ActionPage, ActionRecord, Actor, NewAction, Outcome, Target,
+};
+
+use crate::db::{Connection, Row, params};
+
+use super::clock::new_id;
+use super::error::{Result, StoreError};
+use super::ops::{self, Tx, i, u};
+
+/// Most records in one page.
+const PAGE_MAX: u32 = 1000;
+
+const COLUMNS: &str = "seq, id, time, workspace, action, actor_kind, actor_id, target_kind, \
+                       target_id, source_ip, device_id, outcome, ids_json";
+
+impl Tx<'_> {
+    /// Writes a record with this transaction: it commits or rolls back with
+    /// the change it describes. The commit returns it in
+    /// [`Committed::actions`](super::types::Committed::actions).
+    pub fn record(&mut self, mut action: NewAction) -> Result<ActionRecord> {
+        action
+            .validate()
+            .map_err(|e| StoreError::InvalidRequest(e.to_string()))?;
+        if !self.limits.record_source_address {
+            action.source_ip = None;
+        }
+        let org = ops::org(self.conn)?;
+        let seq: i64 = self.conn.query_row(
+            "UPDATE action_state SET head = head + 1 WHERE id = 1 RETURNING head",
+            [],
+            |r| r.get(0),
+        )?;
+        let (actor_kind, actor_id) = match &action.actor {
+            Actor::User(id) => ("user", Some(id.as_str())),
+            Actor::App(id) => ("app", Some(id.as_str())),
+            Actor::System => ("system", None),
+            Actor::Operator => ("operator", None),
+        };
+        let outcome = match action.outcome {
+            Outcome::Ok => "ok",
+            Outcome::Denied => "denied",
+            Outcome::Failed => "failed",
+        };
+        let id = new_id("act_");
+        let ids = serde_json::to_string(&action.ids)?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO actions (seq, id, time, workspace, action, actor_kind, actor_id,
+                 target_kind, target_id, source_ip, device_id, outcome, ids_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            )?
+            .execute(params![
+                seq,
+                id,
+                i(self.now),
+                action.workspace,
+                action.action,
+                actor_kind,
+                actor_id,
+                action.target.kind,
+                action.target.id,
+                action.source_ip.map(|a| a.to_string()),
+                action.device,
+                outcome,
+                ids
+            ])?;
+        let record = ActionRecord {
+            id,
+            cursor: ActionCursor {
+                epoch: org.epoch,
+                seq: u(seq),
+            },
+            org: org.id,
+            time: self.now,
+            action,
+        };
+        self.actions.push(record.clone());
+        Ok(record)
+    }
+}
+
+/// The stored columns of one record, in [`COLUMNS`] order.
+fn row(r: &Row, epoch: &str, org: &str) -> rusqlite::Result<ActionRecord> {
+    let actor_id: Option<String> = r.get(6)?;
+    let actor = match r.get::<_, String>(5)?.as_str() {
+        "user" => Actor::User(actor_id.unwrap_or_default()),
+        "app" => Actor::App(actor_id.unwrap_or_default()),
+        "operator" => Actor::Operator,
+        _ => Actor::System,
+    };
+    let outcome = match r.get::<_, String>(11)?.as_str() {
+        "ok" => Outcome::Ok,
+        "denied" => Outcome::Denied,
+        _ => Outcome::Failed,
+    };
+    let source_ip: Option<String> = r.get(9)?;
+    Ok(ActionRecord {
+        id: r.get(1)?,
+        cursor: ActionCursor {
+            epoch: epoch.to_owned(),
+            seq: u(r.get(0)?),
+        },
+        org: org.to_owned(),
+        time: u(r.get(2)?),
+        action: NewAction {
+            workspace: r.get(3)?,
+            action: r.get(4)?,
+            actor,
+            target: Target {
+                kind: r.get(7)?,
+                id: r.get(8)?,
+            },
+            source_ip: source_ip.and_then(|s| s.parse().ok()),
+            device: r.get(10)?,
+            outcome,
+            ids: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
+        },
+    })
+}
+
+pub(crate) fn read(
+    conn: &Connection,
+    after: Option<&ActionCursor>,
+    limit: u32,
+) -> Result<ActionPage> {
+    let org = ops::org(conn)?;
+    let (head, floor): (i64, i64) = conn.query_row(
+        "SELECT head, floor FROM action_state WHERE id = 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let start = match after {
+        Some(c) if c.epoch != org.epoch || c.seq > u(head) => {
+            return Err(StoreError::CursorUnknown);
+        }
+        Some(c) if c.seq < u(floor) => {
+            return Err(StoreError::CursorTrimmed {
+                oldest: u(floor) + 1,
+            });
+        }
+        Some(c) => c.seq,
+        None => u(floor),
+    };
+    let limit = limit.clamp(1, PAGE_MAX) as usize;
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM actions WHERE seq > ?1 ORDER BY seq LIMIT ?2"
+    ))?;
+    let mut records = st
+        .query_map(params![i(start), limit as i64 + 1], |r| {
+            row(r, &org.epoch, &org.id)
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let has_more = records.len() > limit;
+    records.truncate(limit);
+    let cursor = records.last().map_or_else(
+        || ActionCursor {
+            epoch: org.epoch.clone(),
+            seq: start,
+        },
+        |r| r.cursor.clone(),
+    );
+    Ok(ActionPage {
+        records,
+        cursor,
+        has_more,
+    })
+}
+
+/// Removes records older than `older_than`, oldest first, and remembers how
+/// far that reached.
+pub(crate) fn trim(tx: &mut Tx, older_than: u64) -> Result<u64> {
+    let cutoff: Option<i64> = tx.conn.query_row(
+        "SELECT MAX(seq) FROM actions WHERE time < ?1",
+        [i(older_than)],
+        |r| r.get(0),
+    )?;
+    let Some(cutoff) = cutoff else { return Ok(0) };
+    let removed = tx
+        .conn
+        .execute("DELETE FROM actions WHERE seq <= ?1", [cutoff])?;
+    tx.conn.execute(
+        "UPDATE action_state SET floor = ?1 WHERE id = 1 AND floor < ?1",
+        [cutoff],
+    )?;
+    Ok(removed as u64)
+}
+
+/// The record log's error for a storage error.
+pub fn action_error(e: StoreError) -> ActionError {
+    match e {
+        StoreError::CursorTrimmed { oldest } => ActionError::Trimmed { oldest },
+        StoreError::CursorUnknown => ActionError::UnknownCursor,
+        StoreError::InvalidRequest(m) => ActionError::Invalid(m),
+        e => ActionError::Unavailable(e.body().error.message),
+    }
+}

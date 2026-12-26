@@ -60,6 +60,8 @@ first: environment variable, file value, built-in default.
 
 | Key | Variable | Type | Default |
 |---|---|---|---|
+| `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | true/false | `true` |
+| `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | integer | `90` |
 | `previews.enabled` | `PARLA_SERVER_PREVIEWS_ENABLED` | true/false | `true` |
 | `previews.max_links` | `PARLA_SERVER_PREVIEWS_MAX_LINKS` | integer | `3` |
 | `previews.workers` | `PARLA_SERVER_PREVIEWS_WORKERS` | integer | `2` |
@@ -222,6 +224,8 @@ Descriptions:
 - `auth.anon_sessions_per_address` (`PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS`): Anonymous sign-in page sessions one client address may hold; its oldest are dropped first. 0 removes the per-address cap (the global cap stays).
 - `files.quota_bytes` (`PARLA_SERVER_FILE_QUOTA_BYTES`): Bytes of files one workspace may hold. Default: no quota.
 - `files.upload_ttl_seconds` (`PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS`): Lifetime of an upload link.
+- `actions.source_address` (`PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`): Keep the source address in action records.
+- `actions.retention_days` (`PARLA_SERVER_ACTIONS_RETENTION_DAYS`): Days action records are kept, at least 1. See "Action records" in operations.md.
 - `previews.enabled` (`PARLA_SERVER_PREVIEWS_ENABLED`): Fetch link previews. Off removes the link_previews capability and nothing is fetched.
 - `previews.max_links` (`PARLA_SERVER_PREVIEWS_MAX_LINKS`): Links of one message that get a card.
 - `previews.workers` (`PARLA_SERVER_PREVIEWS_WORKERS`): Fetch workers (a fixed number).

@@ -162,6 +162,20 @@ pub const KEYS: &[Key] = &[
         "Lifetime of an upload link."
     ),
     key!(
+        "actions.source_address",
+        "PARLA_SERVER_ACTIONS_SOURCE_ADDRESS",
+        Bool,
+        "true",
+        "Keep the source address in action records."
+    ),
+    key!(
+        "actions.retention_days",
+        "PARLA_SERVER_ACTIONS_RETENTION_DAYS",
+        Uint,
+        "90",
+        "Days action records are kept, at least 1. Reading from a trimmed cursor is an error."
+    ),
+    key!(
         "previews.enabled",
         "PARLA_SERVER_PREVIEWS_ENABLED",
         Bool,
@@ -1113,6 +1127,15 @@ pub fn build(r: &Resolved) -> Result<(SocketAddr, Config), String> {
         .iter()
         .map(|s| crate::config::Cidr::parse(s).map_err(|e| format!("server.trusted_proxies: {e}")))
         .collect::<Result<_, _>>()?;
+    if let Some(v) = r.bool("actions.source_address") {
+        c.actions.source_address = v;
+    }
+    if let Some(n) = r.uint("actions.retention_days") {
+        if n == 0 {
+            return Err("actions.retention_days: must be at least 1".into());
+        }
+        c.actions.retention_days = n;
+    }
     c.auth.setup_token = r.str("auth.setup_token").map(str::to_owned);
     if let Some(t) = r.str("auth.dev_tokens") {
         c.dev_tokens = parse_dev_tokens(t)?;

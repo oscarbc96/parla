@@ -1011,3 +1011,29 @@ viewers read; the subscription event `message_metadata_posted` needs the scope
 `POST /conversations/{c}/messages/{ts}/options`, with the limits of the form
 options route. Forms hold up to 50 fields, with number, email, URL, file and
 rich text types.
+
+## Action records
+
+A durable, typed record of who did what, for programs that observe the server
+through the extension API (`parla_server_ext`). The server itself does not
+write any yet; an extension adds its own, under `ext.<name>.`.
+
+- A record holds an id, the organisation, an optional workspace, the time, the
+  action, the actor (user, app, system or operator), the target kind and id, an
+  optional source address and device id, the outcome and at most eight further
+  identifiers. It holds ids only: values with spaces, `@` or slashes are
+  refused, so text, file names and email addresses do not fit.
+- It is written in the same transaction as the change it describes, on SQLite
+  and on PostgreSQL. A write that rolls back leaves no record.
+- `EventObserver::action` is called after the commit. It is a hint: it is lost
+  if the process stops first, and threads may call out of order. Keep a cursor
+  and read with `ActionLog::read`, which returns records in commit order. Each
+  has a stable id, so a repeated delivery can be recognised.
+- Records are trimmed after `actions.retention_days` (default 90) by the hourly
+  housekeeping. Reading from a cursor behind the trim fails with `Trimmed`,
+  which names the oldest record left. A cursor from before a restore or an
+  import fails with `UnknownCursor`. In both cases start again without a
+  cursor.
+- `actions.source_address = false` stores no source address.
+- Deleting a workspace keeps its records. Organisation archives do not include
+  them; database backups do.

@@ -45,6 +45,7 @@ pub mod workflows;
 
 mod access_logs;
 mod account_controls;
+mod actions;
 mod activity;
 mod admin;
 mod analytics;
@@ -114,6 +115,8 @@ mod ws_delete;
 
 use std::sync::Arc;
 
+use parla_server_ext::{ActionCursor, ActionPage, ActionRecord, NewAction};
+
 use protocol::{
     AroundPage, Bootstrap, Conversation, ConversationPrefs, CountsEntry, CreateConversation,
     DurableEvent, EditMessage, Group, HistoryPage, HistoryQuery, Id, Member, Message, Micros, Page,
@@ -121,6 +124,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
+pub use actions::action_error;
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
@@ -458,6 +462,14 @@ pub trait Storage: Send + Sync + 'static {
     fn trim_events(&self, ws: &str, policy: &TrimPolicy) -> Result<TrimStats>;
     /// Deletes idempotency keys created before `older_than` (microseconds); returns the count.
     fn trim_idempotency(&self, older_than: Micros) -> Result<u64>;
+
+    // ---- action records ----
+    /// Writes a record on its own (see [`Tx::record`] to write it with a change).
+    fn record_action(&self, action: NewAction) -> Result<Committed<ActionRecord>>;
+    /// Records after `after` (`None`: from the oldest kept), in commit order.
+    fn read_actions(&self, after: Option<&ActionCursor>, limit: u32) -> Result<ActionPage>;
+    /// Deletes records created before `older_than` (microseconds); returns the count.
+    fn trim_actions(&self, older_than: Micros) -> Result<u64>;
 }
 
 /// Runs a blocking storage call on Tokio's blocking pool.

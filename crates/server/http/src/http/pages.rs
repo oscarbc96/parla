@@ -1304,6 +1304,7 @@ pub async fn setup_post(
                 job_armed: c.job_armed || g.job_armed,
                 ended_access: c.ended_access.into_iter().chain(g.ended_access).collect(),
                 audience: vec![],
+                actions: vec![],
             })
         })
         .await;

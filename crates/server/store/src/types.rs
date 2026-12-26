@@ -28,6 +28,9 @@ pub struct Committed<T> {
     /// Webinars whose audience changed (attendees joined, left, raised or
     /// lowered a hand): the commit path schedules their `call_audience`.
     pub audience: Vec<String>,
+    /// Action records written by the transaction: the commit path shows them
+    /// to the observers.
+    pub actions: Vec<parla_server_ext::ActionRecord>,
 }
 
 /// Who may receive an event (spec section 6, `events.audience`).
@@ -222,11 +225,14 @@ pub struct StoreLimits {
     pub history_max: u32,
     /// `limits.reactions_per_message`: distinct reactions on one message.
     pub reactions_per_message: u32,
+    /// `actions.source_address`: whether action records keep it.
+    pub record_source_address: bool,
 }
 
 impl Default for StoreLimits {
     fn default() -> Self {
         Self {
+            record_source_address: true,
             max_text_bytes: 65_536,
             history_default: 50,
             history_max: 200,

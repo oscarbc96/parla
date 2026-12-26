@@ -372,6 +372,7 @@ async fn exec(st: &Arc<AppState>, org: &Org, c: &mut RunCtx, step: &Value, ty: &
                         job_armed: d.job_armed,
                         ended_access: d.ended_access,
                         audience: d.audience,
+                        actions: vec![],
                     })
                 })
                 .await;
@@ -413,6 +414,7 @@ async fn exec(st: &Arc<AppState>, org: &Org, c: &mut RunCtx, step: &Value, ty: &
                         job_armed: r.job_armed,
                         ended_access: r.ended_access,
                         audience: r.audience,
+                        actions: vec![],
                     })
                 })
                 .await;

@@ -107,6 +107,7 @@ struct World {
     a: Site,
     b: Site,
     state: Arc<AppState>,
+    watcher: Arc<crate::actions::Watcher>,
     smtp: FakeSmtp,
     console: Arc<Mutex<Vec<String>>>,
     _dirs: Vec<tempfile::TempDir>,
@@ -192,6 +193,8 @@ impl World {
         if let Some(s) = schedule {
             b = b.job_schedule(s);
         }
+        let watcher = Arc::new(crate::actions::Watcher::default());
+        b = b.event_observer(watcher.clone());
         let server = b.build().expect("build the server");
         let state = server.state().clone();
         let console = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -233,6 +236,7 @@ impl World {
             a,
             b,
             state,
+            watcher,
             smtp,
             console,
             _dirs: dirs,
@@ -1267,6 +1271,7 @@ fn nothing() -> server_http::store::Committed<()> {
         job_armed: false,
         ended_access: vec![],
         audience: vec![],
+        actions: vec![],
     }
 }
 
@@ -1450,6 +1455,23 @@ async fn organisations_on_one_host_with_nested_paths_are_refused() {
             (Ok(_), false) => panic!("{urls:?} were accepted"),
             (Err(e), true) => panic!("{urls:?} were refused: {e}"),
         }
+    }
+}
+
+#[tokio::test]
+async fn an_action_record_names_the_organisation_it_belongs_to() {
+    use parla_server_ext::{Actor, NewAction};
+    let w = World::start(Backend::Sqlite, false, None).await;
+    let log = w.watcher.log();
+    for site in [&w.a, &w.b] {
+        let a = NewAction::new("ext.demo.done", Actor::Operator, "thing", site.name);
+        log.record(&site.org_id, a).await.unwrap();
+    }
+    for site in [&w.a, &w.b] {
+        let page = log.read(&site.org_id, None, 10).await.unwrap();
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0].org, site.org_id);
+        assert_eq!(page.records[0].action.target.id, site.name);
     }
 }
 

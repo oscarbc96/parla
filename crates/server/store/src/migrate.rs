@@ -20,7 +20,10 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, by version. A new one is appended after the last.
-const FILES: &[(u32, &str)] = &[(1, include_str!("migrations/0001_init.sql"))];
+const FILES: &[(u32, &str)] = &[
+    (1, include_str!("migrations/0001_init.sql")),
+    (3, include_str!("migrations/0003_action_records.sql")),
+];
 
 /// The lower-cased search text of a profile field value: the one folding
 /// both back ends use, done in Rust because SQL `lower()` differs.
@@ -193,7 +196,7 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         let info = run(&mut c, true).unwrap();
         assert_eq!((info.version, info.min_binary), (latest_version(), 1));
-        assert_eq!(applied(&c), (1..=latest_version()).collect::<Vec<_>>());
+        assert_eq!(applied(&c), FILES.iter().map(|f| f.0).collect::<Vec<_>>());
         // A second run finds nothing to do.
         assert_eq!(run(&mut c, false).unwrap().version, latest_version());
     }

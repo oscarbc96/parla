@@ -1,0 +1,237 @@
+//! Action records: atomic with their change, read in commit order by cursor,
+//! trimmed with an explicit error, on SQLite and on PostgreSQL (when
+//! `PARLA_TEST_POSTGRES_URL` is set).
+
+use std::sync::Arc;
+
+use parla_server_ext::{ActionCursor, ActionError, Actor, NewAction};
+use pg::TempDb;
+use server_store::*;
+use test_support::pg;
+
+/// One back end: opens (again) the same database.
+struct Db {
+    _dir: tempfile::TempDir,
+    pg: Option<TempDb>,
+    clock: Arc<ManualClock>,
+}
+
+impl Db {
+    fn open(&self, source_address: bool) -> SqliteStorage {
+        let opts = OpenOptions {
+            clock: self.clock.clone(),
+            limits: StoreLimits {
+                record_source_address: source_address,
+                ..StoreLimits::default()
+            },
+            ..OpenOptions::default()
+        };
+        match &self.pg {
+            Some(db) => SqliteStorage::open_pg(&db.cfg, opts).expect("open pg"),
+            None => SqliteStorage::open(self._dir.path().join("org.db"), opts).expect("open"),
+        }
+    }
+}
+
+fn backends() -> Vec<Db> {
+    let new = |pg| Db {
+        _dir: tempfile::tempdir().unwrap(),
+        pg,
+        clock: Arc::new(ManualClock::new(1_000_000_000)),
+    };
+    let mut all = vec![new(None)];
+    if let Some(db) = TempDb::create() {
+        all.push(new(Some(db)));
+    }
+    all
+}
+
+fn action(n: u32) -> NewAction {
+    NewAction::new("ext.demo.done", Actor::Operator, "thing", format!("th_{n}"))
+}
+
+fn targets(page: &parla_server_ext::ActionPage) -> Vec<&str> {
+    page.records
+        .iter()
+        .map(|r| r.action.target.id.as_str())
+        .collect()
+}
+
+#[test]
+fn a_write_that_rolls_back_leaves_no_record() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let r = s.write(|t| {
+            t.conn.execute("UPDATE org SET name = 'Changed'", [])?;
+            t.record(action(1))?;
+            Err::<(), _>(StoreError::Conflict("no".into()))
+        });
+        assert!(r.is_err());
+        assert_eq!(s.get_org().unwrap().name, "Acme");
+        assert!(s.read_actions(None, 10).unwrap().records.is_empty());
+
+        // Committed together, and the next record takes no hole.
+        let c = s
+            .write(|t| {
+                t.conn.execute("UPDATE org SET name = 'Changed'", [])?;
+                t.record(action(2))
+            })
+            .unwrap();
+        assert_eq!(s.get_org().unwrap().name, "Changed");
+        assert_eq!(c.actions, std::slice::from_ref(&c.value));
+        assert_eq!(c.value.cursor.seq, 1);
+        assert_eq!(s.read_actions(None, 10).unwrap().records, c.actions);
+    }
+}
+
+#[test]
+fn records_are_read_in_commit_order_after_a_cursor_and_after_reopening() {
+    for db in backends() {
+        let s = db.open(true);
+        let org = s.create_org("Acme").unwrap().id;
+        for n in 1..=5 {
+            s.record_action(action(n)).unwrap();
+        }
+        let first = s.read_actions(None, 2).unwrap();
+        assert_eq!(targets(&first), ["th_1", "th_2"]);
+        assert!(first.has_more);
+        assert!(first.records.iter().all(|r| r.org == org));
+        // The process stops; the observer kept only its cursor, as text.
+        let saved = first.cursor.to_string();
+        drop(s);
+        let s = db.open(true);
+        let cursor: ActionCursor = saved.parse().unwrap();
+        let rest = s.read_actions(Some(&cursor), 10).unwrap();
+        assert_eq!(targets(&rest), ["th_3", "th_4", "th_5"]);
+        assert!(!rest.has_more);
+        // A repeated delivery carries the same ids.
+        let again = s.read_actions(Some(&cursor), 10).unwrap();
+        assert_eq!(again.records, rest.records);
+        // At the head there is nothing and the cursor stays.
+        let end = s.read_actions(Some(&rest.cursor), 10).unwrap();
+        assert!(end.records.is_empty());
+        assert_eq!(end.cursor, rest.cursor);
+    }
+}
+
+#[test]
+fn a_trimmed_or_foreign_cursor_is_an_error() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        for n in 1..=3 {
+            s.record_action(action(n)).unwrap();
+            db.clock.advance(10);
+        }
+        let start = s.read_actions(None, 1).unwrap().cursor;
+        // Removes records 1 and 2.
+        assert_eq!(s.trim_actions(1_000_000_020).unwrap(), 2);
+        let err = s.read_actions(Some(&start), 10).unwrap_err();
+        assert!(
+            matches!(err, StoreError::CursorTrimmed { oldest: 3 }),
+            "{err}"
+        );
+        assert_eq!(targets(&s.read_actions(None, 10).unwrap()), ["th_3"]);
+        // A cursor at the last removed record misses nothing.
+        let at = ActionCursor {
+            seq: 2,
+            ..start.clone()
+        };
+        assert_eq!(targets(&s.read_actions(Some(&at), 10).unwrap()), ["th_3"]);
+        // Trimming everything still remembers where the log was.
+        assert_eq!(s.trim_actions(u64::MAX).unwrap(), 1);
+        assert!(s.read_actions(Some(&at), 10).is_err());
+        assert_eq!(s.record_action(action(4)).unwrap().value.cursor.seq, 4);
+
+        let ahead = ActionCursor {
+            seq: 99,
+            ..start.clone()
+        };
+        assert!(matches!(
+            s.read_actions(Some(&ahead), 10),
+            Err(StoreError::CursorUnknown)
+        ));
+        s.rotate_epoch().unwrap();
+        assert!(matches!(
+            s.read_actions(Some(&start), 10),
+            Err(StoreError::CursorUnknown)
+        ));
+    }
+}
+
+#[test]
+fn records_keep_ids_only_and_the_source_address_can_be_off() {
+    for db in backends() {
+        let mut full = action(1);
+        full.source_ip = Some("192.0.2.7".parse().unwrap());
+        full.device = Some("d_1".into());
+        full.ids.insert("role".into(), "admin".into());
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let kept = s.record_action(full.clone()).unwrap().value;
+        assert_eq!(kept.action, full);
+        assert_eq!(s.read_actions(None, 1).unwrap().records, [kept]);
+        drop(s);
+
+        let s = db.open(false);
+        let r = s.record_action(full.clone()).unwrap().value;
+        assert_eq!(r.action.source_ip, None);
+        assert_eq!(r.action.device, full.device);
+
+        for bad in [
+            "a message text",
+            "someone@example.com",
+            "dir/report.pdf",
+            "",
+        ] {
+            let mut a = action(2);
+            a.ids.insert("name".into(), bad.into());
+            let err = s.record_action(a).unwrap_err();
+            assert!(matches!(err, StoreError::InvalidRequest(_)), "{err}");
+            assert!(bad.is_empty() || !err.to_string().contains(bad));
+        }
+        assert!(matches!(
+            "nonsense".parse::<ActionCursor>(),
+            Err(ActionError::UnknownCursor)
+        ));
+    }
+}
+
+/// `cargo nextest run -p server_store --run-ignored only -E 'test(cost)' --no-capture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn cost_of_one_record() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let back_end = if db.pg.is_some() {
+            "postgres"
+        } else {
+            "sqlite"
+        };
+        let run = |record: bool| {
+            let mut us = vec![];
+            for n in 0..2000 {
+                let t0 = std::time::Instant::now();
+                s.write(|t| {
+                    t.conn.execute("UPDATE org SET name = 'Acme'", [])?;
+                    if record {
+                        t.record(action(n))?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                us.push(t0.elapsed().as_secs_f64() * 1e6);
+            }
+            us.sort_by(f64::total_cmp);
+            us[us.len() / 2]
+        };
+        let (mut without, mut with) = (vec![], vec![]);
+        for _ in 0..3 {
+            without.push(run(false));
+            with.push(run(true));
+        }
+        println!("{back_end}: median us without {without:.0?}, with {with:.0?}");
+    }
+}

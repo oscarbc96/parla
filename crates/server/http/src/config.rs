@@ -76,6 +76,26 @@ pub struct Config {
     pub blobs: crate::blob::BlobsConfig,
     /// Reverse proxies whose `X-Forwarded-For` is believed (CIDR ranges).
     pub trusted_proxies: Vec<Cidr>,
+    /// Action records.
+    pub actions: ActionsConfig,
+}
+
+/// `actions.*`.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionsConfig {
+    /// Whether records keep the source address.
+    pub source_address: bool,
+    /// Records older than this are trimmed.
+    pub retention_days: u64,
+}
+
+impl Default for ActionsConfig {
+    fn default() -> Self {
+        Self {
+            source_address: true,
+            retention_days: 90,
+        }
+    }
 }
 
 /// An address range, `10.0.0.0/8` or `fd00::/8`.
@@ -156,6 +176,7 @@ impl Config {
             storage: crate::store::StorageConfig::default(),
             blobs: crate::blob::BlobsConfig::default(),
             trusted_proxies: vec![],
+            actions: ActionsConfig::default(),
         }
     }
 

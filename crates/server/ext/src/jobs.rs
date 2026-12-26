@@ -26,6 +26,9 @@ pub trait JobSource<S: ?Sized>: Send + Sync + 'static {
     fn waker(&self) -> Option<Arc<Notify>> {
         None
     }
+
+    /// Called once when the server is built, with the record log.
+    fn attach_actions(&self, _log: Arc<dyn crate::ActionLog>) {}
 }
 
 /// The scheduler's job classes, by name (the `class` argument of
