@@ -6,9 +6,11 @@ Every colour of the theme model has a key. Sizes, radii, fonts, line heights,
 shadows, motion and opacities are fixed when the app is compiled; the font
 families and sizes are user settings, not theme values.
 
-This page lists every such value in the UI, with the token that would open it
-to a theme file. Line numbers are those of the audit (25 December 2026, on
-commit `adba769f2`); `mise run lint:theme-coverage -- --list` prints today's.
+This page lists the values the check below counts, and under
+[Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
+token that would open each to a theme file. Line numbers are those of the audit
+(25 December 2026, on commit `adba769f2`); `mise run lint:theme-coverage --
+--list` prints today's for the counted ones.
 
 ## The check
 
@@ -25,11 +27,21 @@ shrink:
   themeable. Until sizes can come from a theme file, a new size token needs a
   deliberate edit of the offenders list, reviewed in the PR.
 
-The scan reads text, not types. It does not see a number that reaches the call
-through a variable, a fraction such as `relative(0.5)`, a colour swapped for
-another in the same file, or a value inside a dependency. Those it misses today
-are listed under [Seen by hand](#seen-by-hand). The web pages and the mobile
-apps are outside it.
+The scan reads text, not types, so a new fixed value can still pass it.
+Reviewers look for these:
+
+- a number that reaches the call through a variable, a function or a closure
+  argument: `let strength = 0.9`, `pulse(.., 0.55)`;
+- a conditional or a sum: `.opacity(if a { 0.4 } else { 1.0 })`,
+  `px(16.0 * n)`;
+- a font named through a constant: `.font_family(DEFAULT_CODE_FONT)`;
+- `.font_bold()` and the like, and `Pixels(13.0)` in place of `px(13.0)`;
+- a fraction such as `relative(0.5)`, or a token times a number;
+- a colour or a number swapped for another in the same file, since only the
+  count is compared;
+- a value inside a dependency.
+
+The web pages and the mobile apps are outside the scan.
 
 ## Summary
 
@@ -57,7 +69,7 @@ By surface:
 | Focus rings | Colour is `border.focused`; width and offset are fixed: [Shadows and rings](#shadows-and-rings). |
 | Selection | List rows use `element.selected`. Selected text is the accent at a fixed 30%: `components/text_input/element.rs:1480`. |
 | Syntax highlighting | Six classes have a key; the rest, and bold or italic, do not: [Syntax highlighting](#syntax-highlighting). |
-| Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
+| Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | No theme file at all: [Mobile](#mobile). |
 
 Paths are shortened: `components/` is `crates/desktop/components/src/`,
@@ -164,7 +176,8 @@ reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
 | `themes/base_theme.rs:20` | `1.5` | body line height given to the Base widgets | `line-height.body` |
 
 The eight places with `"JetBrains Mono"` ignore the code font the user chose in
-Settings, not only the theme.
+Settings, not only the theme. So do two more that name it through a constant:
+[Seen by hand](#seen-by-hand).
 
 ## Shadows and rings
 
@@ -239,16 +252,44 @@ it.
 
 ## Seen by hand
 
-The scan cannot see these.
+The scan does not count these. They come from a sweep on 26 December 2026 of the
+files it scans: the decimal numbers other than 0 and 1 on lines it does not
+count, and the arguments of the opacity, fade, size, fraction, font and line
+height calls that are not a plain number. Tests and comments were left out, and
+each hit was judged by eye. Whole numbers were searched only in constants whose
+name speaks of a size. Geometry that only adds up tokens (twice a padding, half
+a height) is left out. So the list is what that sweep found, not proof that
+nothing else is fixed.
 
 | Where | Value | What it controls | Proposed token |
 | --- | --- | --- | --- |
 | `components/message_row.rs:565` | 0.5 | a message that is still being sent | `opacity.pending` |
+| `components/call_card.rs:358` | 0.9 | hover of Join on the call card: fill and label of the solid button, border and label of the outline one | `parla.success_hover`, `parla.link_hover` |
+| `components/ring_banner.rs:56`, `:57` | 0.55, 0.22 | inner and outer presence ring around the caller | `parla.call_ring_inner`, `parla.call_ring_outer` |
+| `components/typing_dots.rs:81`, `:83` | 1.0, 0.6, 0.3 | the three typing dots when still (reduced motion) and in the first frame | `opacity.typing-rest` for the last; the middle one is derived from it |
+| `components/settings_controls.rs:1490`, `:1491`, `:1493` | 0.55 | sidebar bars of the theme card preview | none: see below |
+| `components/settings_controls.rs:1501`, `:1502` | 0.4 | message bars of the theme card preview | none: see below |
+| `components/audit_log.rs:140`, `:149` | `DEFAULT_CODE_FONT` | time and tool name in the recent calls table; ignores the user's code font too | `font.family.mono` |
+| `components/audit_log.rs:446` to `:449`, `:452`, `:453` | 150, 110, 130, 110, 80 and 60 px | column widths of the audit log | `layout.audit-column-*` |
+| `components/rich_text.rs:923` | 16 px a level | indent of a list in a message | `space.6` |
+| `components/files.rs:17`, `:535`, `:546` | 360 by 240 px | largest picture or PDF preview of a file card | `layout.media-width`, `layout.media-height` |
+| `media/element.rs:105` | 120 by 80 px | box of a picture that has not loaded | `layout.media-placeholder-width`, `-height` |
+| `components/text_input/element.rs:1077` | 1.25 of the font size | largest custom emoji in a field | none: follows the text size |
+| `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs:1500` to `:1502`, `:1860` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
+| `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
+| `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
 | `themes/accent.rs:77`, `:90` | 0.12 or 0.16, 0.22 or 0.30 | accent wash and tint | `accents.wash`, `accents.tint` |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:1119` onwards | 0.35, 0.55 hovered or dragged, of the text colour | scrollbar thumb | `parla.scrollbar_thumb`, `parla.scrollbar_thumb_hover` |
 | the same | transparent | scrollbar track | `parla.scrollbar_track` |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, square, 48 px at least | scrollbar thumb shape | `scrollbar.width`, `.active-width`, `.inset`, `radius.scrollbar`, `scrollbar.min-length` |
 | `app_core/titlebar.rs:20`, `:22` | platform values | room for the macOS window buttons | none: set by the system |
+
+The theme card preview is a small drawing of a theme. Its colours are already
+those of the theme it shows; the strengths only make bars read as plain or
+strong text, so a key would change the drawing and nothing in the app.
+
+`themes/parla_tokens.rs:173` onwards derives a colour at a fixed strength when a
+theme leaves its key out. Those are defaults: the theme can set each key.
 
 `base_theme.rs` gives the Base widgets every palette colour, but no
 `ScrollbarTheme`, which is where the scrollbar keys would go
