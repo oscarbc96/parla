@@ -496,6 +496,7 @@ async fn closing_the_sign_in_window_by_hand_restarts_a_reported_refresh(cx: &mut
         provider: provider.clone(),
         signed_in: signed_in.clone(),
         expired: expired.clone(),
+        offline: Arc::default(),
         starts: starts.clone(),
     });
     registry.add_sign_in(Rc::new(ReportingSignIn {
@@ -864,6 +865,7 @@ fn picker_registry(
         provider: provider.clone(),
         signed_in: Arc::new(AtomicBool::new(true)),
         expired: expired.clone(),
+        offline: Arc::default(),
         starts: starts.clone(),
     });
     registry.add_sign_in(Rc::new(PickerSignIn {
