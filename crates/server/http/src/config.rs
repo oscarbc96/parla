@@ -91,6 +91,16 @@ pub struct ActionsConfig {
     pub source_address: bool,
     /// Records older than this are trimmed.
     pub retention_days: u64,
+    /// Whether served file contents are recorded.
+    pub file_downloads: bool,
+    /// Whether export requests, completions, links and downloads are recorded.
+    pub exports: bool,
+    /// Whether members and list CSV downloads are recorded.
+    pub csv_downloads: bool,
+    /// Whether API-token use is recorded.
+    pub token_use: bool,
+    /// One token and address give at most one record in this time.
+    pub token_use_interval_seconds: u64,
 }
 
 impl Default for ActionsConfig {
@@ -98,6 +108,11 @@ impl Default for ActionsConfig {
         Self {
             source_address: true,
             retention_days: 90,
+            file_downloads: true,
+            exports: true,
+            csv_downloads: true,
+            token_use: true,
+            token_use_interval_seconds: 3600,
         }
     }
 }
@@ -189,9 +204,18 @@ impl Config {
     /// that is not itself a trusted proxy; otherwise the peer (the header is
     /// then attacker-controlled and ignored).
     pub fn client_addr(&self, peer: Option<std::net::IpAddr>, forwarded: Option<&str>) -> String {
-        let Some(peer) = peer else {
-            return "unknown".to_owned();
-        };
+        self.client_ip(peer, forwarded)
+            .map_or_else(|| "unknown".to_owned(), client_key)
+    }
+
+    /// The address a request came from, as [`client_addr`](Self::client_addr)
+    /// finds it but not folded to a network: what a record keeps.
+    pub fn client_ip(
+        &self,
+        peer: Option<std::net::IpAddr>,
+        forwarded: Option<&str>,
+    ) -> Option<std::net::IpAddr> {
+        let peer = peer?;
         let trusted = |ip: std::net::IpAddr| self.trusted_proxies.iter().any(|c| c.contains(ip));
         let mut ip = peer;
         if trusted(peer)
@@ -209,7 +233,7 @@ impl Config {
                 }
             }
         }
-        client_key(ip)
+        Some(ip)
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.

@@ -93,7 +93,38 @@ impl Tx<'_> {
     }
 }
 
+/// A record about the export `id`. `scope` is the job's: `admin`, `member`
+/// or `workspace:{id}`.
+pub fn export_action(
+    name: &str,
+    actor: Actor,
+    id: &str,
+    scope: &str,
+    schedule: Option<&str>,
+) -> NewAction {
+    let mut a = NewAction::new(name, actor, "export", id);
+    let (kind, workspace) = match scope.split_once(':') {
+        Some((kind, ws)) => (kind, Some(ws.to_owned())),
+        None => (scope, None),
+    };
+    a.workspace = workspace;
+    a.ids.insert("scope".into(), kind.to_owned());
+    if let Some(s) = schedule {
+        a.ids.insert("schedule".into(), s.to_owned());
+    }
+    a
+}
+
 impl Tx<'_> {
+    /// [`record`](Self::record) for an export, unless export records are off
+    /// ([`StoreLimits::record_exports`](super::types::StoreLimits)).
+    pub fn record_export(&mut self, action: NewAction) -> Result<()> {
+        if self.limits.record_exports {
+            self.record(action)?;
+        }
+        Ok(())
+    }
+
     /// Runs `f` under a savepoint. When it fails, its writes and the events
     /// and records it added are undone and its error is the inner result; the
     /// rest of the transaction goes on.

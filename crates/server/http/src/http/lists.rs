@@ -6,6 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use parla_server_ext::{Actor, NewAction};
 use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 use super::commands::take;
 use super::discovery::workspace_role;
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, Json as Body, P, Q};
+use super::extract::{Authed, Json as Body, P, Q, SourceIp};
 use crate::state::AppState;
 use crate::store::{CSV_SYNC_BYTES, ColsSaved, RowSaved, csv_parse, sql};
 
@@ -183,11 +184,15 @@ pub async fn rows_csv(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P((w, id)): P<(String, String)>,
+    SourceIp(ip): SourceIp,
 ) -> ApiResult<axum::response::Response> {
     use axum::body::{Body as AxBody, Bytes};
     use axum::http::{HeaderValue, header};
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
+    let mut a = NewAction::new("list.csv_downloaded", Actor::User(u.clone()), "list", &id);
+    a.workspace = Some(w.clone());
+    a.source_ip = ip;
     let fetch = {
         let (st, org, w, u, id) = (st.clone(), auth.org.clone(), w, u, id);
         move |offset: i64| {
@@ -201,6 +206,7 @@ pub async fn rows_csv(
     // The first chunk is read before the answer starts, so a refusal is an
     // ordinary error response.
     let first = fetch(0).await?;
+    st.reads.csv(&auth.org.org_id, a);
     let name = first.name.clone();
     let stream = futures_util::stream::unfold((Some(first), fetch), |(chunk, fetch)| async move {
         let chunk = chunk?;

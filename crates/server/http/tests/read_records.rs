@@ -276,3 +276,84 @@ async fn downloads_complete_while_an_observer_stalls() {
     stall.wake.notify_all();
     all.expect("a download waited for the observer");
 }
+
+#[tokio::test]
+async fn groups_turned_off_write_nothing() {
+    let srv = TestServer::start_built(
+        |c| {
+            c.actions.file_downloads = false;
+            c.actions.exports = false;
+            c.actions.csv_downloads = false;
+            c.actions.token_use = false;
+        },
+        |b| b,
+    )
+    .await;
+    let a = srv.client("alice").await;
+    let f = a.upload("n.txt", "text/plain", b"hello".to_vec()).await;
+    a.content_resp(&f.id, "", &[]).await.expect(200);
+    a.wget("/admin/members.csv").await.expect(200);
+    let (p, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    p.get("/v1/session").await.expect(200);
+    a.post_json("/v1/admin/exports", &json!({ "no_files": true }))
+        .await
+        .expect(202);
+    // Longer than the writer waits to fill a batch.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(all(&srv).is_empty(), "{:?}", all(&srv));
+}
+
+/// Download latency and throughput, records on and off. Run by hand on a quiet
+/// machine, from `apps/server`:
+/// `cargo test --release -p server_http --test it -- read_records::measure_downloads --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, not a check"]
+async fn measure_downloads() {
+    const SEQUENTIAL: usize = 2000;
+    const WORKERS: usize = 16;
+    const EACH: usize = 500;
+    for round in 1..=3 {
+        for on in [false, true] {
+            let mut srv = TestServer::start_built(
+                |c| {
+                    c.actions.file_downloads = on;
+                    c.rate_limits.enabled = false;
+                },
+                |b| b,
+            )
+            .await;
+            let a = srv.client("alice").await;
+            let f = a
+                .upload("f.bin", "application/octet-stream", vec![7; 64 * 1024])
+                .await;
+            let mut took = Vec::with_capacity(SEQUENTIAL);
+            for _ in 0..SEQUENTIAL {
+                let t = std::time::Instant::now();
+                a.content_resp(&f.id, "", &[]).await.expect(200);
+                took.push(t.elapsed());
+            }
+            took.sort();
+            let start = std::time::Instant::now();
+            let workers: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    let (a, id) = (a.clone(), f.id.clone());
+                    tokio::spawn(async move {
+                        for _ in 0..EACH {
+                            a.content_resp(&id, "", &[]).await.expect(200);
+                        }
+                    })
+                })
+                .collect();
+            for w in workers {
+                w.await.unwrap();
+            }
+            let rate = (WORKERS * EACH) as f64 / start.elapsed().as_secs_f64();
+            println!(
+                "round {round} records={on}: p50 {:?} p99 {:?}, {rate:.0} downloads/s",
+                took[SEQUENTIAL / 2],
+                took[SEQUENTIAL * 99 / 100],
+            );
+            srv.stop().await;
+        }
+    }
+}

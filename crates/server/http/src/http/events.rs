@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
-use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q};
+use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q, SourceIp};
 use super::pages::ClientAddr;
 use crate::ratelimit::Class;
 use crate::realtime::{Registration, WsKey};
@@ -57,6 +57,7 @@ pub async fn events(
     OrgOnly(org): OrgOnly,
     MaybeAuthed(auth): MaybeAuthed,
     ClientAddr(addr): ClientAddr,
+    SourceIp(ip): SourceIp,
     uri: Uri,
     P(w): P<String>,
     Q(q): Q<EventsParams>,
@@ -80,7 +81,7 @@ pub async fn events(
                     super::call_guests::limited(json!({ "retry_after_s": l.retry_after_s }))
                 })?;
             let path = uri.path().to_owned();
-            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket, subject)))
+            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket, subject, ip)))
         }
     }
 }
@@ -136,6 +137,7 @@ fn charge(st: &AppState, subject: &str) {
 /// for any other refusal, `1013` when the server cannot check the token right
 /// now), then serves it. A failed or timed-out handshake is charged to the
 /// address's bucket; a signed-in socket is not.
+#[allow(clippy::too_many_arguments)]
 async fn framed(
     st: Arc<AppState>,
     org: OrgContext<dyn Storage>,
@@ -144,6 +146,7 @@ async fn framed(
     q: EventsParams,
     mut socket: WebSocket,
     subject: String,
+    ip: Option<std::net::IpAddr>,
 ) {
     let first = tokio::time::timeout(st.config.events_auth_wait, socket.recv()).await;
     let token = match first {
@@ -160,7 +163,7 @@ async fn framed(
         let _ = socket.send(close(1008)).await;
         return;
     };
-    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path).await;
+    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, ip).await;
     let who = match authed {
         Ok(a) => who_of(&st, a, &w).await,
         Err(e) => Err(e),
