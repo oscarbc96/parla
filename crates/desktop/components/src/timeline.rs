@@ -28,6 +28,7 @@ use crate::icon::IconName;
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
 use crate::plugin_view::ViewUi;
+use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{
@@ -660,6 +661,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     older_top_seen: bool,
     rendered: usize,
     cache: RenderCache,
+    reaction_motion: ReactionMotion,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -910,6 +912,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             older_top_seen: false,
             rendered: 0,
             cache: RenderCache::new(),
+            reaction_motion: ReactionMotion::default(),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -2090,6 +2093,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.snippet_card_builds
     }
 
+    /// The pills moving right now, as `(message, shortcode)` (for tests).
+    #[doc(hidden)]
+    pub fn animating_reactions(&self, cx: &App) -> Vec<(MessageId, String)> {
+        self.reaction_motion
+            .animating(cx.background_executor().now())
+    }
+
     /// Times the window was mirrored into the list; a session notification
     /// that left the window alone adds none.
     #[doc(hidden)]
@@ -3028,6 +3038,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let loaded: HashSet<&MessageId> = self.ids.iter().collect();
             self.previews.retain(|id, _| loaded.contains(id));
         }
+        self.observe_reactions(&old, cx);
         self.follow_confirmed(&old, &old_keys);
         if old != self.ids {
             self.drop_gone(cx);
@@ -3058,6 +3069,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if remeasure || marker_new || day_rolled || flipped {
             self.remeasure_all();
         }
+    }
+
+    /// Starts the pill animations for what changed since `old`, the ids shown
+    /// before.
+    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+        let messages = self
+            .src(cx)
+            .window(&self.conversation)
+            .map_or(&[][..], |w| w.messages());
+        self.reaction_motion.observe(
+            messages.iter(),
+            |id| old.contains(id),
+            old != self.ids.as_slice(),
+            cx.background_executor().now(),
+            crate::motion::still(cx),
+        );
     }
 
     /// A message the server confirmed has a new id (its ts): the per-message
@@ -3757,7 +3784,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let is_bot = author_member.is_some_and(|m| m.is_bot);
         let id = m.id.clone();
         let id_for_pills = m.id.clone();
-        let has_reactions = !m.reactions.is_empty();
+        let motion = self.reaction_motion.frame(
+            &m.id,
+            cx.background_executor().now(),
+            crate::motion::still(cx),
+        );
+        // A row keeps its pill line while its last pill leaves.
+        let has_reactions = !m.reactions.is_empty() || motion.is_some();
         let msg_files = m.files.clone();
         // Attachments are the first thing in the row: the hover bar at its top
         // right would cover them.
@@ -4401,6 +4434,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         if has_reactions {
             let pills = self.reaction_pills_of(m, cx);
+            let motion = motion.map(|mut f| {
+                window.request_animation_frame();
+                f.resolve_images(|c| session.custom_emoji_image(c));
+                f
+            });
             el = el.child(pills_row(
                 ix,
                 &id_for_pills,
@@ -4409,6 +4447,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Self::toggle_reaction,
                 Some(Self::open_picker),
                 Self::reaction_names,
+                motion,
             ));
         }
         if let Some(s) = summary {

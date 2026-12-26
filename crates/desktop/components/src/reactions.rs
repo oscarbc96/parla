@@ -2,10 +2,14 @@
 
 use domain::{EmojiRef, MessageId, Reaction};
 use gpui::{
-    AnyView, App, Context, Div, IntoElement, Render, SharedString, Window, div, prelude::*,
+    AnyElement, AnyView, App, Context, Div, Hsla, IntoElement, Render, SharedString, Window, div,
+    prelude::*,
 };
 use themes::ActiveTheme;
+use themes::metrics;
 use themes::parla_tokens;
+
+use crate::reaction_motion::{GhostFrame, PillFrame, RowFrame};
 
 pub use domain::reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_label, pills_of, tooltip_for, tooltip_text,
@@ -89,8 +93,114 @@ type Toggle<V> = fn(&mut V, MessageId, EmojiRef, &mut Context<V>);
 pub(crate) type Names<V> = fn(&V, &[domain::UserId], &App) -> String;
 type Add<V> = fn(&mut V, MessageId, &mut Window, &mut Context<V>);
 
+fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    let (a, b) = (
+        themes::color::hsla_to_rgba(from),
+        themes::color::hsla_to_rgba(to),
+    );
+    let at = |a: f32, b: f32| a + (b - a) * t;
+    themes::color::rgb_to_hsla(gpui::Rgba {
+        r: at(a.r, b.r),
+        g: at(a.g, b.g),
+        b: at(a.b, b.b),
+        a: at(a.a, b.a),
+    })
+}
+
+/// The pill's box at `scale` of its size, in the colours `(ground, edge, text)`.
+fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
+    div()
+        .flex_none()
+        .h(metrics::SPACE_8 * scale)
+        .px(metrics::SPACE_4 * scale)
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(edge)
+        .bg(bg)
+        .when_some(text, |d, c| d.text_color(c))
+        .text_size(metrics::FONT_SIZE_XS * scale)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+}
+
+/// Emoji and count. While the count changes the old one fades out over the new
+/// one, which rises into place.
+fn pill_content(p: &Pill, change: Option<(u32, f32)>, cx: &App) -> AnyElement {
+    let image = match (&p.image, media::has_image_cache(cx)) {
+        (Some(image), true) => Some(image),
+        _ => None,
+    };
+    let text: AnyElement = match change {
+        None if image.is_some() => div().child(p.count.to_string()).into_any_element(),
+        None => div().child(p.label.clone()).into_any_element(),
+        Some((from, t)) => {
+            let label = |count: u32| match image {
+                Some(_) => count.to_string(),
+                None => format!("{} {count}", glyph(&p.emoji)),
+            };
+            let shortcode = p.emoji.shortcode.clone();
+            div()
+                .relative()
+                .child(
+                    div()
+                        .relative()
+                        .top(metrics::SPACE_2 * (1.0 - t))
+                        .opacity(t)
+                        .child(label(p.count)),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("reaction-count-old-{shortcode}"))
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .opacity(1.0 - t)
+                        .child(label(from)),
+                )
+                .into_any_element()
+        }
+    };
+    match image {
+        Some(image) => div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(media::emoji_hook(image, &p.emoji.shortcode))
+            .child(text)
+            .into_any_element(),
+        None => text,
+    }
+}
+
+/// A pill that reached 0: it fades and narrows out, and takes no input.
+fn ghost_pill(g: &GhostFrame, cx: &App) -> Div {
+    let r = &g.reaction;
+    let pill = Pill {
+        emoji: r.emoji.clone(),
+        label: pill_label(r),
+        me: r.me,
+        users: r.users.clone(),
+        image: g.image.clone(),
+        count: r.count,
+    };
+    let shortcode = r.emoji.shortcode.clone();
+    let left = (1.0 - g.out).clamp(0.05, 1.0);
+    pill_frame(1.0, pill_colors(cx, r.me))
+        .debug_selector(move || format!("reaction-out-{shortcode}"))
+        .px(metrics::SPACE_4 * left)
+        .text_size(metrics::FONT_SIZE_XS * left)
+        // Also takes back the row's gap, so the neighbours do not jump.
+        .ml(-metrics::SPACE_2 * (1.0 - left))
+        .overflow_hidden()
+        .opacity(left)
+        .child(pill_content(&pill, None, cx))
+}
+
 /// A wrapped row of pills (plus an optional "+" button) for message `id`.
-/// `key` makes element ids unique per row.
+/// `key` makes element ids unique per row. `motion` is where its moving pills
+/// are.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pills_row<V: 'static>(
     key: usize,
     id: &MessageId,
@@ -99,6 +209,7 @@ pub(crate) fn pills_row<V: 'static>(
     toggle: Toggle<V>,
     add: Option<Add<V>>,
     names: Names<V>,
+    motion: Option<RowFrame>,
 ) -> Div {
     let border = cx.theme().colors().border;
     let mut row = div()
@@ -106,49 +217,75 @@ pub(crate) fn pills_row<V: 'static>(
         .flex_wrap()
         .gap_1()
         .pl(crate::message_row::body_indent())
-        .pr(themes::metrics::SPACE_7)
+        .pr(metrics::SPACE_7)
         .pb_1();
+    let motion = motion.unwrap_or_default();
+    let mut ghosts = motion.ghosts.iter().peekable();
     for (j, p) in pills.into_iter().enumerate() {
-        let (bg, edge, text) = pill_colors(cx, p.me);
+        while let Some(g) = ghosts.next_if(|g| g.index <= j) {
+            row = row.child(ghost_pill(g, cx));
+        }
+        let still = PillFrame::default();
+        let frame = motion
+            .pills
+            .iter()
+            .find(|(e, _)| *e == p.emoji)
+            .map_or(&still, |(_, f)| f);
+        let mut colors = pill_colors(cx, p.me);
+        let mut scale = frame.pop.map_or(1.0, |t| 0.6 + 0.4 * t);
+        if let Some(t) = frame.toggle {
+            let (bg, edge, text) = pill_colors(cx, !p.me);
+            colors = (
+                mix(bg, colors.0, t),
+                mix(edge, colors.1, t),
+                text.zip(colors.2).map(|(a, b)| mix(a, b, t)),
+            );
+            scale *= 0.9 + 0.1 * t;
+        }
         let (mid, emoji) = (id.clone(), p.emoji.clone());
-        row = row.child(
-            div()
-                .id(("reaction-pill", key * 64 + j))
-                .debug_selector(|| format!("reaction-{}", p.emoji.shortcode))
-                .h(themes::metrics::SPACE_8)
-                .px(themes::metrics::SPACE_4)
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .rounded_full()
-                .border_1()
-                .border_color(edge)
-                .bg(bg)
-                .when_some(text, |d, c| d.text_color(c))
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                .child(match (&p.image, media::has_image_cache(cx)) {
-                    (Some(image), true) => div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(media::emoji_hook(image, &p.emoji.shortcode))
-                        .child(p.count.to_string())
-                        .into_any_element(),
-                    _ => div().child(p.label.clone()).into_any_element(),
+        let shortcode = p.emoji.shortcode.clone();
+        let pill = pill_frame(scale, colors)
+            .id(("reaction-pill", key * 64 + j))
+            .debug_selector(move || format!("reaction-{shortcode}"))
+            .cursor_pointer()
+            .child(pill_content(&p, frame.count, cx))
+            .tooltip({
+                let (view, users) = (cx.weak_entity(), p.users.clone());
+                tooltip_lazy(move |cx| {
+                    view.upgrade()
+                        .map(|v| names(v.read(cx), &users, cx))
+                        .unwrap_or_default()
                 })
-                .tooltip({
-                    let (view, users) = (cx.weak_entity(), p.users.clone());
-                    tooltip_lazy(move |cx| {
-                        view.upgrade()
-                            .map(|v| names(v.read(cx), &users, cx))
-                            .unwrap_or_default()
-                    })
-                })
-                .on_click(
-                    cx.listener(move |this, _, _, cx| toggle(this, mid.clone(), emoji.clone(), cx)),
-                ),
-        );
+            })
+            .on_click(
+                cx.listener(move |this, _, _, cx| toggle(this, mid.clone(), emoji.clone(), cx)),
+            );
+        row = if scale == 1.0 {
+            row.child(pill)
+        } else {
+            // A hidden full-size copy keeps the layout while the pill scales.
+            row.child(
+                div()
+                    .relative()
+                    .child(
+                        pill_frame(1.0, colors)
+                            .invisible()
+                            .child(pill_content(&p, None, cx)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(pill),
+                    ),
+            )
+        };
+    }
+    for g in ghosts {
+        row = row.child(ghost_pill(g, cx));
     }
     if let Some(add) = add {
         let mid = id.clone();
@@ -156,8 +293,8 @@ pub(crate) fn pills_row<V: 'static>(
         row = row.child(
             div()
                 .id(("reaction-add", key))
-                .h(themes::metrics::SPACE_8)
-                .px(themes::metrics::SPACE_4)
+                .h(metrics::SPACE_8)
+                .px(metrics::SPACE_4)
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -171,7 +308,7 @@ pub(crate) fn pills_row<V: 'static>(
                 }))
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Smile)
-                        .size(themes::metrics::ICON_SIZE_SM)
+                        .size(metrics::ICON_SIZE_SM)
                         .color(cx.theme().colors().text_muted),
                 )
                 .on_click(

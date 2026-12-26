@@ -94,6 +94,7 @@ pub mod profile_panel;
 pub(crate) mod pump;
 pub mod quick_switcher;
 pub mod rail;
+mod reaction_motion;
 pub mod reactions;
 pub mod region_overlay;
 pub mod reminders_view;

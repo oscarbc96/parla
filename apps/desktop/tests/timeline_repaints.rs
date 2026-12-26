@@ -357,3 +357,46 @@ async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppCo
     settle(cx);
     assert_eq!(renders(&r, cx) - before, 0);
 }
+
+#[gpui::test]
+async fn a_new_reaction_pops_to_full_size_on_its_row_only(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    let remeasured =
+        |r: &Rig, cx: &mut VisualTestContext| r.timeline.read_with(cx, |t, _| t.remeasured_rows());
+    let animating = |r: &Rig, cx: &mut VisualTestContext| {
+        r.timeline.read_with(cx, |t, cx| t.animating_reactions(cx))
+    };
+    // The OS "reduce motion" of the machine running the test must not decide.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    assert_eq!(animating(&r, cx), vec![]);
+    r.env.providers[0].push_event(ProviderEvent::ReactionChanged {
+        id: mid("C1", "2.000000"),
+        emoji: EmojiRef {
+            shortcode: Arc::from("eyes"),
+            unicode: Some(Arc::from("\u{1F440}")),
+            skin_tone: None,
+        },
+        user: uid("u2"),
+        added: true,
+    });
+    settle(cx);
+    assert_eq!(
+        animating(&r, cx),
+        vec![(mid("C1", "2.000000"), "eyes".to_string())]
+    );
+    let measured = remeasured(&r, cx);
+    cx.executor()
+        .advance_clock(themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1));
+    settle(cx);
+    cx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    let pill = cx.debug_bounds("reaction-eyes").expect("the new pill");
+    assert_eq!(pill.size.height, themes::metrics::SPACE_8);
+    assert_eq!(animating(&r, cx), vec![]);
+    assert_eq!(remeasured(&r, cx), measured);
+}
