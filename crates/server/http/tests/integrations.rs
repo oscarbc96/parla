@@ -548,6 +548,72 @@ async fn members_approve_only_when_the_setting_allows_it() {
 }
 
 #[tokio::test]
+async fn without_the_admin_scope_an_admin_sees_and_removes_only_their_own_installs() {
+    let srv = server().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let chat = chat_session(&srv, "alice").await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    a.set_perm("install_integrations", "members").await;
+    let f = flow();
+    let (mut br, page) = to_consent(
+        &srv,
+        "bob",
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
+    )
+    .await;
+    let q = approve(&mut br, &page).await;
+    let secret = c["client_secret"].as_str().unwrap();
+    exchange_with(&srv, &id, secret, &q["code"], &f, &[])
+        .await
+        .expect(200);
+    let of = |v: Value| v["items"].as_array().unwrap().clone();
+    let bobs = of(b.wget("/integrations").await.expect(200).json());
+    assert_eq!(bobs.len(), 1);
+    let path = format!("/integrations/{}", bobs[0]["id"].as_str().unwrap());
+    let seen = of(chat.wget("/integrations").await.expect(200).json());
+    assert!(seen.is_empty(), "{seen:?}");
+    chat.wdelete(&path)
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    assert_eq!(
+        of(a.wget("/integrations").await.expect(200).json()).len(),
+        1
+    );
+    a.wdelete(&path).await.expect(204);
+}
+
+#[tokio::test]
+async fn without_the_admin_scope_an_admin_revokes_only_their_own_grant() {
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    let chat = chat_session(&srv, "alice").await;
+    let c = register_user_scopes(&a, &["status_write"]).await;
+    grant(&srv, &c, "alice", "status_write").await;
+    grant(&srv, &c, "bob", "status_write").await;
+    let all = a.wget("/app-grants").await.expect(200).json();
+    let of = |handle: &str| {
+        let user = uid(&srv, handle);
+        let items = all["items"].as_array().unwrap();
+        let g = items.iter().find(|g| g["user"] == user).unwrap();
+        g["id"].as_str().unwrap().to_owned()
+    };
+    let (mine, bobs) = (of("alice"), of("bob"));
+    for path in [
+        chat.wpath(&format!("/app-grants/{bobs}")),
+        format!("/v1/me/app-grants/{bobs}"),
+    ] {
+        chat.delete(&path)
+            .await
+            .expect_error(404, ErrorCode::NotFound);
+    }
+    chat.wdelete(&format!("/app-grants/{mine}"))
+        .await
+        .expect(204);
+    a.wdelete(&format!("/app-grants/{bobs}")).await.expect(204);
+}
+
+#[tokio::test]
 async fn uninstalling_revokes_the_token_and_removes_the_bot_and_its_subscriptions() {
     let srv = server().await;
     let a = srv.client("alice").await;
