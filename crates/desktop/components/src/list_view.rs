@@ -451,8 +451,7 @@ impl<S: ListSource> ListView<S> {
                     .w_full()
                     .border_b_1()
                     .border_color(tokens.border_subtle)
-                    .hover(|s| s.bg(colors.element_hover))
-                    .hover_fade(crate::motion::feedback());
+                    .hover(|s| s.bg(colors.element_hover));
                 for (c, cell) in cells.iter().enumerate().take(ncols) {
                     let kind = self
                         .list

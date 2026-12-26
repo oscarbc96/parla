@@ -743,6 +743,10 @@ pub struct Timeline<S: TimelineSource + 'static> {
     remind_first: FocusHandle,
     /// Message under the pointer (shows its "..." button).
     hovered: Option<MessageId>,
+    /// Message the pointer has rested on, so its hover bar may be drawn.
+    bar_ready: Option<MessageId>,
+    /// The one-shot wait for that rest; dropped when the pointer leaves.
+    bar_delay: Option<gpui::Task<()>>,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
@@ -950,6 +954,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
             hovered: None,
+            bar_ready: None,
+            bar_delay: None,
             reveal: None,
             highlighted: None,
             editing: None,
@@ -2221,6 +2227,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.picker_target = None;
         self.upload_notice = None;
         self.hovered = None;
+        self.bar_ready = None;
+        self.bar_delay = None;
         self.reveal = None;
         self.highlighted = None;
         self.highlight_timer = None;
@@ -2674,13 +2682,49 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.menu = Some(id.clone());
         self.menu_at = None;
         self.hovered = Some(id.clone());
+        self.bar_ready = Some(id.clone());
         self.select(Some(id), cx);
     }
 
     /// Puts the pointer on message `id`, for a host with no pointer (the
     /// visual baselines).
     pub fn hover(&mut self, id: MessageId, cx: &mut Context<Self>) {
-        self.hovered = Some(id);
+        self.hovered = Some(id.clone());
+        self.bar_ready = Some(id);
+        cx.notify();
+    }
+
+    /// The pointer came onto message `id`: its hover bar is drawn once the
+    /// pointer has rested there for
+    /// [`DURATION_FAST`](themes::metrics::DURATION_FAST), so a sweep over the
+    /// messages draws none. An open menu already shows the bar.
+    fn point_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.hovered = Some(id.clone());
+        cx.notify();
+        if self.menu.as_ref() == Some(&id) || crate::motion::still(cx) {
+            self.bar_ready = Some(id);
+            self.bar_delay = None;
+            return;
+        }
+        self.bar_ready = None;
+        let rest = cx
+            .background_executor()
+            .timer(themes::metrics::DURATION_FAST);
+        self.bar_delay = Some(cx.spawn(async move |this, cx| {
+            rest.await;
+            this.update(cx, |this, cx| {
+                this.bar_ready = this.hovered.clone();
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The pointer left the row it was on.
+    fn point_away(&mut self, cx: &mut Context<Self>) {
+        self.hovered = None;
+        self.bar_ready = None;
+        self.bar_delay = None;
         cx.notify();
     }
 
@@ -3087,6 +3131,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             &mut self.menu,
             &mut self.remind_menu,
             &mut self.hovered,
+            &mut self.bar_ready,
             &mut self.highlighted,
             &mut self.picker_target,
         ] {
@@ -3112,7 +3157,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 refocus = true;
             }
         }
-        for slot in [&mut self.selected, &mut self.hovered] {
+        for slot in [&mut self.selected, &mut self.hovered, &mut self.bar_ready] {
             if gone(slot) {
                 *slot = None;
             }
@@ -3725,15 +3770,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // and Open in new window, so the hover bar needs no per-row lookup;
             // the full list is only built for the one row whose menu is open.
             Some((pre_id, pre_saved, menu_open)) => {
-                let bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
-                let hover_bar = settle_in(bar, &pre_id, menu_open, cx);
+                // Not in the tree, so not clickable, while the pointer is
+                // still on its way to a rest.
+                let ready = menu_open
+                    || crate::motion::still(cx)
+                    || self.bar_ready.as_ref() == Some(&pre_id);
+                let hover_bar = ready.then(|| {
+                    let bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                    fade_in_bar(bar, &pre_id, cx)
+                });
                 let actions_menu = if menu_open {
                     let actions = self.actions(&pre_id, cx);
                     Some(self.actions_menu(ix, &pre_id, actions, window, cx))
                 } else {
                     None
                 };
-                (Some(hover_bar), actions_menu)
+                (hover_bar, actions_menu)
             }
             None => (None, None),
         };
@@ -3990,12 +4042,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     // row builds it.
                     if *hovered {
                         if this.hovered.as_ref() != Some(&target) {
-                            this.hovered = Some(target.clone());
-                            cx.notify();
+                            this.point_at(target.clone(), cx);
                         }
                     } else if this.hovered.as_ref() == Some(&target) {
-                        this.hovered = None;
-                        cx.notify();
+                        this.point_away(cx);
                     }
                 }
             }))
@@ -5465,21 +5515,17 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
     }
 }
 
-/// Fades the hover bar in once the pointer has rested on its row for
-/// [`DURATION_FAST`](themes::metrics::DURATION_FAST), so a sweep over the
-/// messages flashes nothing. It leaves with its row, at once.
-fn settle_in(bar: Stateful<Div>, id: &MessageId, menu_open: bool, cx: &App) -> AnyElement {
-    if menu_open || crate::motion::still(cx) {
+/// Fades the hover bar in as it arrives. An open actions menu keeps the same
+/// element, so closing it does not start the fade again.
+fn fade_in_bar(bar: Stateful<Div>, id: &MessageId, cx: &App) -> AnyElement {
+    if crate::motion::still(cx) {
         return bar.into_any_element();
     }
     let name = SharedString::from(format!("hover-bar-in-{}", id.ts.0));
-    let total = themes::metrics::DURATION_FAST * 2;
-    bar.with_animation(name, gpui::Animation::new(total), |bar, t| {
-        let fade = (t * 2.0 - 1.0).max(0.0);
-        let curve = themes::metrics::EASING_STANDARD;
-        bar.opacity(themes::metrics::cubic_bezier(curve, fade))
-    })
-    .into_any_element()
+    let fade = gpui::Animation::new(themes::metrics::DURATION_FAST)
+        .with_easing(|t| themes::metrics::cubic_bezier(themes::metrics::EASING_STANDARD, t));
+    bar.with_animation(name, fade, |bar, t| bar.opacity(t))
+        .into_any_element()
 }
 
 #[cfg(test)]

@@ -805,7 +805,6 @@ fn quick_link_tone(
                 d.border_2().border_color(gpui::transparent_black())
             })
             .hover(|h| h.bg(tokens.sidebar_hover))
-            .hover_fade(crate::motion::feedback())
     }
 }
 
@@ -1940,7 +1939,6 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .when(cursor, |d| d.shadow(crate::controls::ring(theme.colors())))
                         .when(!*selected && !cursor, |d| {
                             d.hover(|h| h.bg(tokens.sidebar_hover))
-                                .hover_fade(crate::motion::feedback())
                         })
                         .when(strong, |d| {
                             d.font_weight(if outlined && *selected {

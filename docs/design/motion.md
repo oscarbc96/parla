@@ -65,8 +65,8 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (real scale is PAR-312) | GPUI `press_inset` (`motion::feedback`) | no inset |
-| `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button and row hover backgrounds crossfade in (`fast`), out at once | GPUI `hover_fade` (`motion::feedback`) | swaps |
-| `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once | `with_animation` | shown at once |
+| `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button, sidebar button and column heading hover backgrounds crossfade in (`fast`), out at once. Sidebar and list rows change at once: a fade redraws the whole view on every frame, too much for a pointer sweep | GPUI `hover_fade` (`motion::feedback`) | swaps |
+| `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once. It is not drawn or clickable before that | one-shot timer, ended when the pointer leaves, then `with_animation` | shown at once |
 | `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggled` | swaps |
 | `components/src/composer.rs` (Send, Send later) | the chevron fades and slides `SPACE_2` in and out, Send's colour crossfades (`fast`) | `motion::toggled` | swaps |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
