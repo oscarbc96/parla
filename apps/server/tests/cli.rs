@@ -244,6 +244,8 @@ fn doctor_warns_when_migrations_are_pending_and_fails_on_a_newer_database() {
     let db = data.join("org.db");
     let c = rusqlite::Connection::open(&db).unwrap();
     c.execute("UPDATE schema_meta SET version = 0", []).unwrap();
+    // Versions are tracked one by one, so forget them.
+    c.execute("DELETE FROM schema_applied", []).unwrap();
     drop(c);
     let r = run_env(d.path(), &["doctor"], &env);
     assert_eq!(r.code, 0);

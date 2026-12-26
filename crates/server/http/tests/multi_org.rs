@@ -1464,14 +1464,19 @@ async fn an_action_record_names_the_organisation_it_belongs_to() {
     let w = World::start(Backend::Sqlite, false, None).await;
     let log = w.watcher.log();
     for site in [&w.a, &w.b] {
-        let a = NewAction::new("ext.demo.done", Actor::Operator, "thing", site.name);
+        let a = NewAction::new(
+            "ext.demo.done",
+            Actor::Operator,
+            "thing",
+            site.org_id.clone(),
+        );
         log.record(&site.org_id, a).await.unwrap();
     }
     for site in [&w.a, &w.b] {
         let page = log.read(&site.org_id, None, 10).await.unwrap();
         assert_eq!(page.records.len(), 1);
         assert_eq!(page.records[0].org, site.org_id);
-        assert_eq!(page.records[0].action.target.id, site.name);
+        assert_eq!(page.records[0].action.target.id, site.org_id);
     }
 }
 
