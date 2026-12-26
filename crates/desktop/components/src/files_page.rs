@@ -544,6 +544,7 @@ impl<S: FilesSource> Render for FilesPage<S> {
                             .font_weight(font_weight_semibold())
                             .child(self.texts.title.clone()),
                     )
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "files-page-close",
                         IconName::X,

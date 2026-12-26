@@ -1838,7 +1838,13 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .border_color(colors.border)
                     .text_size(font_size_lg())
                     .font_weight(font_weight_bold())
-                    .child(t!(cx, "search-title").into_owned())
+                    .child(div().flex_1().child(t!(cx, "search-title").into_owned()))
+                    // The panel beside a conversation leaves it to that header.
+                    .children(
+                        self.full
+                            .then(|| crate::header_call_pill(window, cx))
+                            .flatten(),
+                    )
                     .child(crate::controls::icon_button(
                         "search-close",
                         IconName::X,

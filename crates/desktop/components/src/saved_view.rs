@@ -600,12 +600,14 @@ impl<S: CollectionsSource + 'static> Focusable for SavedView<S> {
 }
 
 /// The title strip with a close button, shared by Later and Threads: the
-/// board's 56 px header on the surface ground.
+/// board's 56 px header on the surface ground. `call` is the running call's
+/// pill, where it sits in the header row.
 pub(crate) fn title_bar(
     id: &'static str,
     title: String,
     close_label: String,
     theme: &themes::Theme,
+    call: Option<gpui::Entity<crate::CallPill>>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Div {
     let colors = theme.colors();
@@ -613,7 +615,7 @@ pub(crate) fn title_bar(
         .flex()
         .flex_none()
         .items_center()
-        .justify_between()
+        .gap(themes::metrics::SPACE_4)
         .h(themes::metrics::LAYOUT_HEADER)
         .px(themes::metrics::SPACE_7)
         .bg(colors.surface_background)
@@ -621,10 +623,14 @@ pub(crate) fn title_bar(
         .border_color(parla_tokens(theme).border_subtle)
         .child(
             div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
                 .text_size(themes::metrics::font_size_xl())
                 .font_weight(themes::metrics::font_weight_bold())
                 .child(title),
         )
+        .children(call)
         .child(
             crate::controls::icon_button(
                 id,
@@ -739,7 +745,7 @@ pub(crate) fn row_shell(
 }
 
 impl<S: CollectionsSource + 'static> Render for SavedView<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let subtle = parla_tokens(&theme).text_subtle;
@@ -980,6 +986,7 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 t!(cx, "saved-title").into_owned(),
                 t!(cx, "close-label").into_owned(),
                 &theme,
+                crate::header_call_pill(window, cx),
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))

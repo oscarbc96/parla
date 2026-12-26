@@ -1,5 +1,5 @@
-//! The call window: a native call's video in a window of its own, and the
-//! inline stage handing it the frame slots. Fake engine, no devices.
+//! The call window: a native call's video in a window of its own, and the main
+//! window that shows the call as a pill only. Fake engine, no devices.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,15 +10,17 @@ use crate::support::call_fake::{Fake, Silent};
 use calls::frames::LocalVideoState;
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
-use domain::test_support::{FakeProvider, cid, conv, member, msg, ts, uid};
+use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, ts, uid};
 use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, NativeCallJoin};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use parla::call_manager::{
     CallDevices, CallManager, CallManagerHandle, NativeEngine, NativeHandle,
 };
 use parla::call_video::CallVideoView;
 use parla::notifications::{GpuiNotifier, Notifications};
+use parla::providers::ProviderRegistry;
 use parla::ringer::Ringer;
+use parla::root_view::RootView;
 use parla::session::WorkspaceSession;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
@@ -120,6 +122,13 @@ impl FakeEngine {
     }
 }
 
+/// The app with the fake engine and provider, before any session.
+struct Boot {
+    dir: tempfile::TempDir,
+    provider: Arc<FakeProvider>,
+    engine: FakeEngine,
+}
+
 struct Rig {
     _dir: tempfile::TempDir,
     provider: Arc<FakeProvider>,
@@ -131,12 +140,27 @@ fn setup(cx: &mut TestAppContext) -> Rig {
     setup_with(cx, native_caps())
 }
 
-fn setup_with(cx: &mut TestAppContext, caps: Capabilities) -> Rig {
+fn boot(cx: &mut TestAppContext, caps: Capabilities) -> Boot {
+    boot_in(cx, caps, conv("C1", "general"))
+}
+
+/// [`boot`] with its channel as given (`C1`).
+fn boot_in(cx: &mut TestAppContext, caps: Capabilities, channel: domain::Conversation) -> Boot {
+    boot_locale(cx, caps, channel, "en")
+}
+
+/// [`boot_in`] in the language `locale`.
+fn boot_locale(
+    cx: &mut TestAppContext,
+    caps: Capabilities,
+    channel: domain::Conversation,
+    locale: &str,
+) -> Boot {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(
         &paths.settings,
-        r#"{ "locale": "en", "calls": { "join_with": "native" } }"#,
+        format!(r#"{{ "locale": "{locale}", "calls": {{ "join_with": "native" }} }}"#),
     )
     .unwrap();
     let fake = Fake::default();
@@ -151,10 +175,23 @@ fn setup_with(cx: &mut TestAppContext, caps: Capabilities) -> Rig {
             .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     });
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
-    provider.add_conversation(conv("C1", "general"));
+    provider.add_conversation(channel);
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
     provider.add_member(member("u3", "Cleo"));
+    Boot {
+        dir,
+        provider,
+        engine,
+    }
+}
+
+fn setup_with(cx: &mut TestAppContext, caps: Capabilities) -> Rig {
+    let Boot {
+        dir,
+        provider,
+        engine,
+    } = boot(cx, caps);
     let p: Arc<dyn ChatProvider> = provider.clone();
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
@@ -172,25 +209,44 @@ fn join(r: &Rig, cx: &mut TestAppContext) {
 }
 
 fn join_with_thread(r: &Rig, thread: Option<domain::MessageTs>, cx: &mut TestAppContext) {
-    r.provider
-        .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
-            id: LiveCallId(Arc::from("H-C1")),
-            conversation: cid("C1"),
-            participants: vec![uid("u2")].into(),
-            started: 0,
-            created_by: Some(uid("u2")),
-            is_dm: false,
-            webinar: None,
-            thread,
-            invited: Default::default(),
-            declined: Default::default(),
-        }));
+    join_session(&r.provider, &r.session, &r.engine, thread, cx)
+}
+
+fn join_session(
+    provider: &FakeProvider,
+    session: &Entity<WorkspaceSession>,
+    engine: &FakeEngine,
+    thread: Option<domain::MessageTs>,
+    cx: &mut TestAppContext,
+) {
+    dial_session(provider, session, thread, cx);
+    engine.say(CallEvent::Live);
     cx.run_until_parked();
-    r.session.update(cx, |s, cx| {
+}
+
+/// Joins the call of `C1`, which stays connecting.
+fn dial_session(
+    provider: &FakeProvider,
+    session: &Entity<WorkspaceSession>,
+    thread: Option<domain::MessageTs>,
+    cx: &mut TestAppContext,
+) {
+    provider.push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+        id: LiveCallId(Arc::from("H-C1")),
+        conversation: cid("C1"),
+        participants: vec![uid("u2")].into(),
+        started: 0,
+        created_by: Some(uid("u2")),
+        is_dm: false,
+        webinar: None,
+        thread,
+        invited: Default::default(),
+        declined: Default::default(),
+    }));
+    cx.run_until_parked();
+    session.update(cx, |s, cx| {
         components::LiveCallSource::join_live_call(s, cid("C1"), cx)
     });
-    cx.run_until_parked();
-    r.engine.say(CallEvent::Live);
     cx.run_until_parked();
 }
 
@@ -270,7 +326,7 @@ async fn show_window_opens_it_and_a_second_press_raises_it(cx: &mut TestAppConte
     assert_eq!(cx.update(|cx| windows(cx)), 1, "raised, not duplicated");
     assert!(cx.update(|cx| window_open(cx)));
 
-    // Toggling closes it and returns the stage to the main window.
+    // Toggling closes it and closes the stage.
     cx.update(CallManager::toggle_video_window);
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| windows(cx)), 0);
@@ -440,61 +496,525 @@ async fn a_speaking_update_repaints_the_stage_not_the_call_window_shell(cx: &mut
 }
 
 #[gpui::test]
-async fn the_inline_stage_hands_the_frames_to_the_window(cx: &mut TestAppContext) {
+async fn the_call_windows_stage_takes_the_frames_and_releases_them(cx: &mut TestAppContext) {
     let r = setup(cx);
     join(&r, cx);
     r.engine
         .say(CallEvent::VideoStreams(streams(&["a-ada", "a-x"])));
     cx.run_until_parked();
     let frames = r.engine.frames();
-
-    let (inline, vcx) = cx.add_window_view(|_, cx| CallVideoView::new(cx));
-    vcx.run_until_parked();
-    assert_eq!(
-        inline.read_with(vcx, |v, _| v.shown().len()),
-        2,
-        "the inline view shows the two cameras"
-    );
     let ada = TileKey::new("a-ada", VideoKind::Camera);
+    assert!(
+        !frames.wants(&ada),
+        "with no window open no frame is converted"
+    );
+
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let window = cx.update(window_video);
+    assert_eq!(
+        window.read_with(cx, |v, _| v.shown().len()),
+        2,
+        "the window's view shows the cameras"
+    );
     assert!(frames.wants(&ada));
     assert!(frames.put(&ada, frame(1)));
-    vcx.run_until_parked();
+    cx.run_until_parked();
     assert_eq!(
-        inline.read_with(vcx, |v, _| v.images()),
+        window.read_with(cx, |v, _| v.images()),
         1,
         "a shown tile's frame becomes an image"
     );
 
-    // The window takes over: the inline view releases its tiles and slots.
-    vcx.update(|_, cx| CallManager::show_window(cx));
-    vcx.run_until_parked();
-    assert!(inline.read_with(vcx, |v, _| v.shown().is_empty()));
-    assert_eq!(inline.read_with(vcx, |v, _| v.images()), 0);
+    // Closing the window releases the tiles, the slots and the textures.
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert!(!frames.wants(&ada), "no window: nothing is converted");
+    assert!(frames.visible().is_empty());
+    assert!(window.read_with(cx, |v, _| v.shown().is_empty()));
+    assert_eq!(window.read_with(cx, |v, _| v.images()), 0);
     assert_eq!(
-        inline.read_with(vcx, |v, _| v.retired()),
+        window.read_with(cx, |v, _| v.retired()),
         0,
         "the view dropped its atlas textures instead of parking them for a paint it never does"
     );
+}
 
-    let window = vcx.update(|_, cx| window_video(cx));
-    let shown = vcx.update(|_, cx| window.read(cx).shown().len());
-    assert_eq!(shown, 2, "the window's view shows the cameras");
+/// Where the main window's fixed parts are.
+fn layout(cx: &mut VisualTestContext) -> Vec<(&'static str, Bounds<Pixels>)> {
+    [
+        "workspace-rail",
+        "workspace-sidebar",
+        "conversation-header",
+        "header-tabs",
+        "composer-frame",
+    ]
+    .into_iter()
+    .map(|id| (id, cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"))))
+    .collect()
+}
 
-    assert!(frames.put(&ada, frame(2)));
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A call adds the pill and nothing else to the main window: no bar and no
+/// video above the workspace, no strip above the timeline, nothing moves.
+#[gpui::test]
+async fn a_call_shows_as_a_pill_and_pushes_nothing_down(cx: &mut TestAppContext) {
+    let app = boot(cx, native_caps());
+    app.provider
+        .add_message(msg("C1", "1.000000", "hello there"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
     vcx.run_until_parked();
-    assert_eq!(
-        vcx.update(|_, cx| window.read(cx).images()),
-        1,
-        "the window's view gets frames"
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    let before = layout(vcx);
+    assert!(vcx.debug_bounds("call-pill").is_none());
+
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    app.engine
+        .say(CallEvent::VideoStreams(streams(&["a-ada", "a-x"])));
+    draw(vcx);
+    let pill = vcx.debug_bounds("call-pill").expect("the pill");
+    assert_eq!(layout(vcx), before, "nothing moved");
+    for id in ["call-bar", "live-call-bar", "video-stage"] {
+        assert!(vcx.debug_bounds(id).is_none(), "{id} in the main window");
+    }
+    assert!(
+        app.engine.frames().visible().is_empty(),
+        "the main window asks for no video"
+    );
+    let row = match components::CALL_PILL_PLACE {
+        components::CallPillPlace::Titlebar => "titlebar",
+        components::CallPillPlace::Header => "conversation-header",
+    };
+    let row = vcx.debug_bounds(row).expect("the pill's row");
+    assert!(
+        pill.top() >= row.top() && pill.bottom() <= row.bottom() && pill.right() <= row.right(),
+        "{pill:?} in {row:?}"
     );
 
-    // Closing the window returns the stage to the inline view.
-    vcx.update(|_, cx| CallManager::toggle_video_window(cx));
+    // Its panel floats: still nothing moves.
+    let main = vcx.debug_bounds("call-pill-main").unwrap();
+    vcx.simulate_click(main.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert!(vcx.debug_bounds("call-pill-panel").is_some());
+    assert_eq!(layout(vcx), before);
+
+    // Leave ends the call and the pill goes.
+    let leave = vcx.debug_bounds("call-pill-panel-leave").unwrap();
+    vcx.simulate_click(leave.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert!(vcx.debug_bounds("call-pill").is_none());
+    assert_eq!(layout(vcx), before);
+}
+
+/// A narrow window's header has less room than its buttons and the pill want:
+/// Mute and Leave are the ones that stay whole.
+#[gpui::test]
+async fn mute_and_leave_never_clip_in_a_narrow_window(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    // A real channel: people, pins and every header button.
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let caps = Capabilities {
+        pins: true,
+        ..native_caps()
+    };
+    let app = boot_in(cx, caps, channel);
+    for n in 1..=3 {
+        let ts = format!("{n}.000000");
+        let user = if n % 2 == 0 { "u2" } else { "u3" };
+        let mut m = msg("C1", &ts, "hello there");
+        m.author = Some(uid(user));
+        app.provider.add_message(m);
+    }
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
     vcx.run_until_parked();
-    assert_eq!(inline.read_with(vcx, |v, _| v.shown().len()), 2);
-    assert!(frames.put(&ada, frame(3)));
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+
+    let row = match components::CALL_PILL_PLACE {
+        components::CallPillPlace::Titlebar => "titlebar",
+        components::CallPillPlace::Header => "conversation-header",
+    };
+    let mut clipped = Vec::new();
+    let mut check = |at: &str, vcx: &mut VisualTestContext| {
+        draw(vcx);
+        let row = vcx.debug_bounds(row).expect("the pill's row");
+        let mut seen = Vec::new();
+        for id in [
+            "conversation-title",
+            "header-members",
+            "header-live-call-live",
+            "header-live-call",
+            "header-pins",
+            "header-notify",
+            "header-details",
+            "header-more",
+            "call-pill",
+            "call-pill-avatars",
+        ] {
+            if let Some(b) = vcx.debug_bounds(id) {
+                seen.push(format!("{id} {:?}..{:?}", b.left(), b.right()));
+            }
+        }
+        // The title keeps room for its own icons.
+        if let (Some(star), Some(title)) = (
+            vcx.debug_bounds("header-star"),
+            vcx.debug_bounds("conversation-title"),
+        ) && PILL_IN_HEADER
+            && star.right() > title.right()
+        {
+            clipped.push(format!("{at}: header-star {star:?} in {title:?}; {seen:?}"));
+        }
+        for id in ["call-pill-mute", "call-pill-leave"] {
+            let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+            if b.right() > row.right() || b.left() < row.left() {
+                clipped.push(format!("{at}: {id} {b:?} in {row:?}; {seen:?}"));
+            }
+        }
+    };
+    for width in [LAYOUT_WINDOW_MIN_WIDTH, gpui::px(960.0), gpui::px(1100.0)] {
+        vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+        check(&format!("{width:?}"), vcx);
+    }
+    // Beside a side panel the conversation is narrower still.
+    let details = vcx.debug_bounds("header-details").unwrap();
+    vcx.simulate_click(details.center(), gpui::Modifiers::none());
+    for width in [gpui::px(1100.0), gpui::px(960.0), LAYOUT_WINDOW_MIN_WIDTH] {
+        vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+        check(&format!("{width:?} with a side panel"), vcx);
+    }
+    assert!(clipped.is_empty(), "{clipped:#?}");
+}
+
+/// The pill sits in the header row, which then gives it room; on macOS it is
+/// in the title bar and the row stays as it was.
+const PILL_IN_HEADER: bool = matches!(
+    components::CALL_PILL_PLACE,
+    components::CallPillPlace::Header
+);
+
+/// What a sweep of window widths opens beside the call of `C1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shown {
+    /// The call's own channel.
+    Call,
+    /// A direct message, its peer in the header.
+    Direct,
+    /// Another channel, with a live call of its own to join.
+    OtherCall,
+    /// The call's own channel while it connects.
+    Connecting,
+    /// The call's own channel after the workspace signed out.
+    SignedOut,
+}
+
+/// Everything the header can carry, in the language with the longest labels:
+/// at no width do Mute and Leave leave the row, nor the star the name.
+fn sweep(cx: &mut TestAppContext, shown: Shown) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let caps = Capabilities {
+        pins: true,
+        ..native_caps()
+    };
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    // "Connecting" is longest in Catalan.
+    let locale = match shown {
+        Shown::Connecting => "ca",
+        _ => "es",
+    };
+    let app = boot_locale(cx, caps, channel, locale);
+    let open = match shown {
+        Shown::Call | Shown::Connecting | Shown::SignedOut => cid("C1"),
+        Shown::Direct => {
+            let mut dm = conv("D1", "Ada");
+            dm.kind = domain::ConversationKind::Direct;
+            dm.peer = Some(uid("u2"));
+            app.provider.add_conversation(dm);
+            cid("D1")
+        }
+        Shown::OtherCall => {
+            let mut other = conv("C2", "design");
+            other.member_count = Some(128);
+            app.provider.add_conversation(other);
+            cid("C2")
+        }
+    };
+    let mut pins = Vec::new();
+    for (n, user) in ["u1", "u2", "u3"].iter().enumerate() {
+        let mut m = msg(open.0.as_ref(), &format!("{}.000000", n + 1), "hello there");
+        m.author = Some(uid(user));
+        pins.push(domain::Pin {
+            message: m.id.clone(),
+            by: None,
+            at: 0,
+        });
+        app.provider.add_message(m);
+    }
+    app.provider.set_pins(&open, pins);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
     vcx.run_until_parked();
-    assert_eq!(inline.read_with(vcx, |v, _| v.images()), 1);
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    if shown == Shown::Connecting {
+        dial_session(&app.provider, &session, None, vcx);
+    } else {
+        join_session(&app.provider, &session, &app.engine, None, vcx);
+    }
+    if shown == Shown::SignedOut {
+        app.provider
+            .push_event(domain::ProviderEvent::SessionExpired);
+    }
+    if shown == Shown::OtherCall {
+        app.provider
+            .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+                id: LiveCallId(Arc::from("H-C2")),
+                conversation: open.clone(),
+                participants: vec![uid("u3")].into(),
+                started: 0,
+                created_by: Some(uid("u3")),
+                is_dm: false,
+                webinar: None,
+                thread: None,
+                invited: Default::default(),
+                declined: Default::default(),
+            }));
+    }
+    session.update(vcx, |s, cx| s.open(open, cx));
+    vcx.run_until_parked();
+
+    let row = if PILL_IN_HEADER {
+        "conversation-header"
+    } else {
+        "titlebar"
+    };
+    let mut bad = Vec::new();
+    let widest = gpui::px(1500.0);
+    let step = gpui::px(20.0);
+    for panel in [false, true] {
+        vcx.simulate_resize(gpui::size(widest, LAYOUT_WINDOW_MIN_HEIGHT));
+        draw(vcx);
+        // The widest window has it all: the sweep measures something.
+        for id in ["header-star", "header-pins", "header-more"] {
+            assert!(vcx.debug_bounds(id).is_some(), "{shown:?}: {id}");
+        }
+        if shown == Shown::OtherCall {
+            assert!(vcx.debug_bounds("header-live-call").is_some(), "Join");
+        }
+        if shown == Shown::SignedOut {
+            // The rail, the banner and the composer say it too: beside the pill
+            // the chip would take Leave's room.
+            let chip = vcx.debug_bounds("header-read-only").is_some();
+            assert_eq!(chip, !PILL_IN_HEADER, "Read only");
+        }
+        // The steps themselves, where each form has the least room.
+        let pane = vcx.debug_bounds("conversation-header").unwrap().size.width;
+        if panel {
+            let details = vcx.debug_bounds("header-details").unwrap();
+            vcx.simulate_click(details.center(), gpui::Modifiers::none());
+        }
+        let mut widths = Vec::new();
+        let mut width = widest;
+        while width >= LAYOUT_WINDOW_MIN_WIDTH {
+            widths.push(width);
+            width -= step;
+        }
+        use themes::metrics::{LAYOUT_CALL_PILL_ROW_NARROW, LAYOUT_CALL_PILL_TIGHT};
+        widths.extend(
+            [LAYOUT_CALL_PILL_ROW_NARROW, LAYOUT_CALL_PILL_TIGHT].map(|row| widest - pane + row),
+        );
+        for width in widths {
+            vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+            draw(vcx);
+            let bounds = vcx.debug_bounds(row).expect("the pill's row");
+            let pane = vcx.debug_bounds("conversation-header").expect("header");
+            let mut over = Vec::new();
+            for id in ["call-pill-mute", "call-pill-leave"] {
+                let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+                if b.right() > bounds.right() || b.left() < bounds.left() {
+                    over.push(format!("{id} by {:?}", b.right() - bounds.right()));
+                }
+            }
+            if PILL_IN_HEADER
+                && let (Some(star), Some(title)) = (
+                    vcx.debug_bounds("header-star"),
+                    vcx.debug_bounds("conversation-title"),
+                )
+                && star.right() > title.right()
+            {
+                over.push(format!("star by {:?}", star.right() - title.right()));
+            }
+            // The pill's own parts do not paint over Mute.
+            let main = vcx.debug_bounds("call-pill-main").expect("the pill");
+            for id in ["call-pill-time", "call-pill-avatars", "call-pill-chevron"] {
+                if let Some(b) = vcx.debug_bounds(id)
+                    && b.right() > main.right()
+                {
+                    over.push(format!("{id} by {:?}", b.right() - main.right()));
+                }
+            }
+            // Below the row's own steps a keyboard still reaches the rest.
+            if vcx.debug_bounds("header-more").is_none() {
+                over.push("no More menu".into());
+            }
+            if !over.is_empty() {
+                bad.push(format!(
+                    "panel {panel}, window {width:?}, row {:?}: {}",
+                    pane.size.width,
+                    over.join(", ")
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{shown:?}: {bad:#?}");
+}
+
+#[gpui::test]
+async fn the_calls_own_channel_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Call);
+}
+
+#[gpui::test]
+async fn a_direct_message_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Direct);
+}
+
+#[gpui::test]
+async fn another_live_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::OtherCall);
+}
+
+#[gpui::test]
+async fn a_connecting_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Connecting);
+}
+
+#[gpui::test]
+async fn a_signed_out_workspace_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::SignedOut);
+}
+
+/// The panes that are not a conversation carry the pill in their own header:
+/// Mute and Leave stay whole there too in the narrowest window.
+#[gpui::test]
+async fn mute_and_leave_never_clip_in_the_other_panes(cx: &mut TestAppContext) {
+    use components::AggregateKind;
+    use parla::session::SessionEvent;
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let mut channel = conv("C1", "general");
+    channel.unread = true;
+    let app = boot_locale(cx, native_caps(), channel, "es");
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    vcx.simulate_resize(gpui::size(
+        LAYOUT_WINDOW_MIN_WIDTH,
+        LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+
+    let mut bad = Vec::new();
+    let mut check = |pane: &str, vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        draw(vcx);
+        for id in ["call-pill-mute", "call-pill-leave"] {
+            match vcx.debug_bounds(id) {
+                Some(b) if b.right() <= LAYOUT_WINDOW_MIN_WIDTH => {}
+                b => bad.push(format!("{pane}: {id} {b:?}")),
+            }
+        }
+    };
+    for (pane, ev) in [
+        ("scheduled", SessionEvent::ShowScheduled),
+        ("reminders", SessionEvent::ShowReminders),
+        ("threads", SessionEvent::ShowThreads),
+        ("later", SessionEvent::ShowLater),
+        ("drafts", SessionEvent::ShowDrafts),
+        ("people", SessionEvent::ShowPeople),
+        ("files", SessionEvent::ShowFiles),
+    ] {
+        session.update(vcx, |_, cx| cx.emit(ev));
+        check(pane, vcx);
+    }
+    for kind in [
+        AggregateKind::Unreads,
+        AggregateKind::Mentions,
+        AggregateKind::Activity,
+    ] {
+        view.update_in(vcx, |v, w, cx| v.open_aggregate(kind, w, cx));
+        check(&format!("{kind:?}"), vcx);
+    }
+    view.update_in(vcx, |v, w, cx| v.open_catch_up(w, cx));
+    check("catch up", vcx);
+    view.update_in(vcx, |v, w, cx| v.open_catch_up_all(w, cx));
+    check("catch up, all workspaces", vcx);
+    view.update_in(vcx, |v, w, cx| v.open_search(w, cx));
+    check("search", vcx);
+
+    // All unreads has two actions of its own in the row. They stay at every
+    // width, under the row when the pill in it needs the room.
+    view.update_in(vcx, |v, w, cx| {
+        v.open_aggregate(AggregateKind::Unreads, w, cx)
+    });
+    for width in (800..=1500).rev().step_by(20) {
+        vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
+        vcx.run_until_parked();
+        draw(vcx);
+        // In the title bar the pill takes nothing from this row, which then
+        // lays out as it does without a call.
+        let mark = PILL_IN_HEADER.then_some("aggregate-mark-all");
+        for id in ["call-pill-mute", "call-pill-leave"]
+            .into_iter()
+            .chain(mark)
+        {
+            match vcx.debug_bounds(id) {
+                Some(b) if b.right() <= gpui::px(width as f32) => {}
+                b => bad.push(format!("Unreads at {width}: {id} {b:?}")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Every centre pane shows the pill once, so Leave is always at hand.
+#[gpui::test]
+async fn the_pill_stays_when_no_conversation_shows(cx: &mut TestAppContext) {
+    let app = boot(cx, native_caps());
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    session.update(vcx, |_, cx| {
+        cx.emit(parla::session::SessionEvent::ShowThreads)
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("call-pill").is_some());
+    assert!(vcx.debug_bounds("call-pill-leave").is_some());
 }
 
 #[gpui::test]

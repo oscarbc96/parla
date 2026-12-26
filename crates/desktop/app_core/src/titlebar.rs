@@ -26,16 +26,6 @@ pub fn traffic_lights_top(strip_height: Pixels) -> f32 {
     ((strip_height.as_f32() - MAC_LIGHT_SIZE) / 2.0).round()
 }
 
-/// Height of the main window's titlebar (zero off macOS, where the native
-/// titlebar stays).
-pub fn bar_height() -> Pixels {
-    if cfg!(target_os = "macos") {
-        themes::metrics::LAYOUT_TITLEBAR
-    } else {
-        px(0.0)
-    }
-}
-
 /// Height of the top strip for the current platform (zero off macOS).
 pub fn top_inset() -> Pixels {
     px(top_inset_for(cfg!(target_os = "macos")))
@@ -111,9 +101,84 @@ pub fn pause_icon(paused: bool) -> components::icon::IconName {
     }
 }
 
+/// Room the system's window controls take at each end of the titlebar.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WindowControls {
+    pub left: Pixels,
+    pub right: Pixels,
+}
+
+impl WindowControls {
+    /// The traffic lights (cluster width plus its inset).
+    pub const MAC: Self = Self {
+        left: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
+        right: Pixels::ZERO,
+    };
+}
+
+/// The widths of the search field and of the room for the call pill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BarFit {
+    /// `None`: no room for the field, its icon button takes its place.
+    search: Option<Pixels>,
+    call: Pixels,
+}
+
+/// Shares out a titlebar `width` wide. The search field is centred in the
+/// window, so half of it and all of the pill share the room right of the
+/// centre. As that room shrinks both lose width together down to the field's
+/// minimum, then the pill its avatars and chevron, then the field its text.
+fn bar_fit(width: Pixels, controls: WindowControls, call: bool) -> BarFit {
+    use themes::metrics as m;
+    // Two buttons at each end, a gap before each and one beside the field.
+    let buttons = m::LAYOUT_TITLEBAR_BUTTON * 2.0 + m::SPACE_3 * 2.0;
+    let left = width / 2.0 - controls.left.max(m::SPACE_5) - buttons;
+    let right = width / 2.0 - controls.right - m::SPACE_5 - buttons;
+    let (most, least) = (m::LAYOUT_TITLEBAR_SEARCH, m::LAYOUT_TITLEBAR_SEARCH_MIN);
+    let field = |half: Pixels| Some((half * 2.0).min(most)).filter(|w| *w >= least);
+    if !call {
+        return BarFit {
+            search: field(left.min(right)),
+            call: Pixels::ZERO,
+        };
+    }
+    // The pill has a gap of its own.
+    let room = right - m::SPACE_3;
+    let roomy = most / 2.0 + m::LAYOUT_CALL_PILL_MAX;
+    let tight = least / 2.0 + m::LAYOUT_CALL_PILL_FEW;
+    let half = if room >= tight {
+        let t = ((room - tight) / (roomy - tight)).min(1.0);
+        least / 2.0 + (most - least) / 2.0 * t
+    } else {
+        least / 2.0
+    };
+    match field(half.min(left)).filter(|w| room - *w / 2.0 >= m::LAYOUT_CALL_PILL_MIN) {
+        Some(w) => BarFit {
+            search: Some(w),
+            call: (room - w / 2.0).min(m::LAYOUT_CALL_PILL_MAX),
+        },
+        None => BarFit {
+            search: None,
+            call: (room - m::LAYOUT_TITLEBAR_BUTTON / 2.0).min(m::LAYOUT_CALL_PILL_COMPACT),
+        },
+    }
+}
+
 /// The main window's titlebar (macOS): drag area with the traffic lights at
-/// the left, back and forward, a search pill and the pause-notifications bell.
-pub fn bar(actions: BarActions, cx: &App) -> Div {
+/// the left, back and forward, a search pill in the middle of the window, the
+/// running call's pill and the pause-notifications bell. `width` is the
+/// window's.
+pub fn bar(
+    actions: BarActions,
+    call: Option<gpui::Entity<components::CallPill>>,
+    controls: WindowControls,
+    width: Pixels,
+    cx: &mut App,
+) -> Div {
+    let fit = bar_fit(width, controls, call.is_some());
+    if let Some(call) = &call {
+        call.update(cx, |pill, cx| pill.set_room(fit.call, cx));
+    }
     let t = parla_tokens(cx.theme());
     // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
     let control_ground = t.sidebar_text_strong.opacity(0.08);
@@ -141,19 +206,89 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                 d.cursor_pointer()
                     .hover(move |h| h.bg(control_ground).text_color(t.sidebar_text_strong))
             })
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .tooltip(components::reactions::tooltip_view(label.to_string()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(enabled, |d| d.on_click(move |e, w, cx| on(e, w, cx)))
             .child(
-                components::icon::Icon::new(icon)
-                    .size(themes::metrics::ICON_SIZE_LG)
-                    .color(t.sidebar_muted),
+                div()
+                    .debug_selector(move || format!("{id}-icon"))
+                    .flex_none()
+                    .child(
+                        components::icon::Icon::new(icon)
+                            .size(themes::metrics::ICON_SIZE_LG)
+                            .color(t.sidebar_muted),
+                    ),
             )
     };
     let search = actions.search.clone();
     // Keys are drawn as glyphs, never as text: the UI font has no ⌘ or ⇧.
     // The pill opens the quick switcher (`cmd-k`), like the sidebar's field.
     let search_key: SharedString = format!("{}K", components::keycap::COMMAND).into();
+    let field = match fit.search {
+        None => button(
+            "titlebar-search",
+            components::icon::IconName::Search,
+            actions.search_label,
+            search,
+            true,
+        ),
+        Some(width) => div()
+            .id("titlebar-search")
+            .debug_selector(|| "titlebar-search".into())
+            .flex()
+            .items_center()
+            .gap(themes::metrics::SPACE_3)
+            .w(width)
+            .h(themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+                2,
+            ))
+            .px(themes::metrics::SPACE_4)
+            .rounded(themes::metrics::RADIUS_CHROME)
+            .border_1()
+            .border_color(t.sidebar_border)
+            .bg(control_ground)
+            .text_size(themes::metrics::font_size_sm())
+            .text_color(t.sidebar_muted)
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .role(gpui::Role::Button)
+            .aria_label(actions.search_label.clone())
+            .on_click(move |e, w, cx| search(e, w, cx))
+            .child(
+                div()
+                    .debug_selector(|| "titlebar-search-icon".to_string())
+                    .flex_none()
+                    .child(
+                        components::icon::Icon::new(components::icon::IconName::Search)
+                            .size(themes::metrics::ICON_SIZE_BASE)
+                            .color(t.sidebar_muted),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(actions.search_label),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "titlebar-search-kbd".to_string())
+                    .flex_none()
+                    .child(components::keycap::kbd(
+                        search_key,
+                        t.sidebar_border,
+                        t.sidebar_muted,
+                        cx,
+                    )),
+            ),
+    };
     div()
         .debug_selector(|| "titlebar".into())
         .window_control_area(WindowControlArea::Drag)
@@ -164,14 +299,15 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                 window.start_window_move();
             }
         })
+        .relative()
         .flex()
         .flex_none()
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(bar_height())
-        .pl(MAC_LIGHTS_CLEARANCE)
-        .pr(themes::metrics::SPACE_5)
+        .h(themes::metrics::LAYOUT_TITLEBAR)
+        .pl(controls.left.max(themes::metrics::SPACE_5))
+        .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
         .border_b_1()
         .border_color(t.sidebar_border)
@@ -190,63 +326,18 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             actions.forward,
             actions.can_forward,
         ))
+        // Laid out from the window, not from what the other parts leave.
         .child(
-            div().flex().flex_1().min_w_0().justify_center().child(
-                div()
-                    .id("titlebar-search")
-                    .debug_selector(|| "titlebar-search".into())
-                    .flex()
-                    .items_center()
-                    .gap(themes::metrics::SPACE_3)
-                    .w_full()
-                    .max_w(themes::metrics::LAYOUT_TITLEBAR_SEARCH)
-                    .h(themes::metrics::ruled_rows(
-                        themes::metrics::LAYOUT_TITLEBAR_BUTTON,
-                        &[themes::metrics::font_size_sm()],
-                        2,
-                    ))
-                    .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_CHROME)
-                    .border_1()
-                    .border_color(t.sidebar_border)
-                    .bg(control_ground)
-                    .text_size(themes::metrics::font_size_sm())
-                    .text_color(t.sidebar_muted)
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |e, w, cx| search(e, w, cx))
-                    .child(
-                        div()
-                            .debug_selector(|| "titlebar-search-icon".to_string())
-                            .flex_none()
-                            .child(
-                                components::icon::Icon::new(components::icon::IconName::Search)
-                                    .size(themes::metrics::ICON_SIZE_BASE)
-                                    .color(t.sidebar_muted),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(actions.search_label),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "titlebar-search-kbd".to_string())
-                            .flex_none()
-                            .child(components::keycap::kbd(
-                                search_key,
-                                t.sidebar_border,
-                                t.sidebar_muted,
-                                cx,
-                            )),
-                    ),
-            ),
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(field),
         )
+        .child(div().flex_1())
+        .children(call.map(|pill| div().flex().flex_none().max_w(fit.call).child(pill)))
         .child(button(
             "titlebar-pause",
             pause_icon(actions.paused),
@@ -262,9 +353,6 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             true,
         ))
 }
-
-/// Left clearance for the traffic lights (cluster width plus its inset).
-const MAC_LIGHTS_CLEARANCE: Pixels = themes::metrics::LAYOUT_TITLEBAR_LIGHTS;
 
 /// A column body without a strip: the titlebar spans the window above it. It
 /// shrinks to the room under that titlebar, however tall its content is.
@@ -295,6 +383,36 @@ mod tests {
     fn inset_per_platform() {
         assert_eq!(top_inset_for(true), 32.0);
         assert_eq!(top_inset_for(false), 0.0);
+    }
+
+    #[test]
+    fn the_field_gives_way_before_the_pill_clips() {
+        use themes::metrics as m;
+        let fit = |w: f32, right: f32| {
+            let controls = WindowControls {
+                left: px(0.0),
+                right: px(right),
+            };
+            bar_fit(px(w), controls, true)
+        };
+        let wide = fit(1400.0, 0.0);
+        assert_eq!(wide.search, Some(m::LAYOUT_TITLEBAR_SEARCH));
+        assert_eq!(wide.call, m::LAYOUT_CALL_PILL_MAX);
+        // At the minimum window: a field and a pill without avatars.
+        let least = fit(800.0, 0.0);
+        assert_eq!(least.search, Some(m::LAYOUT_TITLEBAR_SEARCH_MIN));
+        assert!(least.call >= m::LAYOUT_CALL_PILL_COMPACT && least.call < m::LAYOUT_CALL_PILL_FEW);
+        // With window controls at the right only the icon fits.
+        let icon = fit(800.0, 138.0);
+        assert_eq!(icon.search, None);
+        assert!(icon.call >= m::LAYOUT_CALL_PILL_MIN);
+        // Neither grows as the window narrows, until the field is an icon.
+        let mut last = wide;
+        for w in (800..1400).rev() {
+            let now = fit(w as f32, 0.0);
+            assert!(now.search <= last.search && now.call <= last.call, "{w}");
+            last = now;
+        }
     }
 
     #[test]

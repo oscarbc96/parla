@@ -131,6 +131,7 @@ mod theme_editor;
 mod theme_typography;
 mod timeline_repaints;
 mod title_menu;
+mod titlebar;
 mod toasts;
 mod tray;
 mod typing;

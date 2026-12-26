@@ -1812,6 +1812,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             .child(t!(cx, "reminders-title").into_owned()),
                     )
                     .when_some(seg, |d, s| d.child(s))
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "reminders-close",
                         IconName::X,
