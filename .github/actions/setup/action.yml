@@ -214,6 +214,22 @@ runs:
     # repo quota beside the mobile and release Cargo entries. A partial
     # install downloads mise and its few tools (seconds for bun) instead.
     - name: Set up tools
+      id: tools
+      continue-on-error: true
+      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      with:
+        install_args: ${{ inputs.tools }}
+        cache: ${{ inputs.tools == '' && inputs.rust != 'true' }}
+        cache_save: ${{ github.ref == 'refs/heads/main' && inputs.mise-cache-save == 'true' }}
+    # A tool download can be refused for a moment (GitHub or QuickInstall
+    # answering 503): wait and try once more, with the same inputs, before the
+    # job fails. mise keeps what the first try installed.
+    - name: Wait before retrying the tool install
+      if: steps.tools.outcome == 'failure'
+      shell: bash
+      run: sleep 30
+    - name: Set up tools (retry)
+      if: steps.tools.outcome == 'failure'
       uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       with:
         install_args: ${{ inputs.tools }}

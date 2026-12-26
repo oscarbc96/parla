@@ -26,6 +26,8 @@ permissions:
   contents: read
 
 env:
+  # Nothing here packages the app (see ci.yml).
+  MISE_DISABLE_TOOLS: cargo:cargo-packager
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
