@@ -753,11 +753,16 @@ impl CallBar {
                 cx,
             );
         }
+        // Everyone listed here is someone else, so whoever arrives pops.
         self.roster.sync(
-            v.avatars
+            self.model
+                .people
                 .iter()
-                .map(|a| (a.name.clone(), a.clone()))
+                .enumerate()
+                .map(|(i, p)| (p.id.clone(), v.avatars.get(i).cloned()))
                 .collect(),
+            None,
+            false,
             quiet,
             |b: &mut Self| &mut b.roster.arrived,
             |b: &mut Self| &mut b.roster.gone,
@@ -1485,9 +1490,10 @@ impl Render for CallBar {
             for (i, a) in v.avatars.iter().enumerate() {
                 stack = stack.child(arrive(
                     face(format!("call-bar-avatar-{i}"), i, a),
-                    self.roster.arrived.get(&a.name),
+                    self.roster.arrived.get(&a.id),
                     metrics::LAYOUT_AVATAR_SM,
                     overlap(i),
+                    format!("call-bar-avatar-{i}-fading"),
                 ));
             }
             for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {

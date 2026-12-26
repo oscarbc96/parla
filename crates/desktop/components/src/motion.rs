@@ -26,12 +26,19 @@ pub fn enter() -> Animation {
     animation(DURATION_BASE, metrics::EASING_STANDARD)
 }
 
+/// A small thing that appears, such as a new icon: [`DURATION_FAST`],
+/// standard curve.
+pub fn appear() -> Animation {
+    animation(DURATION_FAST, metrics::EASING_STANDARD)
+}
+
 /// Something that leaves: [`DURATION_FAST`], exit curve.
 pub fn exit() -> Animation {
     animation(DURATION_FAST, metrics::EASING_EXIT)
 }
 
-/// A pop that overshoots. For scale only, never a size or an offset.
+/// A pop that overshoots. For scale only, never a size or an offset (the one
+/// exception, a call avatar in a fixed slot, is in `docs/design/motion.md`).
 pub fn pop() -> Animation {
     animation(DURATION_BASE, metrics::EASING_POP)
 }

@@ -99,11 +99,14 @@ impl<K: PartialEq + 'static, D: 'static> Marks<K, D> {
     }
 }
 
-/// Who is drawn in a call, to tell who just arrived and who just left.
+/// Everyone in a call by their id, with what is drawn of those shown (`None`:
+/// behind the "+N").
+type People<D> = Vec<(SharedString, Option<D>)>;
+
+/// Who is in a call, to tell who just arrived and who just left.
 pub(crate) struct Roster<D> {
-    seen: Option<Vec<(SharedString, D)>>,
-    /// Arriving: `true` pops in, `false` (the first people of a call that was
-    /// connecting, so your own tile) fades in.
+    seen: Option<People<D>>,
+    /// Arriving: `true` pops in, `false` (your own tile) fades in.
     pub(crate) arrived: Marks<SharedString, bool>,
     /// Leaving: still drawn while it fades out.
     pub(crate) gone: Marks<SharedString, D>,
@@ -125,47 +128,62 @@ impl<D: Clone + 'static> Roster<D> {
         *self = Self::default();
     }
 
-    /// Takes who is there now. The first call only remembers them.
+    /// Takes who is there now. `own` is your id, where you are listed. The
+    /// first call only remembers them, except that in a call that has just
+    /// `started` your own tile arrives.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn sync<V: 'static>(
         &mut self,
-        now: Vec<(SharedString, D)>,
+        now: People<D>,
+        own: Option<&SharedString>,
+        started: bool,
         quiet: bool,
         arrived: fn(&mut V) -> &mut Marks<SharedString, bool>,
         gone: fn(&mut V) -> &mut Marks<SharedString, D>,
         cx: &mut Context<V>,
     ) {
-        let Some(before) = self.seen.replace(now) else {
-            return;
+        let before = match (self.seen.take(), own.filter(|_| started)) {
+            (Some(before), _) => before,
+            (None, Some(own)) => now.iter().filter(|(id, _)| id != own).cloned().collect(),
+            (None, None) => {
+                self.seen = Some(now);
+                return;
+            }
         };
         if quiet {
             self.arrived.clear();
             self.gone.clear();
+            self.seen = Some(now);
             return;
         }
-        let now = self.seen.as_deref().unwrap_or_default();
-        let has =
-            |list: &[(SharedString, D)], name: &SharedString| list.iter().any(|(n, _)| n == name);
-        for (name, _) in now.iter().filter(|(n, _)| !has(&before, n)) {
-            self.gone.cancel(name);
-            let pop = !before.is_empty();
-            self.arrived
-                .start(name.clone(), pop, DURATION_BASE, arrived, cx);
+        let has = |list: &People<D>, id: &SharedString| list.iter().any(|(i, _)| i == id);
+        for (id, data) in now.iter().filter(|(id, _)| !has(&before, id)) {
+            self.gone.cancel(id);
+            if data.is_some() {
+                let pop = own != Some(id);
+                self.arrived
+                    .start(id.clone(), pop, DURATION_BASE, arrived, cx);
+            }
         }
-        for (name, data) in before.iter().filter(|(n, _)| !has(now, n)) {
-            self.arrived.cancel(name);
-            self.gone
-                .start(name.clone(), data.clone(), DURATION_FAST, gone, cx);
+        for (id, data) in before.iter().filter(|(id, _)| !has(&now, id)) {
+            self.arrived.cancel(id);
+            if let Some(data) = data {
+                self.gone
+                    .start(id.clone(), data.clone(), DURATION_FAST, gone, cx);
+            }
         }
+        self.seen = Some(now);
     }
 }
 
 /// An avatar as it arrives: `face` is the settled avatar of `size`, `ml` its
-/// overlap with the one before it.
+/// overlap with the one before it. A fading one is found by `fading` in tests.
 pub(crate) fn arrive(
     face: gpui::Stateful<gpui::Div>,
     arrival: Option<(usize, &bool)>,
     size: Pixels,
     ml: Pixels,
+    fading: String,
 ) -> AnyElement {
     match arrival {
         None => face.ml(ml).into_any_element(),
@@ -183,11 +201,15 @@ pub(crate) fn arrive(
                 }),
             )
             .into_any_element(),
-        Some((epoch, false)) => face
+        Some((epoch, false)) => div()
+            .debug_selector(move || fading)
+            .flex_none()
             .ml(ml)
-            .with_animation(("call-fade-in", epoch), motion::enter(), |el, t| {
-                el.opacity(t)
-            })
+            .child(
+                face.with_animation(("call-fade-in", epoch), motion::enter(), |el, t| {
+                    el.opacity(t)
+                }),
+            )
             .into_any_element(),
     }
 }
@@ -289,7 +311,7 @@ pub(crate) fn crossfade(
                 .top_0()
                 .left_0()
                 .child(icon(to))
-                .with_animation(("call-icon-in", epoch), motion::exit(), |el, t| {
+                .with_animation(("call-icon-in", epoch), motion::appear(), |el, t| {
                     el.opacity(t)
                 }),
         )

@@ -250,11 +250,19 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
                 cx,
             );
         }
-        self.roster.sync(
-            v.avatars
+        let s = self.session.read(cx);
+        let own = s.self_user().map(|u| SharedString::from(u.0.clone()));
+        let people = s.live_call(&self.conversation).map_or_else(Vec::new, |h| {
+            h.participants
                 .iter()
-                .map(|a| (a.name.clone(), a.clone()))
-                .collect(),
+                .enumerate()
+                .map(|(i, u)| (SharedString::from(u.0.clone()), v.avatars.get(i).cloned()))
+                .collect()
+        });
+        self.roster.sync(
+            people,
+            own.as_ref(),
+            was == Some(false),
             quiet,
             |b: &mut Self| &mut b.roster.arrived,
             |b: &mut Self| &mut b.roster.gone,
@@ -306,9 +314,10 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         for (i, a) in v.avatars.iter().enumerate() {
             avatars = avatars.child(arrive(
                 face(format!("live-call-avatar-{i}"), i, a),
-                self.roster.arrived.get(&a.name),
+                self.roster.arrived.get(&a.id),
                 metrics::LAYOUT_AVATAR_SM,
                 overlap(i),
+                format!("live-call-avatar-{i}-fading"),
             ));
         }
         for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {

@@ -63,11 +63,11 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
-| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `appear`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
-| `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the call bar slides down 8 px with a fade, and the first people in it fade in (the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
-| `components/src/call_motion.rs` (both call bars) | someone joins or leaves: their avatar pops in, or fades out | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
-| `components/src/call_bar.rs`, `call_mini.rs` | mute and camera toggles crossfade their icons (`fast`) | `with_animation`, one timer | swaps |
+| `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the call bar slides down 8 px with a fade, and your own tile fades in (only the bar above the timeline lists you; the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
+| `components/src/call_motion.rs` (both call bars) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
+| `components/src/call_bar.rs`, `call_mini.rs` | mute and camera toggles crossfade their icons (`fast`: the new one with the standard curve, the old one with the exit curve) | `with_animation`, one timer | swaps |
 | `components/src/ring_banner.rs` | the banner slides in (`base`); the two rings pulse while it rings, and the loop goes with the banner | `with_animation`, and `.repeat()` with 12 steps over `typing-pulse` in a view of its own | still rings |
 
 Everything else (popovers, menus, toasts, panels, the sidebar, badges,
@@ -82,7 +82,7 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   screenshots and visual baselines) and `cx.reduce_motion()` (the
   `reduce_motion` setting or the OS, set by
   `parla::app_state::apply_reduce_motion`).
-- **Presets.** `components::motion::{enter, exit, pop}` return the
+- **Presets.** `components::motion::{enter, appear, exit, pop}` return the
   `gpui::Animation` with the duration and curve tokens (`pop` overshoots:
   scale only). Use them before hand-building one.
 - **One-shot on a state change: `with_animation`.** Give the element an id
@@ -101,7 +101,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
 - **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(EASING_STANDARD, t))`;
-  `EASING_POP` only on scale.
+  `EASING_POP` only on scale. One exception: a call avatar pops by its size,
+  because GPUI cannot scale an element yet and the avatar sits in a fixed
+  slot, so nothing around it moves.
 - **No idle work.** No timer, `repeat()` or `request_animation_frame` without
   a state that ends it. A loop (`repeat`) is only allowed while a state holds
   that the user can see (someone types, something loads), and it stops when
