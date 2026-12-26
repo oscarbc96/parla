@@ -17,6 +17,8 @@ pub trait SettingsStorage {
     fn read(&self) -> Option<String>;
     /// Stores `value`; `false` when the browser refused.
     fn write(&self, value: &str) -> bool;
+    /// The stored loader colours, or `None`.
+    fn read_loader(&self) -> Option<String>;
     /// Stores the loader's colours ([`crate::loader_colors`]).
     fn write_loader(&self, value: &str) -> bool;
 }
@@ -48,11 +50,6 @@ impl MemoryStorage {
         crate::web_settings::STORAGE_KEY
     }
 
-    /// The stored loader colours.
-    pub fn loader(&self) -> Option<String> {
-        self.loader.borrow().clone()
-    }
-
     /// How often the loader colours were written.
     pub fn loader_writes(&self) -> usize {
         self.loader_writes.get()
@@ -73,6 +70,10 @@ impl SettingsStorage for MemoryStorage {
         }
         *self.value.borrow_mut() = Some(value.to_owned());
         true
+    }
+
+    fn read_loader(&self) -> Option<String> {
+        self.loader.borrow().clone()
     }
 
     fn write_loader(&self, value: &str) -> bool {

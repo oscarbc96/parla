@@ -14,7 +14,7 @@ Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
 ejemplo `https://chat.example.org/app/`. También funciona tras un proxy
 inverso que sirva el servidor bajo una ruta como `/parla/`. Claro u oscuro
 sigue al navegador.
-Mientras la app carga, la página usa los colores de fondo, texto y acento del último tema que mostró en este navegador; la primera visita usa el tema incluido.
+Mientras la app carga, la página usa los colores de fondo, texto y acento del último tema que mostró en este navegador; la primera visita usa el tema incluido. Si el tema sigue al sistema y el navegador ha cambiado entre claro y oscuro desde entonces, se muestra el tema incluido.
 
 Si el navegador no tiene ni WebGPU ni WebGL2, o la página se abrió con `http`
 desde otro ordenador (los navegadores solo permiten WebGPU en páginas seguras),

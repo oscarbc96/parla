@@ -10,7 +10,7 @@ use settings::ThemeMode;
 use themes::ActiveTheme as _;
 
 fn stored(storage: &MemoryStorage) -> serde_json::Value {
-    serde_json::from_str(&storage.loader().expect("loader colours")).unwrap()
+    serde_json::from_str(&storage.read_loader().expect("loader colours")).unwrap()
 }
 
 fn hex(colour: gpui::Hsla) -> String {

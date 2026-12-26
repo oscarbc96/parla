@@ -54,11 +54,19 @@ impl SettingsState {
         }
     }
 
-    /// Keeps the active theme's colours for the loader. A refusal is not
-    /// worth a warning: the loader then shows the built-in theme.
+    /// Keeps the active theme's colours for the loader, writing only when
+    /// they differ from the stored ones. A refusal is not worth a warning:
+    /// the loader then shows the built-in theme.
     fn keep_loader_colors(cx: &mut App) {
-        let value = loader_colors::encode(cx.theme().colors());
-        cx.global::<Self>().storage.write_loader(&value);
+        let state = cx.global::<Self>();
+        let value = loader_colors::encode(
+            cx.theme().colors(),
+            state.current.to_settings().theme.mode,
+            themes::system_appearance(cx),
+        );
+        if state.storage.read_loader().as_deref() != Some(value.as_str()) {
+            state.storage.write_loader(&value);
+        }
     }
 
     /// Installs an in-memory state when none was started (a view built without

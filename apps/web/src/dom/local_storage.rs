@@ -22,6 +22,13 @@ impl SettingsStorage for LocalStorage {
         storage().is_some_and(|s| s.set_item(STORAGE_KEY, value).is_ok())
     }
 
+    fn read_loader(&self) -> Option<String> {
+        storage()?
+            .get_item(loader_colors::STORAGE_KEY)
+            .ok()
+            .flatten()
+    }
+
     fn write_loader(&self, value: &str) -> bool {
         storage().is_some_and(|s| s.set_item(loader_colors::STORAGE_KEY, value).is_ok())
     }

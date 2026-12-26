@@ -327,9 +327,10 @@ The app icon has a **Themed** style that reads the theme's `logo.*` colours.
 | `apps/web/call/web/style.css:7` onwards | rem and px sizes | guest page sizes | `guest.radius`, `guest.space` |
 | `crates/server/http/src/http/pages.css:5` to `:8` | the `theme.*` colours, high contrast included | the server's sign-in pages | none: not settable, see below |
 
-The browser app's loader takes the background, text and accent of the last
-theme the app drew (kept in the browser, checked to be hex colours before they
-reach CSS).
+The browser app's loader takes the background, text, muted text and accent of
+the last theme the app drew (kept in the browser, checked to be hex colours
+before they reach CSS). When the theme follows the system, they count only for
+the browser colour scheme they were saved under.
 
 The guest call page and the sign-in pages are the server's, so their theme
 would be a server setting and not the user's file. There is no such setting: a
