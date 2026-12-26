@@ -291,6 +291,10 @@ impl SignIn for WebSignIn {
         "Parla Server".to_string()
     }
 
+    fn provider_logo(&self) -> Option<sign_in::ProviderLogo> {
+        Some(sign_in::ProviderLogo::Parla)
+    }
+
     fn notice(&self) -> Vec<SignInText> {
         Vec::new()
     }

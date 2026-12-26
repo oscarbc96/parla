@@ -932,3 +932,20 @@ async fn dropping_a_paste_run_aborts_its_task() {
         .await
         .expect("the task was aborted");
 }
+
+/// The picker card shows the provider's own mark, shipped in this crate.
+#[test]
+fn the_picker_logo_is_this_crates_own_mark() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let s = SlackSignIn::new(
+        rt.handle().clone(),
+        std::path::PathBuf::from("accounts.json"),
+        Arc::new(MemoryStore::default()),
+    );
+    let Some(sign_in::ProviderLogo::Svg(svg)) = s.provider_logo() else {
+        panic!("an SVG logo");
+    };
+    assert_eq!(svg, include_bytes!("../assets/provider-logo.svg"));
+}
