@@ -774,13 +774,15 @@ impl SignIn for OtherHost {
     }
 }
 
+type Events = Rc<RefCell<Vec<SignInEvent>>>;
+
 /// The screen as it waits for the user to agree to the other host.
 fn other_host(
     cx: &mut TestAppContext,
     then: Result<SignInResult, SignInError>,
 ) -> (
     gpui::Entity<SignInScreen>,
-    Rc<RefCell<Vec<SignInEvent>>>,
+    Events,
     Rc<RefCell<u32>>,
     &mut gpui::VisualTestContext,
 ) {
