@@ -820,7 +820,10 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
             assert!(vcx.debug_bounds("header-live-call").is_some(), "Join");
         }
         if shown == Shown::SignedOut {
-            assert!(vcx.debug_bounds("header-read-only").is_some(), "Read only");
+            // The rail, the banner and the composer say it too: beside the pill
+            // the chip would take Leave's room.
+            let chip = vcx.debug_bounds("header-read-only").is_some();
+            assert_eq!(chip, !PILL_IN_HEADER, "Read only");
         }
         // The steps themselves, where each form has the least room.
         let pane = vcx.debug_bounds("conversation-header").unwrap().size.width;
