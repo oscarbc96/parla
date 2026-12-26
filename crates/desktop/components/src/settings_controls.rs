@@ -2168,7 +2168,8 @@ pub fn stepper_button(
 /// in the mono face in a fixed minimum width so stacked steppers line up, and
 /// the unit in a cell on `sunken` behind a divider. `dec` and `inc` come from
 /// [`stepper_button`].
-#[allow(clippy::too_many_arguments)] pub fn stepper(
+#[allow(clippy::too_many_arguments)]
+pub fn stepper(
     dec: Stateful<Div>,
     value: impl Into<SharedString>,
     unit: impl Into<SharedString>,
