@@ -190,7 +190,7 @@ const CALL_MARK_STRENGTH: f32 = 0.16;
 const CLIP_GLOW_STRENGTH: f32 = 0.4;
 
 /// `set`, unless it is what `default` would be written as in a theme file: a
-/// forked theme writes every key and must look like its source.
+/// theme that only spells out the default must look like one without it.
 fn chosen(set: Option<Hsla>, default: Hsla) -> Option<Hsla> {
     set.filter(|c| to_hex(*c) != to_hex(default))
 }

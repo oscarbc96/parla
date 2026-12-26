@@ -238,11 +238,13 @@ Un camp que no és un color hexadecimal es marca en vermell i no s'aplica.
 **Previsualització** dibuixa una finestra petita amb els colors nous; **JSON**
 mostra el fitxer que escriu Desa, amb els teus canvis ressaltats.
 
-**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color, i
+**Desa** escriu el tema a `themes/<nom>.json`, amb les seves claus de color, i
 el fa el teu tema per a aquella aparença. Un tema integrat es desa com una còpia
 anomenada `<nom> (personalitzat)`; una còpia que ja has desat s'actualitza.
 **Restableix** descarta els canvis sense desar. La fletxa de dalt torna a
-Aparença.
+Aparença. Un color d'estat de la taula `parla` (selecció, barres de
+desplaçament, punter a sobre, anells i marques) només s'escriu si el tema
+d'origen el definia o l'has canviat, així els altres segueixen el color base.
 
 ## Notificacions
 

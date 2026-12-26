@@ -384,9 +384,44 @@ pub fn to_hex(c: Hsla) -> String {
     }
 }
 
+/// Whether `theme`'s file sets a colour of [`FOLLOWS_BASE`].
+type IsSet = fn(&ParlaOverrides) -> bool;
+
+/// The keys whose unset value follows another colour of the theme.
+/// [`to_family_json`] writes one only when the source theme sets it or it is
+/// edited, so an unset one keeps following. A new key of this kind joins by
+/// being listed here; `opacity` strengths are written only when set anyway.
+const FOLLOWS_BASE: &[(&str, IsSet)] = &[
+    ("parla.selection_background", |o| {
+        o.selection_background.is_some()
+    }),
+    ("parla.scrollbar_thumb", |o| o.scrollbar_thumb.is_some()),
+    ("parla.scrollbar_thumb_hover", |o| {
+        o.scrollbar_thumb_hover.is_some()
+    }),
+    ("parla.scrollbar_track", |o| o.scrollbar_track.is_some()),
+    ("parla.danger_hover", |o| o.danger_hover.is_some()),
+    ("parla.danger_soft_hover", |o| o.danger_soft_hover.is_some()),
+    ("parla.success_hover", |o| o.success_hover.is_some()),
+    ("parla.link_hover", |o| o.link_hover.is_some()),
+    ("parla.call_ring_inner", |o| o.call_ring_inner.is_some()),
+    ("parla.call_ring_outer", |o| o.call_ring_outer.is_some()),
+    ("parla.on_accent_divider", |o| o.on_accent_divider.is_some()),
+    ("parla.titlebar_control_background", |o| {
+        o.titlebar_control_background.is_some()
+    }),
+    ("parla.call_mark_background", |o| {
+        o.call_mark_background.is_some()
+    }),
+    ("parla.clip_thumb_glow", |o| o.clip_thumb_glow.is_some()),
+    ("parla.marker", |o| o.marker.is_some()),
+];
+
 /// A theme-family file holding one theme named `name`: every key of
 /// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
-/// so the file needs no fallback. One key per line, in [`color_entries`] order.
+/// so the file needs no fallback. The exception is an unset, unedited key of
+/// [`FOLLOWS_BASE`], which is left out. One key per line, in [`color_entries`]
+/// order.
 pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> String {
     let quoted = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into());
     let appearance = match theme.appearance {
@@ -405,7 +440,12 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let mut style = Vec::new();
     let mut parla = Vec::new();
     let mut syntax = Vec::new();
+    let own = theme.parla_overrides();
     for (key, v) in &entries {
+        let edited = edits.iter().any(|(k, _)| k == key);
+        if !edited && FOLLOWS_BASE.iter().any(|(k, set)| k == key && !set(&own)) {
+            continue;
+        }
         let hex = value(key, *v);
         if let Some(rest) = key.strip_prefix("parla.") {
             parla.push(format!("          \"{rest}\": \"{hex}\""));
@@ -655,8 +695,11 @@ mod tests {
                 assert_eq!(key, key_b);
                 assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
             }
-            // Every key is written, so nothing is left to the fallbacks.
-            for (key, _) in &want {
+            // Every other key is written, so nothing is left to the fallbacks.
+            let written = want
+                .iter()
+                .filter(|(key, _)| !FOLLOWS_BASE.iter().any(|(k, _)| k == key));
+            for (key, _) in written {
                 let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
                 assert!(json.contains(leaf), "{key} missing");
             }

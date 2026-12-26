@@ -20,7 +20,7 @@ use std::sync::Arc;
 use gpui::{App, Global, WindowAppearance};
 use settings::{Settings, ThemeMode, ThemeSelection};
 
-pub use accent::accent_swatch;
+pub use accent::{accent_swatch, over};
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,

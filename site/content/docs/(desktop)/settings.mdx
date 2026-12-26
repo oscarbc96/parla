@@ -228,11 +228,13 @@ a hex colour turns red and is not applied. **Preview** draws a small window in
 the new colours; **JSON** shows the file that Save writes, with your changes
 highlighted.
 
-**Save** writes the theme as `themes/<name>.json`, with every colour key filled
+**Save** writes the theme as `themes/<name>.json`, with its colour keys filled
 in, and makes it your theme for that appearance. A built-in theme is saved as a
 copy named `<name> (custom)`; a copy you saved before is updated in place.
 **Reset** drops your unsaved changes. The arrow at the top goes back to
-Appearance.
+Appearance. A state colour from the `parla` table (selection, scrollbars,
+hovers, rings and marks) is written only if the source theme set it or you
+changed it, so the others keep following their base colour.
 
 ## Notifications
 

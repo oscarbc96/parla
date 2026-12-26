@@ -431,6 +431,15 @@ pub static GROUPS: [GroupDef; 8] = [
     },
 ];
 
+/// The checked tokens drawn with alpha over the app background: their ratio is
+/// that of the colour as seen.
+const OVER_BACKGROUND: [&str; 4] = [
+    "parla.selection_background",
+    "parla.success_hover",
+    "parla.danger_hover",
+    "parla.link_hover",
+];
+
 /// A token's contrast pill.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Contrast {
@@ -542,7 +551,11 @@ impl ThemeDraft {
             Against::Key(key) => key,
             Against::None => return Contrast::None,
         };
-        let ratio = themes::contrast(self.value(token.key), self.value(ground));
+        let mut colour = self.value(token.key);
+        if OVER_BACKGROUND.contains(&token.key) {
+            colour = themes::over(colour, self.value("background"));
+        }
+        let ratio = themes::contrast(colour, self.value(ground));
         if ratio >= token.min {
             Contrast::Pass(ratio)
         } else {
