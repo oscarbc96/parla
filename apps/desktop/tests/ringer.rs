@@ -20,10 +20,15 @@ use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
 #[derive(Clone, Default)]
-struct FakePlayer(Rc<RefCell<Vec<&'static str>>>, Rc<RefCell<Vec<String>>>);
+struct FakePlayer(
+    Rc<RefCell<Vec<&'static str>>>,
+    Rc<RefCell<Vec<String>>>,
+    Rc<RefCell<Vec<Option<String>>>>,
+);
 
 impl RingtonePlayer for FakePlayer {
-    fn play(&self, id: &str, looped: bool) -> Option<RingtoneHandle> {
+    fn play(&self, id: &str, looped: bool, output: Option<&str>) -> Option<RingtoneHandle> {
+        self.2.borrow_mut().push(output.map(str::to_owned));
         self.1.borrow_mut().push(id.to_string());
         self.0
             .borrow_mut()
@@ -41,6 +46,11 @@ impl FakePlayer {
     /// The ringtone ids asked for, in order.
     fn ids(&self) -> Vec<String> {
         self.1.borrow().clone()
+    }
+
+    /// The speakers asked for, in order.
+    fn outputs(&self) -> Vec<Option<String>> {
+        self.2.borrow().clone()
     }
 }
 
@@ -145,6 +155,23 @@ async fn ring_shows_notification_banner_and_sound(cx: &mut TestAppContext) {
     assert_eq!(ids, ["join", "decline"]);
     assert!(banner(cx));
     assert_eq!(f.player.log(), ["loop"]);
+}
+
+#[gpui::test]
+async fn ring_plays_on_the_chosen_speaker(cx: &mut TestAppContext) {
+    let f = setup(
+        cx,
+        r#"{ "locale": "en", "calls": { "output_device": "Desk speaker" } }"#,
+    );
+    ring(&f, cx);
+    assert_eq!(f.player.outputs(), [Some("Desk speaker".to_string())]);
+}
+
+#[gpui::test]
+async fn ring_without_a_chosen_speaker_uses_the_system_output(cx: &mut TestAppContext) {
+    let f = setup(cx, EN);
+    ring(&f, cx);
+    assert_eq!(f.player.outputs(), [None]);
 }
 
 #[gpui::test]

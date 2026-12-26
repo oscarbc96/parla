@@ -382,15 +382,10 @@ pub fn on_accessibility_display_change(changed: impl Fn() + Send + Sync + 'stati
     let _ = changed;
 }
 
-/// Plays the ringtone `id` (looping when `looped`); the returned closure stops
-/// it. An unknown id plays the default. `None` where the platform has no
-/// player yet (Windows and Linux, M7).
-pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
-    play_ringtone_on(id, looped, None)
-}
-
-/// [`play_ringtone`] on the speaker called `output`; `None`, or a speaker that
-/// is not connected, is the system output.
+/// Plays the ringtone `id` (looping when `looped`) on the speaker called
+/// `output`; `None`, or a speaker that is not connected, is the system output.
+/// The returned closure stops it. An unknown id plays the default. `None`
+/// where the platform has no player yet (Windows and Linux, M7).
 pub fn play_ringtone_on(id: &str, looped: bool, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
     #[cfg(target_os = "macos")]
     return macos::play_ringtone(id, looped, output);
