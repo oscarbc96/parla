@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::test_support::{FakeProvider, cid, conv, member, msg, uid};
+use domain::test_support::{Op, mid};
 use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, ProviderEvent};
 use futures::channel::oneshot;
 use gpui::{App, Entity, Focusable as _, Modifiers, Task, TestAppContext, VisualTestContext};
@@ -91,11 +92,13 @@ fn setup(cx: &mut TestAppContext, page: Rc<Page>, durable: bool) -> Setup<'_> {
         relay_calls: true,
         call_e2ee: true,
         files: true,
+        edit: true,
         ..Capabilities::default()
     });
     p.add_member(member("u1", "Ana"));
     p.add_conversation(conv("c1", "general"));
     p.add_messages(&cid("c1"), vec![msg("c1", "1.000001", "hello")]);
+    p.add_conversation(conv("c2", "random"));
     p.push_event(ProviderEvent::Connected { reconnect: false });
     let provider = Arc::new(p);
     let store = GateStore::new();
@@ -187,6 +190,15 @@ fn type_draft(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
     cx.update(|window, cx| window.focus(&handle, cx));
     cx.run_until_parked();
     cx.simulate_input(text);
+    cx.run_until_parked();
+}
+
+fn open(shell: &Entity<Shell>, cx: &mut VisualTestContext, conv: &str) {
+    let route = Route::Conversation {
+        ws: "w1".into(),
+        conv: conv.into(),
+    };
+    shell.update(cx, |s, cx| s.set_route(&route, cx));
     cx.run_until_parked();
 }
 
@@ -307,7 +319,7 @@ fn a_thread_reply_asks_before_reloading(cx: &mut TestAppContext) {
     let s = setup(cx, Page::newer(), true);
     s.session.update(s.cx, |s, cx| {
         s.set_thread_draft(
-            domain::test_support::mid("c1", "1.000001"),
+            mid("c1", "1.000001"),
             domain::ComposedText::plain("my reply"),
             cx,
         )
@@ -382,4 +394,79 @@ fn a_slow_answer_after_a_second_reconnect_offers_once(cx: &mut TestAppContext) {
     assert!(offers(s.cx).is_empty(), "no offer during a call");
     leave_call(&mut s);
     assert_eq!(offers(s.cx).len(), 1);
+}
+
+#[gpui::test]
+fn a_draft_left_behind_that_was_not_written_asks_before_reloading(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    s.store.fail_draft_puts();
+    type_draft(&s.shell, s.cx, "half a thought");
+    open(&s.shell, s.cx, "c2");
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    assert_eq!(s.page.reloads.get(), 0);
+    assert!(detail(s.cx).contains("unsent text"));
+    click(s.cx, "new-version-anyway");
+    assert_eq!(s.page.reloads.get(), 1);
+}
+
+#[gpui::test]
+fn a_failed_draft_is_written_again_on_reload(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    s.store.fail_draft_puts();
+    type_draft(&s.shell, s.cx, "half a thought");
+    open(&s.shell, s.cx, "c2");
+    reconnect(&s.provider, s.cx);
+    s.store.restore_draft_puts();
+    click(s.cx, "new-version-reload");
+    assert_eq!(stored_drafts(&s.store), ["half a thought"]);
+    assert_eq!(s.page.reloads.get(), 1);
+}
+
+#[gpui::test]
+fn an_unsent_message_that_was_not_written_asks_before_reloading(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    s.store.fail_outbox_puts();
+    s.provider.hold(Op::Send);
+    s.session
+        .update(s.cx, |s, cx| s.send(cid("c1"), "on its way".into(), cx));
+    s.cx.run_until_parked();
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    assert_eq!(s.page.reloads.get(), 0);
+    assert!(detail(s.cx).contains("unsent text"));
+}
+
+#[gpui::test]
+fn a_save_that_fails_during_a_call_offers_no_reload(cx: &mut TestAppContext) {
+    let mut s = setup(cx, Page::newer(), true);
+    type_draft(&s.shell, s.cx, "half a thought");
+    reconnect(&s.provider, s.cx);
+    let release = s.store.hold_draft_put();
+    click(s.cx, "new-version-reload");
+    join_call(&mut s);
+    s.store.fail_draft_puts();
+    release.send(()).unwrap();
+    s.cx.run_until_parked();
+    assert!(offers(s.cx).is_empty(), "no offer during a call");
+    assert_eq!(s.page.reloads.get(), 0);
+}
+
+#[gpui::test]
+fn an_edit_in_progress_asks_before_reloading(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    let t = s
+        .shell
+        .read_with(s.cx, |s, _| s.timeline().cloned().expect("a timeline"));
+    t.update(s.cx, |_, cx| {
+        cx.emit(components::TimelineEvent::EditRequested {
+            id: mid("c1", "1.000001"),
+            text: "hello".into(),
+        })
+    });
+    s.cx.run_until_parked();
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    assert_eq!(s.page.reloads.get(), 0);
+    assert!(detail(s.cx).contains("unsent text"));
 }

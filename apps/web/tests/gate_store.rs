@@ -36,6 +36,8 @@ pub struct GateStore {
     draft_put_gate: Mutex<Option<oneshot::Receiver<()>>>,
     /// Whether draft writes fail.
     draft_puts_fail: AtomicBool,
+    /// Whether outbox writes fail.
+    outbox_puts_fail: AtomicBool,
 }
 
 impl GateStore {
@@ -54,6 +56,7 @@ impl GateStore {
             conversations_gate: Mutex::new(None),
             draft_put_gate: Mutex::new(None),
             draft_puts_fail: AtomicBool::new(false),
+            outbox_puts_fail: AtomicBool::new(false),
         })
     }
 
@@ -66,6 +69,15 @@ impl GateStore {
 
     pub fn fail_draft_puts(&self) {
         self.draft_puts_fail.store(true, Ordering::SeqCst);
+    }
+
+    /// Draft writes work again.
+    pub fn restore_draft_puts(&self) {
+        self.draft_puts_fail.store(false, Ordering::SeqCst);
+    }
+
+    pub fn fail_outbox_puts(&self) {
+        self.outbox_puts_fail.store(true, Ordering::SeqCst);
     }
 
     /// The prune of old messages never answers (a slow browser database).
@@ -245,6 +257,9 @@ impl Store for GateStore {
         })
     }
     fn outbox_put(&self, ws: &WorkspaceKey, item: OutboxItem) -> R<'_, ()> {
+        if self.outbox_puts_fail.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Other("disk full".into())) });
+        }
         self.inner.outbox_put(ws, item)
     }
     fn outbox_remove(&self, ws: &WorkspaceKey, id: &ClientMsgId) -> R<'_, ()> {
@@ -269,14 +284,15 @@ impl Store for GateStore {
         body: Option<domain::ComposedText>,
         edited: i64,
     ) -> R<'_, ()> {
-        if self.draft_puts_fail.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(StoreError::Other("disk full".into())) });
-        }
         let gate = self.draft_put_gate.lock().unwrap().take();
         let ws = ws.clone();
         Box::pin(async move {
             if let Some(rx) = gate {
                 rx.await.ok();
+            }
+            // Read after the wait: a held write can still be made to fail.
+            if self.draft_puts_fail.load(Ordering::SeqCst) {
+                return Err(StoreError::Other("disk full".into()));
             }
             self.inner.draft_put(&ws, key, body, edited).await
         })
