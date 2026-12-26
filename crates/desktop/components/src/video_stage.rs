@@ -344,16 +344,20 @@ impl VideoStageModel {
                 id: s.id.clone(),
                 name: s.name.clone(),
                 speaking: false,
-                own: false,
+                own: s.own,
                 muted: false,
                 hand: false,
                 reaction: None,
-                camera: true,
+                camera: s.camera,
                 avatar: None,
                 initials: SharedString::default(),
-                label: t!(l, "call-video-screen-of", name = s.name.to_string())
-                    .into_owned()
-                    .into(),
+                label: if s.own {
+                    t!(l, "share-pill", name = s.name.to_string())
+                } else {
+                    t!(l, "call-video-screen-of", name = s.name.to_string())
+                }
+                .into_owned()
+                .into(),
             }),
             focus: layout.focus.as_ref().map(tile),
             tiles: layout.tiles.iter().map(tile).collect(),
@@ -721,7 +725,13 @@ pub fn video_stage_full(
             // A screen is shown whole by default: text must not be cut.
             _ => ObjectFit::Contain,
         };
-        let controls = viewer.map(|v| screen_controls(v, cx));
+        // Your own share has no viewer controls; its preview is off when it
+        // would show the call window inside itself.
+        let controls = viewer.filter(|_| !s.own).map(|v| screen_controls(v, cx));
+        let paused = (s.own && !s.camera).then(|| {
+            let l = i18n::Translate::localizer(cx);
+            t!(l, "call-share-preview-paused").into_owned()
+        });
         stage = stage.child(
             view.child(match image(&s.id) {
                 Some(i) => i
@@ -729,9 +739,14 @@ pub fn video_stage_full(
                     .debug_selector(|| "video-screen-image".to_string())
                     .into_any_element(),
                 None => div()
+                    .when(paused.is_some(), |d| {
+                        d.debug_selector(|| "video-screen-paused".to_string())
+                            .px(metrics::SPACE_8)
+                            .text_center()
+                    })
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text_muted)
-                    .child(s.name.clone())
+                    .child(paused.map_or_else(|| s.name.clone(), SharedString::from))
                     .into_any_element(),
             })
             .child(name_tag(s.name.clone(), false, None, cx))
@@ -1037,6 +1052,13 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
         .children(full)
 }
 
+/// Packed BGRA as an image, taking the buffer as it is: no copy. `None` when
+/// the size does not match it.
+pub fn frame_image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
+    let buf = image::RgbaImage::from_raw(width, height, bgra)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
 /// A video frame as an element paints it.
 #[derive(Clone, Debug)]
 pub enum VideoPicture {
@@ -1053,9 +1075,7 @@ impl VideoPicture {
     /// A BGRA frame, taking the buffer as it is: no copy. `None` when the
     /// size does not match it.
     pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
-        let buf = image::RgbaImage::from_raw(width, height, bgra)?;
-        let image = RenderImage::new(vec![image::Frame::new(buf)]);
-        Some(Self::Image(Arc::new(image)))
+        frame_image(width, height, bgra).map(Self::Image)
     }
 
     /// What the host has to drop from the atlas when this picture goes.

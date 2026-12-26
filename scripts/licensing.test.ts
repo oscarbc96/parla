@@ -169,3 +169,15 @@ describe("licensing", () => {
     expect([...about].sort()).toEqual([...deny].sort());
   });
 });
+
+// A provider's official logo identifies that provider and nothing else, so it
+// ships inside the provider's crate, and NOTICE says whose trademark it is.
+describe("provider logos", () => {
+  test("live in the provider's crate and are attributed in NOTICE", () => {
+    const logo = "crates/providers/slack/provider/assets/provider-logo.svg";
+    expect(existsSync(join(root, logo))).toBe(true);
+    const notice = read("NOTICE").replace(/\s+/g, " ");
+    expect(notice).toContain(logo);
+    expect(notice).toContain("trademark of Slack Technologies, LLC");
+  });
+});

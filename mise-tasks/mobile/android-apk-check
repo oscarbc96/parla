@@ -1,0 +1,12 @@
+#!/bin/sh
+#MISE description="Fail when a built APK does not request the INTERNET permission"
+set -eu
+apk=${1:?usage: mise run mobile:android-apk-check <apk>}
+: "${ANDROID_BUILD_TOOLS:?set in mise.toml [env]}"
+sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK not found}}
+# Captured first so that a failing aapt2 is reported as itself.
+dump=$("$sdk/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump permissions "$apk")
+if ! printf '%s\n' "$dump" | grep -qx "uses-permission: name='android.permission.INTERNET'"; then
+  echo "$apk does not request android.permission.INTERNET: the app has no network." >&2
+  exit 1
+fi

@@ -60,6 +60,12 @@ impl TileKey {
         Self::new(String::new(), VideoKind::Camera)
     }
 
+    /// The self view of this person's own shared screen (downscaled and at a
+    /// low rate).
+    pub fn own_screen() -> Self {
+        Self::new(String::new(), VideoKind::Screen)
+    }
+
     pub fn is_own(&self) -> bool {
         self.user.is_empty()
     }
@@ -100,6 +106,9 @@ struct Slot {
     frame: Option<VideoFrame>,
 }
 
+/// A callback the video threads register.
+type Watcher = Arc<dyn Fn() + Send + Sync>;
+
 /// The call's frame slots, shared by its video threads and the window.
 pub struct VideoFrames {
     slots: Mutex<HashMap<TileKey, Slot>>,
@@ -109,6 +118,8 @@ pub struct VideoFrames {
     wake: Mutex<Option<mpsc::Sender<()>>>,
     /// Called when the set of visible tiles changes (one callback).
     visibility: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Called when a view starts painting one tile (one watcher).
+    repaint: Mutex<Option<(TileKey, Watcher)>>,
 }
 
 impl Default for VideoFrames {
@@ -118,6 +129,7 @@ impl Default for VideoFrames {
             pending: AtomicBool::new(false),
             wake: Mutex::new(None),
             visibility: Mutex::new(None),
+            repaint: Mutex::new(None),
         }
     }
 }
@@ -172,6 +184,27 @@ impl VideoFrames {
             if let Some(callback) = callback {
                 callback();
             }
+        }
+    }
+
+    /// Calls `f` whenever a view starts painting `key` (one watcher; a later
+    /// call replaces it).
+    pub fn on_repaint(&self, key: TileKey, f: Box<dyn Fn() + Send + Sync>) {
+        *self.repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, Arc::from(f)));
+    }
+
+    /// A view starts painting `key` and holds no picture of it yet.
+    pub fn repaint(&self, key: &TileKey) {
+        // Called outside the lock.
+        let callback = self
+            .repaint
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|(watched, _)| watched == key)
+            .map(|(_, f)| f.clone());
+        if let Some(callback) = callback {
+            callback();
         }
     }
 

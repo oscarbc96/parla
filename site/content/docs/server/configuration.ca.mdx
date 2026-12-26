@@ -81,6 +81,8 @@ Per exemple `encryption.master_key_file` o
 
 | Clau                          | Variable d'entorn                          | Tipus      | Per defecte | Significat                                                                                                                               |
 | ----------------------------- | ------------------------------------------ | ---------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `actions.source_address`      | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`      | true/false | `true`      | Desar l'adreça d'origen als registres d'accions.                                                                                         |
+| `actions.retention_days`      | `PARLA_SERVER_ACTIONS_RETENTION_DAYS`      | enter      | `90`        | Dies que es conserven els registres d'accions, com a mínim 1. Llegir des d'un cursor retallat és un error.                               |
 | `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`      | Obtenir previsualitzacions d'enllaços. Desactivat: no es baixa res i els clients saben que no s'ofereixen.                               |
 | `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | enter      | `3`         | Enllaços d'un missatge que reben targeta.                                                                                                |
 | `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | enter      | `2`         | Treballadors de baixada (un nombre fix).                                                                                                 |

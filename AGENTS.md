@@ -53,7 +53,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   the title; security boxes are always ticked.
 - UI code follows the design system (skill `design-system`): colours from
   the theme, sizes from `themes::metrics`, no raw `rgb`/`hsla`/`#hex` or
-  off-scale `px(..)` (`mise run lint:design` fails them), a missing token is
+  off-scale `px(..)` (`mise run lint:design` fails them, and any new value a
+  theme file cannot change: `docs/design/theme-coverage.md`), a missing token is
   added to `docs/design/parla.tokens.json` and the themes first, and the
   `design-reviewer` subagent checks UI PRs.
 - UI changes (components, themes, icons, `parla` views, visual baselines,
@@ -178,7 +179,12 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - JavaScript: Bun only (its built-in formatter and type checker). No Node, npm or pnpm.
 - No "slack" (or look-alike) in the product, binary, repo, domain or app names
   (the Slack provider crates under `crates/providers/slack/` are the one
-  exception). No Slack logos, colours, icons, fonts, sounds or screenshots anywhere.
+  exception). No Slack logos, colours, icons, fonts, sounds or screenshots
+  anywhere, with one exception that holds for every provider: a provider's
+  official logo may appear only to identify that provider (provider picker,
+  account or workspace provider badge), shipped inside the provider's crate
+  (`crates/providers/<codename>/`) and attributed as a trademark in `NOTICE`;
+  never in core, the product name, the app icon or Parla's colours.
 - Never commit tokens, cookies or unredacted captures.
 
 ## Dev notes

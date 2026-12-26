@@ -11,8 +11,8 @@ import { isVersionSegment } from "../src/lib/docs-versions";
  * page in every locale of `src/i18n/config.json`.
  */
 
-const origin = "https://oscarbc96.github.io";
-const base = "/parla";
+const origin = "https://justparla.com";
+const base = "";
 const dist = "dist";
 const codes = config.locales.map((l) => l.code);
 const defaultLocale = config.defaultLocale;
@@ -280,6 +280,24 @@ describe("built pages", () => {
 });
 
 describe("site files", () => {
+  test("no local link keeps the old base path or is protocol-relative", () => {
+    const bad: string[] = [];
+    for (const file of walk(dist)) {
+      const html = file.endsWith(".html");
+      if (!html && !/\.(md|txt)$/.test(file)) continue;
+      const text = readFileSync(file, "utf8");
+      const links = html
+        ? text.matchAll(/(?:href|src)="([^"]*)"/g)
+        : text.matchAll(/\]\(([^)\s]*)/g);
+      for (const [, link] of links) {
+        if (/^(\/parla(\/|$)|\/\/)/.test(link) || (html && link === "")) {
+          bad.push(`${file}: "${link}"`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   test("sitemap lists every page with xhtml alternates for every locale and x-default", () => {
     const xml = readFileSync(join(dist, "sitemap.xml"), "utf8");
     expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');

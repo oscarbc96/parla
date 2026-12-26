@@ -45,7 +45,8 @@ Parla has one design system. Its source of truth is
 7. **Brand.** The logo is `assets/brand/logo.svg`; its colours come from the
    theme's `logo.*` tokens. Navy `#211E4C`, amber `#FFA611`, orange `#FE6129`,
    coral `#FD3459` live only in the tokens file. No Slack logos, colours,
-   icons, fonts or sounds.
+   icons, fonts or sounds, except a provider's official logo, shipped in its own
+   crate, to identify that provider (picker, account badge).
 8. **Accessibility.** Text meets WCAG AA contrast on its ground in both
    themes; every interactive element is reachable by keyboard and shows the
    `border.focus` ring; icons that act have an accessible label; nothing is
@@ -63,6 +64,7 @@ Parla has one design system. Its source of truth is
 | `bg.hover` | `theme.colors().element_hover` |
 | `bg.selected` | `theme.colors().element_selected` |
 | `border.default` | `theme.colors().border` |
+| `scrollbar.thumb` / `scrollbar.thumb-hover` | `theme.colors().scrollbar_thumb` / `scrollbar_thumb_hover` |
 | `text.default` / `text.muted` | `theme.colors().text` / `text_muted` |
 | `text.link`, `accent` | `theme.colors().text_accent` |
 | `code.bg` | `theme.colors().editor_background` |
@@ -128,6 +130,11 @@ GPUI rules: `gpui-pitfalls`, section Motion.
   to use. `--base origin/main` checks a whole branch. It cannot tell a layout
   value from an equal spacing or font value (10, 44) and does not check named
   consts or `hsla(<ident>)`, so reviewers check those by hand.
+- The same task fails when the UI gains a value a theme file cannot change
+  (opacity, font weight, shadow, GPUI size helper, new metrics constant):
+  `scripts/theme-coverage-offenders.txt` only shrinks. Moved one into the
+  theme? `mise run lint:theme-coverage -- --update`. The gaps and their
+  proposed tokens: `docs/design/theme-coverage.md`.
 - `mise run test` runs `brand_themes_match_design_tokens` and the metrics
   test, so tokens, themes and Rust consts cannot drift.
 - Look at the result: `mise run app:shot -- --fixture --appearance both`

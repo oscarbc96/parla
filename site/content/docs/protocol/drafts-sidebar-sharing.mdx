@@ -27,7 +27,7 @@ files?, revision? }` stores the draft and returns it (`200`). `revision` is
 - Limits: `text` at most `limits.message_bytes`, at most `limits.files_per_message`
   file ids (files the user uploaded and has not attached yet), at most 200 drafts per user and
   workspace (`413 too_large` for a new one past that).
-- Posting with `draft_id` (an optional field of the post body, [§8.3](/parla/docs/protocol/conversations-and-messages/#writing)) naming
+- Posting with `draft_id` (an optional field of the post body, [§8.3](/docs/protocol/conversations-and-messages/#writing)) naming
   the user's draft for that same target deletes the draft in the
   transaction of the post. A `draft_id` that names no draft, or one for
   another target, is ignored.
@@ -87,7 +87,7 @@ conversation, ts }` naming another message. The poster must be able to read
   empty `conversation` and `ts` 0, no content and no file) or `deleted` (the source is gone). Files are shown only inside an
   `ok` source, so forwarding never shares a file with someone who could not
   already see it. A forward of a forward points at the original message.
-- **Permalinks** (capability `permalinks`). `uuid` of a message ([§8.2](/parla/docs/protocol/conversations-and-messages/#message-object)) is its
+- **Permalinks** (capability `permalinks`). `uuid` of a message ([§8.2](/docs/protocol/conversations-and-messages/#message-object)) is its
   permalink id; the discovery `permalink` template is `{public_url}/m/{uuid}`.
   `GET /v1/permalinks/{uuid}` answers `{ workspace, conversation, ts,
 thread_root }` for a viewer who can read the message, `404` otherwise
@@ -121,11 +121,11 @@ thread_root }` for a viewer who can read the message, `404` otherwise
   for a plain direct message); all of these are checked when the notification
   is queued and again when the digest is built, so a change made during the
   window counts. With `all_direct`, a message from one of the user's VIPs
-  ([§9.1](/parla/docs/protocol/people/)) counts as a direct notification even in a channel. A mention of the
-  user in a document, and a comment on a document they follow ([§9.10](/parla/docs/protocol/documents/)), are
+  ([§9.1](/docs/protocol/people/)) counts as a direct notification even in a channel. A mention of the
+  user in a document, and a comment on a document they follow ([§9.10](/docs/protocol/documents/)), are
   listed as a line named after the document (a mention, or a direct
   notification for a comment, with the same mode rules). A list item that
-  concerns the user ([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists)) is listed as a line named after the list,
+  concerns the user ([§9.40.5a](/docs/protocol/clips-polls-lists/#notifications-of-lists)) is listed as a line named after the list,
   counting as a mention for `list_comment_mention` and as a direct
   notification for `list_assigned`, `list_due` and `list_row_changed`, with
   the same mode rules; it is left out once the item was read, the list is no

@@ -10,7 +10,7 @@ use gpui::{App, Pixels, px};
 use gpui_base::theme_tokens::{
     ColorTokens, RadiusTokens, SpacingTokens, TextStyleToken, TypographyTokens,
 };
-use gpui_base::{Theme, ThemeAppearance};
+use gpui_base::{ScrollbarStyles, ScrollbarTheme, Theme, ThemeAppearance};
 use settings::{Settings, SettingsStore};
 
 use crate::model::Appearance;
@@ -82,6 +82,16 @@ pub fn from_theme(theme: &crate::Theme, settings: &Settings) -> Theme {
     typography.xl = text_style(metrics::FONT_SIZE_XL);
     typography.mono_md = text_style(metrics::FONT_SIZE_SM);
     base.tokens.typography = typography;
+
+    // Every `gpui_base::Scrollbar`: a pill thumb in the theme's thumb colours
+    // (the Base default is a square thumb tinted from the text colour).
+    let (thumb, thumb_hover) = (colors.scrollbar_thumb, colors.scrollbar_thumb_hover);
+    base.scrollbar = ScrollbarTheme::new().with_styles(
+        ScrollbarStyles::default()
+            .thumb(|t| t.bg(thumb).radius(metrics::RADIUS_FULL))
+            .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL))
+            .thumb_active(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL)),
+    );
 
     base
 }

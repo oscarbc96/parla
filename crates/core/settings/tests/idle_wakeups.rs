@@ -47,7 +47,7 @@ fn wakeups() -> u64 {
 }
 
 #[test]
-#[ignore = "timing-sensitive: run by `mise run test:perf`"]
+#[ignore = "perf: timing-sensitive, run by `mise run test:perf`"]
 fn idle_settings_watcher_does_not_wake_the_process() {
     let dir = TempDir::new().unwrap();
     let paths = ConfigPaths::at(dir.path());

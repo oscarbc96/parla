@@ -28,7 +28,7 @@ mod codec;
 mod composite;
 mod recv;
 mod send;
-mod source;
+pub(crate) mod source;
 
 #[cfg(target_os = "windows")]
 mod mf;

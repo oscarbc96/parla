@@ -11,6 +11,7 @@ use settings::{
 };
 
 use crate::actions;
+pub use components::keycap::key_caps;
 
 /// The default keymap of this platform.
 pub const DEFAULT_KEYMAP: &str = if cfg!(target_os = "macos") {
@@ -155,56 +156,6 @@ pub fn shortcuts(default_text: &str, user_text: &str) -> Vec<Shortcut> {
     rows
 }
 
-/// The keys of a binding ("cmd-shift-k") as key caps: glyphs on macOS
-/// (⌘ ⇧ K), words elsewhere (Ctrl Shift K). Chords follow one another.
-pub fn key_caps(binding: &str, mac: bool) -> Vec<String> {
-    let mut caps = Vec::new();
-    for chord in binding.split_whitespace() {
-        let (mods, key) = if let Some(m) = chord.strip_suffix("--") {
-            (m, "-")
-        } else {
-            chord.rsplit_once('-').unwrap_or(("", chord))
-        };
-        for m in mods.split('-').filter(|m| !m.is_empty()) {
-            caps.push(modifier(m, mac));
-        }
-        caps.push(key_name(key, mac));
-    }
-    caps
-}
-
-fn capitalised(s: &str) -> String {
-    let mut cs = s.chars();
-    cs.next()
-        .map(|f| f.to_uppercase().chain(cs).collect())
-        .unwrap_or_default()
-}
-
-fn modifier(m: &str, mac: bool) -> String {
-    match (mac, m) {
-        (true, "cmd") => "\u{2318}".into(),
-        (true, "shift") => "\u{21E7}".into(),
-        (true, "alt") => "\u{2325}".into(),
-        (true, "ctrl") => "\u{2303}".into(),
-        (_, other) => capitalised(other),
-    }
-}
-
-fn key_name(key: &str, mac: bool) -> String {
-    match (mac, key) {
-        (_, "up") => "\u{2191}".into(),
-        (_, "down") => "\u{2193}".into(),
-        (_, "left") => "\u{2190}".into(),
-        (_, "right") => "\u{2192}".into(),
-        (true, "enter") => "\u{23CE}".into(),
-        (true, "backspace") => "\u{232B}".into(),
-        (true, "tab") => "\u{21E5}".into(),
-        (_, "escape") => "Esc".into(),
-        (_, k) if k.chars().count() == 1 => k.to_uppercase(),
-        (_, k) => capitalised(k),
-    }
-}
-
 /// Whether row `s` (titled `title`) matches the filter `query`: by title,
 /// action name, keymap keys ("cmd-k") or key caps ("⌘K").
 pub fn matches(s: &Shortcut, title: &str, query: &str, mac: bool) -> bool {
@@ -241,11 +192,20 @@ pub fn conflict<'a>(
     })
 }
 
-/// Whether live row `row` shares its keys with another action's row.
+/// Whether live row `row` shares its keys with another action's row: in the
+/// same context, or across a global and a context binding when the user made
+/// either one. The default keymap layers contexts over global keys on
+/// purpose (Escape marks read unless something nearer takes it).
 pub fn in_conflict(rows: &[Shortcut], row: &Shortcut) -> bool {
-    row.keystrokes
-        .as_deref()
-        .is_some_and(|k| conflict(rows, k, row).is_some())
+    let Some(keys) = row.keystrokes.as_deref().map(canonical_keys) else {
+        return false;
+    };
+    rows.iter().any(|r| {
+        r.action != row.action
+            && r.keystrokes.as_deref().map(canonical_keys).as_deref() == Some(keys.as_str())
+            && contexts_meet(r.context.as_deref(), row.context.as_deref())
+            && (r.context == row.context || r.source == Source::User || row.source == Source::User)
+    })
 }
 
 /// Contexts where the user types text, so a bare key would be swallowed.

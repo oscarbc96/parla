@@ -177,7 +177,7 @@ settings-gif-uninstall-failed = No se ha podido desinstalar el complemento. Int�
 
 # Vistas previas de enlaces (la página Complementos)
 settings-plugin-renderer-heading = Vistas previas de enlaces
-settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Lean los enlaces localmente mediante los programas que autorizas.
+settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Algunos se conectan a servicios en línea; cada uno indica sus accesos al instalarlo.
 settings-plugin-enabled = Activar este complemento
 settings-plugin-install = Instalar
 settings-plugin-uninstall = Desinstalar

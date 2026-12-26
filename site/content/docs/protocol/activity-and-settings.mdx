@@ -22,10 +22,10 @@ personal reminder fired, for the person it is for; `conversation` is empty,
 when it was not them, and the item has `reminder: { id, text }`; it is unread
 until seen, so a person who was away finds it later; a reminder posted into a
 channel adds no item), `document_mention` and
-`document_comment` ([§9.10](/parla/docs/protocol/documents/); `conversation` is empty, `ts` is 0, and the item has
+`document_comment` ([§9.10](/docs/protocol/documents/); `conversation` is empty, `ts` is 0, and the item has
 `document: { id, title }` and, for a comment, `comment`: its id), and
 `list_assigned`, `list_due`, `list_comment_mention` and `list_row_changed`
-([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` is empty, `ts` is 0, and the item has `list: { id,
+([§9.40.5a](/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` is empty, `ts` is 0, and the item has `list: { id,
 title }`, `row` and, for a mention, `comment`). `types` is a comma
 separated list of these; an unknown one is `400`; `unread=true` lists unread
 items only; `limit` defaults to 30, at most 100; `cursor` is opaque.
@@ -71,13 +71,13 @@ settings. `PUT` merges the fields it names and answers the whole object.
 }
 ```
 
-`mobile_after_idle_minutes` ([§9.60.3](/parla/docs/protocol/activity-and-settings/#push)) is `0`, `1` (default), `2`, `5`, `10` or
+`mobile_after_idle_minutes` ([§9.60.3](/docs/protocol/activity-and-settings/#push)) is `0`, `1` (default), `2`, `5`, `10` or
 `30`; any other value, and `null`, is `400`.
 
 `level` is `all`, `mentions` (default) or `none`; `desktop` and `mobile` are
 the same values or `null` (use `level`). `thread_replies` and `keywords`
 switch those kinds of notification (default `true`). `schedule` is `null` or
-the same object as the do-not-disturb schedule of [§9.1](/parla/docs/protocol/people/) (`start`, `end`,
+the same object as the do-not-disturb schedule of [§9.1](/docs/protocol/people/) (`start`, `end`,
 `days`) with the meaning inverted: notifications are wanted only inside the
 window (outside it, and on days not listed, they are off), evaluated in the
 time zone of the user's profile (`tz`, UTC when unset) with daylight saving
@@ -119,7 +119,7 @@ unsupported`.
   `sender_and_conversation` (default; sender and conversation name, no text) or
   `minimal` (a generic notice with no names). `GET /settings` shows it, admins
   `PATCH` it.
-- **Delivery.** A notifying message ([§9.60.2](/parla/docs/protocol/activity-and-settings/#notification-settings), device class of the device)
+- **Delivery.** A notifying message ([§9.60.2](/docs/protocol/activity-and-settings/#notification-settings), device class of the device)
   makes one job per device. The payload is
   `{ "collapse_key": <conversation id>, "badge": <unread count>, "title",
 "body", "conversation", "ts" }` with `title` and `body` shaped by the privacy
@@ -128,7 +128,7 @@ unsupported`.
   (or it was deleted, or they can no longer read the conversation), or their
   do-not-disturb, mute, level or schedule is off for it, or the idle rule
   below holds the push back or drops it. A mention
-  of the user in a document, and a comment on a document they follow ([§9.10](/parla/docs/protocol/documents/)),
+  of the user in a document, and a comment on a document they follow ([§9.10](/docs/protocol/documents/)),
   push the same way under the same preferences (a mention counts as a mention,
   a comment as a thread reply, a VIP's mention breaks through do-not-disturb;
   a document of a conversation the user muted tells them nothing): the payload
@@ -151,7 +151,7 @@ unsupported`.
   Failures retry with growing delay and stop after a few attempts.
 - **Waiting for the desktop to go idle (`mobile_after_idle_minutes`).** A
   device with a push registration is a _mobile_ device, any other a desktop or
-  web one. Clients report activity with the socket frame `active` ([§10.4](/parla/docs/protocol/realtime/#client-frames)); the
+  web one. Clients report activity with the socket frame `active` ([§10.4](/docs/protocol/realtime/#client-frames)); the
   server stores one last-active time per device, at most one write per 30
   seconds per device. When a push job runs: (1) if the push device's own
   socket is connected and reported activity in the last 30 seconds, nothing is
@@ -170,7 +170,7 @@ unsupported`.
   `platform`, `app_id`, `token` and `locale` in the body. The relay talks to
   the platform's push service. The answer `410` or `{ "invalid_token": true }`
   removes the device. The server contacts only the address the operator
-  configured, under the outbound rules of [§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+  configured, under the outbound rules of [§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
 
 ## 9.60.4 Invite requests (`invite_requests`) [#invite-requests]
 
@@ -181,7 +181,7 @@ channels, requester, state: "pending", created }` (a given email is a single
 pending request per requester; `409` on a repeat, `429` past 10 a day).
 Admins `GET /invite-requests?state=` (`pending` by default; `approved`,
 `denied`, `all`) to list, `POST /invite-requests/{id}/approve` to create the
-invite ([§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security), emailed when the server can send email; the answer is the
+invite ([§5.8](/docs/protocol/authentication/#sessions-and-account-security), emailed when the server can send email; the answer is the
 request with `invite_id`) and `POST /invite-requests/{id}/deny` (`{ note? }`).
 Members list only their own. A token without `users_email_read` is listed the
 requests without `email`. The requester gets `invite_request_decided { id,
@@ -193,9 +193,9 @@ state }` (durable, to that user); admins get `invite_request_added { id }` and
 **Address changes (additive).** An administrator changes a member's `email` only
 when the server can send email (otherwise `400`): the new address must confirm
 it and the old one is told. It follows the rule for organisation-wide actions
-([§11](/parla/docs/protocol/administration/), sign-in controls).
+([§11](/docs/protocol/administration/), sign-in controls).
 
-`PATCH /admin/members/{u}` ([§11](/parla/docs/protocol/administration/)) also takes `display_name`, `real_name`,
+`PATCH /admin/members/{u}` ([§11](/docs/protocol/administration/)) also takes `display_name`, `real_name`,
 `title`, `pronouns`, `phone` and `email`. Owners edit anyone, admins edit
 members and guests (`403` otherwise). A changed `email` must be unused
 (`409`). When the server can send email, the account's address changes only
@@ -217,7 +217,7 @@ markers: a member has seen the message when their marker has reached `ts`;
 the author, bots, deactivated members and people who joined after the message
 are not counted. Reading writes nothing extra. `seen_by` (user ids) is present
 only when the audience is at most 50 members. The workspace setting
-`message_seen_enabled` ([§11](/parla/docs/protocol/administration/)) turns it off: `403` with `detail.policy`
+`message_seen_enabled` ([§11](/docs/protocol/administration/)) turns it off: `403` with `detail.policy`
 `message_seen_enabled`.
 
 ## 9.60.7 Workspace, channel and account settings [#workspace-channel-and-account-settings]
@@ -248,7 +248,7 @@ only when the audience is at most 50 members. The workspace setting
   (`409`), and the server must send mail (`400` otherwise). A six digit code
   goes to the new address and the old one is told. The address changes only
   when `POST /v1/me/email/confirm { code }` succeeds, which ends other devices,
-  personal tokens and app grants as in [§9.60.5](/parla/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
+  personal tokens and app grants as in [§9.60.5](/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
 - **Channel mentions.** `PATCH /conversations/{c}` takes `broadcast`:
   `everyone` (default), `managers` (the channel's managers and admins) or
   `admins` (a manager or an admin may change it; `400` for another value). A
@@ -260,12 +260,12 @@ only when the audience is at most 50 members. The workspace setting
   `members_edit_email` (default true) lock `display_name` and `real_name` in
   `PATCH /v1/me/profile`, and `POST /v1/me/email`, for plain members and guests
   of the workspace (`403`, `detail.policy` the setting). Owners and admins are
-  exempt, and an administrator may still edit a member ([§9.60.5](/parla/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). A person
+  exempt, and an administrator may still edit a member ([§9.60.5](/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). A person
   in several workspaces is held by any workspace that locks them. A repeated
   value is not a change.
 - **Recurring exports.** `POST /workspaces/{w}/export-schedules` `{ frequency:
 daily | weekly | monthly, no_files?, keep? }` (owner or admin, scope `admin`;
-  `keep` 1 to 30, default 7) makes the workspace export ([§11](/parla/docs/protocol/administration/)) recur: `201` with
+  `keep` 1 to 30, default 7) makes the workspace export ([§11](/docs/protocol/administration/)) recur: `201` with
   `{ id, workspace, creator, frequency, no_files, keep, next_run, created }`;
   one schedule per workspace (`409`); `GET` lists `{ schedules }`; `PATCH
 .../{id}` changes the fields create takes (`frequency`, `no_files`, `keep`;

@@ -15,14 +15,15 @@ discreta a la cronología, como "Alice inició una llamada", sin nombre ni foto
 encima.
 
 Unirse desde Parla inicia su propio audio: la barra de llamada muestra
-**Conectando...**, luego el número de personas, con **Silenciar**, **Salir** y
-**Dispositivos** para el micrófono y el altavoz. **Dispositivos** sigue el valor
+**Conectando...**, luego el número de personas, con **Silenciar** y **Salir**.
+La flecha junto a **Silenciar** muestra los micrófonos y altavoces, y la que
+está junto al botón de la cámara muestra las cámaras. Cada uno sigue el valor
 predeterminado del sistema salvo que elijas un dispositivo; el cambio se aplica
 a la llamada en curso al instante. Si el micrófono no está disponible, puedes
 seguir escuchando. Si el audio nativo no puede conectar, Parla prueba la
 ventana de llamada en macOS, después el navegador y después la app del servicio.
 El tono de llamada y el resto de la barra están en
-[Uso diario](/parla/es/docs/messaging/#llamadas).
+[Uso diario](/es/docs/messaging/#llamadas).
 
 La barra de llamada lleva el nombre de la conversación (**Llamada en #general**,
 o **Llamada con** una persona). Cuando la llamada está en directo, su estado
@@ -136,16 +137,30 @@ principal primero, con su tamaño), su pestaña **Ventana** muestra las
 ventanas abiertas de otras apps por app y título, y su pestaña **Región**
 comparte una parte de una pantalla. Elige una y pulsa
 **Compartir**; **Cancelar**, Escape o un clic fuera cierran el selector sin
-compartir. Dos opciones se aplican a lo compartido:
+compartir. En macOS 14 o posterior cada tarjeta muestra una imagen de su
+pantalla o ventana, actualizada cada par de segundos solo mientras el selector
+está abierto (necesita el permiso de Grabación de pantalla); en los demás
+casos, o sin ese permiso, la tarjeta muestra un icono. Solo las primeras 24 ventanas de la pestaña
+**Ventana** tienen imagen; las demás muestran un icono. Dos opciones se aplican
+a lo compartido:
 
 - **Ocultar las ventanas de Parla al compartir** (activada por defecto, solo
-  pantallas): tus mensajes y notificaciones quedan fuera al compartir una
-  pantalla. Parla nunca muestra sus propias ventanas en la pestaña **Ventana**.
+  pantallas): en macOS tus mensajes y notificaciones quedan fuera al compartir
+  una pantalla o una región. En Windows la opción no tiene efecto al compartir
+  una pantalla o una región, así que las ventanas de Parla se ven. Parla nunca
+  muestra sus propias ventanas en la pestaña **Ventana**.
 - **Mostrar el cursor** (activada por defecto): los demás ven tu puntero.
 
 Mientras compartes, una píldora arriba en la ventana de la llamada dice qué
 compartes, "Estás compartiendo Pantalla 1", con **Detener**. **Detener**, o
-**Compartir pantalla** en la barra de llamada, termina lo compartido.
+**Compartir pantalla** en la barra de llamada, termina lo compartido. Mientras
+nadie más comparte, la vista grande de la ventana de la llamada muestra además
+una vista previa pequeña y de baja frecuencia de lo que compartes, sacada de
+la misma captura. La vista previa se pausa cuando la pantalla o región
+compartida contiene la ventana de la llamada (en Windows, siempre que compartes
+una pantalla o región; en macOS, con **Ocultar las ventanas de Parla al
+compartir** desactivada), para que la ventana no se vea dentro de sí misma, y
+en Linux, donde el diálogo del sistema no dice qué elegiste.
 
 #### Compartir una región
 
@@ -173,7 +188,7 @@ un píxel por punto (los bordes se cortan si es más grande que la vista). En la
 ventana de la llamada, **Pantalla completa** hace que la ventana de la llamada
 ocupe toda la pantalla; elígelo otra vez para salir.
 
-El selector muestra nombres, no vistas previas. No hay audio del sistema ni se
+No hay audio del sistema ni se
 puede elegir entre texto y movimiento: Parla comparte una pantalla, una región
 de una pantalla o una ventana, hasta 720p y 5 imágenes por segundo.
 
@@ -183,8 +198,10 @@ llamada real. Enviar tu cámara aún no se ha comprobado en una.
 ### Elegir y probar tus dispositivos
 
 Ajustes > Llamadas elige la cámara que envían tus llamadas (la predeterminada
-del sistema si no eliges una); una cámara nueva se aplica la próxima vez que se
-enciende. La misma página prueba tus dispositivos antes de una llamada:
+del sistema si no eliges una). Durante una llamada, la flecha junto al botón de la cámara
+muestra las cámaras conectadas, incluidas las que conectes con la lista abierta
+(macOS); al elegir una, tu vídeo cambia al instante y se recuerda para las
+siguientes llamadas. La misma página prueba tus dispositivos antes de una llamada:
 **Activar vista previa** muestra la cámara en la página, y **Probar
 micrófono** muestra el nivel de entrada del micrófono sin grabar nada. Ninguna
 de las dos empieza sola, y ambas se detienen al pulsar Detener, salir de la

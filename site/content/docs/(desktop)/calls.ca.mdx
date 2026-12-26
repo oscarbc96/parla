@@ -15,14 +15,15 @@ discreta a la línia de temps, com ara "L'Alice ha iniciat una trucada", sense
 nom ni foto a sobre.
 
 Unir-te des de Parla inicia el seu propi àudio: la barra de trucada mostra
-**Connectant...**, després el nombre de persones, amb **Silencia**, **Surt** i
-**Dispositius** per al micròfon i l'altaveu. **Dispositius** segueix el valor
+**Connectant...**, després el nombre de persones, amb **Silencia** i **Surt**.
+La fletxa del costat de **Silencia** mostra els micròfons i altaveus, i la del
+costat del botó de la càmera mostra les càmeres. Cada un segueix el valor
 predeterminat del sistema tret que triïs un dispositiu; el canvi s'aplica a la
 trucada en curs a l'instant. Si el micròfon no està disponible, pots seguir
 escoltant. Si l'àudio natiu no pot connectar, Parla prova la finestra de trucada
 a macOS, després el navegador i després l'app del servei. El to de trucada i la
 resta de la barra són a
-[Ús diari](/parla/ca/docs/messaging/#trucades).
+[Ús diari](/ca/docs/messaging/#trucades).
 
 La barra de trucada porta el nom de la conversa (**Trucada a #general**, o
 **Trucada amb** una persona). Quan la trucada és en directe, el seu estat comença
@@ -136,17 +137,30 @@ sistema; vegeu Vídeo a Linux). La pestanya **Pantalla sencera** mostra les teve
 finestres obertes d'altres apps per app i títol, i la pestanya **Regió**
 comparteix una part d'una pantalla. Tria'n una i prem
 **Comparteix**; **Cancel·la**, Escape o un clic a fora tanquen el selector sense
-compartir. Dues opcions s'apliquen al que comparteixes:
+compartir. A macOS 14 o posterior cada targeta mostra una imatge de la seva
+pantalla o finestra, actualitzada cada parell de segons només mentre el
+selector és obert (cal el permís d'Enregistrament de pantalla); altrament, o
+sense aquest permís, la targeta mostra una icona. Només les primeres 24 finestres de la
+pestanya **Finestra** tenen imatge; les altres mostren una icona. Dues opcions s'apliquen al
+que comparteixes:
 
 - **Amaga les finestres de Parla en compartir** (activada per defecte, només
-  pantalles): els teus missatges i avisos queden fora en compartir una
-  pantalla. Parla no mostra mai les seves pròpies finestres a la pestanya
-  **Finestra**.
+  pantalles): a macOS els teus missatges i avisos queden fora en compartir una
+  pantalla o una regió. A Windows l'opció no té efecte en compartir una
+  pantalla o una regió, així que les finestres de Parla s'hi veuen. Parla no
+  mostra mai les seves pròpies finestres a la pestanya **Finestra**.
 - **Mostra el cursor** (activada per defecte): els altres veuen el teu punter.
 
 Mentre comparteixes, una píndola a dalt de la finestra de la trucada diu què
 comparteixes, "Estàs compartint Pantalla 1", amb **Atura**. **Atura**, o
 **Comparteix la pantalla** a la barra de trucada, acaba el que comparteixes.
+Mentre ningú més comparteix, la vista gran de la finestra de la trucada mostra
+també una previsualització petita i de baixa freqüència del que comparteixes,
+treta de la mateixa captura. La previsualització es pausa quan la pantalla o
+regió compartida conté la finestra de la trucada (a Windows, sempre que
+comparteixes una pantalla o regió; a macOS, amb **Amaga les finestres de Parla
+en compartir** desactivada), perquè la finestra no es vegi dins d'ella mateixa,
+i a Linux, on el diàleg del sistema no diu què has triat.
 
 #### Compartir una regió
 
@@ -172,7 +186,7 @@ un píxel per punt (les vores es tallen si és més gran que la vista). A la
 finestra de la trucada, **Pantalla completa** fa que la finestra de la trucada
 ocupi tota la pantalla; tria-ho una altra vegada per sortir.
 
-El selector mostra noms, no previsualitzacions. No hi ha àudio del sistema ni es
+No hi ha àudio del sistema ni es
 pot triar entre text i moviment: Parla comparteix una pantalla, una regió d'una
 pantalla o una finestra, fins a 720p i 5 imatges per segon.
 
@@ -182,8 +196,10 @@ en una trucada real. Enviar la teva càmera encara no s'ha comprovat en cap.
 ### Triar i provar els dispositius
 
 Paràmetres > Trucades tria la càmera que envien les teves trucades (la
-predeterminada del sistema si no en tries cap); una càmera nova s'aplica la
-propera vegada que s'encén. La mateixa pàgina prova els dispositius abans d'una
+predeterminada del sistema si no en tries cap). Durant una trucada, la fletxa del costat del botó de la càmera
+mostra les càmeres connectades, incloses les que endollis amb la llista oberta
+(macOS); en triar-ne una, el teu vídeo canvia a l'instant i es recorda per a
+les trucades següents. La mateixa pàgina prova els dispositius abans d'una
 trucada: **Activa la previsualització** mostra la càmera a la pàgina,
 i **Prova el micròfon** mostra el nivell d'entrada del micròfon sense gravar
 res. Cap de les dues comença sola, i totes dues s'aturen quan prems Atura, surts

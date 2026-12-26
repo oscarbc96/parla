@@ -15,7 +15,6 @@ file-scroll-previous = Ver adjuntos anteriores
 file-scroll-next = Ver adjuntos siguientes
 file-saved = { $name } guardado
 file-show-in-folder = Mostrar en la carpeta
-file-dismiss = Descartar
 toast-dismiss = Cerrar notificación
 toast-link-copied = Enlace copiado
 size-bytes = { $value } B

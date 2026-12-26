@@ -146,6 +146,49 @@ impl I420Frame {
             data,
         }
     }
+
+    /// [`to_bgra`](Self::to_bgra) keeping every `step`th pixel of every
+    /// `step`th row: a cheap downscale for previews.
+    pub fn to_bgra_step(&self, step: u32) -> BgraFrame {
+        if step <= 1 {
+            return self.to_bgra();
+        }
+        let step = step as usize;
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (out_w, out_h) = (w / step, h / step);
+        let y = self.y();
+        let u = self.u();
+        let v = self.v();
+        let mut data = vec![0u8; out_w * out_h * 4];
+        for out_row in 0..out_h {
+            let row = out_row * step;
+            for out_col in 0..out_w {
+                let col = out_col * step;
+                let luma = i32::from(y[row * w + col]) - 16;
+                let c = (row / 2) * (w / 2) + col / 2;
+                let d = i32::from(u[c]) - 128;
+                let e = i32::from(v[c]) - 128;
+                let r = (298 * luma + 409 * e + 128) >> 8;
+                let g = (298 * luma - 100 * d - 208 * e + 128) >> 8;
+                let b = (298 * luma + 516 * d + 128) >> 8;
+                let out = (out_row * out_w + out_col) * 4;
+                data[out] = clamp_u8(b);
+                data[out + 1] = clamp_u8(g);
+                data[out + 2] = clamp_u8(r);
+                data[out + 3] = 255;
+            }
+        }
+        BgraFrame {
+            width: out_w as u32,
+            height: out_h as u32,
+            timestamp_us: self.timestamp_us,
+            data,
+        }
+    }
+}
+
+fn clamp_u8(v: i32) -> u8 {
+    v.clamp(0, 255) as u8
 }
 
 /// Makes the window's pictures from I420 frames that no decoder made: the self

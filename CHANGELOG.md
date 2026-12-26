@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.32](https://github.com/oscarbc96/parla/compare/desktop-v0.0.31...desktop-v0.0.32) (2026-12-25)
+
+
+### Fixes
+
+* **components:** center the call window's video grid vertically ([#981](https://github.com/oscarbc96/parla/issues/981)) ([adba769](https://github.com/oscarbc96/parla/commit/adba769f2618dc9936de07000f953b1ea4e8ef68))
+* **components:** keep the Press Enter hint centred and unclipped ([#982](https://github.com/oscarbc96/parla/issues/982)) ([d32410d](https://github.com/oscarbc96/parla/commit/d32410d3e93dbebd30478881933a7865ae78d32b))
+* **github:** tint the whole card on hover and open issues from their card ([#985](https://github.com/oscarbc96/parla/issues/985)) ([a8097a0](https://github.com/oscarbc96/parla/commit/a8097a0b9c7c20150fbaa70e11c7ab59a702fff8))
+* **linux:** bring back the downloads for ARM Linux ([#983](https://github.com/oscarbc96/parla/issues/983)) ([8196d0c](https://github.com/oscarbc96/parla/commit/8196d0c903016337878187b76910362247e46c51))
+
 ## [0.0.31](https://github.com/oscarbc96/parla/compare/desktop-v0.0.30...desktop-v0.0.31) (2026-12-24)
 
 

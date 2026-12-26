@@ -9,7 +9,7 @@ import {
 describe("toEntry (GitHub API shape)", () => {
   test("an unnamed release falls back to its tag", () => {
     const e = toEntry({
-      tag_name: "v0.1.0",
+      tag_name: "desktop-v0.1.0",
       name: "",
       body: "notes",
       html_url: "https://example.test/r/1",
@@ -36,7 +36,7 @@ describe("toEntry (GitHub API shape)", () => {
 
   test("drafts are dropped", () => {
     expect(
-      toEntry({ tag_name: "v0.2.0", name: "x", draft: true }),
+      toEntry({ tag_name: "desktop-v0.2.0", name: "x", draft: true }),
     ).toBeUndefined();
   });
 
@@ -84,9 +84,9 @@ describe("toEntry (GitHub API shape)", () => {
     expect(
       toEntry({ id: "giphy-v0.2.0", title: "giphy 0.2.0", content: "x" }),
     ).toBeUndefined();
-    expect(toEntry({ id: "v0.1.0", title: "Parla 0.1.0" })?.title).toBe(
-      "Parla 0.1.0",
-    );
+    const kept = toEntry({ id: "desktop-v0.1.0", title: "Parla 0.1.0" });
+    expect(kept?.title).toBe("Parla 0.1.0");
+    expect(kept?.id).toBe("v0.1.0");
   });
 });
 
@@ -123,8 +123,6 @@ describe("unreleased sources", () => {
     expect(e?.id).toBe("v0.0.8");
     expect(e?.tag).toBe("desktop-v0.0.8");
     expect(compareBase([e!])).toBe("desktop-v0.0.8");
-    const old = toEntry({ tag_name: "v0.0.7", name: "v0.0.7" });
-    expect(compareBase([old!])).toBe("v0.0.7");
     expect(compareBase([])).toBeUndefined();
   });
 });

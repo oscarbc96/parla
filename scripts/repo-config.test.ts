@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -64,6 +64,42 @@ describe("nextest profiles", () => {
     expect(cfg.profile.perf["test-threads"]).toBe(1);
     expect(read("mise.toml")).toContain("--profile perf --run-ignored ignored-only");
     expect(read(".github/workflows/ci.yml")).toContain(`mise run test -- --profile "$TEST_PROFILE" --locked`);
+  });
+});
+
+describe("test:perf selection", () => {
+  // `--run-ignored ignored-only` alone would run every ignored test, hand-run
+  // and platform-ignored ones too. An ignore reason starting with "perf:" is
+  // what puts a test in test:perf, and the perf profile's filter must list
+  // exactly those.
+  const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  const sources = ["apps/desktop", "crates/{core,desktop,plugins,mobile,tools,providers}"].flatMap((dir) => [
+    ...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root }),
+  ]);
+
+  const packageOf = (file: string): string => {
+    let dir = dirname(file);
+    while (!existsSync(join(root, dir, "Cargo.toml"))) dir = dirname(dir);
+    return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
+  };
+
+  test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
+    const marked = sources.flatMap((file) =>
+      [...read(file).matchAll(/#\[ignore\s*=\s*"perf:[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub )?(?:async )?fn (\w+)/g)].map(
+        (m) => `${packageOf(file)} ${m[1]}`,
+      ),
+    );
+    const filter = String(cfg.profile.perf["default-filter"]);
+    const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
+    const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
+    expect(marked.length).toBeGreaterThan(0);
+    expect(listed.sort()).toEqual(marked.sort());
+    // Nothing else may widen the filter: only those terms, joined by `|`.
+    expect(filter.replace(term, "").replace(/[|\s]/g, "")).toBe("");
+  });
+
+  test("perf reports every failure", () => {
+    expect(cfg.profile.perf["fail-fast"]).toBe(false);
   });
 });
 
@@ -297,6 +333,20 @@ describe("cache quota: no entry nobody restores", () => {
     expect(w["rust-cache-server"]).toBe("true");
     const server = action.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
     expect(server.if).not.toContain("inputs.rust-cache ==");
+  });
+});
+
+describe("the server job tests PostgreSQL as well as SQLite", () => {
+  const job = (Bun.YAML.parse(read(".github/workflows/server.yml")) as any).jobs.server;
+
+  test("a PostgreSQL service pinned by digest, named to the tests by its URL", () => {
+    expect(job.services.postgres.image).toMatch(/^postgres:15@sha256:[0-9a-f]{64}$/);
+    expect(job.env.PARLA_TEST_POSTGRES_URL).toContain(`:${job.services.postgres.env.POSTGRES_PASSWORD}@`);
+  });
+
+  test("the suite runs once per backend", () => {
+    const runs = job.steps.filter((s: any) => s.run === "mise run server:test");
+    expect(runs.map((s: any) => s.env?.PARLA_TEST_BACKEND)).toEqual([undefined, "postgres"]);
   });
 });
 
