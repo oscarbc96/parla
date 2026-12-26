@@ -2128,6 +2128,17 @@ async fn a_failed_start_leaves_no_in_call_state(cx: &mut TestAppContext) {
     assert_eq!(here(&r.session, "D1", cx), LiveCallHere::Out);
 }
 
+#[gpui::test]
+async fn a_failed_join_that_opens_the_browser_leaves_no_in_call_state(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", false);
+    r.provider
+        .fail_next(Op::NativeCallJoin, domain::ProviderError::Unsupported);
+    join(&r.session, "C1", cx);
+    assert!(cx.opened_url().is_some(), "the browser rung was taken");
+    assert!(bar(cx).is_none());
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+}
+
 // Share a region of a display (PAR-053).
 
 mod region {
@@ -2730,6 +2741,25 @@ async fn the_live_call_ending_during_a_rejoin_cancels_it(cx: &mut TestAppContext
         leaves_before,
         "the request was aborted: nothing late to undo"
     );
+}
+
+#[gpui::test]
+async fn a_rejoin_refused_after_the_live_call_is_gone_leaves_no_in_call_state(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    // A re-login while the credentials load: the new session is told of the
+    // call, but its state does not hold the live call.
+    let (_p, again) = session(cx, "w1", native_caps());
+    assert_ne!(here(&again, "C1", cx), LiveCallHere::Out);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "the rejoin was refused");
+    assert!(bar(cx).is_none());
+    assert_eq!(here(&again, "C1", cx), LiveCallHere::Out);
 }
 
 #[gpui::test]
