@@ -2,7 +2,7 @@
 //! size limit, and query and path parsing that answer with the protocol
 //! error body.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
@@ -170,6 +170,12 @@ fn open_while_enrolling(path: &str) -> bool {
         || rest.starts_with("/v1/devices")
 }
 
+/// In the extensions of a request, filled with who made it once their token
+/// is valid: before its scope is checked, so a layer that put it there also
+/// knows the caller of a request that was refused.
+#[derive(Clone, Default)]
+pub struct Caller(pub Arc<OnceLock<(Org, Principal)>>);
+
 impl FromRequestParts<Arc<AppState>> for Authed {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, st: &Arc<AppState>) -> ApiResult<Self> {
@@ -183,7 +189,8 @@ impl FromRequestParts<Arc<AppState>> for Authed {
             .map(|(_, t)| t.trim())
             .filter(|t| !t.is_empty())
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
-        Self::from_token(st, org, token, &parts.method, parts.uri.path()).await
+        let caller = parts.extensions.get::<Caller>();
+        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller).await
     }
 }
 
@@ -197,6 +204,7 @@ impl Authed {
         token: &str,
         method: &axum::http::Method,
         path: &str,
+        caller: Option<&Caller>,
     ) -> ApiResult<Self> {
         match st.tokens.validate(&org.org_id, token).await {
             Ok(principal) => {
@@ -267,6 +275,9 @@ impl Authed {
                         "Your organisation requires a second factor. Set one up first.",
                     )
                     .with_policy("require_two_factor"));
+                }
+                if let Some(c) = caller {
+                    let _ = c.0.set((org.clone(), principal.clone()));
                 }
                 if principal
                     .device_id

@@ -160,7 +160,7 @@ async fn framed(
         let _ = socket.send(close(1008)).await;
         return;
     };
-    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path).await;
+    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, None).await;
     let who = match authed {
         Ok(a) => who_of(&st, a, &w).await,
         Err(e) => Err(e),

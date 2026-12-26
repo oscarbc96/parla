@@ -46,6 +46,7 @@ mod previews;
 mod push;
 mod reactions;
 mod read_state;
+mod refused;
 mod scheduled;
 mod search;
 mod share;
@@ -171,10 +172,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/v1/workspaces/{w}/conversations/{c}/members",
             get(conversations::members).post(conversations::invite),
         )
-        .route(
-            "/v1/workspaces/{w}/conversations/{c}/members/{u}",
-            delete(conversations::remove_member).patch(admin_convs::patch_member_role),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations/{c}/members/{u}",
+                delete(conversations::remove_member).patch(admin_convs::patch_member_role),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/{c}/messages",
             get(messages::history).post(messages::post),
@@ -265,7 +269,7 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(integration_requests::routes())
         .merge(message_seen::routes())
         .merge(push::routes())
-        .merge(admin::routes())
+        .merge(refused::recorded(state, admin::routes()))
         .merge(exports::routes())
         .merge(creds::routes())
         .merge(email_posting::routes())

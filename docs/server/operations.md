@@ -1045,8 +1045,9 @@ rich text types.
 ## Action records
 
 A durable, typed record of who did what, for programs that observe the server
-through the extension API (`parla_server_ext`). The server itself does not
-write any yet; an extension adds its own, under `ext.<name>.`.
+through the extension API (`parla_server_ext`). The server writes one for each
+administrative change listed below; an extension adds its own, under
+`ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
@@ -1096,3 +1097,51 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
+
+### Actions the server records
+
+| Action | When | Target | Further identifiers |
+| --- | --- | --- | --- |
+| `member.joined` | A person joins a workspace: by an invite, a sign-up or an administrator, or by creating it | `member` | `role` |
+| `member.left` | They leave it themselves | `member` | |
+| `member.removed` | An administrator removes them | `member` | |
+| `member.expired` | The time of a guest is up (actor: the system) | `member` | |
+| `member.deactivated`, `member.reactivated` | An account is closed or opened again | `member` | |
+| `member.role_changed` | A role in the workspace changes | `member` | `old_role`, `new_role` |
+| `workspace.ownership_transferred` | Another person becomes the primary owner | `member`, the new owner | |
+| `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
+| `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
+| `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+
+- The actor is the person who asked, or the app when it was a bot. A record of a
+  deactivation has no workspace when it was done for the whole organisation.
+- Settings give one record for each setting whose value really changed, never the
+  value. `icon_url` stands for the workspace picture. A request that repeats the
+  current role or value, and a profile edit, give no record.
+- These records carry no source address and no device.
+- Not recorded yet: imports, changes made with the command line (a person it adds
+  to a workspace does give `member.joined`), deleting and restoring a workspace,
+  signing a member out, a forced password reset and removing a second factor.
+
+### Refused requests
+
+A signed-in caller who asks for one of these changes and is answered `403` gives
+the same action with the outcome `denied`, because they lack the role, their
+token lacks the scope, or a rule protects the target (for example the primary
+owner).
+
+- The record has the caller's device or token id, and their source address
+  unless `actions.source_address` is off. An IPv6 address is that of its /64
+  network, as for the rate limits.
+- The target and the conversation are named only when they exist in a workspace
+  the caller is in. Otherwise the target id is `unknown`; a workspace the caller
+  is not in is left out too.
+- A refused settings request gives one record. It names the setting when it asked
+  to change one, and has the count `settings` when it asked for more.
+- Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
+  would have changed nothing give none. Closing your own account and accepting an
+  invite give none when they are refused.
+- The record is written in a transaction of its own. If that fails, the answer is
+  still the same `403` and the server logs a warning.
+- The `write` rate limit bounds how many a caller can cause, and trimming removes
+  them like any other record.

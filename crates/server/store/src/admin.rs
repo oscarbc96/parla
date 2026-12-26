@@ -1533,7 +1533,7 @@ pub(crate) fn is_org_owner(conn: &Connection, user: &str) -> Result<bool> {
         .is_some_and(|r| r == "owner"))
 }
 
-fn org_view(conn: &Connection) -> Result<Value> {
+pub(crate) fn org_view(conn: &Connection) -> Result<Value> {
     Ok(json!({
         "name": ops::org(conn)?.name,
         "members_create_workspaces": org_flag(conn, "members_create_workspaces"),
