@@ -19,5 +19,5 @@ done
 shopt -s nullglob
 n=0
 for f in "$OUT"/*.failed; do n=$((n+1)); [ $n -le 12 ] && { echo "---- $f"; tail -n 45 "$f"; }; done
-echo "rebuild times, slowest:"; grep -h "rebuild answered" "$OUT"/* | sort | uniq -c | sort -k6 | tail -5
+
 echo "failures: $n"; [ $n -eq 0 ]
