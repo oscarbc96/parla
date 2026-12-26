@@ -21,7 +21,13 @@ page says so instead of loading.
 
 If the server is updated while a tab is open, Parla notices when the connection
 comes back and offers **Reload** in a notice. Until you reload, the tab keeps
-running the old version.
+running the old version. **Reload** first saves what is written in the open
+conversation's message box, and does not reload if that fails. A reload does not
+keep a reply you have not sent in a thread, a message you are editing or files
+you attached: Parla says so and offers **Reload anyway** or **Keep working**.
+In a window that keeps nothing on the device, that goes for every unsent message
+too. No reload is offered while you join or are in a call; the notice comes when
+the call ends. Reloading with the browser's own button skips all of this.
 
 ## Sign in
 

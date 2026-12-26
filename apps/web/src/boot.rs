@@ -43,9 +43,11 @@ fn meta(document: &web_sys::Document, name: &str) -> Option<String> {
 }
 
 async fn fetch_bytes(window: &web_sys::Window, url: &str) -> Result<Vec<u8>, JsValue> {
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
-        .await?
-        .dyn_into()?;
+    response_bytes(window.fetch_with_str(url), url).await
+}
+
+async fn response_bytes(request: js_sys::Promise, url: &str) -> Result<Vec<u8>, JsValue> {
+    let response: web_sys::Response = JsFuture::from(request).await?.dyn_into()?;
     if !response.ok() {
         return Err(JsValue::from_str(&format!("{url}: {}", response.status())));
     }
@@ -347,7 +349,8 @@ async fn run() -> Result<(), JsValue> {
     Ok(())
 }
 
-/// The tab's own page: the server sends it `no-store`, so it is read fresh.
+/// The tab's own page, asked for past the HTTP cache: a static host's headers
+/// must not hide an update.
 struct BrowserPage {
     url: String,
     wasm: Option<String>,
@@ -362,7 +365,10 @@ impl AppPage for BrowserPage {
         let url = self.url.clone();
         cx.spawn(async move |_| {
             let window = web_sys::window()?;
-            let bytes = fetch_bytes(&window, &url).await.ok()?;
+            let init = web_sys::RequestInit::new();
+            init.set_cache(web_sys::RequestCache::NoStore);
+            let request = window.fetch_with_str_and_init(&url, &init);
+            let bytes = response_bytes(request, &url).await.ok()?;
             String::from_utf8(bytes).ok()
         })
     }

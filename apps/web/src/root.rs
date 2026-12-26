@@ -413,6 +413,7 @@ impl WebRoot {
                 WebSession::start_with_store(started.provider, started.port, started.store, cx);
             s.set_encoder(started.encoder);
             s.set_parser(started.parser);
+            s.set_durable(started.durable);
             s
         });
         let Ok(shell) = self.window.update(cx, |_, window, cx| {

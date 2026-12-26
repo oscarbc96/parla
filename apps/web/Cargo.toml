@@ -75,6 +75,7 @@ web-sys = { version = "=0.3.107", features = [
   "StorageEvent",
   "Headers",
   "Request",
+  "RequestCache",
   "RequestInit",
   "Response",
   "HashChangeEvent",

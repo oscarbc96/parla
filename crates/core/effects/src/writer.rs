@@ -32,6 +32,14 @@ pub enum Write {
         body: Option<ComposedText>,
         edited: i64,
     },
+    /// [`Write::Draft`] whose caller waits to hear whether the store took it.
+    AnsweredDraft {
+        ws: WorkspaceKey,
+        key: DraftKey,
+        body: Option<ComposedText>,
+        edited: i64,
+        done: oneshot::Sender<bool>,
+    },
     /// A search the user opened a hit with, at Unix milliseconds.
     SearchUsed {
         ws: WorkspaceKey,
@@ -107,6 +115,26 @@ impl Writer {
         rx
     }
 
+    /// [`Write::Draft`], answering whether the store took it; the receiver
+    /// sees itself cancelled when the task is gone.
+    pub fn draft_answered(
+        &self,
+        ws: WorkspaceKey,
+        key: DraftKey,
+        body: Option<ComposedText>,
+        edited: i64,
+    ) -> oneshot::Receiver<bool> {
+        let (done, rx) = oneshot::channel();
+        self.push(Write::AnsweredDraft {
+            ws,
+            key,
+            body,
+            edited,
+            done,
+        });
+        rx
+    }
+
     /// Answers once every write pushed so far has settled; the receiver sees
     /// itself cancelled when the task is gone.
     pub fn flushed(&self) -> oneshot::Receiver<()> {
@@ -177,6 +205,23 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
                 if let Err(e) = r.await {
                     log::warn!("draft save failed: {e}");
                 }
+            }
+            .boxed()
+        }
+        Write::AnsweredDraft {
+            ws,
+            key,
+            body,
+            edited,
+            done,
+        } => {
+            let r = st.draft_put(&ws, key, body, edited);
+            async move {
+                let r = r.await;
+                if let Err(e) = &r {
+                    log::warn!("draft save failed: {e}");
+                }
+                let _ = done.send(r.is_ok());
             }
             .boxed()
         }

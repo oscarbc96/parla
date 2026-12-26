@@ -1,10 +1,13 @@
 //! A tab left open keeps running the old build. When the socket comes back (a
 //! server update restarts it) the page is read again; if it names another module,
-//! a toast offers a reload. Nothing polls and there is no timer.
+//! a toast offers a reload. Nothing polls and there is no timer. The reload
+//! itself is the shell's (`shell::reload`), which loses nothing without saying.
 
 use std::rc::Rc;
 
-use gpui::{App, Global, Task};
+use gpui::{App, Context, Global, Task, WeakEntity};
+
+use crate::session::{SessionEvent, WebSession};
 
 /// The toast's key: one offer at a time.
 const KEY: &str = "new-version";
@@ -20,34 +23,71 @@ pub trait AppPage {
 }
 
 #[derive(Clone)]
-struct PageHandle(Rc<dyn AppPage>);
+struct Offer {
+    page: Rc<dyn AppPage>,
+    /// The server runs another build.
+    available: bool,
+    /// The user was joining or in a call when last looked.
+    in_call: bool,
+}
 
-impl Global for PageHandle {}
+impl Global for Offer {}
 
 /// Installs the page (before a session starts). Without one nothing is checked.
 pub fn install(cx: &mut App, page: Rc<dyn AppPage>) {
-    cx.set_global(PageHandle(page));
+    cx.set_global(Offer {
+        page,
+        available: false,
+        in_call: false,
+    });
 }
 
 /// Offers a reload when the served page runs another build than this tab.
-pub(crate) fn check(cx: &mut App) {
-    let Some(PageHandle(page)) = cx.try_global::<PageHandle>().cloned() else {
+pub(crate) fn check(cx: &mut Context<WebSession>) {
+    let Some(Offer { page, .. }) = cx.try_global::<Offer>().cloned() else {
         return;
     };
     let Some(running) = page.running() else {
         return;
     };
     let served = page.served(cx);
-    cx.spawn(async move |cx| {
+    cx.spawn(async move |session, cx| {
         let html = served.await;
         let Some(served) = html.as_deref().and_then(wasm_of) else {
             return;
         };
         if file_name(served) != file_name(&running) {
-            cx.update(|cx| offer(page, cx));
+            session
+                .update(cx, |s, cx| {
+                    cx.global_mut::<Offer>().available = true;
+                    // During a call the offer waits for its end.
+                    if s.call_state().active().is_none() {
+                        offer(cx.weak_entity(), cx);
+                    }
+                })
+                .ok();
         }
     })
     .detach();
+}
+
+/// Withdraws the offer while a call is joining or running (a reload would drop
+/// it) and makes it again when the call ends.
+pub(crate) fn call_changed(s: &mut WebSession, cx: &mut Context<WebSession>) {
+    let in_call = s.call_state().active().is_some();
+    let Some(known) = cx.try_global::<Offer>() else {
+        return;
+    };
+    if known.in_call == in_call {
+        return;
+    }
+    let available = known.available;
+    cx.global_mut::<Offer>().in_call = in_call;
+    match (available, in_call) {
+        (true, true) => withdraw(cx),
+        (true, false) => offer(cx.weak_entity(), cx),
+        (false, _) => {}
+    }
 }
 
 /// The content of the page's `parla-wasm` meta.
@@ -62,15 +102,72 @@ fn file_name(address: &str) -> &str {
     address.rsplit('/').next().unwrap_or(address)
 }
 
-fn offer(page: Rc<dyn AppPage>, cx: &mut App) {
-    let l = i18n::gpui::localizer(cx);
-    let title = l.text(&i18n::LocalizedText::new("web", "new-version"));
-    let reload = l.text(&i18n::LocalizedText::new("web", "new-version-reload"));
-    let toast = components::Toast::new(components::ToastKind::Update, title.into_owned())
+fn text(key: &'static str, cx: &App) -> String {
+    i18n::gpui::localizer(cx)
+        .text(&i18n::LocalizedText::new("web", key))
+        .into_owned()
+}
+
+fn toast(cx: &App) -> components::Toast {
+    components::Toast::new(components::ToastKind::Update, text("new-version", cx))
         .key(KEY)
         .persistent()
-        .primary_action("new-version-reload", reload.into_owned(), move |_| {
-            page.reload()
-        });
-    components::Toasts::upsert(cx, toast);
+}
+
+/// A button that asks the shell to reload.
+fn ask(session: WeakEntity<WebSession>, anyway: bool) -> impl Fn(&mut App) {
+    move |cx| {
+        session
+            .update(cx, |_, cx| cx.emit(SessionEvent::Reload { anyway }))
+            .ok();
+    }
+}
+
+fn offer(session: WeakEntity<WebSession>, cx: &mut App) {
+    let t = toast(cx).primary_action(
+        "new-version-reload",
+        text("new-version-reload", cx),
+        ask(session, false),
+    );
+    components::Toasts::upsert(cx, t);
+}
+
+/// What a reload would discard, with the choice to do it or keep working.
+pub(crate) fn warn(session: WeakEntity<WebSession>, unsent_text: bool, files: bool, cx: &mut App) {
+    let detail = match (unsent_text, files) {
+        (true, true) => "new-version-loses-both",
+        (false, true) => "new-version-loses-files",
+        _ => "new-version-loses-text",
+    };
+    let t = toast(cx)
+        .detail(text(detail, cx))
+        .primary_action(
+            "new-version-anyway",
+            text("new-version-anyway", cx),
+            ask(session, true),
+        )
+        .sticky_action("new-version-keep", text("new-version-keep", cx), withdraw);
+    components::Toasts::upsert(cx, t);
+}
+
+/// The draft could not be written: the page stays, and says so.
+pub(crate) fn not_saved(session: WeakEntity<WebSession>, cx: &mut App) {
+    let t = toast(cx)
+        .detail(text("new-version-not-saved", cx))
+        .primary_action(
+            "new-version-reload",
+            text("new-version-reload", cx),
+            ask(session, false),
+        );
+    components::Toasts::upsert(cx, t);
+}
+
+pub(crate) fn withdraw(cx: &mut App) {
+    components::Toasts::remove(cx, KEY);
+}
+
+pub(crate) fn reload(cx: &mut App) {
+    if let Some(page) = cx.try_global::<Offer>().map(|o| o.page.clone()) {
+        page.reload();
+    }
 }
