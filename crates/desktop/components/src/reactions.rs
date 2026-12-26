@@ -93,6 +93,7 @@ type Toggle<V> = fn(&mut V, MessageId, EmojiRef, &mut Context<V>);
 pub(crate) type Names<V> = fn(&V, &[domain::UserId], &App) -> String;
 type Add<V> = fn(&mut V, MessageId, &mut Window, &mut Context<V>);
 
+// design: allow return type, not a colour literal; mixes two theme colours
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (a, b) = (
         themes::color::hsla_to_rgba(from),
