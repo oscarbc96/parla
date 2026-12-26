@@ -170,3 +170,163 @@ fn a_fork_keeps_the_accents_and_the_avatar_fill(cx: &mut TestAppContext) {
     let fill = cx.update(|cx| avatar_fill(0.3, cx.theme()));
     assert_eq!(fill, gpui::hsla(0.3, 0.8, 0.38, 1.0));
 }
+
+/// `text` as it looks on `ground`, against that ground.
+fn reads(text: Hsla, ground: Hsla) -> f32 {
+    contrast(over(text, ground), ground)
+}
+
+fn grounds(c: &ThemeColors) -> [Hsla; 4] {
+    [
+        c.background,
+        c.panel_background,
+        c.surface_background,
+        c.elevated_surface_background,
+    ]
+}
+
+const FAINT: &str = r##""text": "#657b83", "background": "#fdf6e3", "panel.background": "#fdf6e3",
+    "surface.background": "#fdf6e3", "elevated_surface.background": "#fdf6e3""##;
+
+#[gpui::test]
+fn faint_text_is_never_read_worse_than_with_the_default_strengths(cx: &mut TestAppContext) {
+    let rows = [
+        ("#2a1a6e", Some(0.6)),
+        ("#268bd2", Some(1.0)),
+        ("#657b83", Some(1.0)),
+        ("#2a1a6e", None),
+    ];
+    for (ember, strength) in rows {
+        let keys = format!(r#"{FAINT}, "accents.ember": "{ember}""#);
+        let (base, _) = active(
+            cx,
+            &family(&format!("{{ {keys} }}"), "light"),
+            AccentPreset::Ember,
+        );
+        let style = match strength {
+            Some(k) => format!(r#"{{ {keys}, "accents.wash": {k}, "accents.tint": {k} }}"#),
+            None => format!("{{ {keys} }}"),
+        };
+        let (c, soft_text) = active(cx, &family(&style, "light"), AccentPreset::Ember);
+        let tag = format!("{ember} {strength:?}");
+        assert!(c.accent_soft.a <= 0.12 + 1e-6, "{tag}: wash");
+        for ground in grounds(&c) {
+            let soft = over(c.accent_soft, ground);
+            assert!(
+                contrast(soft_text, soft) >= 4.5,
+                "{tag}: soft text {}",
+                contrast(soft_text, soft)
+            );
+        }
+        assert!(
+            contrast(c.text, c.element_selected) >= contrast(c.text, base.element_selected),
+            "{tag}: selected row"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_alpha_of_the_text_counts(cx: &mut TestAppContext) {
+    let json = family(
+        r##"{ "text": "#000000b3", "accents.ember": "#757575",
+            "accents.wash": 1, "accents.tint": 1 }"##,
+        "light",
+    );
+    let (c, _) = active(cx, &json, AccentPreset::Ember);
+    for ground in grounds(&c) {
+        let soft = over(c.accent_soft, ground);
+        assert!(
+            reads(c.text, soft) >= 4.5,
+            "text on the wash {}",
+            reads(c.text, soft)
+        );
+    }
+    let row = reads(c.text, c.element_selected);
+    assert!(row >= 4.5, "selected row {row}");
+}
+
+#[gpui::test]
+fn text_on_the_success_green_reads_with_a_light_accent(cx: &mut TestAppContext) {
+    let marks = |cx: &mut TestAppContext, style: &str| {
+        let (c, _) = active(cx, &family(style, "light"), AccentPreset::Ember);
+        cx.update(|cx| {
+            let on = parla_tokens(cx.theme()).on_success;
+            (c.text_on_accent, on, cx.theme().status().success)
+        })
+    };
+    let (_, on, success) = marks(cx, r##"{ "accents.ember": "#ffd400" }"##);
+    assert!(contrast(on, success) >= 4.5, "{}", contrast(on, success));
+    // Without the keys it is the text on the accent, as it always was.
+    let (on_accent, on, _) = marks(cx, "{}");
+    assert_eq!(on, on_accent);
+}
+
+#[gpui::test]
+fn bad_strengths_are_clamped_or_dropped(cx: &mut TestAppContext) {
+    let (plain, _) = active(cx, &family("{}", "light"), AccentPreset::Coral);
+    let json = family(r#"{ "accents.wash": -1, "accents.tint": 0 }"#, "light");
+    let (c, _) = active(cx, &json, AccentPreset::Coral);
+    // The lowest strength that can be seen.
+    assert!((c.accent_soft.a - 0.06).abs() < 1e-6, "{}", c.accent_soft.a);
+    assert_ne!(c.element_selected, c.panel_background);
+    let json = family(
+        r#"{ "accents.wash": "0.5", "accents.tint": null,
+            "parla": { "avatar_saturation": "x", "avatar_lightness": -3 } }"#,
+        "light",
+    );
+    let (c, _) = active(cx, &json, AccentPreset::Coral);
+    assert_eq!(c.accent_soft.a, plain.accent_soft.a);
+    assert_eq!(c.element_selected, plain.element_selected);
+    let fill = cx.update(|cx| avatar_fill(0.3, cx.theme()));
+    assert_eq!(fill, gpui::hsla(0.3, 0.45, 0.0, 1.0));
+}
+
+#[gpui::test]
+fn text_just_above_the_limit_stays_readable(cx: &mut TestAppContext) {
+    // Legibility wins over the lowest visible strength.
+    let json = family(
+        r##"{ "text": "#767676", "panel.background": "#ffffff", "accents.ember": "#2a1a6e" }"##,
+        "light",
+    );
+    let (c, _) = active(cx, &json, AccentPreset::Ember);
+    assert!(contrast(c.text, c.element_selected) >= 4.5);
+}
+
+#[gpui::test]
+fn a_saved_copy_holds_the_ten_keys_and_only_those_set(cx: &mut TestAppContext) {
+    const KEYS: [&str; 10] = [
+        "accents.ember",
+        "accents.amber",
+        "accents.coral",
+        "accents.ink",
+        "accents.on_light",
+        "accents.on_dark",
+        "accents.wash",
+        "accents.tint",
+        "avatar_saturation",
+        "avatar_lightness",
+    ];
+    let saved = |cx: &mut TestAppContext, style: &str| {
+        active(cx, &family(style, "light"), AccentPreset::Brand);
+        cx.update(|cx| {
+            let theme = ThemeRegistry::global(cx).get("Mine").unwrap();
+            to_family_json(&theme, "Mine", &[])
+        })
+    };
+    let all = r##"{ "accents.ember": "#2a1a6e", "accents.amber": "#0b4f2f",
+        "accents.coral": "#5e0b4f", "accents.ink": "#003a5c", "accents.on_light": "#fff4e0",
+        "accents.on_dark": "#001100", "accents.wash": 0.1, "accents.tint": 0.2,
+        "parla": { "avatar_saturation": 0.8, "avatar_lightness": 0.25 } }"##;
+    let json = saved(cx, all);
+    for key in KEYS {
+        assert!(json.contains(&format!("\"{key}\"")), "{key} is missing");
+    }
+    for preset in PRESETS.map(|(preset, _)| preset) {
+        let before = active(cx, &family(all, "light"), preset);
+        assert_eq!(before, active(cx, &json, preset), "{preset:?}");
+    }
+    let plain = saved(cx, "{}");
+    for key in KEYS {
+        assert!(!plain.contains(&format!("\"{key}\"")), "{key} was written");
+    }
+}

@@ -139,6 +139,8 @@ pub struct ParlaTokens {
     pub mention_text: Hsla,
     /// Text on the soft accent ground (`accent.soft`).
     pub accent_soft_text: Hsla,
+    /// Text and icons on a `status.success` fill.
+    pub on_success: Hsla,
     /// Quiet separators inside a surface.
     pub border_subtle: Hsla,
     /// Soft success ground (an outcome pill); `status.success` text reads on it.
@@ -250,6 +252,7 @@ pub(crate) fn resolve(
         text_subtle: o.text_subtle.unwrap_or(colors.text_muted),
         mention_text: o.mention_text.unwrap_or(colors.text),
         accent_soft_text: o.accent_soft_text.unwrap_or(colors.text),
+        on_success: o.on_success.unwrap_or(colors.text_on_accent),
         border_subtle: o.border_subtle.unwrap_or(colors.border),
         success_soft: o.success_soft.unwrap_or(status.success.opacity(0.14)),
         warning_soft: o.warning_soft.unwrap_or(status.warning.opacity(0.14)),

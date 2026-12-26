@@ -89,6 +89,7 @@ pub struct ParlaOverrides {
     pub text_subtle: Option<Hsla>,
     pub mention_text: Option<Hsla>,
     pub accent_soft_text: Option<Hsla>,
+    pub(crate) on_success: Option<Hsla>,
     pub border_subtle: Option<Hsla>,
     pub success_soft: Option<Hsla>,
     pub warning_soft: Option<Hsla>,
