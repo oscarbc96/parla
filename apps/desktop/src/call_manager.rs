@@ -21,7 +21,7 @@
 //! exist only around a call).
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use calls::controller::{CallController, CallControllerEvent, HelperSpawner};
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
@@ -412,9 +412,10 @@ impl NativeEngine for CpalEngine {
     fn share_thumbnails(
         &self,
         sources: &[ShareSource],
-        _cancel: &Arc<AtomicBool>,
+        cancel: &Arc<AtomicBool>,
     ) -> ThumbnailRound {
         let sources = sources.to_vec();
+        let cancel = cancel.clone();
         Box::pin(async move {
             use calls::video::capture::{self, ThumbTarget};
             let targets: Vec<ThumbTarget> = sources
@@ -425,7 +426,8 @@ impl NativeEngine for CpalEngine {
                     ShareSource::Region { .. } => None,
                 })
                 .collect();
-            capture::thumbnails(&targets, THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_HEIGHT)
+            let (width, height) = (THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_HEIGHT);
+            capture::thumbnails(&targets, width, height, &cancel)
                 .into_iter()
                 .map(|(target, t)| {
                     let source = match target {
@@ -441,6 +443,13 @@ impl NativeEngine for CpalEngine {
                 })
                 .collect()
         })
+    }
+    fn has_share_thumbnails(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+    fn display_share_shows_parla(&self) -> bool {
+        // Windows' display and region capture ignore the option (PAR-349).
+        cfg!(target_os = "windows")
     }
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
         use calls::video::capture;
@@ -592,7 +601,7 @@ struct Native {
     /// Lists the picker's sources off the main thread.
     _share_list: Option<Task<()>>,
     /// Takes the stills of the picker's current tab while it is open.
-    _thumbnails: Option<Task<()>>,
+    _thumbnails: Option<(CancelOnDrop, Task<()>)>,
     /// The own-share preview is off: the shared source holds the call
     /// window, which would show inside itself.
     preview_off: bool,
@@ -604,6 +613,15 @@ struct Native {
     id: u64,
     /// Fetches the join, then reads the call's events.
     _task: Task<()>,
+}
+
+/// Tells the thumbnail rounds of one tab to stop when it goes away.
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 impl Native {
@@ -703,6 +721,8 @@ pub struct CallManager {
     window_ok: bool,
     current: Option<Ctx>,
     engine: Option<Arc<dyn NativeEngine>>,
+    /// Held while a thumbnail round runs, so rounds never overlap.
+    thumbnail_gate: Arc<futures::lock::Mutex<()>>,
     rt: Option<tokio::runtime::Handle>,
     /// The wall clock for the rejoin window.
     clock: WallClock,
@@ -948,6 +968,7 @@ impl CallManager {
                 mini_window_open: false,
                 mini_epoch: 0,
                 level_hook: None,
+                thumbnail_gate: Arc::default(),
                 region_hook: None,
                 overlay_window: None,
                 overlay_shown: None,
@@ -2723,9 +2744,11 @@ impl CallManager {
     }
 
     /// Takes stills of the current tab's sources now and then every
-    /// [`THUMBNAIL_REFRESH`], until the picker closes or the tab changes.
-    /// Stops at once where no still can be taken.
+    /// [`THUMBNAIL_REFRESH`], until the picker closes or the tab changes. A
+    /// round that is told to stop finishes the still in hand before the next
+    /// round starts.
     fn refresh_thumbnails(&mut self, cx: &mut Context<Self>) {
+        let gate = self.thumbnail_gate.clone();
         let (Some(n), Some(engine)) = (self.native.as_mut(), self.engine.clone()) else {
             return;
         };
@@ -2733,7 +2756,7 @@ impl CallManager {
         let Some(mut sources) = n
             .picker
             .as_ref()
-            .filter(|p| p.list == ShareList::Ready)
+            .filter(|p| p.list == ShareList::Ready && engine.has_share_thumbnails())
             .map(SharePickerModel::tab_sources)
         else {
             return;
@@ -2743,32 +2766,43 @@ impl CallManager {
             return;
         }
         let id = n.id;
-        n._thumbnails = Some(cx.spawn(async move |this, cx| {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let guard = CancelOnDrop(cancel.clone());
+        let task = cx.spawn(async move |this, cx| {
             loop {
                 let (engine, sources) = (engine.clone(), sources.clone());
-                let stills = cx
-                    .background_spawn(async move {
-                        engine
-                            .share_thumbnails(&sources, &Arc::default())
-                            .await
-                            .into_iter()
-                            .filter_map(|(source, t)| {
-                                components::frame_image(t.width, t.height, t.bgra)
-                                    .map(|image| (source, image))
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .await;
-                if stills.is_empty() {
+                let (gate, cancel) = (gate.clone(), cancel.clone());
+                let (done, round) = futures::channel::oneshot::channel();
+                // Detached: dropping this loop must not let go of the gate
+                // while the system is still taking a still.
+                cx.background_spawn(async move {
+                    let _one_at_a_time = gate.lock().await;
+                    if cancel.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let stills: Vec<_> = engine
+                        .share_thumbnails(&sources, &cancel)
+                        .await
+                        .into_iter()
+                        .filter_map(|(source, t)| {
+                            components::frame_image(t.width, t.height, t.bgra)
+                                .map(|image| (source, image))
+                        })
+                        .collect();
+                    let _ = done.send(stills);
+                })
+                .detach();
+                let Ok(stills) = round.await else {
                     break;
-                }
+                };
                 let shown = this.update(cx, |m, cx| m.thumbnails_taken(id, stills, cx));
                 if !matches!(shown, Ok(true)) {
                     break;
                 }
                 cx.background_executor().timer(THUMBNAIL_REFRESH).await;
             }
-        }));
+        });
+        n._thumbnails = Some((guard, task));
     }
 
     /// Shows the new stills and releases the replaced ones; `false` once the
@@ -2815,6 +2849,10 @@ impl CallManager {
     }
 
     fn on_share_picker(&mut self, e: SharePickerEvent, cx: &mut Context<Self>) {
+        let films_parla = self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.display_share_shows_parla());
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -2851,8 +2889,8 @@ impl CallManager {
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.share_name = Some(name);
-                n.preview_off =
-                    !choice.hide_own && !matches!(choice.source, ShareSource::Window(_));
+                n.preview_off = !matches!(choice.source, ShareSource::Window(_))
+                    && (!choice.hide_own || films_parla);
                 if let Some(h) = &n.handle {
                     h.share_screen(choice);
                 }
@@ -2902,6 +2940,10 @@ impl CallManager {
     }
 
     fn on_region(&mut self, e: RegionOverlayEvent) {
+        let films_parla = self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.display_share_shows_parla());
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -2926,7 +2968,7 @@ impl CallManager {
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.region = Some((display, rect));
-                n.preview_off = !n.region_opts.1;
+                n.preview_off = !n.region_opts.1 || films_parla;
                 if let Some(h) = &n.handle {
                     h.share_screen(choice);
                 }

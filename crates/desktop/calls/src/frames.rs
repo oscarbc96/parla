@@ -96,6 +96,8 @@ pub struct VideoFrames {
     wake: Mutex<Option<mpsc::Sender<()>>>,
     /// Called when the set of visible tiles changes (one callback).
     visibility: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Called when a view starts painting one tile (one watcher).
+    repaint: Mutex<Option<(TileKey, Arc<dyn Fn() + Send + Sync>)>>,
 }
 
 impl Default for VideoFrames {
@@ -105,6 +107,7 @@ impl Default for VideoFrames {
             pending: AtomicBool::new(false),
             wake: Mutex::new(None),
             visibility: Mutex::new(None),
+            repaint: Mutex::new(None),
         }
     }
 }
@@ -164,10 +167,24 @@ impl VideoFrames {
 
     /// Calls `f` whenever a view starts painting `key` (one watcher; a later
     /// call replaces it).
-    pub fn on_repaint(&self, _key: TileKey, _f: Box<dyn Fn() + Send + Sync>) {}
+    pub fn on_repaint(&self, key: TileKey, f: Box<dyn Fn() + Send + Sync>) {
+        *self.repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, Arc::from(f)));
+    }
 
     /// A view starts painting `key` and holds no picture of it yet.
-    pub fn repaint(&self, _key: &TileKey) {}
+    pub fn repaint(&self, key: &TileKey) {
+        // Called outside the lock.
+        let callback = self
+            .repaint
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|(watched, _)| watched == key)
+            .map(|(_, f)| f.clone());
+        if let Some(callback) = callback {
+            callback();
+        }
+    }
 
     /// The visible tiles, sorted by user then kind (deterministic).
     pub fn visible(&self) -> Vec<TileKey> {

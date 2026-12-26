@@ -3,6 +3,7 @@
 //! request's box, delivering BGRA that is converted to BT.601 I420 here (the
 //! matrix the rest of the pipeline assumes).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -407,8 +408,12 @@ pub fn thumbnails(
     targets: &[ThumbTarget],
     max_width: u32,
     max_height: u32,
+    cancel: &AtomicBool,
 ) -> Vec<(ThumbTarget, Thumbnail)> {
-    if !available!(macos = 14.0) || screen_permission() != Permission::Granted {
+    if cancel.load(Ordering::Relaxed)
+        || !available!(macos = 14.0)
+        || screen_permission() != Permission::Granted
+    {
         return Vec::new();
     }
     let (tx, rx) = mpsc::sync_channel(1);
@@ -421,6 +426,7 @@ pub fn thumbnails(
     let content = content.0;
     targets
         .iter()
+        .take_while(|_| !cancel.load(Ordering::Relaxed))
         .filter_map(|&target| {
             let (filter, source) = match target {
                 ThumbTarget::Display(id) => {

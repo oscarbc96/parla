@@ -64,6 +64,7 @@ use unsupported as imp;
 #[cfg(test)]
 mod tests;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use super::source::VideoSource;
@@ -286,20 +287,21 @@ pub struct Thumbnail {
 }
 
 /// Stills of `targets` that fit `max_width` x `max_height`; a target that
-/// cannot be captured is left out. Blocks until they are taken. macOS 14+
-/// only: empty elsewhere.
+/// cannot be captured is left out. Blocks until they are taken; once `cancel`
+/// is set no further still is started. macOS 14+ only: empty elsewhere.
 pub fn thumbnails(
     targets: &[ThumbTarget],
     max_width: u32,
     max_height: u32,
+    cancel: &AtomicBool,
 ) -> Vec<(ThumbTarget, Thumbnail)> {
     #[cfg(target_os = "macos")]
     {
-        macos::thumbnails(targets, max_width, max_height)
+        macos::thumbnails(targets, max_width, max_height, cancel)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (targets, max_width, max_height);
+        let _ = (targets, max_width, max_height, cancel);
         Vec::new()
     }
 }

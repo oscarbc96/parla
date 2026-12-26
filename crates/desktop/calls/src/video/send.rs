@@ -7,10 +7,13 @@
 //! has no timer: the source paces it. A screen source sends nothing while the
 //! picture is still, so the thread keeps its last frame and encodes it again
 //! when a keyframe is forced: a viewer never waits for the picture to change.
+//! The screen self preview is rate limited; the one frame it held back is
+//! shown when the limit ends (at most one such wait at a time), and the last
+//! frame is shown again when a view starts painting the tile.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -194,6 +197,8 @@ pub enum SenderEvent {
 pub type SenderOut = Box<dyn FnMut(SenderEvent) + Send>;
 
 enum Event {
+    /// A view starts painting the screen preview.
+    Repaint,
     Capture,
     /// A keyframe was forced: answer now, with the last frame if no new one
     /// waits.
@@ -359,6 +364,21 @@ impl VideoSender {
             }
         });
 
+        // A view that starts painting a screen preview asks for the picture.
+        if let Some((frames, key)) = &preview
+            && key.kind == VideoKind::Screen
+        {
+            let tx = tx.clone();
+            frames.on_repaint(
+                key.clone(),
+                Box::new(move || {
+                    // A full queue drops this; the thread then has a frame
+                    // to preview anyway.
+                    let _ = tx.try_send(Event::Repaint);
+                }),
+            );
+        }
+
         let VideoInput { open, fps, kbps } = input;
         let thread_closed = closed.clone();
         let thread_stop = stop.clone();
@@ -373,7 +393,12 @@ impl VideoSender {
                     fps,
                     kbps,
                     codecs,
-                    preview,
+                    preview: preview.map(|(frames, key)| SelfView {
+                        frames,
+                        key,
+                        shown: None,
+                        due: None,
+                    }),
                     frame_tx,
                     queue,
                     pending,
@@ -484,7 +509,7 @@ struct Run<'a> {
     fps: u32,
     kbps: u32,
     codecs: Arc<dyn VideoCodecs>,
-    preview: Option<(Arc<VideoFrames>, TileKey)>,
+    preview: Option<SelfView>,
     frame_tx: FrameTx,
     queue: Arc<DropOldest<I420Frame>>,
     pending: Arc<AtomicBool>,
@@ -497,6 +522,46 @@ struct Run<'a> {
     out: &'a mut SenderOut,
 }
 
+/// The self view of one sender.
+struct SelfView {
+    frames: Arc<VideoFrames>,
+    key: TileKey,
+    /// When a screen preview was last put.
+    shown: Option<Instant>,
+    /// When the frame the rate limit held back is due.
+    due: Option<Instant>,
+}
+
+impl SelfView {
+    /// Puts `frame` in the tile, or notes when to come back for it.
+    fn offer(&mut self, frame: &I420Frame) {
+        self.due = None;
+        if !self.frames.wants(&self.key) {
+            return;
+        }
+        let mut step = 1;
+        if self.key.kind == VideoKind::Screen {
+            if let Some(at) = self.shown.map(|t| t + SCREEN_PREVIEW_INTERVAL)
+                && Instant::now() < at
+            {
+                self.due = Some(at);
+                return;
+            }
+            self.shown = Some(Instant::now());
+            step = frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH);
+        }
+        let bgra = frame.to_bgra_step(step);
+        self.frames.put(
+            &self.key,
+            VideoFrame {
+                width: bgra.width,
+                height: bgra.height,
+                bgra: bgra.data,
+            },
+        );
+    }
+}
+
 /// The sender thread: open, start, then encode until stop or failure.
 fn run_sender(run: Run<'_>) {
     let Run {
@@ -504,7 +569,7 @@ fn run_sender(run: Run<'_>) {
         fps,
         kbps,
         codecs,
-        preview,
+        mut preview,
         frame_tx,
         queue,
         pending,
@@ -556,13 +621,37 @@ fn run_sender(run: Run<'_>) {
     out(SenderEvent::Started { width, height });
 
     let mut first = true;
-    let mut last_preview = None;
     let mut last_timestamp = 0u64;
     // The newest encoded frame and when it was encoded.
     let mut last: Option<(I420Frame, Instant)> = None;
     let mut applied_kbps = settings.bitrate_kbps;
-    'thread: while let Ok(event) = rx.recv() {
+    'thread: loop {
+        // Blocks without a timer unless a preview frame is held back.
+        let event = match preview.as_ref().and_then(|p| p.due) {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(p) = &mut preview {
+                        p.due = None;
+                        if let Some((frame, _)) = &last {
+                            p.offer(frame);
+                        }
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(event) => event,
+                Err(_) => break,
+            },
+        };
         match event {
+            Event::Repaint => {
+                if let (Some(p), Some((frame, _))) = (&mut preview, &last) {
+                    p.offer(frame);
+                }
+            }
             Event::Stop => break,
             Event::Failed(e) => {
                 out(SenderEvent::Failed(e));
@@ -589,27 +678,8 @@ fn run_sender(run: Run<'_>) {
                         }
                         None => break,
                     };
-                    if let Some((frames, key)) = &preview
-                        && frames.wants(key)
-                        && (key.kind != VideoKind::Screen
-                            || last_preview
-                                .is_none_or(|t: Instant| t.elapsed() >= SCREEN_PREVIEW_INTERVAL))
-                    {
-                        let step = if key.kind == VideoKind::Screen {
-                            last_preview = Some(Instant::now());
-                            frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH)
-                        } else {
-                            1
-                        };
-                        let bgra = frame.to_bgra_step(step);
-                        frames.put(
-                            key,
-                            VideoFrame {
-                                width: bgra.width,
-                                height: bgra.height,
-                                bgra: bgra.data,
-                            },
-                        );
+                    if let Some(p) = &mut preview {
+                        p.offer(&frame);
                     }
                     let wanted_kbps = bitrate.load(Ordering::Acquire).max(1);
                     if wanted_kbps != applied_kbps {
