@@ -10,7 +10,7 @@ use components::{
 use domain::{ConversationId, MessageId, MessageTs};
 use gpui::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
-    Subscription, Window, div, prelude::*,
+    Subscription, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -80,6 +80,10 @@ pub struct Shell {
     call_bar: Option<(Entity<CallBar>, Subscription)>,
     /// A panel beside the conversation (a thread, a profile); none yet.
     side: Option<AnyView>,
+    /// The wait of the last click on Reload.
+    reload_wait: Option<Task<()>>,
+    /// That wait ran out: Reload anyway does not wait again.
+    reload_stalled: bool,
     /// The open thread; its panel is what the side slot shows.
     thread: Option<ThreadPane>,
     /// The open search; it takes the side slot (the thread's place).
@@ -141,7 +145,7 @@ impl Shell {
                     return;
                 }
                 SessionEvent::Reload { anyway } => {
-                    this.reload_asked(*anyway, None, cx);
+                    this.reload_asked(*anyway, cx);
                     return;
                 }
             };
@@ -184,6 +188,8 @@ impl Shell {
             unconfirmed: None,
             call_bar: None,
             side: None,
+            reload_wait: None,
+            reload_stalled: false,
             thread: None,
             search: None,
             overlay: None,

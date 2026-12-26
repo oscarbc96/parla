@@ -294,6 +294,11 @@ impl WebSession {
         drafts.iter().any(|k| self.drafts.contains_key(k)) || self.writer.failed_outbox(ws)
     }
 
+    /// Whether a draft or an unsent message is still on its way to the store.
+    pub(crate) fn holds_unsettled_writes(&self) -> bool {
+        self.writer.unsettled(&self.state.workspace)
+    }
+
     /// Unsent text a reload would discard apart from the open composer's:
     /// thread replies (not the one of `open_thread`, whose composer says), and
     /// where nothing outlives the tab the drafts and unsent messages too.
