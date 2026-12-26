@@ -367,8 +367,7 @@ fn highlighting_finds_the_classes_a_theme_can_add() {
 fn an_unset_class_leaves_the_text_alone(cx: &mut TestAppContext) {
     use components::snippet_highlight::{Base, Class};
     cx.update(|cx| {
-        settings::init_test(cx);
-        themes::init(cx);
+        themes::init_default(cx);
     });
     let theme = cx.update(|cx| {
         themes::ThemeRegistry::global(cx)
