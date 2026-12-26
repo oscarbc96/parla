@@ -591,7 +591,7 @@ fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
     assert!(!timeline.read_with(vcx, |t, _| t.is_at_bottom()));
     let row: &'static str = (0..60)
         .map(|i| &*format!("timeline-row-{}.000000", 1_700_000_200 + i).leak())
-        .find(|r| row_top(vcx, *r).is_some_and(|y| y > px(150.0) && y < px(450.0)))
+        .find(|r| row_top(vcx, r).is_some_and(|y| y > px(150.0) && y < px(450.0)))
         .expect("a row on screen");
     let before = row_top(vcx, row);
     for _ in 0..2 {
