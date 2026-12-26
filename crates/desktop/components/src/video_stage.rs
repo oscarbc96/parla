@@ -734,12 +734,16 @@ pub fn video_stage_full(
         });
         stage = stage.child(
             view.child(match image(&s.id) {
-                // Pinned to the edges: a height in percent has nothing definite
-                // to refer to in a view that grows, and the picture would be cut.
-                Some(i) => i
+                // An image goes straight into the view: inside the wrapper of
+                // `VideoPicture::element` it is laid out larger and cut.
+                Some(VideoPicture::Image(i)) => img(i)
+                    .debug_selector(|| "video-screen-image".to_string())
+                    .size_full()
+                    .object_fit(fit)
+                    .into_any_element(),
+                #[cfg(target_os = "macos")]
+                Some(surface) => surface
                     .element(fit)
-                    .absolute()
-                    .inset_0()
                     .debug_selector(|| "video-screen-image".to_string())
                     .into_any_element(),
                 None => div()
