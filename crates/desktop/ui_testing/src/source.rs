@@ -138,6 +138,8 @@ pub struct ScenarioSession {
     own_presence: Option<domain::PresenceSetting>,
     can_start_live_call: bool,
     in_call: bool,
+    /// The header has every button a channel has in the app.
+    pub(crate) full_header: bool,
     history_failed: bool,
     replies_failed: bool,
     profile_failed: bool,
@@ -403,6 +405,7 @@ impl ScenarioSession {
             own_presence,
             can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
+            full_header: s.call_short.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
             profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),

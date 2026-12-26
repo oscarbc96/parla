@@ -515,6 +515,9 @@ pub struct Scenario {
     /// The window is wide enough for the pill's avatars (with `call`); the
     /// default stage is narrow and hides them.
     pub call_wide: bool,
+    /// The window at this width and its minimum height, the header with every
+    /// button a channel has in the app (with `call`).
+    pub call_short: Option<gpui::Pixels>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
@@ -742,6 +745,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call_me: None,
         call_open: false,
         call_wide: false,
+        call_short: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -770,8 +774,17 @@ pub type FieldErrors = Vec<(Arc<str>, Arc<str>)>;
 
 /// A workspace with `#general` open and the given messages in it.
 fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
+    general_as(name, conv("C1", "general"), messages)
+}
+
+/// [`general`] with its channel as given (`C1`).
+fn general_as(
+    name: &'static str,
+    channel: domain::Conversation,
+    messages: Vec<Message>,
+) -> Scenario {
     let p = base();
-    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(channel);
     p.add_messages(&cid("C1"), messages);
     let mut s = scenario(name, p);
     s.open = Some(cid("C1"));
@@ -1060,6 +1073,11 @@ fn live_call_card_in_call() -> Scenario {
 /// The main window during a video call: the pill in the window's top row and
 /// the conversation, its own call card included, at full height.
 fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
+    call_pill_in(name, conv("C1", "general"), shot)
+}
+
+/// [`call_pill`] in the channel as given.
+fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillShot) -> Scenario {
     use components::{
         CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
     };
@@ -1092,7 +1110,7 @@ fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
             "I added the design doc to the list.",
         ),
     ];
-    let mut s = general(name, msgs);
+    let mut s = general_as(name, channel, msgs);
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -1169,6 +1187,22 @@ fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
         icon: None,
         rail: None,
     });
+    s
+}
+
+/// The pill in a window `width` wide and at its minimum height, in the header
+/// of a channel with people, pins and every button.
+fn call_pill_short(name: &'static str, width: gpui::Pixels, shot: PillShot) -> Scenario {
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let mut s = call_pill_in(name, channel, shot);
+    s.call_wide = false;
+    s.call_short = Some(width);
+    if let Some(devices) = s.call.as_mut().and_then(|c| c.devices.as_mut()) {
+        devices.inputs.push("Headset Microphone".into());
+        devices.outputs.push("Studio Display Speakers".into());
+        devices.cameras.push("Studio Display Camera".into());
+    }
     s
 }
 
@@ -8358,6 +8392,21 @@ pub fn all() -> Vec<Scenario> {
         call_pill("call_pill_open", PillShot::Open),
         call_pill("call_pill_connecting", PillShot::Connecting),
         call_pill("call_pill_devices", PillShot::Devices),
+        call_pill_short(
+            "call_pill_devices_short",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Devices,
+        ),
+        call_pill_short(
+            "call_pill_narrow",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Closed,
+        ),
+        call_pill_short(
+            "call_pill_narrow_960",
+            gpui::px(crate::harness::LOGICAL_W),
+            PillShot::Closed,
+        ),
         call_window_screen(),
         call_window_live_call(),
         call_window_ringing(),

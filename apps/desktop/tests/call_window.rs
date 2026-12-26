@@ -141,6 +141,11 @@ fn setup(cx: &mut TestAppContext) -> Rig {
 }
 
 fn boot(cx: &mut TestAppContext, caps: Capabilities) -> Boot {
+    boot_in(cx, caps, conv("C1", "general"))
+}
+
+/// [`boot`] with its channel as given (`C1`).
+fn boot_in(cx: &mut TestAppContext, caps: Capabilities, channel: domain::Conversation) -> Boot {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(
@@ -160,7 +165,7 @@ fn boot(cx: &mut TestAppContext, caps: Capabilities) -> Boot {
             .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     });
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
-    provider.add_conversation(conv("C1", "general"));
+    provider.add_conversation(channel);
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
     provider.add_member(member("u3", "Cleo"));
@@ -588,6 +593,82 @@ async fn a_call_shows_as_a_pill_and_pushes_nothing_down(cx: &mut TestAppContext)
     draw(vcx);
     assert!(vcx.debug_bounds("call-pill").is_none());
     assert_eq!(layout(vcx), before);
+}
+
+/// A narrow window's header has less room than its buttons and the pill want:
+/// Mute and Leave are the ones that stay whole.
+#[gpui::test]
+async fn mute_and_leave_never_clip_in_a_narrow_window(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    // A real channel: people, pins and every header button.
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let caps = Capabilities {
+        pins: true,
+        ..native_caps()
+    };
+    let app = boot_in(cx, caps, channel);
+    for n in 1..=3 {
+        let ts = format!("{n}.000000");
+        let user = if n % 2 == 0 { "u2" } else { "u3" };
+        let mut m = msg("C1", &ts, "hello there");
+        m.author = Some(uid(user));
+        app.provider.add_message(m);
+    }
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+
+    let row = match components::CALL_PILL_PLACE {
+        components::CallPillPlace::Titlebar => "titlebar",
+        components::CallPillPlace::Header => "conversation-header",
+    };
+    let mut clipped = Vec::new();
+    let mut check = |at: &str, vcx: &mut VisualTestContext| {
+        draw(vcx);
+        let row = vcx.debug_bounds(row).expect("the pill's row");
+        let mut seen = Vec::new();
+        for id in [
+            "conversation-title",
+            "header-members",
+            "header-live-call-live",
+            "header-live-call",
+            "header-pins",
+            "header-notify",
+            "header-details",
+            "header-more",
+            "call-pill",
+            "call-pill-avatars",
+        ] {
+            if let Some(b) = vcx.debug_bounds(id) {
+                seen.push(format!("{id} {:?}..{:?}", b.left(), b.right()));
+            }
+        }
+        for id in ["call-pill-mute", "call-pill-leave"] {
+            let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+            if b.right() > row.right() || b.left() < row.left() {
+                clipped.push(format!("{at}: {id} {b:?} in {row:?}; {seen:?}"));
+            }
+        }
+    };
+    for width in [LAYOUT_WINDOW_MIN_WIDTH, gpui::px(960.0), gpui::px(1100.0)] {
+        vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+        check(&format!("{width:?}"), vcx);
+    }
+    // Beside a side panel the conversation is narrower still.
+    let details = vcx.debug_bounds("header-details").unwrap();
+    vcx.simulate_click(details.center(), gpui::Modifiers::none());
+    for width in [gpui::px(1100.0), gpui::px(960.0), LAYOUT_WINDOW_MIN_WIDTH] {
+        vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
+        check(&format!("{width:?} with a side panel"), vcx);
+    }
+    assert!(clipped.is_empty(), "{clipped:#?}");
 }
 
 /// Every centre pane shows the pill once, so Leave is always at hand.

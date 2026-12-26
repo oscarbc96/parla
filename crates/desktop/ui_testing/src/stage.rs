@@ -1729,34 +1729,41 @@ impl Render for Stage {
                     let s = session.read(cx);
                     let c = s.state().conversations.get(open)?;
                     let direct = c.kind == domain::ConversationKind::Direct;
+                    let full = s.full_header;
+                    // As in the app: no Join for the call this user is in.
+                    let in_call = full && components::live_call_action(s, open, cx).is_none();
                     Some(components::conversation_header(
                         s,
                         s.state(),
                         c,
                         &theme,
                         &HeaderActions {
-                            pins: (components::CollectionsSource::pins(s, open).is_some())
+                            pins: (full || components::CollectionsSource::pins(s, open).is_some())
                                 .then(|| -> components::PinsFn { std::rc::Rc::new(|_, _, _| {}) }),
-                            notify_menu: s.state().local_notify_prefs.contains_key(open).then(
-                                || -> components::NotifyMenuFn {
+                            notify_menu: (full || s.state().local_notify_prefs.contains_key(open))
+                                .then(|| -> components::NotifyMenuFn {
                                     std::rc::Rc::new(|_, _, _, _| {})
-                                },
-                            ),
-                            details: show_details.then(noop_toggle),
+                                }),
+                            star: full.then(noop_toggle),
+                            members: full.then(noop_toggle),
+                            details: (full || show_details).then(noop_toggle),
                             details_open: show_details,
                             // As in the app: the LiveCall button wherever one
                             // can be started (the bar above the timeline only
                             // shows a live live_call).
-                            live_call: (show_details
-                                || direct
-                                || components::LiveCallSource::can_start_live_call(s))
+                            live_call: (!in_call
+                                && (show_details
+                                    || direct
+                                    || components::LiveCallSource::can_start_live_call(s)))
                             .then(noop_toggle),
                             user: direct.then(|| -> components::rich_text::OpenUser {
                                 std::rc::Rc::new(|_, _, _| {})
                             }),
-                            more_menu: show_details.then(|| -> components::NotifyMenuFn {
-                                std::rc::Rc::new(|_, _, _, _| {})
-                            }),
+                            more_menu: (full || show_details).then(
+                                || -> components::NotifyMenuFn {
+                                    std::rc::Rc::new(|_, _, _, _| {})
+                                },
+                            ),
                             // The app always offers the title menu.
                             title_menu: (!popout_conversation).then(
                                 || -> components::NotifyMenuFn {
@@ -2186,6 +2193,8 @@ pub fn capture_frames(
         w.as_f32()
     } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
+    } else if let Some(w) = s.call_short {
+        w.as_f32()
     } else if s.call_wide {
         CALL_STAGE_WIDTH
     } else if s.search.is_some() || s.plugin_panel.is_some() || wide_later(&s) {
@@ -2199,6 +2208,8 @@ pub fn capture_frames(
         h.as_f32()
     } else if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
         EDIT_STAGE_HEIGHT
+    } else if s.call_short.is_some() {
+        themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT.as_f32()
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT

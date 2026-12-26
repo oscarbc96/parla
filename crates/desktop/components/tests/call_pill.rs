@@ -421,6 +421,117 @@ fn every_device_shows_in_the_picker(cx: &mut TestAppContext) {
     }
 }
 
+/// The panel with the picker open and three devices of each kind, in the
+/// smallest main window.
+fn picking_in_a_short_window(cx: &mut TestAppContext) -> Rig<'_> {
+    let names = |kind: &str| (0..3).map(|i| format!("{kind} {i}").into()).collect();
+    let mut m = model();
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut devices = DeviceMenu {
+        inputs: names("Mic"),
+        outputs: names("Speaker"),
+        cameras: names("Camera"),
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    let mut r = rig(cx, m.clone());
+    r.cx.simulate_resize(gpui::size(
+        themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+        themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+    r.cx.run_until_parked();
+    r.click("call-pill-main");
+    devices.open = Some(DevicePanel::Audio);
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    r
+}
+
+/// The system default and three devices of each kind, in order.
+const DEVICE_ROWS: [&str; 12] = [
+    "call-pill-input-0",
+    "call-pill-input-1",
+    "call-pill-input-2",
+    "call-pill-input-3",
+    "call-pill-output-0",
+    "call-pill-output-1",
+    "call-pill-output-2",
+    "call-pill-output-3",
+    "call-pill-video-input-0",
+    "call-pill-video-input-1",
+    "call-pill-video-input-2",
+    "call-pill-video-input-3",
+];
+
+fn assert_in_the_list(r: &mut Rig<'_>, row: &'static str, by: &str) {
+    let list = r.cx.debug_bounds("call-pill-devices-list").unwrap();
+    let b = r.cx.debug_bounds(row).unwrap();
+    assert!(
+        b.top() >= list.top() && b.bottom() <= list.bottom(),
+        "{row} by {by}: {b:?} in {list:?}"
+    );
+}
+
+/// A window at its minimum height: only the devices scroll, the controls and
+/// Leave stay on screen.
+#[gpui::test]
+fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
+    let mut r = picking_in_a_short_window(cx);
+    let bottom = themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
+    let panel = r.cx.debug_bounds("call-pill-panel").unwrap();
+    assert!(panel.bottom() <= bottom, "{panel:?} in {bottom:?}");
+    let list = r.cx.debug_bounds("call-pill-devices-list").unwrap();
+    let controls = r.cx.debug_bounds("call-pill-controls").unwrap();
+    let leave = r.cx.debug_bounds("call-pill-panel-leave").unwrap();
+    assert!(
+        list.bottom() <= controls.top(),
+        "{list:?} over {controls:?}"
+    );
+    assert!(controls.bottom() <= leave.top());
+    assert!(leave.bottom() <= panel.bottom(), "{leave:?} in {panel:?}");
+    for control in [controls, leave] {
+        assert_eq!(
+            control.size.height,
+            themes::metrics::LAYOUT_CALL_PILL_CONTROL
+        );
+    }
+    r.click("call-pill-panel-leave");
+    assert_eq!(r.calls(), [CallBarEvent::Leave]);
+}
+
+/// The keyboard never focuses a device under the fold.
+#[gpui::test]
+fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
+    let mut r = picking_in_a_short_window(cx);
+    for row in &DEVICE_ROWS[1..] {
+        r.cx.update(|window, cx| window.focus_next(cx));
+        r.cx.run_until_parked();
+        assert_in_the_list(&mut r, *row, "tab");
+    }
+    for row in DEVICE_ROWS[..11].iter().rev() {
+        r.cx.simulate_keystrokes("up");
+        r.cx.run_until_parked();
+        assert_in_the_list(&mut r, *row, "up");
+    }
+    for row in &DEVICE_ROWS[1..] {
+        r.cx.simulate_keystrokes("down");
+        r.cx.run_until_parked();
+        assert_in_the_list(&mut r, *row, "down");
+    }
+    // The focus moved with the arrows: Enter picks the last camera.
+    r.calls();
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(
+        r.calls(),
+        [CallBarEvent::PickCamera(Some("Camera 2".into()))]
+    );
+}
+
 #[gpui::test]
 fn the_devices_are_named_in_the_accessibility_tree(cx: &mut TestAppContext) {
     let r = picking(cx);
