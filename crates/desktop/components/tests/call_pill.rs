@@ -514,7 +514,7 @@ fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
 /// The same at the largest text size, where the rows grow with their text.
 #[gpui::test]
 fn the_focused_device_stays_in_view_at_text_size_20(cx: &mut TestAppContext) {
-    let r = picking_in_a_short_window(cx);
+    let mut r = picking_in_a_short_window(cx);
     r.cx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.sm": 20"#));
     r.cx.update(|window, cx| window.draw(cx).clear(cx));
     r.cx.run_until_parked();
