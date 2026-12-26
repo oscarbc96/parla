@@ -87,6 +87,9 @@ struct Slot {
     frame: Option<VideoFrame>,
 }
 
+/// A callback the video threads register.
+type Watcher = Arc<dyn Fn() + Send + Sync>;
+
 /// The call's frame slots, shared by its video threads and the window.
 pub struct VideoFrames {
     slots: Mutex<HashMap<TileKey, Slot>>,
@@ -97,7 +100,7 @@ pub struct VideoFrames {
     /// Called when the set of visible tiles changes (one callback).
     visibility: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Called when a view starts painting one tile (one watcher).
-    repaint: Mutex<Option<(TileKey, Arc<dyn Fn() + Send + Sync>)>>,
+    repaint: Mutex<Option<(TileKey, Watcher)>>,
 }
 
 impl Default for VideoFrames {
