@@ -28,10 +28,11 @@ struct Step {
 }
 
 impl Step {
-    fn cut(&mut self, range: &Range<usize>) {
+    /// Takes `range` out of the recorded state; `false` when it held none of it.
+    fn cut(&mut self, range: &Range<usize>) -> bool {
         let s = &mut self.before;
         if range.is_empty() || s.text.get(range.clone()).is_none() {
-            return;
+            return false;
         }
         s.text.replace_range(range.clone(), "");
         let moved = |p: usize| {
@@ -45,6 +46,11 @@ impl Step {
             anchor: moved(s.sel.anchor),
             head: moved(s.sel.head),
         };
+        true
+    }
+
+    fn changes_nothing(&self) -> bool {
+        self.after.iter().all(|s| s.old == 0 && s.new == 0)
     }
 }
 
@@ -136,9 +142,11 @@ impl History {
     /// step: the host turned it into something else, so undo must not bring it
     /// back. Each step loses only the bytes that the changes since it show to
     /// be part of that text. Steps left equal to their neighbour are dropped,
-    /// and so is redo.
+    /// so are the newest ones recorded partway through that text that now
+    /// change nothing, and so is redo.
     pub fn strip(&mut self, removed: Range<usize>) {
         let mut range = removed;
+        let (mut partway, mut newest) = (0, true);
         for step in self.undo.iter_mut().rev() {
             for splice in step.after.iter_mut().rev() {
                 let before = before_splice(&range, *splice);
@@ -149,8 +157,12 @@ impl History {
                 };
                 range = before;
             }
-            step.cut(&range);
+            newest = step.cut(&range) && newest && step.changes_nothing();
+            partway += usize::from(newest);
         }
+        // The oldest step stays: it is all there is to undo to.
+        let len = self.undo.len();
+        self.undo.truncate(len - partway.min(len.saturating_sub(1)));
         let mut kept: VecDeque<Step> = VecDeque::with_capacity(self.undo.len());
         for step in self.undo.drain(..) {
             match kept.back_mut() {
@@ -238,6 +250,26 @@ mod tests {
             h.undo(snap("find me")).map(|s| s.text),
             Some("find me".into())
         );
+    }
+
+    #[test]
+    fn strip_drops_a_step_recorded_partway_through_the_filter() {
+        // "in" typed over "important": the first key is its own step.
+        let mut h = History::default();
+        h.record(snap("important"), false);
+        h.edited(vec![Splice {
+            at: 0,
+            old: 9,
+            new: 1,
+        }]);
+        h.record(snap("i"), true);
+        h.edited(vec![Splice {
+            at: 1,
+            old: 0,
+            new: 1,
+        }]);
+        h.strip(0..2);
+        assert_eq!(h.undo(snap("")).map(|s| s.text), Some("important".into()));
     }
 
     #[test]
