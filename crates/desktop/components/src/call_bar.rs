@@ -24,6 +24,9 @@ use gpui::{
 use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::badge::initials;
+use crate::call_motion::{
+    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, quiet, slide_down,
+};
 use crate::controls::{focus_style, on_activate};
 use crate::icon::{Icon, IconName};
 use crate::reactions::tooltip_shared;
@@ -469,6 +472,11 @@ pub struct CallBar {
     first_reaction: FocusHandle,
     /// Move the focus into the popover on the next paint.
     focus_reaction: bool,
+    /// The bar has been painted: only its first paint slides it in.
+    shown: bool,
+    entrance: Marks<()>,
+    roster: Roster<CallAvatar>,
+    icons: IconFades,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -719,7 +727,44 @@ impl CallBar {
             react_open_at_down: false,
             first_reaction: cx.focus_handle().tab_stop(true),
             focus_reaction: false,
+            shown: false,
+            entrance: Marks::default(),
+            roster: Roster::default(),
+            icons: IconFades::default(),
         }
+    }
+
+    /// Marks what changed since the last paint, so it animates: the bar
+    /// appearing, people coming and going, mute and camera.
+    fn sync_motion(&mut self, v: &CallBarLayout, window: &Window, cx: &mut Context<Self>) {
+        let quiet = quiet(window, cx);
+        // The call window's row is part of its window, which just opened.
+        if !std::mem::replace(&mut self.shown, true) && !self.model.in_window && !quiet {
+            self.entrance.start(
+                (),
+                (),
+                metrics::DURATION_BASE,
+                |b: &mut Self| &mut b.entrance,
+                cx,
+            );
+        }
+        self.roster.sync(
+            v.avatars
+                .iter()
+                .map(|a| (a.name.clone(), a.clone()))
+                .collect(),
+            quiet,
+            |b: &mut Self| &mut b.roster.arrived,
+            |b: &mut Self| &mut b.roster.gone,
+            cx,
+        );
+        let muted = match v.mute {
+            MuteControl::Button { muted, .. } => Some(muted),
+            MuteControl::InCallWindow(_) => None,
+        };
+        let camera = v.video.as_ref().map(|v| v.camera.on);
+        self.icons
+            .sync(muted, camera, quiet, |b: &mut Self| &mut b.icons.marks, cx);
     }
 
     /// Whether the call window offers Add people; repaints only on a change.
@@ -1167,6 +1212,7 @@ impl Render for CallBar {
         self.renders += 1;
         self.sync_tick(cx);
         let v = self.layout(cx);
+        self.sync_motion(&v, window, cx);
         if std::mem::take(&mut self.focus_picker) && self.picker_open() {
             window.focus(&self.first_row, cx);
         }
@@ -1244,44 +1290,50 @@ impl Render for CallBar {
         // Every control is an icon button, so the bar keeps room for the title
         // at narrow widths. The icon carries the state, the tooltip and the
         // accessible name the words.
+        let control_colors = |look: Look, toggled: Option<bool>| match look {
+            Look::Soft => (tokens.danger_soft, error),
+            Look::Neutral if toggled == Some(true) => {
+                (tokens.sidebar_active, tokens.sidebar_text_strong)
+            }
+            Look::Neutral => (tokens.sidebar_hover, tokens.sidebar_text_strong),
+        };
+        // The button without its icon: mute and camera crossfade theirs.
+        let control_frame = |id: &'static str, label: String, toggled: Option<bool>, look: Look| {
+            let colors = theme_colors;
+            let (bg, _) = control_colors(look, toggled);
+            div()
+                .id(id)
+                .debug_selector(|| id.to_string())
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(control)
+                .rounded(radius)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(focus_style(&colors))
+                .tooltip(tooltip_shared(label.clone().into()))
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .when_some(toggled, |d, on| {
+                    d.aria_toggled(if on {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
+                })
+                .bg(bg)
+                .hover(move |s| match look {
+                    Look::Soft => s.bg(error.opacity(0.24)),
+                    Look::Neutral => s.bg(tokens.sidebar_active),
+                })
+        };
         let icon_control =
             |id: &'static str, icon: IconName, label: String, toggled: Option<bool>, look: Look| {
-                let colors = theme_colors;
-                let (bg, fg) = match look {
-                    Look::Soft => (tokens.danger_soft, error),
-                    Look::Neutral if toggled == Some(true) => {
-                        (tokens.sidebar_active, tokens.sidebar_text_strong)
-                    }
-                    Look::Neutral => (tokens.sidebar_hover, tokens.sidebar_text_strong),
-                };
-                div()
-                    .id(id)
-                    .debug_selector(|| id.to_string())
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(control)
-                    .rounded(radius)
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .focus_visible(focus_style(&colors))
-                    .tooltip(tooltip_shared(label.clone().into()))
-                    .role(gpui::Role::Button)
-                    .aria_label(label)
-                    .when_some(toggled, |d, on| {
-                        d.aria_toggled(if on {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                    })
-                    .bg(bg)
-                    .hover(move |s| match look {
-                        Look::Soft => s.bg(error.opacity(0.24)),
-                        Look::Neutral => s.bg(tokens.sidebar_active),
-                    })
+                let (_, fg) = control_colors(look, toggled);
+                control_frame(id, label, toggled, look)
                     .child(Icon::new(icon).size(icon_size).color(fg))
             };
         // The status line: the time and who speaks, or a refused video's
@@ -1363,7 +1415,7 @@ impl Render for CallBar {
             // Leave, which is fixed, stays visible.
             lead.child(heading.min_w(metrics::LAYOUT_CALL_TITLE_MIN))
         };
-        if !v.avatars.is_empty() {
+        if !v.avatars.is_empty() || !self.roster.gone.is_empty() {
             // Avatars overlap (board `.stack`), each ringed in the bar's
             // ground; the speaker's ring is signal. The status line names the
             // speaker and each avatar's tooltip says who and whether muted,
@@ -1374,10 +1426,12 @@ impl Render for CallBar {
                 .flex_none()
                 .items_center()
                 .ml(metrics::SPACE_4);
-            for (i, a) in v.avatars.iter().enumerate() {
+            // The settled avatar; the arriving and leaving ones wrap it.
+            let face = |selector: String, i: usize, a: &CallAvatar| {
+                let muted_selector = selector.clone();
                 let muted = a.muted.then(|| {
                     div()
-                        .debug_selector(move || format!("call-bar-avatar-{i}-muted"))
+                        .debug_selector(move || format!("{muted_selector}-muted"))
                         .absolute()
                         .right(-metrics::SPACE_2)
                         .bottom(-metrics::SPACE_2)
@@ -1393,31 +1447,51 @@ impl Render for CallBar {
                                 .color(error),
                         )
                 });
-                stack = stack.child(
-                    div()
-                        .id(("call-bar-avatar", i))
-                        .debug_selector(move || format!("call-bar-avatar-{i}"))
-                        .tooltip(tooltip_shared(a.label.clone().into()))
-                        .relative()
-                        .when(i > 0, |d| d.ml(-metrics::SPACE_3))
-                        .size(metrics::LAYOUT_AVATAR_SM)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(metrics::RADIUS_SM)
-                        .border_2()
-                        .border_color(if a.speaking {
-                            tokens.signal
-                        } else {
-                            tokens.sidebar_background
-                        })
-                        .bg(tokens.sidebar_active)
-                        .text_color(tokens.sidebar_text_strong)
-                        .text_size(metrics::FONT_SIZE_3XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                        .child(a.initials.clone())
-                        .children(muted),
-                );
+                div()
+                    .id(("call-bar-avatar", i))
+                    .debug_selector(move || selector)
+                    .tooltip(tooltip_shared(a.label.clone().into()))
+                    .relative()
+                    .size(metrics::LAYOUT_AVATAR_SM)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(metrics::RADIUS_SM)
+                    .border_2()
+                    .border_color(if a.speaking {
+                        tokens.signal
+                    } else {
+                        tokens.sidebar_background
+                    })
+                    .bg(tokens.sidebar_active)
+                    .text_color(tokens.sidebar_text_strong)
+                    .text_size(metrics::FONT_SIZE_3XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(a.initials.clone())
+                    .children(muted)
+            };
+            let overlap = |i: usize| {
+                if i > 0 {
+                    -metrics::SPACE_3
+                } else {
+                    metrics::SPACE_0
+                }
+            };
+            for (i, a) in v.avatars.iter().enumerate() {
+                stack = stack.child(arrive(
+                    face(format!("call-bar-avatar-{i}"), i, a),
+                    self.roster.arrived.get(&a.name),
+                    metrics::LAYOUT_AVATAR_SM,
+                    overlap(i),
+                ));
+            }
+            for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {
+                let i = v.avatars.len() + j;
+                stack = stack.child(leave(
+                    face(format!("call-bar-avatar-leaving-{j}"), i, a),
+                    epoch,
+                    overlap(i),
+                ));
             }
             if v.more > 0 {
                 stack = stack.child(
@@ -1468,19 +1542,24 @@ impl Render for CallBar {
         if v.controls {
             match v.mute.clone() {
                 MuteControl::Button { label, muted } => {
+                    let look = if muted { Look::Soft } else { Look::Neutral };
+                    let (to, from) = if muted {
+                        (IconName::MicOff, IconName::Mic)
+                    } else {
+                        (IconName::Mic, IconName::MicOff)
+                    };
+                    let icon = crossfade(
+                        "call-bar-mute-fading",
+                        self.icons.epoch(Toggle::Mute),
+                        from,
+                        to,
+                        icon_size,
+                        control_colors(look, None).1,
+                    );
                     controls = controls.child(
-                        icon_control(
-                            "call-bar-mute",
-                            if muted {
-                                IconName::MicOff
-                            } else {
-                                IconName::Mic
-                            },
-                            label,
-                            None,
-                            if muted { Look::Soft } else { Look::Neutral },
-                        )
-                        .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx)),
+                        control_frame("call-bar-mute", label, None, look)
+                            .child(icon)
+                            .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx)),
                     )
                 }
                 MuteControl::InCallWindow(text) => {
@@ -1509,7 +1588,26 @@ impl Render for CallBar {
                         (false, false) => IconName::Monitor,
                         (false, true) => IconName::Screen,
                     };
-                    let el = icon_control(id, icon, b.label.clone(), Some(b.on), Look::Neutral)
+                    let el = if camera {
+                        let from = if b.on {
+                            IconName::VideoOff
+                        } else {
+                            IconName::Video
+                        };
+                        control_frame(id, b.label.clone(), Some(b.on), Look::Neutral).child(
+                            crossfade(
+                                "call-bar-camera-toggle-fading",
+                                self.icons.epoch(Toggle::Camera),
+                                from,
+                                icon,
+                                icon_size,
+                                control_colors(Look::Neutral, Some(b.on)).1,
+                            ),
+                        )
+                    } else {
+                        icon_control(id, icon, b.label.clone(), Some(b.on), Look::Neutral)
+                    };
+                    let el = el
                         .when_some(b.note.clone(), |d, n| d.aria_description(n))
                         .pipe_activate(cx, move |this, _, cx| {
                             if camera {
@@ -1924,15 +2022,18 @@ impl Render for CallBar {
                 .shadow_md()
                 .into_any_element(),
         };
-        div()
+        let root = div()
             .flex()
             .flex_none()
             .flex_col()
             .w_full()
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_3)
-            .child(bar)
-            .into_any_element()
+            .child(bar);
+        match self.entrance.get(&()) {
+            Some((epoch, ())) => slide_down(root, epoch),
+            None => root.into_any_element(),
+        }
     }
 }
 

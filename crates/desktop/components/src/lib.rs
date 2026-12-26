@@ -17,6 +17,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+mod call_motion;
 pub mod canvas_view;
 pub mod caret;
 pub mod caret_bar;
@@ -257,6 +258,8 @@ pub use rich_text::{
     role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
+#[cfg(feature = "test-support")]
+pub use ring_banner::ring_pulse_renders;
 pub use saved_view::{
     CollectionEvent, CollectionsSource, DueChoice, DueRow, Preview, PreviewCache, SavedRow,
     SavedView, preview,
