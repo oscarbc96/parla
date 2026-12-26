@@ -6840,7 +6840,8 @@ impl RootView {
                             workspaces.update(cx, |w, cx| w.retry(&key, cx));
                         }) as Box<dyn Fn(&mut Window, &mut App)>
                     });
-                let text = i18n::gpui::localizer(cx).text(msg);
+                let l = i18n::gpui::localizer(cx);
+                let text = l.text(msg);
                 div()
                     .flex()
                     .flex_col()
