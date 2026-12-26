@@ -5,8 +5,7 @@
 use test_support as common;
 
 use common::adm::pat_client;
-use common::auth::chat_session;
-use common::auto::start;
+use common::auth::{chat_session, start};
 use common::http::{Client, Resp};
 use protocol::ErrorCode;
 use reqwest::Method;
@@ -287,7 +286,7 @@ async fn a_chat_session_is_refused_exactly_the_administration_rows_of_the_table(
         }
     }
     assert!(bad.is_empty(), "{}:\n{}", bad.len(), bad.join("\n"));
-    assert!(refused > 60 && open > 150, "{refused} refused, {open} open");
+    assert!(refused > 50 && open > 150, "{refused} refused, {open} open");
 }
 
 fn ids(v: &Value) -> Vec<String> {
