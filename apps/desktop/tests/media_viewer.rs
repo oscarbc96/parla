@@ -814,16 +814,23 @@ fn a_pdf_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext
             window,
             cx,
         );
+    })
+    .unwrap();
+    // The copy and B's own load (which fails here) end first.
+    cx.run_until_parked();
+    w.update(cx, |v, _, cx| {
         v.images_mut().insert_ready(
             &source(&image("B")).unwrap(),
             ViewerImage::solid(400, 200, [40, 90, 160, 255]),
         );
+        cx.notify();
     })
     .unwrap();
-    cx.run_until_parked();
     assert_eq!(
         cx.read_from_clipboard().and_then(|c| c.text()),
         Some("Hello page 1".into())
     );
     assert!(!check_drawn(cx, w), "B was not copied");
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    assert!(vcx.debug_bounds("media-viewer-copy").is_some(), "B can copy");
 }
