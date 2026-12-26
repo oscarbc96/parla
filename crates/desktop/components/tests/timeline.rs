@@ -852,6 +852,70 @@ fn bind_timeline_keys(vcx: &mut gpui::VisualTestContext) {
 
 /// The floating bar on the pointer's row: React, Reply in thread, Save for
 /// later and More. More opens the actions menu, and the bar stays there.
+/// Whether the hover bar's ground is painted in full.
+fn hover_bar_painted(vcx: &mut gpui::VisualTestContext) -> bool {
+    let b = vcx
+        .debug_bounds("message-hover-bar-2000000.000001")
+        .expect("the bar is laid out");
+    vcx.update(|w, cx| {
+        let scale = w.scale_factor();
+        use themes::ActiveTheme as _;
+        let full = gpui::Background::from(cx.theme().colors().elevated_surface_background);
+        w.painted_quads().iter().any(|q| {
+            (q.bounds.origin.x.0 - f32::from(b.origin.x) * scale).abs() < 1.0
+                && (q.bounds.origin.y.0 - f32::from(b.origin.y) * scale).abs() < 1.0
+                && q.background == full
+        })
+    })
+}
+
+fn hover_first_row(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    let mine = m("2000000.000001", "u1");
+    let (_src, _view, vcx) = setup(cx, vec![mine], false, every_capability());
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx
+}
+
+fn pass(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui::test]
+fn the_hover_bar_fades_in_once_the_pointer_settles(cx: &mut TestAppContext) {
+    let vcx = hover_first_row(cx);
+    assert!(!hover_bar_painted(vcx), "not before the pointer settles");
+    pass(vcx, themes::metrics::DURATION_FAST);
+    pass(vcx, themes::metrics::DURATION_FAST * 2);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_hover_bar_shows_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let vcx = hover_first_row(cx);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_hover_bar_shows_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    let vcx = hover_first_row(cx);
+    assert!(hover_bar_painted(vcx));
+    crate::common::assert_no_frames(vcx);
+}
+
 #[gpui::test]
 fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppContext) {
     let mine = m("2000000.000001", "u1");

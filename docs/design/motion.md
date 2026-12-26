@@ -64,6 +64,11 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
+| `components/src/controls.rs` (`button`) | a pressed button's fill insets 1 px (`fast`), back on release; layout, label and hit area stay (real scale is PAR-312) | GPUI `press_inset` (`motion::feedback`) | no inset |
+| `components/src/controls.rs`, `sidebar.rs`, `list_view.rs` | icon button and row hover backgrounds crossfade in (`fast`), out at once | GPUI `hover_fade` (`motion::feedback`) | swaps |
+| `components/src/timeline.rs` (hover bar) | the bar fades in (`fast`) after the pointer has rested `fast` on the row; out at once | `with_animation` | shown at once |
+| `components/src/settings_controls.rs`, `controls.rs` (`check_box`) | the switch thumb slides, the check mark draws (`fast`) | `motion::toggled` | swaps |
+| `components/src/composer.rs` (Send, Send later) | the chevron fades and slides `SPACE_2` in and out, Send's colour crossfades (`fast`) | `motion::toggled` | swaps |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
 
@@ -146,14 +151,10 @@ what reduced motion does. Ticket is the group it is filed under.
 | A message fails to send | provider error | make the failure clear | the row's error line fades in; no shake | `fast` standard | appears at once | PAR-192 |
 | New message arriving | a live message while you are at the bottom | notice life in the channel | the new row fades in with a 4 px rise; only for live events in view, never for history, scrollback or a channel switch | `base` standard | appears at once | PAR-192 |
 | "New messages" divider and the jump-to-latest pill (`timeline_dividers.rs`) | new messages below the fold | point at what is new | pill slides up 8 px plus fade; the divider fades in | `base` standard | appears at once | PAR-192 |
-| Message hover bar (`message_actions.rs`) | hover a row | calm the toolbar flicker when the mouse crosses rows | fade in after the pointer settles; out at once | `fast` standard | no fade | PAR-194 |
 | Thread and detail panels (`thread_panel.rs`, `channel_details.rs`, `profile_panel.rs`) | open, close | keep your place: it came from the right | slide in from the right edge by its width plus fade; the timeline narrows with it; out reversed | in `base` standard, out `fast` exit | appears at once | PAR-193 |
 | Sidebar collapse (`sidebar_handle.rs`, `sidebar_resize.rs`) | toggle | show where the sidebar went | width transition to 0 and back; contents clipped, not reflowed | `base` standard | at once | PAR-193 |
 | Pane split (split view, `docs/design/split-panes.md`) | split, close a pane | show the new pane comes from the one you split | the new pane grows from the divider; the old one narrows; closing reverses | `slow` standard (wide travel) | at once | PAR-193 |
 | Focused pane | focus moves | show which pane is "current" | focus border crossfades | `fast` standard | swaps | PAR-193 |
-| Buttons (`controls.rs` `button`) | press | a tactile press | scale 0.97 on mouse down, back on up | `fast` standard | no scale | PAR-194 |
-| Rows and buttons hover (`controls.rs`, `sidebar.rs`, `list_view.rs`) | hover | soften hover flicker | background crossfades | `fast` standard on enter, instant on leave | instant | PAR-194 |
-| Switches and check boxes (`settings_controls.rs`) | toggle | show the change of state | switch thumb slides; check mark draws | `fast` standard | swaps | PAR-194 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
 | Call join (`live_call_bar.rs`, `call_bar.rs`, `call_card.rs`) | you join | you are in | call bar slides down 8 px plus fade; your tile fades in | `base` standard | appears at once | PAR-195 |
 | Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-195 |
@@ -180,7 +181,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-191 | Unread badges and sidebar rows | S |
 | PAR-192 | Sending and new messages in the timeline | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
-| PAR-194 | Hover, press and toggle feedback | M |
+| PAR-194 | Hover, press and toggle feedback (done) | M |
 | PAR-195 | Calls: join, participants, ring | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour | S |
 

@@ -805,6 +805,7 @@ fn quick_link_tone(
                 d.border_2().border_color(gpui::transparent_black())
             })
             .hover(|h| h.bg(tokens.sidebar_hover))
+            .hover_fade(crate::motion::feedback())
     }
 }
 
@@ -1748,6 +1749,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
                                     .hover(|h| h.bg(tokens.sidebar_active))
+                                    .hover_fade(crate::motion::feedback())
                                     .tooltip(move |w, cx| {
                                         let text = if channels {
                                             t!(cx, "sidebar-find-channel")
@@ -1803,6 +1805,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
                                     .hover(|h| h.bg(tokens.sidebar_active))
+                                    .hover_fade(crate::motion::feedback())
                                     .child(
                                         crate::icon::Icon::new(crate::icon::IconName::More)
                                             .size(themes::metrics::ICON_SIZE_SM)
@@ -1937,6 +1940,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .when(cursor, |d| d.shadow(crate::controls::ring(theme.colors())))
                         .when(!*selected && !cursor, |d| {
                             d.hover(|h| h.bg(tokens.sidebar_hover))
+                                .hover_fade(crate::motion::feedback())
                         })
                         .when(strong, |d| {
                             d.font_weight(if outlined && *selected {
@@ -2257,6 +2261,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .when(a11y, |d| d.aria_label(done.clone()))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
+                            .hover_fade(crate::motion::feedback())
                             .text_size(themes::metrics::FONT_SIZE_SM)
                             .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_color(tokens.sidebar_text_strong)
@@ -2287,6 +2292,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .focus_visible(crate::controls::focus_style(&colors))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
+                            .hover_fade(crate::motion::feedback())
                             .tooltip(|w, cx| {
                                 crate::reactions::tooltip_view(
                                     t!(cx, "sidebar-new-message").into_owned(),

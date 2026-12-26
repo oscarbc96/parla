@@ -91,6 +91,7 @@ pub fn button_frame(
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(focus_style(colors))
+                .press_inset(px(1.0), crate::motion::feedback())
         })
         .when(!enabled, |d| {
             // Half-strength colours, not element opacity: GPUI Fast applies
@@ -362,6 +363,7 @@ pub fn icon_button_with_glyph(
             .focus_visible(focus_style(colors))
             .when(active, |d| d.bg(colors.element_selected))
             .hover(move |d| d.bg(hover))
+            .hover_fade(crate::motion::feedback())
             .tooltip(crate::reactions::tooltip_shared(label))
             .child(
                 div()
@@ -446,18 +448,31 @@ pub fn on_activate_app(
 
 /// A check box: ticked shows a check mark on the accent fill. `border` is the
 /// theme's `border_control` colour (3:1 on every ground) for the unticked box.
-pub fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_7, metrics::RADIUS_SM, colors, border)
+pub fn check_box(
+    id: impl Into<gpui::ElementId>,
+    ticked: bool,
+    colors: &ThemeColors,
+    border: Colour,
+) -> Div {
+    let (size, radius) = (metrics::SPACE_7, metrics::RADIUS_SM);
+    check_box_sized(id.into(), ticked, size, radius, colors, border)
 }
 
 /// The 16 px check box of the composer's broadcast option (board: 16 px,
 /// radius 4).
-pub(crate) fn check_box_small(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
-    check_box_sized(ticked, metrics::SPACE_6, metrics::RADIUS_XS, colors, border)
+pub(crate) fn check_box_small(
+    id: impl Into<gpui::ElementId>,
+    ticked: bool,
+    colors: &ThemeColors,
+    border: Colour,
+) -> Div {
+    let (size, radius) = (metrics::SPACE_6, metrics::RADIUS_XS);
+    check_box_sized(id.into(), ticked, size, radius, colors, border)
 }
 
 /// A check box of `size` and `radius`.
 fn check_box_sized(
+    id: gpui::ElementId,
     ticked: bool,
     size: gpui::Pixels,
     radius: gpui::Pixels,
@@ -465,6 +480,7 @@ fn check_box_sized(
     border: Colour,
 ) -> Div {
     check_box_parts(
+        id,
         ticked,
         size,
         radius,
@@ -490,6 +506,7 @@ pub(crate) struct BoxColors {
 
 /// A check box of `size` and `radius` in `c`.
 pub(crate) fn check_box_parts(
+    id: gpui::ElementId,
     ticked: bool,
     size: gpui::Pixels,
     radius: gpui::Pixels,
@@ -508,16 +525,52 @@ pub(crate) fn check_box_parts(
         .text_color(c.mark)
         .text_size(metrics::FONT_SIZE_XS)
         .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-        .children(ticked.then(|| {
-            crate::icon::Icon::new(crate::icon::IconName::Check)
-                .size(metrics::ICON_SIZE_SM)
-                .color(c.mark)
-        }))
+        .child(CheckMark {
+            id,
+            ticked,
+            colour: c.mark,
+        })
+}
+
+/// The check mark, drawn from the left as the box is ticked.
+#[derive(IntoElement)]
+struct CheckMark {
+    id: gpui::ElementId,
+    ticked: bool,
+    colour: Colour,
+}
+
+impl RenderOnce for CheckMark {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let id = gpui::ElementId::NamedChild(std::sync::Arc::new(self.id), "mark".into());
+        #[cfg(any(test, feature = "test-support"))]
+        let selector = format!("{id}");
+        let shown = crate::motion::toggled(id, self.ticked, window, cx);
+        let mark = div()
+            .flex()
+            .flex_none()
+            .w(metrics::ICON_SIZE_SM * shown)
+            .overflow_hidden()
+            .children((shown > 0.0).then(|| {
+                div().flex_none().child(
+                    crate::icon::Icon::new(crate::icon::IconName::Check)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(self.colour),
+                )
+            }));
+        #[cfg(any(test, feature = "test-support"))]
+        let mark = mark.debug_selector(move || selector);
+        mark
+    }
 }
 
 /// The 16 px check box (see [`check_box_small`]) in explicit colours.
-pub(crate) fn check_box_small_parts(ticked: bool, c: BoxColors) -> Div {
-    check_box_parts(ticked, metrics::SPACE_6, metrics::RADIUS_XS, c)
+pub(crate) fn check_box_small_parts(
+    id: impl Into<gpui::ElementId>,
+    ticked: bool,
+    c: BoxColors,
+) -> Div {
+    check_box_parts(id.into(), ticked, metrics::SPACE_6, metrics::RADIUS_XS, c)
 }
 
 /// The frame around a text field; `focused` draws the focus ring. `border` is

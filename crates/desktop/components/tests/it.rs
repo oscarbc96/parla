@@ -47,6 +47,7 @@ mod copy_feedback;
 mod diff_rows;
 mod drafts_view;
 mod external_editor;
+mod feedback;
 mod files;
 mod files_page;
 mod files_tab;

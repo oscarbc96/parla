@@ -10,7 +10,7 @@ whole crate. The root `Cargo.toml` excludes `third_party` from the workspace and
 lists them under `[patch.crates-io]`; the exact `=` pins stay.
 
 - `gpui-fast/`, `gpui-fast-web/`, `gpui-fast-macos/`: the upstream files, byte for byte, plus the
-  Parla patches applied on top (the accessibility bridge for wasm, untracked entity reads,
+  Parla patches applied on top (the accessibility bridge for wasm, untracked entity reads, press and hover feedback motion,
   and freeing a closed macOS window's GPU memory; see `patches/`).
 - `patches/<crate>/NNNN-name.patch`: Parla's changes, applied in order with
   `git apply -p1`, so they are crate-relative (make them with `git diff --relative` from inside

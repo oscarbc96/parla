@@ -9,9 +9,9 @@ use domain::{
     MessageWindow, PlainParser, RemoteUrl, UserId,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ListAlignment, ListState, Pixels, Render, ScrollHandle, SharedString, Window, actions, div,
-    list, prelude::*, px,
+    AnimationExt as _, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    IntoElement, ListAlignment, ListState, Pixels, Render, ScrollHandle, SharedString, Stateful,
+    Window, actions, div, list, prelude::*, px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -3194,7 +3194,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         theme: &themes::Theme,
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let colors = theme.colors();
         let (threads, can_save) = {
             let session = self.src(cx);
@@ -3282,7 +3282,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .aria_label(label)
             .debug_selector(|| "message-more".into()),
         )
-        .into_any_element()
     }
 
     /// The plugins that add entries to message `id`'s plugins group.
@@ -3726,7 +3725,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // and Open in new window, so the hover bar needs no per-row lookup;
             // the full list is only built for the one row whose menu is open.
             Some((pre_id, pre_saved, menu_open)) => {
-                let hover_bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                let bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                let hover_bar = settle_in(bar, &pre_id, menu_open, cx);
                 let actions_menu = if menu_open {
                     let actions = self.actions(&pre_id, cx);
                     Some(self.actions_menu(ix, &pre_id, actions, window, cx))
@@ -5463,6 +5463,23 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                 ))
             })
     }
+}
+
+/// Fades the hover bar in once the pointer has rested on its row for
+/// [`DURATION_FAST`](themes::metrics::DURATION_FAST), so a sweep over the
+/// messages flashes nothing. It leaves with its row, at once.
+fn settle_in(bar: Stateful<Div>, id: &MessageId, menu_open: bool, cx: &App) -> AnyElement {
+    if menu_open || crate::motion::still(cx) {
+        return bar.into_any_element();
+    }
+    let name = SharedString::from(format!("hover-bar-in-{}", id.ts.0));
+    let total = themes::metrics::DURATION_FAST * 2;
+    bar.with_animation(name, gpui::Animation::new(total), |bar, t| {
+        let fade = (t * 2.0 - 1.0).max(0.0);
+        let curve = themes::metrics::EASING_STANDARD;
+        bar.opacity(themes::metrics::cubic_bezier(curve, fade))
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]

@@ -6162,6 +6162,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
                     .child(crate::controls::check_box_small(
+                        "check",
                         o.as_file,
                         &colors,
                         tokens.border_control,
@@ -7276,6 +7277,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
         let later_enabled = can_send_later && show_later;
+        // How far the chevron is in (1) or out (0), and Send's enabled colour.
+        let later_in =
+            crate::motion::toggled("composer-send-later-in".into(), show_later, window, cx);
+        let send_on = crate::motion::toggled("composer-send-on".into(), send_enabled, window, cx);
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -7691,6 +7696,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
                                                 .py_0()
                                                 .px(themes::metrics::SPACE_5)
+                                                .bg(colors
+                                                    .element_background
+                                                    .opacity(0.5 + 0.5 * send_on))
                                                 .child(
                                                     crate::icon::Icon::new(if editing {
                                                         IconName::Check
@@ -7707,7 +7715,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                     cx.notify();
                                                 },
                                             ))
-                                            .when(show_later, |d| {
+                                            .when(later_in > 0.0, |d| {
                                                 let half = div()
                                                     .flex()
                                                     .flex_none()
@@ -7762,7 +7770,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             )
                                                         },
                                                     ));
-                                                d.child(fade_in(half, cx))
+                                                d.child(arriving(half, later_in))
                                             }),
                                     )
                                     // A zero-size point at the chevron's top right
@@ -7860,6 +7868,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             div()
                                 .debug_selector(|| "composer-broadcast-checkbox".to_string())
                                 .child(crate::controls::check_box_small(
+                                    "composer-broadcast-check",
                                     self.broadcast,
                                     colors,
                                     tokens.border_control,
@@ -7933,19 +7942,12 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
     .into_any_element()
 }
 
-/// A short fade for an element that has just appeared. Still under reduced
-/// motion and in screenshots.
-fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
-    if crate::motion::still(cx) {
-        return el.into_any_element();
-    }
-    el.with_animation(
-        "composer-send-later-in",
-        gpui::Animation::new(metrics::DURATION_FAST)
-            .with_easing(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
-        |el, t| el.opacity(t),
-    )
-    .into_any_element()
+/// `el` as it comes and goes: faded and `SPACE_2` to the right while `shown`
+/// is under 1.
+fn arriving(el: gpui::Div, shown: f32) -> gpui::Div {
+    el.relative()
+        .left(metrics::SPACE_2 * (1.0 - shown))
+        .opacity(shown)
 }
 
 /// Floats `card` above the composer at the composer's own width: a zero-height

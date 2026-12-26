@@ -371,7 +371,7 @@ impl Render for WorkspacePicker {
                 .focusable()
                 .focus_visible(crate::controls::focus_style(&colors))
                 .child(
-                    check_box(ticked, &colors, control_border)
+                    check_box("check", ticked, &colors, control_border)
                         .when(dimmed, |d| {
                             let fill = if ticked {
                                 colors.element_background

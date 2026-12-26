@@ -1425,7 +1425,12 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .p(SPACE_1)
                                 .border_1()
                                 .border_color(gpui::transparent_black())
-                                .child(check_box(true, colors, colors.element_background))
+                                .child(check_box(
+                                    ("reminders-done", n),
+                                    true,
+                                    colors,
+                                    colors.element_background,
+                                ))
                         } else {
                             let b = div()
                                 .id(("reminders-complete", n))
@@ -1443,7 +1448,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .tab_stop(true)
                                 .focusable()
                                 .focus_visible(focus_style(colors))
-                                .child(check_box(false, colors, tokens.border_control));
+                                .child(check_box("check", false, colors, tokens.border_control));
                             div().child(on_activate(b, cx, move |this, window, cx| {
                                 this.complete(i1.clone(), cx);
                                 window.focus(&this.focus, cx);

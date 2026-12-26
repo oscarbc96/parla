@@ -252,7 +252,7 @@ impl SettingsView {
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(components::controls::focus_style(&colors))
-                    .child(check_box(on, &colors, border))
+                    .child(check_box("check", on, &colors, border))
                     .child(
                         div()
                             .text_size(metrics::FONT_SIZE_SM)
