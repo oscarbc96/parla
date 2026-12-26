@@ -188,9 +188,10 @@ Code colours come from the `syntax` block. The classes are `keyword`, `string`,
 }
 ```
 
-A class you leave out draws in the text colour. A constant, property or
-attribute that already had another class's colour (a type, a function or a
-string) keeps that colour. Comments are italic unless you set `font_style`.
+A class you leave out draws in the text colour, with one exception: a
+constant, property or attribute that Parla already drew as a type, a function or
+a string is still drawn as that class (its colour, font style and weight) for
+whatever you leave unset. Comments are italic unless you set `font_style`.
 The code highlighter is a simple one, so it does not find every word of a class.
 
 The font and avatar controls write `ui_font_family`, `ui_font_size`,

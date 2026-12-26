@@ -205,9 +205,10 @@ Los colores del código salen del bloque `syntax`. Las clases son `keyword`,
 }
 ```
 
-Una clase que no definas se dibuja en el color del texto. Una constante,
-propiedad o atributo que ya tenía el color de otra clase (un tipo, una función o
-una cadena) conserva ese color. Los comentarios van en cursiva salvo que definas
+Una clase que no definas se dibuja en el color del texto, con una excepción:
+una constante, propiedad o atributo que Parla ya dibujaba como tipo, función o
+cadena se sigue dibujando como esa clase (su color, estilo y grosor de fuente)
+en todo lo que no definas. Los comentarios van en cursiva salvo que definas
 `font_style`. El resaltado de código es sencillo, así que no encuentra todas las
 palabras de cada clase.
 
