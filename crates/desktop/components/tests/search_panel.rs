@@ -584,12 +584,6 @@ fn the_active_tab_counts_its_hits(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_context_pane_closes_until_another_hit(cx: &mut TestAppContext) {
     let (src, view, vcx, _) = setup(cx);
-    find_hit(&src, &view, vcx);
-    (src, view, vcx)
-}
-
-/// Searches and gets one hit, which opens the context pane.
-fn find_hit(src: &Entity<Src>, view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
     view.update(vcx, |v, cx| v.set_query("deploy", cx));
     src.update(vcx, |s, cx| {
         s.results = SearchResults {
@@ -957,6 +951,12 @@ fn with_hit(
     &mut VisualTestContext,
 ) {
     let (src, view, vcx, _) = setup(cx);
+    find_hit(&src, &view, vcx);
+    (src, view, vcx)
+}
+
+/// Searches and gets one hit, which opens the context pane.
+fn find_hit(src: &Entity<Src>, view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) {
     view.update(vcx, |v, cx| v.set_query("deploy", cx));
     src.update(vcx, |s, cx| {
         s.results = SearchResults {
