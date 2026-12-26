@@ -1,17 +1,29 @@
 //! The window follows the manager, and removal asks first. Scratch dirs only.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use crate::reconnect_gap::GateStore;
 use crate::support::*;
 use gpui::TestAppContext;
 use parla::removal::AppDirs;
-use parla::root_view::{Phase, RootView};
+use parla::root_view::{Phase, RootView, SqliteHandle};
+use parla::session::StoreHealth;
 use parla::workspaces::WorkspacesHandle;
 use store::{MemoryStore, Store};
 
 fn view<'a>(
     cx: &'a mut TestAppContext,
     e: &Env,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    view_with(cx, e, Arc::new(MemoryStore::default()))
+}
+
+/// [`view`] over `st`, which the sessions use when no cache is installed.
+fn view_with<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    st: Arc<dyn Store>,
 ) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
     let dirs = AppDirs {
         data: e.data.clone(),
@@ -22,7 +34,6 @@ fn view<'a>(
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     let r = e.registry.clone();
-    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (view, vcx) = cx.add_window_view(|window, cx| RootView::new(&r, st, window, cx));
     // The accounts start on their own threads: the window only shows one once
     // its session exists, and a removal before that has no workspace to ask
@@ -189,6 +200,103 @@ async fn remove_lists_the_draft_and_scheduled_counts(cx: &mut TestAppContext) {
             .any(|r| r.contains("2 drafts") && r.contains("1 scheduled message")),
         "{rows:?}"
     );
+}
+
+const UNKNOWN_DRAFTS: &str = "Its drafts and queued messages that were not sent";
+
+fn assert_no_counts(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r == UNKNOWN_DRAFTS), "{rows:?}");
+}
+
+/// A cache that did not open may still hold drafts and scheduled messages: no
+/// count until Try again has read them.
+#[gpui::test]
+async fn remove_counts_nothing_until_an_unopened_store_is_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    // A directory where the database belongs: the open fails.
+    let path = e.sqlite.path(e.providers[0].workspace());
+    std::fs::create_dir_all(&path).unwrap();
+    let (view, cx) = view(cx, &e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| {
+            s.read_with(cx, |s, _| {
+                s.store_health() == StoreHealth::Unavailable && s.local_schedules_loaded()
+            })
+        }
+    });
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+    answer(cx, false);
+
+    std::fs::remove_dir(&path).unwrap();
+    session.update(cx, |s, cx| s.retry_store(cx));
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(rows.iter().any(|r| r.contains("0 drafts")), "{rows:?}");
+}
+
+/// A view whose sessions use `st` directly, with no encrypted cache.
+fn view_without_cache<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    st: Arc<GateStore>,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    cx.update(|cx| {
+        cx.remove_global::<SqliteHandle>();
+    });
+    view_with(cx, e, st)
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_after_a_failed_drafts_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    st.fail_drafts.store(true, Ordering::SeqCst);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_after_a_failed_schedules_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    st.fail_schedules.store(true, Ordering::SeqCst);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_while_schedules_are_being_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    let (open, gate) = futures::channel::oneshot::channel();
+    *st.schedules_gate.lock().unwrap() = Some(gate);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.local_schedules_loaded())
+    });
+    assert_no_counts(&view, cx);
+    answer(cx, false);
+
+    open.send(()).unwrap();
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
 }
 
 #[gpui::test]
