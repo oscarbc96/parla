@@ -639,6 +639,30 @@ impl TextInput {
         self.intercept_down = on;
     }
 
+    /// Takes `r` out of the text without an undo step, and out of the undo
+    /// history: the host turned it into something else (a search pill).
+    pub(crate) fn extract(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
+        let prefix = self.buf.text()[..r.start].to_string();
+        let removed = self.buf.text()[r.clone()].to_string();
+        let sel = self.buf.selection();
+        self.buf.replace(r.clone(), "");
+        let moved = |p: usize| {
+            if p <= r.start {
+                p
+            } else {
+                r.start.max(p.saturating_sub(r.len()))
+            }
+        };
+        self.buf.set_selection(moved(sel.anchor), moved(sel.head));
+        self.history.strip(&prefix, &removed, self.buf.text());
+        self.vertical_x = None;
+        self.upstream_at = None;
+        self.last_typed = None;
+        self.rev += 1;
+        cx.emit(TextInputEvent::Changed);
+        cx.notify();
+    }
+
     /// Replaces `r` with `label` as one atomic span: deleting any of it deletes all of it.
     pub fn insert_span(
         &mut self,

@@ -103,6 +103,7 @@ pub mod ring_banner;
 pub mod saved_view;
 pub mod scheduled_view;
 pub mod search_panel;
+mod search_pills;
 pub mod send_later;
 pub mod settings_controls;
 pub mod share_picker;

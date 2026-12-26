@@ -634,7 +634,13 @@ reintentar. Mientras carga la página siguiente, el botón dice **Cargando más
 resultados** y conserva el foco del teclado; tras la última página, el foco
 vuelve al campo de búsqueda.
 
-Los filtros funcionan como palabras en el campo:
+Los filtros funcionan como palabras en el campo. Un filtro completo se
+convierte en una píldora cuando escribes un espacio después, lo eliges con un
+botón o lo pegas. Un filtro incompleto o erróneo, el texto entre comillas y
+`-palabra` siguen siendo texto. Cada píldora tiene un botón para quitarla; con
+el cursor al principio del texto, Retroceso selecciona la última píldora y otra
+vez la quita, Izquierda y Derecha se mueven entre píldoras y texto, y Suprimir
+quita la seleccionada. Copiar todo el texto copia la consulta entera.
 
 - `in:#canal` y `from:@nombre`.
 - `to:@nombre` encuentra los mensajes enviados a esa persona en una conversación
@@ -654,8 +660,10 @@ para acotarla, muévete con las flechas y pulsa Intro o haz clic para marcar un
 valor; Intro en el campo marca la primera coincidencia, y Escape la cierra.
 `in:`, `from:` y `has:` admiten varios valores. Las listas de fechas ofrecen hoy,
 los últimos 7 o 30 días y este año, o cualquier fecha que escribas como
-`2026-11-01`. Un filtro en uso muestra sus valores en su botón. La **x** del
-campo lo vacía. El recuento sobre los resultados indica cuántos vienen del
+`2026-11-01`. Debajo, un calendario muestra un mes: las flechas cambian de mes,
+y un clic en un día pone el filtro y cierra la lista (con Tab se entra desde la
+lista). Un filtro en uso muestra sus valores en su botón. La **x** del
+campo quita las píldoras y el texto. El recuento sobre los resultados indica cuántos vienen del
 servidor y cuántos de este dispositivo.
 
 **Ordenar**, al final de esa fila, ordena los resultados de mensajes y archivos

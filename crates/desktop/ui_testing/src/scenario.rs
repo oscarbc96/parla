@@ -598,6 +598,8 @@ pub struct SearchStage {
     pub sort: domain::SearchSort,
     /// The sort menu is open.
     pub sort_open: bool,
+    /// The filter select open under the field (`before:`).
+    pub filter_menu: Option<&'static str>,
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
@@ -5138,6 +5140,38 @@ fn search_results() -> Scenario {
     s
 }
 
+/// Several filters as pills before the free text.
+fn search_pills() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_pills";
+    if let Some(st) = s.search.as_mut() {
+        let query = "in:#general from:@ana has:link after:2023-11-01 -staging cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+    }
+    s
+}
+
+/// The `before:` select open: the presets and the month calendar.
+fn search_date_menu() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_date_menu";
+    s.jump = None;
+    if let Some(st) = s.search.as_mut() {
+        let query = "before:2023-11-10 cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.filter_menu = Some("before:");
+    }
+    s
+}
+
 /// The field is blank and the user has searched before: the recent searches
 /// take the place of the hint, with "Clear".
 fn search_recent() -> Scenario {
@@ -8713,6 +8747,8 @@ pub fn all() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_pills(),
+        search_date_menu(),
         search_recent(),
         search_offline(),
         search_preview(),

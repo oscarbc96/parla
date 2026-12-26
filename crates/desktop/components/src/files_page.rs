@@ -483,6 +483,7 @@ impl<S: FilesSource> FilesPage<S> {
             LAYOUT_FILTER_BUTTON,
             rows,
             &self.input,
+            None,
             first,
             self.texts.no_matches.clone(),
             &colors,
