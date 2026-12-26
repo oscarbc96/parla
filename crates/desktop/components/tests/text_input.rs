@@ -12,6 +12,8 @@ use gpui::{
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
+use themes::ActiveTheme as _;
+use themes::metrics::SPACE_5;
 
 fn setup(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -767,6 +769,40 @@ fn dragging_the_scrollbar_thumb_scrolls(cx: &mut TestAppContext) {
     );
     vcx.run_until_parked();
     assert!(scroll_y(&i, vcx) < bottom, "{:?}", scroll_y(&i, vcx));
+}
+
+/// The thumb is a pill in the theme's thumb colour, not a square grey bar.
+#[gpui::test]
+fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
+    let (_, vcx, _) = full(cx);
+    let b = input_bounds(vcx);
+    vcx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    vcx.run_until_parked();
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // The thumb is the only quad in the inset right of the text.
+    let thumbs: Vec<_> = quads
+        .iter()
+        .filter(|q| {
+            q.bounds.origin.x.0 >= b.right().as_f32() * scale
+                && q.bounds.size.height.0 > 0.0
+                // Not the transparent track, which is as wide as the inset and more.
+                && q.bounds.size.width.0 < SPACE_5.as_f32() * scale
+        })
+        .collect();
+    // GPUI paints a rounded quad as clipped pieces over one set of bounds.
+    let colour = vcx.update(|_, cx| cx.theme().colors().scrollbar_thumb);
+    let thumb = thumbs.first().expect("a thumb");
+    assert!(
+        thumbs
+            .iter()
+            .all(|q| q.bounds == thumb.bounds && q.background == gpui::Background::from(colour)),
+        "{thumbs:?}"
+    );
+    let pill = thumb.bounds.size.width.0 / 2.0;
+    assert!(
+        thumbs.iter().any(|q| q.corner_radii.top_left.0 == pill),
+        "{thumbs:?}"
+    );
 }
 
 struct InScroller {
