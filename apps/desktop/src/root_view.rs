@@ -146,12 +146,15 @@ pub(crate) fn say_failed(key: &'static str, said: String, cx: &mut gpui::App) {
     );
 }
 
+/// What the failed start's Retry button does.
+pub type OnRetry = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// The error strip of a workspace that could not start, with a Retry button
 /// when `on_retry` can start it again.
 pub fn start_failed_strip(
     cx: &App,
     text: &str,
-    on_retry: Option<Box<dyn Fn(&mut Window, &mut App)>>,
+    on_retry: Option<OnRetry>,
 ) -> gpui::Stateful<gpui::Div> {
     let colors = cx.theme().colors();
     let strip = error_strip(colors, parla_tokens(cx.theme()).danger_soft, text);
@@ -6838,7 +6841,7 @@ impl RootView {
                         let workspaces = self.workspaces.clone();
                         Box::new(move |_: &mut Window, cx: &mut App| {
                             workspaces.update(cx, |w, cx| w.retry(&key, cx));
-                        }) as Box<dyn Fn(&mut Window, &mut App)>
+                        }) as OnRetry
                     });
                 let l = i18n::gpui::localizer(cx);
                 let text = l.text(msg);
