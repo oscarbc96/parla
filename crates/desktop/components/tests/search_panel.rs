@@ -11,7 +11,10 @@ use components::{
 };
 use domain::SearchSort;
 use domain::test_support::mid;
-use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    App, AppContext as _, Entity, EntityInputHandler as _, Focusable as _, TestAppContext,
+    VisualTestContext,
+};
 
 struct Src {
     queries: Vec<String>,
@@ -527,6 +530,14 @@ fn the_clear_button_empties_the_field(cx: &mut TestAppContext) {
     vcx.simulate_click(clear.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
     assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "");
+
+    view.update(vcx, |v, cx| v.set_query("in:#general deploy", cx));
+    vcx.run_until_parked();
+    assert_eq!(pills(vcx), 1);
+    let clear = vcx.debug_bounds("search-clear").expect("clear button");
+    vcx.simulate_click(clear.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(pills(vcx), 0, "the clear button removes pills");
 }
 
 #[gpui::test]
@@ -1122,15 +1133,60 @@ fn pills_and_their_remove_buttons_have_names(cx: &mut TestAppContext) {
 fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppContext) {
     let query: Vec<String> = (0..30).map(|i| format!("from:@person{i}")).collect();
     let (_view, vcx) = set(cx, &query.join(" "));
-    let field = vcx.debug_bounds("search-field").expect("field");
-    for inside in ["text-input", "search-clear"] {
-        let b = vcx.debug_bounds(inside).expect(inside);
-        assert!(
-            b.top() >= field.top() && b.bottom() <= field.bottom(),
-            "{inside} {b:?} outside {field:?}"
-        );
+    for width in [None, Some(320.)] {
+        if let Some(width) = width {
+            vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
+            vcx.run_until_parked();
+        }
+        let field = vcx.debug_bounds("search-field").expect("field");
+        for inside in ["text-input", "search-clear"] {
+            let b = vcx.debug_bounds(inside).expect(inside);
+            assert!(
+                b.top() >= field.top()
+                    && b.bottom() <= field.bottom()
+                    && b.left() >= field.left()
+                    && b.right() <= field.right(),
+                "{inside} {b:?} outside {field:?} at {width:?}"
+            );
+        }
+        assert!(field.size.height < gpui::px(200.), "{field:?}");
+        if let Some(width) = width {
+            assert!(field.right() <= gpui::px(width), "{field:?}");
+        }
     }
-    assert!(field.size.height < gpui::px(200.), "{field:?}");
+}
+
+/// Composes `text` as an input method does: marked, not yet committed.
+fn compose(view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext, text: &str) {
+    let input = view.read_with(vcx, |v, _| v.input_for_test());
+    vcx.update(|w, cx| {
+        input.update(cx, |i, cx| {
+            i.replace_and_mark_text_in_range(None, text, None, w, cx)
+        })
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_composition_becomes_a_pill_only_when_committed(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "");
+    compose(&view, vcx, "from:@a ");
+    assert_eq!(pills(vcx), 0, "no pill while composing");
+    let input = view.read_with(vcx, |v, _| v.input_for_test());
+    vcx.update(|w, cx| input.update(cx, |i, cx| i.replace_text_in_range(None, "from:@a ", w, cx)));
+    vcx.run_until_parked();
+    assert_eq!(pills(vcx), 1);
+}
+
+#[gpui::test]
+fn an_unmarked_composition_becomes_a_pill(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "");
+    compose(&view, vcx, "from:@a ");
+    assert_eq!(pills(vcx), 0, "no pill while composing");
+    let input = view.read_with(vcx, |v, _| v.input_for_test());
+    vcx.update(|w, cx| input.update(cx, |i, cx| i.unmark_text(w, cx)));
+    vcx.run_until_parked();
+    assert_eq!(pills(vcx), 1);
 }
 
 fn dated<'a>(

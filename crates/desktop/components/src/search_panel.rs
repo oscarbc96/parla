@@ -970,6 +970,11 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
     }
 
+    #[doc(hidden)]
+    pub fn input_for_test(&self) -> Entity<TextInput> {
+        self.input.clone()
+    }
+
     /// The text of the field changed: finished filters become pills.
     fn on_text(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
         let pasted = std::mem::take(&mut self.pasted);
