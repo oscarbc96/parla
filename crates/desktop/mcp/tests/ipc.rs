@@ -469,10 +469,11 @@ async fn a_refused_peer_adds_one_row_and_a_flood_adds_no_more() {
     let dir = short_dir();
     let path = endpoint(&dir);
     let (auditor, store) = memory_auditor();
+    let a = auditor.clone();
     let rig = serve(
         IpcServer::bind(&path)
             .unwrap()
-            .with_auditor(auditor.clone()),
+            .with_auditor(Arc::new(move || Some(a.clone()))),
     );
     mcp::test_support::refuse_peers(&path, true);
 

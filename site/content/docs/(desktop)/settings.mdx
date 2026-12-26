@@ -557,6 +557,12 @@ outcome, decision and duration. The log is encrypted with your other local data
 and never leaves your device. Message text is recorded only if you turn on
 `log.include_content`.
 
+Parla refuses connections from any other user account on your computer. While
+MCP is on, a refusal is recorded as a denied `connect` from the client
+`unknown`, with the process ID if the system gives it and nothing the other side
+sent. Repeated refusals add at most one entry per minute, and at most 1,000 until
+Parla restarts.
+
 Open **Agent activity** from the External AI integrations page or the command palette. You can filter it by workspace (also one that is not
 running), tool or writes only, and clear it there. Entries older than `audit_retention_days` (90 by
 default) are removed at the next start.
