@@ -1238,6 +1238,138 @@ fn closing_the_menu_over_the_composer_leaves_no_bar(cx: &mut TestAppContext) {
     assert_not_hovered(vcx, "1000000.000001", on_row);
 }
 
+/// A timeline under a host that covers the window for Forward, as the app's
+/// dialog does.
+struct WithDialog {
+    timeline: Entity<Timeline<Src>>,
+    open: bool,
+}
+
+impl gpui::Render for WithDialog {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::FluentBuilder as _;
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .relative()
+            .child(self.timeline.clone())
+            .when(self.open, |d| {
+                d.child(
+                    gpui::div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude(),
+                )
+            })
+    }
+}
+
+/// A menu item over its own message opens a dialog: the message under its
+/// scrim is not hovered, nor after the dialog closes with the pointer away.
+#[gpui::test]
+fn an_action_opening_a_layer_leaves_no_bar(cx: &mut TestAppContext) {
+    let mut ms = n_msgs(20);
+    ms[0].text = Arc::from("line\n".repeat(60));
+    let caps = Capabilities {
+        forward: true,
+        ..every_capability()
+    };
+    let (src, _, _) = setup(cx, ms, false, caps);
+    let (host, vcx) = cx.add_window_view(move |_w, cx| {
+        let timeline = cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
+        cx.subscribe(
+            &timeline,
+            |this: &mut WithDialog, _, e: &TimelineEvent, cx| {
+                if matches!(e, TimelineEvent::ForwardRequested { .. }) {
+                    this.open = true;
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        WithDialog {
+            timeline,
+            open: false,
+        }
+    });
+    let view = host.read_with(vcx, |h, _| h.timeline.clone());
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the tall row");
+    right_click(vcx, point(row.center().x, row.top().max(px(0.)) + px(40.)));
+    common::rest(vcx);
+    let item = vcx
+        .debug_bounds("message-action-Forward")
+        .expect("Forward is offered")
+        .center();
+    assert!(row.contains(&item), "the item lies over its own message");
+    vcx.simulate_mouse_move(item, None, gpui::Modifiers::none());
+    vcx.simulate_click(item, gpui::Modifiers::none());
+    assert!(host.read_with(vcx, |h, _| h.open), "the dialog is open");
+    assert_not_hovered(vcx, "1000000.000001", item);
+
+    // The pointer goes elsewhere and Escape closes the dialog.
+    vcx.simulate_mouse_move(point(px(2.), px(2.)), None, gpui::Modifiers::none());
+    host.update(vcx, |h, cx| {
+        h.open = false;
+        cx.notify();
+    });
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    assert_not_hovered(vcx, "1000000.000001", item);
+}
+
+/// The menu's row is scrolled away, the pointer comes onto another message and
+/// Escape closes the menu: that message keeps the hover.
+#[gpui::test]
+fn closing_the_menu_of_a_row_scrolled_away_keeps_the_pointed_one(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(100), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(900.)));
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    common::rest(vcx);
+    let row = vcx
+        .debug_bounds("timeline-row-1000000.000001")
+        .expect("the first row");
+    let at = point(row.left() + px(40.), row.center().y);
+    right_click(vcx, at);
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    vcx.simulate_event(ScrollEvent {
+        position: point(px(5.), px(880.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-1500.))),
+        source: ScrollSource::Pointer,
+        ..Default::default()
+    });
+    common::rest(vcx);
+    let other = (1..100)
+        .map(|i| format!("{}.000001", 1_000_000 + i * 600))
+        .find(|ts| {
+            vcx.debug_bounds(format!("timeline-row-{ts}").leak())
+                .is_some_and(|r| r.contains(&at))
+        })
+        .expect("another message under the pointer");
+    vcx.simulate_mouse_move(at + point(px(1.), px(0.)), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let other_bar: &'static str = format!("message-hover-bar-{other}").leak();
+    assert!(vcx.debug_bounds(other_bar).is_some(), "its bar is drawn");
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    vcx.simulate_keystrokes("escape");
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(vcx.debug_bounds(other_bar).is_some(), "its bar stays");
+}
+
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     vcx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
