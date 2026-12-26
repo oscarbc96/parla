@@ -747,6 +747,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     bar_ready: Option<MessageId>,
     /// The one-shot wait for that rest; dropped when the pointer leaves.
     bar_delay: Option<gpui::Task<()>>,
+    /// Where the row with the open actions menu was last laid out. The menu
+    /// over the pointer reads as the pointer leaving, so closing it asks again.
+    menu_row: Rc<std::cell::Cell<Option<(MessageId, gpui::Bounds<Pixels>)>>>,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
@@ -956,6 +959,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             hovered: None,
             bar_ready: None,
             bar_delay: None,
+            menu_row: Rc::default(),
             reveal: None,
             highlighted: None,
             editing: None,
@@ -4040,7 +4044,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener({
                 let target = id_for_pills.clone();
-                move |this, hovered: &bool, window, cx| {
+                move |this, hovered: &bool, _, cx| {
                     // The "..." button follows the pointer: only the hovered
                     // row builds it.
                     if *hovered {
@@ -4048,16 +4052,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             this.point_at(target.clone(), cx);
                         }
                     } else if this.hovered.as_ref() == Some(&target) {
-                        // The row's open menu over the pointer is not the
-                        // pointer leaving the row.
-                        let covered = this.menu.as_ref() == Some(&target)
-                            && this
-                                .list
-                                .bounds_for_item(ix)
-                                .is_some_and(|b| b.contains(&window.mouse_position()));
-                        if !covered {
-                            this.point_away(cx);
-                        }
+                        this.point_away(cx);
                     }
                 }
             }))
@@ -4573,6 +4568,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             );
         }
         // Last, so the floating bar and the menu paint above attachments.
+        if actions_menu.is_some() {
+            let slot = self.menu_row.clone();
+            let id = id_for_pills.clone();
+            el = el.child(
+                gpui::canvas(
+                    move |row, _, _| slot.set(Some((id, row))),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        }
         el = el
             .children(hover_bar)
             .children(enter_hint)
@@ -5334,6 +5343,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The menu has closed with the pointer on its row: keep the bar.
+        if self.menu.is_none()
+            && let Some((id, row)) = self.menu_row.take()
+            && row.contains(&window.mouse_position())
+        {
+            self.hovered = Some(id.clone());
+            self.bar_ready = Some(id);
+            self.bar_delay = None;
+        }
         if self.activation.is_none() {
             self.window_active = window.is_window_active();
             self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
