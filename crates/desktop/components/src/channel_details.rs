@@ -14,7 +14,7 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Subscription, Window, div, prelude::*,
+    KeyDownEvent, Render, SharedString, Subscription, Window, div, prelude::*,
 };
 use i18n::{Localizer, Translate as _};
 use themes::{ActiveTheme as _, parla_tokens};
