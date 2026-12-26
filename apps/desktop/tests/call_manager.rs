@@ -2656,6 +2656,40 @@ async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAp
 }
 
 #[gpui::test]
+async fn a_share_that_cannot_hide_parla_ends_and_says_why(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let _log = region::hook(cx);
+    let say = |state, cx: &mut TestAppContext| {
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state,
+        });
+        cx.run_until_parked();
+    };
+    // At the start, then in the middle of a share.
+    for running in [false, true] {
+        region::select(cx);
+        region::confirm(region::RECT, cx);
+        if running {
+            say(LocalVideoState::On, cx);
+        }
+        say(LocalVideoState::OwnWindows, cx);
+        assert_eq!(region::shared(cx), None);
+        match video_controls(cx).screen {
+            VideoControl::Refused(why) => {
+                assert!(why.contains("could not hide Parla's windows"), "{why}")
+            }
+            other => panic!("expected the reason, got {other:?}"),
+        }
+        assert!(
+            cx.read(crate::support::newest_toast).is_none(),
+            "no word about a display that went away"
+        );
+    }
+}
+
+#[gpui::test]
 async fn stopping_the_share_closes_a_change_region_overlay_and_confirm_cannot_restart_it(
     cx: &mut TestAppContext,
 ) {

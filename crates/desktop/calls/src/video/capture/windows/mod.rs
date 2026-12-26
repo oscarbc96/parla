@@ -10,6 +10,7 @@
 
 mod camera;
 mod enumerate;
+mod own_windows;
 #[cfg(test)]
 mod own_windows_tests;
 mod screen;
