@@ -22,6 +22,10 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The expired strip of a workspace that shows no cached messages.
+    SessionExpiredUncached,
+    /// The error strip of a failed start, with Retry.
+    StartFailed,
     /// The "session ends soon" strip (states-045).
     SessionExpiring,
     /// The offline strip with Retry now.
@@ -8613,6 +8617,11 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner(
+            "banner_session_expired_uncached",
+            Banner::SessionExpiredUncached,
+        ),
+        banner("banner_start_failed", Banner::StartFailed),
         banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),

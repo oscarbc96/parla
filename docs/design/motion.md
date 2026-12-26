@@ -5,7 +5,7 @@ motion should feel the same way. Things you do answer back quickly, and nothing
 makes you wait for an animation. This page is the plan: what moves today, the
 rules every animation follows, and every place a small animation would help,
 with its tokens and its reduced-motion fallback. The work is filed as tickets
-PAR-187 to PAR-196 (see [Tickets](#tickets)).
+PAR-187 (the foundation, done) to PAR-196 (see [Tickets](#tickets)).
 
 ## Principles
 
@@ -56,13 +56,14 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 
 | Where | What | How | Reduced motion |
 | --- | --- | --- | --- |
-| `components/src/composer.rs` (`sync_typing`, `typing_view`) | the "is typing" line grows in (`base`, standard) and shrinks out (`fast`, exit) | `with_animation`, one timer per transition | shown or hidden at once |
+| `components/src/composer.rs` (`sync_typing`, `render_typing`) | the "is typing" line grows in (`base`, standard) and shrinks out (`fast`, exit) | `with_animation` (`motion::enter`, `motion::exit`), one timer per transition | shown or hidden at once |
 | `components/src/typing_dots.rs` | three dots brighten in turn | `with_animation(..).repeat()`, only while someone types | still dots |
 | `components/src/spinner.rs` | spinner turns after a 150 ms delay | `with_animation(..).repeat()` while loading | a still glyph |
 | `components/src/copy_feedback.rs` | "Copied" fades in (`base`), back after `feedback` | `with_animation`, one timer | no fade |
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
 
@@ -73,23 +74,26 @@ reactions, new messages, the pane split) appears and disappears in one frame.
 
 The rules below are also in the `gpui-pitfalls` skill (section Motion).
 
-- **Is motion on?** Parla has two switches: `components::motion(cx)`
-  (`Motion::Frozen` for screenshots and visual baselines) and
-  `cx.reduce_motion()` (the `reduce_motion` setting or the OS, set by
-  `parla::app_state::apply_reduce_motion`). Check both. Today each view
-  writes `crate::motion(cx) == Motion::Frozen || cx.reduce_motion()`;
-  PAR-187 replaces that with one helper.
+- **Is motion on?** Ask `components::motion::still(cx)`. It covers both of
+  Parla's switches: `components::motion(cx)` (`Motion::Frozen` for
+  screenshots and visual baselines) and `cx.reduce_motion()` (the
+  `reduce_motion` setting or the OS, set by
+  `parla::app_state::apply_reduce_motion`).
+- **Presets.** `components::motion::{enter, exit, pop}` return the
+  `gpui::Animation` with the duration and curve tokens (`pop` overshoots:
+  scale only). Use them before hand-building one.
 - **One-shot on a state change: `with_animation`.** Give the element an id
   that changes with the event (for a reaction: the message, the emoji and a
   counter), so a new event restarts it and a plain re-render does not. GPUI's
   `AnimationElement` already renders the end state under `cx.reduce_motion()`
   and schedules no frames after the end. In the animator return the element
   untouched once `t >= 1.0`, so the settled element is the normal one.
-- **Mount and unmount (popovers, toasts, panels): GPUI Base `Presence`.**
-  `gpui_base::Presence::new(id, open).transition(Transition::new(DURATION_..))`
-  keeps a closing element drawn through its exit and reports
-  `should_render() == false` when it is gone. Spatial transitions use
-  `ReducedMotion::Finish` (the default); a pure fade may use `Continue`.
+- **Mount and unmount (popovers, toasts, panels): `motion::presence`.**
+  `presence(id, open, cx).sample(window, cx)` (over GPUI Base `Presence`)
+  keeps a closing element drawn through its exit, reports
+  `should_render() == false` when it is gone, and finishes at once when
+  `still`. A pure fade that may run under reduced motion builds its own
+  `gpui_base::Transition` with `ReducedMotion::Continue`.
 - **A value that moves (a width, an offset): GPUI Base `Transition` on the
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
@@ -111,7 +115,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   drawn after `DURATION_*` on the test executor, (2) under
   `cx.set_reduce_motion(true)` the end state is drawn on the first frame, and
   (3) after the end no frame is requested (`run_until_parked` returns and a
-  second draw paints nothing new). Visual baselines run with
+  second draw paints nothing new): `assert_no_frames` in
+  `components/tests/common`. A stepped loop (spinner, typing dots) wakes on a
+  timer, so also count its renders. Visual baselines run with
   `Motion::Frozen`, so they always show the end state.
 
 ## Inventory
@@ -167,7 +173,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 
 | Ticket | Group | Size |
 | --- | --- | --- |
-| PAR-187 | Motion foundation: one reduced-motion helper, preset transitions, a frame-stop test helper | S |
+| PAR-187 | Motion foundation: one reduced-motion helper, preset transitions, a frame-stop test helper (done) | S |
 | PAR-188 | Popovers, menus, the send-later chevron, pickers and tooltips | S |
 | PAR-189 | Reactions pop | S |
 | PAR-190 | Toasts and success check marks | S |

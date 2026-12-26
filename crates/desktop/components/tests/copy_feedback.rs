@@ -11,6 +11,8 @@ use gpui::{
 };
 use themes::metrics::{DURATION_BASE, DURATION_FEEDBACK};
 
+use crate::common::{assert_no_frames, frames_requested};
+
 struct Host;
 
 impl Render for Host {
@@ -94,6 +96,26 @@ fn a_press_copies_and_shows_copied_then_reverts(cx: &mut TestAppContext) {
     advance(vcx, Duration::from_millis(20));
     assert!(!shows_check(vcx), "the drawn state went back");
     assert!(!copied(vcx, "key-a"));
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_fade_ends_and_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let vcx = open(cx);
+    press(vcx, "copy-a");
+    assert!(frames_requested(vcx) > 0, "fading");
+    advance(vcx, DURATION_BASE + Duration::from_millis(1));
+    assert!(shows_check(vcx), "the end state is the check");
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn reduce_motion_swaps_without_a_frame(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let vcx = open(cx);
+    press(vcx, "copy-a");
+    assert!(shows_check(vcx));
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -137,6 +159,7 @@ fn reduced_motion_still_swaps(cx: &mut TestAppContext) {
     let vcx = open(cx);
     press(vcx, "copy-a");
     assert!(shows_check(vcx));
+    assert_no_frames(vcx);
     advance(vcx, DURATION_BASE);
     assert!(shows_check(vcx));
 }

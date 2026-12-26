@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use components::onboarding::OnboardingStep;
 use components::sign_in::{Candidate, SignIn, SignInError, SignInOption, SignInResult, SignInText};
 use components::workspace_picker::{RefreshOutcome, RefreshStep};
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, uid};
+use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
 use domain::{
     ChatProvider, ContentParser, ExtCodec, ProviderError, ProviderEvent, ProviderFactory,
 };
@@ -18,7 +18,7 @@ use futures::future::BoxFuture;
 use gpui::{App, AppContext as _, TestAppContext, VisualContext as _, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
-use parla::workspaces::Workspaces;
+use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::{ConfigPaths, ProviderId, WorkspaceKey};
 use store::{MemoryStore, Store};
 
@@ -29,6 +29,7 @@ struct LateFactory {
     provider: Arc<FakeProvider>,
     signed_in: Arc<AtomicBool>,
     expired: Arc<AtomicBool>,
+    offline: Arc<AtomicBool>,
     starts: Arc<AtomicU32>,
 }
 
@@ -57,6 +58,9 @@ impl ProviderFactory for LateFactory {
         self.starts.fetch_add(1, Ordering::SeqCst);
         if self.expired.load(Ordering::SeqCst) {
             return Box::pin(async { Err(ProviderError::SessionExpired) });
+        }
+        if self.offline.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(ProviderError::Network("offline".into())) });
         }
         let p = self.provider.clone() as Arc<dyn ChatProvider>;
         let ws = ws.clone();
@@ -125,6 +129,8 @@ struct Fixture {
     provider: Arc<FakeProvider>,
     signed_in: Arc<AtomicBool>,
     expired: Arc<AtomicBool>,
+    offline: Arc<AtomicBool>,
+    starts: Arc<AtomicU32>,
     runs: Rc<RefCell<u32>>,
     outs: Rc<RefCell<Vec<WorkspaceKey>>>,
 }
@@ -136,6 +142,7 @@ fn fixture(signed_in: bool, expired: bool) -> Fixture {
     let signed_in = Arc::new(AtomicBool::new(signed_in));
     let expired = Arc::new(AtomicBool::new(expired));
     let starts = Arc::new(AtomicU32::new(0));
+    let offline = Arc::new(AtomicBool::new(false));
     let runs = Rc::default();
     let outs = Rc::default();
     let mut registry = ProviderRegistry::new();
@@ -144,7 +151,8 @@ fn fixture(signed_in: bool, expired: bool) -> Fixture {
         provider: provider.clone(),
         signed_in: signed_in.clone(),
         expired: expired.clone(),
-        starts,
+        offline: offline.clone(),
+        starts: starts.clone(),
     });
     registry.add_sign_in(Rc::new(FakeSignIn {
         key: provider.workspace().clone(),
@@ -158,6 +166,8 @@ fn fixture(signed_in: bool, expired: bool) -> Fixture {
         provider,
         signed_in,
         expired,
+        offline,
+        starts,
         runs,
         outs,
     }
@@ -486,6 +496,7 @@ async fn closing_the_sign_in_window_by_hand_restarts_a_reported_refresh(cx: &mut
         provider: provider.clone(),
         signed_in: signed_in.clone(),
         expired: expired.clone(),
+        offline: Arc::default(),
         starts: starts.clone(),
     });
     registry.add_sign_in(Rc::new(ReportingSignIn {
@@ -854,6 +865,7 @@ fn picker_registry(
         provider: provider.clone(),
         signed_in: Arc::new(AtomicBool::new(true)),
         expired: expired.clone(),
+        offline: Arc::default(),
         starts: starts.clone(),
     });
     registry.add_sign_in(Rc::new(PickerSignIn {
@@ -1051,4 +1063,104 @@ async fn a_window_opened_after_the_failed_start_offers_sign_in_again(cx: &mut Te
     });
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+async fn a_workspace_that_never_started_does_not_offer_cached_messages(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, true);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    draw(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
+    assert!(cx.debug_bounds("expiry-banner").is_some());
+    assert!(cx.debug_bounds("expiry-detail").is_none());
+}
+
+#[gpui::test]
+async fn an_expired_session_offers_cached_messages_only_when_it_shows_some(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    for messages in [false, true] {
+        let f = fixture(true, false);
+        if messages {
+            f.provider.add_message(msg("C1", "1.000001", "hello"));
+        }
+        let (view, cx) =
+            cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+        cx.run_until_parked();
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        f.provider.push_event(ProviderEvent::SessionExpired);
+        draw(cx);
+        assert!(cx.debug_bounds("expiry-banner").is_some());
+        assert_eq!(
+            cx.debug_bounds("expiry-detail").is_some(),
+            messages,
+            "messages: {messages}"
+        );
+    }
+}
+
+#[gpui::test]
+async fn a_failed_start_has_a_retry_that_starts_once_per_click(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, false);
+    f.offline.store(true, Ordering::SeqCst);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    draw(cx);
+    let phase = view.read_with(cx, |v, _| v.phase().clone());
+    assert!(matches!(phase, Phase::Failed(_)), "{phase:?}");
+    assert_eq!(f.starts.load(Ordering::SeqCst), 1);
+
+    // Still offline: one start, the error again, and Retry again.
+    click(cx, "retry-start");
+    draw(cx);
+    assert_eq!(f.starts.load(Ordering::SeqCst), 2);
+    let phase = view.read_with(cx, |v, _| v.phase().clone());
+    assert!(matches!(phase, Phase::Failed(_)), "{phase:?}");
+
+    f.offline.store(false, Ordering::SeqCst);
+    click(cx, "retry-start");
+    draw(cx);
+    assert_eq!(f.starts.load(Ordering::SeqCst), 3);
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+    assert!(cx.debug_bounds("retry-start").is_none());
+}
+
+#[gpui::test]
+async fn an_expired_start_has_no_retry(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, true);
+    let (_view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("sign-in-again").is_some());
+    assert!(cx.debug_bounds("retry-start").is_none());
+}
+
+#[gpui::test]
+async fn mcp_names_include_a_workspace_that_is_not_running(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (registry, first, second) =
+        registry_with_failed_second(ProviderError::Network("offline".into()));
+    let w = cx.new(|cx| {
+        let mut w = Workspaces::new(&registry, store(), cx);
+        w.start_all(cx);
+        w
+    });
+    cx.update(|cx| cx.set_global(WorkspacesHandle(w)));
+    cx.run_until_parked();
+    let names = cx.update(|cx| parla::mcp_status::workspace_names(cx));
+    let keys: Vec<_> = names.iter().map(|(k, _)| k.clone()).collect();
+    assert_eq!(keys, [first, second]);
+    assert!(names.iter().all(|(_, n)| !n.is_empty()), "{names:?}");
 }

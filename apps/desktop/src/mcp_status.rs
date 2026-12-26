@@ -46,10 +46,10 @@ impl McpStatus {
     }
 }
 
-/// Workspace and conversation names from the live sessions.
+/// Workspace and conversation names from the sessions and saved accounts.
 struct AppNames;
 
-/// Every open workspace with its display name (the audit table's names).
+/// Every saved workspace with its display name (the audit table's names).
 pub fn workspace_names(cx: &App) -> Vec<(WorkspaceKey, SharedString)> {
     AppNames.workspaces(cx)
 }
@@ -59,16 +59,28 @@ impl AuditNames for AppNames {
         let Some(h) = cx.try_global::<WorkspacesHandle>() else {
             return Vec::new();
         };
-        h.0.read(cx)
-            .sessions()
-            .map(|s| {
-                let st = s.read(cx).state();
-                (
-                    st.workspace.clone(),
-                    SharedString::from(st.name.to_string()),
-                )
-            })
-            .collect()
+        let w = h.0.read(cx);
+        let running = w.sessions().map(|s| {
+            let st = s.read(cx).state();
+            (
+                st.workspace.clone(),
+                SharedString::from(st.name.to_string()),
+            )
+        });
+        // One that could not start still has audit entries to name.
+        let stopped = w
+            .accounts()
+            .iter()
+            .filter(|a| w.session(&a.key).is_none())
+            .map(|a| {
+                let name = if a.name.is_empty() {
+                    a.key.to_string()
+                } else {
+                    a.name.to_string()
+                };
+                (a.key.clone(), SharedString::from(name))
+            });
+        running.chain(stopped).collect()
     }
 
     fn tools(&self) -> Vec<SharedString> {
