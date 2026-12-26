@@ -507,7 +507,21 @@ fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
 /// The keyboard never focuses a device under the fold.
 #[gpui::test]
 fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
-    let mut r = picking_in_a_short_window(cx);
+    let r = picking_in_a_short_window(cx);
+    walks_the_devices_in_view(r);
+}
+
+/// The same at the largest text size, where the rows grow with their text.
+#[gpui::test]
+fn the_focused_device_stays_in_view_at_text_size_20(cx: &mut TestAppContext) {
+    let r = picking_in_a_short_window(cx);
+    r.cx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.sm": 20"#));
+    r.cx.update(|window, cx| window.draw(cx).clear(cx));
+    r.cx.run_until_parked();
+    walks_the_devices_in_view(r);
+}
+
+fn walks_the_devices_in_view(mut r: Rig<'_>) {
     // The keyboard is in use (this window binds no Tab key).
     r.cx.simulate_keystrokes("up");
     for row in &DEVICE_ROWS[1..] {
