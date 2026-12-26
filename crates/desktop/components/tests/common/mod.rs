@@ -176,3 +176,50 @@ pub fn assert_hello(vcx: &mut gpui::VisualTestContext, selector: &'static str, m
     assert_eq!(top_of(vcx, selector), end, "{selector} replayed");
     assert_no_frames(vcx);
 }
+
+/// Half way through the fade that replaces a skeleton.
+pub fn mid_fade() -> std::time::Duration {
+    themes::metrics::DURATION_FAST / 2
+}
+
+/// Mid-fade, asserts that `pane`'s ground is painted over the still skeleton
+/// at the content's opacity, so only the rest of the skeleton shows through.
+pub fn assert_ground_covers_skeleton(
+    vcx: &mut gpui::VisualTestContext,
+    pane: &'static str,
+    ground: impl FnOnce(&gpui::App) -> gpui::Hsla,
+) {
+    let pane = vcx.debug_bounds(pane).expect("the pane");
+    let avatar = vcx.debug_bounds("skeleton-avatar").expect("the skeleton");
+    let ground = vcx.update(|_, cx| ground(cx));
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // Painted bounds are snapped to device pixels.
+    let at = |q: &gpui::Quad, b: gpui::Bounds<gpui::Pixels>| {
+        let b = b.scale(scale);
+        let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| {
+            (f32::from(a) - f32::from(b)).abs() <= 1.0
+        };
+        near(q.bounds.origin.x, b.origin.x)
+            && near(q.bounds.origin.y, b.origin.y)
+            && near(q.bounds.size.width, b.size.width)
+            && near(q.bounds.size.height, b.size.height)
+    };
+    let skeleton = quads
+        .iter()
+        .filter(|q| at(q, avatar))
+        .map(|q| q.order)
+        .max()
+        .expect("the skeleton is painted");
+    let cover = quads
+        .iter()
+        .filter(|q| q.order > skeleton && at(q, pane))
+        .filter_map(|q| q.background.as_solid())
+        .find(|c| (c.h, c.s, c.l) == (ground.h, ground.s, ground.l) && c.a < 1.0)
+        .expect("the ground is painted over the skeleton");
+    let want = themes::metrics::cubic_bezier(themes::metrics::EASING_STANDARD, 0.5);
+    assert!(
+        (cover.a - want * ground.a).abs() < 0.05,
+        "opacity {} mid-fade, want {want}",
+        cover.a
+    );
+}

@@ -2,7 +2,9 @@
 //! (ascending, descending, none), filters on the text box, and says so when
 //! the list is too large or the read failed (Retry reads again).
 
-use crate::common::{Mode, advance, assert_no_frames, past_base};
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_no_frames, mid_fade, past_base,
+};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -264,6 +266,13 @@ fn list_handoff(cx: &mut TestAppContext, mode: Mode) {
         mode == Mode::Live,
         "the skeleton stays under the content while it fades in"
     );
+    if mode == Mode::Live {
+        advance(vcx, mid_fade());
+        assert_ground_covers_skeleton(vcx, "list-view", |cx| {
+            use themes::ActiveTheme as _;
+            cx.theme().colors().editor_background
+        });
+    }
     advance(vcx, past_base());
     assert!(vcx.debug_bounds("list-loading").is_none());
     assert!(vcx.debug_bounds("list-title").is_some());

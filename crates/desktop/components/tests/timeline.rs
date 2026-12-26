@@ -1,5 +1,8 @@
 use crate::common;
-use crate::common::{Mode, advance, assert_hello, assert_no_frames, past_base};
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_hello, assert_no_frames, mid_fade,
+    past_base,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -2438,4 +2441,45 @@ fn the_first_page_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_page_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
     first_page_handoff(cx, Mode::Frozen);
+}
+
+/// The ground of the timeline pane.
+fn timeline_ground(cx: &gpui::App) -> gpui::Hsla {
+    use themes::ActiveTheme as _;
+    cx.theme().colors().background
+}
+
+/// Loads `ms` into a conversation that shows its skeleton and checks the frame
+/// half way through the fade, then the end.
+fn mid_fade_covers_the_skeleton(
+    cx: &mut TestAppContext,
+    ms: Vec<Message>,
+    conversation: Option<domain::Conversation>,
+) {
+    let (src, _view, vcx) = setup_with(cx, all_caps(), conversation, |_| {});
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    advance(vcx, mid_fade());
+    assert_ground_covers_skeleton(vcx, "timeline-list", timeline_ground);
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_first_page_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, n_msgs(3), None);
+}
+
+#[gpui::test]
+fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], None);
+}
+
+#[gpui::test]
+fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
 }
