@@ -765,3 +765,95 @@ fn a_small_picture_preview_keeps_its_size(cx: &mut TestAppContext) {
     let (_, preview) = drawn_preview(cx, file(FileKind::Image), 300, 200, 1.0);
     assert_eq!(preview, None);
 }
+
+/// A card's picture in a column `width` wide, on a display of `scale`.
+struct Column(f32);
+
+impl gpui::Render for Column {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().flex().flex_col().w(gpui::px(self.0)).child(
+            ::media::MediaImage::new(ImageRef::Web("https://files.example/p".into()), "p")
+                .fill_width(themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32()),
+        )
+    }
+}
+
+/// Bounds of the filled preview of a `w` x `h` picture in a narrow column.
+fn narrow_preview(
+    cx: &mut TestAppContext,
+    column: f32,
+    w: u32,
+    h: u32,
+    scale: f32,
+) -> gpui::Bounds<gpui::Pixels> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    init(cx);
+    cx.update(|cx| {
+        cx.set_global(::media::ImageCache::new(
+            Arc::new(Png(w, h)),
+            path,
+            64 << 20,
+        ))
+    });
+    let (_view, vcx) = cx.add_window_view(move |_, _| Column(column));
+    vcx.simulate_scale_factor_change(scale);
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    vcx.debug_bounds("media-fill").expect("preview fills")
+}
+
+/// Layout rounds to device pixels.
+fn assert_near(actual: gpui::Pixels, expected: f32) {
+    assert!(
+        (actual.as_f32() - expected).abs() <= 1.0,
+        "{actual:?} is not {expected}"
+    );
+}
+
+#[gpui::test]
+fn a_wide_picture_in_a_narrow_column_leaves_no_gap(cx: &mut TestAppContext) {
+    let preview = narrow_preview(cx, 250.0, 720, 200, 2.0);
+    assert_near(preview.size.width, 250.0);
+    assert_near(preview.size.height, 250.0 * 200.0 / 720.0);
+}
+
+#[gpui::test]
+fn a_tall_picture_in_a_very_narrow_column_leaves_no_gap(cx: &mut TestAppContext) {
+    // Its decoded top is 3:4, so 150 px of width is 200 px of height.
+    let preview = narrow_preview(cx, 150.0, 1000, 5000, 2.0);
+    assert_near(preview.size.width, 150.0);
+    assert_near(preview.size.height, 200.0);
+}
+
+#[gpui::test]
+fn a_wide_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), 720, 200, 0.8);
+    let preview = preview.expect("preview fills");
+    assert_near(preview.size.width, content_width(card).as_f32());
+    assert_near(preview.size.height, 100.0);
+}
+
+#[gpui::test]
+fn a_tall_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), 1080, 2340, 0.8);
+    let preview = preview.expect("preview fills");
+    assert_near(preview.size.width, content_width(card).as_f32());
+    assert_near(
+        preview.size.height,
+        themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32(),
+    );
+}
+
+#[gpui::test]
+fn a_small_picture_preview_keeps_its_size_at_scale_0_8(cx: &mut TestAppContext) {
+    let (_, preview) = drawn_preview(cx, file(FileKind::Image), 200, 150, 0.8);
+    assert_eq!(preview, None);
+}
