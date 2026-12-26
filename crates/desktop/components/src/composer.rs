@@ -2034,7 +2034,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// updated or created at once, and kept for one fade-out when the typing
     /// ends (one timer per transition, none while idle).
     fn sync_typing(&mut self, cx: &mut Context<Self>) {
-        let still = crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion();
+        let still = crate::motion::still(cx);
         match self.typing_line(cx) {
             Some((text, names)) => match &mut self.typing {
                 Some(shown) => {
@@ -2127,8 +2127,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .size_full(),
             );
         let line = div().id(id).debug_selector(|| id.into()).child(content);
-        let still = crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion();
-        if still {
+        if crate::motion::still(cx) {
             return Some(Self::typing_live(line, shown).into_any_element());
         }
         // The painted height, or one line before the first paint.
@@ -2138,8 +2137,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return Some(
                 line.with_animation(
                     "composer-typing-out",
-                    gpui::Animation::new(metrics::DURATION_FAST)
-                        .with_easing(|t| themes::metrics::cubic_bezier(metrics::EASING_EXIT, t)),
+                    crate::motion::exit(),
                     move |el, t| {
                         if t >= 1.0 {
                             return el;
@@ -2156,9 +2154,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Self::typing_live(line, shown)
                 .with_animation(
                     "composer-typing-in",
-                    gpui::Animation::new(metrics::DURATION_BASE).with_easing(|t| {
-                        themes::metrics::cubic_bezier(metrics::EASING_STANDARD, t)
-                    }),
+                    crate::motion::enter(),
                     move |el, t| {
                         // Once settled the line is left alone: it takes the
                         // height its text needs.
@@ -7966,7 +7962,7 @@ fn float_above_end(card: gpui::AnyElement) -> gpui::AnyElement {
 /// A short fade for an element that has just appeared. Still under reduced
 /// motion and in screenshots.
 fn fade_in(el: gpui::Div, cx: &App) -> gpui::AnyElement {
-    if cx.reduce_motion() || crate::motion(cx) == crate::Motion::Frozen {
+    if crate::motion::still(cx) {
         return el.into_any_element();
     }
     el.with_animation(
