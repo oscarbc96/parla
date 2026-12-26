@@ -100,5 +100,5 @@ try-again = Reintentar
 copy-link = Copiar el enlace
 link-copied = Enlace copiado
 copy-failed = No se ha podido copiar. Selecciona el enlace y cópialo.
-ask-for-new-link = Pide uno nuevo a quien te lo envió.
+ask-for-new-link = Pide un enlace nuevo a la persona que te ha invitado.
 mic-muted = { $name }, micrófono apagado

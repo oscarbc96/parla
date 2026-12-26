@@ -98,5 +98,5 @@ try-again = Try again
 copy-link = Copy the link
 link-copied = Link copied
 copy-failed = Could not copy. Select the link below and copy it.
-ask-for-new-link = Ask the person who sent it for a new one.
+ask-for-new-link = Ask the person who invited you for a new link.
 mic-muted = { $name }, microphone off
