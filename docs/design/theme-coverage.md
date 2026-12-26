@@ -102,9 +102,9 @@ fill, at fixed strengths (`themes/accent.rs:77` and `:90`): proposed
 | `app_core/titlebar.rs:119` | `0.08` | ground of the title bar buttons | `parla.titlebar_control_background` |
 | `app_core/titlebar.rs:136` | `0.45` | disabled title bar button | `opacity.disabled` |
 | `components/aggregate_views/later.rs:281` | `0.6` | a saved item marked done | `opacity.done` |
-| `components/call_bar.rs:1282` | `0.24` | hover of the soft red controls: Leave, and the call pill's | `parla.danger_soft_hover` |
-| `components/call_bar.rs:1345` | `0.16` | ground of the call bar's mark and of the call pill | `parla.call_mark_background` |
-| `components/call_bar.rs:1748` | `0.9` | hover of the solid Leave button, the call pill's too | `parla.danger_hover` |
+| `components/call_bar.rs:515` | `0.24` | hover of the soft red controls: Leave, and the call pill's | `parla.danger_soft_hover` |
+| `components/call_bar.rs:509` | `0.16` | ground of the call bar's mark and of the call pill | `parla.call_mark_background` |
+| `components/call_bar.rs:521` | `0.9` | hover of the solid Leave button, the call pill's too | `parla.danger_hover` |
 | `components/call_mini.rs:182` | `0.24` | hover of the soft Leave button, mini window | `parla.danger_soft_hover` |
 | `components/call_mini.rs:340` | `0.9` | hover of the solid Leave button, mini window | `parla.danger_hover` |
 | `components/catch_up.rs:264` | `0.5` | Regenerate while busy | `opacity.disabled` |
