@@ -9,10 +9,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
-    relative,
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::*, relative,
 };
 use themes::{ActiveTheme as _, ThemeColors, metrics};
 
