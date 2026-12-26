@@ -909,6 +909,23 @@ async fn mute_and_leave_never_clip_in_the_other_panes(cx: &mut TestAppContext) {
     check("catch up, all workspaces", vcx);
     view.update_in(vcx, |v, w, cx| v.open_search(w, cx));
     check("search", vcx);
+
+    // All unreads has two actions of its own in the row. They stay at every
+    // width, under the row when the pill needs it.
+    view.update_in(vcx, |v, w, cx| {
+        v.open_aggregate(AggregateKind::Unreads, w, cx)
+    });
+    for width in (800..=1500).rev().step_by(20) {
+        vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
+        vcx.run_until_parked();
+        draw(vcx);
+        for id in ["call-pill-mute", "call-pill-leave", "aggregate-mark-all"] {
+            match vcx.debug_bounds(id) {
+                Some(b) if b.right() <= gpui::px(width as f32) => {}
+                b => bad.push(format!("Unreads at {width}: {id} {b:?}")),
+            }
+        }
+    }
     assert!(bad.is_empty(), "{bad:#?}");
 }
 

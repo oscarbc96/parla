@@ -85,10 +85,9 @@ pub fn header_call_pill(window: &Window, cx: &App) -> Option<Entity<CallPill>> {
 }
 
 /// A header row `width` wide has no room for the pill beside everything else:
-/// the pill hides its avatars and the row what says the call again. It is the
-/// row of a window `LAYOUT_CALL_PILL_NARROW` wide with the default sidebar.
+/// the pill hides its avatars and the row what says the call again.
 pub(crate) fn header_is_narrow(width: Pixels) -> bool {
-    width < metrics::LAYOUT_CALL_PILL_NARROW - metrics::LAYOUT_RAIL - metrics::LAYOUT_SIDEBAR
+    width < metrics::LAYOUT_CALL_PILL_ROW_NARROW
 }
 
 /// A header row `width` wide has no room for the pill's whole label either: it
@@ -104,7 +103,7 @@ fn resting_bottom() -> Pixels {
         CallPillPlace::Titlebar => metrics::LAYOUT_TITLEBAR,
         CallPillPlace::Header => metrics::LAYOUT_HEADER,
     };
-    (row + metrics::LAYOUT_CALL_PILL_HEIGHT) / 2.0
+    ((row + metrics::LAYOUT_CALL_PILL_HEIGHT) / 2.0).ceil()
 }
 
 /// The rows of each group of the picker: microphones, speakers, cameras.
@@ -1125,7 +1124,10 @@ impl Render for CallPill {
             .child(
                 gpui::canvas(
                     |_, _, _| (),
-                    move |bounds, _, _, _| bottom.set(bounds.bottom()),
+                    // Whole pixels, as `resting_bottom`: a row's border puts the
+                    // pill on a half one, and the panel would move on the paint
+                    // after its first.
+                    move |bounds, _, _, _| bottom.set(bounds.bottom().ceil()),
                 )
                 .absolute()
                 .top_0()

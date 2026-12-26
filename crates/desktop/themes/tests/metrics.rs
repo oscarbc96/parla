@@ -297,6 +297,7 @@ fn layout_matches_tokens() {
             ("call-pill-row", LAYOUT_CALL_PILL_ROW),
             ("call-pill-control", LAYOUT_CALL_PILL_CONTROL),
             ("call-pill-narrow", LAYOUT_CALL_PILL_NARROW),
+            ("call-pill-row-narrow", LAYOUT_CALL_PILL_ROW_NARROW),
             ("call-pill-tight", LAYOUT_CALL_PILL_TIGHT),
             ("dialog-md", LAYOUT_DIALOG_MD),
             ("dialog-status", LAYOUT_DIALOG_STATUS),

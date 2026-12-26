@@ -1613,6 +1613,33 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
+        // Beside the call pill a narrow row has no room for All unreads'
+        // actions: they take a line of their own under it.
+        let pill = crate::header_call_pill(window, cx);
+        let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
+        let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
+        let actions = [
+            mentions_chip.map(IntoElement::into_any_element),
+            mark.map(IntoElement::into_any_element),
+        ];
+        let (actions, actions_below) = if below {
+            let line = div()
+                .debug_selector(|| "aggregate-actions".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap(m::SPACE_5)
+                .px(m::SPACE_7)
+                .py(m::SPACE_4)
+                .bg(colors.surface_background)
+                .border_b_1()
+                .border_color(tokens.border_subtle)
+                .children(actions.into_iter().flatten());
+            (None, Some(line))
+        } else {
+            (Some(actions.into_iter().flatten()), None)
+        };
         // The Later aside beside All unreads, when the window has room for it.
         let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
             .then(|| self.later_aside(&theme, cx));
@@ -1639,8 +1666,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .h(m::LAYOUT_HEADER)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
-                    // Activity's tab strip draws the rule under the header.
-                    .when(!activity, |d| {
+                    // Activity's tab strip draws the rule under the header, and
+                    // so does the line of actions.
+                    .when(!activity && !below, |d| {
                         d.border_b_1().border_color(tokens.border_subtle)
                     })
                     .when(activity, |d| {
@@ -1662,9 +1690,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             .child(title),
                     )
                     .children(ws_chip)
-                    .children(mentions_chip)
-                    .children(mark)
-                    .children(crate::header_call_pill(window, cx))
+                    .children(actions.into_iter().flatten())
+                    .children(pill)
                     .child(crate::controls::icon_button(
                         "aggregate-close",
                         crate::icon::IconName::X,
@@ -1677,6 +1704,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     )),
             )
             .children(tabs)
+            .children(actions_below)
             .children(confirm)
             .child(div().flex().flex_1().min_h_0().child(body).children(aside))
     }

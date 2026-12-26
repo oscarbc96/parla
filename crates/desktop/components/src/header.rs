@@ -535,7 +535,7 @@ pub fn conversation_header(
     actions: &HeaderActions,
     cx: &App,
 ) -> AnyElement {
-    use crate::controls::{IconButtonSize, icon_button_styled};
+    use crate::controls::{IconButtonSize, icon_button_styled, icon_button_styled_hover};
     use crate::icon::{Icon, IconName};
     let l = i18n::gpui::localizer(cx);
     let info = header_info(state, c, &l);
@@ -581,9 +581,10 @@ pub fn conversation_header(
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
     // The room the pill leaves. Narrow: the badge, which says the call again,
-    // goes. Tight: so do the people, the star and another call's button. Beside
-    // a side panel, under the centre pane's minimum, only the name and the pill
-    // stay: the name's menu opens the rest.
+    // goes. Tight: so do the people, the star, another call's button and a
+    // direct message's avatar and profile button. Beside a side panel, under the
+    // centre pane's minimum, only the name, More and the pill stay: the two
+    // menus open the rest.
     let pill_row = actions.width.filter(|_| actions.call.is_some());
     let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
     let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
@@ -698,7 +699,7 @@ pub fn conversation_header(
                 (t.drag)(e, window, cx)
             })
         })
-        .when(peer.is_some() && !bare, |d| {
+        .when(peer.is_some() && !tight, |d| {
             d.child(
                 div().debug_selector(|| "header-dm-avatar".into()).child(
                     crate::message_row::avatar_with_presence(
@@ -830,21 +831,39 @@ pub fn conversation_header(
                 // opacity into each paint.
                 let hover = themes::color::faded(success, colors.surface_background, 0.9);
                 let join_label = t!(&l, "header-join-live-call").into_owned();
-                text_button_hover(
-                    "header-live-call",
-                    join_label.clone(),
-                    join_label.into(),
-                    Icon::new(IconName::Phone)
-                        .size(themes::metrics::ICON_SIZE_SM)
-                        .color(on)
-                        .into_any_element(),
-                    colors,
-                    hover,
-                    move |window, cx| join(&id, window, cx),
-                )
-                .bg(success)
-                .text_color(on)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                if pill_row.is_some() {
+                    // Beside the pill of the call this user is in, the button
+                    // of another one is its icon: the label has no room.
+                    icon_button_styled_hover(
+                        "header-live-call",
+                        IconName::Phone,
+                        join_label,
+                        IconButtonSize::Large,
+                        Some(on),
+                        false,
+                        hover,
+                        colors,
+                        move |window, cx| join(&id, window, cx),
+                    )
+                    .debug_selector(|| "header-live-call".into())
+                    .bg(success)
+                } else {
+                    text_button_hover(
+                        "header-live-call",
+                        join_label.clone(),
+                        join_label.into(),
+                        Icon::new(IconName::Phone)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(on)
+                            .into_any_element(),
+                        colors,
+                        hover,
+                        move |window, cx| join(&id, window, cx),
+                    )
+                    .bg(success)
+                    .text_color(on)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                }
             } else {
                 button(
                     "header-live-call",
@@ -874,7 +893,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone().filter(|_| !bare)) {
+    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone().filter(|_| !tight)) {
         row = row.child(guard(
             button(
                 "header-profile",
@@ -970,7 +989,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(open) = actions.more_menu.clone().filter(|_| !bare) {
+    if let Some(open) = actions.more_menu.clone() {
         let id = c.id.clone();
         let anchor: Anchor = Anchor::default();
         let at = anchor.clone();
