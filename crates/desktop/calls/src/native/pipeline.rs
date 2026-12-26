@@ -820,8 +820,8 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
+    use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     const WAIT: Duration = Duration::from_secs(2);
@@ -1040,6 +1040,70 @@ mod tests {
         play_stream(&rig, &remote_packets(30));
         assert_440hz(&rig);
         assert!(rig.packets.try_recv().is_err());
+        rig.pipeline.stop();
+    }
+
+    /// On a loaded machine a frame can take longer to clean and encode than to
+    /// capture, so the microphone always has another one ready. The speaker's
+    /// request must still get its turn.
+    #[test]
+    fn a_microphone_that_outruns_the_thread_does_not_stop_playback() {
+        // Where the microphone gives up, so a failure ends the test.
+        const LIMIT: usize = 50;
+        let (ctx, crx) = mpsc::channel();
+        let (dtx, drx) = mpsc::channel();
+        let (wtx, wrote) = mpsc::channel();
+        let level = Arc::new(AtomicUsize::new(0));
+        let sink = TestSink {
+            played: Arc::default(),
+            level: level.clone(),
+            demand: dtx,
+            wrote: wtx,
+        };
+        let devices = Arc::new(OnceLock::<(CaptureTx, PlayoutTx)>::new());
+        let captured = Arc::new(AtomicUsize::new(0));
+        let (out_devices, out_captured) = (devices.clone(), captured.clone());
+        let pipeline = MediaPipeline::start(
+            Box::new(move || Ok(Box::new(TestSource(ctx)) as Box<dyn AudioSource>)),
+            Box::new(move || Ok(Box::new(sink) as Box<dyn AudioSink>)),
+            // Runs on the media thread after each frame: the speaker has
+            // asked by then, and the next frame is already there.
+            Box::new(move |_| {
+                let n = out_captured.fetch_add(1, Ordering::Relaxed) + 1;
+                let (mic, speaker) = out_devices.get().unwrap();
+                if level.load(Ordering::Relaxed) == 0 && n < LIMIT {
+                    speaker.request();
+                    mic.send(&tone_chunk(n * FRAME_SAMPLES, FRAME_SAMPLES));
+                }
+            }),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let mic = crx.recv_timeout(WAIT).unwrap();
+        let first = mic.clone_for_errors();
+        let speaker = drx.recv_timeout(WAIT).unwrap();
+        assert!(devices.set((mic, speaker)).is_ok());
+        for (seq, payload) in remote_packets(4).into_iter().enumerate() {
+            pipeline.push_packet(RtpPacket {
+                seq: seq as u16,
+                payload,
+            });
+        }
+        first.send(&tone_chunk(0, FRAME_SAMPLES));
+        wrote.recv_timeout(WAIT).expect("the speaker got no audio");
+        pipeline.stop();
+        let frames = captured.load(Ordering::Relaxed);
+        assert!(frames <= 3, "playback waited for {frames} captured frames");
+    }
+
+    /// One wake-up can stand for several frames: none may be left behind.
+    #[test]
+    fn a_burst_from_the_microphone_is_all_encoded() {
+        let rig = rig();
+        assert!(rig.capture().send(&tone_chunk(0, 5 * FRAME_SAMPLES)));
+        for _ in 0..5 {
+            rig.packets.recv_timeout(WAIT).unwrap();
+        }
         rig.pipeline.stop();
     }
 
