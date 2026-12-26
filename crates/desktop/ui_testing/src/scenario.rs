@@ -1062,6 +1062,19 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
     s
 }
 
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The bar counts the same three people as the card.
+    s.call = call_bar("live_call_card_in_call", true)
+        .call
+        .map(|c| components::CallBarModel {
+            participants: 3,
+            ..c
+        });
+    s
+}
+
 /// A live native call: the people as avatars with the speaker ringed and
 /// named, a share Parla cannot show (Open in browser) and the device picker,
 /// closed or `open`.
@@ -1357,6 +1370,7 @@ fn call_share_picker() -> Scenario {
             title: "theme.rs".into(),
         }],
     );
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1394,6 +1408,7 @@ fn call_share_picker_window() -> Scenario {
         ],
     );
     picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1480,6 +1495,12 @@ fn call_share_presenting() -> Scenario {
     {
         v.screen = components::VideoControl::On;
     }
+    // What you share, as your own stage shows it.
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.id = "own-screen".into();
+        screen.name = "Display 1".into();
+        screen.own = true;
+    }
     s.share = Some(ShareStage {
         picker: None,
         sharing: Some("Display 1"),
@@ -1499,6 +1520,46 @@ fn call_share_presenting_region() -> Scenario {
         sh.region = true;
     }
     s
+}
+
+/// [`call_share_presenting`] sharing a display that holds the call window:
+/// the preview is paused.
+fn call_share_presenting_paused() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_paused";
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.camera = false;
+    }
+    s
+}
+
+/// Synthetic stills for the share picker's cards: a title bar over two
+/// panes, tinted per source.
+fn share_stills(picker: &mut components::SharePickerModel) {
+    let (w, h) = (96u32, 60u32);
+    let stills = picker
+        .tab_sources()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let tint = 60 + 50 * (i as u8 % 3);
+            let bgra = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if y < h / 8 {
+                        tint
+                    } else if x < w / 3 {
+                        tint + 40
+                    } else {
+                        220
+                    };
+                    [v, v, tint, 255]
+                })
+                .collect();
+            components::frame_image(w, h, bgra).map(|image| (source, image))
+        })
+        .collect();
+    picker.set_thumbnails(stills);
 }
 
 /// The call window: a shared screen with no frame yet (its name in the large
@@ -6992,6 +7053,43 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// An image and a PDF whose previews fill their cards' width; the PDF is last
+/// so the top of its page is in view.
+fn timeline_file_previews() -> Scenario {
+    let preview = |id: &str, name: &str, mime: &str, kind, w: u32, h: u32| {
+        let mut f = file(id, name, mime, 52_000, kind);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/page-{w}x{h}"
+            ))),
+            width: w,
+            height: h,
+        }]);
+        f
+    };
+    let mut image = from("C1", &at(T0, 1), "u2", "The header alone.");
+    image.files = Arc::from([preview(
+        "F2",
+        "header.png",
+        "image/png",
+        FileKind::Image,
+        720,
+        200,
+    )]);
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u3", "And the signed form.");
+    pdf.files = Arc::from([preview(
+        "F1",
+        "registration-form.pdf",
+        "application/pdf",
+        FileKind::Pdf,
+        400,
+        560,
+    )]);
+    let mut s = general("timeline_file_previews", vec![image, pdf]);
+    s.images_inline = true;
+    s
+}
+
 /// A message with several attachments: the header and one row of tiles that
 /// overflows, with images, a PDF and a binary export.
 fn timeline_attachment_strip() -> Scenario {
@@ -8372,6 +8470,7 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
+        live_call_card_in_call(),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
         call_bar_native("call_bar_people", None),
@@ -8399,6 +8498,7 @@ pub fn all() -> Vec<Scenario> {
         region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_paused(),
         call_share_presenting_region(),
         live_call_start(),
         channel_admin(
@@ -8553,6 +8653,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_diff(),
         code_file_card(),
         timeline_attachment_strip(),
+        timeline_file_previews(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),

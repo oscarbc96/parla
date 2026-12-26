@@ -281,6 +281,67 @@ async fn show_window_opens_it_and_a_second_press_raises_it(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+async fn join_or_start_while_in_the_call_opens_its_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+    // The call card's Open, and the same press again.
+    for _ in 0..2 {
+        r.session.update(cx, |s, cx| {
+            components::TimelineSource::join_live_call(s, cid("C1"), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| windows(cx)), 1, "one call window");
+    }
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+
+    r.session.update(cx, |s, cx| {
+        s.start_live_call(&cid("C1"), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "Start opens it too");
+    assert_eq!(cx.read(crate::support::newest_toast), None);
+    assert_eq!(r.engine.0.joins.load(Ordering::SeqCst), 1, "one join");
+}
+
+#[gpui::test]
+async fn a_reopened_call_window_asks_for_my_still_screen_again(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let r = setup(cx);
+    join(&r, cx);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    r.engine.frames().on_repaint(
+        TileKey::own_screen(),
+        Box::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::share_picker_event(components::SharePickerEvent::Share, cx));
+    cx.run_until_parked();
+    r.engine.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let first = asked.load(Ordering::SeqCst);
+    assert!(first > 0, "the stage asks when the tile appears");
+
+    for _ in 0..2 {
+        cx.update(CallManager::toggle_video_window);
+        cx.run_until_parked();
+    }
+    assert!(
+        asked.load(Ordering::SeqCst) > first,
+        "and again when the window opens again"
+    );
+}
+
+#[gpui::test]
 async fn closing_from_the_call_windows_own_dispatch_removes_it(cx: &mut TestAppContext) {
     let r = setup(cx);
     join(&r, cx);

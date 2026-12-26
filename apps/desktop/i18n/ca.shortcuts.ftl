@@ -177,7 +177,7 @@ settings-gif-uninstall-failed = No s'ha pogut desinstal·lar el complement. Torn
 
 # Previsualitzacions d'enllaços (la pàgina Connectors)
 settings-plugin-renderer-heading = Previsualitzacions d'enllaços
-settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Llegeixen els enllaços localment mitjançant els programes que autoritzes.
+settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Alguns es connecten a serveis en línia; cadascun indica els seus accessos quan l'instal·les.
 settings-plugin-enabled = Activa aquest connector
 settings-plugin-install = Instal·la
 settings-plugin-uninstall = Desinstal·la

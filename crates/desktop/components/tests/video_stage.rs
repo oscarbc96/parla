@@ -764,3 +764,42 @@ fn a_grid_of_minimum_tiles_that_overflows_starts_at_the_top_and_scrolls(cx: &mut
     let window = gpui::size(px(480.0), px(200.0));
     assert_top_aligned_and_scrolls(cx, MAX_VIDEO_TILES + 3, window, window.width);
 }
+
+#[gpui::test]
+fn my_own_shared_screen_has_no_viewer_controls_and_says_when_paused(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let share = |camera: bool| VideoTileModel {
+        own: true,
+        camera,
+        name: "Display 1".into(),
+        ..tile("own-screen", false)
+    };
+    for camera in [true, false] {
+        let model = VideoStageModel {
+            cameras: vec![own()],
+            screen: Some(share(camera)),
+            fill: true,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        assert_eq!(
+            model
+                .visible_ids()
+                .contains(&SharedString::from("own-screen")),
+            camera
+        );
+        let content = cx.update(|cx| model.content(cx));
+        assert_eq!(
+            content.screen.as_ref().unwrap().label.as_ref(),
+            "You are sharing Display 1"
+        );
+        let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("video-screen").is_some());
+        assert!(vcx.debug_bounds("video-screen-controls").is_none());
+        assert_eq!(vcx.debug_bounds("video-screen-paused").is_some(), !camera);
+    }
+}

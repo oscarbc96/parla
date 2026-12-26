@@ -23,7 +23,7 @@ use crate::attachment_strip as strip;
 use crate::broadcast_context::BroadcastCache;
 use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipState};
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
-use crate::files::{self, FileNotice};
+use crate::files;
 use crate::icon::IconName;
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
@@ -290,6 +290,10 @@ pub trait TimelineSource {
     fn opened_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
         None
     }
+    /// As [`Self::opened_marker`] for the pop-out showing `c`.
+    fn popout_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
+        None
+    }
     /// Leaves a detached window (opened by a jump) for the newest messages.
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Jumps `c` to the first message at or after `at` (the start of a local
@@ -345,7 +349,13 @@ pub trait TimelineSource {
     fn has_live_call(&self, _c: &ConversationId) -> bool {
         false
     }
-    /// Joins the live call of `c` (opens it per the call settings).
+    /// Whether this device is in the live call of `c` (its card then offers
+    /// Open, not Join).
+    fn live_call_here(&self, _c: &ConversationId) -> crate::call_card::LiveCallHere {
+        Default::default()
+    }
+    /// Joins the live call of `c` (opens it per the call settings), or raises
+    /// it when this device is in it.
     fn join_live_call(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Opens the direct message with `user`, when there is one.
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}
@@ -423,11 +433,6 @@ pub trait TimelineSource {
         _cx: &mut App,
     ) {
     }
-    /// Latest download or upload result, shown as a toast.
-    fn file_notice(&self) -> Option<FileNotice> {
-        None
-    }
-    fn dismiss_file_notice(&mut self, _cx: &mut App) {}
     /// Re-queues the outgoing message `id` that failed to send.
     fn retry_send(&mut self, _id: ClientMsgId, _cx: &mut App) {}
     /// Discards the outgoing message `id` that failed to send.
@@ -646,6 +651,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The read marker when the conversation was opened (`None` inside: nothing
     /// unread then). It stays put while reading; `None` outside: not captured yet.
     open_marker: Option<Option<MessageTs>>,
+    /// Shown in a pop-out: the divider comes from the pop-out's marker.
+    popout: bool,
     /// The local date the day labels were computed for.
     leads_day: Option<jiff::civil::Date>,
     selected: Option<MessageId>,
@@ -708,7 +715,6 @@ pub struct Timeline<S: TimelineSource + 'static> {
     clips: HashMap<FileId, ClipController>,
     /// Clip rows painted since the last render, for the scroll-away sweep.
     clips_seen: HashSet<FileId>,
-    upload_notice: Option<Vec<crate::upload::Refusal>>,
     focus: FocusHandle,
     /// The open clip's seek bar (one clip is open at a time).
     clip_seek_focus: FocusHandle,
@@ -896,6 +902,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             layout: Vec::new(),
             top: TopEdge::Loading,
             open_marker: None,
+            popout: false,
             leads_day: None,
             selected: None,
             pending_delete: None,
@@ -928,7 +935,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             status_scans: 0,
             clips: HashMap::new(),
             clips_seen: HashSet::new(),
-            upload_notice: None,
             focus: cx.focus_handle(),
             clip_seek_focus: cx.focus_handle().tab_stop(true),
             reported: None,
@@ -1048,6 +1054,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.highlight_timer = None;
         self.session.update(cx, |s, cx| s.jump_to_latest(c, cx));
         cx.notify();
+    }
+
+    /// The timeline is a pop-out's: its "New" divider follows the pop-out's
+    /// own marker, not the main view's.
+    pub fn set_popout(&mut self) {
+        self.popout = true;
     }
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {
@@ -1240,13 +1252,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Attaches dropped files (or the paths of any other attach route) to this conversation's draft.
-    /// Files over 1 GB are refused; the reason is kept in [`Self::upload_notice`].
+    /// Files over 1 GB are refused; the reason is shown in an error toast.
     pub fn drop_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if self.src(cx).session_expired() {
             return;
         }
         let planned = crate::upload::plan(&paths);
-        self.upload_notice = (!planned.refused.is_empty()).then_some(planned.refused);
+        if !planned.refused.is_empty() {
+            let text = crate::upload::refusals_text(&planned.refused, &i18n::gpui::localizer(cx));
+            crate::toast_stack::Toasts::upsert(
+                cx,
+                crate::toast_stack::Toast::new(crate::toast_stack::ToastKind::Error, text)
+                    .key("upload-refused"),
+            );
+        }
         if !planned.accepted.is_empty() {
             let c = self.conversation.clone();
             let n = planned.accepted.len();
@@ -1259,13 +1278,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.session.update(cx, |s, cx| s.stage(c, None, ok, cx));
         }
         cx.notify();
-    }
-
-    /// Why the last attach was (partly) refused, if it was.
-    pub fn upload_notice(&self, l: &i18n::Localizer) -> Option<String> {
-        self.upload_notice
-            .as_ref()
-            .map(|r| crate::upload::refusals_text(r, l))
     }
 
     /// Opens the file picker and attaches the chosen files to the draft.
@@ -2183,7 +2195,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.menu = None;
         self.picker = None;
         self.picker_target = None;
-        self.upload_notice = None;
         self.hovered = None;
         self.reveal = None;
         self.highlighted = None;
@@ -3106,7 +3117,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         let s = self.src(cx);
-        if let Some(m) = s.opened_marker(&self.conversation) {
+        let held = if self.popout {
+            s.popout_marker(&self.conversation)
+        } else {
+            s.opened_marker(&self.conversation)
+        };
+        if let Some(m) = held {
             self.open_marker = Some(m);
             return;
         }
@@ -5205,41 +5221,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.into_any_element()
     }
-
-    /// File failures and attach refusals, under the list.
-    fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let error = cx.theme().status().error;
-        let l = i18n::gpui::localizer(cx);
-        let notice = self.src(cx).file_notice();
-        // In flow under the list (not an overlay) so it never covers the last row.
-        let mut col = div()
-            .debug_selector(|| "timeline-footer".into())
-            .w_full()
-            .flex_none()
-            .px_3()
-            .text_xs();
-        if let Some(n) = self.upload_notice(&l) {
-            col = col.child(div().text_color(error).child(n));
-        }
-        if let Some(FileNotice::Error(e)) = notice {
-            col = col.child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .text_color(error)
-                    .child(l.text(&e).into_owned())
-                    .child(
-                        div()
-                            .id("file-notice-dismiss")
-                            .child(t!(l, "file-dismiss").into_owned())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.session.update(cx, |s, cx| s.dismiss_file_notice(cx))
-                            })),
-                    ),
-            );
-        }
-        col
-    }
 }
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
@@ -5427,7 +5408,6 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx))),
                 )
             })
-            .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
                 // Over the toasts docked below the timeline.
                 d.child(gpui::deferred(

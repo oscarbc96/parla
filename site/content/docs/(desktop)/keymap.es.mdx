@@ -130,8 +130,11 @@ origen: **Predeterminado**, o **Tú** cuando el enlace viene de tu `keymap.json`
 4. Elige **Restablecer** para quitar tu enlace y recuperar el predeterminado.
 
 **Cambiados** enumera solo tus enlaces. **Conflictos** enumera las teclas que
-comparten dos acciones donde se cruzan una tecla global y una de contexto; la de
-contexto gana mientras tiene el foco.
+comparten dos acciones en el mismo contexto, o mediante una tecla global y una de
+contexto cuando una de las dos es tuya; la de contexto gana mientras tiene el
+foco. El mapa predeterminado superpone a propósito algunas teclas de contexto a
+las globales (Escape marca la conversación como leída solo si nada más cercano la
+usa), así que no aparecen.
 
 Una segunda tecla crea una secuencia, como `cmd-k cmd-s`. Una tercera empieza de
 nuevo. Escape cancela, y Tab se mueve a los botones Guardar y Cancelar, así que

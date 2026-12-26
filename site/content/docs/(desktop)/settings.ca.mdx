@@ -235,7 +235,7 @@ i com funcionen els nivells per conversa.
 | Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                         |
 | Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                       |
 | Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                        |
-| So de prova                           | Reprodueix un cop el to triat per la sortida del sistema                                                |
+| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                 |
 | Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                              |
 | Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                             |
 | Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                               |
@@ -435,7 +435,7 @@ guionets, com ara `--thread-ts` i `--unread-only`. Un interruptor queda activat 
 s'indica sol; desactiva'l amb `=`, com a `--remote=false`. Escriu `--` abans d'un
 valor posicional que comenci amb un guionet. `parla --help` llista les ordres i
 `parla <command> --help` mostra els arguments d'una ordre, amb la descripció de cadascuna.
-`parla --version` mostra la versió.
+`parla --version` mostra la versió. L'ajuda marca un valor obligatori com a `<CONVERSATION>` i un d'opcional com a `[TEXT]`, i llista els valors d'opcions com `--kind` (`channel`, `private`, `dm`, `group`). `set-status` necessita un text d'estat, `--emoji` o `--clear`.
 
 ```sh
 parla search "hello"
@@ -460,8 +460,9 @@ d'auditoria amb `parla-cli` com a client.
 programació a fer-la servir. Parla llista els agents que troba (Claude Code,
 opencode i Codex); marca els que vulguis. Escriu `parla/SKILL.md` a
 `~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
-que llegeix Codex). La skill llista cada ordre amb els arguments i exemples, i
-les regles per a les escriptures, amb el mateix text que `parla --help`. Després d'una actualització, Parla torna a
+que llegeix Codex). La skill té una taula de les ordres amb els arguments i un exemple de
+cadascuna, l'ordre en què fer-les servir i les regles per a les escriptures i
+els reintents, amb les mateixes definicions que `parla --help`. Després d'una actualització, Parla torna a
 escriure les còpies que va instal·lar. Mai no canvia un fitxer de skill que no
 hagi escrit, i **Treu la skill per a agents** només esborra els seus.
 

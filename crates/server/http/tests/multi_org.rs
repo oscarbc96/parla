@@ -1009,8 +1009,7 @@ macro_rules! on_both {
             }
             #[tokio::test]
             async fn postgres() {
-                if std::env::var("PARLA_TEST_POSTGRES_URL").is_err() {
-                    eprintln!("skipped: PARLA_TEST_POSTGRES_URL is not set");
+                if !common::pg::available() {
                     return;
                 }
                 super::$name(Backend::Postgres).await;

@@ -23,9 +23,9 @@ use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
 pub use sign_in_api::host_ready;
 pub use sign_in_api::{
-    Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, RefreshOutcome,
-    RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInInsets,
-    SignInOption, SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice,
+    Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, ProviderLogo,
+    RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost,
+    SignInInsets, SignInOption, SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice,
     WorkspacePickerSession, overlay_top,
 };
 

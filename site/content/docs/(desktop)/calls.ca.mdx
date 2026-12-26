@@ -137,17 +137,30 @@ sistema; vegeu Vídeo a Linux). La pestanya **Pantalla sencera** mostra les teve
 finestres obertes d'altres apps per app i títol, i la pestanya **Regió**
 comparteix una part d'una pantalla. Tria'n una i prem
 **Comparteix**; **Cancel·la**, Escape o un clic a fora tanquen el selector sense
-compartir. Dues opcions s'apliquen al que comparteixes:
+compartir. A macOS 14 o posterior cada targeta mostra una imatge de la seva
+pantalla o finestra, actualitzada cada parell de segons només mentre el
+selector és obert (cal el permís d'Enregistrament de pantalla); altrament, o
+sense aquest permís, la targeta mostra una icona. Només les primeres 24 finestres de la
+pestanya **Finestra** tenen imatge; les altres mostren una icona. Dues opcions s'apliquen al
+que comparteixes:
 
 - **Amaga les finestres de Parla en compartir** (activada per defecte, només
-  pantalles): els teus missatges i avisos queden fora en compartir una
-  pantalla. Parla no mostra mai les seves pròpies finestres a la pestanya
-  **Finestra**.
+  pantalles): a macOS els teus missatges i avisos queden fora en compartir una
+  pantalla o una regió. A Windows l'opció no té efecte en compartir una
+  pantalla o una regió, així que les finestres de Parla s'hi veuen. Parla no
+  mostra mai les seves pròpies finestres a la pestanya **Finestra**.
 - **Mostra el cursor** (activada per defecte): els altres veuen el teu punter.
 
 Mentre comparteixes, una píndola a dalt de la finestra de la trucada diu què
 comparteixes, "Estàs compartint Pantalla 1", amb **Atura**. **Atura**, o
 **Comparteix la pantalla** a la barra de trucada, acaba el que comparteixes.
+Mentre ningú més comparteix, la vista gran de la finestra de la trucada mostra
+també una previsualització petita i de baixa freqüència del que comparteixes,
+treta de la mateixa captura. La previsualització es pausa quan la pantalla o
+regió compartida conté la finestra de la trucada (a Windows, sempre que
+comparteixes una pantalla o regió; a macOS, amb **Amaga les finestres de Parla
+en compartir** desactivada), perquè la finestra no es vegi dins d'ella mateixa,
+i a Linux, on el diàleg del sistema no diu què has triat.
 
 #### Compartir una regió
 
@@ -173,7 +186,7 @@ un píxel per punt (les vores es tallen si és més gran que la vista). A la
 finestra de la trucada, **Pantalla completa** fa que la finestra de la trucada
 ocupi tota la pantalla; tria-ho una altra vegada per sortir.
 
-El selector mostra noms, no previsualitzacions. No hi ha àudio del sistema ni es
+No hi ha àudio del sistema ni es
 pot triar entre text i moviment: Parla comparteix una pantalla, una regió d'una
 pantalla o una finestra, fins a 720p i 5 imatges per segon.
 

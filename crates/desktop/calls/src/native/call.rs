@@ -24,8 +24,8 @@
 
 use super::events::{self, EventSender};
 use super::pipeline::{
-    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent, RtpPacket,
-    SinkFactory, SourceFactory,
+    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent,
+    PipelineStats, RtpPacket, SinkFactory, SourceFactory, StatsReader,
 };
 use crate::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use crate::video::{
@@ -213,6 +213,8 @@ struct Shared {
     hand: AtomicBool,
     /// Reactions waiting to be sent, at most [`MAX_PENDING_REACTIONS`].
     reactions: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// The audio counters, once the devices opened.
+    audio: std::sync::OnceLock<StatsReader>,
     wake: Notify,
 }
 
@@ -402,16 +404,18 @@ pub struct NativeCall {
 impl NativeCall {
     /// Starts joining. Returns at once; progress arrives as events.
     pub fn join(join: NativeCallJoin, devices: Devices) -> (Self, CallEvents) {
-        Self::join_as(join, devices, Role::Normal, None)
+        Self::join_as(join, devices, Role::Normal, None, None)
     }
 
     /// A camera to start as soon as the call opens (the screen share child's
-    /// content stream).
+    /// content stream); `screen_preview` is then the owning call's frames,
+    /// where its self preview goes.
     fn join_as(
         join: NativeCallJoin,
         devices: Devices,
         role: Role,
         initial_camera: Option<VideoInput>,
+        screen_preview: Option<Arc<VideoFrames>>,
     ) -> (Self, CallEvents) {
         let (events_tx, events_rx) = events::channel();
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
@@ -438,6 +442,7 @@ impl NativeCall {
             roster: Roster::default(),
             role,
             pending_screen: None,
+            screen_preview,
             diag_sources: None,
         };
         let spawned = std::thread::Builder::new()
@@ -484,6 +489,16 @@ impl NativeCall {
     /// without video).
     pub fn frames(&self) -> Arc<VideoFrames> {
         self.frames.clone()
+    }
+
+    /// How the call's audio is doing: cuts, losses and drops so far. All zero
+    /// until the audio devices are open.
+    pub fn audio_stats(&self) -> PipelineStats {
+        self.shared
+            .audio
+            .get()
+            .map(StatsReader::read)
+            .unwrap_or_default()
     }
 
     /// The call can send and receive video (codecs were given).
@@ -629,6 +644,9 @@ struct Engine {
     role: Role,
     /// A screen share start waiting for the previous share's child to leave.
     pending_screen: Option<VideoInput>,
+    /// On the share's own call: the person's call, whose window shows the
+    /// shared source.
+    screen_preview: Option<Arc<VideoFrames>>,
     /// The source count last written to the log, so it is logged on change.
     diag_sources: Option<usize>,
 }
@@ -870,7 +888,11 @@ impl Engine {
             farewell(&mut machine, ws_tx).await;
         }
         if let Some(p) = rtp.pipeline.take() {
+            let audio = p.stats_reader();
             p.stop();
+            if self.role == Role::Normal {
+                tracing::info!("audio at the end of the call: {:?}", audio.read());
+            }
         }
         end
     }
@@ -1240,6 +1262,7 @@ impl Engine {
                         Ok(()) => {
                             if let Some(p) = pending.take().and_then(PendingPipeline::into_pipeline) {
                                 p.set_muted(muted);
+                                let _ = self.shared.audio.set(p.stats_reader());
                                 rtp.pipeline = Some(p);
                                 media_from = Some(Instant::now());
                                 devices_deadline = None;
@@ -1480,7 +1503,14 @@ impl Engine {
             }
             match request {
                 Some(input) => {
-                    match start_camera(v, input, generation, status.clone(), frames.clone()) {
+                    // On the share's own call the captured frames are the
+                    // screen: preview them in the person's call.
+                    let preview = match &self.screen_preview {
+                        Some(owner) => (owner.clone(), TileKey::own_screen()),
+                        None => (v.frames.clone(), TileKey::own()),
+                    };
+                    let status = status.clone();
+                    match start_camera(v, input, preview, generation, status, frames.clone()) {
                         Ok(()) => {}
                         Err(e) => self.emit(CallEvent::LocalVideo {
                             kind: VideoKind::Camera,
@@ -1544,7 +1574,13 @@ impl Engine {
             sink: Box::new(|| Ok(Box::new(NullSink) as Box<dyn super::pipeline::AudioSink>)),
             video: Some(codecs),
         };
-        let (child, events) = NativeCall::join_as(join, devices, Role::Content, Some(input));
+        let (child, events) = NativeCall::join_as(
+            join,
+            devices,
+            Role::Content,
+            Some(input),
+            Some(v.frames.clone()),
+        );
         child.mute(true);
         *content = Some(Content {
             call: Some(child),
@@ -1748,6 +1784,7 @@ fn failure_state(error: &crate::video::VideoError) -> LocalVideoState {
 fn start_camera(
     video: &mut Video,
     input: VideoInput,
+    preview: (Arc<VideoFrames>, TileKey),
     generation: u64,
     status: tokio::sync::mpsc::Sender<SenderStatus>,
     frames: tokio::sync::mpsc::Sender<SentFrame>,
@@ -1770,12 +1807,7 @@ fn start_camera(
             let _ = status_tx.try_send(SenderStatus::Failed { generation, error });
         }
     });
-    let sender = VideoSender::start(
-        input,
-        video.codecs.clone(),
-        Some((video.frames.clone(), TileKey::own())),
-        out,
-    )?;
+    let sender = VideoSender::start(input, video.codecs.clone(), Some(preview), out)?;
     video.camera = Some(Camera {
         sender,
         generation,
@@ -2087,7 +2119,13 @@ fn source_name(ssrc: Ssrc) -> Rid {
 impl Rtp {
     fn new(local: SocketAddr, video: bool) -> Result<Self, String> {
         let now = Instant::now();
-        let mut config = Rtc::builder().clear_codecs().enable_opus(true, false);
+        // Audio leaves str0m as it arrives: the jitter buffer reorders it and
+        // rebuilds what is lost. By default str0m holds 15 packets (300 ms)
+        // back behind a lost one, which nobody resends.
+        let mut config = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_reordering_size_audio(0);
         if video {
             // Constrained baseline, packetization-mode 1, with RTX; nothing
             // else is offered for video.
@@ -3086,6 +3124,130 @@ a=fmtp:97 apt=96\r\n";
         // The speaker drops out: nobody speaks.
         let out = r.on_people(vec![person("a1", 1, false), person("a2", 2, true)]);
         assert!(out.contains(&CallEvent::Speaking(vec![])), "{out:?}");
+    }
+
+    /// Runs `peer` until it only waits: what it sends and what it reports.
+    fn poll(peer: &mut Rtc) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let (mut sent, mut events) = (Vec::new(), Vec::new());
+        loop {
+            match peer.poll_output().expect("poll") {
+                RtcOutput::Timeout(_) => return (sent, events),
+                RtcOutput::Transmit(t) => sent.push(t.contents.to_vec()),
+                RtcOutput::Event(e) => events.push(e),
+            }
+        }
+    }
+
+    /// Hands `peer` one datagram and returns what it did with it.
+    fn deliver(
+        peer: &mut Rtc,
+        now: Instant,
+        (source, destination): (SocketAddr, SocketAddr),
+        datagram: &[u8],
+    ) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let receive = Receive {
+            proto: Protocol::Udp,
+            source,
+            destination,
+            contents: datagram.try_into().expect("datagram"),
+        };
+        peer.handle_input(RtcInput::Receive(now, receive))
+            .expect("receive");
+        poll(peer)
+    }
+
+    /// A lost packet costs its own 20 ms, rebuilt from the next packet. It
+    /// must not hold up the audio behind it: that empties the speaker, and
+    /// then more arrives at once than the jitter buffer takes. Both peers, the
+    /// network and the speaker run on a clock the test moves, so a busy
+    /// machine cannot add a cut of its own.
+    #[test]
+    fn a_lost_packet_does_not_cut_the_audio() {
+        use super::super::FRAME_SAMPLES;
+        use super::super::jitter::{JitterBuffer, Playout};
+        use super::super::pipeline::SINK_TARGET_SAMPLES;
+
+        const PACKETS: u64 = 400;
+        const LOSE_ONE_IN: u64 = 40;
+        let step = Duration::from_millis(20);
+        let ours: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let theirs: SocketAddr = "127.0.0.1:6000".parse().unwrap();
+
+        let mut rtp = Rtp::new(ours, false).expect("rtp");
+        let mut now = Instant::now();
+        let mut host = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_ice_lite(true)
+            .build(now);
+        host.add_local_candidate(Candidate::host(theirs, "udp").unwrap());
+        let offer = rtp.offer.take().expect("offer");
+        let offer = str0m::change::SdpOffer::from_sdp_string(&offer).unwrap();
+        let answer = host.sdp_api().accept_offer(offer).unwrap();
+        rtp.accept_answer(&answer.to_sdp_string()).unwrap();
+
+        let mut jitter = JitterBuffer::new();
+        let (mut sent, mut lost, mut arrived) = (0, 0, 0);
+        let (mut queued, mut playing, mut cuts) = (0, false, 0);
+        for _ in 0..PACKETS + 250 {
+            now += step;
+            rtp.rtc.handle_input(RtcInput::Timeout(now)).unwrap();
+            host.handle_input(RtcInput::Timeout(now)).unwrap();
+            let up = rtp.rtc.is_connected() && host.is_connected();
+            if up && sent < PACKETS {
+                let writer = host.writer(rtp.mid).expect("writer");
+                let pt = writer.payload_params().next().expect("opus").pt();
+                let time = MediaTime::new(sent * 960, Frequency::FORTY_EIGHT_KHZ);
+                writer.write(pt, now, time, vec![0; 40]).unwrap();
+                // str0m makes the packet on its next timeout: this step's.
+                host.handle_input(RtcInput::Timeout(now)).unwrap();
+                sent += 1;
+            }
+
+            // The network: no delay, and one audio packet in 40 is lost.
+            let mut to_host = poll(&mut rtp.rtc).0;
+            let mut to_us = poll(&mut host).0;
+            while !(to_host.is_empty() && to_us.is_empty()) {
+                for datagram in std::mem::take(&mut to_host) {
+                    to_us.extend(deliver(&mut host, now, (ours, theirs), &datagram).0);
+                }
+                for datagram in std::mem::take(&mut to_us) {
+                    let audio = datagram[0] >> 6 == 2 && datagram[1] & 0x7f == 111;
+                    if audio && sent % LOSE_ONE_IN == 0 {
+                        lost += 1;
+                        continue;
+                    }
+                    let (out, events) = deliver(&mut rtp.rtc, now, (theirs, ours), &datagram);
+                    to_host.extend(out);
+                    for event in events {
+                        if let RtcEvent::MediaData(d) = event {
+                            arrived += 1;
+                            jitter.push(**d.seq_range.end() as u16, d.data.to_vec());
+                        }
+                    }
+                }
+            }
+
+            // The speaker plays 20 ms, then the media thread tops it up.
+            playing |= queued >= SINK_TARGET_SAMPLES * 3 / 4;
+            if playing && sent < PACKETS {
+                if queued < FRAME_SAMPLES {
+                    cuts += 1;
+                    playing = false;
+                }
+                queued = queued.saturating_sub(FRAME_SAMPLES);
+            }
+            while queued < SINK_TARGET_SAMPLES && jitter.pop() != Playout::Empty {
+                queued += FRAME_SAMPLES;
+            }
+        }
+
+        let stats = jitter.stats();
+        let seen = format!("{sent} sent, {lost} lost, {arrived} arrived, {cuts} cuts, {stats:?}");
+        assert_eq!((sent, lost), (PACKETS, PACKETS / LOSE_ONE_IN), "{seen}");
+        assert_eq!(arrived, sent - lost, "{seen}");
+        assert_eq!(cuts, 0, "{seen}");
+        assert_eq!(stats.late + stats.overflow, 0, "{seen}");
     }
 
     #[test]

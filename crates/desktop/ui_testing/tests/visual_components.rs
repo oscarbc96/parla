@@ -63,8 +63,8 @@ fn incoming_live_call() -> BannerFn {
     })
 }
 
-/// The update notice alone in a strip-sized window: the whole-window images
-/// would not fit the baseline folder budget (40 MB per platform).
+/// The update notice alone in a small window: the whole-window images would
+/// not fit the baseline folder budget (40 MB per platform).
 struct UpdateStrip {
     phase: parla::updates::UpdatePhase,
     can_install: bool,
@@ -72,12 +72,8 @@ struct UpdateStrip {
     unavailable: Option<parla::updates::self_update::Unavailable>,
 }
 
-impl gpui::Render for UpdateStrip {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
+impl UpdateStrip {
+    fn notice(&self, cx: &mut gpui::App) -> parla::updates::UpdateNotice {
         let version = semver::Version::new(0, 6, 0);
         let url = url::Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
             .expect("release url");
@@ -94,8 +90,22 @@ impl gpui::Render for UpdateStrip {
             .unavailable
             .as_ref()
             .and_then(|reason| parla::updates::unavailable_hint(cx, reason));
-        let ground = gpui::div().size_full().bg(cx.theme().colors().background);
-        // An installed update is the board's card, not the strip.
+        notice
+    }
+}
+
+impl gpui::Render for UpdateStrip {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let notice = self.notice(cx);
+        let ground = gpui::div()
+            .relative()
+            .size_full()
+            .bg(cx.theme().colors().background);
+        // An installed update is the board's card, the rest a persistent toast.
         if self.phase == parla::updates::UpdatePhase::Ready {
             return ground
                 .p(themes::metrics::SPACE_1)
@@ -103,7 +113,7 @@ impl gpui::Render for UpdateStrip {
                 .into_any_element();
         }
         ground
-            .child(parla::update_banner::update_banner(cx, &notice))
+            .child(components::Toasts::overlay(window, cx))
             .into_any_element()
     }
 }
@@ -118,25 +128,35 @@ fn update_strip_with(
     can_install: bool,
     unavailable: Option<parla::updates::self_update::Unavailable>,
 ) {
-    // The ready card is 380 wide and floats; the strips span the window.
+    // The ready card and the toast are both floating panels.
     let (width, height) = if phase == parla::updates::UpdatePhase::Ready {
         (384.0, 156.0)
     } else if unavailable.is_some()
         || phase == parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::NotAllowed)
     {
         // Two lines of text: the hint, or the App Management instructions.
-        (960.0, 72.0)
+        (420.0, 260.0)
     } else {
-        (960.0, 52.0)
+        (420.0, 200.0)
     };
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let unavailable = unavailable.clone();
         let w = h.open_sized(width, height, move |_, app| {
-            app.new(|_| UpdateStrip {
-                phase,
-                can_install,
-                unavailable: unavailable.clone(),
+            app.new(|cx| {
+                let strip = UpdateStrip {
+                    phase,
+                    can_install,
+                    unavailable: unavailable.clone(),
+                };
+                if phase != parla::updates::UpdatePhase::Ready {
+                    let notice = strip.notice(cx);
+                    let mut banner = parla::toast::ConfigBanner::default();
+                    banner.update = Some(notice);
+                    cx.set_global(banner);
+                    parla::update_toast::sync(cx);
+                }
+                strip
             })
         });
         let img = h.capture(w.into()).unwrap();
@@ -707,6 +727,7 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
+    live_call_card_in_call,
     call_bar_live,
     call_bar_connecting,
     call_bar_people,
@@ -771,6 +792,7 @@ plain_tests!(
     snippet_diff,
     code_file_card,
     timeline_attachment_strip,
+    timeline_file_previews,
     clip_controls,
     clip_speed_menu,
     audio_clip,
@@ -947,6 +969,15 @@ fn call_share_presenting() {
 #[test]
 fn call_share_presenting_region() {
     run("call_share_presenting_region", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_share_presenting_paused() {
+    run("call_share_presenting_paused", || StageOptions {
         call_window: true,
         call_min_size: true,
         ..Default::default()
@@ -4666,6 +4697,7 @@ fn onboarding_capture_sized(
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     // A fixed version, so a release does not move the golden.
@@ -4771,6 +4803,7 @@ fn onboarding_transition() {
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     ob.set_version("0.4.0", cx);

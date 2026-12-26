@@ -90,6 +90,10 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
         components::caret::set_caret_blink(cx, crate::platform::caret_blink());
     }
     cx.set_global(ConfigBanner::default());
+    cx.observe_global::<ConfigBanner>(crate::update_toast::sync)
+        .detach();
+    cx.on_window_closed(crate::update_toast::window_closed)
+        .detach();
 
     let registry = ThemeRegistry::global(cx);
     let theme_errors = themes::load_user_themes(&registry, &paths.themes_dir);
