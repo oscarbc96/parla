@@ -133,15 +133,23 @@ fn fit_logical(w: f32, h: f32, mw: f32, mh: f32) -> (f32, f32) {
 impl RenderOnce for MediaImage {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scale = window.scale_factor();
-        // A filled preview decodes to the box's width, not its capped height,
-        // or a tall page would be downscaled and then stretched back.
-        let boxed = match self.fill {
-            Some(_) => size(px(self.max.0), px(self.max.0 * 2.0)),
-            None => size(px(self.max.0), px(self.max.1)),
-        };
+        // A filled preview decodes its top, to the box's width: a tall page
+        // fit whole would come out narrow. Twice the height cap leaves rows
+        // for a parent down to half the box's width, and bounds the decoded
+        // pixels to `max.0` x `2 * cap` at the display's scale.
+        let filled = self.fill.is_some();
+        let boxed = size(
+            px(self.max.0),
+            px(self.fill.map_or(self.max.1, |c| c * 2.0)),
+        );
         let win = Some(window.window_handle().window_id());
-        let Some(state) = with_image_cache(win, cx, |c, cx| c.get(&self.src, boxed, scale, cx))
-        else {
+        let Some(state) = with_image_cache(win, cx, |c, cx| {
+            if filled {
+                c.get_fill(&self.src, boxed, scale, cx)
+            } else {
+                c.get(&self.src, boxed, scale, cx)
+            }
+        }) else {
             return self.placeholder(Some(self.alt_text(cx))).into_any_element();
         };
         match state {
@@ -150,11 +158,13 @@ impl RenderOnce for MediaImage {
             ImageState::Ready(image) => {
                 let s = image.size(0);
                 let (iw, ih) = (s.width.0 as f32 / scale, s.height.0 as f32 / scale);
+                // The decode keeps a source at least `max.0` wide at least
+                // that wide, so this judges the source, not the shrunk image.
                 if let Some(cap) = self.fill
                     && s.width.0 as f32 >= self.max.0
                 {
                     let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
-                    let anim = animation_for(win, cx, &self.src, boxed, scale, mode);
+                    let anim = animation_of(win, cx, &self.src, boxed, scale, mode, true);
                     let picture = match anim {
                         Some(anim) => animation_canvas_in(anim, mode, (iw, ih), Place::Top),
                         None => top_canvas(image, (iw, ih)),
@@ -179,7 +189,7 @@ impl RenderOnce for MediaImage {
                 };
                 let cover = self.cover;
                 let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
-                let anim = animation_for(win, cx, &self.src, boxed, scale, mode);
+                let anim = animation_of(win, cx, &self.src, boxed, scale, mode, filled);
                 match anim {
                     None => img(image)
                         .w(px(w))
@@ -384,10 +394,29 @@ pub fn animation_for(
     scale: f32,
     autoplay: GifAutoplay,
 ) -> Option<Rc<RefCell<Animation>>> {
+    animation_of(window, cx, src, boxed, scale, autoplay, false)
+}
+
+fn animation_of(
+    window: Option<gpui::WindowId>,
+    cx: &mut App,
+    src: &ImageRef,
+    boxed: Size<Pixels>,
+    scale: f32,
+    autoplay: GifAutoplay,
+    fill: bool,
+) -> Option<Rc<RefCell<Animation>>> {
     if autoplay == GifAutoplay::Never || crate::clock::motion(cx) == crate::clock::Motion::Frozen {
         return None;
     }
-    with_image_cache(window, cx, |c, _| c.animation(src, boxed, scale)).flatten()
+    with_image_cache(window, cx, |c, _| {
+        if fill {
+            c.animation_fill(src, boxed, scale)
+        } else {
+            c.animation(src, boxed, scale)
+        }
+    })
+    .flatten()
 }
 
 #[cfg(test)]
