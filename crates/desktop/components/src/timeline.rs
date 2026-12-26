@@ -4572,14 +4572,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let slot = self.menu_row.clone();
             let id = id_for_pills.clone();
             el = el.child(
-                gpui::canvas(
-                    move |row, _, _| slot.set(Some((id, row))),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                gpui::canvas(move |row, _, _| slot.set(Some((id, row))), |_, _, _, _| {})
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
             );
         }
         el = el
