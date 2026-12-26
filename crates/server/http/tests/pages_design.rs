@@ -120,6 +120,26 @@ async fn an_app_that_posts_as_you_is_marked() {
     assert!(!row(&page.body, "status_write").contains("sensitive"));
 }
 
+#[tokio::test]
+async fn an_app_that_searches_as_you_is_marked() {
+    let srv = server().await;
+    let user = ["status_write", "search_read", "conversations_read"];
+    let page = consent(
+        &srv,
+        json!({ "name": "Finder", "description": "d", "redirect_uris": [CB],
+                "scopes": ["chat_write"], "user_scopes": user }),
+        &[("user_scope", &user.join(" "))],
+    )
+    .await;
+    let li = row(&page.body, "search_read");
+    assert!(li.starts_with(" class=\"sensitive\""), "{li}");
+    assert!(li.contains("Sensitive"), "not by colour alone: {li}");
+    for s in ["status_write", "conversations_read"] {
+        let li = row(&page.body, s);
+        assert!(!li.contains("sensitive"), "{li}");
+    }
+}
+
 /// `#rrggbb` of a token, following `{color.x.y}` references.
 fn token(t: &Value, path: &str) -> String {
     let v = path.split('.').fold(t, |v, k| &v[k]);
@@ -240,6 +260,46 @@ async fn sign_up_fields_say_what_is_optional_and_which_one_is_wrong() {
         "the message sits by the field: {field}"
     );
     assert_eq!(page.body.matches("at least 10 characters long").count(), 1);
+}
+
+#[tokio::test]
+async fn a_taken_handle_or_email_blames_neither_field() {
+    let srv = server().await;
+    let a = srv.client("alice").await;
+    let mut pages = Vec::new();
+    // The first signs up, the second repeats its email, the third its handle.
+    for (handle, email) in [
+        ("first", "first@example.org"),
+        ("second", "first@example.org"),
+        ("first", "third@example.org"),
+    ] {
+        let url = invite_url(&a, json!({ "role": "member" })).await;
+        let path = url.strip_prefix(&srv.base).unwrap();
+        let mut b = Browser::new(&srv);
+        let page = b.get(path).await;
+        pages.push(
+            b.post(
+                path,
+                &[
+                    ("csrf", &page.csrf()),
+                    ("handle", handle),
+                    ("email", email),
+                    ("password", GOOD_PASSWORD),
+                ],
+            )
+            .await,
+        );
+    }
+    assert_eq!(pages[0].status, 200, "{}", pages[0].body);
+    for page in &pages[1..] {
+        assert_eq!(page.status, 409, "{}", page.body);
+        let body = &page.body;
+        assert!(!body.contains("aria-invalid"), "no field is blamed: {body}");
+        assert!(!body.contains("class=\"field-error\""), "{body}");
+        let at = body.find("class=\"error\"").expect("a form error");
+        assert!(at < body.find("id=\"handle\"").unwrap(), "above: {body}");
+        assert!(body[at..].contains("handle or email address is already taken"));
+    }
 }
 
 #[tokio::test]
