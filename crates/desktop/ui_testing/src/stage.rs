@@ -227,10 +227,18 @@ impl SignIn for ExampleSignIn {
             return Box::pin(std::future::pending());
         }
         if self.other_host {
+            let (typed, host) = if self.long {
+                (
+                    "chat.a-department-with-a-long-name.example.org",
+                    "accounts.xn--a-department-with-a-long-name-w9a.identity.region-one.hosting.example.net",
+                )
+            } else {
+                ("chat.example.org", "id.example.net")
+            };
             return components::sign_in::host_ready(Ok(SignInResult::ConfirmHost(
                 components::sign_in::HostConfirm {
-                    typed: "chat.example.org".into(),
-                    host: "id.example.net".into(),
+                    typed: typed.into(),
+                    host: host.into(),
                     proceed: Box::new(|| Box::pin(std::future::pending())),
                 },
             )));

@@ -1914,6 +1914,18 @@ fn sign_in_other_host() -> Scenario {
     s
 }
 
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
+    s
+}
+
 fn sign_in() -> Scenario {
     let mut s = scenario("sign_in", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
@@ -8179,6 +8191,7 @@ pub fn all() -> Vec<Scenario> {
         sign_in_error(),
         sign_in_waiting(),
         sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),

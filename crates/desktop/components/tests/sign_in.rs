@@ -818,6 +818,17 @@ fn other_host(
     (view, events, opened, cx)
 }
 
+/// The keyboard still works on the screen: Tab moves the focus to a control.
+fn assert_tab_works(view: &gpui::Entity<SignInScreen>, cx: &mut gpui::VisualTestContext) {
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let handle = view.read_with(cx, |v, cx| gpui::Focusable::focus_handle(v, cx));
+    cx.update(|window, cx| {
+        assert!(handle.contains_focused(window, cx), "the focus is lost");
+        assert!(!handle.is_focused(window), "Tab reached no control");
+    });
+}
+
 #[gpui::test]
 async fn continue_goes_on_with_the_other_host(cx: &mut TestAppContext) {
     let done = Ok(SignInResult::Workspaces(vec![cand("w1", true)]));
@@ -844,6 +855,7 @@ async fn a_failure_after_continue_shows_on_the_first_screen(cx: &mut TestAppCont
         assert_eq!(v.error(), Some(&SignInText::from("no answer")));
     });
     assert!(events.borrow().is_empty());
+    assert_tab_works(&view, cx);
 }
 
 #[gpui::test]
@@ -873,6 +885,7 @@ async fn escape_and_cancel_leave_the_other_host_unopened(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |v, _| v.step().clone()), Step::Options);
     assert_eq!(*events.borrow(), vec![SignInEvent::Cancelled]);
+    assert_tab_works(&view, cx);
     // The rest of the sign-in is gone with the step.
     view.update(cx, |v, cx| v.accept_host(cx));
     cx.run_until_parked();

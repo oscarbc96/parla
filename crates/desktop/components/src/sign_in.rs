@@ -586,6 +586,8 @@ impl SignInScreen {
         };
         let work = proceed();
         self.step = Step::Waiting;
+        // Continue goes away with its focus.
+        self.refocus = true;
         self.running = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             this.update(cx, |this, cx| this.finished(result, cx)).ok();
@@ -625,6 +627,8 @@ impl SignInScreen {
     /// Abandons a running sign-in (drops its task, which closes any window).
     /// Any refreshed workspaces already reported are restarted.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        // Its focused button goes away: the keyboard stays on the screen.
+        self.refocus |= matches!(self.step, Step::ConfirmHost { .. });
         let reported = self.take_reported_refresh(cx);
         self.running = None;
         self.proceed = None;

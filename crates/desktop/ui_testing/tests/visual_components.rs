@@ -464,6 +464,11 @@ fn sign_in_en_xa() {
 }
 
 #[test]
+fn sign_in_other_host_en_xa() {
+    pseudo("sign_in_other_host_long");
+}
+
+#[test]
 fn sign_in_form_en_xa() {
     pseudo("sign_in_form_long");
 }
@@ -612,6 +617,7 @@ plain_tests!(
     sign_in_error,
     sign_in_waiting,
     sign_in_other_host,
+    sign_in_other_host_long,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
