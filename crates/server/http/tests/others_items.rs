@@ -300,6 +300,9 @@ impl Subs {
         let (their_bot, theirs) = subscribed_bot(&k, &k.b, "helper", &rx).await;
         let (own_bot, own) = subscribed_bot(&k, &k.a, "deployer", &rx).await;
         let (narrow, _) = pat_client(&k.srv, &k.a, &["subscriptions", "history_read"]).await;
+        k.a.patch_json("/v1/admin/org", &json!({ "allow_admin_tokens": true }))
+            .await
+            .expect(200);
         let (full, _) = pat_client(&k.srv, &k.a, &["subscriptions", "admin"]).await;
         Self {
             _k: k,
