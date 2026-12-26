@@ -694,3 +694,89 @@ fn status_error_reads_on_every_ground_in_every_builtin_theme(cx: &mut TestAppCon
         }
     }
 }
+
+/// The classes a theme file sets beyond the first six.
+const MORE_CLASSES: [&str; 7] = [
+    "variable",
+    "property",
+    "operator",
+    "punctuation",
+    "constant",
+    "tag",
+    "attribute",
+];
+
+fn entry(theme: &themes::Theme, key: &str) -> Option<gpui::Hsla> {
+    themes::color_entries(theme)
+        .into_iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v)
+}
+
+#[gpui::test]
+fn every_syntax_class_has_a_key_that_follows_the_text_colour(cx: &mut TestAppContext) {
+    let set: Vec<String> = MORE_CLASSES
+        .iter()
+        .enumerate()
+        .map(|(i, class)| format!("\"{class}\": {{ \"color\": \"#{:02x}0000\" }}", i + 1))
+        .collect();
+    let theme = load_one(
+        cx,
+        &format!(
+            r##"{{ "themes": [ {{ "name": "All Classes", "appearance": "dark", "style": {{
+                "syntax": {{ {} }} }} }} ] }}"##,
+            set.join(",")
+        ),
+        "All Classes",
+    );
+    for (i, class) in MORE_CLASSES.iter().enumerate() {
+        let want = hex(&format!("#{:02x}0000", i + 1));
+        assert_eq!(entry(&theme, &format!("syntax.{class}")), Some(want));
+    }
+    let plain = load_one(
+        cx,
+        r##"{ "themes": [ { "name": "No Classes", "appearance": "dark", "style": {
+            "text": "#abcdef" } } ] }"##,
+        "No Classes",
+    );
+    for class in MORE_CLASSES {
+        assert_eq!(
+            entry(&plain, &format!("syntax.{class}")),
+            Some(hex("#abcdef"))
+        );
+    }
+}
+
+/// Saving keeps the styles, and an unset colour that follows the text colour is
+/// written only when the theme set it or the user edited it.
+#[gpui::test]
+fn saving_keeps_syntax_styles_and_leaves_unset_classes_out(cx: &mut TestAppContext) {
+    let theme = load_one(
+        cx,
+        r##"{ "themes": [ { "name": "Styled", "appearance": "light", "style": {
+            "syntax": {
+                "keyword": { "color": "#ff0000", "font_weight": 700 },
+                "comment": { "font_style": "normal" },
+                "tag": { "font_style": "italic" },
+                "variable": { "color": "#00ff00", "font_weight": 600 }
+            } } } ] }"##,
+        "Styled",
+    );
+    let saved = themes::to_family_json(&theme, "Saved", &[("syntax.constant", hex("#0000ff"))]);
+    let json: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    let syntax = &json["themes"][0]["style"]["syntax"];
+    assert_eq!(syntax["keyword"]["font_weight"], 700);
+    assert_eq!(syntax["comment"]["font_style"], "normal");
+    assert_eq!(syntax["tag"]["font_style"], "italic");
+    assert!(syntax["tag"].get("color").is_none(), "{syntax}");
+    assert_eq!(syntax["variable"]["color"], "#00ff00");
+    assert_eq!(syntax["variable"]["font_weight"], 600);
+    assert_eq!(syntax["constant"]["color"], "#0000ff");
+    assert!(syntax.get("operator").is_none(), "{syntax}");
+    let back = load_one(cx, &saved, "Saved");
+    assert_eq!(
+        themes::to_family_json(&back, "Saved", &[]),
+        saved,
+        "a second save writes the same file"
+    );
+}
