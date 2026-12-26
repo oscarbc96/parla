@@ -416,7 +416,7 @@ hyphens, such as `--thread-ts` and `--unread-only`. A switch is on when given
 bare; turn one off with `=`, as in `--remote=false`. Put `--` before a positional
 value that starts with a hyphen. `parla --help` lists the commands and
 `parla <command> --help` shows a command's arguments, with a description of each.
-`parla --version` prints the version.
+`parla --version` prints the version. The help marks a required value as `<CONVERSATION>` and an optional one as `[TEXT]`, and lists the values of options such as `--kind` (`channel`, `private`, `dm`, `group`). `set-status` needs a status text, `--emoji` or `--clear`.
 
 ```sh
 parla search "hello"
@@ -439,8 +439,9 @@ log with `parla-cli` as the client.
 Parla lists the agents it finds (Claude Code, opencode and Codex); tick the ones
 you want. It writes `parla/SKILL.md` to `~/.claude/skills`,
 `~/.config/opencode/skills` or `~/.agents/skills` (the folder Codex reads). The
-skill lists every command with its arguments and examples, and the rules for
-writes, from the same text as `parla --help`.
+skill has a table of the commands with their arguments and an example each, the
+order to use them in, and the rules for writes and retries, from the same
+definitions as `parla --help`.
 After an update Parla rewrites the copies it installed. It never changes a skill
 file it did not write, and **Remove agent skill** deletes only its own.
 

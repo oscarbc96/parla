@@ -2,7 +2,7 @@
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
-use components::{FileNotice, LiveCallSource};
+use components::LiveCallSource;
 use domain::{ConversationId, LiveCall, Member, UserId};
 use gpui::{App, Context};
 use settings::JoinWith;
@@ -46,7 +46,7 @@ impl WorkspaceSession {
     /// Opens the live_call of `c` per `calls.join_with`: through the call manager
     /// (call window, then the fallback ladder) when the app installed one.
     pub fn open_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
-        self.clear_call_notice(cx);
+        Self::clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         let out = match manager {
             Some(m) => {
@@ -77,7 +77,7 @@ impl WorkspaceSession {
     /// a join. Without a call manager there is no way to start one: a notice
     /// says so.
     pub fn start_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
-        self.clear_call_notice(cx);
+        Self::clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         match manager {
             Some(m) => {
@@ -112,23 +112,17 @@ impl WorkspaceSession {
         );
     }
 
-    /// Drops what an earlier join or start said: a new attempt speaks for
+    /// Drops the toast of an earlier join or start: a new attempt speaks for
     /// itself, and a call that connects must not sit under "could not start".
-    /// Other notices (a failed upload or edit) stay.
-    fn clear_call_notice(&mut self, cx: &mut Context<Self>) {
-        let stale = matches!(
-            &self.files.notice,
-            Some(FileNotice::Error(t)) if matches!(
-                t.id.as_ref(),
-                "live-call-start-failed"
-                    | "live-call-open-in"
-                    | "call-native-fallback-browser"
-                    | "call-native-fallback-app"
-            )
-        );
-        if stale {
-            self.files.notice = None;
-            self.touch_timeline(cx);
+    /// Other toasts (a failed upload or edit) stay.
+    fn clear_call_notice(cx: &mut Context<Self>) {
+        for id in [
+            "live-call-start-failed",
+            "live-call-open-in",
+            "call-native-fallback-browser",
+            "call-native-fallback-app",
+        ] {
+            components::Toasts::remove(cx, id);
         }
     }
 
@@ -155,8 +149,7 @@ impl WorkspaceSession {
         } else {
             text
         };
-        self.files.notice = Some(FileNotice::Error(text));
-        self.touch_timeline(cx);
+        self.file_error(text, cx);
     }
 
     /// The workspace's live_calls changed: lets the call manager end a call whose

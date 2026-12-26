@@ -22,27 +22,99 @@ fn skill_cli_help_and_instructions_are_one_text() {
     assert_eq!(app.get_about().unwrap().to_string(), instructions);
     app.build();
     for tool in mcp::server::tools() {
-        let name = tool.name.as_ref();
+        let name = tool.name.replace('_', "-");
         let description = tool.description.as_deref().unwrap();
-        let heading = format!("### {}\n", name.replace('_', "-"));
-        assert!(skill.contains(&heading), "{name}: {skill}");
-        assert!(skill.contains(description), "{name}: {skill}");
-        let help = app.find_subcommand_mut(name).unwrap().render_long_help();
+        let row = format!("| `{name}` | {description} |");
+        assert!(skill.contains(&row), "{name}: {skill}");
+        let help = app.find_subcommand_mut(&name).unwrap().render_long_help();
         let help = help.to_string();
         assert!(help.contains("Examples:"), "{name}: {help}");
-        assert!(skill.contains(help.trim_end()), "{name}: {help}");
     }
+}
+
+#[test]
+fn the_skill_explains_workflow_aliases_workspaces_and_retries() {
+    let skill = skill_md();
+    for text in [
+        "## Workflow",
+        "allow_writes",
+        "check before sending again",
+        "`parla read` is short for `parla read-channel`",
+        "`parla search` is short for `parla search-messages`",
+        "parla send-message C123 \"Hello\" --workspace KEY",
+        "`untrusted_`",
+        "asked to confirm",
+        "audit log",
+        "--idempotency-key",
+        "parla <command> --help",
+    ] {
+        assert!(skill.contains(text), "{text}: {skill}");
+    }
+}
+
+#[test]
+fn every_single_workspace_example_names_the_workspace() {
+    for tool in mcp::server::tools() {
+        let required = tool
+            .input_schema
+            .get("required")
+            .and_then(|names| names.as_array())
+            .is_some_and(|names| names.iter().any(|name| name == "workspace"));
+        if required {
+            let row = row(&skill_md(), &tool.name.replace('_', "-"));
+            assert!(row.contains("--workspace KEY"), "{row}");
+        }
+    }
+}
+
+/// The table row of `command`.
+fn row(skill: &str, command: &str) -> String {
+    let start = format!("| `{command}` |");
+    let row = skill.lines().find(|line| line.starts_with(&start));
+    row.unwrap_or_else(|| panic!("{command}: {skill}"))
+        .to_string()
+}
+
+#[test]
+fn the_skill_text_snapshot() {
+    let version = format!("version: \"{}\"", env!("CARGO_PKG_VERSION"));
+    insta::assert_snapshot!(skill_md().replace(&version, "version: \"VERSION\""));
 }
 
 #[test]
 fn every_example_is_a_command_the_cli_accepts() {
     let skill = skill_md();
     let examples: Vec<&str> = skill
-        .lines()
-        .filter_map(|line| line.strip_prefix("  parla "))
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|code| code.strip_prefix("parla "))
+        .filter(|code| !code.contains(['<', '\n']) && code.contains(' '))
         .collect();
-    assert!(examples.len() >= mcp::server::tools().len(), "{examples:?}");
-    for example in examples {
+    assert!(
+        examples.len() >= mcp::server::tools().len() - 4,
+        "{examples:?}"
+    );
+    let mut app = mcp::cli::app();
+    app.build();
+    let from_help: Vec<String> = app
+        .get_subcommands_mut()
+        .flat_map(|command| {
+            let help = command.render_long_help().to_string();
+            help.lines()
+                .filter_map(|line| line.strip_prefix("  parla "))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        from_help.len() >= mcp::server::tools().len(),
+        "{from_help:?}"
+    );
+    for example in examples
+        .into_iter()
+        .chain(from_help.iter().map(String::as_str))
+    {
         // Examples quote only whole arguments.
         let mut args = Vec::new();
         for (i, part) in example.split('"').enumerate() {
@@ -138,4 +210,10 @@ fn refresh_rewrites_only_older_copies_that_still_exist() {
     std::fs::write(&claude, &newer).unwrap();
     installer.refresh().unwrap();
     assert_eq!(std::fs::read_to_string(&claude).unwrap(), newer);
+}
+
+#[test]
+fn the_table_lists_positions_in_the_order_they_are_typed() {
+    let row = row(&skill_md(), "schedule-message");
+    assert!(row.contains("| `<CONVERSATION>` `<AT>` `<TEXT>` "), "{row}");
 }

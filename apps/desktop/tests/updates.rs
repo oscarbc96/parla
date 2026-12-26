@@ -463,17 +463,20 @@ async fn manual_check_notice(
         parla::updates::install_with(cx, base, state);
         cx.dispatch_action(&parla::actions::CheckForUpdates);
     });
-    for _ in 0..40 {
+    // The answer comes over real I/O, which can take seconds on a busy
+    // runner: wait for the toast, bounded by wall-clock time.
+    let started = std::time::Instant::now();
+    while cx.update(|cx| crate::support::toast_keys(cx).is_empty())
+        && started.elapsed() < std::time::Duration::from_secs(30)
+    {
         cx.run_until_parked();
-        cx.executor()
-            .timer(std::time::Duration::from_millis(25))
-            .await;
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    cx.run_until_parked();
     let out = cx.update(|cx| {
-        cx.global::<parla::toast::ConfigBanner>()
-            .notices
+        crate::support::toast_keys(cx)
             .iter()
-            .map(|(_, t)| t.clone())
+            .filter_map(|k| crate::support::toast_title(cx, k))
             .collect()
     });
     drop(server);

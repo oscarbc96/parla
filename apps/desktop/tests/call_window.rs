@@ -302,7 +302,7 @@ async fn join_or_start_while_in_the_call_opens_its_window(cx: &mut TestAppContex
     });
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| windows(cx)), 1, "Start opens it too");
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_none());
+    assert_eq!(cx.read(crate::support::newest_toast), None);
     assert_eq!(r.engine.0.joins.load(Ordering::SeqCst), 1, "one join");
 }
 

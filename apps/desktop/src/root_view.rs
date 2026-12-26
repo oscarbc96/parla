@@ -138,6 +138,14 @@ fn start_error_phase(e: &ProviderError) -> Phase {
     }
 }
 
+/// An action that failed: an error toast, one per `key`.
+pub(crate) fn say_failed(key: &'static str, said: String, cx: &mut gpui::App) {
+    components::Toasts::upsert(
+        cx,
+        components::Toast::new(components::ToastKind::Error, said).key(key),
+    );
+}
+
 /// A visible one-line error strip: danger-soft ground, a bold title then plain
 /// text (split at the first colon), room for an action after it.
 pub fn error_strip(
@@ -704,8 +712,6 @@ pub struct RootView {
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
-    /// A removal that failed, shown above the columns until the next change.
-    notice: Option<String>,
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
@@ -878,7 +884,6 @@ impl RootView {
             focus: cx.focus_handle(),
             rail_focus: cx.focus_handle(),
             registry: registry.clone(),
-            notice: None,
             pending_dm: None,
             pending_group: false,
             account: None,
@@ -1047,7 +1052,6 @@ impl RootView {
         };
         let covered = covered
             || self.tour.is_some()
-            || self.notice.is_some()
             || self.switcher.is_some()
             || self.status.is_some()
             || self.delete_confirm.is_some()
@@ -2318,14 +2322,14 @@ impl RootView {
         quit: bool,
         cx: &mut Context<Self>,
     ) {
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-removal-failed");
         cx.spawn(async move |this, cx| {
             let result = task.await;
             if quit && result.is_ok() {
                 cx.update(crate::removal::quit);
                 return;
             }
-            this.update(cx, |this, cx| {
+            this.update(cx, |_, cx| {
                 if let Err(e) = result {
                     let text = match &e {
                         crate::providers::RemoveError::Running => {
@@ -2338,7 +2342,8 @@ impl RootView {
                     crate::log::error("removal failed");
                     let l = i18n::gpui::localizer(cx);
                     let why = l.text(&text).into_owned();
-                    this.notice = Some(t!(l, "shell-removal-failed", reason = why).into_owned());
+                    let said = t!(l, "shell-removal-failed", reason = why).into_owned();
+                    say_failed("shell-removal-failed", said, cx);
                 }
                 cx.notify();
             })
@@ -3609,11 +3614,11 @@ impl RootView {
     ) {
         if !session.read(cx).state().caps.open_direct {
             let l = i18n::gpui::localizer(cx);
-            self.notice = Some(t!(l, "shell-dm-unsupported", person = name).into_owned());
-            cx.notify();
+            let said = t!(l, "shell-dm-unsupported", person = name).into_owned();
+            say_failed("shell-dm-failed", said, cx);
             return;
         }
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-dm-failed");
         self.pending_dm = Some((ws, u.clone(), name));
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
@@ -3763,13 +3768,8 @@ impl RootView {
         };
         let l = i18n::gpui::localizer(cx);
         let reason = why.to_string();
-        self.notice = Some(t!(l, "shell-dm-failed", person = name, reason = reason).into_owned());
-        cx.notify();
-    }
-
-    /// The window's notice line (an action that failed), if any.
-    pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
+        let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
+        say_failed("shell-dm-failed", said, cx);
     }
 
     /// The open centre view (Threads, Later, Scheduled, ...), if any.
@@ -7182,7 +7182,6 @@ impl Render for RootView {
                 .child(titlebar::column(screen.clone()))
                 .into_any_element();
         }
-        let banner_line = cx.global::<ConfigBanner>().line();
         self.sync_call_bar(cx);
 
         let items = self.rail_items(cx);
@@ -7526,11 +7525,7 @@ impl Render for RootView {
                 )
                 .priority(1),
             );
-        } else if let Some(update) = update_notice {
-            banner_el = Some(crate::update_banner::update_banner(cx, &update).into_any_element());
         } else if let Some(line) = message_line {
-            banner_el = Some(dismissable(line));
-        } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
         }
         if update_card.is_none() {
@@ -7730,11 +7725,6 @@ impl Render for RootView {
                 cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
             )
             .children(titlebar_bar)
-            .children(
-                self.notice
-                    .as_deref()
-                    .map(|n| error_strip(colors, tokens.danger_soft, n)),
-            )
             .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
             .children(
                 self.call_bar
