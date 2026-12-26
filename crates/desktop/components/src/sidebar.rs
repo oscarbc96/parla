@@ -278,6 +278,11 @@ type RowKey = (SidebarSection, ConversationId);
 pub trait SidebarSource {
     fn rows(&self, cx: &App) -> Vec<SidebarRow>;
     fn open(&mut self, id: ConversationId, cx: &mut App);
+    /// The host's sync with the server is done: only then are changed unreads
+    /// news that moves (`docs/design/motion.md`). The rail asks the same.
+    fn synced(&self) -> bool {
+        true
+    }
     /// Expands or collapses the "Direct messages" section (the "Show more" row).
     fn toggle_direct_messages(&mut self, _cx: &mut App) {}
     /// Collapses or expands a section (its header was clicked).

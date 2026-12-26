@@ -49,11 +49,14 @@ fn row(n: usize, unread: bool, mentions: u32) -> SidebarRow {
     }
 }
 
-struct Src(Vec<SidebarRow>);
+struct Src(Vec<SidebarRow>, bool);
 
 impl SidebarSource for Src {
     fn rows(&self, _: &App) -> Vec<SidebarRow> {
         self.0.clone()
+    }
+    fn synced(&self) -> bool {
+        self.1
     }
     fn open(&mut self, _: ConversationId, _: &mut App) {}
 }
@@ -61,7 +64,11 @@ impl SidebarSource for Src {
 type Side<'a> = (Entity<Src>, Entity<Sidebar<Src>>, &'a mut VisualTestContext);
 
 fn sidebar(cx: &mut TestAppContext, rows: Vec<SidebarRow>) -> Side<'_> {
-    let src = cx.new(|_| Src(rows));
+    sidebar_at(cx, rows, true)
+}
+
+fn sidebar_at(cx: &mut TestAppContext, rows: Vec<SidebarRow>, synced: bool) -> Side<'_> {
+    let src = cx.new(|_| Src(rows, synced));
     let src2 = src.clone();
     let (view, vcx) = cx.add_window_view(move |_, cx| Sidebar::new(src2, cx));
     vcx.run_until_parked();
@@ -74,6 +81,33 @@ fn set(src: &Entity<Src>, rows: Vec<SidebarRow>, vcx: &mut VisualTestContext) {
         cx.notify();
     });
     vcx.run_until_parked();
+}
+
+/// New rows and a new sync state in one notification, as the last counts of a
+/// sync arrive.
+fn sync_to(src: &Entity<Src>, rows: Vec<SidebarRow>, synced: bool, vcx: &mut VisualTestContext) {
+    src.update(vcx, |s, cx| {
+        (s.0, s.1) = (rows, synced);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+fn assert_still(view: &Entity<Sidebar<Src>>, rows: usize, vcx: &mut VisualTestContext) {
+    for i in 0..rows {
+        assert!(badge(view, i, vcx).is_none(), "row {i} badge moves");
+        assert!(
+            view.read_with(vcx, |v, _| v.label_motion(&id(i))).is_none(),
+            "row {i} label moves"
+        );
+    }
+    assert_no_frames(vcx);
+}
+
+fn many(mentions: impl Fn(usize) -> u32) -> Vec<SidebarRow> {
+    (0..20)
+        .map(|i| row(i, mentions(i) > 0, mentions(i)))
+        .collect()
 }
 
 /// Lets `by` pass frame by frame, as a platform delivers them: no forced
@@ -230,14 +264,85 @@ fn rows_arriving_after_an_empty_sidebar_do_not_animate(cx: &mut TestAppContext) 
     assert_no_frames(vcx);
 }
 
+// Acceptance check 3 on a real startup: read rows from the cache, then the
+// bootstrap with unreads, then the counts that end the first sync.
+#[gpui::test]
+fn the_first_sync_after_a_cache_paint_does_not_animate(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar_at(cx, many(|_| 0), false);
+    sync_to(&src, many(|i| (i % 2) as u32), false, vcx);
+    assert_still(&view, 20, vcx);
+    sync_to(&src, many(|i| (i % 3) as u32), true, vcx);
+    assert_still(&view, 20, vcx);
+    sync_to(
+        &src,
+        many(|i| (i % 3) as u32 + u32::from(i == 0)),
+        true,
+        vcx,
+    );
+    assert!(badge(&view, 0, vcx).is_some(), "a live unread moves");
+    assert!(view.read_with(vcx, |v, _| v.label_motion(&id(0))).is_some());
+}
+
+#[gpui::test]
+fn a_sync_ending_with_no_row_change_still_opens_motion(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar_at(cx, vec![row(1, false, 0)], false);
+    sync_to(&src, vec![row(1, false, 0)], true, vcx);
+    set(&src, vec![row(1, true, 1)], vcx);
+    assert!(badge(&view, 1, vcx).is_some());
+}
+
+#[gpui::test]
+fn a_reconnect_catching_up_many_rows_does_not_animate(cx: &mut TestAppContext) {
+    init(cx);
+    let (src, view, vcx) = sidebar(cx, many(|_| 0));
+    sync_to(&src, many(|_| 0), false, vcx);
+    sync_to(&src, many(|_| 2), false, vcx);
+    assert_still(&view, 20, vcx);
+    sync_to(&src, many(|_| 3), true, vcx);
+    assert_still(&view, 20, vcx);
+    set(&src, many(|i| 3 + u32::from(i == 4)), vcx);
+    assert!(badge(&view, 4, vcx).is_some());
+}
+
+// A cleared badge leaves the layout of a row that never had one: no empty
+// child holds the row's gap.
+#[gpui::test]
+fn a_cleared_badge_leaves_no_gap(cx: &mut TestAppContext) {
+    init(cx);
+    let drafted = |n: usize, mentions: u32| {
+        let mut r = row(n, true, mentions);
+        if let SidebarRow::Conversation { draft, .. } = &mut r {
+            *draft = true;
+        }
+        r
+    };
+    let (src, view, vcx) = sidebar(cx, vec![drafted(1, 2), drafted(2, 0)]);
+    set(&src, vec![drafted(1, 0), drafted(2, 0)], vcx);
+    assert!(badge(&view, 1, vcx).is_some());
+    play(vcx, past(DURATION_FAST));
+    let mut at = |s: &'static str| vcx.debug_bounds(s).expect(s);
+    let (cleared, plain) = (at("sidebar-label-0"), at("sidebar-label-1"));
+    assert_eq!(cleared.left(), plain.left());
+    assert_eq!(cleared.size.width, plain.size.width, "the name");
+    assert_eq!(
+        at("sidebar-draft-icon-0").left(),
+        at("sidebar-draft-icon-1").left(),
+        "the trailing mark"
+    );
+}
+
 struct RailHost {
     items: Vec<RailItem>,
+    loaded: bool,
     motion: RailMotion,
 }
 
 impl Render for RailHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.motion.sync(&self.items, &|_| true, cx);
+        let loaded = self.loaded;
+        self.motion.sync(&self.items, &|_| loaded, cx);
         let actions = RailActions {
             scroll: Default::default(),
             a11y: false,
@@ -287,6 +392,7 @@ fn rail(
 ) -> (Entity<RailHost>, &mut VisualTestContext) {
     let (view, vcx) = cx.add_window_view(move |_, _| RailHost {
         items: start,
+        loaded: true,
         motion: RailMotion::default(),
     });
     vcx.run_until_parked();
@@ -375,4 +481,45 @@ fn a_rail_that_starts_with_unreads_does_not_animate(cx: &mut TestAppContext) {
     let (view, vcx) = rail(cx, items(7, true));
     assert!(rail_badge(&view, vcx).is_none());
     assert_no_frames(vcx);
+}
+
+fn sync_rail(
+    view: &Entity<RailHost>,
+    to: Vec<RailItem>,
+    loaded: bool,
+    vcx: &mut VisualTestContext,
+) {
+    view.update(vcx, |v, cx| {
+        (v.items, v.loaded) = (to, loaded);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_rail_holds_still_until_the_sync_ends(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, vcx) = rail(cx, items(0, false));
+    for (mentions, loaded) in [(0, false), (4, false), (6, true)] {
+        sync_rail(&view, items(mentions, mentions > 0), loaded, vcx);
+        assert!(rail_badge(&view, vcx).is_none());
+        assert_no_frames(vcx);
+    }
+    sync_rail(&view, items(7, true), true, vcx);
+    assert!(rail_badge(&view, vcx).is_some(), "a live mention moves");
+}
+
+#[gpui::test]
+fn a_rail_badge_does_not_outlive_its_workspace(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, vcx) = rail(cx, items(0, false));
+    set_rail(&view, items(2, true), vcx);
+    assert!(rail_badge(&view, vcx).is_some());
+    sync_rail(&view, items(2, true), false, vcx);
+    assert!(rail_badge(&view, vcx).is_none(), "not loaded");
+    sync_rail(&view, items(2, true), true, vcx);
+    set_rail(&view, items(3, true), vcx);
+    assert!(rail_badge(&view, vcx).is_some());
+    set_rail(&view, vec![], vcx);
+    assert!(rail_badge(&view, vcx).is_none(), "removed");
 }

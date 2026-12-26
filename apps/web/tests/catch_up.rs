@@ -1127,3 +1127,28 @@ fn overlapping_reconnects_run_one_catch_up_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(stored(&*store).len(), 23);
     assert!(gaps(&*store).is_empty());
 }
+
+/// The sidebar's motion waits for the counts of each sync, the first and every
+/// reconnect's (`docs/design/motion.md`).
+#[gpui::test]
+fn the_session_is_synced_only_once_the_counts_are_in(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    keep(&*store, run(1, 3));
+    let fake = server(run(1, 3));
+    fake.hold(Op::Counts);
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    let synced = |cx: &TestAppContext| s.read_with(cx, |s, _| components::SidebarSource::synced(s));
+    assert!(!synced(cx), "the counts have not answered");
+    fake.release();
+    cx.run_until_parked();
+    assert!(synced(cx));
+
+    fake.hold(Op::Counts);
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert!(!synced(cx), "catching up");
+    fake.release();
+    cx.run_until_parked();
+    assert!(synced(cx));
+}

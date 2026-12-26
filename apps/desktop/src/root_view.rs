@@ -2380,6 +2380,12 @@ impl RootView {
         self.ready.as_ref().map(|r| &r.sidebar)
     }
 
+    /// The rail badges that are moving (a test hook).
+    #[doc(hidden)]
+    pub fn rail_motion(&self) -> &components::badge_motion::RailMotion {
+        &self.rail_motion
+    }
+
     pub fn session(&self) -> Option<&Entity<WorkspaceSession>> {
         self.ready.as_ref().map(|r| &r.session)
     }
