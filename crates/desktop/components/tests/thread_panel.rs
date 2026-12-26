@@ -986,3 +986,75 @@ fn a_docked_thread_panel_shows_toasts_above_its_composer(cx: &mut TestAppContext
         "never covers the composer"
     );
 }
+
+/// The replies loaded again, the second one now carrying `count` thumbs-up
+/// (none at 0): what a refetch brings.
+fn refetched(count: u32) -> Input {
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.reply_count = 2;
+    let mut r2 = msg("C1", "1200.000001", "second reply");
+    r2.thread_root = Some(root.id.ts.clone());
+    r2.author = Some(uid("u3"));
+    if count > 0 {
+        r2.reactions = Arc::from(vec![domain::Reaction {
+            emoji: thumbs(),
+            count,
+            users: Arc::from(vec![uid("u2")]),
+            me: false,
+        }]);
+    }
+    Input::RepliesLoaded {
+        root: root_id(),
+        page: HistoryPage {
+            messages: vec![root, r2],
+            has_more: false,
+            thread_read: None,
+        },
+    }
+}
+
+fn thumbs() -> EmojiRef {
+    EmojiRef {
+        shortcode: "thumbsup".into(),
+        unicode: Some("\u{1F44D}".into()),
+        skin_tone: None,
+    }
+}
+
+fn apply(src: &Entity<Src>, vcx: &mut VisualTestContext, input: Input) {
+    src.update(vcx, |s, cx| {
+        reduce(&mut s.state, input);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui::test]
+fn refetched_thread_reactions_animate_nothing(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = panel(cx);
+    for count in [1, 3, 0] {
+        apply(&src, vcx, refetched(count));
+        assert!(vcx.debug_bounds("reaction-count-old-thumbsup").is_none());
+        assert!(vcx.debug_bounds("reaction-out-thumbsup").is_none());
+        common::assert_no_frames(vcx);
+    }
+    apply(&src, vcx, refetched(1));
+    apply(
+        &src,
+        vcx,
+        Input::Provider(domain::ProviderEvent::ReactionChanged {
+            id: mid("C1", "1200.000001"),
+            emoji: thumbs(),
+            user: uid("u3"),
+            added: true,
+        }),
+    );
+    assert!(
+        vcx.debug_bounds("reaction-count-old-thumbsup").is_some(),
+        "a live change still moves"
+    );
+}

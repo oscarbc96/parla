@@ -80,8 +80,49 @@ fn with_thumbs(ts: &str) -> Message {
     m
 }
 
-/// Two messages, each already carrying one thumbs-up by someone else.
-fn setup(cx: &mut TestAppContext) -> Rig<'_> {
+fn history(messages: Vec<Message>) -> Input {
+    Input::HistoryLoaded {
+        conversation: cid("C1"),
+        page: HistoryPage {
+            messages,
+            has_more: false,
+            thread_read: None,
+        },
+    }
+}
+
+/// The two messages as the store kept them.
+fn painted() -> Input {
+    Input::CacheLoaded {
+        conversations: Vec::new(),
+        members: Vec::new(),
+        conversation: Some(cid("C1")),
+        messages: vec![with_thumbs(FIRST), with_thumbs(SECOND)],
+    }
+}
+
+/// The same two messages with what changed while away: a higher count and a
+/// new pill on the first, the pill gone from the second.
+fn changed_page() -> Input {
+    let mut first = with_thumbs(FIRST);
+    first.reactions = Arc::from(vec![
+        Reaction {
+            emoji: thumbs(),
+            count: 3,
+            users: Arc::from(vec![uid("u2"), uid("u3"), uid("u4")]),
+            me: false,
+        },
+        Reaction {
+            emoji: eyes(),
+            count: 1,
+            users: Arc::from(vec![uid("u2")]),
+            me: false,
+        },
+    ]);
+    history(vec![first, msg("C1", SECOND, "hi")])
+}
+
+fn open(cx: &mut TestAppContext, first: Input) -> Rig<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -90,17 +131,7 @@ fn setup(cx: &mut TestAppContext) -> Rig<'_> {
     state.self_user = Some(uid("u1"));
     state.members.insert(uid("u1"), member("u1", "Alice"));
     state.members.insert(uid("u2"), member("u2", "Bob"));
-    reduce(
-        &mut state,
-        Input::HistoryLoaded {
-            conversation: cid("C1"),
-            page: HistoryPage {
-                messages: vec![with_thumbs(FIRST), with_thumbs(SECOND)],
-                has_more: false,
-                thread_read: None,
-            },
-        },
-    );
+    reduce(&mut state, first);
     let src = cx.new(|_| Src {
         state,
         caps: Capabilities::default(),
@@ -112,14 +143,31 @@ fn setup(cx: &mut TestAppContext) -> Rig<'_> {
     Rig { src, view, vcx }
 }
 
+/// Two messages, each already carrying one thumbs-up by someone else.
+fn setup(cx: &mut TestAppContext) -> Rig<'_> {
+    open(cx, history(vec![with_thumbs(FIRST), with_thumbs(SECOND)]))
+}
+
 impl Rig<'_> {
-    fn event(&mut self, ev: ProviderEvent) {
+    fn input(&mut self, input: Input) {
         self.src.update(self.vcx, |s, cx| {
-            reduce(&mut s.state, Input::Provider(ev));
+            reduce(&mut s.state, input);
             cx.notify();
         });
         self.vcx.run_until_parked();
         self.draw();
+    }
+
+    fn event(&mut self, ev: ProviderEvent) {
+        self.input(Input::Provider(ev));
+    }
+
+    /// Nothing moves and nothing asks for a frame.
+    fn assert_still(&mut self) {
+        assert_eq!(self.animating(), vec![]);
+        assert!(!self.drawn("reaction-count-old-thumbsup"));
+        assert!(!self.drawn("reaction-out-thumbsup"));
+        assert_no_frames(self.vcx);
     }
 
     fn react(&mut self, ts: &str, emoji: EmojiRef, user: &str, added: bool) {
@@ -183,6 +231,52 @@ fn loading_existing_reactions_animates_nothing(cx: &mut TestAppContext) {
     let mut r = setup(cx);
     assert_eq!(r.animating(), vec![]);
     assert_no_frames(r.vcx);
+}
+
+#[gpui::test]
+fn a_page_that_lands_over_painted_rows_animates_nothing(cx: &mut TestAppContext) {
+    let mut r = open(cx, painted());
+    r.draw();
+    r.input(changed_page());
+    r.assert_still();
+    r.react(FIRST, thumbs(), "u5", true);
+    assert_eq!(
+        r.animating(),
+        vec![(mid("C1", FIRST), "thumbsup".to_string())]
+    );
+}
+
+#[gpui::test]
+fn a_refetch_over_loaded_rows_animates_nothing(cx: &mut TestAppContext) {
+    let mut r = setup(cx);
+    r.input(changed_page());
+    r.assert_still();
+    r.react(FIRST, eyes(), "u5", true);
+    assert!(
+        r.drawn("reaction-count-old-eyes"),
+        "a live change still moves"
+    );
+}
+
+#[gpui::test]
+fn a_page_that_changes_nothing_does_not_hush_the_next_change(cx: &mut TestAppContext) {
+    let mut r = setup(cx);
+    r.input(history(vec![with_thumbs(FIRST), with_thumbs(SECOND)]));
+    r.react(SECOND, thumbs(), "u3", true);
+    assert!(r.drawn("reaction-count-old-thumbsup"));
+}
+
+#[gpui::test]
+fn only_the_count_crossfades_not_the_glyph(cx: &mut TestAppContext) {
+    let mut r = setup(cx);
+    r.react(SECOND, thumbs(), "u3", true);
+    let moving = r
+        .vcx
+        .debug_bounds("reaction-glyph-thumbsup")
+        .expect("glyph drawn on its own");
+    r.advance(DURATION_FAST / 2);
+    let halfway = r.vcx.debug_bounds("reaction-glyph-thumbsup");
+    assert_eq!(halfway.map(|b| b.origin), Some(moving.origin));
 }
 
 #[gpui::test]
