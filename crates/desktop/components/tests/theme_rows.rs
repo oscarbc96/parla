@@ -23,9 +23,12 @@ impl Render for Rows {
                 select_option("menu-option", "Option", true, &colors)
                     .debug_selector(|| "menu-row".to_string()),
             )
+            // The tile fills a row's width, so it sits in one.
             .child(
-                sound_tile(div().id("sound"), "Chime", false, None, &[1, 2, 3], &colors)
-                    .debug_selector(|| "setting-row".to_string()),
+                div().flex().child(
+                    sound_tile(div().id("sound"), "Chime", false, None, &[1, 2, 3], &colors)
+                        .debug_selector(|| "setting-row".to_string()),
+                ),
             )
     }
 }
