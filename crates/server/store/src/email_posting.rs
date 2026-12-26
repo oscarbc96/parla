@@ -204,16 +204,18 @@ impl SqliteStorage {
         })
     }
 
-    /// An admin sees every live address of the workspace, a member their own.
+    /// An admin with the `admin` scope sees every live address of the
+    /// workspace, everyone else their own.
     pub fn list_email_addresses(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         conv: Option<&str>,
     ) -> Result<Vec<EmailAddressRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
-            let admin = is_admin(&role);
+            let admin = super::automation::administers(&role, admin);
             let mut st = c.prepare(&format!(
                 "SELECT {ROW_COLS} FROM email_addresses
                  WHERE workspace = ?1 AND revoked = 0 AND (?2 = 1 OR created_by = ?3)
@@ -229,14 +231,20 @@ impl SqliteStorage {
         })
     }
 
-    /// The creator or an admin revokes; anyone else does not see the address.
-    pub fn revoke_email_address(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
+    /// The creator or an admin with the `admin` scope revokes; anyone else does not see the address.
+    pub fn revoke_email_address(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let role = ops::require_ws_member(t.conn, ws, actor)?;
             let row = find(t.conn, id)?
                 .filter(|r| r.workspace == ws)
                 .ok_or_else(|| StoreError::NotFound("email address".into()))?;
-            if row.created_by != actor && !is_admin(&role) {
+            if row.created_by != actor && !super::automation::administers(&role, admin) {
                 return Err(StoreError::NotFound("email address".into()));
             }
             // Nothing needs a revoked address: its row and its remembered

@@ -650,6 +650,26 @@ async fn continue_page(
                 &authz_digest(authz),
             ));
         }
+        // An install hands over the bot's token, and the page has no `admin`
+        // scope to ask for: only the member who holds the install replaces it.
+        let (ws, u, cid2) = (c.workspace.clone(), user.to_owned(), cid.clone());
+        let Ok(taken) = st
+            .read(org, move |s| sql(s).installed_by_other(&ws, &u, &cid2))
+            .await
+        else {
+            return server_error();
+        };
+        if taken {
+            let html = ui::installed_page(
+                &fl.ctx(),
+                csrf,
+                &who,
+                &c.name,
+                &wsname,
+                &authz_digest(authz),
+            );
+            return respond(StatusCode::FORBIDDEN, html, None);
+        }
         let scopes: Vec<&str> = authz.scope.split_whitespace().collect();
         return ok_page(ui::consent_page(
             &fl.ctx(),
@@ -1003,6 +1023,27 @@ pub async fn continue_post(
             if let Some(cid) = authz.client.clone() {
                 let u2 = user.clone();
                 let grant = !authz.user_scopes.is_empty();
+                // Installed by someone else since the page was shown: say so.
+                if !grant {
+                    let (u3, cid3) = (user.clone(), cid.clone());
+                    let taken = st
+                        .read(&org, move |s| {
+                            let s = sql(s);
+                            match s.client_by_id(&cid3)? {
+                                Some(c) => s.installed_by_other(&c.workspace, &u3, &cid3),
+                                None => Ok(false),
+                            }
+                        })
+                        .await;
+                    match taken {
+                        Ok(true) => {
+                            return continue_page(&st, &org, &sess.s.csrf, &user, &fl, &authz)
+                                .await;
+                        }
+                        Ok(false) => {}
+                        Err(_) => return server_error(),
+                    }
+                }
                 let allowed = match st.read(&org, move |s| sql(s).client_by_id(&cid)).await {
                     // A user token: the workspace setting and the member's
                     // own membership decide, not the install permission.

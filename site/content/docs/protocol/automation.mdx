@@ -24,10 +24,11 @@ avatar_file? }` returns `201` with the bot. Workspace owners and admins may
   not. A taken handle is `409 conflict`. At most 100 live bots per workspace
   (`413 too_large`).
 - **Reading and changing.** `GET /bots` pages the bots the caller manages
-  (`{ items, next_cursor }`; admins see all, a member sees the ones they
-  own); `GET /bots/{id}`; `PATCH /bots/{id}` with `display_name`,
+  (`{ items, next_cursor }`; admins with the `admin` scope see all, anyone
+  else the ones they own); `GET /bots/{id}`; `PATCH /bots/{id}` with `display_name`,
   `description`, `avatar_file` (`null` clears). The owner and workspace
-  admins manage a bot; anyone else gets `404`. `DELETE /bots/{id}` removes
+  admins with the `admin` scope manage a bot; anyone else, an admin without the
+  scope included, gets `404`. `DELETE /bots/{id}` removes
   it (`204`): its tokens are revoked and its sockets closed with `4003`,
   its commands and subscriptions are removed, it leaves every conversation,
   and the member becomes deactivated (`member_updated`). Its old messages
@@ -45,7 +46,7 @@ name, scopes?, expires_in_s? }` (without `scopes`: every named scope of
   never carries `admin` (`400`). At most 10 live tokens per bot. Only the bot's
   **owner** mints or rotates tokens (an admin who is not the owner gets `403`):
   an admin could otherwise read private conversations through the bot. Admins
-  may list and revoke tokens, deactivate or delete the bot, or take it over.
+  with the `admin` scope may list and revoke tokens, deactivate or delete the bot, or take it over.
 - **Owner leaves.** When a bot's owner is deactivated or removed from the
   workspace, the bot's tokens are revoked, its subscriptions are disabled, its
   sockets are closed (`4003`) and the bot member is deactivated (`deactivated:
@@ -77,13 +78,13 @@ true`). An admin can `POST /bots/{id}/takeover` (`200`, the bot): the admin
 
 - **Registering.** `POST /commands` with `{ name, description, usage?, bot? }`
   returns `201` with `{ name, description, usage, builtin: false, bot,
-created }`. A bot token registers for itself; an owner or admin names the
-  `bot`. `name` is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`, starting
+created }`. A bot token registers for itself; its owner, or an admin
+  with the `admin` scope, names the `bot`. `name` is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`, starting
   with a letter or digit, case-folded to lower case, and unique in the
   workspace (`409 conflict`; a built-in name is always `409`). `description`
   is 1 to 200 characters, `usage` at most 100 (for example `<when> <text>`).
   At most 50 commands per bot. `DELETE /commands/{name}` (`204`) is for the
-  bot that owns it and for admins. Registering or removing sends
+  bot that owns it, the bot's owner and admins with the `admin` scope. Registering or removing sends
   `commands_changed` to the workspace.
 - **Listing.** `GET /commands` returns `{ items }` of `{ name, description,
 usage, builtin, bot? }`, built-ins included, sorted by name, for client
@@ -173,12 +174,14 @@ A bot learns what happens in two ways, which it may combine.
      subscription `{ id, bot, url, events, state: "active", failures, dropped,
 created, secret }`; `secret` (`whsec_` and 43 random characters) is shown
      only now and on rotation.
-   - **Managing.** `GET /subscriptions` (the bot's own, or all for admins),
+   - **Managing.** `GET /subscriptions` (the bot's own; for an
+     administrator all of them with the `admin` scope, without it those of the
+     bots they own, and any other subscription is `404 not_found`),
      `PATCH /subscriptions/{id}` with `events`, `url` (verified again) or
      `enabled: true` (re-enables a disabled subscription, resets `failures`) or
      `enabled: false` (disables it and empties its queue; any workspace admin
-     or the bot itself may, while editing or enabling stays with the bot's
-     owner and the bot),
+     with the `admin` scope, the bot's owner or the bot itself may, while
+     editing or enabling stays with the bot's owner and the bot),
      `DELETE /subscriptions/{id}` (`204`) and `POST /subscriptions/{id}/rotate`
      (new secret, old one invalid at once). `state` is `active` or `disabled`.
    - **Delivery.** One request per event: `POST` with `Content-Type:
@@ -365,11 +368,12 @@ deliveries use the queue, retries, signing and budgets of [§9.9.3](/docs/protoc
 An app asks to unfurl links on domains an admin approved.
 
 - `PUT /bots/{id}/link-domains` with `{ domains }` replaces the app's domains
-  (the bot itself, its owner or an admin; at most 10, else `413`). A domain is
+  (the bot itself, its owner or an admin with the `admin` scope; at most 10, else
+  `413`). A domain is
   a plain lower-case host name of two or more labels (`docs.example.com`; no
   wildcard, port, scheme or address, else `400`). A new domain is
   `approved` at once when an admin whose token has the `admin` scope writes the
-  list; any other (an admin's `chat` session included) waits as `pending` until
+  list; any other (the owner's `chat` session, an admin's included) waits as `pending` until
   an admin calls `POST /bots/{id}/link-domains/{domain}/approve` (`403` for
   anyone else, and without the scope). A domain already in the list keeps its
   state.

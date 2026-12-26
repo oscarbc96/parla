@@ -1384,7 +1384,7 @@ pub(crate) fn create_user_group(
     req: CreateUserGroup,
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     if !valid_group_handle(&req.handle) {
         return Err(bad(
             "handle is 1 to 32 characters of a to z, 0 to 9, . _ and -",
@@ -1422,7 +1422,7 @@ pub(crate) fn patch_user_group(
     p: PatchUserGroup,
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     if let Some(h) = &p.handle {
         if !valid_group_handle(h) {
@@ -1491,7 +1491,7 @@ pub(crate) fn add_user_group_members(
     add: &[Id],
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     let mut ids = cur.member_ids.clone();
     ids.extend(add.iter().cloned());
@@ -1511,8 +1511,9 @@ pub(crate) fn remove_user_group_member(
     actor: &str,
     id: &str,
     user: &str,
+    admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     let n = tx.conn.execute(
         "DELETE FROM user_group_members WHERE \"group\" = ?1 AND user = ?2",
@@ -1525,8 +1526,14 @@ pub(crate) fn remove_user_group_member(
     user_group_for(tx.conn, ws, id, actor)
 }
 
-pub(crate) fn delete_user_group(tx: &mut Tx, ws: &str, actor: &str, id: &str) -> Result<()> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+pub(crate) fn delete_user_group(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    id: &str,
+    admin_ok: bool,
+) -> Result<()> {
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     user_group(tx.conn, ws, id)?;
     tx.conn
         .execute("DELETE FROM user_group_members WHERE \"group\" = ?1", [id])?;
@@ -1906,12 +1913,19 @@ impl SqliteStorage {
         actor: &str,
         id: &str,
         user: &str,
+        admin_ok: bool,
     ) -> Result<Committed<UserGroup>> {
-        self.write(|t| remove_user_group_member(t, ws, actor, id, user))
+        self.write(|t| remove_user_group_member(t, ws, actor, id, user, admin_ok))
     }
 
-    pub fn delete_user_group(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
-        self.write(|t| delete_user_group(t, ws, actor, id))
+    pub fn delete_user_group(
+        &self,
+        ws: &str,
+        actor: &str,
+        id: &str,
+        admin_ok: bool,
+    ) -> Result<Committed<()>> {
+        self.write(|t| delete_user_group(t, ws, actor, id, admin_ok))
     }
 
     pub fn set_deactivated(

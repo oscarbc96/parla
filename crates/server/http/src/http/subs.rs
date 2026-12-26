@@ -87,10 +87,11 @@ pub async fn create(
     workspace_role(&st, &auth, &w).await?;
     check_events(&auth, &req.events)?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let (w2, bot) = (w.clone(), req.bot.clone());
     let bot = st
         .read(&auth.org, move |s| {
-            sql(s).subscription_bot(&w2, &u, bot.as_deref())
+            sql(s).subscription_bot(&w2, &u, admin, bot.as_deref())
         })
         .await?;
     let secret = new_secret();
@@ -114,8 +115,9 @@ pub async fn list(
 ) -> ApiResult<Json<Value>> {
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_subscriptions(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_subscriptions(&w, &u, admin))
         .await?;
     Ok(Json(
         json!({ "items": rows.iter().map(|r| r.json()).collect::<Vec<_>>() }),
@@ -144,9 +146,12 @@ pub async fn patch(
         check_events(&auth, e)?;
     }
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let (w2, u2, i2) = (w.clone(), u.clone(), id.clone());
     let current = st
-        .read(&auth.org, move |s| sql(s).get_subscription(&w2, &u2, &i2))
+        .read(&auth.org, move |s| {
+            sql(s).get_subscription(&w2, &u2, admin, &i2)
+        })
         .await?;
     if let Some(url) = &req.url {
         verify_url(&st, url, &current.secret).await?;
@@ -156,6 +161,7 @@ pub async fn patch(
             sql(s).patch_subscription(
                 &w,
                 &u,
+                admin,
                 &id,
                 req.events.as_deref(),
                 req.url.as_deref(),
@@ -174,8 +180,11 @@ pub async fn delete(
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
-    st.read(&auth.org, move |s| sql(s).delete_subscription(&w, &u, &id))
-        .await?;
+    let admin = auth.has_scope("admin");
+    st.read(&auth.org, move |s| {
+        sql(s).delete_subscription(&w, &u, admin, &id)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -187,11 +196,12 @@ pub async fn rotate(
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let secret = new_secret();
     let s2 = secret.clone();
     let row = st
         .read(&auth.org, move |s| {
-            sql(s).rotate_subscription(&w, &u, &id, &s2)
+            sql(s).rotate_subscription(&w, &u, admin, &id, &s2)
         })
         .await?;
     let mut body = row.json();

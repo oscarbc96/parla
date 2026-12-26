@@ -252,8 +252,11 @@ no cambia nada:
 
 Cada clave de `policies.can` de [§7.2](/es/docs/protocol/workspace/#bootstrap) es el rol de la persona
 comparado con el nivel de su permiso (más los fijos `post`, `upload`, `delete_any`,
-`manage_workspace` y `edit_own`). Un cambio en una regla envía `policies_changed`
-a cada miembro, con las políticas de ese miembro. Cada ruta aplica su política:
+`manage_workspace` y `edit_own`). Para `create_webhooks`, `manage_user_groups` y
+`set_conversation_retention`, un administrador cuyo token no tiene el ámbito `admin`
+cuenta como un miembro, así que la clave dice lo que hará la llamada. Un cambio en
+una regla envía `policies_changed` a cada miembro, con las políticas de ese miembro
+tal como las ve el token de la conexión. Cada ruta aplica su política:
 `403 forbidden` con `detail.policy` nombrando la clave (`edit_own` y `delete_own`
 para los mensajes). Una política que un servidor fija por otros motivos no se ve
 afectada.

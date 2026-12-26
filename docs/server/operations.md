@@ -957,7 +957,16 @@ made without scopes gets every named scope except `users_email_read`,
 scope. Administration needs the `admin` scope besides the role: since this
 release a personal token without it can no longer read `/storage` or
 `/link-domains`, approve a link domain, change automatic replies or take over a
-bot or a workflow. The link domains it adds to an app wait for approval, and it
+bot or a workflow. The same holds for what other members own: without the scope
+an administrator lists and manages only their own bots, bot tokens, commands,
+workflows, webhooks, invite requests and posting addresses, manages user groups
+only where the `manage_user_groups` policy lets members, and does not replace an
+app another member installed. A browser session never has the scope, so use the
+desktop client or a token with it for these; moderation works from any session.
+To replace an app somebody else installed, uninstall it with the scope and
+install it again (this creates a new bot, which has to be added to its
+conversations again), or ask the person who installed it to reinstall it. The
+link domains it adds to an app wait for approval, and it
 sets a conversation's retention only where the `set_conversation_retention`
 policy lets members. To take scopes away from a bot or an app at once, `PATCH
 /v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH

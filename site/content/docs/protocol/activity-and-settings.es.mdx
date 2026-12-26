@@ -192,12 +192,12 @@ Cuando el permiso de espacio de trabajo `invite_workspace` es `admins` u
 `POST /invite-requests` con `{ email, reason?, channels?: [ids] }` responde `201
 { id, email, reason, channels, requester, state: "pending", created }` (una misma
 dirección es una sola solicitud pendiente por solicitante; `409` si se repite,
-`429` a partir de 10 al día). Los administradores usan
+`429` a partir de 10 al día). Los administradores con el ámbito `admin` usan
 `GET /invite-requests?state=` (`pending` por defecto; `approved`, `denied`, `all`)
 para listar, `POST /invite-requests/{id}/approve` para crear la invitación
 ([§5.8](/es/docs/protocol/authentication/#sessions-and-account-security), enviada por correo cuando el servidor puede enviar correo; la respuesta es la
 solicitud con `invite_id`) y `POST /invite-requests/{id}/deny` (`{ note? }`).
-Los miembros listan solo las suyas. A un token sin `users_email_read` se le
+Los demás listan solo las suyas. A un token sin `users_email_read` se le
 listan las solicitudes sin `email`. El solicitante recibe `invite_request_decided
 { id, state }` (duradero, a ese usuario); los administradores reciben
 `invite_request_added { id }` y `invite_request_decided`. Los miembros a los que

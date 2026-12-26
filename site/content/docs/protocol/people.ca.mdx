@@ -171,8 +171,9 @@ Regles sobre persones.
 - **Grups d'usuaris.** `GET /user-groups` i `GET /user-groups/{id}` són oberts
   als membres. `POST` (`handle`, `name`, `member_ids`), `PATCH` (un
   `member_ids` donat substitueix el conjunt), `DELETE`, `POST .../members`
-  (`user_ids`) i `DELETE .../members/{u}` són per als propietaris i
-  administradors. Un handle segueix les regles del handle del perfil, és únic a
+  (`user_ids`) i `DELETE .../members/{u}` són per a qui permeti el permís
+  `manage_user_groups` (`policies.can`; per defecte propietaris i administradors,
+  que hi necessiten l'àmbit `admin`). Un handle segueix les regles del handle del perfil, és únic a
   l'espai de treball i no és `here`, `channel` ni `everyone` (`409` quan ja és
   pres). Cada canvi envia `user_groups_changed`; les mencions d'un grup es
   resolen als seus membres en el moment de la publicació. Un grup també té una

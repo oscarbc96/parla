@@ -179,11 +179,11 @@ membre que no pot convidar pot demanar-ho: `POST /invite-requests` amb
 `{ email, reason?, channels?: [ids] }` respon `201 { id, email, reason,
 channels, requester, state: "pending", created }` (un correu donat és una sola
 sol·licitud pendent per sol·licitant; `409` en una repetició, `429` passades 10 al dia).
-Els administradors fan `GET /invite-requests?state=` (`pending` per defecte; `approved`,
+Els administradors amb l'àmbit `admin` fan `GET /invite-requests?state=` (`pending` per defecte; `approved`,
 `denied`, `all`) per llistar, `POST /invite-requests/{id}/approve` per crear la
 invitació ([§5.8](/ca/docs/protocol/authentication/#sessions-and-account-security), enviada per correu quan el servidor pot enviar correu; la resposta és la
 sol·licitud amb `invite_id`) i `POST /invite-requests/{id}/deny` (`{ note? }`).
-Els membres només llisten les seves. Un testimoni sense `users_email_read` llista les
+La resta només llista les seves. Un testimoni sense `users_email_read` llista les
 sol·licituds sense `email`. El sol·licitant rep `invite_request_decided { id,
 state }` (durable, a aquell usuari); els administradors reben `invite_request_added { id }` i
 `invite_request_decided`. Els membres que poden convidar directament reben `409`.

@@ -27,10 +27,11 @@ pub struct PageParams {
 
 /// `can.pin`: the policy that lets someone pin and unpin.
 async fn require_pin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<()> {
+    let admin = auth.has_scope("admin");
     workspace_role(st, auth, w).await?;
     let (ws, u) = (w.to_owned(), auth.user().to_owned());
     let p = st
-        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u))
+        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u, admin))
         .await?;
     if p.can("pin") {
         Ok(())

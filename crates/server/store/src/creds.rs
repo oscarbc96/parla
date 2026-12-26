@@ -160,9 +160,7 @@ fn require_hook_owner(
     if h.workspace != ws {
         return Err(StoreError::NotFound("webhook".into()));
     }
-    if h.created_by.as_deref() == Some(actor)
-        || (admin && matches!(role.as_str(), "owner" | "admin"))
-    {
+    if h.created_by.as_deref() == Some(actor) || super::automation::administers(&role, admin) {
         Ok(())
     } else {
         // Another member's webhook is not visible.
@@ -399,11 +397,12 @@ impl SqliteStorage {
         })
     }
 
-    /// An admin sees every webhook of the workspace, a member their own.
-    pub fn list_webhooks(&self, ws: &str, actor: &str) -> Result<Vec<WebhookRow>> {
+    /// An admin with the `admin` scope sees every webhook of the workspace,
+    /// everyone else their own.
+    pub fn list_webhooks(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<WebhookRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
-            let admin = matches!(role.as_str(), "owner" | "admin");
+            let admin = super::automation::administers(&role, admin);
             let ids: Vec<String> = {
                 let mut st = c.prepare(
                     "SELECT h.id FROM webhooks h JOIN conversations cv ON cv.id = h.conversation

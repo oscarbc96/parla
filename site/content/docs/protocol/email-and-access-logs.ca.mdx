@@ -34,11 +34,12 @@ last_used, address }`. `address` (`{random}@{inbound domain}`, una part local
   persona pot tenir com a màxim 50 adreces actives i pot crear-ne deu de cop, i
   després deu per hora (`429 rate_limited`).
 - `GET /email-addresses?conversation=` llista `{ items }` sense l'adreça: un
-  administrador veu totes les adreces actives de l'espai de treball, un membre
+  administrador amb l'àmbit `admin` veu totes les adreces actives de l'espai de
+  treball, qualsevol altre membre
   les seves. `disabled` és `true` després que el creador hagi perdut el dret a
   publicar (més avall); una adreça desactivada es conserva fins que es revoca.
 - `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
-  administrador; qualsevol altre, i un id revocat o desconegut, rep `404`. Una
+  administrador amb l'àmbit `admin`; qualsevol altre, i un id revocat o desconegut, rep `404`. Una
   adreça revocada deixa de funcionar immediatament i el seu lloc queda lliure
   un altre cop; el servidor n'esborra el registre i els Message-ID que
   recordava.

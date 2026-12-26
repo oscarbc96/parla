@@ -83,10 +83,11 @@ pub async fn list(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_bots(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_bots(&w, &u, admin))
         .await?;
     Ok(Json(
         json!({ "items": rows.iter().map(|b| b.json()).collect::<Vec<_>>() }),
@@ -98,10 +99,11 @@ pub async fn get_one(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let b = st
-        .read(&auth.org, move |s| sql(s).get_bot(&w, &u, &id))
+        .read(&auth.org, move |s| sql(s).get_bot(&w, &u, admin, &id))
         .await?;
     Ok(Json(b.json()))
 }
@@ -125,6 +127,7 @@ pub async fn patch(
     P((w, id)): P<(String, String)>,
     Body(req): Body<PatchBot>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     human(&auth)?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
@@ -133,7 +136,7 @@ pub async fn patch(
         let (w2, u2, i2) = (w.clone(), u.clone(), id.clone());
         let r = st
             .commit(&auth.org, move |s| {
-                sql(s).narrow_bot_scopes(&w2, &u2, &i2, &keep)
+                sql(s).narrow_bot_scopes(&w2, &u2, admin, &i2, &keep)
             })
             .await?;
         // A token that lives on with fewer scopes loses its sockets too: they
@@ -147,6 +150,7 @@ pub async fn patch(
             sql(s).patch_bot(
                 &w,
                 &u,
+                admin,
                 &id,
                 req.display_name.as_deref(),
                 req.description.as_deref(),
@@ -162,16 +166,19 @@ pub async fn delete(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     human(&auth)?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let id2 = id.clone();
     let tokens = {
         let (w2, u2, i2) = (w.clone(), u.clone(), id.clone());
-        st.read(&auth.org, move |s| sql(s).list_bot_tokens(&w2, &u2, &i2))
-            .await?
+        st.read(&auth.org, move |s| {
+            sql(s).list_bot_tokens(&w2, &u2, admin, &i2)
+        })
+        .await?
     };
-    st.commit(&auth.org, move |s| sql(s).delete_bot(&w, &u, &id2))
+    st.commit(&auth.org, move |s| sql(s).delete_bot(&w, &u, admin, &id2))
         .await?;
     for t in tokens {
         st.fanout
@@ -224,11 +231,12 @@ pub async fn token_create(
     P((w, id)): P<(String, String)>,
     Body(req): Body<NewToken>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = auth.has_scope("admin");
     human(&auth)?;
     workspace_role(&st, &auth, &w).await?;
     {
         let (w2, u2, i2) = (w.clone(), auth.user().to_owned(), id.clone());
-        st.read(&auth.org, move |s| sql(s).get_bot(&w2, &u2, &i2))
+        st.read(&auth.org, move |s| sql(s).get_bot(&w2, &u2, admin, &i2))
             .await?;
     }
     let requested = req
@@ -261,7 +269,9 @@ pub async fn token_create(
     let u = auth.user().to_owned();
     let row = st
         .read(&auth.org, move |s| {
-            sql(s).create_bot_token(&w, &u, &id, &req.name, &shown, &hash, &scopes, expires)
+            sql(s).create_bot_token(
+                &w, &u, admin, &id, &req.name, &shown, &hash, &scopes, expires,
+            )
         })
         .await?;
     let mut body = pat_json(&row);
@@ -274,10 +284,13 @@ pub async fn token_list(
     auth: Authed,
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_bot_tokens(&w, &u, &id))
+        .read(&auth.org, move |s| {
+            sql(s).list_bot_tokens(&w, &u, admin, &id)
+        })
         .await?;
     Ok(Json(
         json!({ "items": rows.iter().map(pat_json).collect::<Vec<_>>() }),
@@ -289,12 +302,13 @@ pub async fn token_revoke(
     auth: Authed,
     P((w, id, tid)): P<(String, String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     human(&auth)?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let t2 = tid.clone();
     st.read(&auth.org, move |s| {
-        sql(s).revoke_bot_token(&w, &u, &id, &t2)
+        sql(s).revoke_bot_token(&w, &u, admin, &id, &t2)
     })
     .await?;
     // `tokens_revoked` may be queued for the app's subscriptions.
@@ -309,6 +323,7 @@ pub async fn token_rotate(
     auth: Authed,
     P((w, id, tid)): P<(String, String, String)>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     human(&auth)?;
     workspace_role(&st, &auth, &w).await?;
     let token = format!("{}{}", pat::TOKEN_PREFIX, random_token(32));
@@ -318,7 +333,7 @@ pub async fn token_rotate(
     let t2 = tid.clone();
     let row = st
         .read(&auth.org, move |s| {
-            sql(s).rotate_bot_token(&w, &u, &id, &t2, &shown, &hash)
+            sql(s).rotate_bot_token(&w, &u, admin, &id, &t2, &shown, &hash)
         })
         .await?;
     st.fanout

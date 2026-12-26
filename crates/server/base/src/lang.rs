@@ -423,6 +423,18 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "{client} pide que se le añada al espacio de trabajo {workspace} como bot con este acceso:",
         "{client} demana que se l'afegeixi a l'espai de treball {workspace} com a bot amb aquest accés:",
     ),
+    (
+        "p.installed.text",
+        "{client} is already installed in the workspace {workspace}, by someone else. You cannot install it again from this page.",
+        "{client} ya está instalada en el espacio de trabajo {workspace}, por otra persona. No puedes volver a instalarla desde esta página.",
+        "{client} ja està instal·lada a l'espai de treball {workspace}, per una altra persona. No la pots tornar a instal·lar des d'aquesta pàgina.",
+    ),
+    (
+        "p.installed.next",
+        "Ask the person who installed it to install it again. Or an administrator can uninstall it first, in a session with the admin scope (a browser session does not have it), and then install it: the app gets a new bot.",
+        "Pide a quien la instaló que vuelva a instalarla. O bien un administrador puede desinstalarla antes, en una sesión con el ámbito admin (una sesión del navegador no lo tiene), y después instalarla: la aplicación recibe un bot nuevo.",
+        "Demana a qui la va instal·lar que la torni a instal·lar. O bé un administrador la pot desinstal·lar abans, en una sessió amb l'àmbit admin (una sessió del navegador no el té), i després instal·lar-la: l'aplicació rep un bot nou.",
+    ),
     ("p.allow", "Allow", "Permitir", "Permet"),
     ("p.deny", "Deny", "Denegar", "Denega"),
     (
