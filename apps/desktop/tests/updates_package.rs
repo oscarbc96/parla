@@ -91,13 +91,6 @@ fn desktop_tag_carries_its_version() {
 }
 
 #[test]
-fn legacy_client_tags_still_name_their_version_but_v_tags_do_not() {
-    assert_eq!(desktop_tag_version("client-v0.6.0"), Some(version()));
-    // `v0.0.7` and older predate the component tags and are never updates.
-    assert_eq!(desktop_tag_version("v0.6.0"), None);
-}
-
-#[test]
 fn other_tags_are_not_client_releases() {
     for tag in [
         "client-plugin-giphy-v1.0.0",
@@ -105,13 +98,13 @@ fn other_tags_are_not_client_releases() {
         "client-plugins-index",
         "nightly",
         "desktop-v",
-        "client-v",
+        "client-v0.6.0",
+        "v0.6.0",
         "v",
         "0.6.0",
         "desktop-0.6.0",
         "vv0.6.0",
         "desktop-vv0.6.0",
-        "client-vv0.6.0",
         "plugin-v1.0.0",
     ] {
         assert_eq!(desktop_tag_version(tag), None, "{tag}");

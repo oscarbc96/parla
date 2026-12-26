@@ -130,6 +130,51 @@ pub enum Phase {
     Failed(i18n::LocalizedText),
 }
 
+/// What a window shows for a workspace whose start ended with `e`.
+fn start_error_phase(e: &ProviderError) -> Phase {
+    match e {
+        ProviderError::SessionExpired => Phase::Expired,
+        e => Phase::Failed(crate::error_text::provider_error(e)),
+    }
+}
+
+/// An action that failed: an error toast, one per `key`.
+pub(crate) fn say_failed(key: &'static str, said: String, cx: &mut gpui::App) {
+    components::Toasts::upsert(
+        cx,
+        components::Toast::new(components::ToastKind::Error, said).key(key),
+    );
+}
+
+/// What the failed start's Retry button does.
+pub type OnRetry = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// The error strip of a workspace that could not start, with a Retry button
+/// when `on_retry` can start it again.
+pub fn start_failed_strip(
+    cx: &App,
+    text: &str,
+    on_retry: Option<OnRetry>,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = cx.theme().colors();
+    let strip = error_strip(colors, parla_tokens(cx.theme()).danger_soft, text);
+    let Some(on_retry) = on_retry else {
+        return strip;
+    };
+    strip.child(components::controls::on_activate_app(
+        components::controls::compact(components::controls::button(
+            "retry-start",
+            t!(cx, "shell-retry").to_string(),
+            components::controls::ButtonKind::Secondary,
+            true,
+            colors,
+        ))
+        .flex_none()
+        .debug_selector(|| "retry-start".into()),
+        on_retry,
+    ))
+}
+
 /// A visible one-line error strip: danger-soft ground, a bold title then plain
 /// text (split at the first colon), room for an action after it.
 pub fn error_strip(
@@ -696,8 +741,6 @@ pub struct RootView {
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
-    /// A removal that failed, shown above the columns until the next change.
-    notice: Option<String>,
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
@@ -872,7 +915,6 @@ impl RootView {
             focus: cx.focus_handle(),
             rail_focus: cx.focus_handle(),
             registry: registry.clone(),
-            notice: None,
             pending_dm: None,
             pending_group: false,
             account: None,
@@ -986,8 +1028,17 @@ impl RootView {
             workspaces.update(cx, |w, cx| w.start_all(cx));
         }
         this.account = workspaces.read(cx).shown_in(this.window_id).cloned();
-        // Sessions that started before this window existed are shown now.
-        if workspaces.read(cx).sessions().next().is_some() {
+        // Sessions that started, or failed to, before this window existed are
+        // shown now.
+        let settled = {
+            let w = workspaces.read(cx);
+            w.sessions().next().is_some()
+                || this
+                    .account
+                    .as_ref()
+                    .is_some_and(|k| w.start_error(k).is_some())
+        };
+        if settled {
             this.sync_active(window, cx);
         }
         this
@@ -1033,7 +1084,6 @@ impl RootView {
         };
         let covered = covered
             || self.tour.is_some()
-            || self.notice.is_some()
             || self.switcher.is_some()
             || self.status.is_some()
             || self.delete_confirm.is_some()
@@ -1232,14 +1282,17 @@ impl RootView {
                 match e {
                     ProviderError::SessionExpired => {
                         crate::log::info("session expired at start");
-                        self.phase = Phase::Expired;
                     }
-                    e => {
-                        crate::log::error(&format!("start failed: {e}"));
-                        self.phase = Phase::Failed(crate::error_text::provider_error(e));
-                    }
+                    e => crate::log::error(&format!("start failed: {e}")),
                 }
+                self.phase = start_error_phase(e);
                 cx.notify();
+            }
+            WorkspacesEvent::Retrying(key) => {
+                if self.account.as_ref() == Some(key) {
+                    self.phase = Phase::Starting;
+                    cx.notify();
+                }
             }
             WorkspacesEvent::OpenLink(url) => {
                 self.open_link_url(url.clone(), window, cx);
@@ -1275,8 +1328,16 @@ impl RootView {
                 }
             }
             (Some(key), None) => {
+                let failed = self.workspaces.read(cx).start_error(&key);
+                let failed = failed.map(start_error_phase);
+                let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
-                if self.ready.take().is_some() {
+                let left = self.ready.take().is_some();
+                if let Some(phase) = failed {
+                    // Its start ended before this window showed it: nothing
+                    // else will say so.
+                    self.phase = phase;
+                } else if left || switched {
                     self.phase = Phase::Starting;
                 }
             }
@@ -1689,6 +1750,7 @@ impl RootView {
                     name: s.provider_name(),
                     description: s.provider_description(),
                     capabilities: s.provider_capabilities(),
+                    logo: s.provider_logo(),
                 })
                 .collect();
             let ob = cx.new(|cx| Onboarding::new(providers, screen, cx));
@@ -2068,6 +2130,7 @@ impl RootView {
                 name: s.provider_name(),
                 description: s.provider_description(),
                 capabilities: s.provider_capabilities(),
+                logo: s.provider_logo(),
             })
             .collect();
         self.sign_in_window_opening = true;
@@ -2302,14 +2365,14 @@ impl RootView {
         quit: bool,
         cx: &mut Context<Self>,
     ) {
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-removal-failed");
         cx.spawn(async move |this, cx| {
             let result = task.await;
             if quit && result.is_ok() {
                 cx.update(crate::removal::quit);
                 return;
             }
-            this.update(cx, |this, cx| {
+            this.update(cx, |_, cx| {
                 if let Err(e) = result {
                     let text = match &e {
                         crate::providers::RemoveError::Running => {
@@ -2322,7 +2385,8 @@ impl RootView {
                     crate::log::error("removal failed");
                     let l = i18n::gpui::localizer(cx);
                     let why = l.text(&text).into_owned();
-                    this.notice = Some(t!(l, "shell-removal-failed", reason = why).into_owned());
+                    let said = t!(l, "shell-removal-failed", reason = why).into_owned();
+                    say_failed("shell-removal-failed", said, cx);
                 }
                 cx.notify();
             })
@@ -2942,7 +3006,7 @@ impl RootView {
         }
         // The composer runs `composer::Cancel` first and only propagates when it
         // has nothing to close. The timeline's own Escape handlers (actions menu,
-        // "Remind me" presets, inline edit) are key-down listeners that run after
+        // "Remind me" presets) are key-down listeners that run after
         // key bindings: leave the key to them while one is open, and act only
         // when the timeline root itself holds the focus.
         let timeline = chat.timeline.read(cx);
@@ -3599,11 +3663,11 @@ impl RootView {
     ) {
         if !session.read(cx).state().caps.open_direct {
             let l = i18n::gpui::localizer(cx);
-            self.notice = Some(t!(l, "shell-dm-unsupported", person = name).into_owned());
-            cx.notify();
+            let said = t!(l, "shell-dm-unsupported", person = name).into_owned();
+            say_failed("shell-dm-failed", said, cx);
             return;
         }
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-dm-failed");
         self.pending_dm = Some((ws, u.clone(), name));
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
@@ -3753,13 +3817,8 @@ impl RootView {
         };
         let l = i18n::gpui::localizer(cx);
         let reason = why.to_string();
-        self.notice = Some(t!(l, "shell-dm-failed", person = name, reason = reason).into_owned());
-        cx.notify();
-    }
-
-    /// The window's notice line (an action that failed), if any.
-    pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
+        let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
+        say_failed("shell-dm-failed", said, cx);
     }
 
     /// The open centre view (Threads, Later, Scheduled, ...), if any.
@@ -6772,22 +6831,40 @@ impl RootView {
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(expiry_banner(cx, &self.expired_workspace_name(cx), {
-                    let this = cx.entity();
-                    move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
-                }))
-                .into_any_element(),
-            (Phase::Failed(msg), _) => div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .child(error_strip(
-                    &colors,
-                    parla_tokens(cx.theme()).danger_soft,
-                    &i18n::gpui::localizer(cx).text(msg),
+                // No session ever ran, so there is nothing cached to read.
+                .child(expiry_banner(
+                    cx,
+                    &self.expired_workspace_name(cx),
+                    false,
+                    {
+                        let this = cx.entity();
+                        move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
+                    },
                 ))
-                .child(message(&t!(cx, "shell-start-failed")))
                 .into_any_element(),
+            (Phase::Failed(msg), _) => {
+                // Only a failed start can be started again (not an unknown
+                // provider or a failed removal).
+                let retry = self
+                    .account
+                    .clone()
+                    .filter(|k| self.workspaces.read(cx).start_error(k).is_some())
+                    .map(|key| {
+                        let workspaces = self.workspaces.clone();
+                        Box::new(move |_: &mut Window, cx: &mut App| {
+                            workspaces.update(cx, |w, cx| w.retry(&key, cx));
+                        }) as OnRetry
+                    });
+                let l = i18n::gpui::localizer(cx);
+                let text = l.text(msg);
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .child(start_failed_strip(cx, &text, retry))
+                    .child(message(&t!(cx, "shell-start-failed")))
+                    .into_any_element()
+            }
             (Phase::Ready, Some(r)) => {
                 let expired = r.session.read(cx).state().session == Session::Expired;
                 let mut col = div().flex().flex_col().flex_1().min_w_0().h_full();
@@ -6832,7 +6909,14 @@ impl RootView {
                     } else {
                         name
                     };
-                    col = col.child(expiry_banner(cx, &name, {
+                    let cached = r
+                        .session
+                        .read(cx)
+                        .state()
+                        .windows
+                        .values()
+                        .any(|w| !w.is_empty());
+                    col = col.child(expiry_banner(cx, &name, cached, {
                         let this = cx.entity();
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));
@@ -7172,7 +7256,6 @@ impl Render for RootView {
                 .child(titlebar::column(screen.clone()))
                 .into_any_element();
         }
-        let banner_line = cx.global::<ConfigBanner>().line();
         self.sync_call_bar(cx);
 
         let items = self.rail_items(cx);
@@ -7527,11 +7610,7 @@ impl Render for RootView {
                 )
                 .priority(1),
             );
-        } else if let Some(update) = update_notice {
-            banner_el = Some(crate::update_banner::update_banner(cx, &update).into_any_element());
         } else if let Some(line) = message_line {
-            banner_el = Some(dismissable(line));
-        } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
         }
         if update_card.is_none() {
@@ -7731,11 +7810,6 @@ impl Render for RootView {
                 cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
             )
             .children(titlebar_bar)
-            .children(
-                self.notice
-                    .as_deref()
-                    .map(|n| error_strip(colors, tokens.danger_soft, n)),
-            )
             .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
             .children(
                 self.call_bar

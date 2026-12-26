@@ -29,8 +29,8 @@ fn about_links_website_docs_source_release_notes_and_licences() {
             "Third-party licences"
         ]
     );
-    assert_eq!(links[0].1, "https://oscarbc96.github.io/parla/");
-    assert_eq!(links[1].1, "https://oscarbc96.github.io/parla/docs/");
+    assert_eq!(links[0].1, "https://justparla.com/");
+    assert_eq!(links[1].1, "https://justparla.com/docs/");
     assert_eq!(links[2].1, "https://github.com/oscarbc96/parla");
     assert_eq!(links[3].1, "https://github.com/oscarbc96/parla/releases");
     assert_eq!(links[4].1, parla::about::licences_url());
@@ -44,11 +44,11 @@ fn about_links_website_docs_source_release_notes_and_licences() {
         [
             (
                 "Privacy".to_string(),
-                "https://oscarbc96.github.io/parla/docs/privacy/".to_string()
+                "https://justparla.com/docs/privacy/".to_string()
             ),
             (
                 "Terms".to_string(),
-                "https://oscarbc96.github.io/parla/docs/terms/".to_string()
+                "https://justparla.com/docs/terms/".to_string()
             ),
             (
                 "Report a security issue".to_string(),

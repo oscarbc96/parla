@@ -12,6 +12,7 @@ import {
   scrub,
   shouldBuild,
   windowId,
+  scratchSettings,
 } from "./app-shot";
 
 describe("parseArgs", () => {
@@ -43,6 +44,19 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--appearance", "blue"])).toThrow("light, dark");
     expect(() => parseArgs(["--out"])).toThrow("needs a value");
     expect(() => parseArgs(["--attach", "--appearance", "dark"])).toThrow("--attach");
+  });
+});
+
+describe("scratch settings", () => {
+  test("sets the theme mode only for other runs", () => {
+    expect(scratchSettings("dark", undefined)).toEqual({ theme: { mode: "dark" } });
+    expect(scratchSettings("light", "perf")).toEqual({ theme: { mode: "light" } });
+    expect(scratchSettings(null, "perf")).toBeNull();
+  });
+  test("the demo is in English and never checks for updates", () => {
+    const demo = { locale: "en", updates: { check: false } };
+    expect(scratchSettings("dark", "demo")).toEqual({ theme: { mode: "dark" }, ...demo });
+    expect(scratchSettings(null, "demo")).toEqual(demo);
   });
 });
 

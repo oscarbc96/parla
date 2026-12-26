@@ -9,8 +9,8 @@ panell dret per a fils, cerca, perfils i detalls.
 
 Les tecles de sota són els valors predeterminats a macOS. A Linux i Windows, usa
 `ctrl` en lloc de `cmd`. Totes les dreceres es poden canviar a
-[Paràmetres](/parla/ca/docs/settings/) o a `keymap.json`; consulta
-[Dreceres de teclat](/parla/ca/docs/keymap/).
+[Paràmetres](/ca/docs/settings/) o a `keymap.json`; consulta
+[Dreceres de teclat](/ca/docs/keymap/).
 
 ## La barra lateral
 
@@ -213,7 +213,8 @@ a la finestra principal. Un missatge directe mostra el mateix començament amb
 
 Obrir una conversa avança el seu marcador de llegit. Els dies se separen amb un
 divisor, i un divisor **Nou** marca el primer missatge no llegit quan obres una
-conversa amb missatges pendents.
+conversa amb missatges pendents. El divisor es manté mentre llegeixes, a la
+finestra principal i a cada finestra emergent.
 
 Per marcar un missatge com a no llegit, selecciona'l i prem `cmd-shift-u`, fes clic
 dret i tria **Marca com a no llegit**, o fes clic amb Alt. El marcador de llegit
@@ -393,7 +394,7 @@ pots llegir, i obre aquest fitxer. Un avís diu "S'està editant a" i el nom de
 l'editor, i el compositor queda només de lectura fins que acabis:
 
 - Amb una ordre d'editor configurada (`composer.external_editor` a
-  [Paràmetres](/parla/ca/docs/settings/#compositor)), o un editor gràfic a
+  [Paràmetres](/ca/docs/settings/#compositor)), o un editor gràfic a
   `$VISUAL` o `$EDITOR`, el text editat torna quan tanques el fitxer a
   l'editor.
 - Sense cap dels dos, el fitxer s'obre a l'app de text predeterminada del
@@ -803,6 +804,9 @@ organització no mostren res.
 
 ## Moure's per Parla
 
+- **Tecles:** el camp de la barra lateral i el menú d'accions del missatge
+  mostren les tecles del teu sistema: símbols a macOS (⌘K), paraules a Windows i
+  Linux (Ctrl K).
 - **Selector ràpid:** `cmd-k`, el camp **Vés a o cerca** de la barra lateral o el
   control de cerca de la barra de títol. Un sol camp troba canals, missatges
   directes, grups i persones de tots els espais, les pantalles de la barra
@@ -852,9 +856,11 @@ enumera fins a cinc persones, quant fa que va començar la trucada i **Uneix-te*
 La capçalera de la conversa mostra l'etiqueta **Trucada en directe** mentre hi ha
 una trucada, i un botó verd **Uneix-te a la trucada** si no hi ets. La targeta d'una
 trucada a la línia de temps indica **En directe**, qui l'ha començada i quantes
-persones hi ha; quan acaba, indica quant ha durat i quantes persones s'hi han
-unit. On no hi ha cap trucada, el botó **Trucada** de la capçalera n'inicia una;
-una finestra separada també el té a la seva capçalera.
+persones hi ha; mentre ets a la trucada, indica **A la trucada** i el seu botó és
+**Obre**, que porta al davant la finestra de trucada (una trucada sense vídeo no
+té finestra, i per tant no hi ha botó); quan acaba, indica quant ha durat i
+quantes persones s'hi han unit. On no hi ha cap trucada, el botó **Trucada** de
+la capçalera n'inicia una; una finestra separada també el té a la seva capçalera.
 
 Per defecte, Parla s'uneix amb el seu propi àudio: la barra de trucada mostra
 **Connectant...**, després el nombre de persones, amb **Silencia** i **Surt**. Si
@@ -862,11 +868,13 @@ el micròfon no està disponible, pots seguir escoltant. Si l'àudio natiu no po
 connectar, Parla prova la finestra de trucada a macOS, després el navegador i
 després l'app del mateix servei.
 
-**Dispositius** a la barra de trucada tria el micròfon i l'altaveu, o el valor
-predeterminat del sistema. El canvi s'aplica a la trucada en curs a l'instant.
+La fletxa petita al costat de **Silencia** a la barra de trucada tria el
+micròfon i l'altaveu, i la del costat del botó de la càmera tria la càmera;
+cada llista inclou també el valor predeterminat del sistema. El canvi s'aplica
+a la trucada en curs a l'instant.
 Parla també pot mostrar càmeres i una pantalla compartida sota la barra de
 trucada o en una finestra pròpia; consulta
-[Trucades](/parla/ca/docs/calls/) per al vídeo, la compartició i els
+[Trucades](/ca/docs/calls/) per al vídeo, la compartició i els
 permisos.
 
 Quan algú et fa una trucada en un missatge directe, Parla mostra una notificació
@@ -880,4 +888,4 @@ el micròfon en unir-te a Paràmetres, Trucades. Un so no sona mai mentre les
 notificacions estan pausades, durant les hores de silenci, quan les notificacions
 d'escriptori estan desactivades o quan el so està desactivat.
 
-Següent: [Fitxers](/parla/ca/docs/files/).
+Següent: [Fitxers](/ca/docs/files/).

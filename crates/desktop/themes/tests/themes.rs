@@ -420,6 +420,16 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             t("status.info-soft"),
             "{name} info ground"
         );
+        assert_eq!(
+            theme.colors().scrollbar_thumb,
+            t("scrollbar.thumb"),
+            "{name} scrollbar thumb"
+        );
+        assert_eq!(
+            theme.colors().scrollbar_thumb_hover,
+            t("scrollbar.thumb-hover"),
+            "{name} scrollbar thumb hover"
+        );
         assert_eq!(theme.colors().text, t("text.default"), "{name} text");
         assert_eq!(theme.colors().background, t("bg.app"), "{name} background");
         assert_eq!(

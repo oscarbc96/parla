@@ -15,7 +15,7 @@ fn migrations_apply_reopen_and_refuse_newer() {
         let s = SqliteStorage::open(&path, open_opts(&clock)).unwrap();
         s.create_org("Acme").unwrap();
         let info = s.schema_info().unwrap();
-        assert_eq!(info.version, 1);
+        assert_eq!(info.version, 3);
         assert_eq!(info.min_binary, 1);
     }
     // Reopening is a no-op and keeps data.

@@ -36,21 +36,21 @@ they start with `/v1`.
 
 `kind` is `channel`, `private`, `direct` or `group`. `peer` is the other
 user of a `direct`. `member_ids` is filled for `group` only. `group_id`
-places the conversation in a conversation group (a folder or team, [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations));
+places the conversation in a conversation group (a folder or team, [§8.6](/docs/protocol/conversations-and-messages/#managing-conversations));
 `null` means top level. `policies`, when present, overrides keys of the
-workspace's policies ([§7.2](/parla/docs/protocol/workspace/#bootstrap)) for this conversation only, for example a
+workspace's policies ([§7.2](/docs/protocol/workspace/#bootstrap)) for this conversation only, for example a
 different `retention_days` or `can.upload` (a key present in the override's
 `can`, true or false, replaces the workspace value; an absent key inherits); the client applies the same
 rules with the overridden values. `notify_level` is `default`, `all`, `mentions` or
 `none`. The last four fields are the signed-in user's read state: `latest`
 is the newest top-level or broadcast message, `unread` is
 `latest > last_read`, and thread replies that were not broadcast move
-neither (they count in the thread's own unread state, [§8.4](/parla/docs/protocol/conversations-and-messages/#threads)). `mentions` is
-the number of messages since `last_read` that mention the user ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)),
+neither (they count in the thread's own unread state, [§8.4](/docs/protocol/conversations-and-messages/#threads)). `mentions` is
+the number of messages since `last_read` that mention the user ([§8.7](/docs/protocol/conversations-and-messages/#rich-text)),
 thread replies included, and is tracked whatever the user's mute and
 `notify_level` settings are: those only tell the client what to show.
 `is_general` (omitted when false) marks the workspace-wide default channel,
-the only place an `everyone` mention works ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)).
+the only place an `everyone` mention works ([§8.7](/docs/protocol/conversations-and-messages/#rich-text)).
 
 Directory data (members, their status and do-not-disturb) belongs to the
 organisation; conversations, including direct ones, belong to one
@@ -79,13 +79,13 @@ client treats unknown roles as `member` for display and relies on policies
 and server errors for permissions.
 
 **Roles.** Every workspace has exactly one _primary owner_, who may be
-transferred ([§11](/parla/docs/protocol/administration/)), any number of other owners, admins, members and guests.
+transferred ([§11](/docs/protocol/administration/)), any number of other owners, admins, members and guests.
 There is one kind of guest. Owners and admins are administrators
 (`can.manage_workspace`); only owners promote and demote admins, only the
 primary owner makes or removes owners, admins manage members and guests,
 nobody can demote, deactivate or remove the primary owner, and the last owner
 cannot leave. A guest sees only the conversations they were added to and may
-have an expiry date ([§11](/parla/docs/protocol/administration/)).
+have an expiry date ([§11](/docs/protocol/administration/)).
 
 **Workspaces are separate.** A workspace a person is not in does not exist
 for them: every call under it answers `404 not_found`, not `403`. An id from
@@ -125,7 +125,7 @@ one workspace never resolves in another, and events never cross.
   and group conversations. Public channels the user has not joined are
   listed by `GET /conversations?filter=joinable`.
 - `members` MAY be partial on large workspaces (the people the user is
-  likely to see first). The rest are fetched by id ([§9.1](/parla/docs/protocol/people/)) when the server
+  likely to see first). The rest are fetched by id ([§9.1](/docs/protocol/people/)) when the server
   has the `member_lookup` capability; without it, `members` is complete.
 - `capabilities` is the effective set for this user and workspace.
 - `policies` tells the client what to offer. `can` holds booleans already
@@ -143,8 +143,8 @@ one workspace never resolves in another, and events never cross.
 - `retention_days`, when set, is also a duty: the client MUST delete cached
   messages and files older than that, and MUST delete cached content on
   `message_deleted` and `file_deleted`.
-- `epoch` names the event log this `seq` belongs to ([§10.2](/parla/docs/protocol/realtime/#the-log)).
-- `seq` is the event-log position this snapshot reflects ([§10.2](/parla/docs/protocol/realtime/#the-log)): the
+- `epoch` names the event log this `seq` belongs to ([§10.2](/docs/protocol/realtime/#the-log)).
+- `seq` is the event-log position this snapshot reflects ([§10.2](/docs/protocol/realtime/#the-log)): the
   snapshot contains the effect of every event up to `seq` and of none after
   it. The client opens the event socket with `after={seq}` and misses
   nothing.

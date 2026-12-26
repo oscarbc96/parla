@@ -39,7 +39,6 @@ httpdate.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true
-tracing.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 slack_api = { path = ".", features = ["test-support"] }

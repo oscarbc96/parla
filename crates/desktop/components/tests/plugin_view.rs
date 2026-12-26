@@ -864,6 +864,75 @@ fn the_timeline_asks_for_previews_of_visible_messages_and_forwards_a_click(
     assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 1);
 }
 
+/// A card whose body is one selectable row, with a button outside it, as the
+/// GitHub pull request card is drawn.
+fn clickable_card_tree() -> Arc<ViewTree> {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    tree(vec![
+        node(None, None, NodeKind::Column),
+        node(Some("card"), Some(0), list),
+        node(None, Some(1), NodeKind::Heading("A pull request".into())),
+        node(None, Some(0), NodeKind::Row),
+        node(Some("open"), Some(3), button("Open in browser", false)),
+    ])
+}
+
+#[gpui::test]
+fn the_whole_preview_card_selects_its_row_and_its_buttons_do_not(cx: &mut TestAppContext) {
+    let (src, view, vcx) = timeline(
+        cx,
+        vec![(
+            "2000.000001",
+            preview("view-7", LinkPreviewState::Ready(clickable_card_tree())),
+        )],
+    );
+    let select = || {
+        (
+            "view-7".to_string(),
+            ViewEvent::Select {
+                node: "card".into(),
+                index: 0,
+            },
+        )
+    };
+    let card = vcx.debug_bounds("link-preview-view-7").expect("card");
+    let button = vcx.debug_bounds("pv-open").expect("button");
+    let header = vcx.debug_bounds("link-preview-url").expect("url").center();
+    // The space right of the buttons, and the frame's own padding.
+    let beside = gpui::point(card.right() - gpui::px(8.0), button.center().y);
+    let padding = gpui::point(card.left() + gpui::px(4.0), card.bottom() - gpui::px(4.0));
+    let body = gpui::point(header.x, (header.y + button.center().y) / 2.0);
+    for at in [header, beside, padding, body] {
+        vcx.simulate_click(at, Modifiers::none());
+        vcx.run_until_parked();
+    }
+    src.read_with(vcx, |s, _| {
+        assert_eq!(s.events, [select(), select(), select(), select()]);
+    });
+    // The clicked card has focus, so Enter opens it too, once.
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    src.read_with(vcx, |s, _| assert_eq!(s.events.len(), 5));
+    // A button keeps its own action.
+    src.update(vcx, |s, _| s.events.clear());
+    click(vcx, "pv-open");
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.events,
+            [("view-7".to_string(), ViewEvent::Click("open".into()))]
+        );
+    });
+    assert_eq!(view.read_with(vcx, |t, _| t.selected().cloned()), None);
+    let nodes = crate::common::a11y_nodes(vcx);
+    assert!(
+        crate::common::has_node(&nodes, "Button", "A pull request"),
+        "no card button in {nodes:?}"
+    );
+}
+
 #[gpui::test]
 fn a_loading_preview_becomes_the_tree_when_the_source_notifies(cx: &mut TestAppContext) {
     let (src, view, vcx) = timeline(
@@ -2058,4 +2127,60 @@ fn a_diff_colours_at_most_the_capped_number_of_rows() {
         assert!(!row.spans("let y = 2;").is_empty());
     }
     assert!(rust.row().spans("let x = 1;").is_empty());
+}
+
+#[gpui::test]
+fn a_selectable_row_is_a_button_named_by_its_text(cx: &mut TestAppContext) {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("card"), Some(0), list),
+            node(None, Some(1), NodeKind::Column),
+            node(
+                None,
+                Some(2),
+                NodeKind::Caption("northwind/parla · #385".into()),
+            ),
+            node(None, Some(2), NodeKind::Heading("Brand themes".into())),
+            node(None, Some(2), plain("jweber wants to merge")),
+        ]),
+    );
+    let nodes = crate::common::a11y_nodes(vcx);
+    let name = "northwind/parla · #385, Brand themes, jweber wants to merge";
+    assert!(
+        crate::common::has_node(&nodes, "Button", name),
+        "no button named {name:?} in {nodes:?}"
+    );
+}
+
+#[gpui::test]
+fn a_selectable_row_is_reached_and_opened_with_the_keyboard(cx: &mut TestAppContext) {
+    let list = NodeKind::List(client_plugin_view::ListBlock {
+        selectable: true,
+        load_more: false,
+    });
+    let (_view, events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(Some("card"), Some(0), list),
+            node(None, Some(1), plain("Brand themes")),
+        ]),
+    );
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Select {
+            node: "card".into(),
+            index: 0
+        }]
+    );
 }

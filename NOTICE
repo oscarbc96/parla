@@ -15,14 +15,23 @@ plugins/client/examples/test-guests stay MPL-2.0.
 
 Not created by, affiliated with, or supported by Slack Technologies, LLC.
 
+Provider logos
+--------------
+crates/providers/slack/provider/assets/provider-logo.svg is the Slack logo, a
+trademark of Slack Technologies, LLC. It is not licensed under the MPL-2.0 and
+is used only to identify the Slack service. It is the mark as served by
+slack.com (marketing/img/nav/logo.svg, fetched 2026-12-24), unmodified.
+
 Original Parla assets
 ---------------------
 Everything below was made for Parla and is licensed like the code
-(MPL-2.0), unless a different licence is named. No Slack artwork is used.
+(MPL-2.0), unless a different licence is named. None of it is Slack artwork.
 
 - assets/icons/ui: original 24 px line icons, drawn for Parla.
 - assets/icons/app, assets/icons/tray, assets/brand: the Parla logo and the
   app and tray icons generated from it.
+- assets/screenshots: pictures of Parla with an invented workspace, used in the
+  README.
 - assets/themes: the built-in Parla Light, Parla Dark and Parla High Contrast
   themes.
 - assets/keymaps: the default macOS, Linux and Windows keymaps.
@@ -43,7 +52,7 @@ assets/fonts bundles Inter 4.1 (Regular, Italic, Medium, SemiBold and Bold)
 under the SIL Open Font License 1.1, with the licence text next to the files.
 Inter is the default UI font and Parla registers it at start-up; the visual
 test harness renders from the same bytes. assets/fonts also bundles JetBrains Mono
-Regular for the browser app's code text, under the same licence. crates/desktop/ui_testing/fonts bundles the
+(Regular, Medium and Bold), the default code font of the desktop and browser apps, under the same licence. crates/desktop/ui_testing/fonts bundles the
 test-only Noto Emoji font under the same licence, with the
 licence text next to each family. It is never packaged with the app.
 

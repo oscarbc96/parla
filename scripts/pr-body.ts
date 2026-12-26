@@ -14,7 +14,9 @@
  *
  * The body and title come from the environment (`PR_BODY`, `PR_TITLE`) or
  * from `--body-file <file>` and `--title <title>`, never from the command
- * line of a workflow. Changed files come from `git diff <base>...HEAD`.
+ * line of a workflow. Changed files come from `git diff <base>...HEAD`, except
+ * in CI on a merge commit (`refs/pull/N/merge`), where they come from the
+ * first parent: `main` may have moved past the event's base SHA.
  *
  *   bun scripts/pr-body.ts [--body-file <f>] [--title <t>] [--base <sha>]
  */
@@ -208,18 +210,31 @@ export function checkPrBody({ body, title, changed = [] }: Input): string[] {
   return errors;
 }
 
+export interface Diff {
+  cwd?: string;
+  /** Under GitHub Actions, where a merge commit is the pull request's test merge. */
+  ci?: boolean;
+}
+
+/** The pull request's own files; empty when there is no base to compare with. */
+export function changedFiles(
+  base: string | undefined,
+  { cwd, ci = process.env.GITHUB_ACTIONS === "true" }: Diff = {},
+): string[] {
+  if (!base || /^0+$/.test(base)) return [];
+  const merge =
+    ci && git(["rev-parse", "-q", "--verify", "HEAD^2"], { cwd, allowFail: true });
+  return git(["diff", "--name-only", `${merge ? "HEAD^1" : base}...HEAD`], { cwd })
+    .split("\n")
+    .filter(Boolean);
+}
+
 export function main(argv: string[]): number {
   const file = arg(argv, "--body-file");
   const body = file ? readFileSync(file, "utf8") : (process.env.PR_BODY ?? "");
   const title = arg(argv, "--title") ?? process.env.PR_TITLE;
   const base = arg(argv, "--base") ?? process.env.BASE_SHA;
-  const changed =
-    base && !/^0+$/.test(base)
-      ? git(["diff", "--name-only", `${base}...HEAD`])
-          .split("\n")
-          .filter(Boolean)
-      : [];
-  const errors = checkPrBody({ body, title, changed });
+  const errors = checkPrBody({ body, title, changed: changedFiles(base) });
   for (const e of errors) console.error(`pr-body: ${e}`);
   if (errors.length) {
     console.error(

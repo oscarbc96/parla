@@ -98,7 +98,7 @@ const presets = ["bg-parla-accent", "bg-parla-signal-text", "bg-parla-warning", 
       url: absoluteUrl(locale, "/"),
       inLanguage: locale,
       applicationCategory: "CommunicationApplication",
-      operatingSystem: "macOS",
+      operatingSystem: "macOS, Windows, Linux",
       license: "https://www.mozilla.org/MPL/2.0/",
       codeRepository: repoUrl,
       isAccessibleForFree: true,
@@ -374,6 +374,7 @@ const presets = ["bg-parla-accent", "bg-parla-signal-text", "bg-parla-warning", 
                     <Download size={17} aria-hidden="true" />
                     {d.downloadMac}
                   </a>
+                  <a class="btn btn-lg" href={localePath(locale, "/downloads/")}>{d.otherPlatformsTitle}</a>
                   {release.sumsUrl && (
                     <a class="btn btn-lg" href={release.sumsUrl}>{d.checksumLink}</a>
                   )}

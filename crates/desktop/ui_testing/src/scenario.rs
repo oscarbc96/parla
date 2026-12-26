@@ -22,6 +22,10 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The expired strip of a workspace that shows no cached messages.
+    SessionExpiredUncached,
+    /// The error strip of a failed start, with Retry.
+    StartFailed,
     /// The "session ends soon" strip (states-045).
     SessionExpiring,
     /// The offline strip with Retry now.
@@ -431,6 +435,9 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// The timeline has the keyboard focus (the selected row shows the Enter
+    /// hint).
+    pub focus_timeline: bool,
     /// Message under the pointer in the timeline.
     pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
@@ -691,6 +698,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        focus_timeline: false,
         hovered: None,
         draft: None,
         uploads: Vec::new(),
@@ -1058,11 +1066,26 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
     s
 }
 
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The bar counts the same three people as the card.
+    s.call = call_bar("live_call_card_in_call", true)
+        .call
+        .map(|c| components::CallBarModel {
+            participants: 3,
+            ..c
+        });
+    s
+}
+
 /// A live native call: the people as avatars with the speaker ringed and
 /// named, a share Parla cannot show (Open in browser) and the device picker,
 /// closed or `open`.
-fn call_bar_native(name: &'static str, open: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
+fn call_bar_native(name: &'static str, panel: Option<components::DevicePanel>) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    };
     let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
@@ -1088,7 +1111,7 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
         camera: MediaState::Unsupported,
         participants: 4,
         load_slow: false,
-        screen_share_unavailable: !open,
+        screen_share_unavailable: panel.is_none(),
         show_window: false,
         people: vec![
             person("Bob Reyes", true),
@@ -1096,13 +1119,19 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
             person("Dev Patel", false),
         ],
         devices: Some(DeviceMenu {
-            open,
+            open: panel,
+            cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+            camera: Some("Logi 4K Stream Edition".into()),
             inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
             outputs: vec!["Built-in Speakers".into(), "Headphones".into()],
             input: Some("USB Mic".into()),
             output: None,
         }),
-        video: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1345,6 +1374,7 @@ fn call_share_picker() -> Scenario {
             title: "theme.rs".into(),
         }],
     );
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1382,6 +1412,7 @@ fn call_share_picker_window() -> Scenario {
         ],
     );
     picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1468,6 +1499,12 @@ fn call_share_presenting() -> Scenario {
     {
         v.screen = components::VideoControl::On;
     }
+    // What you share, as your own stage shows it.
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.id = "own-screen".into();
+        screen.name = "Display 1".into();
+        screen.own = true;
+    }
     s.share = Some(ShareStage {
         picker: None,
         sharing: Some("Display 1"),
@@ -1487,6 +1524,46 @@ fn call_share_presenting_region() -> Scenario {
         sh.region = true;
     }
     s
+}
+
+/// [`call_share_presenting`] sharing a display that holds the call window:
+/// the preview is paused.
+fn call_share_presenting_paused() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_paused";
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.camera = false;
+    }
+    s
+}
+
+/// Synthetic stills for the share picker's cards: a title bar over two
+/// panes, tinted per source.
+fn share_stills(picker: &mut components::SharePickerModel) {
+    let (w, h) = (96u32, 60u32);
+    let stills = picker
+        .tab_sources()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let tint = 60 + 50 * (i as u8 % 3);
+            let bgra = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if y < h / 8 {
+                        tint
+                    } else if x < w / 3 {
+                        tint + 40
+                    } else {
+                        220
+                    };
+                    [v, v, tint, 255]
+                })
+                .collect();
+            components::frame_image(w, h, bgra).map(|image| (source, image))
+        })
+        .collect();
+    picker.set_thumbnails(stills);
 }
 
 /// The call window: a shared screen with no frame yet (its name in the large
@@ -1761,6 +1838,19 @@ fn call_window_avatars() -> Scenario {
         icon: None,
         rail: None,
     });
+    s
+}
+
+/// The call window's grid with `count` cameras, this user's last, for a tall
+/// window (the grid sits in the middle of the stage).
+fn call_window_tall(name: &'static str, count: usize) -> Scenario {
+    let mut s = call_window_avatars();
+    s.name = name;
+    if let Some(video) = &mut s.video {
+        let own = video.cameras.pop();
+        video.cameras.truncate(count - 1);
+        video.cameras.extend(own);
+    }
     s
 }
 
@@ -2233,11 +2323,21 @@ fn vdiff_line(kind: DiffLineKind, text: &str) -> DiffLine {
 /// and the actions a read-only preview offers.
 fn preview_pull_request() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    t.add(
+    // The body is one selectable list row: clicking it opens the panel.
+    let list = t.id(
         0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(
+        body,
         vheading("feat(themes): Parla Light and Parla Dark brand themes as defaults"),
     );
-    let state = t.add(0, ViewNodeKind::Row);
+    let state = t.add(body, ViewNodeKind::Row);
     t.id(state, "state", vbadge("Open", Tone::Success));
     t.add(
         state,
@@ -2250,8 +2350,8 @@ fn preview_pull_request() -> Arc<ViewTree> {
             vcode_span("main"),
         ]),
     );
-    t.add(0, ViewNodeKind::Divider);
-    let checks = t.add(0, ViewNodeKind::Row);
+    t.add(body, ViewNodeKind::Divider);
+    let checks = t.add(body, ViewNodeKind::Row);
     t.add(checks, vicon("check-circle", Tone::Success));
     t.add(checks, vtext("12 passed"));
     t.add(checks, vicon("alert", Tone::Danger));
@@ -2260,17 +2360,12 @@ fn preview_pull_request() -> Arc<ViewTree> {
     t.add(checks, vicon("eye", Tone::Warning));
     t.add(checks, vtext("Review required"));
     t.add(checks, vcaption("+142 −37 · 14 files"));
-    let labels = t.add(0, ViewNodeKind::Row);
+    let labels = t.add(body, ViewNodeKind::Row);
     t.add(labels, vchip("themes"));
     t.add(labels, vchip("design"));
     t.add(labels, vchip("needs-docs"));
     t.add(0, ViewNodeKind::Divider);
     let actions = t.add(0, ViewNodeKind::Row);
-    t.id(
-        actions,
-        "open-panel",
-        vbutton("Open PR panel", ButtonLook::Primary),
-    );
     t.id(
         actions,
         "checkout",
@@ -2590,6 +2685,52 @@ fn plugin_link_previews() -> Scenario {
             PluginPreviewState::Ready(preview_pull_request()),
         ),
     ];
+    s
+}
+
+/// A pull request card alone, with the buttons the GitHub plugin draws, for
+/// the shots with the pointer resting on it.
+fn plugin_link_preview_hover() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_preview_hover",
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Review please github.com/northwind/parla/pull/385",
+        )],
+    );
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let list = t.id(
+        0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vcaption("northwind/parla · #385"));
+    t.add(body, vheading("Parla Light and Parla Dark brand themes"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "checkout",
+        vbutton("gh pr checkout 385", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "pull-request",
+        url: "https://github.com/northwind/parla/pull/385",
+        plugin: "GitHub",
+        state: PluginPreviewState::Ready(t.arc()),
+    }];
     s
 }
 
@@ -4807,6 +4948,23 @@ fn timeline_selected() -> Scenario {
     s
 }
 
+/// The keyboard on the last message, a grouped one-line follow-up above the
+/// composer: the Enter hint sits centred on its row.
+fn timeline_enter_hint() -> Scenario {
+    let picked = at(T0 + 60, 1);
+    let mut s = general(
+        "timeline_enter_hint",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 30, 1), "u3", "Yes, cut this morning."),
+            from("C1", &picked, "u3", "It is already in the database."),
+        ],
+    );
+    s.selected = Some(ts(&picked));
+    s.focus_timeline = true;
+    s
+}
+
 /// The pointer on a grouped follow-up: its time shows in the avatar gutter.
 fn timeline_hover_grouped() -> Scenario {
     let pointed = at(T0 + 120, 1);
@@ -6899,6 +7057,43 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// An image and a PDF whose previews fill their cards' width; the PDF is last
+/// so the top of its page is in view.
+fn timeline_file_previews() -> Scenario {
+    let preview = |id: &str, name: &str, mime: &str, kind, w: u32, h: u32| {
+        let mut f = file(id, name, mime, 52_000, kind);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/page-{w}x{h}"
+            ))),
+            width: w,
+            height: h,
+        }]);
+        f
+    };
+    let mut image = from("C1", &at(T0, 1), "u2", "The header alone.");
+    image.files = Arc::from([preview(
+        "F2",
+        "header.png",
+        "image/png",
+        FileKind::Image,
+        720,
+        200,
+    )]);
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u3", "And the signed form.");
+    pdf.files = Arc::from([preview(
+        "F1",
+        "registration-form.pdf",
+        "application/pdf",
+        FileKind::Pdf,
+        400,
+        560,
+    )]);
+    let mut s = general("timeline_file_previews", vec![image, pdf]);
+    s.images_inline = true;
+    s
+}
+
 /// A message with several attachments: the header and one row of tiles that
 /// overflows, with images, a PDF and a binary export.
 fn timeline_attachment_strip() -> Scenario {
@@ -8072,9 +8267,11 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_enter_hint(),
         timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_link_preview_hover(),
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
@@ -8277,10 +8474,12 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
+        live_call_card_in_call(),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
-        call_bar_native("call_bar_people", false),
-        call_bar_native("call_bar_devices", true),
+        call_bar_native("call_bar_people", None),
+        call_bar_native("call_bar_devices", Some(components::DevicePanel::Audio)),
+        call_bar_native("call_bar_cameras", Some(components::DevicePanel::Camera)),
         call_video("call_video_grid", false),
         call_video("call_video_screen", true),
         call_video_live(),
@@ -8289,6 +8488,9 @@ pub fn all() -> Vec<Scenario> {
         call_window_ringing(),
         call_window_gestures(),
         call_window_avatars(),
+        call_window_tall("call_window_tall_1", 1),
+        call_window_tall("call_window_tall_2", 2),
+        call_window_tall("call_window_tall_3", 3),
         call_window_speaker(),
         call_window_on_top(),
         call_window_chat(),
@@ -8300,6 +8502,7 @@ pub fn all() -> Vec<Scenario> {
         region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_paused(),
         call_share_presenting_region(),
         live_call_start(),
         channel_admin(
@@ -8454,6 +8657,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_diff(),
         code_file_card(),
         timeline_attachment_strip(),
+        timeline_file_previews(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),
@@ -8477,6 +8681,11 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner(
+            "banner_session_expired_uncached",
+            Banner::SessionExpiredUncached,
+        ),
+        banner("banner_start_failed", Banner::StartFailed),
         banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),

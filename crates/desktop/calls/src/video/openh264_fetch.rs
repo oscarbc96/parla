@@ -22,9 +22,6 @@ use sha2::{Digest, Sha256};
 /// Where Cisco publishes its binaries.
 pub const BASE_URL: &str = "https://ciscobinary.openh264.org/";
 
-/// The attribution Cisco's licence requires wherever the codec is offered.
-pub const CISCO_NOTICE: &str = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
-
 /// The longest library we accept once decompressed (the real ones are under 2 MiB).
 const MAX_LIBRARY_BYTES: u64 = 8 * 1024 * 1024;
 

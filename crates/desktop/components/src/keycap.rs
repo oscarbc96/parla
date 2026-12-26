@@ -7,8 +7,8 @@
 //! [`glyph_row`] turns the symbols into icons when it draws, and gives the row an
 //! accessible label that speaks the key names.
 //!
-//! The symbols live here as constants (and in `parla::shortcuts`, which maps
-//! keymap keys to caps); no other source file may write them (see
+//! The symbols live here, as constants and in [`key_caps`], which maps keymap
+//! keys to caps; no other source file may write them (see
 //! `tests/glyph_guard.rs`).
 
 use gpui::{
@@ -20,17 +20,12 @@ use std::hash::{Hash as _, Hasher as _};
 use crate::icon::{Icon, IconName};
 
 pub const COMMAND: &str = "\u{2318}";
-/// The quick switcher's shortcut, a constant so the sidebar allocates none.
-pub const COMMAND_K: &str = "\u{2318}K";
 pub const SHIFT: &str = "\u{21E7}";
 pub const OPTION: &str = "\u{2325}";
 pub const CONTROL: &str = "\u{2303}";
 pub const RETURN: &str = "\u{23CE}";
 pub const SHIFT_RETURN: &str = "\u{21E7}\u{23CE}";
-pub const BACKSPACE: &str = "\u{232B}";
 pub const TAB: &str = "\u{21E5}";
-pub const UP: &str = "\u{2191}";
-pub const DOWN: &str = "\u{2193}";
 pub const LEFT: &str = "\u{2190}";
 pub const RIGHT: &str = "\u{2192}";
 pub const UP_DOWN: &str = "\u{2191}\u{2193}";
@@ -98,6 +93,69 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
         .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
         .text_color(text)
         .child(glyph_row(&key, themes::metrics::ICON_SIZE_SM, text, cx))
+}
+
+/// The keys of a binding ("cmd-shift-k") as key caps: glyphs on macOS
+/// (⌘ ⇧ K), words elsewhere (Ctrl Shift K). Chords follow one another.
+pub fn key_caps(binding: &str, mac: bool) -> Vec<String> {
+    let mut caps = Vec::new();
+    for chord in binding.split_whitespace() {
+        let (mods, key) = if let Some(m) = chord.strip_suffix("--") {
+            (m, "-")
+        } else {
+            chord.rsplit_once('-').unwrap_or(("", chord))
+        };
+        for m in mods.split('-').filter(|m| !m.is_empty()) {
+            caps.push(modifier(m, mac));
+        }
+        caps.push(key_name(key, mac));
+    }
+    caps
+}
+
+fn capitalised(s: &str) -> String {
+    let mut cs = s.chars();
+    cs.next()
+        .map(|f| f.to_uppercase().chain(cs).collect())
+        .unwrap_or_default()
+}
+
+fn modifier(m: &str, mac: bool) -> String {
+    match (mac, m) {
+        (true, "cmd") => "\u{2318}".into(),
+        (true, "shift") => "\u{21E7}".into(),
+        (true, "alt") => "\u{2325}".into(),
+        (true, "ctrl") => "\u{2303}".into(),
+        (_, other) => capitalised(other),
+    }
+}
+
+fn key_name(key: &str, mac: bool) -> String {
+    match (mac, key) {
+        (_, "up") => "\u{2191}".into(),
+        (_, "down") => "\u{2193}".into(),
+        (_, "left") => "\u{2190}".into(),
+        (_, "right") => "\u{2192}".into(),
+        (true, "enter") => "\u{23CE}".into(),
+        (true, "backspace") => "\u{232B}".into(),
+        (true, "tab") => "\u{21E5}".into(),
+        (_, "escape") => "Esc".into(),
+        (_, k) if k.chars().count() == 1 => k.to_uppercase(),
+        (_, k) => capitalised(k),
+    }
+}
+
+/// The keys of a binding ("cmd-shift-t") as one label for a key cap: glyphs
+/// run together on macOS (⌘⇧T), words apart elsewhere (Ctrl Shift T).
+pub fn binding_label(binding: &str, mac: bool) -> SharedString {
+    key_caps(binding, mac)
+        .join(if mac { "" } else { " " })
+        .into()
+}
+
+/// The quick switcher's default key for this platform.
+pub fn search_key(mac: bool) -> SharedString {
+    binding_label(if mac { "cmd-k" } else { "ctrl-k" }, mac)
 }
 
 /// One piece of drawn text: words as text, symbols as icons.

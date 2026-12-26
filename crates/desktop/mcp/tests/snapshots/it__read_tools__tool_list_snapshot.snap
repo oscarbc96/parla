@@ -11,7 +11,7 @@ expression: "serde_json::to_string_pretty(&canon(&shapes[0])).unwrap()"
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the workspaces the user shared with MCP clients, with whether writes are allowed.",
+    "description": "List the workspaces the user shared with MCP clients, with their state (ready, starting, signed_out or failed) and whether writes are allowed.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object"

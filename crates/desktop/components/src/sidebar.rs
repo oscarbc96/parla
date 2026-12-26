@@ -652,6 +652,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// The view open in the centre column: its row is selected and no
     /// conversation row is.
     open_view: Option<SidebarView>,
+    /// The quick switcher's key cap, built once so render allocates none.
+    search_key: SharedString,
     /// The connection the footer shows, or `None` for no footer.
     connection: Option<domain::Connection>,
     /// Each conversation row's text (prefix, name), by row.
@@ -891,6 +893,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             people,
             files,
             open_view: None,
+            search_key: crate::keycap::search_key(
+                cx.platform_info().os == gpui::OperatingSystem::Mac,
+            ),
             connection,
             texts: Vec::new(),
             badges: Vec::new(),
@@ -2417,7 +2422,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         });
         let jump = SharedString::new(&*t!(cx, "sidebar-jump"));
         // Keys are drawn as glyphs, never as text: the UI font has no ⌘.
-        let search_key = SharedString::new_static(crate::keycap::COMMAND_K);
+        let search_key = self.search_key.clone();
         let search = div()
             .w_full()
             .flex_none()

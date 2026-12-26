@@ -25,7 +25,7 @@ Ids are opaque strings of at most 64 ASCII characters from
 - Within one conversation `ts` is unique, and for messages posted through
   this protocol it is strictly increasing in commit order: the server
   assigns `ts = max(now, last_ts + 1)` while holding the workspace's write
-  lock ([§10.2](/parla/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` is the identity of a message and the
+  lock ([§10.2](/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` is the identity of a message and the
   only way to address one. A thread is addressed by the `ts` of its root.
 - Microseconds are used so that imported history keeps its original
   timestamps and so the value maps without loss onto the client's ordered
@@ -85,7 +85,7 @@ language of `Accept-Language` when the server has it. Core codes:
 | HTTP | Code                                                | Meaning                                                             |
 | ---- | --------------------------------------------------- | ------------------------------------------------------------------- |
 | 400  | `invalid_request`                                   | Malformed or failed validation; `detail.field` names it             |
-| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/docs/protocol/authentication/#failure)                |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/docs/protocol/authentication/#failure)                      |
 | 403  | `forbidden`                                         | Role or policy forbids it; `detail.policy` MAY name the policy      |
 | 403  | `not_member`                                        | Not in the conversation or workspace                                |
 | 404  | `not_found`                                         | Also returned instead of 403 when existence is itself private       |
@@ -97,7 +97,7 @@ language of `Accept-Language` when the server has it. Core codes:
 | 429  | `rate_limited`                                      | With `Retry-After` in seconds                                       |
 | 5xx  | `server_error`, `unavailable`                       | Retry with backoff                                                  |
 
-Extensions use their own codes prefixed with their name ([§13](/parla/docs/protocol/extensions/)).
+Extensions use their own codes prefixed with their name ([§13](/docs/protocol/extensions/)).
 
 ## 6.5 Idempotency [#idempotency]
 
@@ -115,7 +115,7 @@ sending again.
 
 List endpoints take `limit` and an opaque `cursor`, and return
 `{ "items": [...], "next_cursor": "..." | null }`. Message history is the
-exception: it pages by `ts` ([§8.1](/parla/docs/protocol/conversations-and-messages/#history)) because the client fills gaps by time.
+exception: it pages by `ts` ([§8.1](/docs/protocol/conversations-and-messages/#history)) because the client fills gaps by time.
 
 ## 6.7 Rate limits [#rate-limits]
 

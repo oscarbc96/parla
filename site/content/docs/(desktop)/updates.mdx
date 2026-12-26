@@ -16,9 +16,10 @@ example `desktop-v0.0.8`).
 
 Parla 0.0.7 and earlier look for the older `v0.0.7` tags, so they do not offer
 0.0.8 or later. Download the new version once from the
-[download page](/parla/downloads/); later updates are offered again.
+[download page](/downloads/); later updates are offered again.
 
-If a newer version is available, Parla shows a notice with **Release notes**,
+If a newer version is available, Parla shows a notice in the bottom right corner
+that stays until you act on it, with **Release notes**,
 which opens the release page, a filled **Download** when Parla cannot install the
 update itself, and **Skip this version**. The notice has a close button that
 hides it for this session; skipping stores the version and hides it until a newer
@@ -88,7 +89,7 @@ In-app updates verify the signature the same way as for stable releases.
 To leave, choose **Stable** again. Parla never downgrades you: the beta you run
 stays installed, and the next stable release that is newer than it (for example
 `0.0.9` after `0.0.9-beta.3`) is offered as usual. To go back sooner, download
-the stable release from the [download page](/parla/downloads/) and install it
+the stable release from the [download page](/downloads/) and install it
 over the beta. The channel shows in the About window next to the version, for
 example `0.0.9-beta.2 (Beta)`.
 
@@ -100,7 +101,7 @@ example `server-v0.3.0-beta.2`). A component gets a beta only when its own
 files changed since its last beta, and the newest 10 of each component are
 kept. Desktop, server and web betas build one at a time, and only the newest
 waiting build is kept; plugin betas build side by side. No running build is
-ever cancelled. The [download page](/parla/downloads/) lists the latest of
+ever cancelled. The [download page](/downloads/) lists the latest of
 each.
 
 - **Server**: `parla-server-<version>-<target>.tar.gz` for Linux x86_64 and
@@ -137,6 +138,6 @@ Skipping a version stores its tag in `updates.skip`. Set that key to `null` or
 remove it to stop skipping.
 
 Parla sends no account data with an update check. See
-[Privacy](/parla/docs/privacy/).
+[Privacy](/docs/privacy/).
 
-Next: [Uninstall](/parla/docs/uninstall/).
+Next: [Uninstall](/docs/uninstall/).

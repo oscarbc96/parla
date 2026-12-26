@@ -177,7 +177,7 @@ settings-gif-uninstall-failed = Could not uninstall the plugin. Try again.
 
 # Link previews (the Plugins page)
 settings-plugin-renderer-heading = Link previews
-settings-plugin-renderer-desc = Plugins that add previews under messages. They read links locally through the programs you allow.
+settings-plugin-renderer-desc = Plugins that add previews under messages. Some connect to online services; each lists its access when you install it.
 settings-plugin-enabled = Enable this plugin
 settings-plugin-install = Install
 settings-plugin-uninstall = Uninstall

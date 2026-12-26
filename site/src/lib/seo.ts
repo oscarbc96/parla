@@ -8,7 +8,7 @@ import { defaultLocale, localeCodes, localePath } from "@/i18n";
 export const siteName = "Parla";
 export const repoUrl = "https://github.com/oscarbc96/parla";
 
-const origin = (import.meta.env.SITE ?? "https://oscarbc96.github.io").replace(
+const origin = (import.meta.env.SITE ?? "https://justparla.com").replace(
   /\/$/,
   "",
 );

@@ -66,8 +66,12 @@ Small fixes and docs may go straight to `main` for the maintainer.
 those jobs; `ci-ok` is the one required check. A push to main (already
 verified by its pull request) runs only the jobs that save caches (`test`,
 `web-build`, `site`), not `lint`, `deps`, `ui`, `web-check` or
-`web-test-browser` (`lean` in `scripts/changes.ts`); a manual dispatch runs
-everything. The Rust jobs are matrices
+`web-test-browser` (`lean` in `scripts/changes.ts`); the nightly run (02:23
+UTC) and a manual dispatch run everything. A release-please pull request that
+changes only versions and changelogs runs the Linux legs alone, no macOS or
+Windows (`version_only` in `scripts/changes.ts`; any other changed line runs
+every OS). A new push to a pull request cancels its previous run; runs on
+`main`, tags and the nightly are never cancelled. The Rust jobs are matrices
 (`scripts/repo-config.test.ts` asserts their shape):
 
 | Job | Runners | Runs |
@@ -100,7 +104,10 @@ each on a native runner (`ubuntu-24.04` and `ubuntu-24.04-arm`, `windows-2025`
 and `windows-11-arm`), with one release Cargo cache per target
 (`release-<target>`). Adding any other label starts no work. A `preflight` job
 checks the tag, the version and the plugin index key first, so a bad tag starts
-no macOS or Windows runner. `publish` runs only on a tag.
+no macOS or Windows runner. `publish` runs only on a tag. A Linux or Windows
+package that did not build is left out of the release, and the `all-platforms`
+job then fails the run and names it. The arm64 Linux job adds 16 GB of swap,
+because the fat LTO link does not fit in that runner's memory.
 
 The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
 `release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`
@@ -141,7 +148,9 @@ used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
 the synthetic fixture and saves a PNG of its window under `target/shots/`
-(macOS; see `.agents/skills/app-screenshot/SKILL.md`). Screenshots of a real
+(macOS; see `.agents/skills/app-screenshot/SKILL.md`). For product screenshots,
+`--env PARLA_FIXTURE=demo` opens a small English workspace of an invented company
+instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
 ## Vendored GPUI Fast
@@ -781,7 +790,11 @@ users, as the install page explains.
 ## Rules
 
 - No Slack branding, logos, colours, icons, fonts, sounds or screenshots. No
-  "slack" in crate, binary, repo or domain names.
+  "slack" in crate, binary, repo or domain names. One exception, the same for
+  every provider: its official logo may identify it (provider picker, account or
+  workspace provider badge). The file ships inside `crates/providers/<codename>/`
+  and `NOTICE` says whose trademark it is; never in core, the product name, the
+  app icon or Parla's colours.
 - Never commit captured traffic, tokens, cookies or real user data. Use the
   redaction tooling and the `web-client-recon` skill.
 - JavaScript tooling is Bun only (its built-in formatter and type checker).

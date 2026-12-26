@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { git } from "./lib";
 import {
+  changedFiles,
   checkPrBody,
   isHotPath,
   isUiPath,
@@ -236,6 +239,71 @@ describe("security section", () => {
         "Security, privacy and confidentiality: every box must be ticked",
       ),
     );
+  });
+});
+
+describe("changed files", () => {
+  const hot = "crates/core/domain/src/reducer.rs";
+
+  /** A repo where `main` moved (a hot-path file) after `base`, with a docs-only `pr` branch. */
+  function repo(body: (g: (...a: string[]) => string, dir: string, base: string) => void) {
+    const dir = mkdtempSync(join(tmpdir(), "pr-body-"));
+    const g = (...a: string[]) =>
+      git(a, {
+        cwd: dir,
+        env: {
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.invalid",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.invalid",
+        },
+      }).trim();
+    const commit = (file: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), `${file}\n`);
+      g("add", file);
+      g("commit", "-qm", file);
+    };
+    try {
+      g("init", "-qb", "main");
+      commit("start.txt");
+      const base = g("rev-parse", "HEAD");
+      g("checkout", "-qb", "pr");
+      commit("README.md");
+      g("checkout", "-q", "main");
+      commit(hot);
+      body(g, dir, base);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("CI merge commit: only the PR's files, though main moved past the base", () => {
+    repo((g, dir, base) => {
+      // GitHub's refs/pull/N/merge: first parent is main, second the PR head.
+      g("checkout", "-q", "--detach", "main");
+      g("merge", "-q", "--no-ff", "-m", "merge", "pr");
+      expect(changedFiles(base, { cwd: dir, ci: true })).toEqual(["README.md"]);
+    });
+  });
+  test("local branch with main merged in keeps comparing with the base", () => {
+    repo((g, dir) => {
+      g("checkout", "-q", "pr");
+      g("merge", "-q", "--no-ff", "-m", "merge", "main");
+      expect(changedFiles("main", { cwd: dir, ci: false })).toEqual(["README.md"]);
+    });
+  });
+  test("CI checkout of a plain commit compares with the base", () => {
+    repo((g, dir, base) => {
+      g("checkout", "-q", "pr");
+      expect(changedFiles(base, { cwd: dir, ci: true })).toEqual(["README.md"]);
+    });
+  });
+  test("no base: nothing to compare", () => {
+    expect(changedFiles(undefined)).toEqual([]);
+    expect(changedFiles("0".repeat(40))).toEqual([]);
   });
 });
 

@@ -18,7 +18,7 @@ Las páginas son General, Apariencia, Notificaciones, Teclas, Espacios de trabaj
 Privacidad y almacenamiento, Llamadas, IA, Complementos, Integraciones de
 IA externas y Avanzado. Espacios
 de trabajo y Privacidad y almacenamiento muestran la misma página. La página de
-IA se describe en [IA](/parla/es/docs/ai/).
+IA se describe en [IA](/es/docs/ai/).
 
 Escribe en **Buscar en los ajustes**, arriba de la ventana, para dejar en la
 lista solo las páginas cuyo nombre coincide. `cmd-f` (`ctrl-f` en Linux y
@@ -187,11 +187,15 @@ archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del
 tema. Un tema sin esa clave usa su color de borde fuerte. Los marcadores no se
 animan.
 
+El tirador de la barra de desplazamiento de un mensaje largo en el editor es
+redondeado y usa los colores `scrollbar.thumb.background` y
+`scrollbar.thumb.hover_background` del tema.
+
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
-SemiBold y Bold) viene con Parla, así que la fuente de interfaz predeterminada
-se ve igual en un equipo sin Inter instalada. La app de navegador también incluye JetBrains Mono (Regular)
-para el código. Un navegador no tiene fuentes del sistema, así que cuando la
+SemiBold y Bold) y JetBrains Mono (Regular, Medium y Bold) vienen con Parla, así que las fuentes
+de interfaz y de código predeterminadas se ven igual en un equipo que no las tiene
+instaladas. Un navegador no tiene fuentes del sistema, así que cuando la
 familia de fuentes que elegiste no está disponible allí, la app de navegador usa
 una fuente incluida: JetBrains Mono para una fuente de código, Inter para el resto.
 
@@ -226,7 +230,7 @@ vuelve a Apariencia.
 | Tono para llamadas de mensaje directo | Reproduce el tono y muestra Unirse y Rechazar                                                                                                 |
 | Selector de tono                      | Elige el tono de las llamadas; la página Llamadas cambia el mismo valor                                                                       |
 
-Consulta [Notificaciones](/parla/es/docs/notifications/) para saber cuándo avisa
+Consulta [Notificaciones](/es/docs/notifications/) para saber cuándo avisa
 Parla y cómo funcionan los niveles por conversación.
 
 ## Llamadas
@@ -238,17 +242,17 @@ Parla y cómo funcionan los niveles por conversación.
 | Unirse con                            | Audio de Parla, ventana de Parla, navegador o la app del servicio                                               |
 | Silenciar el micrófono al unirse      | Se une silenciado                                                                                               |
 | Micrófono y Altavoz                   | Dispositivos de audio para el audio de Parla, o el valor predeterminado del sistema                             |
-| Sonido de prueba                      | Reproduce una vez el tono elegido por la salida del sistema                                                     |
+| Sonido de prueba                      | Reproduce una vez el tono elegido por el altavoz seleccionado                                                   |
 | Probar micrófono                      | Muestra el nivel de entrada del micrófono mientras está activo; no se graba nada                                |
 | Cámara                                | La cámara que envían las llamadas de Parla, o la predeterminada del sistema                                     |
 | Vista previa de la cámara             | Muestra la cámara en la página hasta que la detienes o sales                                                    |
-| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, solo audio                                                 |
+| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, vídeo solo con VA-API                                      |
 
 El audio de Parla se une sin una ventana extra. Si no puede conectar, Parla prueba
 la ventana de llamada en macOS, después el navegador y después la app del
 servicio. Los cambios de dispositivo se aplican a la llamada en curso al
 instante. El vídeo y el uso compartido de pantalla se explican en
-[Llamadas](/parla/es/docs/calls/).
+[Llamadas](/es/docs/calls/).
 
 ## Espacios de trabajo y privacidad
 
@@ -272,7 +276,7 @@ espacio está abierta, y **No abierto** mientras uno funciona sin su caché.
 **Borrar...** en la zona de peligro abre **¿Eliminar todos los datos locales?**:
 quita tus espacios de trabajo, inicios de sesión, claves y complementos, y tus
 ajustes, atajos y temas solo si marcas esa fila. **Eliminar y salir** cierra
-después Parla (consulta [Desinstalar](/parla/es/docs/uninstall/)). La
+después Parla (consulta [Desinstalar](/es/docs/uninstall/)). La
 zona se delimita en el color de peligro y cada acción destructiva pregunta en un
 diálogo propio cuyo botón de peligro hay que elegir; Cancelar tiene el foco
 primero.
@@ -286,7 +290,7 @@ Los demás controles de privacidad se aplican al instante.
 carpeta donde se instalan, junto a `settings.json`. Los complementos se ejecutan
 como WebAssembly aislado con un límite de memoria y de tiempo, y cada uno recibe
 solo los permisos que indica su tarjeta. La sección
-[Complementos](/parla/es/docs/plugins/) explica cómo instalarlos, gestionarlos y
+[Complementos](/es/docs/plugins/) explica cómo instalarlos, gestionarlos y
 escribirlos.
 
 **Explorar complementos**, a su lado, abre la tienda de complementos en lugar de
@@ -440,7 +444,7 @@ disponibles como opciones con guiones, como `--thread-ts` y `--unread-only`. Un
 interruptor queda activado si se indica solo; desactívalo con `=`, como en
 `--remote=false`. Escribe `--` antes de un valor posicional que empiece por un
 guion. `parla --help` enumera los comandos y `parla <command> --help` muestra los
-argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión.
+argumentos de un comando, con la descripción de cada uno. `parla --version` muestra la versión. La ayuda marca un valor obligatorio como `<CONVERSATION>` y uno opcional como `[TEXT]`, y enumera los valores de opciones como `--kind` (`channel`, `private`, `dm`, `group`). `set-status` necesita un texto de estado, `--emoji` o `--clear`.
 
 ```sh
 parla search "hello"
@@ -449,9 +453,11 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-Si una herramienta necesita un espacio de trabajo y solo hay uno compartido,
-puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
-`parla list-workspaces`. La salida es texto legible de forma predeterminada.
+Si una herramienta necesita un espacio de trabajo y solo hay uno compartido y
+listo, puedes omitir `--workspace`. Si hay más de uno, pasa la clave que muestra
+`parla list-workspaces`, que también da el `state` de cada espacio: `ready`
+(listo), `starting` (arrancando), `signed_out` (vuelve a iniciar sesión en Parla)
+o `failed` (no pudo arrancar). La salida es texto legible de forma predeterminada.
 `--json` imprime el resultado estructurado de la herramienta, útil para scripts.
 
 Las llamadas de la CLI usan la misma aplicación en marcha, las mismas políticas
@@ -463,8 +469,9 @@ auditoría con `parla-cli` como cliente.
 programación a usarlo. Parla enumera los agentes que encuentra (Claude Code,
 opencode y Codex); marca los que quieras. Escribe `parla/SKILL.md` en
 `~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
-que lee Codex). La skill enumera cada comando con sus argumentos y ejemplos, y
-las reglas para las escrituras, con el mismo texto que `parla --help`. Después de una actualización, Parla reescribe
+que lee Codex). La skill tiene una tabla de los comandos con sus argumentos y un ejemplo de
+cada uno, el orden en que usarlos y las reglas para las escrituras y los
+reintentos, con las mismas definiciones que `parla --help`. Después de una actualización, Parla reescribe
 las copias que instaló. Nunca cambia un archivo de skill que no haya escrito, y
 **Quitar skill para agentes** borra solo los suyos.
 
@@ -530,7 +537,7 @@ destino, el resultado, la decisión y la duración. El registro está cifrado co
 tus otros datos locales y nunca sale de tu dispositivo. El texto de los mensajes
 solo se registra si activas `log.include_content`.
 
-Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio,
+Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio (también uno que no está en marcha),
 herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
 `audit_retention_days` (90 por defecto) se eliminan en el siguiente inicio.
 
@@ -645,4 +652,4 @@ archivo, la línea y la columna para que lo arregles.
 Nunca pongas tokens ni cookies en estos archivos. Parla los guarda en el llavero
 del sistema operativo.
 
-Siguiente: [Atajos de teclado](/parla/es/docs/keymap/).
+Siguiente: [Atajos de teclado](/es/docs/keymap/).

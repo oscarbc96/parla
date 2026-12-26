@@ -28,7 +28,7 @@ const PREFETCH: usize = 8;
 
 /// What the app knows about the names in the log.
 pub trait AuditNames: 'static {
-    /// The workspaces to filter by, with their display names.
+    /// The workspaces to filter by (also ones not running), with their display names.
     fn workspaces(&self, cx: &App) -> Vec<(WorkspaceKey, SharedString)>;
     /// The tool names to filter by.
     fn tools(&self) -> Vec<SharedString>;
@@ -254,10 +254,6 @@ impl AuditLogView {
 
     pub fn workspace_filter(&self) -> Option<&WorkspaceKey> {
         self.workspace.as_ref()
-    }
-
-    pub fn tool_filter(&self) -> Option<&str> {
-        self.tool.as_deref()
     }
 
     pub fn writes_only(&self) -> bool {
