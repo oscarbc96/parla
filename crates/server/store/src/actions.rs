@@ -151,6 +151,7 @@ fn row(r: &Row, epoch: &str, org: &str) -> rusqlite::Result<ActionRecord> {
             device: r.get(10)?,
             outcome,
             ids: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
+            counts: Default::default(),
         },
     })
 }

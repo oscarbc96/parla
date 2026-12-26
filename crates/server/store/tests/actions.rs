@@ -230,6 +230,42 @@ fn records_keep_ids_only_and_the_source_address_can_be_off() {
     }
 }
 
+#[test]
+fn a_record_keeps_its_counts() {
+    for db in backends() {
+        let mut full = action(1);
+        full.counts.insert("messages".into(), 42);
+        full.counts.insert("files".into(), 0);
+        full.counts.insert("revisions".into(), u64::MAX);
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let kept = s.record_action(full.clone()).unwrap().value;
+        assert_eq!(kept.action, full);
+        let plain = s.record_action(action(2)).unwrap().value;
+        assert!(plain.action.counts.is_empty());
+        drop(s);
+        let s = db.open(true);
+        assert_eq!(s.read_actions(None, 10).unwrap().records, [kept, plain]);
+    }
+}
+
+#[test]
+fn counts_take_at_most_eight_names_under_the_key_rule() {
+    let with = |names: &[&str]| {
+        let mut a = action(1);
+        a.counts = names.iter().map(|n| ((*n).to_owned(), 1)).collect();
+        a.validate()
+    };
+    let eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    assert!(with(&eight).is_ok());
+    assert!(with(&[&"k".repeat(128)]).is_ok());
+    assert!(with(&[&eight[..], &["i"]].concat()).is_err());
+    let long = "k".repeat(129);
+    for bad in ["", "a b", "A", "a.b", "x.192.0.2.7", "a@b", long.as_str()] {
+        assert!(with(&[bad]).is_err(), "{bad}");
+    }
+}
+
 /// Content an extension must not be able to put in an id.
 const REFUSED: [&str; 14] = [
     "report.pdf",

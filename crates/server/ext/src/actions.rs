@@ -62,6 +62,8 @@ pub struct NewAction {
     pub outcome: Outcome,
     /// Further identifiers, at most eight.
     pub ids: BTreeMap<String, String>,
+    /// How many of what, for example `messages` removed: at most eight.
+    pub counts: BTreeMap<String, u64>,
 }
 
 impl NewAction {
@@ -83,6 +85,7 @@ impl NewAction {
             device: None,
             outcome: Outcome::Ok,
             ids: BTreeMap::new(),
+            counts: BTreeMap::new(),
         }
     }
 
@@ -115,6 +118,10 @@ impl NewAction {
         fn name(s: &str) -> bool {
             s.len() <= MAX_LEN && chars(s, b"_.") && s.parse::<IpAddr>().is_err()
         }
+        // Target kinds and map keys: no dot, so no file name or address.
+        fn key(s: &str) -> bool {
+            s.len() <= MAX_LEN && chars(s, b"_")
+        }
         fn action_name(s: &str) -> bool {
             match s.strip_prefix("ext.").and_then(|r| r.split_once('.')) {
                 Some((ext, rest)) => s.len() <= MAX_LEN && chars(ext, b"_-") && name(rest),
@@ -144,7 +151,7 @@ impl NewAction {
         if !action_name(&self.action) {
             return bad("action");
         }
-        if !name(&self.target.kind) {
+        if !key(&self.target.kind) {
             return bad("target kind");
         }
         if !id(&self.target.id) {
@@ -161,7 +168,7 @@ impl NewAction {
         if self.device.as_deref().is_some_and(|d| !id(d)) {
             return bad("device");
         }
-        if self.ids.len() > MAX_IDS || !self.ids.iter().all(|(k, v)| name(k) && id(v)) {
+        if self.ids.len() > MAX_IDS || !self.ids.iter().all(|(k, v)| key(k) && id(v)) {
             return bad("ids");
         }
         Ok(())
