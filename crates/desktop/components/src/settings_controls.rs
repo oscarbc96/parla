@@ -898,7 +898,8 @@ fn select_core(
                     match focus.first() {
                         Some(f) => window.focus(f, cx),
                         None if tab => {
-                            if into_footer(window, cx).is_none() {
+                            let entered = into_footer(window, cx).is_some();
+                            if !entered {
                                 on_dismiss(window, cx);
                                 window.focus(&trigger_focus, cx);
                                 return;
@@ -938,7 +939,8 @@ fn select_core(
                         None if tab => {
                             // Past the last option: into the footer, else
                             // close and let Tab move on.
-                            if into_footer(window, cx).is_none() {
+                            let entered = into_footer(window, cx).is_some();
+                            if !entered {
                                 on_dismiss(window, cx);
                                 window.focus(&trigger_focus, cx);
                                 return;

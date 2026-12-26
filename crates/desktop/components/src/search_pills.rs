@@ -6,7 +6,7 @@ use std::ops::Range;
 /// Whether `token` (one of [`domain::query_tokens`]) is a whole, well formed
 /// filter. Quoted text, `-word`, a bare `in:` and a bad date are not.
 pub(crate) fn is_pill(token: &str) -> bool {
-    if token.matches('"').count() % 2 != 0 {
+    if !token.matches('"').count().is_multiple_of(2) {
         return false;
     }
     let p = domain::parse_query(token);
