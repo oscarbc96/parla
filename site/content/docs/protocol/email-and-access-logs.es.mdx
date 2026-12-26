@@ -139,7 +139,7 @@ outcome }`: la dirección del cliente, el nombre del dispositivo que dio la
   de trabajo en los que este esté (la regla de cuenta de [§11](/es/docs/protocol/administration/)); `403`
   en caso contrario, `404` para alguien que no está en `w`. Un token de usuario
   ([§9.13a](/es/docs/protocol/apps/#apps-acting-for-a-member)) no puede leer
-  ninguno de los dos, y un token personal o de bot lee los de otro miembro solo
+  ninguno de los dos, y cualquier otro token lee los de otro miembro solo
   con el ámbito `admin`.
 - **Registro de integración.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (administradores del espacio de trabajo, ámbito `admin`) lista `{ id, at, actor, kind, target: {

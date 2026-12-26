@@ -548,13 +548,15 @@ fn clean_field(v: &Option<String>, what: &str, max: usize) -> Result<Option<Stri
 }
 
 impl SqliteStorage {
-    /// An app (or whoever manages its bot) replaces its link domains. An
-    /// admin's list is approved at once; anyone else's waits for an admin.
-    /// Domains already registered keep their state.
+    /// An app (or whoever manages its bot) replaces its link domains. The new
+    /// ones of an admin whose token has the `admin` scope (`admin`) are approved
+    /// at once; anyone else's wait for an admin. Domains already registered keep
+    /// their state.
     pub fn set_link_domains(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         domains: &[String],
     ) -> Result<Committed<Vec<Value>>> {
@@ -591,7 +593,8 @@ impl SqliteStorage {
                     [ws, bot, d],
                 )?;
             }
-            let state = if is_admin_role(&role) { "approved" } else { "pending" };
+            let approves = admin && is_admin_role(&role);
+            let state = if approves { "approved" } else { "pending" };
             for d in want.difference(&have) {
                 t.conn.execute(
                     "INSERT INTO link_domains (workspace, bot, domain, state, created) VALUES (?1, ?2, ?3, ?4, ?5)",

@@ -792,7 +792,13 @@ pub(crate) fn patch_conversation(
         if !manage {
             return Err(need_manage());
         }
-        super::admin::require_policy(tx.conn, ws, actor, "set_conversation_retention")?;
+        super::admin::require_policy_scoped(
+            tx.conn,
+            ws,
+            actor,
+            admin_ok,
+            "set_conversation_retention",
+        )?;
         if days.is_some_and(|d| !(1..=36500).contains(&d)) {
             return Err(StoreError::InvalidRequest(
                 "retention_days is 1 to 36500 or null".into(),

@@ -36,9 +36,11 @@ pub async fn domains_set(
     workspace_role(&st, &auth, &w).await?;
     take(&st, &auth.org.org_id, "link-domains", auth.user(), 10, 0.2)?;
     let u = auth.user().to_owned();
+    // Approving is administration: without the scope the list waits.
+    let admin = auth.has_scope("admin");
     let r = st
         .commit(&auth.org, move |s| {
-            sql(s).set_link_domains(&w, &u, &bot, &req.domains)
+            sql(s).set_link_domains(&w, &u, admin, &bot, &req.domains)
         })
         .await?;
     Ok(Json(json!({ "items": r.value })))

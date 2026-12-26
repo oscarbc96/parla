@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::syntax::{Syntax, SyntaxClass};
 
 #[derive(Deserialize)]
 struct Family {
@@ -122,16 +123,6 @@ fn set_accents(o: &ParlaOverrides) -> (Vec<String>, Vec<String>) {
     (style, parla)
 }
 
-/// The colour of syntax class `name` in the theme's `syntax` block.
-fn syntax(style: &Map<String, Value>, name: &str) -> Option<Hsla> {
-    style
-        .get("syntax")?
-        .get(name)?
-        .get("color")?
-        .as_str()
-        .and_then(parse_color)
-}
-
 fn build_theme(raw: RawTheme) -> Theme {
     let appearance = match raw.appearance {
         RawAppearance::Light => Appearance::Light,
@@ -194,7 +185,10 @@ fn build_theme(raw: RawTheme) -> Theme {
         .get("parla")
         .and_then(Value::as_object)
         .unwrap_or(&no_parla);
+    let syntax = Syntax::read(s);
+    let code = |class| syntax.get(class).color;
     let parla = ParlaOverrides {
+        syntax,
         sidebar_background: color(t, "sidebar_background"),
         sidebar_text: color(t, "sidebar_text"),
         sidebar_active: color(t, "sidebar_active"),
@@ -241,12 +235,12 @@ fn build_theme(raw: RawTheme) -> Theme {
         viewer_focus: color(t, "viewer_focus"),
         viewer_paper_selection: color(t, "viewer_paper_selection"),
         viewer_paper_focus: color(t, "viewer_paper_focus"),
-        code_keyword: syntax(&raw.style, "keyword"),
-        code_string: syntax(&raw.style, "string"),
-        code_function: syntax(&raw.style, "function"),
-        code_comment: syntax(&raw.style, "comment"),
-        code_number: syntax(&raw.style, "number"),
-        code_type: syntax(&raw.style, "type"),
+        code_keyword: code(SyntaxClass::Keyword),
+        code_string: code(SyntaxClass::String),
+        code_function: code(SyntaxClass::Function),
+        code_comment: code(SyntaxClass::Comment),
+        code_number: code(SyntaxClass::Number),
+        code_type: code(SyntaxClass::Type),
         logo_background: color(t, "logo.background"),
         logo_bubble: color(t, "logo.bubble"),
         logo_rim: color(t, "logo.rim"),
@@ -268,7 +262,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
     let c = theme.colors();
     let s = theme.status();
     let t = theme.tokens();
-    vec![
+    [
         ("background", c.background),
         ("surface.background", c.surface_background),
         ("elevated_surface.background", c.elevated_surface_background),
@@ -360,6 +354,13 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("syntax.number", t.code_number),
         ("syntax.type", t.code_type),
     ]
+    .into_iter()
+    // The other classes draw in the text colour until a theme sets them.
+    .chain(SyntaxClass::ALL[6..].iter().map(|&class| {
+        let set = t.syntax.get(class).color;
+        (class.key(), set.unwrap_or(c.text))
+    }))
+    .collect()
 }
 
 /// `c` as `#rrggbb`, or `#rrggbbaa` when it is not opaque.
@@ -395,7 +396,6 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let entries = color_entries(theme);
     let mut style = Vec::new();
     let mut parla = Vec::new();
-    let mut syntax = Vec::new();
     // Follows `text.on_accent` until a file sets it or the editor edits it.
     let derived = theme.parla_overrides().on_success.is_none()
         && !edits.iter().any(|(k, _)| *k == "parla.on_success");
@@ -406,9 +406,7 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
         let hex = value(key, *v);
         if let Some(rest) = key.strip_prefix("parla.") {
             parla.push(format!("          \"{rest}\": \"{hex}\""));
-        } else if let Some(rest) = key.strip_prefix("syntax.") {
-            syntax.push(format!("          \"{rest}\": {{ \"color\": \"{hex}\" }}"));
-        } else {
+        } else if !key.starts_with("syntax.") {
             style.push(format!("        \"{key}\": \"{hex}\""));
         }
     }
@@ -419,6 +417,17 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")
     ));
+    let styles = theme.tokens().syntax;
+    let syntax = styles.lines(|class| {
+        let key = class.key();
+        // A class past the first six follows the text colour while unset, so
+        // it is written only when the theme sets it or it is edited.
+        let follows_text = class as usize >= 6
+            && styles.get(class).color.is_none()
+            && !edits.iter().any(|(k, _)| *k == key);
+        let (_, v) = entries.iter().find(|(k, _)| *k == key)?;
+        (!follows_text).then(|| value(key, *v))
+    });
     style.push(format!(
         "        \"syntax\": {{\n{}\n        }}",
         syntax.join(",\n")
@@ -645,8 +654,18 @@ mod tests {
                 assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
             }
             // Every key is written, so nothing is left to the fallbacks, but
-            // the derived one: it keeps following `text.on_accent`.
-            for (key, _) in want.iter().filter(|(k, _)| *k != "parla.on_success") {
+            // the derived ones: `parla.on_success` keeps following
+            // `text.on_accent`, and the later syntax classes follow the text
+            // colour unless a theme sets them.
+            let follows_text = |key: &str| {
+                SyntaxClass::ALL[6..]
+                    .iter()
+                    .any(|c| c.key() == key && theme.tokens().syntax.get(*c).color.is_none())
+            };
+            for (key, _) in want
+                .iter()
+                .filter(|(key, _)| *key != "parla.on_success" && !follows_text(key))
+            {
                 let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
                 assert!(json.contains(leaf), "{key} missing");
             }

@@ -150,12 +150,20 @@ pub(crate) fn create(
     get(tx.conn, ws, &id)
 }
 
-pub(crate) fn list(conn: &Connection, ws: &str, user: &str, state: &str) -> Result<Vec<Value>> {
+/// Everybody's requests for an administrator whose token carries the `admin`
+/// scope (`admin`), the caller's own otherwise.
+pub(crate) fn list(
+    conn: &Connection,
+    ws: &str,
+    user: &str,
+    admin: bool,
+    state: &str,
+) -> Result<Vec<Value>> {
     let role = ops::require_ws_member(conn, ws, user)?;
     if !matches!(state, "pending" | "approved" | "denied" | "all") {
         return Err(bad("state is pending, approved, denied or all"));
     }
-    let admin = matches!(role.as_str(), "owner" | "admin");
+    let admin = admin && matches!(role.as_str(), "owner" | "admin");
     let mut st = conn.prepare(&format!(
         "{SELECT} WHERE r.workspace = ?1 AND (?2 = 1 OR r.requester = ?3)
            AND (?4 = 'all' OR r.state = ?4) ORDER BY r.created DESC, r.id DESC LIMIT 200"
@@ -281,9 +289,10 @@ impl SqliteStorage {
         &self,
         ws: &str,
         user: &str,
+        admin: bool,
         state: &str,
     ) -> Result<Vec<Value>> {
-        self.read(|c| list(c, ws, user, state))
+        self.read(|c| list(c, ws, user, admin, state))
     }
 
     pub fn decide_integration_request(

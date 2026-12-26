@@ -63,7 +63,9 @@ same sign-in pages, PKCE and single-use codes. Its redirect address must be
 `https` and match exactly the server's own `<public_url>/app/callback/` (when the
 server serves the client) or an entry of `auth.web_redirect_uris`. Only a
 development server (one with development tokens) also accepts `http`
-loopback addresses. A browser gets the `chat` scope only, and its refresh
+loopback addresses. A browser gets the `chat` scope only, so
+administration calls are refused from it whatever the person's role (use the
+desktop client or a token with the `admin` scope), and its refresh
 tokens are separate from the desktop's. Its event socket signs in with a first
 frame instead of a header, and a server counts failed handshakes without a header per
 address.
@@ -88,7 +90,7 @@ Bot tokens, app clients and personal access tokens carry named scopes such as
 token's scopes is answered `403` and names the missing scope. Any other
 name is refused (`400`).
 
-The consent page lists each scope in words and marks as **Sensitive** the ones that reach further: `post_as_user`, `subscriptions`, `users_email_read`, `channels_manage` and `usergroups_write`.
+The consent page lists each scope in words and marks as **Sensitive** the ones that reach further: `post_as_user`, `search_read`, `subscriptions`, `users_email_read`, `channels_manage` and `usergroups_write`.
 
 There is no server setting for scopes; workspace admins manage them:
 

@@ -182,7 +182,22 @@ pub(crate) fn require_policy(
     user: &str,
     key: &'static str,
 ) -> Result<String> {
-    let role = ops::require_ws_member(conn, ws, user)?;
+    require_policy_scoped(conn, ws, user, true, key)
+}
+
+/// [`require_policy`] for a call that administers besides: without the `admin`
+/// scope on the caller's token (`admin`) an administrator counts as a member.
+pub(crate) fn require_policy_scoped(
+    conn: &Connection,
+    ws: &str,
+    user: &str,
+    admin: bool,
+    key: &'static str,
+) -> Result<String> {
+    let mut role = ops::require_ws_member(conn, ws, user)?;
+    if !admin && matches!(role.as_str(), "owner" | "admin") {
+        role = "member".into();
+    }
     let s = settings_value(conn, ws)?;
     if rank(&role) >= level_rank(&level_of(&s, key)) {
         Ok(role)
@@ -1459,9 +1474,16 @@ fn org_view(conn: &Connection) -> Result<Value> {
     }))
 }
 
-fn create_workspace_as(tx: &mut Tx, actor: &str, name: &str) -> Result<(WorkspaceInfo, String)> {
+/// `admin`: the caller's token carries the `admin` scope; without it an owner
+/// may do what a member may.
+fn create_workspace_as(
+    tx: &mut Tx,
+    actor: &str,
+    admin: bool,
+    name: &str,
+) -> Result<(WorkspaceInfo, String)> {
     let user = ops::get_user(tx.conn, actor)?;
-    let allowed = user.org_role == "owner"
+    let allowed = (admin && user.org_role == "owner")
         || (org_flag(tx.conn, "members_create_workspaces") && user.org_role != "guest");
     if !allowed {
         return Err(StoreError::PolicyForbidden {
@@ -1748,9 +1770,10 @@ impl SqliteStorage {
     pub fn create_workspace_as(
         &self,
         actor: &str,
+        admin: bool,
         name: &str,
     ) -> Result<Committed<(WorkspaceInfo, String)>> {
-        self.write(|t| create_workspace_as(t, actor, name))
+        self.write(|t| create_workspace_as(t, actor, admin, name))
     }
 
     /// The organisation's list row of one workspace.

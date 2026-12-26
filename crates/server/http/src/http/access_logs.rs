@@ -43,7 +43,7 @@ pub async fn of_member(
 ) -> ApiResult<axum::Json<Value>> {
     // Another member's sign-ins (addresses and devices) are administration.
     if target != auth.user() {
-        auth.require_named(&["admin"])?;
+        super::admin::admin_scope(&auth)?;
     }
     let actor = auth.user().to_owned();
     let v = st

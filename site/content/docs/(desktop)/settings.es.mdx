@@ -222,6 +222,28 @@ El tirador de la barra de desplazamiento de un mensaje largo en el editor es
 redondeado y usa los colores `scrollbar.thumb.background` y
 `scrollbar.thumb.hover_background` del tema.
 
+Los colores del código salen del bloque `syntax`. Las clases son `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` y `attribute`. Cada una admite un
+`color`, un `font_style` (`normal`, `italic` u `oblique`) y un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una clase que no definas se dibuja en el color del texto, con una excepción:
+una constante, propiedad o atributo que Parla ya dibujaba como tipo, función o
+cadena se sigue dibujando como esa clase (su color, estilo y grosor de fuente)
+en todo lo que no definas. Los comentarios van en cursiva salvo que definas
+`font_style`, salvo en el redactor de mensajes, donde van rectos si no lo
+defines. El resaltado de código es sencillo, así que no encuentra todas las
+palabras de cada clase.
+
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold y Bold) y JetBrains Mono (Regular, Medium y Bold) vienen con Parla, así que las fuentes
@@ -243,7 +265,8 @@ no. Un campo que no es un color hexadecimal se marca en rojo y no se aplica.
 muestra el archivo que escribe Guardar, con tus cambios resaltados.
 
 **Guardar** escribe el tema en `themes/<nombre>.json`, con todas las claves de
-color, y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
+color (una clase de `syntax` posterior a `type` sin definir se omite, para que
+siga el color del texto), y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
 como una copia llamada `<nombre> (personalizado)`; una copia que ya guardaste se
 actualiza. **Restablecer** descarta los cambios sin guardar. La flecha de arriba
 vuelve a Apariencia.
@@ -568,7 +591,7 @@ destino, el resultado, la decisión y la duración. El registro está cifrado co
 tus otros datos locales y nunca sale de tu dispositivo. El texto de los mensajes
 solo se registra si activas `log.include_content`.
 
-Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio,
+Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio (también uno que no está en marcha),
 herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
 `audit_retention_days` (90 por defecto) se eliminan en el siguiente inicio.
 
