@@ -214,6 +214,24 @@ fn files(dir: &std::path::Path, names: &[&str]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A staged file enables Send with no text, so its ground is all that moves.
+#[gpui::test]
+fn send_colour_crossfades_then_stops(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    settle(&src, vcx);
+    common::assert_no_frames(vcx);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = files(dir.path(), &["a.txt"]);
+    comp.update(vcx, |c, cx| c.attach_paths(paths, cx));
+    settle(&src, vcx);
+    assert!(common::frames_requested(vcx) > 0, "crossfading");
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST * 2);
+    vcx.run_until_parked();
+    vcx.update(|w, _| w.refresh());
+    common::assert_no_frames(vcx);
+}
+
 #[gpui::test]
 fn attaching_stages_files_without_uploading(cx: &mut TestAppContext) {
     let (comp, src, log, vcx) = setup(cx, false);

@@ -4035,9 +4035,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(total)
             .relative()
+            // Escape is a key press: it must not end the hover of a pointer
+            // that has not moved.
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener({
                 let target = id_for_pills.clone();
-                move |this, hovered: &bool, _, cx| {
+                move |this, hovered: &bool, window, cx| {
                     // The "..." button follows the pointer: only the hovered
                     // row builds it.
                     if *hovered {
@@ -4045,7 +4048,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             this.point_at(target.clone(), cx);
                         }
                     } else if this.hovered.as_ref() == Some(&target) {
-                        this.point_away(cx);
+                        // The row's open menu over the pointer is not the
+                        // pointer leaving the row.
+                        let covered = this.menu.as_ref() == Some(&target)
+                            && this
+                                .list
+                                .bounds_for_item(ix)
+                                .is_some_and(|b| b.contains(&window.mouse_position()));
+                        if !covered {
+                            this.point_away(cx);
+                        }
                     }
                 }
             }))

@@ -1033,6 +1033,11 @@ fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
         .take(10)
         .collect();
     assert_eq!(rows.len(), 10);
+    // Drains what setup and the resize still had queued.
+    vcx.update(|w, cx| w.simulate_next_frame(cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    common::assert_no_frames(vcx);
     for (ts, row) in &rows {
         vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
         vcx.run_until_parked();
