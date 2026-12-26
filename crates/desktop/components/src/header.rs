@@ -838,7 +838,7 @@ pub fn conversation_header(
         row = row.child(guard(
             if has_live_call {
                 live_call_join(
-                    &theme,
+                    theme,
                     t!(&l, "header-join-live-call").into_owned(),
                     move |window, cx| join(&id, window, cx),
                 )
