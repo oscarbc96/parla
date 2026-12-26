@@ -2,7 +2,7 @@
 # Temporary (PAR-354): runs each test many times, at two levels of load.
 set -u
 BIN=$(cygpath -u "$(mise exec -- cargo nextest list --workspace --locked --list-type binaries-only --message-format json | jq -r '."rust-binaries"["parla::it"]."binary-path"')")
-OUT=$PWD/target/repeat; mkdir -p "$OUT"
+OUT=$PWD/target/repeat; rm -rf "$OUT"; mkdir -p "$OUT"
 export BIN OUT CARGO_MANIFEST_DIR="$(cygpath -w "$PWD/apps/desktop")"
 cd apps/desktop
 one() {

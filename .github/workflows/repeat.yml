@@ -28,10 +28,9 @@ jobs:
       - name: Repeat
         shell: bash
         env:
-          COUNT: "150"
+          COUNT: "300"
           LOADS: "4 16"
           TESTS: >-
-            mcp_host::unreadable_app_db_keeps_mcp_running_with_banner
             store_wiring::a_channel_the_bootstrap_no_longer_lists_is_dropped_from_the_cache
         run: bash .github/repeat.sh
       - name: The new test
