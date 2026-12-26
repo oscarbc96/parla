@@ -1297,15 +1297,7 @@ pub async fn setup_post(
             )?;
             let conv = c.value.id.clone();
             let g = s.set_general_channel(&w, &conv)?;
-            Ok(crate::store::Committed {
-                value: (),
-                events: c.events.into_iter().chain(g.events).collect(),
-                replayed: false,
-                job_armed: c.job_armed || g.job_armed,
-                ended_access: c.ended_access.into_iter().chain(g.ended_access).collect(),
-                audience: vec![],
-                actions: vec![],
-            })
+            Ok(c.and(g).map(|_| ()))
         })
         .await;
     st.auth.log(

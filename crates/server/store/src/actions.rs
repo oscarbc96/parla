@@ -83,6 +83,29 @@ impl Tx<'_> {
     }
 }
 
+impl Tx<'_> {
+    /// Runs `f` under a savepoint. When it fails, its writes and the events it
+    /// added are undone and its error is the inner result; the rest of the
+    /// transaction goes on.
+    pub fn savepoint<T>(
+        &mut self,
+        name: &'static str,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Result<T>> {
+        self.conn.execute_batch(&format!("SAVEPOINT {name}"))?;
+        let events = self.events.len();
+        let r = f(self);
+        if r.is_err() {
+            self.conn
+                .execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;
+            self.events.truncate(events);
+        } else {
+            self.conn.execute_batch(&format!("RELEASE {name}"))?;
+        }
+        Ok(r)
+    }
+}
+
 /// The stored columns of one record, in [`COLUMNS`] order.
 fn row(r: &Row, epoch: &str, org: &str) -> rusqlite::Result<ActionRecord> {
     let actor_id: Option<String> = r.get(6)?;

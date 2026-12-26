@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use parla_server_ext::{
-    ActionError, ActionLog, ActionRecord, Actor, EventObserver, NewAction, ObservedEvent, RouterExt,
+    ActionError, ActionLog, ActionRecord, Actor, BoxFuture, EventObserver, JobSource, NewAction,
+    ObservedEvent, OrgContext, RouterExt,
 };
 use server_http::Config;
 use server_http::store::Storage;
@@ -52,6 +53,11 @@ impl RouterExt for Demo {
     }
 }
 
+/// An id in the server's own form.
+fn tid(n: u32) -> String {
+    format!("th_{n:032x}")
+}
+
 fn action(name: &str, target: &str) -> NewAction {
     NewAction::new(name, Actor::System, "thing", target)
 }
@@ -72,11 +78,11 @@ async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
     let org = org_of(&srv.storage());
     let log = demo.0.lock().unwrap().clone().expect("attached");
     for bad in ["member.removed", "ext.other.done"] {
-        let r = log.record(&org, action(bad, "th_1")).await;
+        let r = log.record(&org, action(bad, &tid(1))).await;
         assert!(matches!(r, Err(ActionError::Invalid(_))), "{bad}: {r:?}");
     }
     let written = log
-        .record(&org, action("ext.demo.done", "th_1"))
+        .record(&org, action("ext.demo.done", &tid(1)))
         .await
         .unwrap();
     assert_eq!(written.org, org);
@@ -97,7 +103,7 @@ async fn the_source_address_can_be_turned_off() {
     )
     .await;
     let org = org_of(&srv.storage());
-    let mut a = action("ext.demo.done", "th_1");
+    let mut a = action("ext.demo.done", &tid(1));
     a.source_ip = Some("192.0.2.7".parse().unwrap());
     let written = watcher.log().record(&org, a).await.unwrap();
     assert_eq!(written.action.source_ip, None);
@@ -117,13 +123,13 @@ async fn a_record_missed_by_a_stop_is_read_from_the_cursor_after_a_restart() {
     let org = org_of(&srv.storage());
     first
         .log()
-        .record(&org, action("ext.demo.done", "th_seen"))
+        .record(&org, action("ext.demo.done", &tid(3)))
         .await
         .unwrap();
     let cursor = first.log().read(&org, None, 10).await.unwrap().cursor;
     // Committed, and the process stops before any observer is told.
     srv.storage()
-        .record_action(action("ext.demo.done", "th_missed"))
+        .record_action(action("ext.demo.done", &tid(4)))
         .unwrap();
     assert_eq!(first.seen.lock().unwrap().len(), 1);
     srv.stop().await;
@@ -133,7 +139,7 @@ async fn a_record_missed_by_a_stop_is_read_from_the_cursor_after_a_restart() {
     let _srv = TestServer::start_built(tweak, |b| b.event_observer(second.clone())).await;
     let page = second.log().read(&org, Some(&cursor), 10).await.unwrap();
     let targets: Vec<_> = page.records.iter().map(|r| &r.action.target.id).collect();
-    assert_eq!(targets, ["th_missed"]);
+    assert_eq!(targets, [&tid(4)]);
 }
 
 #[tokio::test]
@@ -142,11 +148,11 @@ async fn records_older_than_the_retention_period_are_trimmed() {
     let srv = TestServer::start_clocked(clk.clone()).await;
     let storage = srv.storage();
     storage
-        .record_action(action("ext.demo.done", "th_1"))
+        .record_action(action("ext.demo.done", &tid(1)))
         .unwrap();
     let start = storage.read_actions(None, 1).unwrap().cursor;
     storage
-        .record_action(action("ext.demo.done", "th_2"))
+        .record_action(action("ext.demo.done", &tid(2)))
         .unwrap();
     srv.advance(&clk, 91 * 24 * 3600);
     for _ in 0..200 {
@@ -157,4 +163,65 @@ async fn records_older_than_the_retention_period_are_trimmed() {
     }
     assert!(storage.read_actions(None, 10).unwrap().records.is_empty());
     assert!(storage.read_actions(Some(&start), 10).is_err());
+}
+
+struct Named(&'static str, Mutex<Option<Arc<dyn ActionLog>>>);
+
+impl RouterExt for Named {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn router(&self) -> Router {
+        Router::new()
+    }
+    fn attach_actions(&self, log: Arc<dyn ActionLog>) {
+        *self.1.lock().unwrap() = Some(log);
+    }
+}
+
+impl JobSource<dyn Storage> for Named {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn next_due_us(&self, _: u64) -> Option<u64> {
+        None
+    }
+    fn run<'a>(&'a self, _: &'a OrgContext<dyn Storage>, _: u64) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+    fn attach_actions(&self, log: Arc<dyn ActionLog>) {
+        *self.1.lock().unwrap() = Some(log);
+    }
+}
+
+#[tokio::test]
+async fn names_with_a_hyphen_can_record() {
+    let ext = Arc::new(Named("link-tools", Mutex::default()));
+    let job = Arc::new(Named("tick_tock-2", Mutex::default()));
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| b.router_ext(ext.clone()).job_source(job.clone()),
+    )
+    .await;
+    let org = org_of(&srv.storage());
+    for (named, name) in [
+        (&ext, "ext.link-tools.done"),
+        (&job, "ext.tick_tock-2.done"),
+    ] {
+        let log = named.1.lock().unwrap().clone().expect("attached");
+        log.record(&org, action(name, &tid(1))).await.expect(name);
+    }
+}
+
+#[tokio::test]
+async fn a_job_source_name_that_cannot_record_is_refused_at_start() {
+    for bad in ["Retention Sweep", "a.b", "", "-x"] {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config::new("http://127.0.0.1:1", dir.path());
+        let built = server_http::Server::builder(cfg)
+            .job_source(Arc::new(Named(bad, Mutex::default())))
+            .build();
+        let err = built.err().expect(bad);
+        assert!(err.contains("job source"), "{err}");
+    }
 }

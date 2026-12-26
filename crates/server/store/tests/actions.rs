@@ -46,8 +46,13 @@ fn backends() -> Vec<Db> {
     all
 }
 
+/// An id in the server's own form.
+fn tid(n: u32) -> String {
+    format!("th_{n:032x}")
+}
+
 fn action(n: u32) -> NewAction {
-    NewAction::new("ext.demo.done", Actor::Operator, "thing", format!("th_{n}"))
+    NewAction::new("ext.demo.done", Actor::Operator, "thing", tid(n))
 }
 
 fn targets(page: &parla_server_ext::ActionPage) -> Vec<&str> {
@@ -94,7 +99,7 @@ fn records_are_read_in_commit_order_after_a_cursor_and_after_reopening() {
             s.record_action(action(n)).unwrap();
         }
         let first = s.read_actions(None, 2).unwrap();
-        assert_eq!(targets(&first), ["th_1", "th_2"]);
+        assert_eq!(targets(&first), [tid(1), tid(2)]);
         assert!(first.has_more);
         assert!(first.records.iter().all(|r| r.org == org));
         // The process stops; the observer kept only its cursor, as text.
@@ -103,7 +108,7 @@ fn records_are_read_in_commit_order_after_a_cursor_and_after_reopening() {
         let s = db.open(true);
         let cursor: ActionCursor = saved.parse().unwrap();
         let rest = s.read_actions(Some(&cursor), 10).unwrap();
-        assert_eq!(targets(&rest), ["th_3", "th_4", "th_5"]);
+        assert_eq!(targets(&rest), [tid(3), tid(4), tid(5)]);
         assert!(!rest.has_more);
         // A repeated delivery carries the same ids.
         let again = s.read_actions(Some(&cursor), 10).unwrap();
@@ -125,6 +130,7 @@ fn a_trimmed_or_foreign_cursor_is_an_error() {
             db.clock.advance(10);
         }
         let start = s.read_actions(None, 1).unwrap().cursor;
+        let at = s.read_actions(None, 2).unwrap().cursor;
         // Removes records 1 and 2.
         assert_eq!(s.trim_actions(1_000_000_020).unwrap(), 2);
         let err = s.read_actions(Some(&start), 10).unwrap_err();
@@ -132,13 +138,9 @@ fn a_trimmed_or_foreign_cursor_is_an_error() {
             matches!(err, StoreError::CursorTrimmed { oldest: 3 }),
             "{err}"
         );
-        assert_eq!(targets(&s.read_actions(None, 10).unwrap()), ["th_3"]);
+        assert_eq!(targets(&s.read_actions(None, 10).unwrap()), [tid(3)]);
         // A cursor at the last removed record misses nothing.
-        let at = ActionCursor {
-            seq: 2,
-            ..start.clone()
-        };
-        assert_eq!(targets(&s.read_actions(Some(&at), 10).unwrap()), ["th_3"]);
+        assert_eq!(targets(&s.read_actions(Some(&at), 10).unwrap()), [tid(3)]);
         // Trimming everything still remembers where the log was.
         assert_eq!(s.trim_actions(u64::MAX).unwrap(), 1);
         assert!(s.read_actions(Some(&at), 10).is_err());
@@ -165,7 +167,7 @@ fn records_keep_ids_only_and_the_source_address_can_be_off() {
     for db in backends() {
         let mut full = action(1);
         full.source_ip = Some("192.0.2.7".parse().unwrap());
-        full.device = Some("d_1".into());
+        full.device = Some(format!("dev_{:032x}", 1));
         full.ids.insert("role".into(), "admin".into());
         let s = db.open(true);
         s.create_org("Acme").unwrap();
@@ -179,22 +181,142 @@ fn records_keep_ids_only_and_the_source_address_can_be_off() {
         assert_eq!(r.action.source_ip, None);
         assert_eq!(r.action.device, full.device);
 
-        for bad in [
-            "a message text",
-            "someone@example.com",
-            "dir/report.pdf",
-            "",
+        for bad in REFUSED {
+            for field in 0..5 {
+                let mut a = action(2);
+                match field {
+                    0 => _ = a.ids.insert("name".into(), bad.into()),
+                    1 => a.target.id = bad.into(),
+                    2 => a.actor = Actor::User(bad.into()),
+                    3 => a.device = Some(bad.into()),
+                    _ => a.workspace = Some(bad.into()),
+                }
+                let err = s.record_action(a).unwrap_err();
+                assert!(matches!(err, StoreError::InvalidRequest(_)), "{bad}: {err}");
+                assert!(bad.is_empty() || !err.to_string().contains(bad));
+            }
+        }
+        // A short lower-case word cannot be told from an enum value, and ids
+        // in the server's form pass.
+        for good in [
+            "hello",
+            "read_only",
+            &format!("u_{:032x}", 7),
+            &format!("dev_u_{:032x}", 7),
         ] {
             let mut a = action(2);
-            a.ids.insert("name".into(), bad.into());
-            let err = s.record_action(a).unwrap_err();
-            assert!(matches!(err, StoreError::InvalidRequest(_)), "{err}");
-            assert!(bad.is_empty() || !err.to_string().contains(bad));
+            a.ids.insert("name".into(), good.into());
+            s.record_action(a).expect(good);
+        }
+        for bad in ["192.0.2.7", "a b"] {
+            let mut a = action(2);
+            a.ids.insert(bad.into(), "admin".into());
+            assert!(s.record_action(a).is_err(), "key {bad}");
+            let mut a = action(2);
+            a.target.kind = bad.into();
+            assert!(s.record_action(a).is_err(), "kind {bad}");
         }
         assert!(matches!(
             "nonsense".parse::<ActionCursor>(),
             Err(ActionError::UnknownCursor)
         ));
+    }
+}
+
+/// Content an extension must not be able to put in an id.
+const REFUSED: [&str; 14] = [
+    "report.pdf",
+    "payroll-2026.xlsx",
+    "Salary.cut.on.Monday",
+    "xoxb-1234-abcdEFGH",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln",
+    "192.0.2.7",
+    "2001:db8::7",
+    "dir/report.pdf",
+    "a b",
+    "a@b.c",
+    "a message text",
+    "someone@example.com",
+    "th_1",
+    "",
+];
+
+#[test]
+fn a_hyphen_is_allowed_only_in_the_extension_name_of_an_action() {
+    let named = |name: &str| NewAction::new(name, Actor::System, "thing", tid(1)).validate();
+    for good in ["ext.link-tools.done", "ext.tick_tock.a.b", "member.removed"] {
+        assert!(named(good).is_ok(), "{good}");
+    }
+    for bad in ["ext.demo.done-x", "member-x.removed", "ext-x.demo.done"] {
+        assert!(named(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_cursor_from_before_a_restore_is_refused() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        for n in 1..=100 {
+            s.record_action(action(n)).unwrap();
+        }
+        let early = s.read_actions(None, 40).unwrap().cursor;
+        let late = s.read_actions(None, 1000).unwrap().cursor;
+        // What restoring a backup taken at record 50 leaves, same epoch.
+        s.write(|t| {
+            t.conn.execute("DELETE FROM actions WHERE seq > 50", [])?;
+            t.conn.execute("UPDATE action_state SET head = 50", [])?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(
+            s.read_actions(Some(&late), 10),
+            Err(StoreError::CursorUnknown)
+        ));
+        for n in 201..=260 {
+            s.record_action(action(n)).unwrap();
+        }
+        // Position 100 now holds another record: no silent gap.
+        let r = s.read_actions(Some(&late), 10);
+        assert!(matches!(r, Err(StoreError::CursorUnknown)), "{r:?}");
+        // A cursor from before the backup still reads on.
+        let kept: ActionCursor = early.to_string().parse().unwrap();
+        let page = s.read_actions(Some(&kept), 1).unwrap();
+        assert_eq!(targets(&page), [tid(41)]);
+    }
+}
+
+#[test]
+fn a_savepoint_that_rolls_back_drops_its_records_and_events() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let c = s
+            .write(|t| {
+                t.record(action(1))?;
+                let inner = t.savepoint("inner", |t| {
+                    t.record(action(2))?;
+                    Err::<(), _>(StoreError::Conflict("no".into()))
+                })?;
+                assert!(inner.is_err());
+                Ok(())
+            })
+            .unwrap();
+        let ids: Vec<_> = c.actions.iter().map(|r| &r.action.target.id).collect();
+        assert_eq!(ids, [&tid(1)]);
+        assert_eq!(s.read_actions(None, 10).unwrap().records, c.actions);
+    }
+}
+
+#[test]
+fn a_mapped_or_joined_commit_keeps_its_records() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let a = s.record_action(action(1)).unwrap();
+        let b = s.record_action(action(2)).unwrap();
+        let both = a.map(|_| ()).and(b.map(|_| ()));
+        assert_eq!(both.actions.len(), 2);
     }
 }
 

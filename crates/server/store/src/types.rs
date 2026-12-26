@@ -33,6 +33,37 @@ pub struct Committed<T> {
     pub actions: Vec<parla_server_ext::ActionRecord>,
 }
 
+impl<T> Committed<T> {
+    /// The same commit with another value.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Committed<U> {
+        Committed {
+            value: f(self.value),
+            events: self.events,
+            replayed: self.replayed,
+            job_armed: self.job_armed,
+            ended_access: self.ended_access,
+            audience: self.audience,
+            actions: vec![],
+        }
+    }
+
+    /// Two commits reported as one, with the second one's value.
+    pub fn and<U>(mut self, next: Committed<U>) -> Committed<U> {
+        self.events.extend(next.events);
+        self.ended_access.extend(next.ended_access);
+        self.audience.extend(next.audience);
+        Committed {
+            value: next.value,
+            events: self.events,
+            replayed: self.replayed && next.replayed,
+            job_armed: self.job_armed || next.job_armed,
+            ended_access: self.ended_access,
+            audience: self.audience,
+            actions: vec![],
+        }
+    }
+}
+
 /// Who may receive an event (spec section 6, `events.audience`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Audience {
