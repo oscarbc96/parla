@@ -791,7 +791,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let seen = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(shown.as_str())))
@@ -868,7 +868,7 @@ impl Env {
         self.sleep(Duration::from_secs(3)).await;
         let _ = self.next_frame().await;
         let (windows, threads) = self
-            .read(|_, s| (s.state().windows.len(), s.state().threads.len()))
+            .read(|_, s, _| (s.state().windows.len(), s.state().threads.len()))
             .unwrap_or_default();
         let images_mb = self.cx.update(|cx| {
             cx.try_global::<media::ImageCaches>()
@@ -931,7 +931,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         env.open(&first).await?;
         if step("thread") {
             let root = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(first.as_str())))
@@ -976,7 +976,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         }
         if step("popout") {
             let ws = env
-                .read(|_, s| s.state().workspace.clone())
+                .read(|_, s, _| s.state().workspace.clone())
                 .ok_or("no session")?;
             let pop = ConversationId(Arc::from(conversation_id(1).as_str()));
             env.cx
@@ -1025,7 +1025,7 @@ async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
         .map(|t| t.duration_since(t0).as_secs_f64() * 1e3)
         .ok_or("no frame drawn yet")?;
     env.wait_for("cached content", |e| {
-        e.read(|_, s| s.state().windows.values().any(|w| !w.messages().is_empty()))
+        e.read(|_, s, _| s.state().windows.values().any(|w| !w.messages().is_empty()))
             .unwrap_or(false)
     })
     .await?;
