@@ -648,10 +648,11 @@ impl TextInput {
     /// Takes `r` out of the text without an undo step, and out of the undo
     /// history: the host turned it into something else (a search pill).
     pub(crate) fn extract(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
-        let prefix = self.buf.text()[..r.start].to_string();
-        let removed = self.buf.text()[r.clone()].to_string();
+        self.note_splices();
         let sel = self.buf.selection();
         self.buf.replace(r.clone(), "");
+        // Not an edit to undo: the history learns of it by `strip`.
+        self.buf.take_splices();
         let moved = |p: usize| {
             if p <= r.start {
                 p
@@ -660,7 +661,7 @@ impl TextInput {
             }
         };
         self.buf.set_selection(moved(sel.anchor), moved(sel.head));
-        self.history.strip(&prefix, &removed, self.buf.text());
+        self.history.strip(r);
         self.vertical_x = None;
         self.upstream_at = None;
         self.last_typed = None;
@@ -867,11 +868,13 @@ impl TextInput {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut Buffer),
     ) {
+        self.note_splices();
         if !self.is_composing() {
             let before = self.snapshot();
             self.history.record(before, kind == Edit::Typing);
         }
         f(&mut self.buf);
+        self.note_splices();
         self.vertical_x = None;
         self.upstream_at = None;
         self.user_edit = true;
@@ -883,6 +886,12 @@ impl TextInput {
         }
         cx.emit(TextInputEvent::Changed);
         cx.notify();
+    }
+
+    /// Hands the buffer's changes to the undo history.
+    fn note_splices(&mut self) {
+        let splices = self.buf.take_splices();
+        self.history.edited(splices);
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -910,6 +919,7 @@ impl TextInput {
         let raw = self.snapshot();
         self.history.record(raw, false);
         self.buf.apply_conversion(&c);
+        self.note_splices();
         self.last_typed = None;
     }
 

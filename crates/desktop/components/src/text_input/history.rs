@@ -2,10 +2,11 @@
 //! typing runs coalesced into one step, at most [`CAP`] steps.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use domain::ComposedSpan;
 
-use super::buffer::Selection;
+use super::buffer::{Selection, Splice};
 use crate::live_format::Styles;
 
 /// The most undo steps kept.
@@ -19,10 +20,65 @@ pub struct Snapshot {
     pub styles: Styles,
 }
 
+/// A recorded state and the changes that led from it to the next one.
+#[derive(Debug)]
+struct Step {
+    before: Snapshot,
+    after: Vec<Splice>,
+}
+
+impl Step {
+    fn cut(&mut self, range: &Range<usize>) {
+        let s = &mut self.before;
+        if range.is_empty() || s.text.get(range.clone()).is_none() {
+            return;
+        }
+        s.text.replace_range(range.clone(), "");
+        let moved = |p: usize| {
+            if p <= range.start {
+                p
+            } else {
+                range.start.max(p.saturating_sub(range.len()))
+            }
+        };
+        s.sel = Selection {
+            anchor: moved(s.sel.anchor),
+            head: moved(s.sel.head),
+        };
+    }
+}
+
+/// How many bytes `a` and `b` share.
+fn overlap(a: &Range<usize>, b: Range<usize>) -> usize {
+    a.end.min(b.end).saturating_sub(a.start.max(b.start))
+}
+
+/// Where the bytes of `range` were before `s`: what `s` inserted leaves it,
+/// and what `s` replaced joins it only when `s` is strictly inside it.
+fn before_splice(range: &Range<usize>, s: Splice) -> Range<usize> {
+    let (inserted_end, removed_end) = (s.at + s.new, s.at + s.old);
+    let start = if range.start < s.at {
+        range.start
+    } else if range.start >= inserted_end {
+        range.start - s.new + s.old
+    } else {
+        removed_end
+    };
+    let end = if range.end <= s.at {
+        range.end
+    } else if range.end > inserted_end {
+        range.end - s.new + s.old
+    } else {
+        s.at
+    };
+    start.min(end)..end
+}
+
 #[derive(Debug, Default)]
 pub struct History {
-    undo: VecDeque<Snapshot>,
-    redo: Vec<Snapshot>,
+    undo: VecDeque<Step>,
+    /// Each with the changes that led to it.
+    redo: Vec<Step>,
     /// The last recorded edit was typing and nothing has interrupted the run.
     run: bool,
 }
@@ -33,7 +89,10 @@ impl History {
         if typing && self.run {
             return;
         }
-        self.undo.push_back(before);
+        self.undo.push_back(Step {
+            before,
+            after: Vec::new(),
+        });
         if self.undo.len() > CAP {
             self.undo.pop_front();
         }
@@ -47,59 +106,60 @@ impl History {
     }
 
     pub fn undo(&mut self, current: Snapshot) -> Option<Snapshot> {
-        let s = self.undo.pop_back()?;
-        self.redo.push(current);
+        let step = self.undo.pop_back()?;
+        self.redo.push(Step {
+            before: current,
+            after: step.after,
+        });
         self.run = false;
-        Some(s)
+        Some(step.before)
     }
 
     pub fn redo(&mut self, current: Snapshot) -> Option<Snapshot> {
-        let s = self.redo.pop()?;
-        self.undo.push_back(current);
+        let step = self.redo.pop()?;
+        self.undo.push_back(Step {
+            before: current,
+            after: step.after,
+        });
         self.run = false;
-        Some(s)
+        Some(step.before)
     }
 
-    /// Takes `removed`, which followed `prefix`, out of every step: the host
-    /// turned it into something else, so undo must not bring it back. Steps
-    /// left equal to their neighbour, or to `now`, are dropped.
-    pub fn strip(&mut self, prefix: &str, removed: &str, now: &str) {
-        let cut = |s: &mut Snapshot| {
-            if !s.text.starts_with(prefix) {
-                return;
-            }
-            let at = prefix.len();
-            let n = s.text[at..]
-                .char_indices()
-                .zip(removed.chars())
-                .take_while(|((_, a), b)| a == b)
-                .last()
-                .map_or(0, |((i, c), _)| i + c.len_utf8());
-            s.text.replace_range(at..at + n, "");
-            let moved = |p: usize| {
-                if p <= at {
-                    p
-                } else {
-                    at.max(p.saturating_sub(n))
-                }
-            };
-            s.sel = Selection {
-                anchor: moved(s.sel.anchor),
-                head: moved(s.sel.head),
-            };
-        };
-        self.undo.iter_mut().for_each(cut);
-        self.redo.iter_mut().for_each(cut);
-        let mut kept: VecDeque<Snapshot> = VecDeque::with_capacity(self.undo.len());
-        for s in self.undo.drain(..) {
-            if kept.back().is_none_or(|k| k.text != s.text) {
-                kept.push_back(s);
-            }
+    /// Notes changes made to the text since the last step was recorded.
+    pub fn edited(&mut self, splices: Vec<Splice>) {
+        if let Some(step) = self.undo.back_mut() {
+            step.after.extend(splices);
         }
-        while kept.back().is_some_and(|s| s.text == now) {
-            kept.pop_back();
+    }
+
+    /// Takes the text at `removed` (bytes of the current text) out of every
+    /// step: the host turned it into something else, so undo must not bring it
+    /// back. Each step loses only the bytes that the changes since it show to
+    /// be part of that text. Steps left equal to their neighbour are dropped,
+    /// and so is redo.
+    pub fn strip(&mut self, removed: Range<usize>) {
+        let mut range = removed;
+        for step in self.undo.iter_mut().rev() {
+            for splice in step.after.iter_mut().rev() {
+                let before = before_splice(&range, *splice);
+                *splice = Splice {
+                    at: splice.at - overlap(&range, 0..splice.at),
+                    old: splice.old - overlap(&before, splice.at..splice.at + splice.old),
+                    new: splice.new - overlap(&range, splice.at..splice.at + splice.new),
+                };
+                range = before;
+            }
+            step.cut(&range);
+        }
+        let mut kept: VecDeque<Step> = VecDeque::with_capacity(self.undo.len());
+        for step in self.undo.drain(..) {
+            match kept.back_mut() {
+                Some(k) if k.before.text == step.before.text => k.after.extend(step.after),
+                _ => kept.push_back(step),
+            }
         }
         self.undo = kept;
+        self.redo.clear();
         self.run = false;
     }
 
@@ -161,5 +221,38 @@ mod tests {
         h.undo(snap("a"));
         h.record(snap(""), false);
         assert_eq!(h.redo(snap("b")), None);
+    }
+
+    #[test]
+    fn strip_takes_only_what_the_changes_show() {
+        // "find me", then "in: " typed at the start.
+        let mut h = History::default();
+        h.record(snap("find me"), true);
+        h.edited(
+            (0..4)
+                .map(|at| Splice { at, old: 0, new: 1 })
+                .collect::<Vec<_>>(),
+        );
+        h.strip(0..4);
+        assert_eq!(
+            h.undo(snap("find me")).map(|s| s.text),
+            Some("find me".into())
+        );
+    }
+
+    #[test]
+    fn strip_takes_a_half_typed_filter_out_of_a_step() {
+        let mut h = History::default();
+        h.record(snap("in:find me"), false);
+        h.edited(vec![Splice {
+            at: 3,
+            old: 0,
+            new: 1,
+        }]);
+        h.strip(0..4);
+        assert_eq!(
+            h.undo(snap("find me")).map(|s| s.text),
+            Some("find me".into())
+        );
     }
 }

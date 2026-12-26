@@ -1,7 +1,13 @@
 //! The filters of a search query that show as pills in the field: which
 //! words are complete filters, and taking them out of the free text.
 
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::SharedString;
+use i18n::Localizer;
 
 /// Whether `token` (one of [`domain::query_tokens`]) is a whole, well formed
 /// filter. Quoted text, `-word`, a bare `in:` and a bad date are not.
@@ -16,11 +22,18 @@ pub(crate) fn is_pill(token: &str) -> bool {
 /// The last filter of `text` that becomes a pill, with the range to take out
 /// of the text: the filter and the space after it (before it, at the end).
 /// A filter is complete when a space follows it, or, with `whole` (a pasted
-/// or given query), also at the end.
-pub(crate) fn next_pill(text: &str, whole: bool) -> Option<(&str, Range<usize>)> {
+/// or given query), also at the end. A word the caret is inside, or (when
+/// typing) right after, is still being written and stays text.
+pub(crate) fn next_pill(
+    text: &str,
+    whole: bool,
+    caret: Option<usize>,
+) -> Option<(&str, Range<usize>)> {
     let token = domain::query_tokens(text).into_iter().rev().find(|t| {
-        let end = t.as_ptr() as usize - text.as_ptr() as usize + t.len();
-        (whole || end < text.len()) && is_pill(t)
+        let start = t.as_ptr() as usize - text.as_ptr() as usize;
+        let end = start + t.len();
+        let writing = caret.is_some_and(|c| start < c && (c < end || (c == end && !whole)));
+        !writing && (whole || end < text.len()) && is_pill(t)
     })?;
     let start = token.as_ptr() as usize - text.as_ptr() as usize;
     let end = start + token.len();
@@ -34,12 +47,22 @@ pub(crate) fn next_pill(text: &str, whole: bool) -> Option<(&str, Range<usize>)>
     Some((token, start..end + after))
 }
 
+/// The words a pill shows and is called by, in one language.
+pub(crate) struct PillText {
+    pub locale: Arc<Localizer>,
+    pub label: SharedString,
+    pub name: SharedString,
+    pub remove: SharedString,
+}
+
 /// One filter shown as a pill, with its display text built once.
 pub(crate) struct Pill {
     /// As typed, so the query keeps its spelling.
     pub token: String,
     /// The filter, lower case with its colon (`in:`).
     pub prefix: String,
+    /// Built at the first paint, and again if the language changes.
+    pub text: RefCell<Option<Rc<PillText>>>,
 }
 
 impl Pill {
@@ -50,6 +73,7 @@ impl Pill {
         Self {
             token: token.to_string(),
             prefix,
+            text: RefCell::default(),
         }
     }
 

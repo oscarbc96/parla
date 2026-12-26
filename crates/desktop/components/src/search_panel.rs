@@ -3,6 +3,7 @@
 //! show the conversation, author, time and a highlighted snippet.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +26,7 @@ use themes::{ActiveTheme, parla_tokens};
 
 use crate::icon::{Icon, IconName};
 use crate::message_row::PreviewLine;
-use crate::search_pills::{Pill, next_pill};
+use crate::search_pills::{Pill, PillText, next_pill};
 use crate::text_input::{
     Backspace, Copy as CopyText, Delete, Left, Paste, Right, TextInput, TextInputEvent,
 };
@@ -571,7 +572,7 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     text: String,
     pills: Vec<Pill>,
     /// The pill the arrows are on; the caret stays in the field.
-    selected_pill: Option<usize>,
+    pill_selection: Option<(usize, u64)>,
     pill_scroll: ScrollHandle,
     /// The next change of the text is a paste.
     pasted: bool,
@@ -677,7 +678,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             query: String::new(),
             text: String::new(),
             pills: Vec::new(),
-            selected_pill: None,
+            pill_selection: None,
             pill_scroll: ScrollHandle::new(),
             pasted: false,
             composing: false,
@@ -946,31 +947,40 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     fn load(&mut self, query: String, cx: &mut Context<Self>) {
         let mut rest = query.clone();
         let mut tokens = Vec::new();
-        while let Some((token, range)) = next_pill(&rest, true) {
+        let mut replaced = false;
+        while let Some((token, range)) = next_pill(&rest, true, None) {
             tokens.push(token.to_string());
             rest.replace_range(range, "");
         }
         self.query = query;
         self.pills.clear();
         for token in tokens.iter().rev() {
-            self.add_pill(token);
+            replaced |= self.add_pill(token);
         }
-        self.selected_pill = None;
+        self.pill_selection = None;
         self.text = rest;
+        // A replaced date bound must leave the query too.
+        if replaced {
+            self.query = self.composed();
+        }
         let text = self.text.clone();
         self.input.update(cx, |i, cx| i.set_text(&text, cx));
         self.reveal_pill();
     }
 
-    /// Adds a pill, unless it is there; a date bound holds one value.
-    fn add_pill(&mut self, token: &str) {
+    /// Adds a pill, unless it is there; a date bound holds one value. Whether
+    /// it took the place of another.
+    fn add_pill(&mut self, token: &str) -> bool {
         let pill = Pill::new(token);
+        let had = self.pills.len();
         if single_valued(&pill.prefix) {
             self.pills.retain(|p| p.prefix != pill.prefix);
         }
+        let replaced = self.pills.len() < had;
         if !self.pills.iter().any(|p| p.token == pill.token) {
             self.pills.push(pill);
         }
+        replaced
     }
 
     #[doc(hidden)]
@@ -986,11 +996,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if input.read(cx).text() == self.text && !committed {
             return;
         }
-        self.selected_pill = None;
+        self.pill_selection = None;
         let mut tokens = Vec::new();
         while !input.read(cx).is_composing() {
+            let field = input.read(cx);
+            let caret = Some(field.selection().head);
             let Some((token, range)) =
-                next_pill(input.read(cx).text(), pasted).map(|(t, r)| (t.to_string(), r))
+                next_pill(field.text(), pasted, caret).map(|(t, r)| (t.to_string(), r))
             else {
                 break;
             };
@@ -1007,8 +1019,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         self.compose(cx);
     }
 
-    /// Rebuilds the query from the pills and the text, and searches.
-    fn compose(&mut self, cx: &mut Context<Self>) {
+    /// The query that the pills and the text make.
+    fn composed(&self) -> String {
         let mut query = self
             .pills
             .iter()
@@ -1019,6 +1031,12 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             query.push(' ');
         }
         query.push_str(&self.text);
+        query
+    }
+
+    /// Rebuilds the query from the pills and the text, and searches.
+    fn compose(&mut self, cx: &mut Context<Self>) {
+        let query = self.composed();
         if query != self.query {
             self.query = query;
             self.schedule(cx);
@@ -1026,22 +1044,53 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         cx.notify();
     }
 
+    /// The selected pill, unless the caret or selection was set since: one
+    /// rule for every way of moving it.
+    fn selected_pill(&self, cx: &App) -> Option<usize> {
+        let (ix, at) = self.pill_selection?;
+        (at == self.input.read(cx).selection_generation()).then_some(ix)
+    }
+
+    fn pill_text(&self, ix: usize, cx: &App) -> Rc<PillText> {
+        let pill = &self.pills[ix];
+        let l = i18n::gpui::localizer(cx);
+        let mut built = pill.text.borrow_mut();
+        if let Some(text) = built.as_ref().filter(|t| Arc::ptr_eq(&t.locale, &l)) {
+            return text.clone();
+        }
+        let (filter, value) = (pill.prefix.as_str(), pill.value());
+        let text = Rc::new(PillText {
+            label: [filter, value].join(" ").into(),
+            name: t!(l, "search-pill", filter = filter, value = value)
+                .into_owned()
+                .into(),
+            remove: t!(l, "search-pill-remove", filter = filter, value = value)
+                .into_owned()
+                .into(),
+            locale: l,
+        });
+        *built = Some(text.clone());
+        text
+    }
+
     /// Scrolls the pills to the selected one, or to the caret after the last.
     fn reveal_pill(&self) {
+        let selected = self.pill_selection.map(|(ix, _)| ix);
         self.pill_scroll
-            .scroll_to_item(self.selected_pill.unwrap_or(self.pills.len()));
+            .scroll_to_item(selected.unwrap_or(self.pills.len()));
     }
 
     fn remove_pill(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.pills.len() {
             self.pills.remove(ix);
-            self.selected_pill = None;
+            self.pill_selection = None;
             self.compose(cx);
         }
     }
 
     fn select_pill(&mut self, pill: Option<usize>, cx: &mut Context<Self>) {
-        self.selected_pill = pill;
+        let at = self.input.read(cx).selection_generation();
+        self.pill_selection = pill.map(|ix| (ix, at));
         self.reveal_pill();
         cx.stop_propagation();
         cx.notify();
@@ -1055,7 +1104,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn pill_left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
-        match self.selected_pill {
+        match self.selected_pill(cx) {
             Some(i) => self.select_pill(Some(i.saturating_sub(1)), cx),
             None if self.at_pills(cx) => self.select_pill(Some(self.pills.len() - 1), cx),
             None => {}
@@ -1063,13 +1112,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn pill_right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.selected_pill {
+        if let Some(i) = self.selected_pill(cx) {
             self.select_pill(Some(i + 1).filter(|&n| n < self.pills.len()), cx);
         }
     }
 
     fn pill_backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
-        match self.selected_pill {
+        match self.selected_pill(cx) {
             Some(i) => {
                 self.remove_pill(i, cx);
                 cx.stop_propagation();
@@ -1080,7 +1129,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn pill_delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.selected_pill {
+        if let Some(i) = self.selected_pill(cx) {
             self.remove_pill(i, cx);
             self.select_pill(Some(i).filter(|&n| n < self.pills.len()), cx);
         }
@@ -1583,7 +1632,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let this = cx.entity();
         let first = matches.first().map(|c| {
             let (this, value) = (this.clone(), c.value.clone());
-            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+            Rc::new(move |window: &mut Window, cx: &mut App| {
                 this.update(cx, |p, cx| p.pick(&value, window, cx))
             }) as crate::settings_controls::PickFn
         });
@@ -2085,7 +2134,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .capture_action(cx.listener(Self::copy_query))
             .capture_action(cx.listener(Self::note_paste))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                if this.selected_pill.take().is_some() {
+                if this.pill_selection.take().is_some() {
                     cx.notify();
                 }
             }))
@@ -2225,15 +2274,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
-        let pill = &self.pills[ix];
-        let (filter, value) = (pill.prefix.as_str(), pill.value());
-        let selected = self.selected_pill == Some(ix);
-        let l = i18n::gpui::localizer(cx);
+        let text = self.pill_text(ix, cx);
+        let selected = self.selected_pill(cx) == Some(ix);
         let this = cx.entity();
         let remove = crate::controls::icon_button_sized(
             ("search-pill-remove", ix),
             IconName::X,
-            t!(l, "search-pill-remove", filter = filter, value = value).into_owned(),
+            text.remove.clone(),
             crate::controls::IconButtonSize::Small,
             colors,
             move |window, cx| {
@@ -2248,7 +2295,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .id(("search-pill", ix))
             .debug_selector(move || format!("search-pill-{ix}"))
             .role(gpui::Role::Group)
-            .aria_label(t!(l, "search-pill", filter = filter, value = value).into_owned())
+            .aria_label(text.name.clone())
             .aria_selected(selected)
             .flex()
             .flex_none()
@@ -2267,7 +2314,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .text_color(tokens.accent_soft_text)
             .text_size(FONT_SIZE_SM)
             .font_weight(FONT_WEIGHT_MEDIUM)
-            .child(div().min_w_0().truncate().child([filter, value].join(" ")))
+            .child(div().min_w_0().truncate().child(text.label.clone()))
             .child(
                 crate::controls::no_focus_on_click(remove)
                     .debug_selector(move || format!("search-pill-remove-{ix}")),

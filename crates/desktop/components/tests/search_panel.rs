@@ -1240,19 +1240,14 @@ fn the_calendar_works_from_the_keyboard(cx: &mut TestAppContext) {
 
 /// Types `filter` with the caret `at` characters into `text`, then undoes once:
 /// the free text must be whole again.
-fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &str, paste: bool) {
+fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
     let (view, vcx) = typed(cx, text);
     keys(vcx, "home");
     for _ in 0..at {
         keys(vcx, "right");
     }
-    if paste {
-        vcx.write_to_clipboard(gpui::ClipboardItem::new_string(filter.into()));
-        keys(vcx, &format!("{MOD}-v"));
-    } else {
-        vcx.simulate_input(filter);
-        vcx.run_until_parked();
-    }
+    vcx.simulate_input(filter);
+    vcx.run_until_parked();
     assert_eq!(pills(vcx), 1);
     keys(vcx, &format!("{MOD}-z"));
     assert_eq!(
@@ -1264,17 +1259,35 @@ fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &st
 
 #[gpui::test]
 fn undo_keeps_text_that_starts_like_the_typed_filter(cx: &mut TestAppContext) {
-    undo_after_filter(cx, "find me", 0, "from:@ana ", false);
+    undo_after_filter(cx, "find me", 0, "from:@ana ");
 }
 
 #[gpui::test]
-fn undo_keeps_text_that_starts_like_the_pasted_filter(cx: &mut TestAppContext) {
-    undo_after_filter(cx, "important", 0, "in:#x ", true);
+fn undo_brings_back_text_a_filter_was_pasted_over(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "important");
+    keys(vcx, &format!("{MOD}-a"));
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string("in:#x".into()));
+    keys(vcx, &format!("{MOD}-v"));
+    assert_eq!(pills(vcx), 1);
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x important");
+}
+
+#[gpui::test]
+fn a_filter_typed_before_a_word_waits_for_its_space(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "find me");
+    keys(vcx, "home");
+    vcx.simulate_input("from:");
+    vcx.run_until_parked();
+    assert_eq!(pills(vcx), 0, "still being typed");
+    vcx.simulate_input("@ana ");
+    vcx.run_until_parked();
+    assert_eq!(query(&view, vcx), "from:@ana find me");
 }
 
 #[gpui::test]
 fn undo_keeps_text_after_a_filter_typed_in_the_middle(cx: &mut TestAppContext) {
-    undo_after_filter(cx, "deploy failed", 7, "from:@ana ", false);
+    undo_after_filter(cx, "deploy failed", 7, "from:@ana ");
 }
 
 #[gpui::test]
