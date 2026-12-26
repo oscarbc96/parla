@@ -223,3 +223,20 @@ fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("list-error").is_none());
     assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
 }
+
+#[gpui::test]
+fn people_cells_draw_avatars(cx: &mut TestAppContext) {
+    let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    assert!(vcx.debug_bounds("list-person").is_some());
+}
+
+#[gpui::test]
+fn a_date_near_today_reads_as_a_word(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::system())
+        .date();
+    l.rows[0].cells[2] = domain::ListCell::Date(today.to_string().into());
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-date-today").is_some());
+}
