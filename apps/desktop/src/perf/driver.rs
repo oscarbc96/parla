@@ -757,10 +757,19 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
     for c in &convs {
         env.open(c).await?;
     }
-    let mut switch_ms = Vec::new();
+    // `latency_ms` ends once the frame that shows the conversation is drawn
+    // and presented; `latency_before_draw_ms` is the old end, the start of that
+    // frame; `switch_draw_ms` is what lies between the two.
+    let (mut switch_ms, mut before_draw_ms, mut draw_ms) = (Vec::new(), Vec::new(), Vec::new());
     for round in 0..40usize {
         let c = convs[round % convs.len()].clone();
         let id = ConversationId(Arc::from(c.as_str()));
+        // Start every switch at the same point of the frame cycle, right after
+        // a frame that changed nothing. Starting after the previous switch's
+        // draw takes that draw's time off this switch's wait for its frame, so
+        // a cost every switch pays would cancel out.
+        env.sleep(Duration::from_millis(50)).await;
+        env.next_frame().await?;
         let t0 = Instant::now();
         let id2 = id.clone();
         env.window
@@ -771,12 +780,16 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
             })
             .map_err(|e| e.to_string())?;
         loop {
-            let t = env.next_frame().await?;
-            let shown = env
-                .read(|root, _| root.shown_conversation() == Some(&id))
-                .unwrap_or(false);
-            if shown {
-                switch_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
+            let _ = crate::perf::take_painted();
+            let start = env.next_frame().await?;
+            // `next_frame` is resolved before the draw, but this task and the
+            // draw share the main thread, so it goes on only after the draw.
+            // The paint record proves it: it was cleared above.
+            let end = Instant::now();
+            if crate::perf::take_painted().as_ref() == Some(&id) {
+                switch_ms.push(end.duration_since(t0).as_secs_f64() * 1e3);
+                before_draw_ms.push(start.duration_since(t0).as_secs_f64() * 1e3);
+                draw_ms.push(end.duration_since(start).as_secs_f64() * 1e3);
                 break;
             }
         }
@@ -814,6 +827,9 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         &[
             ("mem_mb", b.memory_mb),
             ("latency_ms", percentile(&switch_ms, 95.0)),
+            ("latency_p50_ms", percentile(&switch_ms, 50.0)),
+            ("latency_before_draw_ms", percentile(&before_draw_ms, 95.0)),
+            ("switch_draw_ms", percentile(&draw_ms, 95.0)),
             ("event_latency_ms", percentile(&event_ms, 95.0)),
         ],
     ))

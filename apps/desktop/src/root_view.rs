@@ -7126,6 +7126,22 @@ impl Render for RootView {
                 .clone();
             return crate::idle_lock::cover(&focus, window, cx).into_any_element();
         }
+        #[cfg(feature = "fixture")]
+        let painted_probe = {
+            let shown = self.shown_conversation().cloned().filter(|c| {
+                self.session().is_some_and(|s| {
+                    s.read_untracked(cx)
+                        .state()
+                        .windows
+                        .get(c)
+                        .is_some_and(|w| !w.messages().is_empty())
+                })
+            });
+            let paint = move |_, _, _: &mut Window, _: &mut App| crate::perf::note_painted(shown);
+            Some(gpui::canvas(|_, _, _| (), paint).absolute().size_0())
+        };
+        #[cfg(not(feature = "fixture"))]
+        let painted_probe = None::<gpui::Empty>;
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
@@ -7886,6 +7902,7 @@ impl Render for RootView {
                     })
                     .map(|(t, _)| t.clone()),
             )
+            .children(painted_probe)
             .idle_input()
             .into_any_element()
     }

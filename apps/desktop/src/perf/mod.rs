@@ -66,6 +66,36 @@ pub fn note_frame() {
     FRAMES.fetch_add(1, Ordering::Relaxed);
 }
 
+static PAINTED: std::sync::Mutex<Option<domain::ConversationId>> = std::sync::Mutex::new(None);
+
+/// Called while the root view paints, after its other children: the
+/// conversation on screen, `None` while it has no messages to show. With
+/// `PARLA_PERF_DRAW_DELAY_MS` set, a draw that shows another conversation than
+/// the last one takes that much longer, to prove that a timer sees the draw.
+pub fn note_painted(shown: Option<domain::ConversationId>) {
+    static LAST: std::sync::Mutex<Option<domain::ConversationId>> = std::sync::Mutex::new(None);
+    static DELAY: OnceLock<u64> = OnceLock::new();
+    let delay = *DELAY.get_or_init(|| {
+        std::env::var("PARLA_PERF_DRAW_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    });
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if shown.is_some() && *last != shown {
+        last.clone_from(&shown);
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+    }
+    *PAINTED.lock().unwrap_or_else(|e| e.into_inner()) = shown;
+}
+
+/// Takes what [`note_painted`] recorded since the last call.
+pub fn take_painted() -> Option<domain::ConversationId> {
+    PAINTED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 /// Called by the root view once per drawn frame with the pointer position and
 /// whether the window is active. A frame drawn after either changed answers
 /// the user (a hover, a focus change), not idle work: it is counted by
