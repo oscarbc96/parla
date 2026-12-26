@@ -194,7 +194,7 @@ fn stored_drafts(store: &GateStore) -> Vec<String> {
     futures::executor::block_on(store.drafts(&WorkspaceKey::new("fake", "w1")))
         .unwrap()
         .into_iter()
-        .map(|(_, body, _)| body.text)
+        .map(|(_, body, _)| body.text.to_string())
         .collect()
 }
 
