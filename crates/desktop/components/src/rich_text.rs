@@ -44,7 +44,7 @@ pub struct RichColors {
     pub raised: Hsla,
     /// Live and join marks (`status.success`).
     pub success: Hsla,
-    /// Readable text on a `success` fill (`text_on_accent`).
+    /// Readable text on a `success` fill (`ParlaTokens::on_success`).
     pub on_success: Hsla,
     /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
@@ -58,6 +58,8 @@ pub struct RichColors {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Styles of every syntax class (the theme's `syntax` block).
+    pub syntax: themes::Syntax,
     /// The accent fill of a primary button (`element.background`).
     pub accent: Hsla,
     /// The border of an unticked check box (`border.control`, 3:1).
@@ -86,8 +88,7 @@ impl RichColors {
             mention_text: t.mention_text,
             raised: c.surface_background,
             success: theme.status().success,
-            // Borrows `text_on_accent`: it is white on the accent fill, and both built-in themes keep the success green dark enough for it to read.
-            on_success: c.text_on_accent,
+            on_success: t.on_success,
             subtle: t.text_subtle,
             code_keyword: t.code_keyword,
             code_string: t.code_string,
@@ -95,6 +96,7 @@ impl RichColors {
             code_comment: t.code_comment,
             code_number: t.code_number,
             code_type: t.code_type,
+            syntax: t.syntax,
             accent: c.element_background,
             success_soft: t.success_soft,
             border_control: t.border_control,
@@ -131,6 +133,7 @@ impl RichColors {
             code_comment: fade(self.code_comment),
             code_number: fade(self.code_number),
             code_type: fade(self.code_type),
+            syntax: self.syntax.map_colors(fade),
             accent: fade(self.accent),
             border_control: fade(self.border_control),
             on_accent: fade(self.on_accent),
@@ -769,18 +772,17 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         .into_any_element()
 }
 
-/// The theme colour of a syntax class (`code.*` tokens).
+/// The resolved colours of the six classes every theme colours (`code.*`).
 // design: allow return type, not a colour literal
-pub(crate) fn class_color(class: crate::snippet_highlight::Class, c: &RichColors) -> gpui::Hsla {
-    use crate::snippet_highlight::Class;
-    match class {
-        Class::Keyword => c.code_keyword,
-        Class::String => c.code_string,
-        Class::Function => c.code_function,
-        Class::Comment => c.code_comment,
-        Class::Number => c.code_number,
-        Class::Type => c.code_type,
-    }
+pub(crate) fn class_colors(c: &RichColors) -> [gpui::Hsla; 6] {
+    [
+        c.code_keyword,
+        c.code_string,
+        c.code_function,
+        c.code_comment,
+        c.code_number,
+        c.code_type,
+    ]
 }
 
 /// One line of a code block: its text with the syntax spans coloured.
@@ -789,17 +791,11 @@ fn syntax_line(
     spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
     c: &RichColors,
 ) -> StyledText {
-    use crate::snippet_highlight::Class;
-    StyledText::new(text.clone()).with_highlights(spans.iter().map(|(r, k)| {
-        (
-            r.clone(),
-            gpui::HighlightStyle {
-                color: Some(class_color(*k, c)),
-                font_style: (*k == Class::Comment).then_some(gpui::FontStyle::Italic),
-                ..Default::default()
-            },
-        )
-    }))
+    StyledText::new(text.clone()).with_highlights(crate::snippet::highlights(
+        spans,
+        &c.syntax,
+        class_colors(c),
+    ))
 }
 
 /// One read-only checklist item: a check box (filled with the accent and a
@@ -1050,11 +1046,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 disabled = true;
                 let kind = ctl.kind;
                 let primary = i == 0 && kind == domain::ControlKind::Button;
-                let (fill, border, text) = if primary {
-                    (c.accent, c.accent, c.on_success)
+                let style = if primary {
+                    domain::ControlStyle::Primary
                 } else {
-                    (c.raised, c.border, c.text)
+                    domain::ControlStyle::Default
                 };
+                let (fill, border, text) = crate::app_controls::frame_colors(style, &c);
                 let button = div()
                     .id(next_id(cx, ids))
                     .debug_selector(move || format!("app-control-{i}"))

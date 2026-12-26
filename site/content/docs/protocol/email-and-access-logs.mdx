@@ -33,11 +33,12 @@ last_used, address }`. `address` (`{random}@{inbound domain}`, a random
   50 live addresses and may create ten in a burst, then ten an hour (`429
 rate_limited`).
 - `GET /email-addresses?conversation=` lists `{ items }` without the address:
-  an admin sees every live address of the workspace, a member their own.
+  an admin with the `admin` scope sees every live address of the workspace,
+  anyone else their own.
   `disabled` is `true` after the creator lost the right to post (below); a
   disabled address stays until revoked.
-- `DELETE /email-addresses/{id}` revokes (`204`): the creator or an admin;
-  anyone else, and a revoked or unknown id, gets `404`. A revoked address
+- `DELETE /email-addresses/{id}` revokes (`204`): the creator or an admin with
+  the `admin` scope; anyone else, and a revoked or unknown id, gets `404`. A revoked address
   stops working at once and its slot is free again; the server deletes its
   record and the Message-IDs it remembered.
 
@@ -124,7 +125,7 @@ outcome }`: the client address, the device name the app gave, the `method`
   the member, to organisation owners and to an admin of `w` who outranks the
   member in every workspace they are in (the account rule of [§11](/docs/protocol/administration/)); `403`
   otherwise, `404` for someone not in `w`. A user token ([§9.13a](/docs/protocol/apps/#apps-acting-for-a-member)) cannot read
-  either, and a personal or bot token reads another member's only with the
+  either, and any other token reads another member's only with the
   `admin` scope.
 - **Integration log.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (workspace admins, scope `admin`) lists `{ id, at, actor, kind, target: {

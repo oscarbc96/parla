@@ -747,14 +747,13 @@ plain_tests!(
     live_call_awareness,
     live_call_self_in,
     live_call_card_in_call,
-    call_bar_live,
-    call_bar_connecting,
-    call_bar_people,
-    call_bar_devices,
-    call_bar_cameras,
-    call_video_grid,
-    call_video_screen,
-    call_video_live,
+    call_pill,
+    call_pill_open,
+    call_pill_connecting,
+    call_pill_devices,
+    call_pill_devices_short,
+    call_pill_narrow,
+    call_pill_narrow_960,
     live_call_start,
     status_dialog,
     status_dialog_custom,
@@ -956,6 +955,23 @@ fn call_share_picker_window_short() {
 fn call_share_picker_region() {
     run("call_share_picker_region", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+/// The search field stays in the middle of the window beside the call pill.
+#[test]
+fn titlebar_call_wide() {
+    run("titlebar_call_wide", || StageOptions {
+        title_bars: Some(gpui::px(ui_testing::stage::CALL_STAGE_WIDTH)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn titlebar_call_narrow() {
+    run("titlebar_call_narrow", || StageOptions {
+        title_bars: Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH),
         ..Default::default()
     });
 }

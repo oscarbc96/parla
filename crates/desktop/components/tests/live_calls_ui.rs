@@ -90,6 +90,7 @@ struct Src {
     state: WorkspaceState,
     joined: Vec<ConversationId>,
     start_ok: bool,
+    in_pill: bool,
 }
 
 impl LiveCallSource for Src {
@@ -107,6 +108,9 @@ impl LiveCallSource for Src {
     }
     fn can_start_live_call(&self) -> bool {
         self.start_ok
+    }
+    fn call_in_pill(&self, _: &ConversationId, _: &App) -> bool {
+        self.in_pill
     }
 }
 
@@ -126,6 +130,7 @@ fn setup(cx: &mut TestAppContext, h: Option<LiveCall>) -> Entity<Src> {
         state,
         joined: vec![],
         start_ok: false,
+        in_pill: false,
     })
 }
 
@@ -254,6 +259,18 @@ fn live_call_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("live-call-start").is_none());
     let below = vcx.debug_bounds("below-bar").expect("marker");
     assert!(below.origin.y > gpui::px(0.0), "the bar takes its row");
+}
+
+/// The call this user is in shows in the pill alone: nothing sits above the
+/// timeline.
+#[gpui::test]
+fn the_call_in_the_pill_draws_no_strip(cx: &mut TestAppContext) {
+    let s = setup(cx, Some(live_call("C1", &["u2", "u3"], NOW - 12 * 60)));
+    s.update(cx, |s, _| s.in_pill = true);
+    let vcx = column(s, cx);
+    assert!(vcx.debug_bounds("live-call-bar").is_none());
+    let below = vcx.debug_bounds("below-bar").expect("marker");
+    assert_eq!(below.origin.y, gpui::px(0.0), "no height reserved");
 }
 
 #[gpui::test]

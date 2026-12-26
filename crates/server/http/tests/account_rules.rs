@@ -1956,7 +1956,7 @@ async fn nobody_removes_an_organisation_owner_from_their_last_workspace() {
     remove(&a, &pam).await.expect(204);
     // With a second workspace the removal from the first is fine.
     let ws2 = sql(&*srv.storage())
-        .create_workspace_as(&a.user_id, "Second")
+        .create_workspace_as(&a.user_id, true, "Second")
         .unwrap()
         .value
         .0

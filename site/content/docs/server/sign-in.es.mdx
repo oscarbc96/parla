@@ -71,7 +71,9 @@ solo uso. Su dirección de redirección debe ser `https` y coincidir exactamente
 con el `<public_url>/app/callback/` del propio servidor (cuando sirve el
 cliente) o con una entrada de `auth.web_redirect_uris`. Solo un servidor de
 desarrollo (con tokens de desarrollo) acepta además direcciones `http` de
-loopback. Un navegador recibe solo el ámbito `chat` y sus tokens de renovación
+loopback. Un navegador recibe solo el ámbito `chat`, así que se le rechazan las
+llamadas de administración sea cual sea el rol de la persona (usa el cliente de
+escritorio o un token con el ámbito `admin`), y sus tokens de renovación
 están separados de los del escritorio. Su socket de eventos inicia sesión con
 una primera trama en lugar de una cabecera, y el servidor cuenta por dirección
 los handshakes sin cabecera que fallan.

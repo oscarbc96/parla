@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 const tokens = JSON.parse(readFileSync("docs/design/parla.tokens.json", "utf8"));
 const css = readFileSync("apps/web/call/web/style.css", "utf8");
 
-const names = ["bg", "card", "line", "control", "fg", "accent", "accent-fg", "bad", "focus", "tile"];
+const names = ["bg", "card", "line", "control", "fg", "muted", "accent", "accent-fg", "bad", "ok", "focus", "tile"];
+// What only the call room has: the colours laid over a video tile.
+const tileNames = ["caption", "on-tile", "avatar"];
 const modes = ["light", "dark"] as const;
 
 const at = (path: string) => path.split(".").reduce((node, key) => node?.[key], tokens);
@@ -65,6 +67,8 @@ describe("guest palette", () => {
       for (const [text, ground] of [
         ["fg", "bg"],
         ["fg", "card"],
+        ["muted", "bg"],
+        ["muted", "card"],
         ["accent-fg", "accent"],
         ["accent-fg", "bad"],
         ["accent", "card"],
@@ -75,6 +79,26 @@ describe("guest palette", () => {
       for (const ground of ["bg", "card"]) expect(contrast(c("focus"), c(ground))).toBeGreaterThanOrEqual(3);
     });
   }
+
+  // The call itself is a dark room in both appearances; its page is the ground.
+  test("the call room matches guest.dark and guest.tile", () => {
+    const from = css.indexOf("main:has(#s-call");
+    const body = css.slice(css.indexOf("{", from) + 1, css.indexOf("}", from));
+    const got = Object.fromEntries([...body.matchAll(/--([a-z-]+):([^;]+)/g)].map((m) => [m[1], m[2].trim()]));
+    const room = [...names.filter((name) => name !== "tile"), ...tileNames];
+    expect(Object.keys(got).sort()).toEqual(room.sort());
+    for (const name of room) {
+      const path = tileNames.includes(name) ? `guest.tile.${name}` : `guest.dark.${name === "card" ? "bg" : name}`;
+      expect([name, got[name]]).toEqual([name, resolve(path)]);
+    }
+  });
+
+  test("no colour outside the variables", () => {
+    const rules = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/--[a-z-]+:[^;}]+/g, "");
+    expect(rules.match(/#[0-9a-f]{3,8}\b|(rgb|hsl)a?\(|:(white|black)\b/gi)).toBeNull();
+  });
 
   test("keyboard focus shows a ring", () => {
     expect(css).toContain(":focus-visible{outline:2px solid var(--focus);outline-offset:2px}");
