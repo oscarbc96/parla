@@ -313,3 +313,74 @@ fn a_message_arriving_while_you_read_older_ones_does_not_animate(cx: &mut TestAp
     arrive(&src, vcx);
     assert_still(&view, vcx);
 }
+
+/// The window is dropped, as "Jump to latest", a send from a detached window
+/// and lean mode do, the timeline sees it missing, then it loads again.
+fn reload(src: &Entity<Src>, msgs: Vec<Message>, vcx: &mut VisualTestContext) {
+    src.update(vcx, |s, cx| {
+        reduce(&mut s.state, Input::JumpToLatest(cid("C1")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    page(src, &cid("C1"), msgs, vcx);
+}
+
+#[gpui::test]
+fn a_reload_does_not_replay_a_live_message(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx);
+    arrive(&src, vcx);
+    finish(vcx);
+    let mut msgs = n_msgs(3);
+    msgs.push(m("2000000.000001", "u2"));
+    reload(&src, msgs, vcx);
+    assert_still(&view, vcx);
+}
+
+#[gpui::test]
+fn a_reload_does_not_replay_your_pending_row(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx);
+    let pending = sent("2000000.000001", "u1", "c1", DeliveryState::Pending);
+    post(&src, pending.clone(), vcx);
+    finish(vcx);
+    let mut msgs = n_msgs(3);
+    msgs.push(pending);
+    reload(&src, msgs, vcx);
+    assert_still(&view, vcx);
+}
+
+#[gpui::test]
+fn a_page_that_brings_a_live_message_animates_nothing(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx);
+    let msg = m("2000000.000001", "u2");
+    src.update(vcx, |s, _| {
+        s.live.insert(msg.id.clone());
+    });
+    page(&src, &cid("C1"), vec![msg], vcx);
+    assert_still(&view, vcx);
+}
+
+#[gpui::test]
+fn a_live_message_right_after_a_load_animates(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx);
+    reload(&src, n_msgs(3), vcx);
+    assert_still(&view, vcx);
+    let id = arrive(&src, vcx);
+    assert_enters(&view, &id, vcx);
+}
+
+#[gpui::test]
+fn the_new_divider_fades_in_with_an_arriving_message(cx: &mut TestAppContext) {
+    let mut c = domain::test_support::conv("C1", "general");
+    c.unread = true;
+    c.last_read = Some(n_msgs(3)[2].id.ts.clone());
+    let (src, view, vcx) = setup_with(cx, all_caps(), Some(c), |s| s.load(n_msgs(3), false));
+    assert!(vcx.debug_bounds("timeline-new-divider").is_none());
+    let id = arrive(&src, vcx);
+    assert_eq!(progress(&view, &id, RowPart::Divider, vcx), Some(0.0));
+    assert!(vcx.debug_bounds("timeline-new-divider").is_some());
+    assert!(frames_requested(vcx) > 0);
+    finish(vcx);
+    assert_eq!(progress(&view, &id, RowPart::Divider, vcx), None);
+    assert_eq!(view.read_with(vcx, |t, _| t.motions()), 0);
+    assert_no_frames(vcx);
+}
