@@ -354,3 +354,63 @@ fn a_code_font_change_rebuilds_the_looks_of_the_input_itself(cx: &mut TestAppCon
         "the input repaints with the new code font"
     );
 }
+
+/// A token the theme does not style gets no look, so the composer draws no run of
+/// its own for it.
+#[gpui::test]
+fn a_code_block_makes_no_look_for_a_class_the_theme_leaves_unset(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    let code = "```\npub fn main() {\n    let x = a.b + 1;\n}\n```";
+    vcx.update(|_, cx| i.update(cx, |t, cx| t.set_composed_markup(code, &[], cx)));
+    let tokens = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        i.read_with(vcx, |t, _| {
+            let text = t.text();
+            t.syntax_looks()
+                .into_iter()
+                .map(|r| text[r].to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    let styled = ["pub", "fn", "main", "let", "1"];
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("one.json"),
+        r##"{ "themes": [ { "name": "Operators", "appearance": "light", "style": {
+            "syntax": { "operator": { "color": "#ff0000" } } } } ] }"##,
+    )
+    .unwrap();
+    let errors = vcx
+        .update(|_, cx| themes::load_user_themes(&themes::ThemeRegistry::global(cx), dir.path()));
+    assert!(errors.is_empty(), "{errors:?}");
+    let apply = |vcx: &mut VisualTestContext, name: &str| {
+        let mut s = settings::Settings::default();
+        s.theme.mode = settings::ThemeMode::Light;
+        s.theme.light = name.to_string();
+        vcx.update(|w, cx| {
+            assert!(themes::apply(cx, &s).is_none(), "{name}");
+            w.refresh();
+        });
+    };
+
+    for name in [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ] {
+        apply(vcx, name);
+        assert_eq!(tokens(vcx), styled, "{name}");
+    }
+    apply(vcx, "Operators");
+    let with_operators = tokens(vcx);
+    assert!(
+        with_operators.iter().any(|t| t == "+"),
+        "{with_operators:?}"
+    );
+    assert!(
+        !with_operators.iter().any(|t| t == "x"),
+        "{with_operators:?}"
+    );
+}
