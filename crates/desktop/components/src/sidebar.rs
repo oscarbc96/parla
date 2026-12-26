@@ -3067,7 +3067,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                      cx: &mut Context<Self>,
                      f: MenuAction<S>| {
             crate::controls::on_activate(
-                crate::notify_menu::icon_item_tinted(sel, icon, label, None, false, tint, cx)
+                crate::notify_menu::icon_item_tinted(sel, icon, label, None, false, tint, true, cx)
                     .role(gpui::Role::MenuItem)
                     .tab_stop(true)
                     .focusable(),

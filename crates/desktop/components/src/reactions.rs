@@ -2,7 +2,8 @@
 
 use domain::{EmojiRef, MessageId, Reaction};
 use gpui::{
-    AnyView, App, Context, Div, IntoElement, Render, SharedString, Window, div, prelude::*,
+    AnimationExt as _, AnyView, App, Context, Div, IntoElement, Render, SharedString, Window, div,
+    prelude::*,
 };
 use themes::ActiveTheme;
 use themes::parla_tokens;
@@ -27,7 +28,7 @@ pub(crate) struct TextTooltip(pub SharedString);
 impl Render for TextTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors();
-        div()
+        let tip = div()
             .debug_selector(|| format!("tooltip-{}", self.0))
             .px_2()
             .py_1()
@@ -37,7 +38,15 @@ impl Render for TextTooltip {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .child(self.0.clone())
+            .child(self.0.clone());
+        if crate::motion::still(cx) {
+            tip.into_any_element()
+        } else {
+            tip.with_animation("tooltip-in", crate::motion::fade_in(), |tip, t| {
+                tip.opacity(t)
+            })
+            .into_any_element()
+        }
     }
 }
 

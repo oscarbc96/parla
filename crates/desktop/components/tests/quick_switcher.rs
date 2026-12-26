@@ -623,3 +623,54 @@ fn every_sidebar_view_is_in_all() {
     }
     assert_eq!(V::ALL.map(at), [0, 1, 2, 3, 4, 5, 6]);
 }
+
+/// The list rises 4 px as it opens and the highlight slides between rows
+/// (PAR-188).
+#[gpui::test]
+fn the_switcher_rises_and_its_highlight_slides(cx: &mut TestAppContext) {
+    let (_v, vcx, _e) = setup(cx);
+
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "switcher-row-0");
+    crate::common::settle(vcx);
+    assert_eq!(
+        first - crate::common::top(vcx, "switcher-row-0"),
+        themes::metrics::SPACE_2
+    );
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    let from = crate::common::top(vcx, "switcher-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    let to = crate::common::top(vcx, "switcher-row-1");
+    crate::common::advance(vcx, themes::metrics::DURATION_FAST / 2);
+    let at = crate::common::top(vcx, "picker-highlight");
+    assert!(at > from && at < to, "{from:?} {at:?} {to:?}");
+    crate::common::settle(vcx);
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+fn the_switcher_is_at_once(cx: &mut TestAppContext) {
+    let (_v, vcx, _e) = setup(cx);
+
+    vcx.run_until_parked();
+    let first = crate::common::top(vcx, "switcher-row-0");
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker-highlight").is_none());
+    crate::common::assert_no_frames(vcx);
+    assert_eq!(crate::common::top(vcx, "switcher-row-0"), first);
+}
+
+#[gpui::test]
+fn the_switcher_is_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    the_switcher_is_at_once(cx);
+}
+
+#[gpui::test]
+fn the_switcher_is_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    the_switcher_is_at_once(cx);
+}

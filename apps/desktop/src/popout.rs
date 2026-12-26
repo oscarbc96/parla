@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use components::motion::{self, Slide};
 use components::{BookmarksBar, Composer, ComposerEvent, ThreadPanel, ThreadPanelEvent, Timeline};
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{
@@ -848,6 +849,19 @@ impl Render for PopoutView {
                     .into_any_element()
             }
         };
+        let menu = motion::linger(
+            "notify-menu-motion",
+            self.notify
+                .as_ref()
+                .map(|m| (m.menu.clone(), m.at))
+                .as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
+        if let Some(((menu, _), fade)) = &menu {
+            menu.update(cx, |menu, cx| menu.set_fade(*fade, cx));
+        }
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let mut root = crate::idle_lock::IdleInput::idle_input(div())
             .size_full()
@@ -891,20 +905,22 @@ impl Render for PopoutView {
                 .capture_any_mouse_down(cx.listener(|this, _, _, _| {
                     this.menu_just_closed.clear();
                 }))
-                .children(self.notify.as_ref().map(|m| {
+                .children(menu.map(|((menu, at), fade)| {
+                    let host = div().debug_selector(|| "notify-menu-host".into());
+                    // A menu fading out no longer closes anything.
+                    let host = if fade.leaving {
+                        host
+                    } else {
+                        host.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                            this.menu_just_closed.closed(());
+                            this.close_notify(window, cx)
+                        }))
+                    };
                     gpui::deferred(
                         gpui::anchored()
-                            .position(m.at)
+                            .position(at)
                             .snap_to_window_with_margin(themes::metrics::SPACE_4)
-                            .child(
-                                div()
-                                    .debug_selector(|| "notify-menu-host".into())
-                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                        this.menu_just_closed.closed(());
-                                        this.close_notify(window, cx)
-                                    }))
-                                    .child(m.menu.clone()),
-                            ),
+                            .child(host.child(fade.wrap(menu))),
                     )
                     .beyond_window()
                     .priority(1)

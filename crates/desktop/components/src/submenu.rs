@@ -13,6 +13,8 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, Bounds, MouseDownEvent, Pixels, Window, canvas, div, prelude::*, px};
 use themes::ActiveTheme as _;
 
+use crate::motion::PopupSample;
+
 /// The parent menu panel's padding plus its border: the row's bounds are
 /// widened by it on both sides, so the submenu sits beside the menu's edge and
 /// not over its padding.
@@ -57,9 +59,11 @@ impl SubmenuAnchor {
     }
 }
 
-/// A menu panel: the popover look shared by menus and submenus.
+/// A menu panel: the popover look shared by menus and submenus. A `leaving`
+/// one is no longer a menu to assistive technology.
 pub fn menu_panel(
     id: &'static str,
+    leaving: bool,
     children: Vec<AnyElement>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -67,7 +71,7 @@ pub fn menu_panel(
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .role(gpui::Role::Menu)
+        .when(!leaving, |d| d.role(gpui::Role::Menu))
         .occlude()
         .w(themes::metrics::LAYOUT_POPOVER_SM)
         .p(themes::metrics::SPACE_3)
@@ -83,13 +87,14 @@ pub fn menu_panel(
         .children(children)
 }
 
-/// A submenu panel floated beside the row `anchor` records. `on_close` runs on
-/// a press outside the panel, except on the anchor row itself (its own press
+/// A submenu panel floated beside the row `anchor` records, as `sample` draws
+/// it. `on_close` runs on a press outside the panel, except on the anchor row itself (its own press
 /// toggles the submenu).
 pub fn submenu(
     id: &'static str,
     anchor: &SubmenuAnchor,
     children: Vec<AnyElement>,
+    sample: PopupSample,
     on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
@@ -102,12 +107,15 @@ pub fn submenu(
             .offset(gpui::point(themes::metrics::SPACE_2, px(0.0)));
     }
     let row = anchor.clone();
-    gpui::deferred(at.child(menu_panel(id, children, cx).on_mouse_down_out(
-        move |e, window, cx| {
+    let mut panel = menu_panel(id, sample.leaving, children, cx);
+    if !sample.leaving {
+        panel = panel.on_mouse_down_out(move |e, window, cx| {
             if !row.contains(&e.position) {
                 on_close(e, window, cx);
             }
-        },
-    )))
-    .beyond_window()
+        });
+    }
+    // A deferred draw does not inherit opacity: the sample carries the
+    // parent menu's fade too.
+    gpui::deferred(at.child(sample.wrap(panel))).beyond_window()
 }

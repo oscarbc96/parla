@@ -12,6 +12,7 @@ use themes::ActiveTheme as _;
 use crate::controls::ButtonKind;
 use crate::dnd_menu::parse_custom_minutes;
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
+use crate::motion::{self, Slide};
 use crate::text_input::TextInput;
 
 /// Key context of the dialog.
@@ -397,26 +398,36 @@ impl StatusDialog {
 
     /// Opens or closes the emoji picker.
     pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
+        if self.picker.is_some() {
+            self.close_picker(window, cx);
             return;
         }
         let picker = cx.new(|cx| EmojiPicker::new(Vec::new(), false, cx));
         let focus = picker.read(cx).focus_handle(cx);
         self._picker_subs = vec![
-            cx.subscribe(&picker, |this, _, ev: &EmojiPicked, cx| {
+            cx.subscribe_in(&picker, window, |this, _, ev: &EmojiPicked, window, cx| {
                 this.emoji = Some(ev.0.clone());
-                this.picker = None;
-                cx.notify();
+                this.close_picker(window, cx);
             }),
-            cx.subscribe(&picker, |this, _, _: &PickerDismissed, cx| {
-                this.picker = None;
-                cx.notify();
-            }),
+            cx.subscribe_in(
+                &picker,
+                window,
+                |this, _, _: &PickerDismissed, window, cx| {
+                    this.close_picker(window, cx);
+                },
+            ),
         ];
         self.picker = Some(picker);
         window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Drops the picker, which may still be fading out: it must hear and say
+    /// nothing more, so the keyboard comes back to the dialog.
+    fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
+        self._picker_subs.clear();
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -517,6 +528,16 @@ impl Render for StatusDialog {
             - themes::metrics::LAYOUT_DIALOG_TOP
             - themes::metrics::SPACE_9)
             .max(themes::metrics::LAYOUT_DIALOG_TOP);
+        let picker = motion::linger(
+            "status-picker",
+            self.picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
@@ -730,6 +751,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-off").into_owned(),
                     self.pause == PauseChoice::Off,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
@@ -741,6 +763,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-until-clears").into_owned(),
                     self.pause == PauseChoice::UntilClears,
                     (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
+                    true,
                     cx,
                 )
                 .when(!clears, |d| d.opacity(0.5).cursor_default()),
@@ -753,6 +776,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-custom").into_owned(),
                     self.pause == PauseChoice::Custom,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
@@ -853,7 +877,7 @@ impl Render for StatusDialog {
                     .px(themes::metrics::SPACE_7)
                     .child(status_field),
             )
-            .children(self.picker.clone())
+            .children(picker.map(|(p, fade)| fade.wrap(p)))
             .child(
                 div()
                     .id("status-body")

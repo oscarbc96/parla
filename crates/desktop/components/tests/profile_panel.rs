@@ -1,5 +1,5 @@
 //! the profile panel, the status dialog, own presence.
-use crate::common;
+use crate::common::{self, picker_nodes, settle};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -930,6 +930,33 @@ fn status_dialog_field_clear_close_and_expiry_dropdown(cx: &mut TestAppContext) 
             StatusDialogEvent::Cancel,
         ]
     );
+}
+
+/// The picker fading out has given the keyboard back: after a pick or a
+/// dismissal the next Enter and Escape are the dialog's.
+#[gpui::test]
+fn status_emoji_picker_gives_the_keyboard_back_as_it_leaves(cx: &mut TestAppContext) {
+    for (close, next) in [("enter", "enter"), ("escape", "escape")] {
+        let (d, saved, vcx) = dialog(cx, Some(palm("Away", None)));
+        vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.simulate_keystrokes(close);
+        assert!(
+            saved.lock().unwrap().is_empty(),
+            "{close} reached the dialog"
+        );
+        vcx.update(|w, cx| {
+            let f = gpui::Focusable::focus_handle(d.read(cx), cx);
+            assert!(f.is_focused(w), "focus after {close}");
+        });
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.simulate_keystrokes(next);
+        let got = saved.lock().unwrap().clone();
+        match next {
+            "enter" => assert!(matches!(got[..], [StatusDialogEvent::Save(_)]), "{got:?}"),
+            _ => assert_eq!(got, [StatusDialogEvent::Cancel]),
+        }
+    }
 }
 
 /// A preset row is a tab stop: Enter on it fills the dialog and saves nothing.
@@ -1902,4 +1929,19 @@ fn the_remove_photo_row_reads_on_the_menu_ground_in_dark(cx: &mut TestAppContext
     let ground = theme.colors().elevated_surface_background;
     let ratio = themes::contrast(text, ground);
     assert!(ratio >= 4.5, "remove row text is {ratio:.2}:1 on the menu");
+}
+
+#[gpui::test]
+fn a_closing_status_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext) {
+    let (d, _saved, vcx) = dialog(cx, None);
+    vcx.run_until_parked();
+    let before = picker_nodes(vcx);
+    vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+    vcx.run_until_parked();
+    settle(vcx);
+    assert!(picker_nodes(vcx)[0] > before[0], "open");
+    vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker").is_some(), "still fading");
+    assert_eq!(picker_nodes(vcx), before, "leaving");
 }

@@ -47,6 +47,13 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many Tab, TabList and Button nodes the tree holds: what the emoji and
+/// GIF pickers add to it.
+pub fn picker_nodes(vcx: &mut gpui::VisualTestContext) -> [usize; 3] {
+    let nodes = a11y_nodes(vcx);
+    ["Tab", "TabList", "Button"].map(|role| nodes.iter().filter(|(r, _)| r == role).count())
+}
+
 /// Whether `nodes` holds a node with `role` named `label`.
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
@@ -115,4 +122,30 @@ pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
 /// Asserts the window asks for no more animation frames.
 pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
     assert_eq!(frames_requested(vcx), 0, "frames still requested");
+}
+
+/// Moves the test clock on by `by` and draws the window again.
+pub fn advance(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+/// Past every popup animation (`motion.duration.fast`).
+pub fn settle(vcx: &mut gpui::VisualTestContext) {
+    advance(
+        vcx,
+        themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1),
+    );
+}
+
+/// The top of the drawn element with debug selector `sel`.
+pub fn top(vcx: &mut gpui::VisualTestContext, sel: &'static str) -> gpui::Pixels {
+    vcx.debug_bounds(sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"))
+        .origin
+        .y
 }

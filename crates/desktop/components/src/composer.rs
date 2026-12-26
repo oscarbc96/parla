@@ -21,6 +21,7 @@ use crate::gif_picker::{
 };
 use crate::keys::binding;
 use crate::live_format::StyleKind;
+use crate::motion::{self, Slide};
 use crate::send_later::SendLaterRow;
 use crate::slash_menu::{self, SlashEntry};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -861,6 +862,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The key context, built when the send key changes, never per render.
     key_context: gpui::KeyContext,
     send_later: Option<SendLaterState>,
+    /// The menu just closed, kept while it fades out.
+    send_later_gone: Option<SendLaterState>,
     /// The emoji picker opened by the emoji button.
     emoji_picker: Option<Entity<crate::emoji_picker::EmojiPicker>>,
     /// The GIF picker opened by the GIF button or `/gif`.
@@ -1157,6 +1160,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             edit_key_hint: Self::key_hint(crate::live_settings::send_key(cx), true, cx),
             key_context: Self::key_context(crate::live_settings::send_key(cx), cx.entity_id()),
             send_later: None,
+            send_later_gone: None,
             emoji_picker: None,
             gif_picker: None,
             picker_just_closed: Default::default(),
@@ -2290,7 +2294,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         } else if let Some(m) = &mut self.slash {
             let n = m.items.len() as isize;
             m.selected = (m.selected as isize + delta).rem_euclid(n) as usize;
-            self.slash_scroll.scroll_to_item(m.selected);
+            self.slash_scroll.scroll_to_item(m.selected + 1);
             cx.notify();
         }
     }
@@ -2363,7 +2367,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .as_ref()
                 .map_or(0, |m| m.selected)
                 .min(items.len() - 1);
-            self.slash_scroll.scroll_to_item(selected);
+            self.slash_scroll.scroll_to_item(selected + 1);
             self.slash = Some(SlashState { items, selected });
         }
         self.sync_intercept(cx);
@@ -3446,7 +3450,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.popup = None;
         self.slash = None;
         self.link = None;
-        self.send_later = None;
+        self.drop_send_later();
         self.notice = None;
         self.external = Some(ExternalEdit {
             file,
@@ -3823,7 +3827,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.reset(cx);
             // Menus and notices belong to the conversation that was left.
             self.link = None;
-            self.send_later = None;
+            self.drop_send_later();
             self.emoji_picker = None;
             self._picker_subs.clear();
             self.close_gif_picker(cx);
@@ -4850,7 +4854,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(body) = self.body(cx) else {
             return;
         };
-        self.send_later = None;
+        self.drop_send_later();
         self.sync_intercept(cx);
         if self.send_later_refused(cx) {
             return;
@@ -4860,8 +4864,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    fn drop_send_later(&mut self) -> bool {
+        let Some(menu) = self.send_later.take() else {
+            return false;
+        };
+        self.send_later_gone = Some(menu);
+        true
+    }
+
     fn close_send_later(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.send_later.take().is_none() {
+        if !self.drop_send_later() {
             return false;
         }
         self.sync_intercept(cx);
@@ -5046,7 +5058,25 @@ impl<S: ComposerSource + 'static> Focusable for Composer<S> {
 }
 
 impl<S: ComposerSource + 'static> Composer<S> {
-    fn render_popup(&self, p: &Popup, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
+    fn render_popup(
+        &self,
+        p: &Popup,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<S> {
+        let people = p.kind == CompletionKind::Person;
+        let row_height = if people {
+            themes::metrics::SPACE_10
+        } else {
+            themes::metrics::SPACE_9
+        };
+        // The highlight slides between the rows, which are of one height.
+        let (highlight, sliding) = motion::glide(
+            "completion-glide",
+            row_height * p.selected as f32,
+            window,
+            cx,
+        );
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -5072,7 +5102,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .child(cap)
                 .child(what)
         };
-        let people = p.kind == CompletionKind::Person;
+        let mut rows = div().relative().flex().flex_col().when(sliding, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "completion-highlight".into())
+                    .absolute()
+                    .top(highlight)
+                    .left_0()
+                    .w_full()
+                    .h(row_height)
+                    .rounded_sm()
+                    .bg(colors.accent_soft),
+            )
+        });
         let mut list = div()
             .debug_selector(|| "completion-popup".into())
             .flex()
@@ -5101,19 +5143,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let alt = item.label.clone();
             let mut row = div()
                 .id(("completion", i))
+                .debug_selector(move || format!("completion-row-{i}"))
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
-                .h(if people {
-                    themes::metrics::SPACE_10
-                } else {
-                    themes::metrics::SPACE_9
-                })
+                .h(row_height)
                 .px(themes::metrics::SPACE_5)
                 .rounded_sm()
                 .text_size(themes::metrics::FONT_SIZE_SM)
                 .text_color(colors.text)
-                .when(selected, |d| d.bg(colors.accent_soft));
+                .when(selected && !sliding, |d| d.bg(colors.accent_soft));
             if people {
                 let (avatar, name, detail) =
                     self.mention_row(item, i, &theme, &colors, &tokens, cx);
@@ -5192,13 +5231,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         d.child(div().text_color(colors.text_muted).child(t))
                     });
             }
-            list = list.child(row.on_click(cx.listener(move |this, _, _, cx| {
+            rows = rows.child(row.on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(p) = &mut this.popup {
                     p.selected = i;
                 }
                 this.accept(cx);
             })));
         }
+        list = list.child(rows);
         list.child(
             div()
                 .debug_selector(|| "completion-footer".into())
@@ -5634,8 +5674,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         &self,
         m: &SlashState,
         max_height: Pixels,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<S> {
+        let row_height = themes::metrics::LAYOUT_SLASH_ROW;
+        let (highlight, sliding) =
+            motion::glide("slash-glide", row_height * m.selected as f32, window, cx);
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = themes::parla_tokens(&theme);
@@ -5694,7 +5738,24 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .flex_col()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.slash_scroll);
+            .track_scroll(&self.slash_scroll)
+            .relative()
+            // Always the first child (rows are items 1..), drawn while the
+            // highlight slides.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .when(sliding, |d| {
+                        d.debug_selector(|| "slash-highlight".into())
+                            .top(highlight)
+                            .h(row_height)
+                            .rounded(themes::metrics::RADIUS_CHROME)
+                            .bg(colors.accent_soft)
+                    }),
+            );
         for (i, e) in m.items.iter().enumerate() {
             let selected = i == m.selected;
             rows = rows.child(
@@ -5710,7 +5771,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .rounded(themes::metrics::RADIUS_CHROME)
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .text_color(colors.text)
-                    .when(selected, |d| d.bg(colors.accent_soft))
+                    .when(selected && !sliding, |d| d.bg(colors.accent_soft))
                     .child(
                         div()
                             .debug_selector(move || format!("slash-name-{i}"))
@@ -7224,9 +7285,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             let h = self.input.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         }
+        // Each rises as it opens; closed, its state goes and it rises again.
         let popup = self.popup.as_ref().map(|p| {
-            let card = self.render_popup(p, cx).into_any_element();
-            float_above(card)
+            let card = self.render_popup(p, window, cx).into_any_element();
+            float_above(rise("completion-rise", card, window, cx))
         });
         self.sync_typing(cx);
         let typing = self.render_typing(cx);
@@ -7236,14 +7298,34 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let max_height = window.viewport_size().height * metrics::SHARE_POPUP_HEIGHT;
-        let slash_menu = self
-            .slash
-            .as_ref()
-            .map(|m| float_over(self.render_slash_menu(m, max_height, cx).into_any_element()));
+        let slash_menu = self.slash.as_ref().map(|m| {
+            let card = self
+                .render_slash_menu(m, max_height, window, cx)
+                .into_any_element();
+            float_over(rise("slash-rise", card, window, cx))
+        });
         use crate::icon::IconName;
         let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
-        let emoji_picker = self.emoji_picker.clone();
-        let gif_picker = self.gif_picker.clone();
+        let emoji_picker = motion::linger(
+            "composer-emoji",
+            self.emoji_picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        let gif_picker = motion::linger(
+            "composer-gif",
+            self.gif_picker.as_ref(),
+            Slide::Above,
+            window,
+            cx,
+        );
+        if let Some((picker, fade)) = &emoji_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
+        if let Some((picker, fade)) = &gif_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let tools = self.tool_set(cx);
         let (gif_button, record_button) = (tools.gif, tools.record);
         let tool_text = self.join_text.clone();
@@ -7251,7 +7333,26 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         self.watch_tool_focus(window, cx);
         let focus = self.tool_focus.clone();
         let focused_tool = self.focused_tool(window);
-        let send_later_menu = self.render_send_later(cx).map(float_above_end);
+        let later_open = self.send_later.is_some();
+        let later = motion::popup("send-later-motion", later_open, Slide::Above, window, cx);
+        let later_turn = motion::toggle("send-later-chevron", later_open, window, cx);
+        let send_later_menu = match later {
+            Some(sample) => {
+                // Leaving, it is drawn from the state it closed with.
+                if sample.leaving {
+                    std::mem::swap(&mut self.send_later, &mut self.send_later_gone);
+                }
+                let card = self.render_send_later(cx);
+                if sample.leaving {
+                    std::mem::swap(&mut self.send_later, &mut self.send_later_gone);
+                }
+                card.map(|card| float_above_end(sample.wrap(card).into_any_element()))
+            }
+            None => {
+                self.send_later_gone = None;
+                None
+            }
+        };
         let show_later = !self.input.read(cx).text().trim().is_empty();
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -7480,18 +7581,27 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             )
                                         }),
                                     )
-                                    .when_some(emoji_picker, |d, p| {
+                                    .when_some(emoji_picker, |d, (p, fade)| {
                                         d.child(float_above_button(
-                                            div()
-                                                .debug_selector(|| "composer-emoji-picker".into())
-                                                .id("composer-emoji-picker")
-                                                .role(gpui::Role::Dialog)
-                                                .aria_label(tool_text.emoji.clone())
-                                                .pb_1()
-                                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                                    this.close_emoji_picker_by_click(cx)
-                                                }))
-                                                .child(p),
+                                            fade.wrap(
+                                                div()
+                                                    .debug_selector(|| {
+                                                        "composer-emoji-picker".into()
+                                                    })
+                                                    .id("composer-emoji-picker")
+                                                    .pb_1()
+                                                    // A leaving picker is drawn and nothing else.
+                                                    .when(!fade.leaving, |d| {
+                                                        d.role(gpui::Role::Dialog)
+                                                            .aria_label(tool_text.emoji.clone())
+                                                            .on_mouse_down_out(cx.listener(
+                                                                |this, _, _, cx| {
+                                                                    this.close_emoji_picker_by_click(cx)
+                                                                },
+                                                            ))
+                                                    })
+                                                    .child(p),
+                                            ),
                                         ))
                                     }),
                             )
@@ -7543,20 +7653,29 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 },
                                             ),
                                         )
-                                        .when_some(gif_picker, |d, p| {
+                                        .when_some(gif_picker, |d, (p, fade)| {
                                             d.child(float_above_button(
-                                                div()
-                                                    .debug_selector(|| "composer-gif-picker".into())
-                                                    .id("composer-gif-picker")
-                                                    .role(gpui::Role::Dialog)
-                                                    .aria_label(tool_text.gif.clone())
-                                                    .pb_1()
-                                                    .on_mouse_down_out(cx.listener(
-                                                        |this, _, _, cx| {
-                                                            this.close_gif_picker_by_click(cx)
-                                                        },
-                                                    ))
-                                                    .child(p),
+                                                fade.wrap(
+                                                    div()
+                                                        .debug_selector(|| {
+                                                            "composer-gif-picker".into()
+                                                        })
+                                                        .id("composer-gif-picker")
+                                                        .pb_1()
+                                                        // A leaving picker is drawn and nothing else.
+                                                        .when(!fade.leaving, |d| {
+                                                            d.role(gpui::Role::Dialog)
+                                                                .aria_label(tool_text.gif.clone())
+                                                                .on_mouse_down_out(cx.listener(
+                                                                    |this, _, _, cx| {
+                                                                        this.close_gif_picker_by_click(
+                                                                            cx,
+                                                                        )
+                                                                    },
+                                                                ))
+                                                        })
+                                                        .child(p),
+                                                ),
                                             ))
                                         }),
                                 )
@@ -7753,7 +7872,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                                 IconName::ChevDown,
                                                             )
                                                             .size(themes::metrics::ICON_SIZE_SM)
-                                                            .color(colors.text_on_accent),
+                                                            .color(colors.text_on_accent)
+                                                            .rotate(gpui::Radians(
+                                                                later_turn * std::f32::consts::PI,
+                                                            )),
                                                         ),
                                                         cx,
                                                         |this, w, cx| {
@@ -7887,6 +8009,19 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                 ))
             })
             .into_any_element()
+    }
+}
+
+/// `card`, rising as it opens. Called only while it is shown.
+fn rise(
+    id: &'static str,
+    card: gpui::AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    match motion::popup(id, true, Slide::Above, window, cx) {
+        Some(sample) => sample.wrap(card).into_any_element(),
+        None => card,
     }
 }
 

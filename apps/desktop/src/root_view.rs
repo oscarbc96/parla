@@ -9,6 +9,7 @@ mod interact;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use components::motion::{self, Slide};
 use components::onboarding::{
     Onboarding, OnboardingEvent, ProviderCard, SyncProgress, WorkspaceSync,
 };
@@ -6741,7 +6742,7 @@ impl RootView {
             })
     }
 
-    fn center(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn center(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = *cx.theme().colors();
         let message = |text: &str| {
             div()
@@ -6777,6 +6778,13 @@ impl RootView {
                 .child(message(&t!(cx, "shell-start-failed")))
                 .into_any_element(),
             (Phase::Ready, Some(r)) => {
+                let pins = motion::linger(
+                    "pins-motion",
+                    r.pins.as_ref().map(|p| p.popover.clone()).as_ref(),
+                    Slide::Below,
+                    window,
+                    cx,
+                );
                 let expired = r.session.read(cx).state().session == Session::Expired;
                 let mut col = div().flex().flex_col().flex_1().min_w_0().h_full();
                 if let Some(e) = r.session.read(cx).bootstrap_error() {
@@ -6977,7 +6985,7 @@ impl RootView {
                                 .children(offline)
                                 .child(chat.composer.clone()),
                         })
-                        .children(r.pins.as_ref().map(|p| {
+                        .children(pins.map(|(popover, fade)| {
                             let top = r
                                 .session
                                 .read(cx)
@@ -6990,7 +6998,7 @@ impl RootView {
                                 .absolute()
                                 .top(top + themes::metrics::SPACE_2)
                                 .right(px(12.0))
-                                .child(p.popover.clone())
+                                .child(fade.wrap(popover))
                         }))
                         .into_any_element(),
                     // No conversation open yet (the first run, behind the
@@ -7396,6 +7404,16 @@ impl Render for RootView {
         let titlebar_bar =
             cfg!(target_os = "macos").then(|| titlebar::bar(self.titlebar_actions(cx), cx));
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
+        let menu = motion::linger(
+            "notify-menu-motion",
+            self.menu.as_ref().map(|m| (m.menu.clone(), m.at)).as_ref(),
+            Slide::Below,
+            window,
+            cx,
+        );
+        if let Some(((menu, _), fade)) = &menu {
+            menu.update(cx, |menu, cx| menu.set_fade(*fade, cx));
+        }
         let root = div()
             .flex()
             .flex_col()
@@ -7741,22 +7759,24 @@ impl Render for RootView {
             )
             // Below the columns so it never sits under the traffic lights.
             .children(banner_el)
-            .children(self.menu.as_ref().map(|m| {
+            .children(menu.map(|((menu, at), fade)| {
+                let host = div().debug_selector(|| "notify-menu-host".into());
+                // A menu fading out no longer closes anything.
+                let host = if fade.leaving {
+                    host
+                } else {
+                    host.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
+                            this.menu_just_closed.closed(b);
+                        }
+                        this.close_menu(window, cx)
+                    }))
+                };
                 gpui::deferred(
                     gpui::anchored()
-                        .position(m.at)
+                        .position(at)
                         .snap_to_window_with_margin(px(8.0))
-                        .child(
-                            div()
-                                .debug_selector(|| "notify-menu-host".into())
-                                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                    if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
-                                        this.menu_just_closed.closed(b);
-                                    }
-                                    this.close_menu(window, cx)
-                                }))
-                                .child(m.menu.clone()),
-                        ),
+                        .child(host.child(fade.wrap(menu))),
                 )
                 .beyond_window()
                 .priority(1)
