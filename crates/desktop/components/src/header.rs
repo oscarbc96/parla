@@ -396,14 +396,12 @@ fn text_button_hover(
     )
 }
 
-/// The green of a Join under the pointer. A colour change, not element opacity:
-/// GPUI Fast multiplies opacity into each paint.
-fn live_call_join_hover(theme: &Theme) -> gpui::Hsla {
-    themes::color::faded(
-        theme.status().success,
-        theme.colors().surface_background,
-        0.9,
-    )
+/// The green of a Join, at rest and under the pointer. A colour change, not
+/// element opacity: GPUI Fast multiplies opacity into each paint.
+fn live_call_join_fill(theme: &Theme) -> (gpui::Hsla, gpui::Hsla) {
+    let success = theme.status().success;
+    let hover = themes::color::faded(success, theme.colors().surface_background, 0.9);
+    (success, hover)
 }
 
 /// The success-filled "Join" of a channel with a live call.
@@ -414,9 +412,8 @@ fn live_call_join(
 ) -> gpui::Stateful<gpui::Div> {
     use crate::icon::{Icon, IconName};
     let colors = theme.colors();
-    let success = theme.status().success;
+    let (success, hover) = live_call_join_fill(theme);
     let on = parla_tokens(theme).on_success;
-    let hover = live_call_join_hover(theme);
     text_button_hover(
         "header-live-call",
         label.clone(),
@@ -875,8 +872,7 @@ pub fn conversation_header(
             if has_live_call {
                 let join_label = t!(&l, "header-join-live-call").into_owned();
                 if pill_row.is_some() {
-                    let success = theme.status().success;
-                    let hover = live_call_join_hover(theme);
+                    let (success, hover) = live_call_join_fill(theme);
                     // Beside the pill of the call this user is in, the button
                     // of another one is its icon: the label has no room. Alone,
                     // it takes whichever colour reads on the green.
