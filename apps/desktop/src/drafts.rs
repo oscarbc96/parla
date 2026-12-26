@@ -15,7 +15,7 @@ impl WorkspaceSession {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.drafts(&ws).await }, |s, r, cx| {
             if let Ok(all) = r {
-                s.disk.drafts |= s.health == StoreHealth::Ok;
+                s.disk.drafts |= s.store_health() == StoreHealth::Ok;
                 if s.merge_loaded_drafts(all) {
                     cx.notify();
                 }

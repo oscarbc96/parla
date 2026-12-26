@@ -63,7 +63,7 @@ impl WorkspaceSession {
     ) {
         match r {
             Ok(all) => {
-                self.disk.schedules |= self.health == StoreHealth::Ok;
+                self.disk.schedules |= self.store_health() == StoreHealth::Ok;
                 self.apply(Input::LocalSchedulesLoaded(all), cx);
                 self.local_tick(cx);
             }
