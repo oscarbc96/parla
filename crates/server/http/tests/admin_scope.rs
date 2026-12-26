@@ -532,3 +532,18 @@ async fn an_admin_in_a_channel_moderates_it_from_a_browser() {
         .await
         .expect(204);
 }
+
+#[tokio::test]
+async fn a_session_without_the_scope_cannot_make_an_admin_token() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    a.patch_json("/v1/admin/org", &json!({ "allow_admin_tokens": true }))
+        .await
+        .expect(200);
+    let chat = chat_session(&srv, "alice").await;
+    let r = chat.make_pat(&["admin"]).await;
+    assert!(needs_admin(&r), "{}", r.status);
+    // Any other token is a member's own business, and the scope makes the rest.
+    chat.make_pat(&["chat_write"]).await.expect(201);
+    a.make_pat(&["admin"]).await.expect(201);
+}
