@@ -638,7 +638,8 @@ impl SettingsView {
                             .gap(metrics::SPACE_3)
                             .text_size(metrics::FONT_SIZE_SM)
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(label)
+                            // A long name wraps rather than run under the field.
+                            .child(div().min_w_0().child(label))
                             .when(changed, |d| {
                                 d.child(
                                     div()
