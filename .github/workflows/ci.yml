@@ -222,14 +222,6 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
-      # Temporary (PAR-329): the test:perf list before and after the filter.
-      - name: List perf tests
-        if: ${{ !cancelled() && matrix.visual }}
-        shell: bash
-        run: |
-          list() { cargo nextest list --workspace --profile perf --run-ignored ignored-only -T oneline --locked "$@"; }
-          echo "== before"; list --ignore-default-filter
-          echo "== after"; list
       # macOS renders here, in one job: it compiles the tree once and macOS
       # runners are scarce. Linux and Windows render in the ui job, beside this
       # one. Each OS compares with its own baselines. `!cancelled()` runs them even
