@@ -1536,7 +1536,7 @@ fn fill_reply_users(conn: &Connection, msgs: &mut [Message]) -> Result<()> {
            FROM messages
            WHERE conversation = ?1 AND thread_root BETWEEN ?2 AND ?3 AND deleted = 0
                  AND author IS NOT NULL
-           GROUP BY thread_root, author)
+           GROUP BY thread_root, author) ranked
          WHERE rn <= 5 ORDER BY thread_root, rn",
     )?;
     for row in st.query_map(params![conv, i(lo), i(hi)], |r| {
@@ -1599,7 +1599,7 @@ pub(crate) fn fill_reactions(
             "SELECT ts, emoji, user FROM (
                SELECT ts, emoji, user,
                       ROW_NUMBER() OVER (PARTITION BY ts, emoji ORDER BY created, user) AS rn
-               FROM reactions WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3)
+               FROM reactions WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3) ranked
              WHERE rn <= ?4",
         )?;
         let rows = st.query_map(params![conv, i(lo), i(hi), REACTION_USERS_MAX], |r| {
