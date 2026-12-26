@@ -331,7 +331,7 @@ fn parser_never_panics_on_corpus() {
 /// input must not take more than 10x the time (quadratic would be 16x).
 /// Best of 7 runs for each size, with a 25 ms floor for scheduler noise.
 #[test]
-#[ignore = "timing-sensitive; run with `mise run test:perf`"]
+#[ignore = "perf: timing-sensitive; run with `mise run test:perf`"]
 fn parser_scales_linearly() {
     fn best(s: &str) -> Duration {
         (0..7)
@@ -406,7 +406,7 @@ fn cpu_now() -> Duration {
 /// per-colon look-behind scan (the regression this guards). Best of 5,
 /// 150 ms ceiling.
 #[test]
-#[ignore = "timing-sensitive; run with `mise run test:perf`"]
+#[ignore = "perf: timing-sensitive; run with `mise run test:perf`"]
 fn emoji_text_stays_fast() {
     let lines = [
         "Hey everyone:wave: see https://a.io/x:y:z at 10:30:00 ok:tada::fire: go\n",
