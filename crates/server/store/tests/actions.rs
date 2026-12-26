@@ -209,7 +209,13 @@ fn records_keep_ids_only_and_the_source_address_can_be_off() {
             s.record_action(a).expect(good);
         }
         // Kinds and keys take no dot, so no file name or address fits them.
-        for bad in ["192.0.2.7", "a b", "payroll_2026.xlsx", "x.192.0.2.7", "a.b"] {
+        for bad in [
+            "192.0.2.7",
+            "a b",
+            "payroll_2026.xlsx",
+            "x.192.0.2.7",
+            "a.b",
+        ] {
             let mut a = action(2);
             a.ids.insert(bad.into(), "admin".into());
             assert!(s.record_action(a).is_err(), "key {bad}");
