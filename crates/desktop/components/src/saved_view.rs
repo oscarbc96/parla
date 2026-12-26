@@ -600,12 +600,14 @@ impl<S: CollectionsSource + 'static> Focusable for SavedView<S> {
 }
 
 /// The title strip with a close button, shared by Later and Threads: the
-/// board's 56 px header on the surface ground.
+/// board's 56 px header on the surface ground. `call` is the running call's
+/// pill, where it sits in the header row.
 pub(crate) fn title_bar(
     id: &'static str,
     title: String,
     close_label: String,
     theme: &themes::Theme,
+    call: Option<gpui::Entity<crate::CallPill>>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Div {
     let colors = theme.colors();
@@ -613,7 +615,7 @@ pub(crate) fn title_bar(
         .flex()
         .flex_none()
         .items_center()
-        .justify_between()
+        .gap(themes::metrics::SPACE_4)
         .h(themes::metrics::LAYOUT_HEADER)
         .px(themes::metrics::SPACE_7)
         .bg(colors.surface_background)
@@ -621,10 +623,14 @@ pub(crate) fn title_bar(
         .border_color(parla_tokens(theme).border_subtle)
         .child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(themes::metrics::font_size_xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(title),
         )
+        .children(call)
         .child(
             crate::controls::icon_button(
                 id,
@@ -686,7 +692,7 @@ pub(crate) fn list_note(text: String, colors: &themes::ThemeColors) -> gpui::Div
         .justify_center()
         .px(themes::metrics::SPACE_7)
         .py(themes::metrics::SPACE_9)
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .text_color(colors.text_muted)
         .child(text)
 }
@@ -709,20 +715,20 @@ pub(crate) fn row_shell(
                 .items_baseline()
                 .child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_SM)
-                        .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                        .text_size(themes::metrics::font_size_sm())
+                        .font_weight(themes::metrics::font_weight_bold())
                         .child(p.author.clone()),
                 )
                 .child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(subtle)
                         .child(p.time.clone()),
                 ),
         )
         .child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(if p.loading {
                     colors.text_muted
                 } else {
@@ -732,14 +738,14 @@ pub(crate) fn row_shell(
         )
         .children(meta.map(|m| {
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .child(m)
         }))
 }
 
 impl<S: CollectionsSource + 'static> Render for SavedView<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let subtle = parla_tokens(&theme).text_subtle;
@@ -802,8 +808,8 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                                 .py(themes::metrics::SPACE_1)
                                 .rounded(themes::metrics::RADIUS_FULL)
                                 .bg(ground)
-                                .text_size(themes::metrics::FONT_SIZE_XS)
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(themes::metrics::font_size_xs())
+                                .font_weight(themes::metrics::font_weight_semibold())
                                 .text_color(fg)
                                 .child(
                                     crate::icon::Icon::new(crate::icon::IconName::Clock)
@@ -939,7 +945,7 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                                             .id(("saved-remove", ix))
                                             .debug_selector(move || format!("saved-remove-{ix}"))
                                             .flex_none()
-                                            .text_xs()
+                                            .text_size(themes::metrics::text_xs())
                                             .text_color(colors.text_accent)
                                             .cursor_pointer()
                                             .tab_stop(true)
@@ -980,6 +986,7 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 t!(cx, "saved-title").into_owned(),
                 t!(cx, "close-label").into_owned(),
                 &theme,
+                crate::header_call_pill(window, cx),
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))
@@ -1002,8 +1009,8 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                 .debug_selector(|| "saved-more".into())
                 .mx(themes::metrics::SPACE_7)
                 .mt(themes::metrics::SPACE_5)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_sm())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(colors.text_accent)
                 .cursor_pointer()
                 .tab_stop(true)
@@ -1176,8 +1183,8 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                     .min_w_0()
                                     .truncate()
                                     .text_center()
-                                    .text_size(themes::metrics::FONT_SIZE_SM)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_sm())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .child(heading),
                             )
                             .child(nav(
@@ -1216,7 +1223,11 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                     .min_w_0()
                                     .items_center()
                                     .gap(themes::metrics::SPACE_2)
-                                    .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                    .h(themes::metrics::ruled_rows(
+                                        themes::metrics::LAYOUT_INPUT_MIN,
+                                        &[themes::metrics::font_size_md()],
+                                        2,
+                                    ))
                                     .px(themes::metrics::SPACE_4)
                                     .rounded(themes::metrics::RADIUS_MD)
                                     .border_1()
@@ -1241,7 +1252,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                 .flex_none()
                                 .min_h(themes::metrics::LAYOUT_INPUT_MIN)
                                 .px(themes::metrics::SPACE_5)
-                                .text_size(themes::metrics::FONT_SIZE_SM),
+                                .text_size(themes::metrics::font_size_sm()),
                                 cx,
                                 |this, _, cx| this.submit_due_custom(cx),
                             )),
@@ -1253,7 +1264,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                 .px(themes::metrics::SPACE_4)
                                 .pt(themes::metrics::SPACE_2)
                                 .text_color(theme.status().error)
-                                .text_size(themes::metrics::FONT_SIZE_2XS)
+                                .text_size(themes::metrics::font_size_2xs())
                                 .child(m),
                         )
                     }),
@@ -1263,8 +1274,8 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                 div()
                     .px(themes::metrics::SPACE_5)
                     .pb(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "saved-due-menu").into_owned().to_uppercase()),
             );
@@ -1286,7 +1297,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                         .px(themes::metrics::SPACE_4)
                         .h(themes::metrics::SPACE_9)
                         .rounded(themes::metrics::RADIUS_SM)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text)
                         .cursor_pointer()
                         .hover(move |d| d.bg(colors.element_hover))
@@ -1305,7 +1316,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                             d.child(
                                 div()
                                     .flex_none()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_size(themes::metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(detail),
                             )

@@ -127,7 +127,8 @@ El tema, l'accent, la densitat, el moviment, la font, la tecla d'enviament i els
 barra lateral s'apliquen a l'instant. La vista prèvia a la pàgina
 mostra una finestra petita amb el tema, l'accent i la densitat actuals.
 **Restableix els valors predeterminats**, al peu de la pàgina, torna cada
-paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
+paràmetre d'Aparença al seu valor predeterminat, i treu de `settings.json` els teus
+paràmetres de font i de mida del text, perquè s'apliquin els del tema. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
 
 ### Icona de l'app
@@ -242,6 +243,58 @@ d'interfície i de codi predeterminades es veuen igual en un equip que no les t�
 instal·lades. Un navegador no té fonts del sistema, així que quan la família de
 fonts que has triat no hi és disponible, l'app de navegador fa servir una font
 incorporada: JetBrains Mono per a una font de codi, Inter per a la resta.
+
+#### Fonts, mides i interlineat
+
+Un tema també pot ajustar el text, amb aquestes claus a `style`, al costat dels colors:
+
+```json
+"style": {
+  "font.family.ui": "IBM Plex Sans",
+  "font.family.mono": "IBM Plex Mono",
+  "font.size.md": 15,
+  "font.weight.bold": 800,
+  "line-height.message": 1.7
+}
+```
+
+| Clau                                                                                                                                         | Valor                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `font.family.ui`, `font.family.mono`                                                                                                         | El nom d’una família de fonts                                                       |
+| `font.size.3xs`, `2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `5xl`, `6xl`, `title`, `wordmark`, `display`, `detail`, `heading` | Un nombre de píxels, dins l'interval del seu pas (a sota). `md` és la mida del text |
+| `font.weight.regular`, `medium`, `semibold`, `bold`                                                                                          | Un nombre de 100 a 900                                                              |
+| `line-height.body`, `message`, `code`, `display`, `heading`, `tight`                                                                         | Un múltiple de la mida de la font, de 0.8 a 3                                       |
+
+Cada mida té el seu valor predeterminat i el seu interval, en píxels:
+
+| Pas       | Predeterminat | Interval | Pas        | Predeterminat | Interval |
+| --------- | ------------- | -------- | ---------- | ------------- | -------- |
+| `3xs`     | 10            | 8 a 15   | `2xl`      | 20            | 15 a 30  |
+| `2xs`     | 11            | 8 a 17   | `3xl`      | 24            | 18 a 36  |
+| `xs`      | 12            | 9 a 18   | `title`    | 28            | 21 a 42  |
+| `sm`      | 13            | 10 a 20  | `wordmark` | 30            | 23 a 45  |
+| `md`      | 14            | 10 a 24  | `4xl`      | 32            | 24 a 48  |
+| `detail`  | 14            | 11 a 21  | `display`  | 40            | 30 a 60  |
+| `lg`      | 15            | 11 a 23  | `5xl`      | 44            | 33 a 66  |
+| `xl`      | 17            | 13 a 26  | `6xl`      | 72            | 54 a 108 |
+| `heading` | 18            | 14 a 27  |            |               |          |
+
+`detail` són els blocs de codi dels missatges, la icona d'estat al costat del
+nom de l'autor i els detalls petits dels perfils, els recordatoris i la
+gravadora de veu; `heading` són les capçaleres dins d'un missatge. Una fila
+creix quan les línies que dibuixa necessiten més espai que l'alçada habitual;
+les files que no fixen un interlineat ignoren `line-height.body`. Les etiquetes
+i les insígnies petites creixen en proporció al seu text. Una lletra que
+no està instal·lada se substitueix per una del sistema.
+A macOS, els botons de la finestra continuen centrats en l'alçada predeterminada de la capçalera.
+
+Totes les claus són opcionals. Un valor de tipus incorrecte o fora de rang s'ignora.
+El teu paràmetre guanya al tema: quan `settings.json` té `ui_font_family`,
+`buffer_font_family` o `ui_font_size`, no s'usa `font.family.ui`,
+`font.family.mono` ni `font.size.md` del tema, respectivament. Les llistes de
+fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
+predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
+de temes conserva aquestes claus quan desa una còpia.
 
 ### Editor de temes
 

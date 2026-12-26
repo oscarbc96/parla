@@ -75,15 +75,19 @@ impl AppControl {
             .justify_center()
             .gap(metrics::SPACE_3)
             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
-            .h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(metrics::ruled_rows(
+                metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[metrics::font_size_xs()],
+                2,
+            ))
             .px(metrics::SPACE_5)
             .rounded(metrics::RADIUS_SM)
             .border_1()
             .border_color(border)
             .bg(fill)
             .text_color(text)
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
     }
 
     fn selected_label(&self) -> SharedString {

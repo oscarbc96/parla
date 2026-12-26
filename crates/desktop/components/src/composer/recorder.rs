@@ -411,8 +411,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .flex_none()
                     .min_w(metrics::SPACE_11)
                     .font_family(self.code_font.clone())
-                    .text_size(metrics::FONT_SIZE_LG)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_lg())
+                    .font_weight(metrics::font_weight_medium())
                     .text_color(colors.text)
                     .child(self.recorder.time.clone()),
             )
@@ -434,7 +434,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_size(themes::metrics::text_xs())
                     .text_color(tokens.text_subtle)
                     .child(self.recorder.max.clone()),
             );
@@ -481,8 +481,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .px(metrics::SPACE_4)
                         .py(metrics::SPACE_1)
                         .rounded(metrics::RADIUS_SM)
-                        .text_xs()
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(themes::metrics::text_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .when(choice, |d| {
                             d.cursor_pointer()
                                 .tab_stop(true)
@@ -515,7 +515,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .items_center()
             .gap(metrics::SPACE_2)
             .min_w_0()
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .text_color(tokens.text_subtle)
             .child(
                 Icon::new(IconName::Mic)
@@ -648,7 +648,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .gap(metrics::SPACE_3)
                             .flex_1()
                             .min_w_0()
-                            .text_sm()
+                            .text_size(themes::metrics::text_sm())
                             .text_color(colors.text)
                             .child(
                                 Icon::new(match why {
@@ -747,8 +747,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .rounded(metrics::RADIUS_FULL)
                         .bg(tokens.viewer_nav_bg)
                         .text_color(tokens.viewer_text)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(chip_time),
                 ),
             cx,
@@ -760,8 +760,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .gap(metrics::SPACE_4)
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::text_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(colors.text)
                     .child(t!(cx, "clip-review-title").into_owned()),
             )
@@ -776,7 +776,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .rounded(metrics::RADIUS_FULL)
                     .border_1()
                     .border_color(colors.border)
-                    .text_xs()
+                    .text_size(themes::metrics::text_xs())
                     .text_color(colors.text_muted)
                     .child(
                         Icon::new(kind_icon(kind))
@@ -795,7 +795,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .border_1()
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
-                .text_sm()
+                .text_size(themes::metrics::text_sm())
                 .child(input)
         });
         let retake = on_activate(
@@ -874,7 +874,7 @@ fn small(
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 fn kind_icon(kind: RecordKind) -> IconName {

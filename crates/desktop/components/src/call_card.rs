@@ -196,13 +196,16 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)
         .text_color(success)
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_BOLD)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_bold())
         .child(
             div()
                 .flex_none()
@@ -238,7 +241,7 @@ pub(crate) fn render_call(
             div()
                 .min_w_0()
                 .truncate()
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
                 .child(n.heading.clone()),
         );
     if let Some(p) = &n.pill {
@@ -259,7 +262,7 @@ pub(crate) fn render_call(
             div()
                 .debug_selector(|| "call-card-detail".to_string())
                 .truncate()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 .text_color(c.subtle)
                 .child(n.detail.clone()),
         );
@@ -320,7 +323,7 @@ pub(crate) fn render_call(
             .flex()
             .flex_none()
             .items_center()
-            .text_size(metrics::FONT_SIZE_3XS);
+            .text_size(metrics::font_size_3xs());
         for (i, name) in n.people.iter().take(MAX_CARD_AVATARS).enumerate() {
             stack = stack.child(ringed(
                 i,
@@ -344,7 +347,7 @@ pub(crate) fn render_call(
                     .rounded(metrics::RADIUS_XS)
                     .bg(c.code_bg)
                     .text_color(c.muted)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .font_weight(metrics::font_weight_bold())
                     .child(more.clone())
                     .into_any_element(),
             ));
@@ -364,7 +367,7 @@ pub(crate) fn render_call(
                 .border_color(if live_call_join { c.success } else { c.link })
                 .bg(if live_call_join { c.success } else { c.raised })
                 .text_color(if live_call_join { c.on_success } else { c.link })
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_weight(metrics::font_weight_medium())
                 .cursor_pointer()
                 // A colour change, not element opacity: GPUI Fast multiplies
                 // opacity into each paint, so a border the colour of the fill

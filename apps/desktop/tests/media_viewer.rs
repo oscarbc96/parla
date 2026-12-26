@@ -738,3 +738,20 @@ fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_some());
 }
+
+/// The file's name (`font.size.sm`) over its details (`font.size.xs`), and
+/// the 1 px rule.
+#[gpui::test]
+fn the_viewer_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let w = open(cx, Host::default());
+    let dir = tempfile::tempdir().unwrap();
+    crate::popout::sized_theme(cx, &dir, r#""font.size.sm": 20, "font.size.xs": 18"#);
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx)
+    });
+    let header = vcx.debug_bounds("media-viewer-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(62.0));
+}

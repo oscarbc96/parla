@@ -774,7 +774,9 @@ impl Format {
             .filter(|l| l.range.start <= a && b <= l.range.end)
         {
             match l.look {
-                Look::Style(StyleKind::Bold) => run.font.weight = themes::metrics::FONT_WEIGHT_BOLD,
+                Look::Style(StyleKind::Bold) => {
+                    run.font.weight = themes::metrics::font_weight_bold()
+                }
                 Look::Style(StyleKind::Italic) => run.font.style = gpui::FontStyle::Italic,
                 Look::Style(StyleKind::Underline) => {
                     run.underline = Some(UnderlineStyle {
@@ -811,8 +813,8 @@ impl Format {
         }
         if mention {
             run.color = c.mention_text;
-            if run.font.weight < themes::metrics::FONT_WEIGHT_SEMIBOLD {
-                run.font.weight = themes::metrics::FONT_WEIGHT_SEMIBOLD;
+            if run.font.weight < themes::metrics::font_weight_semibold() {
+                run.font.weight = themes::metrics::font_weight_semibold();
             }
         }
     }

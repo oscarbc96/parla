@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, IntoElement,
+    App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, Hsla, IntoElement,
     KeyDownEvent, Render, SharedString, Stateful, Task, Window, div, prelude::*, px,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
@@ -157,6 +157,20 @@ pub struct VideoButtons {
     pub screen: VideoButton,
     /// The refusal that happened last, when both have a note.
     pub latest: Option<VideoSide>,
+}
+
+impl VideoButtons {
+    /// The refusal to show: the only one there is, else the one that
+    /// happened last.
+    pub(crate) fn note(&self) -> Option<(VideoSide, &str)> {
+        let camera = self.camera.note.as_deref().map(|n| (VideoSide::Camera, n));
+        let screen = self.screen.note.as_deref().map(|n| (VideoSide::Screen, n));
+        if self.latest == Some(VideoSide::Screen) {
+            screen.or(camera)
+        } else {
+            camera.or(screen)
+        }
+    }
 }
 
 /// One person in the call.
@@ -489,6 +503,97 @@ pub struct CallBar {
     focus_reaction: bool,
 }
 
+/// The wash behind a call's mark, in the mark's own colour.
+// design: allow a return type, not a colour literal
+pub(crate) fn call_mark_ground(mark: Hsla) -> Hsla {
+    mark.opacity(0.16)
+}
+
+/// The ground of a control that is off (the muted microphone), under an icon
+/// in the error colour. A control's state, not an alert.
+// design: allow a return type, not a colour literal
+pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
+    tokens.danger_soft
+}
+
+/// The fill of a soft red control under the pointer.
+// design: allow a return type, not a colour literal
+pub(crate) fn danger_soft_hover(error: Hsla) -> Hsla {
+    error.opacity(0.24)
+}
+
+/// The fill of a solid red control under the pointer.
+// design: allow a return type, not a colour literal
+pub(crate) fn danger_hover(error: Hsla) -> Hsla {
+    error.opacity(0.9)
+}
+
+/// The ring round a person in the call: `signal` while they speak, else `rest`.
+pub(crate) fn speaking_ring<E: Styled>(face: E, speaking: bool, signal: Hsla, rest: Hsla) -> E {
+    face.border_2()
+        .border_color(if speaking { signal } else { rest })
+}
+
+/// To the next turn of the second, plus a little so an elapsed label has
+/// turned when it paints: one repaint per second, never two.
+pub(crate) fn until_next_second(cx: &App) -> Duration {
+    let into = crate::now(cx).subsec_millisecond().clamp(0, 999) as u64;
+    Duration::from_millis(1000 - into + 10)
+}
+
+/// The height of a device picker's row, which grows with its text.
+pub(crate) fn device_row_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_MENU_ROW, &[metrics::font_size_sm()])
+}
+
+/// A row of a device picker: the device's name and a check when it is the
+/// choice. The caller makes it a tab stop and gives it its press.
+pub(crate) fn device_row(
+    id: (&'static str, usize),
+    r: &DeviceRow,
+    colors: &themes::ThemeColors,
+) -> Stateful<gpui::Div> {
+    let colors = *colors;
+    div()
+        .id(id)
+        .debug_selector(move || format!("{}-{}", id.0, id.1))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(metrics::SPACE_4)
+        .h(device_row_height())
+        .px(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::font_size_sm())
+        .text_color(colors.text)
+        .cursor_pointer()
+        .hover(move |h| h.bg(colors.element_hover))
+        .focus_visible(focus_style(&colors))
+        .role(gpui::Role::MenuItemRadio)
+        .aria_label(r.label.clone())
+        .aria_toggled(if r.selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .when(r.selected, |d| d.bg(colors.element_selected))
+        .child(div().min_w_0().truncate().child(r.label.clone()))
+        // A fixed slot, so labels line up whether checked or not.
+        .child(
+            div()
+                .flex_none()
+                .size(metrics::ICON_SIZE_MD)
+                .when(r.selected, |d| {
+                    d.child(
+                        Icon::new(IconName::Check)
+                            .size(metrics::ICON_SIZE_MD)
+                            .color(colors.text),
+                    )
+                }),
+        )
+}
+
 /// The time since a call started as the bar shows it: "06:12" under an hour,
 /// "1:02:03" from an hour on. A clock skew before the start reads "00:00".
 pub fn elapsed_label(secs: i64) -> String {
@@ -532,8 +637,8 @@ pub fn call_title_strip(
         .items_center()
         .w_full()
         .h(metrics::LAYOUT_MAC_TOP_INSET)
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text);
     let text = div().min_w_0().truncate().child(title);
     match tools {
@@ -830,10 +935,7 @@ impl CallBar {
         if !counting || crate::motion(cx) == crate::Motion::Frozen {
             self.tick = None;
         } else if self.tick.is_none() {
-            // To the next turn of the second, plus a little so the label has
-            // turned when it paints: one repaint per second, never two.
-            let into = crate::now(cx).subsec_millisecond().clamp(0, 999) as u64;
-            let wait = Duration::from_millis(1000 - into + 10);
+            let wait = until_next_second(cx);
             self.tick = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 this.update(cx, |b, cx| {
@@ -1014,8 +1116,8 @@ impl CallBar {
                 .px(metrics::SPACE_4)
                 .pt(metrics::SPACE_3)
                 .pb(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -1025,43 +1127,7 @@ impl CallBar {
         let first = self.first_row.clone();
         let chevron = self.chevrons[panel as usize].clone();
         let row = |id: (&'static str, usize), r: &DeviceRow| {
-            let el = div()
-                .id(id)
-                .debug_selector(move || format!("{}-{}", id.0, id.1))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
-                .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
-                .text_size(metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(|h| h.bg(colors.element_hover))
-                .focus_visible(focus_style(&colors))
-                .role(gpui::Role::MenuItemRadio)
-                .aria_label(r.label.clone())
-                .aria_toggled(if r.selected {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
-                .when(r.selected, |d| d.bg(colors.element_selected))
-                .child(div().min_w_0().truncate().child(r.label.clone()))
-                // A fixed slot, so labels line up whether checked or not.
-                .child(
-                    div()
-                        .flex_none()
-                        .size(metrics::ICON_SIZE_MD)
-                        .when(r.selected, |d| {
-                            d.child(
-                                Icon::new(IconName::Check)
-                                    .size(metrics::ICON_SIZE_MD)
-                                    .color(colors.text),
-                            )
-                        }),
-                );
+            let el = device_row(id, r, &colors);
             if id.1 == 0 && id.0 != "call-bar-output" {
                 el.track_focus(&first)
             } else {
@@ -1198,9 +1264,12 @@ impl CallBar {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::LAYOUT_CALL_BUTTON)
+                .size(metrics::text_rows(
+                    metrics::LAYOUT_CALL_BUTTON,
+                    &[metrics::font_size_2xl()],
+                ))
                 .rounded(metrics::RADIUS_MD)
-                .text_size(metrics::FONT_SIZE_2XL)
+                .text_size(metrics::font_size_2xl())
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
                 .focus_visible(focus_style(&colors))
@@ -1304,27 +1373,13 @@ impl Render for CallBar {
         // A refused camera or screen says why where the status goes. When both
         // have a note, the one that was refused last wins.
         let note = v.video.as_ref().and_then(|video| {
-            let camera = video
-                .camera
-                .note
-                .clone()
-                .map(|n| ("call-bar-camera-note", n));
-            let screen = video
-                .screen
-                .note
-                .clone()
-                .map(|n| ("call-bar-screen-note", n));
-            match (camera, screen) {
-                (Some(c), Some(s)) => {
-                    if video.latest == Some(VideoSide::Screen) {
-                        Some(s)
-                    } else {
-                        Some(c)
-                    }
-                }
-                (c, None) => c,
-                (None, s) => s,
-            }
+            video.note().map(|(side, text)| {
+                let id = match side {
+                    VideoSide::Camera => "call-bar-camera-note",
+                    VideoSide::Screen => "call-bar-screen-note",
+                };
+                (id, text.to_string())
+            })
         });
         // "06:12 · Bob Reyes is speaking": the time first, while live.
         let status = match &v.elapsed {
@@ -1338,7 +1393,7 @@ impl Render for CallBar {
             |id: &'static str, icon: IconName, label: String, toggled: Option<bool>, look: Look| {
                 let colors = theme_colors;
                 let (bg, fg) = match look {
-                    Look::Soft => (tokens.danger_soft, error),
+                    Look::Soft => (muted_ground(&tokens), error),
                     Look::Neutral if toggled == Some(true) => {
                         (tokens.sidebar_active, tokens.sidebar_text_strong)
                     }
@@ -1369,7 +1424,7 @@ impl Render for CallBar {
                     })
                     .bg(bg)
                     .hover(move |s| match look {
-                        Look::Soft => s.bg(error.opacity(0.24)),
+                        Look::Soft => s.bg(danger_soft_hover(error)),
                         Look::Neutral => s.bg(tokens.sidebar_active),
                     })
                     .child(Icon::new(icon).size(icon_size).color(fg))
@@ -1445,14 +1500,14 @@ impl Render for CallBar {
                 div()
                     .debug_selector(move || id.to_string())
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(error)
                     .child(text.clone())
             }
             None => div()
                 .debug_selector(|| "call-bar-status".to_string())
                 .truncate()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_muted)
                 .font_features(tabular)
                 .child(status.clone()),
@@ -1478,7 +1533,7 @@ impl Render for CallBar {
                 d.child(
                     div()
                         .truncate()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(metrics::font_weight_bold())
                         .text_color(tokens.sidebar_text_strong)
                         .child(v.title.clone()),
                 )
@@ -1495,7 +1550,7 @@ impl Render for CallBar {
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_TILE)
                 .rounded(metrics::RADIUS_MD)
-                .bg(mark.opacity(0.16))
+                .bg(call_mark_ground(mark))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_LG)
@@ -1558,16 +1613,13 @@ impl Render for CallBar {
                         .items_center()
                         .justify_center()
                         .rounded(metrics::RADIUS_SM)
-                        .border_2()
-                        .border_color(if a.speaking {
-                            tokens.signal
-                        } else {
-                            tokens.sidebar_background
+                        .map(|d| {
+                            speaking_ring(d, a.speaking, tokens.signal, tokens.sidebar_background)
                         })
                         .bg(tokens.sidebar_active)
                         .text_color(tokens.sidebar_text_strong)
-                        .text_size(metrics::FONT_SIZE_3XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_3xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(a.initials.clone())
                         .children(muted),
                 );
@@ -1576,7 +1628,7 @@ impl Render for CallBar {
                 stack = stack.child(
                     div()
                         .ml(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.sidebar_muted)
                         .child(t!(l, "call-bar-more", count = v.more).into_owned()),
                 );
@@ -1601,7 +1653,7 @@ impl Render for CallBar {
             .gap(metrics::SPACE_5)
             .min_w_0()
             .overflow_hidden()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(tokens.sidebar_muted);
         let mut has_hints = false;
         if let Some(on) = v.camera_on {
@@ -1835,8 +1887,8 @@ impl Render for CallBar {
                     .h(control)
                     .px(metrics::SPACE_5)
                     .rounded(radius)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .bg(tokens.sidebar_hover)
                     .when(enabled, |d| {
                         d.text_color(tokens.sidebar_text_strong)
@@ -1874,14 +1926,14 @@ impl Render for CallBar {
                         metrics::SPACE_5
                     })
                     .rounded(radius)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(focus_style(&theme_colors))
                     .bg(error)
                     .text_color(tokens.danger_text)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| s.bg(danger_hover(error)))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_BASE)
@@ -1896,7 +1948,7 @@ impl Render for CallBar {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(tokens.sidebar_text)
             .bg(tokens.sidebar_background);
         if in_window {
@@ -1912,7 +1964,7 @@ impl Render for CallBar {
                     .gap(metrics::SPACE_5)
                     .min_w_0()
                     .overflow_hidden()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .children(self.shortcuts.iter().map(|s| {
                         let selector = s.kind.selector();
@@ -1946,7 +1998,7 @@ impl Render for CallBar {
                     .px(metrics::SPACE_5)
                     .h(metrics::LAYOUT_CALL_PENDING_HEIGHT)
                     .overflow_x_scroll()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .bg(tokens.sidebar_background)
                     .children(self.pending_rows.iter().enumerate().map(|(i, p)| {
@@ -1961,7 +2013,7 @@ impl Render for CallBar {
                             .child(
                                 div()
                                     .flex_none()
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(metrics::font_weight_semibold())
                                     .text_color(tokens.sidebar_text_strong)
                                     .child(p.name.clone()),
                             )
@@ -2035,7 +2087,7 @@ impl Render for CallBar {
                     .pb(metrics::SPACE_4)
                     .rounded_b(metrics::RADIUS_LG)
                     .bg(tokens.sidebar_background)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(if n.failed {
                         guest_link_failure_color(&tokens, error_colour)
                     } else {

@@ -4,6 +4,8 @@
 //! `accents.wash` are numbers from 0 to 1). Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
+//! `style` may also set fonts, text sizes, weights and line heights (see
+//! [`crate::typography`]); invalid ones are dropped the same way.
 
 use gpui::Hsla;
 use serde::Deserialize;
@@ -12,6 +14,7 @@ use serde_json::{Map, Value};
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 use crate::syntax::{Syntax, SyntaxClass};
+use crate::typography::Typography;
 
 #[derive(Deserialize)]
 struct Family {
@@ -252,6 +255,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         avatar_lightness: number(t, "avatar_lightness"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
+        .with_typography(Typography::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -413,6 +417,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
+    for (key, v) in theme.typography().entries() {
+        style.push(format!("        \"{key}\": {v}"));
+    }
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")
@@ -458,7 +465,7 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 }
 
 /// Whichever of `a` and `b` has the higher contrast ratio against `fill`.
-pub(crate) fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
+pub fn readable_on(fill: Hsla, a: Hsla, b: Hsla) -> Hsla {
     if contrast(fill, a) >= contrast(fill, b) {
         a
     } else {

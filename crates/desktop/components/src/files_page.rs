@@ -18,7 +18,7 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_WEIGHT_SEMIBOLD, LAYOUT_FILTER_BUTTON, LAYOUT_HEADER, SPACE_4, SPACE_6,
+    LAYOUT_FILTER_BUTTON, LAYOUT_HEADER, SPACE_4, SPACE_6, font_size_lg, font_weight_semibold,
 };
 
 use crate::files_tab::{FilesScope, FilesSource, FilesTab};
@@ -540,10 +540,11 @@ impl<S: FilesSource> Render for FilesPage<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_semibold())
                             .child(self.texts.title.clone()),
                     )
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "files-page-close",
                         IconName::X,

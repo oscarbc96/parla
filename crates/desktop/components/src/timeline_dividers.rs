@@ -32,7 +32,11 @@ pub fn render_day(
         .debug_selector(move || format!("timeline-day-divider-pill-{ix}"))
         .role(gpui::Role::Button)
         .aria_label(label)
-        .h(PILL_HEIGHT)
+        .h(themes::metrics::ruled_rows(
+            PILL_HEIGHT,
+            &[themes::metrics::font_size_xs()],
+            2,
+        ))
         .flex()
         .items_center()
         .px(metrics::SPACE_5)
@@ -40,8 +44,8 @@ pub fn render_day(
         .border_1()
         .border_color(c.border)
         .bg(c.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(themes::metrics::font_weight_semibold())
         .text_color(c.text_muted)
         .cursor_pointer()
         .tab_stop(true)
@@ -89,9 +93,9 @@ pub fn render_new(l: &Localizer, theme: &Theme) -> AnyElement {
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_7)
         .py(metrics::SPACE_2)
-        .text_size(metrics::FONT_SIZE_2XS)
+        .text_size(metrics::font_size_2xs())
         // Caps tracking (tokens: tracking.caps 0.06em) waits for letter spacing in GPUI.
-        .font_weight(gpui::FontWeight::BOLD)
+        .font_weight(themes::metrics::font_weight_bold())
         .text_color(tk.signal_text)
         .child(div().h(gpui::px(1.0)).flex_1().bg(tk.signal))
         .child(domain::timeline::new_divider_text(l).to_uppercase())

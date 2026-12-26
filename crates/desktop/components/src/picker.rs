@@ -7,9 +7,9 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, ICON_SIZE_SM, ICON_SIZE_XL,
-    LAYOUT_SWITCHER_INPUT_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_1, SPACE_2, SPACE_3,
-    SPACE_4, SPACE_5, SPACE_6, SPACE_10,
+    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_XS,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_10, font_size_md, font_size_xl,
+    font_size_xs,
 };
 
 use crate::caret_bar::CaretBar;
@@ -266,7 +266,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 div()
                     .px(SPACE_6)
                     .py(SPACE_6)
-                    .text_size(FONT_SIZE_MD)
+                    .text_size(font_size_md())
                     .text_color(colors.text_muted)
                     .child(self.delegate.empty_text(cx)),
             );
@@ -329,7 +329,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .border_t_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
-            .text_size(FONT_SIZE_XS)
+            .text_size(font_size_xs())
             .text_color(tokens.text_subtle)
             .child(hint(
                 crate::keycap::UP_DOWN,
@@ -374,7 +374,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .gap(SPACE_4)
                     .h(LAYOUT_SWITCHER_INPUT_HEIGHT)
                     .px(SPACE_6)
-                    .text_size(FONT_SIZE_XL)
+                    .text_size(font_size_xl())
                     .border_b_1()
                     .border_color(colors.border)
                     .child(

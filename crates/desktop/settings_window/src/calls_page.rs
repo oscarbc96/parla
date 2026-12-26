@@ -164,8 +164,8 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(t!(l, "settings-calls-ringtone").into_owned()),
                     )
@@ -248,7 +248,7 @@ impl SettingsView {
             .child(join_with)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(t!(l, "settings-calls-join-help").into_owned()),
             )
@@ -306,7 +306,7 @@ impl SettingsView {
                 ))
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(t!(l, "settings-calls-openh264-notice").into_owned()),
                 )

@@ -117,8 +117,8 @@ impl Render for MonthPicker {
                         div()
                             .flex_1()
                             .text_center()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(heading),
                     )
                     .child(nav(

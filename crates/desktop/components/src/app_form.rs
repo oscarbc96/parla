@@ -301,7 +301,7 @@ impl Render for AppFormDialog {
                 let error = self.error_for(f).cloned();
                 let control: gpui::AnyElement = match (&f.kind, &self.slots[ix]) {
                     (FormFieldKind::Info(blocks), _) => div()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(
                             domain::RichText {
@@ -433,8 +433,8 @@ impl Render for AppFormDialog {
                             div()
                                 .flex()
                                 .gap(metrics::SPACE_1)
-                                .text_size(metrics::FONT_SIZE_XS)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_xs())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text_muted)
                                 .child(f.label.to_string())
                                 .when(!f.optional, |d| {
@@ -453,7 +453,7 @@ impl Render for AppFormDialog {
                     .when_some(f.hint.clone().filter(|_| !info), |d, h| {
                         d.child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(h.to_string()),
                         )
@@ -462,7 +462,7 @@ impl Render for AppFormDialog {
                         d.child(
                             div()
                                 .debug_selector(move || format!("app-form-error-{ix}"))
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(theme.status().error)
                                 .child(e.to_string()),
                         )
@@ -514,13 +514,13 @@ impl Render for AppFormDialog {
             }))
             .child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
-                    .text_size(metrics::FONT_SIZE_2XL)
+                    .font_weight(metrics::font_weight_bold())
+                    .text_size(metrics::font_size_2xl())
                     .child(title),
             )
             .children(self.form.app_name.clone().map(|n| {
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(n.to_string())
             }))
@@ -601,7 +601,7 @@ impl AppFormDialog {
             .justify_between()
             .gap(metrics::SPACE_3)
             .cursor_pointer()
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .child(label)
             .child(
                 Icon::new(IconName::ChevDown)

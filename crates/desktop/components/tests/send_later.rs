@@ -828,3 +828,16 @@ fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("composer-send-later").is_some());
     crate::common::assert_no_frames(vcx);
 }
+
+/// The time field sets no size, so it holds the root text and its border.
+#[gpui::test]
+fn the_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, true);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.md": 24"#));
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(usize::MAX, w, cx));
+    vcx.run_until_parked();
+    let field = vcx.debug_bounds("send-later-time").expect("field");
+    assert_eq!(field.size.height, gpui::px(41.0));
+}

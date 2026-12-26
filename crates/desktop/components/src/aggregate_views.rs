@@ -867,7 +867,7 @@ pub(crate) fn button(
     div()
         .id(id)
         .cursor_pointer()
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(color)
         .child(label)
         .on_click(move |_, w, cx| on(w, cx))
@@ -912,8 +912,8 @@ fn chip(
             tokens.bg_sunken
         })
         .text_color(fg)
-        .text_size(m::FONT_SIZE_XS)
-        .font_weight(m::FONT_WEIGHT_MEDIUM)
+        .text_size(m::font_size_xs())
+        .font_weight(m::font_weight_medium())
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
@@ -940,7 +940,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             .bg(colors.surface_background)
             .border_b_1()
             .border_color(tokens.border_subtle)
-            .text_size(m::FONT_SIZE_SM);
+            .text_size(m::font_size_sm());
         for tab in ActivityTab::ALL {
             // The All tab needs a provider with an activity feed.
             if tab == ActivityTab::All && self.counts.2.is_none() {
@@ -981,9 +981,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     colors.text_muted
                 })
                 .font_weight(if active {
-                    m::FONT_WEIGHT_SEMIBOLD
+                    m::font_weight_semibold()
                 } else {
-                    m::FONT_WEIGHT_MEDIUM
+                    m::font_weight_medium()
                 })
                 .child(tab.label(cx.localizer()))
                 .when(count > 0, |d| {
@@ -991,8 +991,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         div()
                             .px(m::SPACE_3)
                             .rounded(m::RADIUS_FULL)
-                            .text_size(m::FONT_SIZE_2XS)
-                            .font_weight(m::FONT_WEIGHT_BOLD)
+                            .text_size(m::font_size_2xs())
+                            .font_weight(m::font_weight_bold())
                             .bg(if active {
                                 tokens.signal_soft
                             } else {
@@ -1058,7 +1058,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
                 .shadow_md()
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .text_color(colors.text)
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     // Kept until the chip's click: the root clears it at the
@@ -1083,7 +1083,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .debug_selector(move || format!("aggregate-ws-item-{n}"))
                     .role(gpui::Role::MenuItem)
                     .aria_label(name.clone())
-                    .h(m::LAYOUT_MENU_ROW)
+                    .h(m::text_rows(m::LAYOUT_MENU_ROW, &[m::font_size_sm()]))
                     .px(m::SPACE_5)
                     .flex()
                     .items_center()
@@ -1093,7 +1093,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
                     .hover(move |d| d.bg(hover))
-                    .when(chosen, |d| d.font_weight(m::FONT_WEIGHT_SEMIBOLD))
+                    .when(chosen, |d| d.font_weight(m::font_weight_semibold()))
                     .child(name);
                 menu = menu.child(crate::controls::on_activate(
                     item,
@@ -1174,7 +1174,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         );
         let chip_style = HighlightStyle {
             color: Some(tokens.mention_text),
-            font_weight: Some(m::FONT_WEIGHT_SEMIBOLD),
+            font_weight: Some(m::font_weight_semibold()),
             ..Default::default()
         };
         // The previews' text column starts past the card padding, avatar and gap.
@@ -1374,18 +1374,18 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(m::FONT_SIZE_MD)
+                                .text_size(m::font_size_md())
                                 .font_weight(if emphasised {
-                                    m::FONT_WEIGHT_BOLD
+                                    m::font_weight_bold()
                                 } else {
-                                    m::FONT_WEIGHT_MEDIUM
+                                    m::font_weight_medium()
                                 })
                                 .child(name),
                         )
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(m::FONT_SIZE_XS)
+                                .text_size(m::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(e.workspace.name.clone()),
                         )
@@ -1401,8 +1401,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                     .rounded_full()
                                     .bg(badge_bg)
                                     .text_color(badge_fg)
-                                    .text_size(m::FONT_SIZE_2XS)
-                                    .font_weight(m::FONT_WEIGHT_BOLD)
+                                    .text_size(m::font_size_2xs())
+                                    .font_weight(m::font_weight_bold())
                                     .child(e.mentions.to_string()),
                             )
                         })
@@ -1413,7 +1413,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                     .min_w_0()
                                     .truncate()
                                     .ml(m::SPACE_3)
-                                    .text_size(m::FONT_SIZE_XS)
+                                    .text_size(m::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(s),
                             )
@@ -1459,20 +1459,20 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                             .gap(m::SPACE_4)
                                             .child(
                                                 div()
-                                                    .text_size(m::FONT_SIZE_MD)
-                                                    .font_weight(m::FONT_WEIGHT_BOLD)
+                                                    .text_size(m::font_size_md())
+                                                    .font_weight(m::font_weight_bold())
                                                     .child(p.author),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(m::FONT_SIZE_XS)
+                                                    .text_size(m::font_size_xs())
                                                     .text_color(tokens.text_subtle)
                                                     .child(p.time),
                                             ),
                                     )
                                     .child(
                                         div()
-                                            .text_size(m::FONT_SIZE_MD)
+                                            .text_size(m::font_size_md())
                                             .text_color(colors.text)
                                             .truncate()
                                             .child(StyledText::new(p.text).with_highlights(
@@ -1495,8 +1495,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .focusable()
                         .focus_visible(crate::controls::focus_style(colors))
                         .role(gpui::Role::Button)
-                        .text_size(m::FONT_SIZE_SM)
-                        .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(m::font_size_sm())
+                        .font_weight(m::font_weight_semibold())
                         .text_color(colors.text_accent)
                         .child(t!(cx, "aggregate-show-more-messages", count = left).into_owned());
                     block = block.child(crate::controls::on_activate(link, cx, move |v, _, cx| {
@@ -1514,12 +1514,12 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     for (n, line) in e.lines.into_iter().enumerate() {
                         lines = lines.child(if n == 0 {
                             div()
-                                .text_size(m::FONT_SIZE_SM)
+                                .text_size(m::font_size_sm())
                                 .text_color(colors.text)
                                 .child(line)
                         } else {
                             div()
-                                .text_size(m::FONT_SIZE_XS)
+                                .text_size(m::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(line)
                         });
@@ -1528,7 +1528,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         let color = if e.failed { error } else { colors.text_muted };
                         lines = lines.child(
                             div()
-                                .text_size(m::FONT_SIZE_XS)
+                                .text_size(m::font_size_xs())
                                 .text_color(color)
                                 .child(tag),
                         );
@@ -1583,7 +1583,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .bg(colors.surface_background)
                 .border_b_1()
                 .border_color(tokens.border_subtle)
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .child(t!(cx, "aggregate-confirm-mark", count = count).into_owned())
                 .child(button(
                     "aggregate-confirm-yes",
@@ -1613,6 +1613,33 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
+        // Beside the call pill a narrow row has no room for All unreads'
+        // actions: they take a line of their own under it.
+        let pill = crate::header_call_pill(window, cx);
+        let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
+        let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
+        let actions = [
+            mentions_chip.map(IntoElement::into_any_element),
+            mark.map(IntoElement::into_any_element),
+        ];
+        let (actions, actions_below) = if below {
+            let line = div()
+                .debug_selector(|| "aggregate-actions".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap(m::SPACE_5)
+                .px(m::SPACE_7)
+                .py(m::SPACE_4)
+                .bg(colors.surface_background)
+                .border_b_1()
+                .border_color(tokens.border_subtle)
+                .children(actions.into_iter().flatten());
+            (None, Some(line))
+        } else {
+            (Some(actions.into_iter().flatten()), None)
+        };
         // The Later aside beside All unreads, when the window has room for it.
         let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
             .then(|| self.later_aside(&theme, cx));
@@ -1639,8 +1666,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .h(m::LAYOUT_HEADER)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
-                    // Activity's tab strip draws the rule under the header.
-                    .when(!activity, |d| {
+                    // Activity's tab strip draws the rule under the header, and
+                    // so does the line of actions.
+                    .when(!activity && !below, |d| {
                         d.border_b_1().border_color(tokens.border_subtle)
                     })
                     .when(activity, |d| {
@@ -1657,13 +1685,13 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(m::FONT_SIZE_XL)
-                            .font_weight(m::FONT_WEIGHT_BOLD)
+                            .text_size(m::font_size_xl())
+                            .font_weight(m::font_weight_bold())
                             .child(title),
                     )
                     .children(ws_chip)
-                    .children(mentions_chip)
-                    .children(mark)
+                    .children(actions.into_iter().flatten())
+                    .children(pill)
                     .child(crate::controls::icon_button(
                         "aggregate-close",
                         crate::icon::IconName::X,
@@ -1676,6 +1704,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     )),
             )
             .children(tabs)
+            .children(actions_below)
             .children(confirm)
             .child(div().flex().flex_1().min_h_0().child(body).children(aside))
     }

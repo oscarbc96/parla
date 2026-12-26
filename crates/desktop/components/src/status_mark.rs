@@ -21,7 +21,7 @@ pub fn status_mark_element(
         .id(id)
         .debug_selector(selector)
         .flex_none()
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .text_color(color)
         .role(gpui::Role::Image)
         .aria_label(SharedString::from(mark.label()))

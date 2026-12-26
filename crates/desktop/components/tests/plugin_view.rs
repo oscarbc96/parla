@@ -2184,3 +2184,12 @@ fn a_selectable_row_is_reached_and_opened_with_the_keyboard(cx: &mut TestAppCont
         }]
     );
 }
+
+#[gpui::test]
+fn a_tree_row_holds_the_line_box_of_its_text(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(cx, file_tree(vec![entry("src/", 0, true, None)]));
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.xs": 18"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("pv-tree-row-0").expect("row");
+    assert_eq!(row.size.height, gpui::px(29.0));
+}

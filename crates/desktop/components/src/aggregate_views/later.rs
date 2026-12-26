@@ -188,8 +188,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(m::FONT_SIZE_LG)
-                    .font_weight(m::FONT_WEIGHT_BOLD)
+                    .text_size(m::font_size_lg())
+                    .font_weight(m::font_weight_bold())
                     .child(t!(cx, "saved-title").into_owned()),
             )
             .children(chips);
@@ -224,8 +224,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .px(m::SPACE_6)
                     .pt(m::SPACE_5)
                     .pb(m::SPACE_2)
-                    .text_size(m::FONT_SIZE_XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_xs())
+                    .font_weight(m::font_weight_semibold())
                     .text_color(colors.text_muted)
                     .child(div().flex_none().size(m::SPACE_4).rounded_full().bg(accent))
                     .child(div().truncate().child(group.workspace.name.clone())),
@@ -250,8 +250,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .py(m::SPACE_1)
                             .rounded(m::RADIUS_FULL)
                             .bg(ground)
-                            .text_size(m::FONT_SIZE_XS)
-                            .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(m::font_size_xs())
+                            .font_weight(m::font_weight_semibold())
                             .text_color(fg)
                             .child(
                                 crate::icon::Icon::new(crate::icon::IconName::Clock)
@@ -299,15 +299,15 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(m::FONT_SIZE_SM)
-                                            .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                            .text_size(m::font_size_sm())
+                                            .font_weight(m::font_weight_semibold())
                                             .child(author),
                                     )
                                     .child(
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_size(m::FONT_SIZE_XS)
+                                            .text_size(m::font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(r.item.conversation.clone()),
                                     ),
@@ -315,7 +315,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             .child(
                                 div()
                                     .mt(m::SPACE_1)
-                                    .text_size(m::FONT_SIZE_SM)
+                                    .text_size(m::font_size_sm())
                                     .text_color(if p.loading {
                                         colors.text_muted
                                     } else {

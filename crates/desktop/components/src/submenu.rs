@@ -78,7 +78,7 @@ pub fn menu_panel(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .shadow_md()
         .children(children)
 }

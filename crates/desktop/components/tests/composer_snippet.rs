@@ -640,3 +640,14 @@ fn enter_on_the_focused_code_block_button_inserts_and_does_not_send(cx: &mut Tes
     assert_eq!(markup(&comp, vcx), format!("```rust\n{text}```"));
     assert!(log.borrow().is_empty(), "nothing staged or sent");
 }
+
+/// The title field sets no size, so it holds the root text and its border.
+#[gpui::test]
+fn the_snippet_title_holds_the_largest_root_text(cx: &mut TestAppContext) {
+    let (_comp, src, _log, vcx) = setup(cx, false);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.md": 24"#));
+    paste(vcx, &long_rust(30));
+    settle(&src, vcx);
+    let field = vcx.debug_bounds("composer-snippet-title").expect("field");
+    assert_eq!(field.size.height, gpui::px(41.0));
+}

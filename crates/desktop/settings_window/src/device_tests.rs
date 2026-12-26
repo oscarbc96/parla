@@ -262,7 +262,7 @@ impl Render for CameraPreview {
                     .child(Icon::new(icon).size(metrics::ICON_SIZE_XL).color(color))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .text_center()
                             .child(l.format("parla", key, None).into_owned()),
@@ -501,7 +501,7 @@ impl Render for MicMeter {
             Some(text) => div()
                 .id("settings-calls-mic-status")
                 .role(gpui::Role::Alert)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(status.error)
                 .child(text.into_owned())
                 .into_any_element(),

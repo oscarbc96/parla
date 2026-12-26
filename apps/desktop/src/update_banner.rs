@@ -66,13 +66,13 @@ pub fn update_ready_card(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
                 .gap(metrics::SPACE_2)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_MD)
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .text_size(metrics::font_size_md())
+                        .font_weight(metrics::font_weight_bold())
                         .child(t!(cx, "update-ready-title").to_string()),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(tokens.text_subtle)
                         .child(t!(cx, "update-ready-detail", version = version).to_string()),
                 )

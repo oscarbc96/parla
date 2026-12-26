@@ -679,3 +679,27 @@ fn rail_buttons_are_named_in_the_accessibility_tree(cx: &mut gpui::TestAppContex
         );
     }
 }
+
+/// The rail's badge and marks are smaller than their line boxes on purpose:
+/// they grow with `font.size.3xs`, and the round ones stay round.
+#[gpui::test]
+fn rail_badges_scale_with_their_text(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut items = many(1);
+    let RailItem::Workspace(w) = &mut items[0] else {
+        panic!("a workspace")
+    };
+    w.mentions = 3;
+    w.expired = true;
+    let (_v, vcx) = cx.add_window_view(move |_, _| RailHost { items });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.3xs": 15"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let badge = vcx.debug_bounds("rail-mentions").expect("badge");
+    assert_eq!(badge.size, gpui::size(gpui::px(24.0), gpui::px(24.0)));
+    let expired = vcx.debug_bounds("rail-expired").expect("expired mark");
+    assert_eq!(expired.size, gpui::size(gpui::px(21.0), gpui::px(21.0)));
+}

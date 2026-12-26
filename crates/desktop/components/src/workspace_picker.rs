@@ -274,7 +274,7 @@ fn chip(label: String, colors: &themes::ThemeColors) -> impl IntoElement {
         .border_1()
         .border_color(colors.border)
         .text_color(colors.text_muted)
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .child(label)
 }
 
@@ -420,8 +420,8 @@ impl Render for WorkspacePicker {
                                     let id = id.clone();
                                     move || format!("workspace-picker-name-{id}")
                                 })
-                                .text_size(metrics::FONT_SIZE_LG)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_lg())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text.opacity(alpha))
                                 .ellipsize()
                                 .child(w.name.clone()),
@@ -431,7 +431,7 @@ impl Render for WorkspacePicker {
                             // member count needs a per-workspace fetch the
                             // picker does not make (see the deviations table).
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle.opacity(alpha))
                                 .ellipsize()
                                 .child(w.domain.clone()),
@@ -442,7 +442,7 @@ impl Render for WorkspacePicker {
                 let error = state == AddState::Failed || (!adding && w.update_error);
                 row = row.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(if error {
                             error_colour
                         } else {
@@ -467,8 +467,8 @@ impl Render for WorkspacePicker {
                         .rounded_full()
                         .bg(themes::color::faded(tokens.success_soft, ground, DIM))
                         .text_color(themes::color::faded(success, ground, DIM))
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .child(
                             Icon::new(IconName::Check)
                                 .size(metrics::ICON_SIZE_SM)
@@ -624,7 +624,7 @@ impl Render for WorkspacePicker {
                     // gives way (ellipsis) if the row is still too narrow.
                     .ellipsize()
                     .px(metrics::SPACE_1)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .border_color(gpui::transparent_black())
                     .bg(gpui::transparent_black())
                     .text_color(colors.text_muted)
@@ -637,7 +637,7 @@ impl Render for WorkspacePicker {
                         .debug_selector(|| "workspace-picker-selected".into())
                         .ml_auto()
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(themes::parla_tokens(cx.theme()).text_subtle)
                         .child(t!(cx, "workspace-picker-selected", count = selected).into_owned()),
                 );
@@ -695,8 +695,8 @@ impl Render for WorkspacePicker {
                     .gap(metrics::SPACE_3)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_3XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_3xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(sign_in_api::picker::text(
                                 &i18n::gpui::localizer(cx),
                                 "signin-picker-title",
@@ -704,7 +704,7 @@ impl Render for WorkspacePicker {
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(
                                 t!(

@@ -613,7 +613,7 @@ impl SettingsView {
             })
             .bg(colors.surface_background)
             .font_family(components::live_settings::code_font(cx))
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .when(focused, |d| d.shadow(components::controls::ring(&colors)))
             .w(metrics::LAYOUT_FIELD_MD)
             .child(input)
@@ -660,7 +660,7 @@ impl SettingsView {
                     tokens.border_control
                 })
                 .bg(colors.surface_background)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .when(focused, |d| d.shadow(components::controls::ring(&colors)))
                 .w(metrics::LAYOUT_FIELD_MD)
                 .child(key_input.clone())
@@ -822,7 +822,7 @@ impl SettingsView {
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(text),
                 )
@@ -929,7 +929,7 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(t!(l, "settings-ai-local-note").into_owned()),
                     ),
@@ -1223,7 +1223,7 @@ impl SettingsView {
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(if matches!(r.state, IndexState::Failed(_)) {
                                     cx.theme().status().error
                                 } else {
@@ -1284,7 +1284,7 @@ impl SettingsView {
                     .when(i != last, |d| {
                         d.border_b_1().border_color(tokens.border_subtle)
                     })
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .child(progress)
                     .child(
                         div()

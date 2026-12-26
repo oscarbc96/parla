@@ -157,9 +157,9 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
         let unread = e.unread;
         let (ws, target, key) = (e.workspace.key.clone(), e.target.clone(), card.key.clone());
         let weight = if unread {
-            m::FONT_WEIGHT_BOLD
+            m::font_weight_bold()
         } else {
-            m::FONT_WEIGHT_MEDIUM
+            m::font_weight_medium()
         };
         let dot = div()
             .flex_none()
@@ -209,14 +209,14 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(m::FONT_SIZE_MD)
+                                    .text_size(m::font_size_md())
                                     .font_weight(weight)
                                     .child(card.heading),
                             )
                             .child(
                                 div()
                                     .flex_none()
-                                    .text_size(m::FONT_SIZE_XS)
+                                    .text_size(m::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(e.workspace.name.clone()),
                             ),
@@ -225,12 +225,12 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(m::FONT_SIZE_SM)
+                            .text_size(m::font_size_sm())
                             .text_color(colors.text)
                             .font_weight(if unread {
-                                m::FONT_WEIGHT_SEMIBOLD
+                                m::font_weight_semibold()
                             } else {
-                                m::FONT_WEIGHT_REGULAR
+                                m::font_weight_regular()
                             })
                             .child(card.summary),
                     )
@@ -238,7 +238,7 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(m::FONT_SIZE_XS)
+                            .text_size(m::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(card.place),
                     )
@@ -247,7 +247,7 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(m::FONT_SIZE_SM)
+                                .text_size(m::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(text),
                         )
