@@ -624,9 +624,10 @@ impl SettingsView {
                     .flex_none()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::text_rows(
+                    .h(metrics::ruled_rows(
                         metrics::LAYOUT_ROW_COMPACT,
                         &[metrics::font_size_xs()],
+                        4,
                     ))
                     .px(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_SM)

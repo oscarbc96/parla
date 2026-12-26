@@ -232,7 +232,7 @@ fn rows_follow_the_text_size_they_draw(cx: &mut TestAppContext) {
     let (_view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
     for (style, height) in [
         (r#""font.size.md": 24"#, 28.0),
-        (r#""font.size.sm": 20"#, 32.0),
+        (r#""font.size.sm": 20"#, 33.0),
     ] {
         vcx.update(|_, cx| common::apply_theme(cx, style));
         redraw(vcx);

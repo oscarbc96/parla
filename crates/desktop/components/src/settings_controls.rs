@@ -14,6 +14,7 @@ use gpui::{
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
     relative,
 };
+use themes::FontSize;
 use themes::{ActiveTheme as _, ThemeColors, metrics};
 
 use crate::a11y::Named as _;
@@ -242,9 +243,10 @@ pub fn chip(
     focusable(&id, colors)
         .flex()
         .items_center()
-        .h(metrics::text_rows(
+        .h(metrics::ruled_rows(
             metrics::LAYOUT_ROW_COMPACT,
             &[metrics::font_size_xs()],
+            2,
         ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
@@ -469,9 +471,10 @@ pub fn pill_trigger(
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(themes::metrics::text_rows(
+        .h(themes::metrics::ruled_rows(
             PILL_HEIGHT,
             &[themes::metrics::font_size_xs()],
+            2,
         ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
@@ -513,9 +516,10 @@ pub fn filter_trigger(
         .flex()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::text_rows(
+        .h(metrics::ruled_rows(
             metrics::LAYOUT_FILTER_BUTTON,
             &[metrics::font_size_sm()],
+            2,
         ))
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
@@ -2020,9 +2024,10 @@ pub fn keyword_chip(
         .flex()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(metrics::text_rows(
+        .h(metrics::ruled_rows(
             metrics::LAYOUT_ROW_COMPACT,
             &[metrics::font_size_xs()],
+            2,
         ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
@@ -2264,7 +2269,7 @@ pub fn tag(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui::Hsla) -
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::SPACE_5)
+        .h(metrics::scaled_box(metrics::SPACE_5, FontSize::Xs2))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)

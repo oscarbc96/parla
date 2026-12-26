@@ -975,9 +975,10 @@ fn sound_item(
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_2)
-                .h(themes::metrics::text_rows(
+                .h(themes::metrics::ruled_rows(
                     themes::metrics::LAYOUT_MENU_ROW,
                     &[themes::metrics::font_size_xs()],
+                    2,
                 ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)

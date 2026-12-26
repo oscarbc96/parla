@@ -48,7 +48,6 @@ crates/desktop/components/src/files.rs helper 3
 crates/desktop/components/src/files_tab.rs alpha 2
 crates/desktop/components/src/header.rs alpha 1
 crates/desktop/components/src/header.rs helper 2
-crates/desktop/components/src/header.rs size 1
 crates/desktop/components/src/keycap.rs helper 2
 crates/desktop/components/src/live_call_bar.rs alpha 1
 crates/desktop/components/src/live_call_bar.rs helper 3

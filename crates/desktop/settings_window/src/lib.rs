@@ -1240,9 +1240,10 @@ impl SettingsView {
             .items_center()
             .gap(metrics::SPACE_4)
             .w(metrics::LAYOUT_SETTINGS_SEARCH_WIDTH)
-            .h(metrics::text_rows(
+            .h(metrics::ruled_rows(
                 metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT,
                 &[metrics::font_size_sm()],
+                2,
             ))
             .px(metrics::LAYOUT_SETTINGS_INSET)
             .rounded(metrics::RADIUS_MD)
@@ -3052,7 +3053,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(metrics::SPACE_6)
+                .size(metrics::scaled_box(metrics::SPACE_6, themes::FontSize::Xs3))
                 .rounded(metrics::RADIUS_FULL)
                 .bg(fill)
                 .text_size(metrics::font_size_3xs())

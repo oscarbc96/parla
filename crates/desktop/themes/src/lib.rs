@@ -30,8 +30,9 @@ pub use model::{
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
 pub use typography::{
-    DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, Fonts, Typography,
-    explicit_fonts, fonts, generation as typography_generation, resolve_fonts, set_explicit_fonts,
+    DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, FontSize, Fonts,
+    Typography, explicit_fonts, fonts, generation as typography_generation, resolve_fonts,
+    set_explicit_fonts,
 };
 
 /// Name of the built-in light theme.

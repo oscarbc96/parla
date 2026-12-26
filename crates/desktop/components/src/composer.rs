@@ -6592,9 +6592,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .h(metrics::text_rows(
+                            .h(metrics::ruled_rows(
                                 metrics::LAYOUT_MENU_ROW,
                                 &[metrics::font_size_xs()],
+                                2,
                             ))
                             .px(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_MD)

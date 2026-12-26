@@ -783,9 +783,10 @@ impl SettingsView {
             .flex()
             .flex_none()
             .items_center()
-            .h(metrics::text_rows(
+            .h(metrics::ruled_rows(
                 metrics::LAYOUT_ICON_BUTTON_SM,
                 &[metrics::font_size_xs()],
+                2,
             ))
             .px(metrics::SPACE_5)
             .rounded(metrics::RADIUS_FULL)

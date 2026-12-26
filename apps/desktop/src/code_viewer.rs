@@ -1841,7 +1841,7 @@ impl Render for CodeViewer {
                     &tokens,
                     move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
                 )
-                .h(m::text_rows(m::SPACE_7, &[m::font_size_2xs()]))
+                .h(m::ruled_rows(m::SPACE_7, &[m::font_size_2xs()], 2))
                 .rounded(m::RADIUS_SM)
                 .border_1()
                 .border_color(colors.border_strong)

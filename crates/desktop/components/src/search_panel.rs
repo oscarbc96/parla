@@ -1227,7 +1227,11 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .flex()
             .items_center()
             .gap(SPACE_3)
-            .h(m::text_rows(m::LAYOUT_FILTER_BUTTON, &[m::font_size_sm()]))
+            .h(m::ruled_rows(
+                m::LAYOUT_FILTER_BUTTON,
+                &[m::font_size_sm()],
+                2,
+            ))
             .px(SPACE_5)
             .rounded(RADIUS_MD)
             .border_1()

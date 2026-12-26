@@ -766,9 +766,10 @@ impl Renderer<'_> {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::text_rows(
+                .h(metrics::ruled_rows(
                     metrics::SPACE_7,
                     &[metrics::font_size_2xs()],
+                    2,
                 ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_FULL)
@@ -1819,7 +1820,10 @@ impl Renderer<'_> {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_ROW_COMPACT,
+                        &[metrics::font_size_xs()],
+                    ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))
                     .pr(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_SM)

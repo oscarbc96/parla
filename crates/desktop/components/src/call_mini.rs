@@ -145,9 +145,10 @@ impl CallMini {
 
 /// The height of the mini window's bar.
 pub fn bar_height() -> gpui::Pixels {
-    metrics::text_rows(
+    metrics::ruled_rows(
         metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
         &[metrics::font_size_xs()],
+        1,
     )
 }
 

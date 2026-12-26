@@ -489,9 +489,10 @@ impl AuditLogView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .w_full()
-                    .h(metrics::text_rows(
+                    .h(metrics::ruled_rows(
                         metrics::LAYOUT_ROW_COMPACT,
                         &[metrics::font_size_xs()],
+                        1,
                     ))
                     .px(metrics::SPACE_6)
                     .text_size(metrics::font_size_xs())

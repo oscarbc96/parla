@@ -387,9 +387,10 @@ impl CatchUpView {
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_4)
-                        .h(metrics::text_rows(
+                        .h(metrics::ruled_rows(
                             metrics::LAYOUT_HEADER_ACTION,
                             &[metrics::font_size_2xs().max(metrics::font_size_sm())],
+                            2,
                         ))
                         .px(metrics::SPACE_5)
                         .rounded(metrics::RADIUS_FULL)

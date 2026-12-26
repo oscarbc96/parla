@@ -35,6 +35,15 @@ use gpui::{
 use themes::metrics as m;
 use themes::{ActiveTheme as _, ParlaTokens, ThemeColors};
 
+/// The viewer's header: the file's name over its details, and the rule.
+pub(crate) fn header_height() -> gpui::Pixels {
+    m::ruled_rows(
+        m::LAYOUT_MEDIA_VIEWER_HEADER,
+        &[m::font_size_sm(), m::font_size_xs()],
+        1,
+    )
+}
+
 /// What the viewer asks of the workspace it was opened from.
 pub trait ViewerHost {
     /// Saves the file into the downloads folder.
@@ -388,9 +397,7 @@ impl MediaViewer {
         let (ix, iy) = Self::stage_inset();
         (
             (s.0 - 2.0 * ix).max(1.0),
-            (s.1 - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32()
-                - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32()
-                - 2.0 * iy)
+            (s.1 - header_height().as_f32() - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32() - 2.0 * iy)
                 .max(1.0),
         )
     }
@@ -685,9 +692,7 @@ impl Render for MediaViewer {
         let pdf_el = self.pdf_element(
             (
                 window.viewport_size().width.as_f32(),
-                (window.viewport_size().height
-                    - m::LAYOUT_MEDIA_VIEWER_HEADER
-                    - m::LAYOUT_MEDIA_VIEWER_FOOTER)
+                (window.viewport_size().height - header_height() - m::LAYOUT_MEDIA_VIEWER_FOOTER)
                     .as_f32()
                     .max(1.0),
             ),
@@ -823,7 +828,7 @@ impl Render for MediaViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_MEDIA_VIEWER_HEADER)
+                .h(header_height())
                 .debug_selector(|| "media-viewer-header".into())
                 .pl(left)
                 .pr(m::SPACE_5)

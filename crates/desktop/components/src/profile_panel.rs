@@ -1219,9 +1219,10 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .h(themes::metrics::text_rows(
+                            .h(themes::metrics::ruled_rows(
                                 themes::metrics::LAYOUT_STATUS_PILL,
                                 &[themes::metrics::font_size_xs()],
+                                2,
                             ))
                             .px(themes::metrics::SPACE_4)
                             .rounded_full()

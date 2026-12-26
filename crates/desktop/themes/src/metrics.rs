@@ -242,6 +242,28 @@ pub fn text_rows(least: Pixels, sizes: &[Pixels]) -> Pixels {
     least.max(px(boxes))
 }
 
+/// [`text_rows`] for an element with a border: once its lines make it grow
+/// past `least`, the `border` (the top and bottom widths, in pixels) comes on
+/// top.
+pub fn ruled_rows(least: Pixels, sizes: &[Pixels], border: u8) -> Pixels {
+    let rows = text_rows(px(0.0), sizes);
+    if rows > least {
+        rows + px(f32::from(border))
+    } else {
+        least
+    }
+}
+
+/// The height of a tag or badge that is smaller than its line box on purpose:
+/// `height` at the design's text size, growing in proportion to the theme's
+/// `step`, rounded and never under `height`.
+pub fn scaled_box(height: Pixels, step: FontSize) -> Pixels {
+    typography::size(step).map_or(height, |size| {
+        let scaled = f32::from(height) * size / typography::default_size(step);
+        height.max(px(scaled.round()))
+    })
+}
+
 /// The height of a row whose text a theme can enlarge: `least`, or one line of
 /// `size` at `line_height` when that is taller.
 pub fn text_row(least: Pixels, size: Pixels, line_height: f32) -> Pixels {

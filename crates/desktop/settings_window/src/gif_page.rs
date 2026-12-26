@@ -2286,9 +2286,10 @@ impl SettingsView {
             // A narrow window wraps the buttons under the field instead of
             // squeezing it to nothing.
             .min_w(metrics::LAYOUT_FIELD_MD)
-            .h(metrics::text_rows(
+            .h(metrics::ruled_rows(
                 metrics::LAYOUT_INPUT_MIN,
                 &[metrics::font_size_md()],
+                2,
             ))
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_1)

@@ -200,9 +200,10 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                     .gap(themes::metrics::SPACE_3)
                     .w_full()
                     .max_w(themes::metrics::LAYOUT_TITLEBAR_SEARCH)
-                    .h(themes::metrics::text_rows(
+                    .h(themes::metrics::ruled_rows(
                         themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                         &[themes::metrics::font_size_sm()],
+                        2,
                     ))
                     .px(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_CHROME)

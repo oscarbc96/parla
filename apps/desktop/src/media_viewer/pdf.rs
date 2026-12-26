@@ -106,7 +106,7 @@ impl PdfView {
         let doc = self.doc()?;
         let l = self.layout(doc);
         let scale = self.scale(doc);
-        let y = at.y.as_f32() - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32() + self.scroll.1;
+        let y = at.y.as_f32() - super::header_height().as_f32() + self.scroll.1;
         let page = l.current(y, 0.0);
         let x = at.x.as_f32() - self.left(&l, l.page_size(page).0);
         Some(PdfPoint {

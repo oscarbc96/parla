@@ -327,9 +327,10 @@ impl SettingsView {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::text_rows(
+                .h(metrics::ruled_rows(
                     metrics::LAYOUT_STATUS_PILL,
                     &[metrics::font_size_2xs()],
+                    2,
                 ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_FULL)
@@ -594,9 +595,10 @@ impl SettingsView {
             .flex_none()
             .items_center()
             .w(metrics::LAYOUT_THEME_EDITOR_HEX)
-            .h(metrics::text_rows(
+            .h(metrics::ruled_rows(
                 metrics::LAYOUT_ROW_COMPACT,
                 &[metrics::font_size_xs()],
+                2,
             ))
             .px(metrics::SPACE_4)
             .rounded(metrics::RADIUS_SM)

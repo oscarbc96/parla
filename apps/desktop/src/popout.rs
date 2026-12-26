@@ -18,7 +18,17 @@ use crate::window_state::{self, PopOutTarget, SavedWindow};
 use crate::workspaces::WorkspacesHandle;
 
 /// Height of the pop-out thread window's header, which carries the traffic lights.
-const POPOUT_THREAD_HEADER: gpui::Pixels = themes::metrics::LAYOUT_POPOUT_HEADER;
+/// The thread window's header: its title over the conversation, and the rule.
+fn popout_thread_header() -> gpui::Pixels {
+    themes::metrics::ruled_rows(
+        themes::metrics::LAYOUT_POPOUT_HEADER,
+        &[
+            themes::metrics::font_size_lg(),
+            themes::metrics::font_size_xs(),
+        ],
+        1,
+    )
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -639,7 +649,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .id("thread-more-menu")
             .debug_selector(|| "thread-more-menu".into())
             .absolute()
-            .top(POPOUT_THREAD_HEADER)
+            .top(popout_thread_header())
             .right(SPACE_5)
             .w(LAYOUT_POPOVER_SM)
             .p(SPACE_3)
@@ -687,7 +697,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex()
             .flex_none()
             .items_center()
-            .h(POPOUT_THREAD_HEADER)
+            .h(popout_thread_header())
             .debug_selector(|| "thread-window-header".into())
             .pl(left)
             .pr(SPACE_6)

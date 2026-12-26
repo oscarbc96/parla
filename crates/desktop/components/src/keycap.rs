@@ -83,9 +83,10 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
         .items_center()
         .justify_center()
         .min_w(themes::metrics::SPACE_7)
-        .h(themes::metrics::text_rows(
+        .h(themes::metrics::ruled_rows(
             themes::metrics::SPACE_7,
             &[themes::metrics::font_size_2xs()],
+            3,
         ))
         .px(themes::metrics::SPACE_2)
         .rounded(themes::metrics::RADIUS_2XS)

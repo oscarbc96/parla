@@ -32,9 +32,10 @@ pub fn render_day(
         .debug_selector(move || format!("timeline-day-divider-pill-{ix}"))
         .role(gpui::Role::Button)
         .aria_label(label)
-        .h(themes::metrics::text_rows(
+        .h(themes::metrics::ruled_rows(
             PILL_HEIGHT,
             &[themes::metrics::font_size_xs()],
+            2,
         ))
         .flex()
         .items_center()

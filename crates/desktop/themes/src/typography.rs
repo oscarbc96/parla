@@ -203,6 +203,11 @@ fn store(slot: &AtomicU32, v: Option<f32>) {
 }
 
 /// The applied theme's size for `step`, if it sets one.
+/// The design's size of `step`, in px.
+pub(crate) fn default_size(step: FontSize) -> f32 {
+    SIZE_STEPS[step as usize].1
+}
+
 pub(crate) fn size(step: FontSize) -> Option<f32> {
     load(&SIZE[step as usize])
 }

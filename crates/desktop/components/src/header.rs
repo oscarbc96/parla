@@ -26,12 +26,33 @@ pub fn has_tabs(c: &Conversation) -> bool {
     !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
 }
 
+/// The header strip of `c`: the name, over the topic or a direct message's
+/// status line when it has one, and the rule under them.
+fn strip_height(c: &Conversation) -> gpui::Pixels {
+    use themes::metrics as m;
+    let least = if has_tabs(c) {
+        HEIGHT
+    } else {
+        m::LAYOUT_HEADER_DM
+    };
+    let direct = c.kind == ConversationKind::Direct && c.peer.is_some();
+    let second = if direct || !c.topic.is_empty() {
+        m::text_rows(px(0.0), &[m::font_size_xs()])
+    } else {
+        px(0.0)
+    };
+    // The name's line, or the star button beside it when that is taller.
+    let name = m::text_rows(m::LAYOUT_TITLEBAR_BUTTON, &[m::font_size_xl()]);
+    let rows = name + second;
+    if rows > least { rows + px(1.0) } else { least }
+}
+
 /// Height of `c`'s whole header, tab row included when it has one.
 pub fn total_height(c: &Conversation) -> gpui::Pixels {
     if has_tabs(c) {
-        TOTAL_HEIGHT
+        strip_height(c) + themes::metrics::LAYOUT_TAB_HEIGHT
     } else {
-        themes::metrics::LAYOUT_HEADER_DM
+        strip_height(c)
     }
 }
 
@@ -178,7 +199,10 @@ fn topic_element(
         .debug_selector(|| "conversation-topic".into())
         .flex_1()
         .min_w_0()
-        .max_h(px(20.0))
+        .max_h(themes::metrics::text_rows(
+            themes::metrics::SPACE_7,
+            &[themes::metrics::font_size_xs()],
+        ))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
@@ -414,9 +438,10 @@ fn outlined_button(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::text_rows(
+            .h(themes::metrics::ruled_rows(
                 themes::metrics::LAYOUT_HEADER_ACTION,
                 &[themes::metrics::font_size_sm()],
+                2,
             ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_CHROME)
@@ -669,11 +694,7 @@ pub fn conversation_header(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .w_full()
-        .h(if has_tabs(c) {
-            HEIGHT
-        } else {
-            themes::metrics::LAYOUT_HEADER_DM
-        })
+        .h(strip_height(c))
         .pr(themes::metrics::SPACE_7)
         .pl(actions
             .titlebar
@@ -715,9 +736,10 @@ pub fn conversation_header(
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::text_rows(
+                .h(themes::metrics::ruled_rows(
                     themes::metrics::LAYOUT_STATUS_PILL,
                     &[themes::metrics::font_size_2xs()],
+                    2,
                 ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_FULL)

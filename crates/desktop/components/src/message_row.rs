@@ -635,7 +635,10 @@ fn app_tag(theme: &Theme, l: &Localizer) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
-        .h(themes::metrics::SPACE_6)
+        .h(themes::metrics::scaled_box(
+            themes::metrics::SPACE_6,
+            themes::FontSize::Xs3,
+        ))
         .px(themes::metrics::SPACE_2)
         .rounded(themes::metrics::RADIUS_XS)
         .bg(colors.element_active)
