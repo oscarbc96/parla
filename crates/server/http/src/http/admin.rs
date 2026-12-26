@@ -29,11 +29,7 @@ pub(super) fn admin_scope(auth: &Authed) -> ApiResult<()> {
     {
         Ok(())
     } else {
-        Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "This call needs a token with the admin scope.",
-        )
-        .with_detail(json!({ "scope": "admin" })))
+        Err(ApiError::needs_admin_scope())
     }
 }
 
@@ -530,9 +526,10 @@ pub async fn create_workspace(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     auth.require_write()?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let c = st
         .commit(&auth.org, move |s| {
-            sql(s).create_workspace_as(&u, &req.name)
+            sql(s).create_workspace_as(&u, admin, &req.name)
         })
         .await?;
     let (info, role) = c.value;

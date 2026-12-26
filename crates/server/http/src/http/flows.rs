@@ -1122,8 +1122,9 @@ pub async fn integration_list(
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let v = st
-        .read(&auth.org, move |s| sql(s).list_integrations(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_integrations(&w, &u, admin))
         .await?;
     Ok(Json(json!({ "items": v })))
 }
@@ -1135,9 +1136,10 @@ pub async fn integration_delete(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let toks = st
         .commit(&auth.org, move |s| {
-            sql(s).uninstall_integration(&w, &u, &id)
+            sql(s).uninstall_integration(&w, &u, admin, &id)
         })
         .await?
         .value;

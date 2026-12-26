@@ -35,7 +35,7 @@ fn the_command_line_deletes_and_restores_a_workspace() {
             .id
             .clone();
         let labs = sql(&st)
-            .create_workspace_as(&owner.id, "Labs")
+            .create_workspace_as(&owner.id, true, "Labs")
             .unwrap()
             .value
             .0

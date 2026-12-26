@@ -366,9 +366,12 @@ Una app pide desplegar enlaces en dominios que ha aprobado un administrador.
 - `PUT /bots/{id}/link-domains` con `{ domains }` sustituye los dominios de la app
   (el propio bot, su propietario o un administrador; como máximo 10, si no `413`). Un dominio es
   un nombre de host simple en minúsculas de dos o más etiquetas (`docs.example.com`; sin
-  comodín, puerto, esquema ni dirección, si no `400`). Una lista escrita por un administrador
-  queda `approved` de inmediato; cualquier otra espera como `pending` hasta que un administrador llame a
-  `POST /bots/{id}/link-domains/{domain}/approve` (`403` para cualquier otra persona).
+  comodín, puerto, esquema ni dirección, si no `400`). Un dominio nuevo
+  queda `approved` de inmediato cuando escribe la lista un administrador cuyo token tiene el
+  ámbito `admin`; cualquier otro (también el de la sesión `chat` de un administrador) espera como
+  `pending` hasta que un administrador llame a
+  `POST /bots/{id}/link-domains/{domain}/approve` (`403` para cualquier otra persona, y sin
+  el ámbito). Un dominio que ya está en la lista conserva su estado.
   `GET /bots/{id}/link-domains` los lista con su `state`, y
   `GET /link-domains` (administradores) lista todo el espacio de trabajo. Un dominio coincide con el
   host mismo y sus subdominios.

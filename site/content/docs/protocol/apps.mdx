@@ -149,7 +149,8 @@ only through the OAuth exchange, with scopes never wider than were granted:
 people cannot mint or rotate its tokens (`403`). Only an admin or the original
 installer reinstalls an integration, and only an admin widens its scopes. A code
 redeemed twice revokes the token it issued. `/workspaces/{w}/integrations/...`
-needs the `admin` scope on a personal access token (and so does approving or
+needs the `admin` scope on a personal access token, and a session needs it for
+what is not its member's own ([§5.3](/docs/protocol/authentication/#scopes)) (and so does approving or
 denying an invite request; listing one's own and submitting stay `read` and
 `write`). The consent form carries a hidden `req` field, a digest of the
 request it shows (client, redirect, scopes, state, challenge): `allow` and

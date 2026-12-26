@@ -13,6 +13,7 @@ mod load;
 pub mod metrics;
 mod model;
 mod parla_tokens;
+mod syntax;
 mod theme_json;
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub use model::{
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
 
 /// Name of the built-in light theme.

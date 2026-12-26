@@ -1189,19 +1189,13 @@ fn invite_json(i: &crate::store::InviteRow) -> Value {
 
 async fn require_admin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<()> {
     let role = workspace_role(st, auth, w).await?;
-    if !matches!(role.as_str(), "owner" | "admin")
-        || !auth
-            .principal
-            .scope
-            .split_whitespace()
-            .any(|s| s == "admin")
-    {
+    if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::new(
             ErrorCode::Forbidden,
             "Only workspace admins can manage invites.",
         ));
     }
-    Ok(())
+    super::admin::admin_scope(auth)
 }
 
 /// Admins invite anyone. Other members invite plain members when the

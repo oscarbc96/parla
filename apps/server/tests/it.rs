@@ -8,6 +8,7 @@ mod calls_cli;
 mod calls_media_cli;
 mod cli;
 mod config;
+mod custom_cli;
 mod email_posting_cli;
 mod encryption;
 mod export_import;
