@@ -134,9 +134,6 @@ fn check(controls: WindowControls, width: f32, what: &str, cx: &mut VisualTestCo
         // The call's state, Mute and Leave are always there and whole.
         let mut from = pill.left();
         for id in ["call-pill-time", "call-pill-mute", "call-pill-leave"] {
-            if id == "call-pill-mute" && what == "connecting" {
-                continue;
-            }
             let b = at(id, cx);
             assert!(
                 b.left() >= from && b.right() <= pill.right() && b.size.width > px(0.0),

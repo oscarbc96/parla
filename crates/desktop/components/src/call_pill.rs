@@ -986,6 +986,9 @@ impl Render for CallPill {
         // This user keeps the last avatar, whoever else is hidden.
         let total = self.model.people.len() + usize::from(self.me.is_some());
         let PillFit { faces, chevron } = self.fit;
+        // The words of a call that is not live yet are longer than a time: in a
+        // title bar without room for avatars they take the chevron's place.
+        let chevron = chevron && (live || faces > 0 || self.place == CallPillPlace::Header);
         let others = faces.saturating_sub(usize::from(self.me.is_some()));
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
         let avatars = (total > 0 && faces > 0).then(|| {

@@ -203,6 +203,8 @@ pub fn bar(
                 d.cursor_pointer()
                     .hover(move |h| h.bg(control_ground).text_color(t.sidebar_text_strong))
             })
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .tooltip(components::reactions::tooltip_view(label.to_string()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(enabled, |d| d.on_click(move |e, w, cx| on(e, w, cx)))
@@ -246,6 +248,8 @@ pub fn bar(
             .text_color(t.sidebar_muted)
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .role(gpui::Role::Button)
+            .aria_label(actions.search_label.clone())
             .on_click(move |e, w, cx| search(e, w, cx))
             .child(
                 div()
