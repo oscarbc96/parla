@@ -202,8 +202,10 @@ fn a_badge_change_animates_only_its_row_and_stops(cx: &mut TestAppContext) {
     let b = badge(&view, 1, vcx).expect("the badge moves");
     play(vcx, past(DURATION_BASE));
     assert!(b.read_with(vcx, |b, _| b.renders()) > 2, "it animated");
-    let after = view.read_with(vcx, |v, _| v.renders());
     assert_no_frames(vcx);
+    // Read after the helper, which redraws the window itself.
+    let after = view.read_with(vcx, |v, _| v.renders());
+    play(vcx, past(DURATION_BASE));
     assert_eq!(view.read_with(vcx, |v, _| v.renders()), after);
 }
 
