@@ -511,17 +511,17 @@ fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
     for row in &DEVICE_ROWS[1..] {
         r.cx.update(|window, cx| window.focus_next(cx));
         r.cx.run_until_parked();
-        assert_in_the_list(&mut r, *row, "tab");
+        assert_in_the_list(&mut r, row, "tab");
     }
     for row in DEVICE_ROWS[..11].iter().rev() {
         r.cx.simulate_keystrokes("up");
         r.cx.run_until_parked();
-        assert_in_the_list(&mut r, *row, "up");
+        assert_in_the_list(&mut r, row, "up");
     }
     for row in &DEVICE_ROWS[1..] {
         r.cx.simulate_keystrokes("down");
         r.cx.run_until_parked();
-        assert_in_the_list(&mut r, *row, "down");
+        assert_in_the_list(&mut r, row, "down");
     }
     // The focus moved with the arrows: Enter picks the last camera.
     r.calls();
