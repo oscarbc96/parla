@@ -126,7 +126,7 @@ fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
 }
 
 /// Emoji and count. While the count changes the old one fades out over the new
-/// one, which rises into place.
+/// one, which rises into place; the emoji holds still.
 fn pill_content(p: &Pill, change: Option<(u32, f32)>, cx: &App) -> AnyElement {
     let image = match (&p.image, media::has_image_cache(cx)) {
         (Some(image), true) => Some(image),
@@ -136,19 +136,21 @@ fn pill_content(p: &Pill, change: Option<(u32, f32)>, cx: &App) -> AnyElement {
         None if image.is_some() => div().child(p.count.to_string()).into_any_element(),
         None => div().child(p.label.clone()).into_any_element(),
         Some((from, t)) => {
-            let label = |count: u32| match image {
-                Some(_) => count.to_string(),
-                None => format!("{} {count}", glyph(&p.emoji)),
-            };
             let shortcode = p.emoji.shortcode.clone();
-            div()
+            let still = image.is_none().then(|| {
+                let shortcode = shortcode.clone();
+                div()
+                    .debug_selector(move || format!("reaction-glyph-{shortcode}"))
+                    .child(format!("{} ", glyph(&p.emoji)))
+            });
+            let count = div()
                 .relative()
                 .child(
                     div()
                         .relative()
                         .top(metrics::SPACE_2 * (1.0 - t))
                         .opacity(t)
-                        .child(label(p.count)),
+                        .child(p.count.to_string()),
                 )
                 .child(
                     div()
@@ -157,8 +159,13 @@ fn pill_content(p: &Pill, change: Option<(u32, f32)>, cx: &App) -> AnyElement {
                         .top_0()
                         .left_0()
                         .opacity(1.0 - t)
-                        .child(label(from)),
-                )
+                        .child(from.to_string()),
+                );
+            div()
+                .flex()
+                .items_center()
+                .children(still)
+                .child(count)
                 .into_any_element()
         }
     };

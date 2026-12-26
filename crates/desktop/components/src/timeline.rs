@@ -662,6 +662,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     rendered: usize,
     cache: RenderCache,
     reaction_motion: ReactionMotion,
+    /// The window's [`MessageWindow::loads`] last mirrored.
+    loads: u64,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
     /// Context lines of the drawn broadcast replies (bounded).
@@ -913,6 +915,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             rendered: 0,
             cache: RenderCache::new(),
             reaction_motion: ReactionMotion::default(),
+            loads: 0,
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
@@ -3074,6 +3077,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Starts the pill animations for what changed since `old`, the ids shown
     /// before.
     fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+        let loads = self
+            .src(cx)
+            .window(&self.conversation)
+            .map_or(0, MessageWindow::loads);
+        let loaded = std::mem::replace(&mut self.loads, loads) != loads;
         let messages = self
             .src(cx)
             .window(&self.conversation)
@@ -3083,7 +3091,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             |id| old.contains(id),
             old != self.ids.as_slice(),
             cx.background_executor().now(),
-            crate::motion::still(cx),
+            loaded || crate::motion::still(cx),
         );
     }
 

@@ -807,6 +807,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                     w.set_has_more_before(true);
+                    w.note_load();
                     fx.push(Effect::Changed(Changed::Timeline(c)));
                 }
             }
@@ -1054,6 +1055,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                 }
+                w.note_load();
                 fx.push(Effect::Changed(Changed::Timeline(c.clone())));
             }
             if let Some(conv) = state.conversations.get_mut(&c)
@@ -1080,6 +1082,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         } => {
             if let Some(w) = state.windows.get_mut(&conversation) {
                 w.insert_page(&page.messages);
+                w.note_load();
                 fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
             }
             let oldest = page.messages.iter().map(|m| &m.id.ts).min();
@@ -1864,6 +1867,7 @@ fn history_loaded(
     if emptied {
         w.set_has_more_before(false);
     }
+    w.note_load();
     fx.push(Effect::Persist(PersistOp::Messages {
         conversation: conversation.clone(),
         messages: page.messages,

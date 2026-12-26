@@ -3,9 +3,10 @@
 //!
 //! A view hands [`ReactionMotion::observe`] its messages when they change and
 //! asks [`ReactionMotion::frame`] for a row's progress while it draws it. Only
-//! a change of a message the view already showed starts anything, so history
-//! and scrollback never move. Progress comes from the start time, so a redraw
-//! or a row scrolled back into view never restarts it.
+//! a live change of a message the view already showed starts anything: what a
+//! load brings (history, scrollback, the store, a refetch; the view tells by
+//! [`domain::MessageWindow::loads`]) is only noted. Progress comes from the
+//! start time, so a redraw or a row scrolled back into view never restarts it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -106,7 +107,7 @@ impl ReactionMotion {
     /// Notes the reactions of `messages`. `was_shown` says whether a message
     /// was already on the view before this change; `moved_ids` whether the
     /// set of messages changed, so the ones gone are dropped. With `still`
-    /// nothing starts.
+    /// (reduced or frozen motion, or a load) nothing starts.
     pub fn observe<'a>(
         &mut self,
         messages: impl Iterator<Item = &'a Message> + Clone,

@@ -82,6 +82,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     follow_focus: FocusHandle,
     cache: RenderCache,
     reaction_motion: ReactionMotion,
+    /// The replies' [`domain::MessageWindow::loads`] last observed.
+    loads: u64,
     /// The messages shown when [`Self::sync`] last saw a change.
     shown: Vec<MessageId>,
     /// Row density, refreshed from the settings global (never read per row).
@@ -203,6 +205,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             follow_focus: cx.focus_handle().tab_stop(true),
             cache: RenderCache::new(),
             reaction_motion: ReactionMotion::default(),
+            loads: 0,
             shown: Vec::new(),
             density: crate::density::current(cx),
             code_font: crate::live_settings::code_font(cx),
@@ -342,7 +345,12 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             usize::from(t.root.is_some()) + t.replies.messages().len()
         });
         let sig = self.signature(cx);
-        if n != self.count || sig != self.sig {
+        let loads = self
+            .session
+            .read(cx)
+            .thread(&self.root)
+            .map_or(0, |t| t.replies.loads());
+        if n != self.count || sig != self.sig || loads != self.loads {
             self.observe_reactions(cx);
         }
         if n != self.count {
@@ -366,13 +374,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         };
         let messages = t.root.iter().chain(t.replies.messages());
         let moved = !messages.clone().map(|m| &m.id).eq(self.shown.iter());
+        let loaded = std::mem::replace(&mut self.loads, t.replies.loads()) != t.replies.loads();
         let shown = &self.shown;
         self.reaction_motion.observe(
             messages.clone(),
             |id| shown.contains(id),
             moved,
             cx.background_executor().now(),
-            crate::motion::still(cx),
+            loaded || crate::motion::still(cx),
         );
         if moved {
             self.shown = messages.map(|m| m.id.clone()).collect();
