@@ -8,7 +8,7 @@ use test_support as common;
 
 use common::adm::pat_client;
 use common::auth::{chat_session, start, start_with};
-use common::auto::make_bot;
+use common::auto::{Answer, Receiver, allow_receiver, bot_client, make_bot, start_receiver};
 use common::convs_people::{collect_events, has, of};
 use common::docs::doc_shared_with;
 use common::http::{Client, Opts, Resp, TestServer};
@@ -21,7 +21,7 @@ use server_http::inbound_mail::InboundMailConfig;
 /// Alice administers the workspace: `a` with the `admin` scope, `chat` from a
 /// browser, `pat` with a token of every other scope. Bob and Carol are members.
 struct Cast {
-    _srv: TestServer,
+    srv: TestServer,
     a: Client,
     chat: Client,
     pat: Client,
@@ -47,7 +47,7 @@ impl Cast {
         assert_eq!(chat.user_id, a.user_id, "the same administrator");
         let (pat, _) = pat_client(&srv, &a, &protocol::scopes::NAMED).await;
         Self {
-            _srv: srv,
+            srv,
             a,
             chat,
             pat,
@@ -273,6 +273,160 @@ async fn an_admin_manages_their_own_bot_from_a_browser() {
         c.wdelete(&format!("/commands/{handle}")).await.expect(204);
         c.wdelete(&format!("/bots/{bot}")).await.expect(204);
     }
+}
+
+// ---------------------------------------------------------------- event subscriptions
+
+/// A subscription of Bob's bot and one of the administrator's. A chat session
+/// never reaches these calls; a personal token does with `subscriptions`.
+struct Subs {
+    k: Cast,
+    rx: Receiver,
+    their_bot: String,
+    theirs: String,
+    own_bot: String,
+    own: String,
+    /// The administrator's token with `subscriptions` and no `admin`.
+    narrow: Client,
+    /// The same with `admin`.
+    full: Client,
+}
+
+impl Subs {
+    async fn new() -> Self {
+        let rx = start_receiver(|_| Answer::ok()).await;
+        let k = Cast::on(start_with(allow_receiver(&rx)).await).await;
+        let (their_bot, theirs) = subscribed_bot(&k, &k.b, "helper", &rx).await;
+        let (own_bot, own) = subscribed_bot(&k, &k.a, "deployer", &rx).await;
+        let (narrow, _) = pat_client(&k.srv, &k.a, &["subscriptions", "history_read"]).await;
+        let (full, _) = pat_client(&k.srv, &k.a, &["subscriptions", "admin"]).await;
+        Self {
+            k,
+            rx,
+            their_bot,
+            theirs,
+            own_bot,
+            own,
+            narrow,
+            full,
+        }
+    }
+
+    /// Without the scope the call on another member's subscription (at
+    /// `rest` after its id) answers as it does for one that does not exist.
+    async fn is_unknown(&self, method: &str, rest: &str, body: Value) {
+        let of = |id: &str| format!("/subscriptions/{id}{rest}");
+        let want = answer(&self.narrow, method, &of("sub_unknown"), &body).await;
+        assert_eq!(want, (404, "not_found".to_owned()));
+        let got = answer(&self.narrow, method, &of(&self.theirs), &body).await;
+        assert_eq!(got, want, "{method} {rest} {body}");
+    }
+
+    /// The state of Bob's subscription, `None` once it is gone.
+    async fn their_state(&self) -> Option<String> {
+        let r = self.full.wget("/subscriptions").await;
+        r.expect(200);
+        let v = r.json();
+        let row = v["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|x| x["id"] == self.theirs.as_str())?;
+        Some(row["state"].as_str().expect("state").to_owned())
+    }
+}
+
+/// A bot of `owner` with one subscription: the ids of both.
+async fn subscribed_bot(k: &Cast, owner: &Client, name: &str, rx: &Receiver) -> (String, String) {
+    let bot = make_bot(owner, name).await;
+    let c = bot_client(&k.srv, owner, &bot, &["subscriptions", "history_read"]).await;
+    let body = json!({ "url": rx.url("/in"), "events": ["message_posted"] });
+    let id = id_of(&c.wpost("/subscriptions", &body).await);
+    (bot, id)
+}
+
+#[tokio::test]
+async fn listing_subscriptions_shows_only_those_of_their_own_bots() {
+    let s = Subs::new().await;
+    assert_eq!(ids(&s.narrow, "/subscriptions").await, [s.own.as_str()]);
+    let all = ids(&s.full, "/subscriptions").await;
+    assert!(
+        all.contains(&s.own) && all.contains(&s.theirs),
+        "with the scope: {all:?}"
+    );
+}
+
+#[tokio::test]
+async fn switching_off_a_subscription_of_another_members_bot() {
+    let s = Subs::new().await;
+    let off = json!({ "enabled": false });
+    s.is_unknown("PATCH", "", off.clone()).await;
+    assert_eq!(s.their_state().await.as_deref(), Some("active"));
+    let r = s
+        .full
+        .wpatch(&format!("/subscriptions/{}", s.theirs), &off)
+        .await;
+    r.expect(200);
+    assert_eq!(s.their_state().await.as_deref(), Some("disabled"));
+}
+
+#[tokio::test]
+async fn deleting_a_subscription_of_another_members_bot() {
+    let s = Subs::new().await;
+    s.is_unknown("DELETE", "", Value::Null).await;
+    assert_eq!(s.their_state().await.as_deref(), Some("active"));
+    s.full
+        .wdelete(&format!("/subscriptions/{}", s.theirs))
+        .await
+        .expect(204);
+    assert_eq!(s.their_state().await, None);
+}
+
+#[tokio::test]
+async fn changing_a_subscription_of_another_members_bot() {
+    let s = Subs::new().await;
+    // These stay with the bot's owner, whatever the scope.
+    for (method, rest, body) in [
+        ("PATCH", "", json!({ "enabled": true })),
+        ("PATCH", "", json!({ "events": ["message_updated"] })),
+        ("POST", "/rotate", Value::Null),
+    ] {
+        let path = format!("/subscriptions/{}{rest}", s.theirs);
+        let got = answer(&s.full, method, &path, &body).await;
+        assert_eq!(got.0, 403, "with the scope: {method} {rest} {body}");
+        s.is_unknown(method, rest, body).await;
+    }
+}
+
+#[tokio::test]
+async fn subscribing_for_another_members_bot() {
+    let s = Subs::new().await;
+    let body =
+        |bot: &str| json!({ "url": s.rx.url("/in"), "events": ["message_posted"], "bot": bot });
+    let want = answer(&s.narrow, "POST", "/subscriptions", &body("u_unknown")).await;
+    assert_eq!(want.0, 400);
+    let got = answer(&s.narrow, "POST", "/subscriptions", &body(&s.their_bot)).await;
+    assert_eq!(got, want);
+}
+
+#[tokio::test]
+async fn an_admin_manages_the_subscriptions_of_their_own_bot_without_the_scope() {
+    let s = Subs::new().await;
+    let c = &s.narrow;
+    let body = json!({ "url": s.rx.url("/in"), "events": ["message_posted"], "bot": s.own_bot });
+    id_of(&c.wpost("/subscriptions", &body).await);
+    let path = format!("/subscriptions/{}", s.own);
+    for body in [
+        json!({ "enabled": false }),
+        json!({ "enabled": true }),
+        json!({ "events": ["message_updated"] }),
+    ] {
+        c.wpatch(&path, &body).await.expect(200);
+    }
+    c.wpost(&format!("{path}/rotate"), &Value::Null)
+        .await
+        .expect(200);
+    c.wdelete(&path).await.expect(204);
 }
 
 // ---------------------------------------------------------------- commands, shortcuts, steps
