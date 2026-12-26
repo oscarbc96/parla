@@ -1120,7 +1120,7 @@ fn people_for_stack(
 mod tests {
     #[gpui::test]
     fn join_reads_on_the_success_green_with_a_light_accent(cx: &mut gpui::TestAppContext) {
-        use gpui::Styled as _;
+        use themes::ActiveTheme as _;
         crate::app_controls::tests::light_accent(cx);
         let mut join = cx.update(|cx| live_call_join(cx.theme(), "Join".into(), |_, _| {}));
         let success = cx.update(|cx| cx.theme().status().success);

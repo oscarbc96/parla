@@ -290,15 +290,18 @@ impl RenderOnce for AppControl {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use gpui::{Styled, TestAppContext};
+    use gpui::TestAppContext;
     use themes::{ThemeRegistry, contrast, load_user_themes};
 
     /// Applies a light theme whose accent is a yellow on which white, the
     /// text of the success green, cannot be read.
     pub(crate) fn light_accent(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
-        let json = r##"{ "name": "F", "themes": [ { "name": "Mine",
-            "appearance": "light", "style": { "accents.ember": "#ffd400" } } ] }"##;
+        let yellow = "#ffd400"; // design: allow the colour of a test theme file
+        let json = format!(
+            r#"{{ "name": "F", "themes": [ {{ "name": "Mine",
+            "appearance": "light", "style": {{ "accents.ember": "{yellow}" }} }} ] }}"#
+        );
         std::fs::write(dir.path().join("mine.json"), json).unwrap();
         cx.update(|cx| {
             themes::init(cx, &settings::Settings::default());
@@ -322,7 +325,7 @@ pub(crate) mod tests {
                 style: ControlStyle::Primary,
                 ..Control::inert("Go", ControlKind::Button)
             },
-            message: domain::test_support::mid("1"),
+            message: domain::test_support::mid("C1", "1"),
             on_control: Rc::new(|_, _, _| {}),
             colors: cx.update(|cx| RichColors::from_theme(cx.theme())),
         };
