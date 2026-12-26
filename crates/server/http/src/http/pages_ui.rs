@@ -245,7 +245,7 @@ fn error(e: Option<&str>) -> String {
 fn field_of(message: &str) -> Option<&'static str> {
     let is = |key| message == t(key);
     Some(
-        if is("p.handle.bad") || is("p.handle.retry") || is("p.taken") {
+        if is("p.handle.bad") || is("p.handle.retry") {
             "handle"
         } else if is("p.email.bad") {
             "email"
@@ -537,11 +537,13 @@ fn scope_words(scope: &str) -> String {
 }
 
 /// Scopes that reach further than their sentence may suggest: speaking as the
-/// member, hearing of events, seeing email addresses, or changing who is where.
+/// member, searching all they can read, hearing of events, seeing email
+/// addresses, or changing who is where.
 const SENSITIVE: &[&str] = &[
     "admin",
     "channels_manage",
     "post_as_user",
+    "search_read",
     "subscriptions",
     "usergroups_write",
     "users_email_read",
@@ -556,7 +558,7 @@ fn scope_row(scope: &str, words: &str, known: bool) -> String {
             icon::ALERT,
             format!("<span class=\"flag\">{}</span>", et("p.sensitive")),
         )
-    } else if crate::auth::scopes::is_read_only(scope) || scope == "search_read" {
+    } else if crate::auth::scopes::is_read_only(scope) {
         ("", icon::EYE, String::new())
     } else {
         ("", icon::COMPOSE, String::new())
