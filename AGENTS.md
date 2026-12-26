@@ -53,7 +53,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   the title; security boxes are always ticked.
 - UI code follows the design system (skill `design-system`): colours from
   the theme, sizes from `themes::metrics`, no raw `rgb`/`hsla`/`#hex` or
-  off-scale `px(..)` (`mise run lint:design` fails them), a missing token is
+  off-scale `px(..)` (`mise run lint:design` fails them, and any new value a
+  theme file cannot change: `docs/design/theme-coverage.md`), a missing token is
   added to `docs/design/parla.tokens.json` and the themes first, and the
   `design-reviewer` subagent checks UI PRs.
 - UI changes (components, themes, icons, `parla` views, visual baselines,
@@ -132,7 +133,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `settings`, `i18n`,
   `redact`, `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in contract: data types, the SignIn and WorkspaceAdder traits, the host interface)), `crates/desktop` (GPUI UI:
-  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `media` (the image pipeline: fetch, decode, caches), `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `web_view` (the shared embedded web view), `mcp`, `ui_testing`), `crates/plugins`
+  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `media` (the image pipeline: fetch, decode, caches), `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `vaapi` (VA-API loaded at run time: GPU H.264 on Linux), `web_view` (the shared embedded web view), `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
@@ -178,7 +179,12 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - JavaScript: Bun only (its built-in formatter and type checker). No Node, npm or pnpm.
 - No "slack" (or look-alike) in the product, binary, repo, domain or app names
   (the Slack provider crates under `crates/providers/slack/` are the one
-  exception). No Slack logos, colours, icons, fonts, sounds or screenshots anywhere.
+  exception). No Slack logos, colours, icons, fonts, sounds or screenshots
+  anywhere, with one exception that holds for every provider: a provider's
+  official logo may appear only to identify that provider (provider picker,
+  account or workspace provider badge), shipped inside the provider's crate
+  (`crates/providers/<codename>/`) and attributed as a trademark in `NOTICE`;
+  never in core, the product name, the app icon or Parla's colours.
 - Never commit tokens, cookies or unredacted captures.
 
 ## Dev notes

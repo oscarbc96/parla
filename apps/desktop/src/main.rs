@@ -174,7 +174,7 @@ fn main() {
         let mode = mode.with_tray(cx.global::<SettingsStore>().current().tray);
         parla::log::init(&settings::paths::data_dir());
         parla::log::set_level(cx.global::<SettingsStore>().current().log.level);
-        // Before any window: "Inter" resolves to the bundled design weights.
+        // Before any window: "Inter" and "JetBrains Mono" resolve to the bundled faces.
         parla::fonts::install(cx);
         parla::crash::set_mode(cx.global::<SettingsStore>().current().crash_reports);
         parla::crash::show_pending_notice(&parla::crash::dir(&settings::paths::data_dir()), cx);
@@ -431,6 +431,10 @@ fn main() {
             *first_window.borrow_mut() = Some(Box::new(move |window, cx| {
                 parla::perf::driver::spawn(opts, window, provider, cx);
             }));
+        }
+        #[cfg(feature = "fixture")]
+        if std::env::var("PARLA_FIXTURE").is_ok_and(|k| k == "demo") {
+            *first_window.borrow_mut() = Some(Box::new(parla::demo::open));
         }
         show(cx);
         cx.defer(|cx| {

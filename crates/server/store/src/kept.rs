@@ -121,7 +121,8 @@ fn pins_changed(tx: &mut Tx, ws: &str, conv: &str) -> Result<()> {
     )
 }
 
-fn message_updated(tx: &mut Tx, ws: &str, conv: &str, ts: u64) -> Result<()> {
+/// Tells the conversation that message `ts` changed.
+pub(crate) fn message_updated(tx: &mut Tx, ws: &str, conv: &str, ts: u64) -> Result<()> {
     tx.emit(
         ws,
         Some(conv),

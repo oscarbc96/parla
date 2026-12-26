@@ -25,7 +25,26 @@ fn plain(name: &str) {
 
 fn session_expired() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
-        parla::expiry_banner::expiry_banner(cx, "Example Workspace", |_, _| {}).into_any_element()
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", true, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn session_expired_uncached() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", false, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn start_failed() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::root_view::start_failed_strip(
+            cx,
+            "network error: offline",
+            Some(Box::new(|_, _| {})),
+        )
+        .into_any_element()
     })
 }
 
@@ -63,8 +82,8 @@ fn incoming_live_call() -> BannerFn {
     })
 }
 
-/// The update notice alone in a strip-sized window: the whole-window images
-/// would not fit the baseline folder budget (40 MB per platform).
+/// The update notice alone in a small window: the whole-window images would
+/// not fit the baseline folder budget (40 MB per platform).
 struct UpdateStrip {
     phase: parla::updates::UpdatePhase,
     can_install: bool,
@@ -72,12 +91,8 @@ struct UpdateStrip {
     unavailable: Option<parla::updates::self_update::Unavailable>,
 }
 
-impl gpui::Render for UpdateStrip {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
+impl UpdateStrip {
+    fn notice(&self, cx: &mut gpui::App) -> parla::updates::UpdateNotice {
         let version = semver::Version::new(0, 6, 0);
         let url = url::Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
             .expect("release url");
@@ -94,8 +109,22 @@ impl gpui::Render for UpdateStrip {
             .unavailable
             .as_ref()
             .and_then(|reason| parla::updates::unavailable_hint(cx, reason));
-        let ground = gpui::div().size_full().bg(cx.theme().colors().background);
-        // An installed update is the board's card, not the strip.
+        notice
+    }
+}
+
+impl gpui::Render for UpdateStrip {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let notice = self.notice(cx);
+        let ground = gpui::div()
+            .relative()
+            .size_full()
+            .bg(cx.theme().colors().background);
+        // An installed update is the board's card, the rest a persistent toast.
         if self.phase == parla::updates::UpdatePhase::Ready {
             return ground
                 .p(themes::metrics::SPACE_1)
@@ -103,7 +132,7 @@ impl gpui::Render for UpdateStrip {
                 .into_any_element();
         }
         ground
-            .child(parla::update_banner::update_banner(cx, &notice))
+            .child(components::Toasts::overlay(window, cx))
             .into_any_element()
     }
 }
@@ -118,25 +147,35 @@ fn update_strip_with(
     can_install: bool,
     unavailable: Option<parla::updates::self_update::Unavailable>,
 ) {
-    // The ready card is 380 wide and floats; the strips span the window.
+    // The ready card and the toast are both floating panels.
     let (width, height) = if phase == parla::updates::UpdatePhase::Ready {
         (384.0, 156.0)
     } else if unavailable.is_some()
         || phase == parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::NotAllowed)
     {
         // Two lines of text: the hint, or the App Management instructions.
-        (960.0, 72.0)
+        (420.0, 260.0)
     } else {
-        (960.0, 52.0)
+        (420.0, 200.0)
     };
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let unavailable = unavailable.clone();
         let w = h.open_sized(width, height, move |_, app| {
-            app.new(|_| UpdateStrip {
-                phase,
-                can_install,
-                unavailable: unavailable.clone(),
+            app.new(|cx| {
+                let strip = UpdateStrip {
+                    phase,
+                    can_install,
+                    unavailable: unavailable.clone(),
+                };
+                if phase != parla::updates::UpdatePhase::Ready {
+                    let notice = strip.notice(cx);
+                    let mut banner = parla::toast::ConfigBanner::default();
+                    banner.update = Some(notice);
+                    cx.set_global(banner);
+                    parla::update_toast::sync(cx);
+                }
+                strip
             })
         });
         let img = h.capture(w.into()).unwrap();
@@ -513,6 +552,31 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
     }
 }
 
+/// The pointer on a pull request card: beside its buttons the whole card
+/// tints; on the ghost button that button still shows its own hover.
+fn card_hover(name: &str, at: (f32, f32)) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let opts = StageOptions {
+            pointer_at: Some(at),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn plugin_link_preview_hover() {
+    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+}
+
+#[test]
+fn plugin_link_preview_button_hover() {
+    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+}
+
 #[test]
 fn tooltip_over_audio() {
     tooltip_over("tooltip_over_audio", "audio", 352.0);
@@ -576,6 +640,7 @@ plain_tests!(
     timeline_system_line,
     timeline_states,
     timeline_selected,
+    timeline_enter_hint,
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
@@ -681,10 +746,12 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
+    live_call_card_in_call,
     call_bar_live,
     call_bar_connecting,
     call_bar_people,
     call_bar_devices,
+    call_bar_cameras,
     call_video_grid,
     call_video_screen,
     call_video_live,
@@ -744,6 +811,7 @@ plain_tests!(
     snippet_diff,
     code_file_card,
     timeline_attachment_strip,
+    timeline_file_previews,
     clip_controls,
     clip_speed_menu,
     audio_clip,
@@ -802,6 +870,33 @@ fn call_window_gestures() {
 fn call_window_avatars() {
     run("call_window_avatars", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_1() {
+    run("call_window_tall_1", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_2() {
+    run("call_window_tall_2", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_3() {
+    run("call_window_tall_3", || StageOptions {
+        call_window: true,
+        call_tall: true,
         ..Default::default()
     });
 }
@@ -900,6 +995,15 @@ fn call_share_presenting_region() {
 }
 
 #[test]
+fn call_share_presenting_paused() {
+    run("call_share_presenting_paused", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_mini_window() {
     run("call_mini_window", || StageOptions {
         call_mini: true,
@@ -928,6 +1032,22 @@ fn composer_session_expired() {
 fn banner_session_expired() {
     run("banner_session_expired", || StageOptions {
         banner: Some(session_expired()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_session_expired_uncached() {
+    run("banner_session_expired_uncached", || StageOptions {
+        banner: Some(session_expired_uncached()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_start_failed() {
+    run("banner_start_failed", || StageOptions {
+        banner: Some(start_failed()),
         ..Default::default()
     });
 }
@@ -1657,6 +1777,7 @@ fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app
                 provider_display: Arc::from("Fakechat"),
                 self_user: None,
                 caps: domain::Capabilities::default(),
+                signed_out: false,
             },
             as_user: Some(Arc::from("Marta Vidal")),
             in_app,
@@ -4611,6 +4732,7 @@ fn onboarding_capture_sized(
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     // A fixed version, so a release does not move the golden.
@@ -4716,6 +4838,7 @@ fn onboarding_transition() {
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     ob.set_version("0.4.0", cx);

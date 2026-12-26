@@ -3,7 +3,6 @@ file-deleted = Fitxer eliminat
 file-click-to-show = Fes clic per mostrar
 file-saved = { $name } desat
 file-show-in-folder = Mostra a la carpeta
-file-dismiss = Descarta
 file-download = Baixa
 file-play-inline = Reprodueix aquí
 file-attachments =

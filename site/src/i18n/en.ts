@@ -6,6 +6,7 @@ export const en: Ui = {
     docs: "Docs",
     changelog: "Changelog",
     download: "Downloads",
+    downloadButton: "Download",
     github: "GitHub",
     openMenu: "Open menu",
     closeMenu: "Close menu",
@@ -17,7 +18,8 @@ export const en: Ui = {
     starGithub: "Star us on GitHub",
   },
   footer: {
-    license: "Parla is open source under MPL-2.0.",
+    license:
+      "Parla is open source under MPL-2.0. Parla Server is under Elastic-2.0, the plugin API, SDK and wire protocol under Apache-2.0 OR MIT, and the docs under CC-BY-4.0.",
     source: "Source on GitHub",
     privacy: "Privacy",
     codeSigning: "Code signing policy",
@@ -37,10 +39,10 @@ export const en: Ui = {
     docsButton: "Docs",
     sourceButton: "Source on GitHub",
     status: "In development",
-    statusText: "Self-signed macOS builds on GitHub Releases.",
+    statusText: "macOS, Windows and Linux builds on GitHub Releases.",
     statusLink: "Build it from source",
     platform:
-      "macOS 14 or later, Apple silicon and Intel. Windows and Linux: build from source, installers later.",
+      "macOS 14 or later (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86_64 and arm64).",
     heroCaption:
       "A thread open beside its conversation, with the sidebar on the left.",
     featuresLabel: "What Parla aims to do",
@@ -87,13 +89,13 @@ export const en: Ui = {
       },
       {
         title: "Open source",
-        text: "MPL-2.0, a single repository. Self-signed macOS builds are on GitHub Releases. The plugin SDK is Apache-2.0 OR MIT.",
+        text: "MPL-2.0, a single repository. Builds for macOS, Windows and Linux are on GitHub Releases. The plugin SDK is Apache-2.0 OR MIT.",
         linkText: "Read the source",
       },
     ],
-    downloadHeading: "Try Parla on your Mac.",
+    downloadHeading: "Try Parla on your computer.",
     downloadText:
-      "The first build is for macOS: a self-signed universal dmg on GitHub Releases. Windows and Linux follow. You can also build it from source.",
+      "Builds for macOS, Windows and Linux are on GitHub Releases. You can also build it from source.",
     themesLabel: "Personalise it",
     themesTitle: "Your colours, in a file you can share.",
     themesTextBefore:
@@ -109,10 +111,10 @@ export const en: Ui = {
     extLabel: "Extend it",
     extTitle: "Extend it without giving away your session.",
     extText:
-      "Planned: plugins that run as sandboxed WebAssembly with the capabilities they declare, and never see your session token. A local MCP server lets AI agents on this machine read, and write only after you confirm.",
+      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and never see your session token. A local MCP server lets AI agents on this machine read, and write only after you confirm.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Planned: commands, slash commands, message actions, panels and windows, rendered with native components. SDK under Apache-2.0 OR MIT.",
+      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards. Install them from Settings. SDK under Apache-2.0 OR MIT.",
     extMcpTitle: "Local MCP server",
     extMcpText:
       "Off by default and local only. Every write is confirmed by default and recorded in an audit log.",
@@ -152,11 +154,12 @@ export const en: Ui = {
       "Parla signs in with the token and cookie from your own Slack web session, so one sign-in covers every workspace already open in that session. There is no Slack app to create and no server run by the project. This is an unofficial approach with real risks, so read the sign-in guide first.",
     connectBullet1: "Encrypted local store, a cache whose size you set",
     connectBullet2: "Credentials in the system keychain",
-    connectBullet3: "MPL-2.0, one repository, self-signed releases on GitHub",
+    connectBullet3: "MPL-2.0, one repository, releases on GitHub",
     connectSignIn: "Read the sign-in guide",
     connectPrivacy: "Privacy notes",
   },
   changelog: {
+    feed: "RSS feed",
     title: "Changelog | Parla",
     description:
       "Release notes for every published version of Parla, from GitHub Releases.",
@@ -179,9 +182,9 @@ export const en: Ui = {
   downloads: {
     title: "Downloads | Parla",
     description:
-      "Download the self-signed macOS build, or build Parla from source. Windows and Linux follow.",
+      "Download Parla for macOS, Windows or Linux, or build it from source.",
     heading: "Downloads",
-    lede: "Download the self-signed macOS build, or build Parla from source.",
+    lede: "Download Parla for macOS, Windows or Linux, or build it from source.",
     macTitle: "macOS",
     downloadMac: "Download for macOS",
     downloadMacArm: "Download for Apple silicon",
@@ -197,7 +200,7 @@ export const en: Ui = {
     copied: "Copied",
     checksumLink: "Checksum (SHA256SUMS)",
     attestationLabel: "Verify the download",
-    installTitle: "Install",
+    installTitle: "Install on macOS",
     installStep1: {
       title: "Open the .dmg",
       text: "Drag Parla to Applications.",
@@ -216,8 +219,23 @@ export const en: Ui = {
     },
     installLink: "Install guide",
     otherPlatformsTitle: "Windows and Linux",
-    otherPlatformsText: "Build from source; installers later.",
-    later: "Later",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 and ARM64",
+    windowsHint:
+      "The installer is not code-signed, so Windows SmartScreen warns on the first run: click More info, then Run anyway.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 or newer, x86_64 and arm64",
+    linuxHint:
+      "Use the .deb on Debian and Ubuntu, the AppImage elsewhere. These builds are not code-signed.",
+    unsigned: "Not code-signed",
+    packageLabels: {
+      windowsX64: "Windows (x64)",
+      windowsArm64: "Windows (ARM64)",
+      debX64: "Linux .deb (x86_64)",
+      debArm64: "Linux .deb (arm64)",
+      appImageX64: "Linux AppImage (x86_64)",
+      appImageArm64: "Linux AppImage (arm64)",
+    },
     noRelease: "Nothing published yet",
     noReleaseText: "Nothing has been published on GitHub Releases yet.",
     releasesLink: "GitHub Releases",

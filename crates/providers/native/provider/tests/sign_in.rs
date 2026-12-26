@@ -227,3 +227,18 @@ async fn has_credential_follows_the_secret_store() {
     secrets.save(&key, b"secret").await.unwrap();
     assert!(f.has_credential(&key));
 }
+
+/// The picker card shows Parla's own mark for Parla Server.
+#[test]
+fn the_picker_logo_is_parlas_mark() {
+    use sign_in::SignIn as _;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let s = native::sign_in::NativeSignIn::new(
+        rt.handle().clone(),
+        std::path::PathBuf::from("accounts.json"),
+        Arc::new(MemorySecrets::default()),
+    );
+    assert_eq!(s.provider_logo(), Some(sign_in::ProviderLogo::Parla));
+}

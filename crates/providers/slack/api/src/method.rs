@@ -100,11 +100,6 @@ method!(CONVERSATIONS_MARK, "conversations.mark", T2);
 // Channel admin, seen in the 2026-11-24 web-client capture (`conversations.invite` is
 // assumed from the public Web API: inviting was not captured). Tiers are the public ones.
 method!(
-    CONVERSATIONS_VALIDATE_NAME,
-    "conversations.validateName",
-    T3
-);
-method!(
     /// Hides a direct or group conversation (captured 2026-12-14).
     CONVERSATIONS_CLOSE,
     "conversations.close",

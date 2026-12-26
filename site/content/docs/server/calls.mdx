@@ -58,7 +58,7 @@ over a cap, video is dropped before audio and a new camera or screen share is
 refused. The other limits are `media.max_people`, `media.max_video_senders`,
 `media.max_screen_shares`, `media.max_sessions_per_person`,
 `media.max_bitrate_kbps` and `media.max_packet_bytes`; see
-[Configuration](/parla/docs/server/configuration/#media). A receiver that cannot
+[Configuration](/docs/server/configuration/#media). A receiver that cannot
 keep up loses packets, never server memory.
 
 ### Webinars
@@ -109,10 +109,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 The first command builds the browser app and its call module into
 `apps/web/dist` (the call page is about 3 MB), checking every dependency with
-`cargo deny`; the second embeds them. The old `guest-page` feature is a
-deprecated alias of `web-client` and goes away in the next release; it fails
-the build when `PARLA_GUEST_PAGE_DIST` is set (no longer read) or the build has
-no call module.
+`cargo deny`; the second embeds them.
 
 What to know when you serve it:
 

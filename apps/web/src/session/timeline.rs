@@ -83,12 +83,6 @@ impl TimelineSource for WebSession {
     fn open_media(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.request_media(gallery, cx));
     }
-    fn file_notice(&self) -> Option<components::FileNotice> {
-        WebSession::file_notice(self)
-    }
-    fn dismiss_file_notice(&mut self, cx: &mut App) {
-        self.defer_to(cx, |s, cx| s.dismiss_notice(cx));
-    }
     fn workspace_state(&self) -> Option<&WorkspaceState> {
         Some(&self.state)
     }

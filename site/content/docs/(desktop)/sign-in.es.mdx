@@ -19,8 +19,8 @@ Un indicador en la parte superior muestra en qué paso estás.
 
 1. **Bienvenida** explica qué es Parla. Elige **Empezar**.
 2. **Elegir proveedor** muestra los servicios de chat con los que Parla puede
-   iniciar sesión. Cada tarjeta indica el servicio, para qué sirve y qué admite.
-   Elige uno y pulsa **Continuar**.
+   iniciar sesión. Cada tarjeta muestra el logotipo del servicio e indica cuál es, para
+   qué sirve y qué admite. Elige uno y pulsa **Continuar**.
 3. **Iniciar sesión** muestra las opciones de inicio de sesión del propio
    servicio. El indicador sigue arriba mientras la página del servicio está
    abierta, y muestra "Paso 3b" en el formulario donde pegas una sesión a mano.
@@ -134,6 +134,12 @@ notificación titulada "Inicia sesión en el espacio de trabajo de nuevo" por ca
 haz clic en ella para traer Parla al frente y abrir la ventana de inicio de
 sesión. Parla no puede renovar la sesión por sí solo.
 
+Si la sesión ya había caducado cuando arrancó Parla, o faltan sus credenciales,
+al abrir ese espacio se muestra el mismo aviso, sin sus mensajes. El aviso dice
+que aún puedes leer los mensajes en caché solo cuando el espacio muestra alguno.
+Si no pudo arrancar por otro motivo, como estar sin conexión, se muestra el error
+con un botón **Reintentar** que lo vuelve a arrancar.
+
 Después de iniciar sesión, Parla vuelve a conectar el espacio, recarga su barra
 lateral y lo muestra. Si aparece la lista de espacios, se cierra sola cuando el
 espacio está actualizado. Si la cierras antes, los espacios ya actualizados se
@@ -182,11 +188,11 @@ siempre** y dejará de preguntar en esa versión. Las versiones publicadas de
 Parla están autofirmadas y macOS vincula el permiso a una compilación concreta,
 así que vuelve a preguntar después de una actualización. Si compilas Parla tú mismo, ejecuta
 `mise run dev:cert` una vez para que las recompilaciones mantengan la misma
-firma; consulta [Instalación](/parla/es/docs/install/).
+firma; consulta [Instalación](/es/docs/install/).
 
 Las compilaciones de depuración son la excepción: guardan los secretos en un
 archivo sin cifrar, legible solo por tu usuario, en la carpeta de datos, en vez
-del llavero. Consulta [Instalación](/parla/es/docs/install/) para los detalles y
+del llavero. Consulta [Instalación](/es/docs/install/) para los detalles y
 `PARLA_DEV_USE_KEYCHAIN`.
 
 ## Teclado
@@ -197,4 +203,4 @@ controles. Intro o Espacio pulsan el botón enfocado o marcan la casilla de
 consentimiento, e Intro en un campo envía el formulario. Escape vuelve desde el
 formulario de pegado o cancela la lista de espacios.
 
-Siguiente: [Uso diario](/parla/es/docs/messaging/).
+Siguiente: [Uso diario](/es/docs/messaging/).

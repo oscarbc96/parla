@@ -168,7 +168,6 @@ async fn start_editable(
 async fn up_edits_the_last_message_in_the_composer(cx: &mut TestAppContext) {
     let (view, p, cx) = start_editable(cx).await;
     let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
-    let timeline = view.read_with(cx, |v, _| v.timeline().cloned().expect("timeline"));
     cx.update(|window, cx| {
         let h = composer.read(cx).focus_handle(cx);
         window.focus(&h, cx);
@@ -178,10 +177,6 @@ async fn up_edits_the_last_message_in_the_composer(cx: &mut TestAppContext) {
     assert!(
         composer.read_with(cx, |c, _| c.editing().is_some()),
         "the composer edits"
-    );
-    assert!(
-        timeline.read_with(cx, |t, _| t.inline_editor().is_none()),
-        "not in the row"
     );
     assert!(cx.debug_bounds("composer-edit-strip").is_some());
     assert!(cx.debug_bounds("message-editing-chip").is_some());

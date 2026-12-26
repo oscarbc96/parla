@@ -1308,6 +1308,88 @@ async fn forwarded_posts_run_the_hooks() {
     assert_eq!(ok.json()["text"], "the fwd");
 }
 
+#[tokio::test]
+async fn polls_run_the_hooks_on_the_question_and_every_option() {
+    let hook = Arc::new(Words::default());
+    let srv = TestServer::start_built(|_| {}, |b| b.message_hook(hook.clone())).await;
+    let a = srv.client("alice").await;
+    let g = a.conversation("general").await;
+    let path = format!("/conversations/{}/polls", g.id);
+    let before = texts_of(&a, &g.id).await;
+    for body in [
+        json!({"question": "a forbidden question", "options": ["yes", "no"]}),
+        json!({"question": "lunch?", "options": ["yes", "forbidden"]}),
+    ] {
+        let e = a
+            .wpost(&path, &body)
+            .await
+            .expect_error(400, ErrorCode::InvalidRequest);
+        assert_eq!(
+            e.error.message,
+            "The word \"forbidden\" is not allowed here."
+        );
+    }
+    assert_eq!(texts_of(&a, &g.id).await, before, "nothing was stored");
+    // A rewrite applies, and the accepted poll is observed after commit.
+    let m = a
+        .wpost(
+            &path,
+            &json!({"question": "teh lunch?", "options": ["teh soup", "bread"]}),
+        )
+        .await
+        .expect(201)
+        .json();
+    assert_eq!(m["text"], "the lunch?");
+    assert!(
+        m.to_string().contains("\"the soup\""),
+        "option rewritten: {m}"
+    );
+    tokio::time::timeout(WAIT, hook.seen.notified())
+        .await
+        .unwrap();
+    assert_eq!(*hook.after.lock().unwrap(), ["posted the lunch?"]);
+}
+
+#[tokio::test]
+async fn sending_a_scheduled_message_now_runs_the_hooks() {
+    let clk = clock();
+    let hook = Arc::new(Words::default());
+    let srv =
+        TestServer::start_built(|_| {}, |b| b.message_hook(hook.clone()).clock(clk.clone())).await;
+    let a = srv.client("alice").await;
+    let g = a.conversation("general").await;
+    let send = async |text: &str| {
+        let s = a
+            .sched_new(&g.id, text, T0 + 600 * SEC)
+            .await
+            .expect(201)
+            .json();
+        let id = s["id"].as_str().unwrap();
+        a.post_json(&a.wpath(&format!("/scheduled/{id}/send")), &json!({}))
+            .await
+    };
+    let e = send("a forbidden plan")
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    assert_eq!(
+        e.error.message,
+        "The word \"forbidden\" is not allowed here."
+    );
+    assert!(
+        !texts_of(&a, &g.id)
+            .await
+            .iter()
+            .any(|t| t.contains("forbidden"))
+    );
+    assert_eq!(a.sched_list().await.len(), 1, "it stays listed");
+    let m = send("teh plan").await.expect(201).json();
+    assert_eq!(m["text"], "the plan");
+    tokio::time::timeout(WAIT, hook.seen.notified())
+        .await
+        .unwrap();
+    assert_eq!(*hook.after.lock().unwrap(), ["posted the plan"]);
+}
+
 struct NoForbidden;
 
 impl MessageHook for NoForbidden {

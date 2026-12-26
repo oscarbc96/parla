@@ -45,6 +45,10 @@ pub struct ThemeColors {
     pub text_muted: Hsla,
     pub text_accent: Hsla,
     pub editor_document_highlight_read_background: Hsla,
+    /// Scrollbar thumb at rest (`scrollbar.thumb.background`).
+    pub scrollbar_thumb: Hsla,
+    /// Scrollbar thumb hovered or dragged (`scrollbar.thumb.hover_background`).
+    pub scrollbar_thumb_hover: Hsla,
 }
 
 /// Status colours.

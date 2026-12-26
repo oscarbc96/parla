@@ -213,10 +213,6 @@ impl AskView {
         self.input.read(cx).text().to_owned()
     }
 
-    pub fn set_input_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.input.update(cx, |i, cx| i.set_text(text, cx));
-    }
-
     /// Whether answer `turn`'s trace is shown.
     pub fn trace_open(&self, turn: usize) -> bool {
         !self.folded.contains(&turn)

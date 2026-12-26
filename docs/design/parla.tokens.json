@@ -480,6 +480,7 @@
       },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
+      "scrollbar": { "$type": "color", "thumb": { "$value": "#1A191733", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#1A191755", "$description": "Scrollbar thumb hovered or dragged." } },
       "code": { "$type": "color", "bg": { "$value": "{color.sand.100}" }, "text": { "$value": "{color.ink.800}" }, "border": { "$value": "{color.sand.200}" },
         "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1E7652" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6C6760" }, "number": { "$value": "#9A5800" }, "type": { "$value": "#B5163A" } },
       "shadow": {
@@ -524,6 +525,7 @@
       },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
+      "scrollbar": { "$type": "color", "thumb": { "$value": "#EDEDF333", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#EDEDF355", "$description": "Scrollbar thumb hovered or dragged." } },
       "code": { "$type": "color", "bg": { "$value": "{color.slate.950}" }, "text": { "$value": "{color.orange.200}" }, "border": { "$value": "{color.slate.700}" },
         "keyword": { "$value": "#FF9A6B" }, "string": { "$value": "#3DD68C" }, "function": { "$value": "#A9A6E8" }, "comment": { "$value": "#9595A3" }, "number": { "$value": "#FFC966" }, "type": { "$value": "#FF5C7A" } },
       "shadow": {
@@ -548,6 +550,7 @@
       "status": { "$type": "color", "success": { "$value": "#0F5A3C" }, "success-soft": { "$value": "#E3F4EC" }, "warning": { "$value": "#6B3D00" }, "warning-soft": { "$value": "#FFF1D6" }, "danger": { "$value": "#8A0F2B" }, "danger-soft": { "$value": "#FFE1E7" }, "info": { "$value": "#2E2A66" }, "info-soft": { "$value": "#E8E7F5" }, "danger-text": { "$value": "#FFFFFF", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#FFFFFF", "$description": "Text on a warning-coloured badge." } },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
+      "scrollbar": { "$type": "color", "thumb": { "$value": "#00000080", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#000000B3", "$description": "Scrollbar thumb hovered or dragged." } },
       "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8C2907" }, "string": { "$value": "#0E573A" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
       "shadow": {
         "$type": "shadow",
@@ -571,6 +574,7 @@
       "status": { "$type": "color", "success": { "$value": "#5EE8A6" }, "success-soft": { "$value": "#06261A" }, "warning": { "$value": "#FFD27A" }, "warning-soft": { "$value": "#2E2000" }, "danger": { "$value": "#FF8FA3" }, "danger-soft": { "$value": "#3A0A14" }, "info": { "$value": "#C9C7F2" }, "info-soft": { "$value": "#1C1B3A" }, "danger-text": { "$value": "#000000", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#000000", "$description": "Text on a warning-coloured badge." } },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
       "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
+      "scrollbar": { "$type": "color", "thumb": { "$value": "#FFFFFF80", "$description": "Scrollbar thumb at rest (a pill)." }, "thumb-hover": { "$value": "#FFFFFFB3", "$description": "Scrollbar thumb hovered or dragged." } },
       "code": { "$type": "color", "bg": { "$value": "#0E0E11" }, "text": { "$value": "#FFFFFF" }, "border": { "$value": "#9A9AA8" }, "keyword": { "$value": "#FFB08F" }, "string": { "$value": "#5EE8A6" }, "function": { "$value": "#C9C7F2" }, "comment": { "$value": "#C8C8D2" }, "number": { "$value": "#FFD27A" }, "type": { "$value": "#FF8FA3" } },
       "shadow": {
         "$type": "shadow",

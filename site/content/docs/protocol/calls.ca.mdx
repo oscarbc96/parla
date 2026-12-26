@@ -6,7 +6,7 @@ description: "Iniciar i unir-se a trucades, el repetidor de mitjans, els convida
 Capacitat `calls`. El servidor coordina la trucada (senyalització). L'àudio i
 el vídeo van o bé a un servidor de mitjans separat que configura l'operador, o
 bé, amb la capacitat `calls_relay`, a través del repetidor de mitjans del mateix
-servidor ([§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay)). No hi ha
+servidor ([§9.5.1](/ca/docs/protocol/calls/#the-media-relay)). No hi ha
 gravació ni transcripció. Un servidor sense servidor de mitjans ni repetidor no
 anuncia `calls`, i totes les rutes de trucada responen `422
 unsupported`.
@@ -18,7 +18,7 @@ unsupported`.
   inofensiu i retorna un `join` nou. Qui la inicia ha de ser membre i la
   conversa no pot estar arxivada. `ring` (per defecte `true`) fa sonar els
   altres membres d'una conversa `direct` o `group`; els canals no sonen mai.
-- **Desactivar les trucades ([§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).**
+- **Desactivar les trucades ([§9.60.7](/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).**
   Amb el paràmetre de l'espai de treball `calls_enabled` desactivat, o el
   `calls_allowed` del canal desactivat, iniciar i unir-s'hi responen `403
 forbidden` amb `detail.policy` `calls_enabled` o `calls_allowed`. Desactivar
@@ -68,13 +68,13 @@ conflict`; desactivar-ne una sempre s'accepta. Un client ho pregunta aquí abans
 - `DELETE /calls/{id}/participants/{user}`: `204`. La persona que va iniciar la
   trucada, o un gestor de la conversa (un `manager` de la conversa, o un
   administrador, sota el paràmetre de l'espai de treball `manage_channels`;
-  [§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)),
+  [§9.60.7](/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)),
   treu un participant. Qualsevol altre és `403 forbidden`. Una trucada
   desconeguda o acabada, o una persona que no és a la trucada, és `404`. La
   persona treta marxa amb els efectes de `POST /calls/{id}/leave` (un
   `call_updated` a la conversa, la trucada acabant-se quan era el seu últim
   participant) i les seves sessions de mitjans es tanquen de seguida
-  ([§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay), codi de tancament
+  ([§9.5.1](/ca/docs/protocol/calls/#the-media-relay), codi de tancament
   `4023`). La conversa també rep `call_participant_removed` (`conversation`,
   `call_id`, `user`, `by`). Després se la pot fer sonar o s'hi pot unir de nou,
   com qualsevol altre.
@@ -118,7 +118,7 @@ Regles.
   una **trucada perduda**: el recompte de mencions de l'usuari per a la conversa
   puja d'un (el missatge de la trucada compta com una menció d'ell, amb el
   `mentions_changed` habitual) fins que el llegeix. Un usuari en no molestar
-  ([§9.1](/parla/ca/docs/protocol/people/)) no rep la sonada (cap `call_ring`)
+  ([§9.1](/ca/docs/protocol/people/)) no rep la sonada (cap `call_ring`)
   però la pèrdua igualment s'enregistra.
 - **Final.** Una trucada acaba quan marxa el seu últim participant, quan es
   declina una trucada directa, quan tothom a qui sonava ha respost o l'ha
@@ -143,7 +143,7 @@ Regles.
   `{ room_join: true, room: <same name>, can_publish,
 can_subscribe: true }`. El testimoni no anomena cap altra sala.
 
-Un seminari web (capacitat `call_webinars`, [§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) afegeix `kind`, `webinar` i `Join.role`, un cos `webinar` en iniciar, i a `participants`, `ringing` i `states` cobreix només l'escenari.
+Un seminari web (capacitat `call_webinars`, [§9.5.5](/ca/docs/protocol/calls/#webinars)) afegeix `kind`, `webinar` i `Join.role`, un cos `webinar` en iniciar, i a `participants`, `ringing` i `states` cobreix només l'escenari.
 
 ## 9.5.1 El repetidor de mitjans (`calls_relay`) [#the-media-relay]
 
@@ -153,7 +153,7 @@ codi obert videocall-rs (`videocall-types`, Protocol Buffers: un `PacketWrapper`
 que conté `MediaPacket`, `MeetingPacket` i els altres tipus de paquet). El
 servidor llegeix els mitjans tret que la trucada funcioni amb **xifratge
 d'extrem a extrem**
-([§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)),
+([§9.5.3](/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)),
 i els mitjans van xifrats en trànsit (TLS 1.3 en tots dos transports). No
 s'emmagatzema cap mitjà.
 
@@ -238,16 +238,16 @@ s'emmagatzema cap mitjà.
   paquet són mitjans, intercanvi de claus, connexió, diagnòstics, salut, reunió,
   assignació de sessió i congestió), així que el repetidor no n'afegeix cap: una
   reacció arriba als participants com el marc efímer `call_reaction` de
-  [§9.5](/parla/ca/docs/protocol/calls/) i enlloc més.
+  [§9.5](/ca/docs/protocol/calls/) i enlloc més.
 - **Enllaços de convidat.** Són
-  [§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link), servits per
+  [§9.5.2](/ca/docs/protocol/calls/#guests-from-a-link), servits per
   aquest repetidor.
 
 Codis de tancament del sòcol de mitjans: `4003` accés acabat, `4010` servidor
 que se'n va, `4020` tiquet rebutjat, `4021` límit assolit, `4022` paquet massa
 gran, `4023` marxat o tret o trucada acabada.
 
-En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) cada sessió porta el rol de la seva persona: els assistents no envien mitjans, mai no s'anuncien en paquets `MEETING` ni provoquen `CONGESTION`, i tenen el seu propi límit, `media.webinar_attendees`.
+En un seminari web ([§9.5.5](/ca/docs/protocol/calls/#webinars)) cada sessió porta el rol de la seva persona: els assistents no envien mitjans, mai no s'anuncien en paquets `MEETING` ni provoquen `CONGESTION`, i tenen el seu propi límit, `media.webinar_attendees`.
 
 ## 9.5.2 Convidats des d'un enllaç (`call_guests`) [#guests-from-a-link]
 
@@ -290,7 +290,7 @@ paràmetres: `call_guest_links` (`off`, `admins` o `members`, per defecte
   text: `{ "type": "waiting", call, guest, display_name }`,
   `{ "type": "admitted", call, guest, transports, limits, expires }` on
   `transports` i `limits` són com a
-  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) i els tiquets
+  [§9.5.1](/ca/docs/protocol/calls/#the-media-relay) i els tiquets
   pertanyen a la identitat `guest:<guest_id>`,
   `{ "type": "denied", call, guest }`, `{ "type": "removed", call, guest }`,
   `{ "type": "ended", call, guest }` i
@@ -316,7 +316,7 @@ paràmetres: `call_guest_links` (`off`, `admins` o `members`, per defecte
   marxa el seu últim membre la trucada acaba, cada sòcol de convidat rep `ended`
   i es tanca amb `4023`, i els seus mitjans acaben. Si els mitjans d'un convidat
   han estat absents durant els vint segons de
-  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay), el convidat ha
+  [§9.5.1](/ca/docs/protocol/calls/#the-media-relay), el convidat ha
   marxat: `call_guest_left`, i el seu sòcol es tanca.
 - **Què veu un convidat.** Els noms de `participants`, i l'àudio, el vídeo i
   (amb `call_guest_screen`) la pantalla de la trucada. Cap missatge, fitxer, xat
@@ -342,12 +342,12 @@ paràmetres: `call_guest_links` (`off`, `admins` o `members`, per defecte
   conversa o el seu espai de treball, com les altres files de la trucada. No
   s'emmagatzema res sobre els mitjans d'un convidat.
 
-En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) els enllaços són dels amfitrions, es poden saltar la sala d'espera, compten per al públic en lloc de per als 25 convidats, i `admitted` porta `role` i `qa`.
+En un seminari web ([§9.5.5](/ca/docs/protocol/calls/#webinars)) els enllaços són dels amfitrions, es poden saltar la sala d'espera, compten per al públic en lloc de per als 25 convidats, i `admitted` porta `role` i `qa`.
 
 ## 9.5.3 Xifratge d'extrem a extrem dels mitjans de les trucades (`call_e2ee`) [#end-to-end-encryption-of-call-media]
 
 Capacitat `call_e2ee`, anunciada amb `calls_relay`. El repetidor de
-[§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) porta els mitjans, però
+[§9.5.1](/ca/docs/protocol/calls/#the-media-relay) porta els mitjans, però
 les seves càrregues d'àudio, vídeo, pantalla i batec s'xifren al dispositiu del
 remitent i es desxifren als dispositius dels receptors amb claus que el servidor
 no veu mai (disseny D). El servidor és el servei de lliurament MLS de l'RFC
@@ -424,7 +424,7 @@ invalid_request` amb `detail.field` `public_key`. L'element de `GET
   fil `mls_key_package` (`5`), serialitzat i en base64url; un KeyPackage nu es
   rebutja) és `202`. Qui crida ha de ser un participant actual de la trucada i
   un dispositiu del seu grup. El servidor analitza el KeyPackage
-  ([§9.5.3.1](/parla/ca/docs/protocol/calls/#what-the-server-parses)): la
+  ([§9.5.3.1](/ca/docs/protocol/calls/#what-the-server-parses)): la
   identitat de la seva credencial bàsica ha de ser `<user id>/<device
 id>` i la seva clau de signatura, la clau d'identitat de trucada del dispositiu;
   una altra credencial o un paquet mal format és `400 invalid_request` amb
@@ -489,7 +489,7 @@ commits: [{ epoch, commit }] }` des de la memòria: els commits acceptats fets a
   (`call_e2ee_key_package` amb `user` i `device` `guest:<guest id>`), i el
   convidat llavors s'uneix al registre; un convidat denegat no hi arriba mai. El
   marc `admitted` del convidat guanya l'objecte `e2ee` de
-  [§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media).
+  [§9.5.3](/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media).
   Els commits arriben al sòcol d'un convidat admès com a
   `{ "type": "e2ee_commit", call, epoch,
 commit }` i els welcomes com a `{ "type": "e2ee_welcome", call, epoch,
@@ -521,7 +521,7 @@ unsupported` si no), un membre de l'espai de treball i un participant actual
   veure, `403` per a un membre de la conversa que no hi és). També s'usa `409
 conflict` quan la trucada encara no té cap grup xifrat.
 - **El repetidor.** Amb un grup a la trucada, el repetidor de
-  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) descarta un paquet
+  [§9.5.1](/ca/docs/protocol/calls/#the-media-relay) descarta un paquet
   `AUDIO`, `VIDEO`, `SCREEN` o `HEARTBEAT` el `MediaPacket.data` del qual no
   comença amb una capçalera SFrame ben formada i no porta almenys el que ocupa
   una etiqueta d'autenticació: un client vell o trencat no pot enviar mitjans
@@ -532,7 +532,7 @@ conflict` quan la trucada encara no té cap grup xifrat.
   enmig d'una trucada fa que la propera unió creï un grup nou, amb un id nou i
   època 0; els dispositius reben el grup nou a la resposta de la unió.
 
-En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) els assistents són membres passius, els seus paquets de claus van a l'escenari amb `identity_key`, el roster de la trucada és el de l'escenari i un Welcome pot ocupar 1 MiB.
+En un seminari web ([§9.5.5](/ca/docs/protocol/calls/#webinars)) els assistents són membres passius, els seus paquets de claus van a l'escenari amb `identity_key`, el roster de la trucada és el de l'escenari i un Welcome pot ocupar 1 MiB.
 
 ## 9.5.3.1 Què analitza el servidor [#what-the-server-parses]
 
@@ -571,14 +571,14 @@ algú comparteix la pantalla en una trucada pel repetidor, els membres que la
 miren hi poden assenyalar, i un d'ells pot controlar l'ordinador de qui
 comparteix un cop aquesta persona ho permet. Cada esdeveniment viatja com un
 paquet segellat pel repetidor de
-[§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay). El servidor no en
+[§9.5.1](/ca/docs/protocol/calls/#the-media-relay). El servidor no en
 llegeix res.
 
 - **El paquet.** Un paquet `MEDIA` el `MediaPacket.media_type` del qual és el
   valor en brut **64** (control), fora de l'enum de `videocall-types` 9.0.0,
   els clients del qual el descarten com a tipus desconegut. `MediaPacket.data`
   és una trama SFrame segellada com els mitjans
-  ([§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media))
+  ([§9.5.3](/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media))
   amb el context de flux **4** (control) al seu KID:
   `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`, on els
   contextos 0 a 3 són àudio, vídeo, pantalla i batec. El text en clar és un
@@ -586,7 +586,7 @@ llegeix res.
   a màxim.
 - **Només segellat.** El repetidor descarta un paquet de control el `data` del
   qual no sigui una trama SFrame ben formada
-  ([§9.5.3.1](/parla/ca/docs/protocol/calls/#what-the-server-parses)) en
+  ([§9.5.3.1](/ca/docs/protocol/calls/#what-the-server-parses)) en
   qualsevol trucada, xifrada o no: no hi ha control en clar.
 - **Només membres.** Un paquet de control d'un convidat es descarta, i mai no
   se'n lliura cap a la sessió d'un convidat.
@@ -666,9 +666,9 @@ unsupported`.
   respon i descarta preguntes i veu la llista d'assistents; els amfitrions
   canvien rols, retiren persones, creen enllaços de convidat i admeten
   convidats. Només l'escenari envia punters i control remot
-  ([§9.5.4](/parla/ca/docs/protocol/calls/#pointers-and-remote-control)) i
+  ([§9.5.4](/ca/docs/protocol/calls/#pointers-and-remote-control)) i
   confirmacions (commits,
-  [§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
+  [§9.5.3](/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
 - **Inici.** `POST /conversations/{c}/calls` accepta `webinar: { panelists?,
 hosts?, qa? }`: com a màxim 49 ponents i 9 amfitrions (ids d'usuari, membres
   de la conversa), `qa` per defecte `true`; si no, o en una conversa que no és
@@ -741,7 +741,7 @@ author?, anonymous, ts, votes, voted, state, mine }` (`state` `open`,
   `media.webinar_attendees`, 100 per defecte; `lobby` per defecte `false`).
   Sense sala d'espera, el convidat s'admet a l'instant com a assistent. Els
   convidats compten per al públic, no per als 25 convidats de
-  [§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link). La trama
+  [§9.5.2](/ca/docs/protocol/calls/#guests-from-a-link). La trama
   `admitted` del convidat porta `role` (`attendee` o `panelist`) i `qa`, perquè
   la pàgina no capturi res abans de conèixer el seu rol. El socket afegeix les
   trames `role`, `audience` (`attendees`), `question`, `question_votes` i

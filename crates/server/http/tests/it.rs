@@ -2,6 +2,7 @@
 //! router, one module per file. Shared helpers are the `test_support` crate.
 
 mod account_rules;
+mod actions;
 mod activity;
 mod api;
 mod app_scopes;
@@ -55,6 +56,7 @@ mod notify_resolve;
 mod oauth;
 mod ops;
 mod pages;
+mod pages_design;
 mod passkeys;
 mod passwords;
 mod pats;
