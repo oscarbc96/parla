@@ -380,6 +380,9 @@ impl WebSession {
                             }
                             s.apply_input(Input::Provider(ev), cx);
                             if again {
+                                // A server update restarts the server: the
+                                // page may have changed too.
+                                crate::update::check(cx);
                                 // What came while the socket was away: the
                                 // catch-up starts where the store ends, read
                                 // before this connection's writes.

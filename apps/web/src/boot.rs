@@ -16,6 +16,7 @@ use crate::attach::{PickedFile, files_of_data_transfer, has_files};
 use crate::device_store;
 use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
+use crate::update::AppPage;
 use crate::web_settings::settings_changed;
 use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
@@ -245,6 +246,12 @@ async fn run() -> Result<(), JsValue> {
     )?;
     on_paste.forget();
 
+    // The build this tab runs and where its page is read again after a reconnect.
+    let page = Rc::new(BrowserPage {
+        url: config.base_path().to_owned(),
+        wasm: meta(&document, "parla-wasm"),
+    });
+
     gpui_platform::single_threaded_web().run(move |cx| {
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             log::error!("could not load the fonts: {error:#}");
@@ -264,6 +271,7 @@ async fn run() -> Result<(), JsValue> {
         );
         components::init(cx);
         configure_a11y(cx);
+        crate::update::install(cx, page);
         crate::notify::install(cx, Rc::new(crate::notify::BrowserNotifier::new()));
         let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
@@ -336,6 +344,33 @@ async fn run() -> Result<(), JsValue> {
         .detach();
     });
     Ok(())
+}
+
+/// The tab's own page: the server sends it `no-store`, so it is read fresh.
+struct BrowserPage {
+    url: String,
+    wasm: Option<String>,
+}
+
+impl AppPage for BrowserPage {
+    fn running(&self) -> Option<String> {
+        self.wasm.clone()
+    }
+
+    fn served(&self, cx: &mut gpui::App) -> gpui::Task<Option<String>> {
+        let url = self.url.clone();
+        cx.spawn(async move |_| {
+            let window = web_sys::window()?;
+            let bytes = fetch_bytes(&window, &url).await.ok()?;
+            String::from_utf8(bytes).ok()
+        })
+    }
+
+    fn reload(&self) {
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().reload();
+        }
+    }
 }
 
 /// Puts the open place in the address bar (a new history entry only when it differs).

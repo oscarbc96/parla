@@ -24,6 +24,7 @@ mod settings_panel;
 pub mod settings_state;
 mod shell;
 mod sign_in;
+pub mod update;
 pub mod web_settings;
 
 #[cfg(target_arch = "wasm32")]

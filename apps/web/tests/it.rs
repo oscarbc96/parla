@@ -27,5 +27,6 @@ mod store;
 mod support;
 mod switcher;
 mod threads;
+mod update;
 mod view;
 mod web_settings;
