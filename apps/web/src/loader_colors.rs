@@ -9,12 +9,14 @@ use themes::color::hsla_to_rgba;
 /// The `localStorage` key; `web/boot.js` reads the same one.
 pub const STORAGE_KEY: &str = "parla.web.loader";
 
-/// The JSON text to store: background, text and accent as `#rrggbb`.
+/// The JSON text to store: background, text and accent as `#rrggbb`. Text and
+/// accent are what the loader's label and spinner use (`text.muted` and
+/// `element.background`), so a built-in theme looks as on a first visit.
 pub fn encode(colors: &ThemeColors) -> String {
     json!({
         "background": hex(colors.background),
-        "text": hex(colors.text),
-        "accent": hex(colors.text_accent),
+        "text": hex(colors.text_muted),
+        "accent": hex(colors.element_background),
     })
     .to_string()
 }
