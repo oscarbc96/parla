@@ -780,3 +780,29 @@ fn saving_keeps_syntax_styles_and_leaves_unset_classes_out(cx: &mut TestAppConte
         "a second save writes the same file"
     );
 }
+
+/// The built-ins leave `syntax.variable` unset, so identifiers follow `text`
+/// when it is edited.
+#[gpui::test]
+fn identifiers_follow_an_edited_text_colour_on_every_builtin_theme(cx: &mut TestAppContext) {
+    let registry = setup(cx);
+    let edited = hex("#123456");
+    let saved: Vec<(String, String)> = [
+        "Parla Light",
+        "Parla Dark",
+        "Parla High Contrast Light",
+        "Parla High Contrast Dark",
+    ]
+    .iter()
+    .map(|name| {
+        let theme = registry.get(name).unwrap();
+        let copy = format!("{name} Edited");
+        let json = themes::to_family_json(&theme, &copy, &[("text", edited)]);
+        (copy, json)
+    })
+    .collect();
+    for (name, json) in saved {
+        let back = load_one(cx, &json, &name);
+        assert_eq!(entry(&back, "syntax.variable"), Some(edited), "{name}");
+    }
+}

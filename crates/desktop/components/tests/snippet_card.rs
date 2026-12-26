@@ -360,6 +360,14 @@ fn highlighting_finds_the_classes_a_theme_can_add() {
             .iter()
             .any(|(w, _)| *w == "println")
     );
+    // A capitalised macro keeps its type colour, as before the new classes.
+    for line in ["Token![,]", "RSX! {"] {
+        let word = line.split('!').next().unwrap();
+        assert!(
+            classes("rust", line).contains(&(word, Class::Type)),
+            "{line}"
+        );
+    }
 }
 
 /// A span the theme does not style draws as it did before the new classes.
