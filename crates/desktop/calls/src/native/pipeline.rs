@@ -8,7 +8,7 @@
 //! Two independent clocks drive it, both owned by the devices:
 //!
 //! - the microphone callback fills a capture ring and wakes the thread, which
-//!   cleans and encodes each full 20 ms frame;
+//!   cleans and encodes one full 20 ms frame per turn;
 //! - the speaker callback asks for more audio when its queue runs low, and the
 //!   thread then decodes frames from the jitter buffer into the sink.
 //!
@@ -185,6 +185,12 @@ impl CaptureTx {
             return false;
         }
         let written = self.ring.push_slice(pcm);
+        self.wake() && written == pcm.len()
+    }
+
+    /// Queues a wake-up unless one is waiting; false when the pipeline is
+    /// gone.
+    fn wake(&self) -> bool {
         if !self.pending.swap(true, Ordering::AcqRel) {
             match self.tx.try_send(Event::Capture) {
                 Ok(()) => {}
@@ -193,7 +199,7 @@ impl CaptureTx {
                 Err(TrySendError::Disconnected(_)) => return false,
             }
         }
-        written == pcm.len()
+        true
     }
 
     /// A second handle for the stream's error callback. It shares the queue
@@ -744,19 +750,23 @@ impl Worker {
         }
     }
 
-    /// Cleans and encodes every full 20 ms frame waiting in the ring.
+    /// Cleans and encodes one 20 ms frame. More of them wait their turn behind
+    /// the events already queued: on a loaded machine a frame can take longer
+    /// than 20 ms, and emptying the ring here would then never end and leave
+    /// the speaker without audio.
     fn on_capture(&mut self) {
+        self.capfill += self.ring.pop_slice(&mut self.capframe[self.capfill..]);
+        if self.capfill < FRAME_SAMPLES {
+            return;
+        }
+        self.capfill = 0;
         self.apm.set_stream_delay_ms(self.sink.delay_ms());
         let mut frame = std::mem::take(&mut self.capframe);
-        loop {
-            self.capfill += self.ring.pop_slice(&mut frame[self.capfill..]);
-            if self.capfill < FRAME_SAMPLES {
-                break;
-            }
-            self.capfill = 0;
-            self.encode_frame(&mut frame);
-        }
+        self.encode_frame(&mut frame);
         self.capframe = frame;
+        if self.ring.len() >= FRAME_SAMPLES {
+            self.capture.wake();
+        }
     }
 
     fn encode_frame(&mut self, captured: &mut [f32]) {
