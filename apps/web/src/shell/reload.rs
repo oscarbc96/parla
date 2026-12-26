@@ -2,6 +2,8 @@
 //! when nothing is lost without the user knowing. The open composer's draft is
 //! written first; a thread reply, an edit or a staged file is named.
 
+use gpui::App;
+
 use super::*;
 use crate::update;
 
