@@ -771,6 +771,7 @@ plain_tests!(
     snippet_diff,
     code_file_card,
     timeline_attachment_strip,
+    timeline_file_previews,
     clip_controls,
     clip_speed_menu,
     audio_clip,

@@ -7040,6 +7040,43 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// An image and a PDF whose previews fill their cards' width; the PDF is last
+/// so the top of its page is in view.
+fn timeline_file_previews() -> Scenario {
+    let preview = |id: &str, name: &str, mime: &str, kind, w: u32, h: u32| {
+        let mut f = file(id, name, mime, 52_000, kind);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/page-{w}x{h}"
+            ))),
+            width: w,
+            height: h,
+        }]);
+        f
+    };
+    let mut image = from("C1", &at(T0, 1), "u2", "The header alone.");
+    image.files = Arc::from([preview(
+        "F2",
+        "header.png",
+        "image/png",
+        FileKind::Image,
+        720,
+        200,
+    )]);
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u3", "And the signed form.");
+    pdf.files = Arc::from([preview(
+        "F1",
+        "registration-form.pdf",
+        "application/pdf",
+        FileKind::Pdf,
+        400,
+        560,
+    )]);
+    let mut s = general("timeline_file_previews", vec![image, pdf]);
+    s.images_inline = true;
+    s
+}
+
 /// A message with several attachments: the header and one row of tiles that
 /// overflows, with images, a PDF and a binary export.
 fn timeline_attachment_strip() -> Scenario {
@@ -8602,6 +8639,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_diff(),
         code_file_card(),
         timeline_attachment_strip(),
+        timeline_file_previews(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),

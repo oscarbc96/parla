@@ -513,6 +513,14 @@ fn timeline_with(
     cx: &mut TestAppContext,
     files: Vec<FileRef>,
 ) -> (Downloads, gpui::VisualTestContext) {
+    let (_view, downloads, vcx) = timeline_view(cx, files);
+    (downloads, vcx)
+}
+
+fn timeline_view(
+    cx: &mut TestAppContext,
+    files: Vec<FileRef>,
+) -> (Entity<Timeline<DlSrc>>, Downloads, gpui::VisualTestContext) {
     init(cx);
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     let mut m = msg("C1", "1000.000001", "files");
@@ -535,11 +543,11 @@ fn timeline_with(
         state,
         downloads: d,
     });
-    let (_view, vcx) =
+    let (view, vcx) =
         cx.add_window_view(move |_w, cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    (downloads, vcx.clone())
+    (view, downloads, vcx.clone())
 }
 
 fn click(vcx: &mut gpui::VisualTestContext, sel: &'static str) {
@@ -686,4 +694,118 @@ fn startup_sweep_removes_orphaned_uploads_only() {
     assert!(uploads.join("sub").join("deep.txt").exists());
     // A missing folder is fine.
     sweep_orphans(&root.path().join("nope"));
+}
+
+/// Serves one PNG of the given pixel size for every image.
+struct Png(u32, u32);
+
+impl ::media::MediaFetcher for Png {
+    fn fetch(
+        &self,
+        _: &ImageRef,
+        _: u64,
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
+        let mut out = Vec::new();
+        image::DynamicImage::new_rgba8(self.0, self.1)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        Box::pin(async move { Ok(out) })
+    }
+}
+
+/// Draws the card of `f` with a picture of `w` x `h` pixels and returns the
+/// bounds of the card and of its filled preview.
+fn preview_bounds(
+    cx: &mut TestAppContext,
+    f: FileRef,
+    w: u32,
+    h: u32,
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let (card, preview) = drawn_preview(cx, f, w, h, 2.0);
+    (card, preview.expect("preview fills"))
+}
+
+/// The same on a display of `scale`; no preview bounds when it does not fill.
+fn drawn_preview(
+    cx: &mut TestAppContext,
+    f: FileRef,
+    w: u32,
+    h: u32,
+    scale: f32,
+) -> (
+    gpui::Bounds<gpui::Pixels>,
+    Option<gpui::Bounds<gpui::Pixels>>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    cx.update(|cx| {
+        cx.set_global(::media::ImageCache::new(
+            Arc::new(Png(w, h)),
+            path,
+            64 << 20,
+        ))
+    });
+    let (view, _d, mut vcx) = timeline_view(cx, vec![f]);
+    vcx.simulate_scale_factor_change(scale);
+    view.update(&mut vcx, |t, cx| {
+        t.set_inline_images(InlineImages::Always, cx)
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    // The first draw asks for the picture; the next one has it.
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (
+        vcx.debug_bounds("file-card-F1").expect("card"),
+        vcx.debug_bounds("media-fill"),
+    )
+}
+
+/// The card's width less its padding (`SPACE_5` a side) and hairline border.
+fn content_width(card: gpui::Bounds<gpui::Pixels>) -> gpui::Pixels {
+    card.size.width - themes::metrics::SPACE_5 * 2.0 - gpui::px(2.0)
+}
+
+#[gpui::test]
+fn a_pdf_page_preview_fills_the_card_width_with_a_capped_height(cx: &mut TestAppContext) {
+    let (card, preview) = preview_bounds(cx, file(FileKind::Pdf), 720, 1018);
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, themes::metrics::LAYOUT_MEDIA_HEIGHT);
+}
+
+#[gpui::test]
+fn a_wide_image_preview_fills_the_card_width_and_keeps_its_aspect(cx: &mut TestAppContext) {
+    let (card, preview) = preview_bounds(cx, file(FileKind::Image), 720, 200);
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, gpui::px(100.0));
+}
+
+/// A picture much taller than the card is wide enough to fill it, however
+/// far the decode shrinks it.
+fn assert_fills(cx: &mut TestAppContext, w: u32, h: u32, scale: f32) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), w, h, scale);
+    let preview = preview.expect("preview fills");
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, themes::metrics::LAYOUT_MEDIA_HEIGHT);
+}
+
+#[gpui::test]
+fn a_phone_screenshot_preview_fills_the_card_at_scale_1(cx: &mut TestAppContext) {
+    assert_fills(cx, 1080, 2340, 1.0);
+}
+
+#[gpui::test]
+fn a_small_phone_thumbnail_preview_fills_the_card_at_scale_1(cx: &mut TestAppContext) {
+    assert_fills(cx, 443, 960, 1.0);
+}
+
+#[gpui::test]
+fn a_very_tall_picture_preview_fills_the_card_at_scale_2(cx: &mut TestAppContext) {
+    assert_fills(cx, 1000, 5000, 2.0);
+}
+
+#[gpui::test]
+fn a_small_picture_preview_keeps_its_size(cx: &mut TestAppContext) {
+    let (_, preview) = drawn_preview(cx, file(FileKind::Image), 300, 200, 1.0);
+    assert_eq!(preview, None);
 }
