@@ -468,6 +468,7 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Opacities;
 
     fn one(style: &str, appearance: &str) -> Theme {
         let json = format!(
@@ -622,5 +623,117 @@ mod tests {
         assert_eq!(t.tokens().sidebar_text, hex(0x010203ff));
         let plain = one("{}", "dark");
         assert_eq!(t.tokens().presence_away, plain.tokens().presence_away);
+    }
+
+    #[test]
+    fn unset_state_colours_derive_from_todays_values() {
+        for appearance in ["light", "dark"] {
+            let t = one("{}", appearance);
+            let (c, s, k) = (*t.colors(), *t.status(), t.tokens());
+            assert_eq!(k.selection_background, c.text_accent.opacity(0.3));
+            assert_eq!(k.scrollbar_thumb, c.scrollbar_thumb);
+            assert_eq!(k.scrollbar_thumb_hover, c.scrollbar_thumb_hover);
+            assert_eq!(k.scrollbar_track, gpui::transparent_black());
+            assert_eq!(k.danger_hover, s.error.opacity(0.9));
+            assert_eq!(k.danger_soft_hover, s.error.opacity(0.24));
+            assert_eq!(k.success_hover, s.success.opacity(0.9));
+            assert_eq!(k.link_hover, c.text_accent.opacity(0.9));
+            assert_eq!(k.call_ring_inner, k.presence_active.opacity(0.55));
+            assert_eq!(k.call_ring_outer, k.presence_active.opacity(0.22));
+            assert_eq!(k.on_accent_divider, c.text_on_accent.opacity(0.22));
+            assert_eq!(
+                k.titlebar_control_background,
+                k.sidebar_text_strong.opacity(0.08)
+            );
+            assert_eq!(k.call_mark_background, k.presence_active.opacity(0.16));
+            assert_eq!(k.clip_thumb_glow, c.text_accent.opacity(0.4));
+            assert_eq!(k.marker, k.text_subtle.opacity(0.5));
+            assert_eq!(c.opacity, Opacities::default());
+        }
+    }
+
+    #[test]
+    fn state_colours_are_read_from_parla() {
+        let t = one(
+            r##"{ "scrollbar.thumb.background": "#010101", "parla": {
+                "selection_background": "#110000", "scrollbar_thumb": "#120000",
+                "scrollbar_thumb_hover": "#130000", "scrollbar_track": "#140000",
+                "danger_hover": "#150000", "danger_soft_hover": "#160000",
+                "success_hover": "#170000", "link_hover": "#180000",
+                "call_ring_inner": "#190000", "call_ring_outer": "#1a0000",
+                "on_accent_divider": "#1b0000", "titlebar_control_background": "#1c0000",
+                "call_mark_background": "#1d0000", "clip_thumb_glow": "#1e0000",
+                "marker": "#1f0000" } }"##,
+            "dark",
+        );
+        let k = t.tokens();
+        let got = [
+            k.selection_background,
+            k.scrollbar_thumb,
+            k.scrollbar_thumb_hover,
+            k.scrollbar_track,
+            k.danger_hover,
+            k.danger_soft_hover,
+            k.success_hover,
+            k.link_hover,
+            k.call_ring_inner,
+            k.call_ring_outer,
+            k.on_accent_divider,
+            k.titlebar_control_background,
+            k.call_mark_background,
+            k.clip_thumb_glow,
+            k.marker,
+        ];
+        for (i, colour) in got.iter().enumerate() {
+            assert_eq!(*colour, hex(((0x11 + i as u32) << 24) | 0xff), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_hover_or_mark_colour_is_custom_only_when_it_differs_from_the_default() {
+        let red = hex(0xff0000ff);
+        let plain = one("{}", "light");
+        let fork = parse_family(to_family_json(&plain, "Fork", &[]).as_bytes())
+            .unwrap()
+            .remove(0);
+        for theme in [&plain, &fork] {
+            let k = theme.tokens();
+            assert_eq!(k.custom_success_hover(), None);
+            assert_eq!(k.custom_danger_hover(), None);
+            assert_eq!(k.call_mark(red), red.opacity(0.16));
+            assert_eq!(k.clip_glow(red), red.opacity(0.4));
+        }
+        let set = one(
+            r##"{ "parla": { "success_hover": "#ff0000", "danger_hover": "#ff0000",
+                "call_mark_background": "#ff0000", "clip_thumb_glow": "#ff0000" } }"##,
+            "light",
+        );
+        let k = set.tokens();
+        assert_eq!(k.custom_success_hover(), Some(red));
+        assert_eq!(k.custom_danger_hover(), Some(red));
+        assert_eq!(k.call_mark(hex(0x00ff00ff)), red);
+        assert_eq!(k.clip_glow(hex(0x00ff00ff)), red);
+    }
+
+    #[test]
+    fn opacities_are_read_clamped_and_kept_by_a_fork() {
+        let style = r##"{ "opacity": { "disabled": 0.7, "pending": 2, "done": -1,
+            "receded": 0.2, "inactive": "x", "elsewhere": 0.25, "typing-rest": 0.1 } }"##;
+        let want = Opacities {
+            disabled: Some(0.7),
+            pending: Some(1.0),
+            done: Some(0.0),
+            receded: Some(0.2),
+            inactive: None,
+            elsewhere: Some(0.25),
+            typing_rest: Some(0.1),
+        };
+        let t = one(style, "light");
+        assert_eq!(t.colors().opacity, want);
+        let fork = to_family_json(&t, "Fork", &[]);
+        let back = parse_family(fork.as_bytes()).unwrap().remove(0);
+        assert_eq!(back.colors().opacity, want);
+        // Nothing set, nothing written.
+        assert!(!to_family_json(&one("{}", "light"), "F", &[]).contains("\"opacity\""));
     }
 }

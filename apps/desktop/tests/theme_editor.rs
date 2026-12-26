@@ -251,3 +251,30 @@ fn edit_reset_and_save_a_theme(cx: &mut TestAppContext) {
     assert!(!view.read_with(vcx, |v: &SettingsView, _| v.theme_editor_open()));
     assert!(vcx.debug_bounds("settings-theme-edit").is_some());
 }
+
+#[test]
+fn the_editor_lists_the_state_colours() {
+    let listed: Vec<&str> = GROUPS
+        .iter()
+        .flat_map(|g| g.tokens.iter().map(|t| t.key))
+        .collect();
+    for key in [
+        "selection_background",
+        "scrollbar_thumb",
+        "scrollbar_thumb_hover",
+        "scrollbar_track",
+        "danger_hover",
+        "danger_soft_hover",
+        "success_hover",
+        "link_hover",
+        "call_ring_inner",
+        "call_ring_outer",
+        "on_accent_divider",
+        "titlebar_control_background",
+        "call_mark_background",
+        "clip_thumb_glow",
+        "marker",
+    ] {
+        assert!(listed.contains(&format!("parla.{key}").as_str()), "{key}");
+    }
+}
