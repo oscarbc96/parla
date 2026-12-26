@@ -746,7 +746,7 @@ pub struct RootView {
     /// Observers of the background workspaces: they redraw the rail only when
     /// a badge (mentions, unread, expired, lean) changes.
     rail_subs: Vec<Subscription>,
-    rail_marks: std::collections::HashMap<WorkspaceKey, (u32, bool, bool, bool, bool)>,
+    rail_marks: std::collections::HashMap<WorkspaceKey, (u32, bool, bool, bool, bool, bool)>,
     /// Per-workspace `accent` colours, read again when the settings change.
     rail_accents: Option<(
         u64,
@@ -1303,6 +1303,7 @@ impl RootView {
                 continue;
             }
             let sub = cx.observe(&session, move |this, session, cx| {
+                let synced = session.read(cx).synced();
                 let s = session.read(cx).state();
                 let t = s.totals();
                 let marks = (
@@ -1314,6 +1315,8 @@ impl RootView {
                         .as_ref()
                         .and_then(|me| s.dnd.get(me))
                         .is_some_and(|d| d.active(components::now_secs(cx))),
+                    // The rail takes its baseline when the sync ends.
+                    synced,
                 );
                 if this.rail_marks.insert(key.clone(), marks) != Some(marks) {
                     cx.notify();
@@ -7228,15 +7231,12 @@ impl Render for RootView {
                     }),
                 }
             });
-        // Unread counts that arrive with a workspace's first load are not news.
+        // What a sync brings is not news: the gate the sidebar uses too.
         let loaded: Vec<WorkspaceKey> = {
             let w = self.workspaces.read(cx);
             w.accounts()
                 .iter()
-                .filter(|a| {
-                    w.session(&a.key)
-                        .is_some_and(|s| !s.read(cx).state().conversations.is_empty())
-                })
+                .filter(|a| w.session(&a.key).is_some_and(|s| s.read(cx).synced()))
                 .map(|a| a.key.clone())
                 .collect()
         };

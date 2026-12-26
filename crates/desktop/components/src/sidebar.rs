@@ -263,8 +263,9 @@ struct RowBadges {
     shared: Option<SharedString>,
 }
 
-/// The moving parts of a conversation row, each its own view so its frames
-/// repaint it alone. Made in `refresh`; a row without one is drawn plain.
+/// The moving parts of a conversation row, each its own view. The rows are in
+/// a `uniform_list`, so the sidebar draws again for the length of a run. Made
+/// in `refresh`; a row without one is drawn plain.
 #[derive(Default)]
 struct RowMotion {
     badge: Option<Entity<BadgeMotion>>,
@@ -661,6 +662,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     badges: Vec<RowBadges>,
     /// The rows that are moving.
     motion: HashMap<RowKey, RowMotion>,
+    /// Whether the source was synced at the last look.
+    synced: bool,
     /// The section header under the pointer: it shows its "+".
     hovered_section: Option<SidebarSection>,
     /// One focus handle per section header (a tab stop; its "+" shows while
@@ -875,6 +878,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let connection = session.read(cx).connection(cx);
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
+        let synced = session.read(cx).synced();
         let mut this = Self {
             session,
             rows,
@@ -891,6 +895,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             texts: Vec::new(),
             badges: Vec::new(),
             motion: HashMap::new(),
+            synced,
             hovered_section: None,
             section_focus: SidebarSection::ALL
                 .iter()
@@ -1000,8 +1005,6 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         })
     }
 
-    /// How many times the sidebar has rendered (a test hook: it must not grow
-    /// while the list is idle).
     /// The mention badge of `id` while it moves.
     pub fn badge_motion(&self, id: &ConversationId) -> Option<Entity<BadgeMotion>> {
         self.moving(id).find_map(|m| m.badge.clone())
@@ -1012,6 +1015,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.moving(id).find_map(|m| m.label.clone())
     }
 
+    /// How many times the sidebar has rendered (a test hook: it must not grow
+    /// while the list is idle).
     pub fn renders(&self) -> usize {
         self.renders
     }
@@ -1294,6 +1299,10 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let paused = self.session.read(cx).paused_label(cx);
         let density = crate::density::current(cx);
         let (show_unreads, sort) = self.session.read(cx).sidebar_options(cx);
+        // News only between two looks at a synced source: the look that first
+        // finds it synced brings what the sync brought.
+        let synced = self.session.read(cx).synced();
+        let news = std::mem::replace(&mut self.synced, synced) && synced;
         if rows == self.rows
             && density == self.density
             && show_unreads == self.show_unreads
@@ -1330,7 +1339,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let shown = self.shown_unreads();
         self.rows = rows;
         self.rebuild_texts(cx);
-        self.start_motion(shown, cx);
+        self.start_motion(shown, news, cx);
         if let Some(was) = cursor_was {
             self.cursor_row = self.relocate_cursor(was, cursor_section_was);
         }
@@ -1358,11 +1367,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             .collect()
     }
 
-    /// Starts what the new rows changed against `shown`. A row that was not
-    /// listed before (startup, a new conversation) is drawn as it is.
-    fn start_motion(&mut self, shown: HashMap<RowKey, (u32, bool)>, cx: &mut App) {
+    /// Starts what the new rows changed against `shown`, when that is `news`
+    /// (see [`SidebarSource::synced`]). A row that was not listed before (a
+    /// new conversation) is drawn as it is.
+    fn start_motion(&mut self, shown: HashMap<RowKey, (u32, bool)>, news: bool, cx: &mut App) {
         let mut running = std::mem::take(&mut self.motion);
-        if crate::motion::still(cx) {
+        if !news || crate::motion::still(cx) {
             return;
         }
         let now = crate::now_secs(cx);

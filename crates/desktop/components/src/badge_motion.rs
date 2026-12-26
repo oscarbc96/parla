@@ -1,10 +1,11 @@
 //! Unread badges and sidebar rows move (`docs/design/motion.md`). Each moving
-//! badge or label is its own small view, so its animation frames repaint it
-//! alone, not the sidebar or the window around it. A view is made when the
+//! badge or label is its own small view. The sidebar rows sit in a
+//! `uniform_list`, which GPUI Fast cannot splice a nested view into, so the
+//! sidebar draws again for the length of a run. A view is made when the
 //! state changes, never under [`crate::motion::still`], and is dropped at the
 //! next change after it ends; a row without one draws the plain element.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use gpui::{
@@ -235,8 +236,8 @@ impl Render for BadgeMotion {
                     .base(cx)
                     .opacity(1.0 - t)
                     .when(self.look != Look::RailBar, |d| d.child(self.old.clone()));
-                // Gone: it leaves the row's layout too.
-                if done { div() } else { el }
+                // Gone: out of flow, so it holds no gap in the row either.
+                if done { div().absolute() } else { el }
             }
             BadgeChange::Count => self.base(cx).child(
                 div()
@@ -401,7 +402,8 @@ pub struct RailMotion {
 
 impl RailMotion {
     /// Starts what changed since the last call. A workspace seen for the
-    /// first time, or not yet `loaded`, is drawn as it is.
+    /// first time, or not `loaded` (its sync is not done), is drawn as it is.
+    /// One that is gone is forgotten.
     pub fn sync(
         &mut self,
         items: &[RailItem],
@@ -409,6 +411,17 @@ impl RailMotion {
         cx: &mut App,
     ) {
         let still = crate::motion::still(cx);
+        let listed: HashSet<&WorkspaceKey> = items
+            .iter()
+            .flat_map(|item| match item {
+                RailItem::Workspace(w) => std::slice::from_ref(w),
+                RailItem::Org { children, .. } => children,
+            })
+            .map(|w| &w.key)
+            .collect();
+        self.seen.retain(|k, _| listed.contains(k));
+        self.badges.retain(|k, _| listed.contains(k));
+        self.bars.retain(|k, _| listed.contains(k));
         for item in items {
             match item {
                 RailItem::Workspace(w) => self.tile(w, loaded, still, cx),
@@ -429,6 +442,9 @@ impl RailMotion {
         cx: &mut App,
     ) {
         if !loaded(&w.key) {
+            self.seen.remove(&w.key);
+            self.badges.remove(&w.key);
+            self.bars.remove(&w.key);
             return;
         }
         let now = (w.mentions, w.unread, w.active);
