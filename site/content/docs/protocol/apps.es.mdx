@@ -128,7 +128,8 @@ content, updated }` para quien llama (su propia vista, si no la por defecto, si 
 - **Atajos (`bot_shortcuts`).** Un bot registra con `POST /shortcuts` `{
 id, kind, name, description?, bot? }` (`kind` `global` o `message`; `id` de 1
   a 64 de `a-z`, `0-9`, `_`, `-`, `.`; `name` como máximo 40; `description` como máximo
-  100; ámbito `commands`; un propietario o administrador nombra `bot`; como máximo 20 por bot;
+  100; ámbito `commands`; el propietario del bot, o un administrador con el
+  ámbito `admin`, nombra `bot`; como máximo 20 por bot;
   `409` para un id duplicado), elimina con `DELETE /shortcuts/{bot}/{id}`
   (`204`), y todo el mundo lista con `GET /shortcuts` (`{ items: [{ bot, id,
 kind, name, description }] }`). El evento `shortcuts_changed` (al
@@ -146,8 +147,9 @@ kind, name, description }] }`). El evento `shortcuts_changed` (al
 
 **Reglas de seguridad (aditivas, tercera ronda).** El bot de una integración solo obtiene tokens
 mediante el intercambio OAuth, con ámbitos nunca más amplios que los concedidos:
-las personas no pueden emitir ni rotar sus tokens (`403`). Solo un administrador o el
-instalador original reinstala una integración, y solo un administrador amplía sus ámbitos. Un código
+las personas no pueden emitir ni rotar sus tokens (`403`). Solo quien
+instaló una integración la reinstala, y solo un administrador amplía los ámbitos de
+la suya. Un código
 canjeado dos veces revoca el token que emitió. `/workspaces/{w}/integrations/...`
 necesita el ámbito `admin` en un token de acceso personal, y una sesión lo necesita
 para lo que no es de su miembro ([§5.3](/es/docs/protocol/authentication/#scopes)) (y también aprobar o
@@ -184,6 +186,12 @@ ca } }`) dan a cada ámbito una descripción llana de una línea en los tres idi
   se rechaza). La aprueba un administrador del espacio de trabajo, o cualquier miembro cuando
   el permiso `install_integrations` ([§11](/es/docs/protocol/administration/), por defecto `admins`) es `members`;
   quien no puede ve la negativa y la redirección lleva `error=access_denied`.
+  Una app que instaló otro miembro no se aprueba aquí, sea cual sea el rol de la
+  persona: la página (`403`) lo dice sin nombrar a ese miembro. O bien la reinstala
+  quien la instaló, o bien un administrador la desinstala con el ámbito `admin`
+  (`DELETE /integrations/{id}`) y la instala de nuevo. Una instalación nueva es un
+  bot nuevo, con otro id: el bot anterior ha salido de sus conversaciones, y sus
+  comandos, atajos y suscripciones desaparecen.
   La aprobación redirige con `code`, `state` e `iss`; la denegación, con
   `error=access_denied`.
 - **Instalación.** `POST /oauth/token` con `grant_type=authorization_code`,
@@ -194,7 +202,7 @@ ca } }`) dan a cada ámbito una descripción llana de una línea en los tres idi
   los ámbitos concedidos y la fila de la instalación. El secreto se compara
   en tiempo constante; un secreto incorrecto es `401 invalid_client`. La respuesta es `{
 access_token, token_type: "Bearer", scope, workspace, bot, installation }`
-  sin token de refresco. Una segunda aprobación del mismo cliente reemplaza el
+  sin token de refresco. Una segunda aprobación de la misma persona reemplaza el
   token y los ámbitos del mismo bot.
 - **Gestión.** `GET /integrations` lista `{ items: [{ id, client, name, bot,
 scopes, installed_by, created }] }` para los administradores (un miembro ve

@@ -93,6 +93,7 @@ async fn who_of(
     w: &str,
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
+    let admin = auth.has_scope("admin");
     let Authed { org, principal } = auth;
     // A guest's membership may end on a date: the socket ends with it.
     let member_expires_us = {
@@ -113,6 +114,7 @@ async fn who_of(
         device: principal.device_id,
         expires_us: principal.expires_us,
         scope,
+        admin,
     };
     Ok((org, who))
 }
@@ -215,6 +217,8 @@ struct Who {
     device: String,
     expires_us: Option<u64>,
     scope: Option<String>,
+    /// The session or token holds the `admin` scope.
+    admin: bool,
 }
 
 async fn run(
@@ -231,6 +235,7 @@ async fn run(
         device,
         expires_us,
         scope,
+        admin,
     } = who;
     let keepalive = Duration::from_secs(st.config.limits.keepalive_s.max(1));
     let dead_after = keepalive.mul_f64(2.5);
@@ -264,6 +269,7 @@ async fn run(
         user.clone(),
         device.clone(),
         scope.clone(),
+        admin,
         head0,
     );
     if member_expires_us.is_some() {
@@ -326,7 +332,7 @@ async fn run(
             let page = blocking(&storage, move |s| {
                 let page = s.events_after(&w, &u, cur, page_size)?;
                 // A token's socket is replayed what its scopes cover only.
-                let frames = match &sc {
+                let mut frames = match &sc {
                     Some(sc) => {
                         let rows: Vec<_> = page
                             .events
@@ -338,6 +344,9 @@ async fn run(
                     }
                     None => s.frames(&w, &u, &page.events)?,
                 };
+                if !admin {
+                    sql(s).unscoped_policies(&w, &u, &mut frames)?;
+                }
                 Ok::<_, crate::store::StoreError>((page.last_seq, page.has_more, frames))
             })
             .await;
