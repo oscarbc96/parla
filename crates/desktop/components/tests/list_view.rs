@@ -99,6 +99,23 @@ fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     redraw(vcx);
 }
 
+/// A row's hover colour is there on the first frame and asks for no other.
+#[gpui::test]
+fn a_row_hover_colour_changes_at_once(cx: &mut TestAppContext) {
+    let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    let at = vcx.debug_bounds("list-check-on").expect("a row").center();
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
+    assert!(!crate::common::painted_under(vcx, at, hover));
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(crate::common::painted_under(vcx, at, hover));
+    assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0);
+}
+
 #[gpui::test]
 fn it_shows_the_rows_of_the_list(cx: &mut TestAppContext) {
     let (view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);

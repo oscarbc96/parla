@@ -850,8 +850,6 @@ fn bind_timeline_keys(vcx: &mut gpui::VisualTestContext) {
     vcx.run_until_parked();
 }
 
-/// The floating bar on the pointer's row: React, Reply in thread, Save for
-/// later and More. More opens the actions menu, and the bar stays there.
 /// Whether the hover bar's ground is painted in full.
 fn hover_bar_painted(vcx: &mut gpui::VisualTestContext) -> bool {
     let b = vcx
@@ -893,7 +891,16 @@ fn pass(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
 #[gpui::test]
 fn the_hover_bar_fades_in_once_the_pointer_settles(cx: &mut TestAppContext) {
     let vcx = hover_first_row(cx);
-    assert!(!hover_bar_painted(vcx), "not before the pointer settles");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "not before the pointer settles"
+    );
+    assert_eq!(
+        vcx.update(|w, cx| w.simulate_next_frame(cx)),
+        0,
+        "the delay draws no frames"
+    );
     pass(vcx, themes::metrics::DURATION_FAST);
     pass(vcx, themes::metrics::DURATION_FAST * 2);
     assert!(hover_bar_painted(vcx));
@@ -916,6 +923,8 @@ fn the_hover_bar_shows_at_once_when_frozen(cx: &mut TestAppContext) {
     crate::common::assert_no_frames(vcx);
 }
 
+/// The floating bar on the pointer's row: React, Reply in thread, Save for
+/// later and More. More opens the actions menu, and the bar stays there.
 #[gpui::test]
 fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppContext) {
     let mine = m("2000000.000001", "u1");
@@ -929,7 +938,7 @@ fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppCont
         "no bar until the row is hovered"
     );
     vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-    vcx.run_until_parked();
+    common::rest(vcx);
     assert!(
         vcx.debug_bounds("message-hover-bar-2000000.000001")
             .is_some()
@@ -984,8 +993,7 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
         .find(|b| b.top() < px(800.))
         .expect("a row high in the window");
     vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
-    vcx.run_until_parked();
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    common::rest(vcx);
     let more = vcx.debug_bounds("message-more").expect("More is drawn");
     for open in [true, false, true] {
         vcx.simulate_click(more.center(), gpui::Modifiers::none());
@@ -1003,6 +1011,101 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+/// Sweeping down ten rows without resting on one draws no bar and asks for no
+/// animation frame; nor does a row the pointer left during its delay.
+#[gpui::test]
+fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, n_msgs(40), false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let rows: Vec<_> = (0..40)
+        .filter_map(|i| {
+            let ts = format!("{}.000001", 1_000_000 + i * 600);
+            let row = vcx.debug_bounds(format!("timeline-row-{ts}").leak())?;
+            (row.top() >= px(0.) && row.bottom() <= px(1400.)).then_some((ts, row))
+        })
+        .take(10)
+        .collect();
+    assert_eq!(rows.len(), 10);
+    for (ts, row) in &rows {
+        vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0, "{ts}");
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_FAST / 4);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0, "{ts}");
+        assert!(
+            vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+                .is_none(),
+            "no bar during the delay"
+        );
+    }
+    vcx.simulate_mouse_move(point(px(0.), px(0.)), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    for (ts, _) in &rows {
+        assert!(
+            vcx.debug_bounds(format!("message-hover-bar-{ts}").leak())
+                .is_none(),
+            "the delay ended with the pointer"
+        );
+    }
+    crate::common::assert_no_frames(vcx);
+}
+
+/// Opens the More menu of the settled bar, closes it with `close` while the
+/// pointer is on the row, and checks the next frame.
+fn closing_the_menu_keeps_the_bar(
+    cx: &mut TestAppContext,
+    close: impl FnOnce(&Entity<Timeline<Src>>, &mut gpui::VisualTestContext, gpui::Point<gpui::Pixels>),
+) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine], false, every_capability());
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    common::rest(vcx);
+    let more = vcx.debug_bounds("message-more").expect("More is drawn");
+    vcx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    common::rest(vcx);
+    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    close(&view, vcx, more.center());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("message-actions").is_none(), "menu closed");
+    assert!(hover_bar_painted(vcx), "the bar stays in full");
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn escape_on_the_menu_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    closing_the_menu_keeps_the_bar(cx, |_, vcx, _| vcx.simulate_keystrokes("escape"));
+}
+
+#[gpui::test]
+fn a_second_click_on_more_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    closing_the_menu_keeps_the_bar(cx, |_, vcx, more| {
+        vcx.simulate_click(more, gpui::Modifiers::none())
+    });
+}
+
+#[gpui::test]
+fn choosing_an_action_keeps_the_hover_bar(cx: &mut TestAppContext) {
+    closing_the_menu_keeps_the_bar(cx, |view, vcx, _| {
+        view.update_in(vcx, |t, w, cx| {
+            let id = t.menu_open_for().expect("the menu's message").clone();
+            t.run_action(components::MessageAction::Save, id, w, cx);
+        })
+    });
 }
 
 fn right_click(vcx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
