@@ -407,7 +407,8 @@ In a relay call (C-5c):
   `CVPixelBuffer` (`calls::video::PixelSurface`), the window paints it as a
   surface and the GPU's shader converts it, so no pixel is touched on the
   CPU. That shader knows BT.601 only, so the decoder has VideoToolbox bring a
-  stream tagged BT.709 to BT.601 first. The self view copies its I420 frame
+  stream tagged BT.709 to BT.601 first. If VideoToolbox
+  refuses, such a stream is converted on the CPU with its own matrix. The self view copies its I420 frame
   into a pooled buffer of the same kind. Elsewhere, or when no buffer can be
   made, `I420Frame::to_bgra` converts on the CPU in a loop the compiler
   vectorises; the window turns that buffer into the tile's image without a

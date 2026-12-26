@@ -99,6 +99,17 @@ impl I420Frame {
     /// once into full-width rows, so the pixel loop has no index arithmetic or
     /// bounds checks and compiles to SIMD.
     pub fn to_bgra(&self) -> BgraFrame {
+        self.convert([409, 100, 208, 516])
+    }
+
+    /// [`to_bgra`](Self::to_bgra) for samples made with the BT.709 matrix.
+    #[cfg(target_os = "macos")]
+    pub(super) fn bt709_to_bgra(&self) -> BgraFrame {
+        self.convert([459, 55, 136, 541])
+    }
+
+    /// `[red from V, green from U, green from V, blue from U]`, times 256.
+    fn convert(&self, [rv, gu, gv, bu]: [i32; 4]) -> BgraFrame {
         let (w, h) = (self.width as usize, self.height as usize);
         let mut data = vec![0u8; w * h * 4];
         let mut chroma = vec![[0i32; 2]; w * 3 / 2];
@@ -117,9 +128,9 @@ impl I420Frame {
             for (((r, g), b), (&u, &v)) in terms.zip(u.iter().zip(v)) {
                 let d = i32::from(u) - 128;
                 let e = i32::from(v) - 128;
-                *r = [409 * e + 128; 2];
-                *g = [-100 * d - 208 * e + 128; 2];
-                *b = [516 * d + 128; 2];
+                *r = [rv * e + 128; 2];
+                *g = [-gu * d - gv * e + 128; 2];
+                *b = [bu * d + 128; 2];
             }
             let (red, green, blue) = (
                 red.as_flattened(),

@@ -38,6 +38,7 @@ use objc2_core_video::{
     CVPixelBufferGetPixelFormatType, CVPixelBufferGetPlaneCount, CVPixelBufferGetWidth,
     CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
     CVPixelBufferUnlockBaseAddress, kCVImageBufferYCbCrMatrix_ITU_R_601_4,
+    kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey,
     kCVPixelBufferIOSurfacePropertiesKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8Planar,
     kCVPixelFormatType_420YpCbCr8PlanarFullRange, kCVReturnSuccess,
@@ -146,8 +147,9 @@ fn iosurface_attributes() -> CFRetained<CFDictionary<CFType, CFType>> {
 
 /// Has the decoder deliver BT.601, the matrix the renderer and
 /// [`I420Frame::to_bgra`] know: a stream tagged BT.709 is converted while the
-/// decoder writes its output.
-fn deliver_bt601(session: &VTDecompressionSession) {
+/// decoder writes its output. False when the system refuses, and a BT.709
+/// stream then keeps its own matrix.
+fn deliver_bt601(session: &VTDecompressionSession) -> bool {
     // SAFETY: framework constants.
     let (key, matrix_key, bt601) = unsafe {
         (
@@ -161,8 +163,22 @@ fn deliver_bt601(session: &VTDecompressionSession) {
     let transfer = CFDictionary::<CFType, CFType>::from_slices(&keys, &values);
     let status = set_property(session, key, Some(as_cf_dictionary(&transfer)));
     if status != 0 {
-        tracing::debug!(status, "the decoder keeps the stream's colour matrix");
+        tracing::warn!(status, "the decoder keeps the stream's colour matrix");
     }
+    status == 0
+}
+
+/// Whether the picture says its samples are BT.709.
+fn tagged_bt709(buffer: &CVPixelBuffer) -> bool {
+    // SAFETY: framework constants, and no attachment mode is asked for.
+    let (matrix, bt709) = unsafe {
+        (
+            buffer.attachment(kCVImageBufferYCbCrMatrixKey, ptr::null_mut()),
+            kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+        )
+    };
+    let bt709: &CFType = bt709;
+    matrix.is_some_and(|m| *m == *bt709)
 }
 
 fn force_keyframe_properties() -> CFRetained<CFDictionary<CFType, CFType>> {
@@ -995,6 +1011,11 @@ pub struct VtDecoder {
     sps: Option<Vec<u8>>,
     pps: Option<Vec<u8>>,
     sink: Box<DecodeSink>,
+    /// The session converts every stream to BT.601.
+    delivers_bt601: bool,
+    /// Stands in for a system that refuses that conversion.
+    #[cfg(test)]
+    refuse_bt601: bool,
 }
 
 // SAFETY: the decoder is created on, and used only from, the one video
@@ -1010,6 +1031,9 @@ impl VtDecoder {
             sps: None,
             pps: None,
             sink: Box::new(DecodeSink::new()),
+            delivers_bt601: false,
+            #[cfg(test)]
+            refuse_bt601: false,
         }
     }
 
@@ -1094,7 +1118,11 @@ impl VtDecoder {
         };
         // SAFETY: a fresh +1 session returned by the call above.
         let session = unsafe { CFRetained::from_raw(session) };
-        deliver_bt601(&session);
+        #[cfg(test)]
+        let refused = self.refuse_bt601;
+        #[cfg(not(test))]
+        let refused = false;
+        self.delivers_bt601 = !refused && deliver_bt601(&session);
         self.session = Some(session);
         self.format = Some(format);
         self.parameter_sets = Some((sps, pps));
@@ -1200,6 +1228,12 @@ impl VideoDecoder for VtDecoder {
         let Some(buffer) = self.decode_buffer(annexb)? else {
             return Ok(None);
         };
+        // The renderer's shader knows only BT.601.
+        if !self.delivers_bt601 && tagged_bt709(&buffer.0) {
+            return Ok(Some(
+                pixel_buffer_to_i420(&buffer.0)?.bt709_to_bgra().into(),
+            ));
+        }
         if let Some(surface) = PixelSurface::new(buffer.0.clone()) {
             return Ok(Some(surface.into()));
         }
@@ -1280,14 +1314,8 @@ mod tests {
         }
     }
 
-    /// Encodes one flat colour, tagged with `matrix` when given, and returns
-    /// what the window paints for it as video-range Y, U, V.
-    fn painted_yuv(yuv: [u8; 3], matrix: Option<&CFString>) -> [i32; 3] {
-        let (w, h) = (W as usize, H as usize);
-        let mut data = vec![yuv[0]; w * h];
-        data.extend(vec![yuv[1]; w * h / 4]);
-        data.extend(vec![yuv[2]; w * h / 4]);
-        let frame = I420Frame::new(W, H, 0, data).unwrap();
+    /// One flat colour as an H.264 keyframe, tagged with `matrix` when given.
+    fn keyframe(yuv: [u8; 3], matrix: Option<&CFString>) -> Vec<u8> {
         let mut encoder = VtEncoder::new(settings(W, H, 15)).expect("encoder");
         if let Some(matrix) = matrix {
             // SAFETY: a framework constant.
@@ -1295,9 +1323,16 @@ mod tests {
             let status = set_property(&*encoder.session, key, Some(matrix));
             assert_eq!(status, 0, "tag the stream");
         }
-        let encoded = encoder.encode(&frame, 1, true).unwrap().expect("a picture");
+        let encoded = encoder.encode(&flat(yuv), 1, true).unwrap();
+        encoded.expect("a picture").data
+    }
+
+    /// The middle of the surface `annexb` is painted from, as video-range
+    /// Y, U, V.
+    fn painted_surface(annexb: &[u8]) -> [i32; 3] {
+        let (w, h) = (W as usize, H as usize);
         let picture = VtDecoder::new()
-            .decode_picture(&encoded.data)
+            .decode_picture(annexb)
             .unwrap()
             .expect("a frame");
         assert_eq!((picture.width, picture.height), (W, H));
@@ -1323,7 +1358,94 @@ mod tests {
             [235, 128, 128],
             [16, 128, 128],
         ] {
-            assert_close(painted_yuv(yuv, None), yuv.map(i32::from), "untagged");
+            assert_close(
+                painted_surface(&keyframe(yuv, None)),
+                yuv.map(i32::from),
+                "untagged",
+            );
+        }
+    }
+
+    fn flat(yuv: [u8; 3]) -> I420Frame {
+        let (w, h) = (W as usize, H as usize);
+        let mut data = vec![yuv[0]; w * h];
+        data.extend(vec![yuv[1]; w * h / 4]);
+        data.extend(vec![yuv[2]; w * h / 4]);
+        I420Frame::new(W, H, 0, data).unwrap()
+    }
+
+    #[test]
+    fn a_stream_flagged_full_range_is_painted_in_its_own_colours() {
+        for yuv in [
+            [81, 90, 240],
+            [145, 54, 34],
+            [41, 240, 110],
+            [235, 128, 128],
+            [16, 128, 128],
+        ] {
+            let encoder = VtEncoder::new(settings(W, H, 15)).expect("encoder");
+            // The pool's buffers are full range, and so is the stream then.
+            let picture = surface::SurfacePool::default().picture(&flat(yuv)).unwrap();
+            let crate::frames::FramePixels::Surface(input) = picture.pixels else {
+                panic!("the pool makes surfaces");
+            };
+            let mut info = VTEncodeInfoFlags(0);
+            // SAFETY: a live session and pixel buffer, valid times and flags.
+            let status = unsafe {
+                encoder.session.encode_frame(
+                    &input.into_buffer(),
+                    CMTime::new(1, 15),
+                    CMTime::new(1, 15),
+                    None,
+                    ptr::null_mut(),
+                    &mut info,
+                )
+            };
+            assert_eq!(status, 0);
+            // SAFETY: a live session; a non-numeric time completes every frame.
+            assert_eq!(
+                unsafe { encoder.session.complete_frames(CMTime::new(0, 0)) },
+                0
+            );
+            let data = encoder.sink.take().expect("a picture").unwrap().data;
+
+            let mut decoder = VtDecoder::new();
+            decoder.decode_picture(&data).unwrap().expect("a frame");
+            // SAFETY: a live format description and a framework constant.
+            let flag = unsafe {
+                decoder
+                    .format
+                    .as_ref()
+                    .unwrap()
+                    .extension(objc2_core_media::kCMFormatDescriptionExtension_FullRangeVideo)
+            };
+            let yes: &CFType = CFBoolean::new(true);
+            assert!(flag.is_some_and(|f| *f == *yes), "flagged full range");
+
+            assert_close(painted_surface(&data), yuv.map(i32::from), "full range");
+        }
+    }
+
+    #[test]
+    fn a_bt709_stream_the_system_will_not_convert_is_converted_on_the_cpu() {
+        // SAFETY: a framework constant.
+        let bt709 = unsafe { kCVImageBufferYCbCrMatrix_ITU_R_709_2 };
+        for (yuv, rgb) in [
+            ([63, 102, 240], [255, 0, 0]),
+            ([173, 42, 26], [0, 255, 0]),
+            ([32, 240, 118], [0, 0, 255]),
+        ] {
+            let mut decoder = VtDecoder::new();
+            decoder.refuse_bt601 = true;
+            let picture = decoder.decode_picture(&keyframe(yuv, Some(bt709))).unwrap();
+            let crate::frames::FramePixels::Bgra(bgra) = picture.expect("a frame").pixels else {
+                panic!("a surface would be painted as BT.601");
+            };
+            let middle = ((H / 2 * W + W / 2) * 4) as usize;
+            let [b, g, r] = [0, 1, 2].map(|i| i32::from(bgra[middle + i]));
+            let got = [r, g, b];
+            let off = got.iter().zip(rgb).map(|(a, b)| (a - b).abs()).max();
+            assert!(off <= Some(6), "got {got:?}, want {rgb:?}");
         }
     }
 
@@ -1332,13 +1454,13 @@ mod tests {
         // Pure red, green and blue in BT.709, and the same in BT.601, which is
         // what the window converts from.
         // SAFETY: a framework constant.
-        let bt709 = unsafe { objc2_core_video::kCVImageBufferYCbCrMatrix_ITU_R_709_2 };
+        let bt709 = unsafe { kCVImageBufferYCbCrMatrix_ITU_R_709_2 };
         for (hd, sd) in [
             ([63, 102, 240], [81, 90, 240]),
             ([173, 42, 26], [145, 54, 34]),
             ([32, 240, 118], [41, 240, 110]),
         ] {
-            assert_close(painted_yuv(hd, Some(bt709)), sd, "BT.709");
+            assert_close(painted_surface(&keyframe(hd, Some(bt709))), sd, "BT.709");
         }
     }
 
