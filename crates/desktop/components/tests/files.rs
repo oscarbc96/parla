@@ -721,6 +721,21 @@ fn preview_bounds(
     w: u32,
     h: u32,
 ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let (card, preview) = drawn_preview(cx, f, w, h, 2.0);
+    (card, preview.expect("preview fills"))
+}
+
+/// The same on a display of `scale`; no preview bounds when it does not fill.
+fn drawn_preview(
+    cx: &mut TestAppContext,
+    f: FileRef,
+    w: u32,
+    h: u32,
+    scale: f32,
+) -> (
+    gpui::Bounds<gpui::Pixels>,
+    Option<gpui::Bounds<gpui::Pixels>>,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_path_buf();
     cx.update(|cx| {
@@ -731,6 +746,7 @@ fn preview_bounds(
         ))
     });
     let (view, _d, mut vcx) = timeline_view(cx, vec![f]);
+    vcx.simulate_scale_factor_change(scale);
     view.update(&mut vcx, |t, cx| {
         t.set_inline_images(InlineImages::Always, cx)
     });
@@ -741,7 +757,7 @@ fn preview_bounds(
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     (
         vcx.debug_bounds("file-card-F1").expect("card"),
-        vcx.debug_bounds("media-fill").expect("preview fills"),
+        vcx.debug_bounds("media-fill"),
     )
 }
 
@@ -762,4 +778,34 @@ fn a_wide_image_preview_fills_the_card_width_and_keeps_its_aspect(cx: &mut TestA
     let (card, preview) = preview_bounds(cx, file(FileKind::Image), 720, 200);
     assert_eq!(preview.size.width, content_width(card));
     assert_eq!(preview.size.height, gpui::px(100.0));
+}
+
+/// A picture much taller than the card is wide enough to fill it, however
+/// far the decode shrinks it.
+fn assert_fills(cx: &mut TestAppContext, w: u32, h: u32, scale: f32) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), w, h, scale);
+    let preview = preview.expect("preview fills");
+    assert_eq!(preview.size.width, content_width(card));
+    assert_eq!(preview.size.height, themes::metrics::LAYOUT_MEDIA_HEIGHT);
+}
+
+#[gpui::test]
+fn a_phone_screenshot_preview_fills_the_card_at_scale_1(cx: &mut TestAppContext) {
+    assert_fills(cx, 1080, 2340, 1.0);
+}
+
+#[gpui::test]
+fn a_small_phone_thumbnail_preview_fills_the_card_at_scale_1(cx: &mut TestAppContext) {
+    assert_fills(cx, 443, 960, 1.0);
+}
+
+#[gpui::test]
+fn a_very_tall_picture_preview_fills_the_card_at_scale_2(cx: &mut TestAppContext) {
+    assert_fills(cx, 1000, 5000, 2.0);
+}
+
+#[gpui::test]
+fn a_small_picture_preview_keeps_its_size(cx: &mut TestAppContext) {
+    let (_, preview) = drawn_preview(cx, file(FileKind::Image), 300, 200, 1.0);
+    assert_eq!(preview, None);
 }
