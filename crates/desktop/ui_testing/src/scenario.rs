@@ -7080,7 +7080,10 @@ fn list_view() -> Scenario {
     );
     s.provider.add_member(member("U1", "Ana Reyes"));
     s.provider.add_member(member("U2", "Ben Okafor"));
-    s.list = Some(domain::test_support::sample_list("L1"));
+    let mut list = domain::test_support::sample_list("L1");
+    // The list is shared in `#general`, so the header names it.
+    list.channel = Some(cid("C1"));
+    s.list = Some(list);
     s
 }
 

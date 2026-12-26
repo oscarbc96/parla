@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use domain::{ColumnKind, FileId, ListCell, ListColumn, ListDoc, ListRow, UserId};
+use domain::{
+    ChoiceTone, ColumnKind, ColumnRole, ConversationId, FileId, ListCell, ListColumn, ListDoc,
+    ListRow, UserId,
+};
 use serde_json::Value;
 use slack_api::{ListColumnDef, ListField, ListInfo, ListRecord, ListView};
 
@@ -19,6 +22,36 @@ fn column_kind(kind: &str) -> ColumnKind {
         "link" => ColumnKind::Link,
         _ => ColumnKind::Other,
     }
+}
+
+/// What a Slack column means beyond its type.
+fn column_role(kind: &str) -> ColumnRole {
+    match kind {
+        "todo_due_date" => ColumnRole::Due,
+        "todo_completed" => ColumnRole::Done,
+        _ => ColumnRole::Plain,
+    }
+}
+
+/// The tone of a Slack choice colour; colours the theme has no token for
+/// stay neutral.
+fn tone(color: &str) -> ChoiceTone {
+    match color {
+        "green" => ChoiceTone::Success,
+        "yellow" | "orange" => ChoiceTone::Warning,
+        "red" => ChoiceTone::Danger,
+        "blue" => ChoiceTone::Info,
+        _ => ChoiceTone::Neutral,
+    }
+}
+
+fn tones(def: &ListColumnDef) -> Vec<(Arc<str>, ChoiceTone)> {
+    def.options
+        .choices
+        .iter()
+        .map(|c| (c.label.as_str().into(), tone(&c.color)))
+        .filter(|(_, t)| *t != ChoiceTone::Neutral)
+        .collect()
 }
 
 /// The columns to show, in order: those the all-items view shows, else the
@@ -268,9 +301,12 @@ pub(crate) fn map_list(
                 id: d.id.as_str().into(),
                 name: d.name.as_str().into(),
                 kind: column_kind(&d.kind),
+                role: column_role(&d.kind),
+                tones: tones(d),
             })
             .collect(),
         rows: records.iter().map(|r| row(&cols, r)).collect(),
+        channel: info.channel.as_deref().map(|c| ConversationId(c.into())),
         web_url: info.permalink.as_deref().map(Arc::from),
         truncated,
     }

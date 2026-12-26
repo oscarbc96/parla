@@ -198,6 +198,17 @@ impl Workspaces {
         }
     }
 
+    /// The name menus and window titles give `key`: the account's, else its
+    /// id; `None` for a workspace with no account.
+    pub fn display_name(&self, key: &WorkspaceKey) -> Option<gpui::SharedString> {
+        let a = self.accounts.iter().find(|a| &a.key == key)?;
+        Some(if a.name.is_empty() {
+            a.key.id.0.clone().into()
+        } else {
+            a.name.to_string().into()
+        })
+    }
+
     /// Whether `id` is a main window (not Settings, a pop-out or a call window).
     pub fn is_main_window(&self, id: gpui::WindowId) -> bool {
         self.window_index(id).is_some()

@@ -43,6 +43,9 @@ impl TimelineSource for Src {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
+    fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
+        self.state.conversations.get(id)
+    }
 }
 
 impl ListSource for Src {
@@ -72,6 +75,10 @@ fn open(
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("U1"), member("U1", "Ann"));
     state.members.insert(uid("U2"), member("U2", "Bob"));
+    state.conversations.insert(
+        ConversationId("C1".into()),
+        domain::test_support::conv("C1", "general"),
+    );
     let reads = Rc::new(RefCell::new(0));
     let r = reads.clone();
     let src = cx.new(move |_| Src {
@@ -239,4 +246,29 @@ fn a_date_near_today_reads_as_a_word(cx: &mut TestAppContext) {
     l.rows[0].cells[2] = domain::ListCell::Date(today.to_string().into());
     let (_, _, vcx) = open(cx, vec![Ok(l)]);
     assert!(vcx.debug_bounds("list-date-today").is_some());
+}
+
+#[gpui::test]
+fn a_past_due_date_is_overdue_until_the_row_is_done(cx: &mut TestAppContext) {
+    // One open row, due long ago.
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    let mut done = l.clone();
+    done.rows[0].cells[4] = domain::ListCell::Check(true);
+    l.rows[0].cells[2] = domain::ListCell::Date("2020-01-01".into());
+    done.rows[0].cells[2] = l.rows[0].cells[2].clone();
+    let (view, _, vcx) = open(cx, vec![Ok(l), Ok(done)]);
+    assert!(vcx.debug_bounds("list-date-overdue").is_some());
+    view.update(vcx, |v, cx| v.reload(cx));
+    redraw(vcx);
+    assert!(vcx.debug_bounds("list-date-overdue").is_none());
+    assert!(vcx.debug_bounds("list-date").is_some());
+}
+
+#[gpui::test]
+fn a_list_shared_in_a_channel_names_it(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channel = Some(ConversationId("C1".into()));
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
 }

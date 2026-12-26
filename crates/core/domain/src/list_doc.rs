@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use crate::{FileId, UserId};
+use crate::{ConversationId, FileId, UserId};
 
 /// The most rows a list read returns; more set [`ListDoc::truncated`].
 pub const MAX_LIST_ROWS: usize = 5000;
@@ -17,6 +17,8 @@ pub struct ListDoc {
     pub title: Arc<str>,
     pub columns: Vec<ListColumn>,
     pub rows: Vec<ListRow>,
+    /// The channel the list is shared in, when the provider says.
+    pub channel: Option<ConversationId>,
     /// Link to it in the provider's own client.
     pub web_url: Option<Arc<str>>,
     /// More rows existed than `MAX_LIST_ROWS`; only the first are here.
@@ -28,6 +30,32 @@ pub struct ListColumn {
     pub id: Arc<str>,
     pub name: Arc<str>,
     pub kind: ColumnKind,
+    pub role: ColumnRole,
+    /// The colours the provider gives choice options, by option label;
+    /// options without one are not listed.
+    pub tones: Vec<(Arc<str>, ChoiceTone)>,
+}
+
+/// What a column means beyond its type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnRole {
+    #[default]
+    Plain,
+    /// A due date: one in the past is overdue while the row is not done.
+    Due,
+    /// A check box that says the row is done.
+    Done,
+}
+
+/// The colour of a choice option, in theme terms.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChoiceTone {
+    #[default]
+    Neutral,
+    Success,
+    Warning,
+    Danger,
+    Info,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
