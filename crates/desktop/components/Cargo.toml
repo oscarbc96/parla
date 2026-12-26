@@ -30,7 +30,6 @@ test-support = []
 [dependencies]
 domain.path = "../../core/domain"
 client_plugin_view.path = "../../plugins/client_plugin_view"
-zeroize.workspace = true
 web-time.workspace = true
 themes.path = "../themes"
 media = { path = "../media", default-features = false }
@@ -61,6 +60,8 @@ components = { path = ".", features = ["test-support"] }
 mcp = { path = "../mcp" }
 domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+# The provider window geometry the onboarding test checks against its pane.
+sign_in = { path = "../../core/sign_in" }
 insta.workspace = true
 # The accessibility tests read the window's accessibility tree dump.
 serde_json.workspace = true

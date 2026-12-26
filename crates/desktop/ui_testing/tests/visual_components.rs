@@ -712,6 +712,7 @@ plain_tests!(
     call_bar_connecting,
     call_bar_people,
     call_bar_devices,
+    call_bar_cameras,
     call_video_grid,
     call_video_screen,
     call_video_live,
@@ -947,6 +948,15 @@ fn call_share_presenting() {
 #[test]
 fn call_share_presenting_region() {
     run("call_share_presenting_region", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_share_presenting_paused() {
+    run("call_share_presenting_paused", || StageOptions {
         call_window: true,
         call_min_size: true,
         ..Default::default()
@@ -1711,6 +1721,7 @@ fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app
                 provider_display: Arc::from("Fakechat"),
                 self_user: None,
                 caps: domain::Capabilities::default(),
+                signed_out: false,
             },
             as_user: Some(Arc::from("Marta Vidal")),
             in_app,

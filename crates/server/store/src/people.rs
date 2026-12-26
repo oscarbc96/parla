@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::clock::new_id;
 use super::convs::is_admin;
+use super::cursor;
 use super::dnd::{compute_dnd, valid_tz, validate_schedule};
 use super::error::{Result, StoreError, is_unique_violation};
 use super::ops::{self, Tx, i, u};
@@ -26,21 +27,6 @@ use super::types::{Audience, Committed};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpiredStatus {
     pub user: Id,
-}
-
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    let bytes: Option<Vec<u8>> = (0..s.len())
-        .step_by(2)
-        .map(|k| u8::from_str_radix(&s[k..k + 2], 16).ok())
-        .collect();
-    String::from_utf8(bytes?).ok()
 }
 
 fn bad(msg: &str) -> StoreError {
@@ -286,7 +272,7 @@ pub(crate) fn search_members(
     let limit = limit.unwrap_or(50).clamp(1, 200) as usize;
     let (after_key, after_id) = match cursor {
         Some(c) => {
-            let raw = unhex(c).ok_or_else(|| bad("bad cursor"))?;
+            let raw = cursor::decode(c).ok_or_else(|| bad("bad cursor"))?;
             let (k, id) = raw.split_once('\u{1}').ok_or_else(|| bad("bad cursor"))?;
             (k.to_owned(), id.to_owned())
         }
@@ -360,7 +346,7 @@ pub(crate) fn search_members(
         format!("{}\u{1}{}", n.to_lowercase(), m.id)
     };
     let next = if more {
-        rows.get(limit - 1).map(|m| hex(&sort_key(m)))
+        rows.get(limit - 1).map(|m| cursor::encode(&sort_key(m)))
     } else {
         None
     };

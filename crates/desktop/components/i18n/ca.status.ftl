@@ -262,7 +262,9 @@ call-bar-speaking-more =
        *[other] { $name } i { $count } persones més estan parlant
     }
 call-bar-more = +{ $count }
-call-bar-devices = Dispositius
+call-bar-mic-devices = Micròfon i altaveu
+call-bar-camera-devices = Tria la càmera
+call-bar-device-camera = Càmera
 call-bar-device-default = Predeterminat del sistema
 call-bar-device-input = Micròfon
 call-bar-device-output = Altaveu
@@ -272,6 +274,7 @@ call-bar-title = Trucada amb { $name }
 call-bar-title-empty = Trucada
 call-video-speaking = { $name }, parlant
 call-video-screen-of = Pantalla de { $name }
+call-share-preview-paused = Previsualització en pausa perquè aquesta finestra no es vegi dins d'ella mateixa
 call-video-more = +{ $count } més
 call-layout-grid = Vista de graella
 call-layout-speaker = Vista d'orador

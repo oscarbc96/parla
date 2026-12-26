@@ -53,7 +53,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   the title; security boxes are always ticked.
 - UI code follows the design system (skill `design-system`): colours from
   the theme, sizes from `themes::metrics`, no raw `rgb`/`hsla`/`#hex` or
-  off-scale `px(..)` (`mise run lint:design` fails them), a missing token is
+  off-scale `px(..)` (`mise run lint:design` fails them, and any new value a
+  theme file cannot change: `docs/design/theme-coverage.md`), a missing token is
   added to `docs/design/parla.tokens.json` and the themes first, and the
   `design-reviewer` subagent checks UI PRs.
 - UI changes (components, themes, icons, `parla` views, visual baselines,

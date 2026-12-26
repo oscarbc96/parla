@@ -8,8 +8,8 @@ with your conversations, the timeline in the middle and a right panel for
 threads, search, profiles and details.
 
 The keys below are the macOS defaults. On Linux and Windows, use `ctrl` in
-place of `cmd`. Every shortcut can be changed in [Settings](/parla/docs/settings/)
-or `keymap.json`; see [Keyboard shortcuts](/parla/docs/keymap/).
+place of `cmd`. Every shortcut can be changed in [Settings](/docs/settings/)
+or `keymap.json`; see [Keyboard shortcuts](/docs/keymap/).
 
 ## The sidebar
 
@@ -192,7 +192,8 @@ with **View profile** and **Share a file**.
 
 Opening a conversation moves its read marker forward. Days are separated by a
 divider, and a **New** divider marks the first unread message when you open a
-conversation with unreads.
+conversation with unreads. The divider stays while you read, in the main window
+and in each pop-out window.
 
 To mark a message unread, select it and press `cmd-shift-u`, right-click it and
 choose **Mark unread**, or alt-click it. The read marker moves back to that
@@ -358,7 +359,7 @@ opens that file. A banner reads "Editing in" and the editor's name, and the
 composer is read-only until you are done:
 
 - With an editor command set (`composer.external_editor` in
-  [Settings](/parla/docs/settings/#composer)), or a graphical editor in
+  [Settings](/docs/settings/#composer)), or a graphical editor in
   `$VISUAL` or `$EDITOR`, the edited text comes back when you close the file
   in the editor.
 - With neither, the file opens in your system's default text app. Each time
@@ -742,6 +743,8 @@ organisation show nothing.
 
 ## Move around
 
+- **Key caps:** the sidebar field and the message actions menu draw the keys for
+  your system: symbols on macOS (⌘K), words on Windows and Linux (Ctrl K).
 - **Quick switcher:** `cmd-k`, the sidebar's **Jump or search** field or the
   titlebar's search control. One box finds channels, direct messages, groups and
   people in every workspace, the sidebar's screens (Scheduled, Reminders,
@@ -800,10 +803,11 @@ then the number of people, with **Mute** and **Leave**. If the microphone is
 unavailable you can still listen. If native audio cannot connect, Parla tries
 the call window on macOS, then the browser, then the service's own app.
 
-**Devices** in the call bar picks the microphone and speaker, or the system
-default. The change applies to the running call at once. Parla can also show
+The small arrow beside **Mute** in the call bar picks the microphone and
+speaker, and the one beside the camera button picks the camera; each list also
+has the system default. The change applies to the running call at once. Parla can also show
 cameras and a shared screen under the call bar or in a window of its own; see
-[Calls](/parla/docs/calls/) for video, sharing and permissions.
+[Calls](/docs/calls/) for video, sharing and permissions.
 
 When someone rings you in a direct-message call, Parla shows a notification
 with **Join** and **Decline**, a banner with the same buttons and a chime. The
@@ -816,4 +820,4 @@ the microphone on join in Settings, Calls. A ring never sounds while
 notifications are paused, during quiet hours, when desktop notifications are
 off, or when ringing is turned off.
 
-Next: [Files](/parla/docs/files/).
+Next: [Files](/docs/files/).

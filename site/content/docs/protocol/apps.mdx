@@ -9,22 +9,22 @@ For bots only; each capability is independent. A person never calls the bot
 side of these paths (`403`/`404`).
 
 - **Modals (`bot_modals`).** A bot answers a command or interaction handle
-  ([§9.9.2](/parla/docs/protocol/automation/#slash-commands), [§9.9.4](/parla/docs/protocol/automation/#interactive-messages)) with `POST /responses/{handle}` `{ mode: "modal", modal }`
+  ([§9.9.2](/docs/protocol/automation/#slash-commands), [§9.9.4](/docs/protocol/automation/#interactive-messages)) with `POST /responses/{handle}` `{ mode: "modal", modal }`
   where `modal` is `{ title, fields, submit_label?, callback?,
 private_metadata? }`: `title` 1 to 80 characters, `fields` as in the forms
-  of [§9.11](/parla/docs/protocol/workflows/#workflows), `submit_label` at most 25, `callback` at most 100 and
+  of [§9.11](/docs/protocol/workflows/#workflows), `submit_label` at most 25, `callback` at most 100 and
   `private_metadata` at most 2000 characters (returned to the bot unchanged).
   An invalid description is `400` with `detail.field`. The server sends the
-  invoking person the ephemeral event `form_opened` ([§9.11](/parla/docs/protocol/workflows/#workflows)) with `source: {
+  invoking person the ephemeral event `form_opened` ([§9.11](/docs/protocol/workflows/#workflows)) with `source: {
 kind: "bot", bot }` and a single-use handle that expires after 10 minutes.
   Opening a modal uses one answer of the handle. `POST /forms/{handle}`
   validates `values` by the field rules and, on success, delivers the bot an
   `interaction` event `{ interaction, kind: "modal_submit", user, form:
 { callback, private_metadata }, values, response, deadline }`, where
-  `response` is a handle as in [§9.9.4](/parla/docs/protocol/automation/#interactive-messages) (30 minutes, 5 answers), and answers `202`.
+  `response` is a handle as in [§9.9.4](/docs/protocol/automation/#interactive-messages) (30 minutes, 5 answers), and answers `202`.
 - **Blocks and controls in a view (`app_view_actions`).** A modal description
   may also carry `blocks`: at most 50 of `section`, `context`, `divider`, an
-  image by address and `actions` ([§9.9.4](/parla/docs/protocol/automation/#interactive-messages), [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps)), with control ids unique in
+  image by address and `actions` ([§9.9.4](/docs/protocol/automation/#interactive-messages), [§9.9.8](/docs/protocol/automation/#messages-of-apps)), with control ids unique in
   the view and at most 25 controls and 10 images by address. A view of blocks
   alone may leave `fields` empty. The blocks are in the events `form_opened`,
   `form_updated` and `form_errors` (`blocks`), and an update replaces them.
@@ -32,14 +32,14 @@ kind: "bot", bot }` and a single-use handle that expires after 10 minutes.
 min_length? }` (1 to 10, default 1) instead of a list of options (a list,
   if given, is a first page); this holds in a view and in a message (below). The images of a view are served by `GET
 /forms/{handle}/images/{n}` (for the person the view was opened for; the
-  rules of [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps): fetched when asked, through the preview fetcher, never when
+  rules of [§9.9.8](/docs/protocol/automation/#messages-of-apps): fetched when asked, through the preview fetcher, never when
   the view is opened).
 - **`view_action`.** `POST /forms/{handle}/actions/{action}` with `{ hash,
 value?, values? }`: the person the view was opened for used a control (any
   other caller is `404`; an expired or closed view `410`). `hash` must be the
   current hash of the view, else `409 conflict` and nothing is delivered; a
   view under another one of its stack takes no actions (`409`). The value is
-  checked as for a click ([§9.9.4](/parla/docs/protocol/automation/#interactive-messages)); a select with `options_query` takes any
+  checked as for a click ([§9.9.4](/docs/protocol/automation/#interactive-messages)); a select with `options_query` takes any
   value of 1 to 200 characters, a multi select distinct values. Clicks are
   limited to 10 in a burst and 1 a second per person (`429`). The call
   answers `202 { interaction }` and delivers the bot `interaction` `{
@@ -53,7 +53,7 @@ query, hash }` for a select with `options_query`: `query` is at least
   `min_length` and at most 200 characters (`400`), `action` names a select of
   that kind (`400`, unknown `404`), `hash` is required (`400` when missing) and
   must be current (`409`). The
-  server sends the bot's first active subscription for `interaction` ([§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions),
+  server sends the bot's first active subscription for `interaction` ([§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions),
   the same address rules and signing, one attempt and no retries) the body
   `{ id, type: "interaction", workspace, time, data: { type: "interaction",
 interaction, kind: "options_query", user, query, conversation?, form: {
@@ -66,7 +66,7 @@ value, label, description? }] }`: at most 100 options (more are cut), `value`
   `200`, with `options: []` and `error`: `timeout`, `unavailable` or
   `invalid_response`. Limited to 10 in a burst and 5 a second per person (`429`).
   `DELETE /forms/{handle}` delivers `{ kind: "modal_cancel", ... }` without
-  `values`. Delivery errors are as in [§9.9.2](/parla/docs/protocol/automation/#slash-commands) (`503` when the bot is not
+  `values`. Delivery errors are as in [§9.9.2](/docs/protocol/automation/#slash-commands) (`503` when the bot is not
   listening; the form stays open). The bot may answer the submit handle with
   `{ mode: "modal_errors", errors: { field: message } }`: the form reopens for that person with the ephemeral event `form_errors { form, errors, title, fields, submit_label, expires }`, where `form` is a **new** single-use handle (the old one stays spent), or with any other mode as before. The handle answers only the submission it came from: after a `modal_update` replaced that view the same handle is `400` for `modal_errors`, so a view never has two live copies.
 - **Options in a message.** `POST /conversations/{c}/messages/{ts}/options`
@@ -117,7 +117,7 @@ modal }`, where `view` may be left out when the handle answers a
     and a view that was submitted counts in its stack until then.
 - **Home view (`bot_home`).** `PUT /bots/{id}/home` (a default view) and `PUT
 /bots/{id}/home/{user}` (one person's view) with `{ content }` (rich
-  content with `actions`, [§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text), [§9.9.4](/parla/docs/protocol/automation/#interactive-messages); at most 64 KiB) by the bot itself or
+  content with `actions`, [§8.7](/docs/protocol/conversations-and-messages/#rich-text), [§9.9.4](/docs/protocol/automation/#interactive-messages); at most 64 KiB) by the bot itself or
   its owner (scope `write`); `204`. `GET /bots/{id}/home` returns `{ bot,
 content, updated }` for the caller (their own view, else the default, else
   `404`) and sends the bot the ephemeral event `home_opened { user }`
@@ -139,8 +139,8 @@ kind, name, description }] }`). The event `shortcuts_changed` (to the
   and `message_ts` and the invoker must be able to read that message (`404`
   otherwise); the event then carries the message as the bot may see it only
   when the bot is a member of the conversation, else just `{ ts }`.
-  Invocations are limited like clicks ([§9.9.4](/parla/docs/protocol/automation/#interactive-messages)).
-- Removing a bot ([§9.9.1](/parla/docs/protocol/automation/#bots)) removes its shortcuts, home views and open modals.
+  Invocations are limited like clicks ([§9.9.4](/docs/protocol/automation/#interactive-messages)).
+- Removing a bot ([§9.9.1](/docs/protocol/automation/#bots)) removes its shortcuts, home views and open modals.
 
 ## 9.13 Installable integrations (`integrations`) [#installable-integrations]
 
@@ -157,7 +157,7 @@ request it shows (client, redirect, scopes, state, challenge): `allow` and
 answer `400`.
 
 A third-party program that acts as one bot in one workspace, installed by
-an OAuth consent. The first-party client flow ([§5.3](/parla/docs/protocol/authentication/#scopes)) is unchanged.
+an OAuth consent. The first-party client flow ([§5.3](/docs/protocol/authentication/#scopes)) is unchanged.
 
 - **Registering.** `POST /integrations/clients` `{ name, description?,
 redirect_uris, scopes }` (workspace administrators; `201`) returns `{ id,
@@ -169,19 +169,19 @@ name, description, redirect_uris, scopes, created, client_secret }`; `id`
   server allows it) and each is compared **exactly**. `scopes` come from the
   list below. `GET /integrations/clients`, `DELETE /integrations/clients/{id}`
   (uninstalls it first, `204`). At most 20 clients per workspace.
-- **Scopes.** The named scopes of [§5.3.1](/parla/docs/protocol/authentication/#named-scopes) only (any other name is `400`);
+- **Scopes.** The named scopes of [§5.3.1](/docs/protocol/authentication/#named-scopes) only (any other name is `400`);
   `admin` is never offered. The
   consent page and the client list (`scope_descriptions`: `{ scope: { en, es,
 ca } }`) give each scope a one-line plain description in the server's three
-  languages. `PATCH /integrations/clients/{id}` narrows ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes)).
-- **Consent.** The authorisation endpoint `GET /oauth/authorize` ([§5.3](/parla/docs/protocol/authentication/#scopes)) takes
+  languages. `PATCH /integrations/clients/{id}` narrows ([§5.3.1](/docs/protocol/authentication/#named-scopes)).
+- **Consent.** The authorisation endpoint `GET /oauth/authorize` ([§5.3](/docs/protocol/authentication/#scopes)) takes
   `client_id` of an integration, an exactly registered `redirect_uri`,
   `state` (required), PKCE `S256` (required) and `scope` (a subset of the
   client's scopes; empty means all of them). After sign-in the person sees a
   consent page naming the integration, the workspace and every scope in
   words, with a form protected by the session's CSRF token (a post without it
   is refused). Approval is by a workspace administrator, or by any member when
-  the permission `install_integrations` ([§11](/parla/docs/protocol/administration/), default `admins`) is `members`;
+  the permission `install_integrations` ([§11](/docs/protocol/administration/), default `admins`) is `members`;
   a person who may not sees the refusal and the redirect carries `error=access_denied`.
   Approval redirects with `code`, `state` and `iss`; denial with
   `error=access_denied`.
@@ -198,9 +198,9 @@ access_token, token_type: "Bearer", scope, workspace, bot, installation }`
 - **Managing.** `GET /integrations` lists `{ items: [{ id, client, name, bot,
 scopes, installed_by, created }] }` for administrators (a member sees the
   ones they installed); `DELETE /integrations/{id}` (`204`, administrators and
-  the installer) revokes the token, removes the bot as in [§9.9.1](/parla/docs/protocol/automation/#bots) with its
+  the installer) revokes the token, removes the bot as in [§9.9.1](/docs/protocol/automation/#bots) with its
   commands, shortcuts and subscriptions. A bot installed this way has no
-  other tokens; the bot's owner leaving revokes it as in [§9.9.1](/parla/docs/protocol/automation/#bots).
+  other tokens; the bot's owner leaving revokes it as in [§9.9.1](/docs/protocol/automation/#bots).
 - **App requests.** When `install_integrations` is not `members`, a member (not
   a guest) who may not install can ask: `POST /integrations/requests` with
   `{ client, scopes?, reason? }` (`scopes` within the client's, default all of
@@ -213,23 +213,23 @@ client_name, reason, scopes, state: "pending", created }`; `409` when the
   `POST /integrations/requests/{id}/approve` (`{ scopes? }`, a subset of the
   requested ones: "or fewer") installs the integration for the requester with
   those scopes (the bot is owned by the requester) and answers the request with
-  `installation`; the requester then completes the app's consent page ([§9.13](/parla/docs/protocol/apps/#installable-integrations)
+  `installation`; the requester then completes the app's consent page ([§9.13](/docs/protocol/apps/#installable-integrations)
   Consent), which is open to them because they hold the installation, and
   cannot widen the scopes. `POST /integrations/requests/{id}/deny` takes `{
 note? }`. Deciding is for admins (`403` otherwise, `409` when already
   decided). Admins get `integration_request_added { id }` and the requester and
   admins get `integration_request_decided { id, state }` (durable, to those
   users).
-- **Apps acting for a member (`app_user_tokens`, [§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)).** See below.
-- **Limits of an integration.** It is a bot ([§9.9.1](/parla/docs/protocol/automation/#bots)): it reads only
+- **Apps acting for a member (`app_user_tokens`, [§9.13a](/docs/protocol/apps/#apps-acting-for-a-member)).** See below.
+- **Limits of an integration.** It is a bot ([§9.9.1](/docs/protocol/automation/#bots)): it reads only
   conversations it is a member of, its token carries only the granted scopes
   and never `admin`, and a call outside them is `403` with `detail.scope`.
 
 ## 9.13a Apps acting for a member (`app_user_tokens`) [#apps-acting-for-a-member]
 
-An app (an integration client, [§9.13](/parla/docs/protocol/apps/#installable-integrations)) can ask a member for a user-scoped
+An app (an integration client, [§9.13](/docs/protocol/apps/#installable-integrations)) can ask a member for a user-scoped
 token that lets it act for them, through the same code flow as sign-in
-([§5.1](/parla/docs/protocol/authentication/#flow)) and as the install in [§9.13](/parla/docs/protocol/apps/#installable-integrations).
+([§5.1](/docs/protocol/authentication/#flow)) and as the install in [§9.13](/docs/protocol/apps/#installable-integrations).
 
 - **Scopes.** A client registers `user_scopes` (with `POST
 /integrations/clients`; `scopes` may then be empty, but not both) from this
@@ -242,10 +242,10 @@ token that lets it act for them, through the same code flow as sign-in
   client's, space separated) instead of `scope`; both together, an unknown or
   unregistered scope, or the desktop client asking, redirects with
   `error=invalid_scope`. The redirect address is compared exactly with one
-  registered; state and PKCE `S256` are required as in [§9.13](/parla/docs/protocol/apps/#installable-integrations). After sign-in the
+  registered; state and PKCE `S256` are required as in [§9.13](/docs/protocol/apps/#installable-integrations). After sign-in the
   member sees a page naming the app, the workspace and each scope in words
   (the workspace must be one they are in), and `allow` or `deny`, with the CSRF
-  and request-digest protections of [§9.13](/parla/docs/protocol/apps/#installable-integrations). A member of another workspace, a
+  and request-digest protections of [§9.13](/docs/protocol/apps/#installable-integrations). A member of another workspace, a
   workspace that turned grants off, or an app that is not approved when
   approval is required get `error=access_denied`.
 - **Exchange.** `POST /oauth/token` with `grant_type=authorization_code`,
@@ -293,7 +293,7 @@ workspace, client, app, scopes, created, last_used }`; `DELETE
 client=&user=&limit=&cursor=` and `DELETE /workspaces/{w}/app-grants/{id}` are
   for workspace admins (`404` for a grant of another workspace). The member
   gets the durable event `app_grant_revoked { id, client, user, by }`.
-  Grants and revocations are in the integration log ([§9.62](/parla/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)).
+  Grants and revocations are in the integration log ([§9.62](/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)).
 - **Setting and approval.** The workspace setting `app_user_tokens` is
   `members` (default: any member may grant), `approved` (only apps an admin
   approved) or `off`. `PUT /integrations/clients/{id}/approval` `{ approved }`

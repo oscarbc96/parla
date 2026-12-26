@@ -15,9 +15,10 @@ use domain::{
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, TestAppContext, VisualContext as _, VisualTestContext};
+use gpui::{App, AppContext as _, TestAppContext, VisualContext as _, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
+use parla::workspaces::Workspaces;
 use settings::{ConfigPaths, ProviderId, WorkspaceKey};
 use store::{MemoryStore, Store};
 
@@ -972,4 +973,82 @@ async fn sign_in_again_ends_on_the_expired_workspace_when_others_refresh_too(
         assert_eq!(&s.state().workspace, first.workspace());
     });
     assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+}
+
+/// `w1` runs; `w2` is saved but its start fails with `error`.
+fn registry_with_failed_second(
+    error: ProviderError,
+) -> (ProviderRegistry, WorkspaceKey, WorkspaceKey) {
+    let first = Arc::new(FakeProvider::new("w1", uid("u1")));
+    let second = Arc::new(FakeProvider::new("w2", uid("u1")));
+    let keys = (first.workspace().clone(), second.workspace().clone());
+    let mut registry = ProviderRegistry::new();
+    registry.add(
+        FakeFactory::default()
+            .with_provider(first)
+            .with_provider(second)
+            .with_start_error(keys.1.clone(), error),
+    );
+    (registry, keys.0, keys.1)
+}
+
+#[gpui::test]
+async fn an_expired_background_workspace_offers_sign_in_again_when_selected(
+    cx: &mut TestAppContext,
+) {
+    let _dir = init(cx);
+    let (registry, first, second) = registry_with_failed_second(ProviderError::SessionExpired);
+    let w = cx.new(|cx| Workspaces::new(&registry, store(), cx));
+    let (view, cx) = cx
+        .add_window_view(|window, cx| RootView::with_workspaces(&registry, w.clone(), window, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+
+    w.update(cx, |w, cx| w.activate(&second, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
+    assert!(view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+
+    // The running one is not affected, and coming back shows the state again.
+    w.update(cx, |w, cx| w.activate(&first, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+    assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
+    w.update(cx, |w, cx| w.activate(&second, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
+}
+
+#[gpui::test]
+async fn a_failed_background_workspace_shows_its_error_when_selected(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (registry, _, second) =
+        registry_with_failed_second(ProviderError::Other("no credential".into()));
+    let w = cx.new(|cx| Workspaces::new(&registry, store(), cx));
+    let (view, cx) = cx
+        .add_window_view(|window, cx| RootView::with_workspaces(&registry, w.clone(), window, cx));
+    cx.run_until_parked();
+
+    w.update(cx, |w, cx| w.activate(&second, cx));
+    cx.run_until_parked();
+    let phase = view.read_with(cx, |v, _| v.phase().clone());
+    assert!(matches!(phase, Phase::Failed(_)), "{phase:?}");
+}
+
+#[gpui::test]
+async fn a_window_opened_after_the_failed_start_offers_sign_in_again(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, true);
+    // Headless: the workspaces start, and fail, before any window exists.
+    let w = cx.new(|cx| {
+        let mut w = Workspaces::new(&f.registry, store(), cx);
+        w.start_all(cx);
+        w
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        RootView::with_workspaces(&f.registry, w.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
 }

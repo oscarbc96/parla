@@ -5159,6 +5159,10 @@ impl TimelineSource for WorkspaceSession {
         self.state.opened_marker(id)
     }
 
+    fn popout_marker(&self, id: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.popout_marker(id)
+    }
+
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
     }

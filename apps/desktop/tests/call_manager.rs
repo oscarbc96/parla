@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -357,6 +358,7 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
 
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, DeviceChange, Participant, RemoteVideo};
+use components::DevicePanel;
 use domain::NativeCallJoin;
 use domain::test_support::Op;
 use parla::call_manager::{CallDevices, NativeEngine, NativeHandle};
@@ -376,11 +378,11 @@ struct EngineState {
     /// Each reopen: the devices, and whether input and output reopened.
     reopens: Mutex<Vec<(CallDevices, bool, bool)>>,
     /// The call sends and receives video.
-    video: std::sync::atomic::AtomicBool,
+    video: AtomicBool,
     /// The call has video but no camera (screen only, as on Linux).
-    no_camera: std::sync::atomic::AtomicBool,
+    no_camera: AtomicBool,
     /// The system shows its own share dialog: no in-app picker.
-    system_dialog: std::sync::atomic::AtomicBool,
+    system_dialog: AtomicBool,
     /// Each camera or screen start (true) or stop asked of the engine.
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// The frame slots of the call being run.
@@ -389,10 +391,21 @@ struct EngineState {
     shares: Mutex<Vec<components::ShareChoice>>,
     /// The camera each camera start asked for (`None`: the system default).
     cameras: Mutex<Vec<Option<String>>>,
+    /// The connected cameras, when a test changes them.
+    camera_list: Mutex<Option<Vec<String>>>,
     /// Each hand request asked of the engine.
     hands: Mutex<Vec<bool>>,
     /// Each reaction asked of the engine.
     reactions: Mutex<Vec<String>>,
+    thumbnail_rounds: Mutex<Vec<Vec<components::ShareSource>>>,
+    /// The cancel flag each round was given.
+    thumbnail_cancels: Mutex<Vec<Arc<AtomicBool>>>,
+    /// The next round waits for this (a slow system).
+    thumbnail_gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+    /// The next round takes no still (a passing failure).
+    thumbnails_fail_once: AtomicBool,
+    /// A display share films Parla's windows whatever the option says.
+    display_shows_parla: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -463,12 +476,59 @@ impl NativeEngine for FakeEngine {
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
     }
+    fn camera_names(&self) -> Vec<String> {
+        let cameras = self.0.camera_list.lock().unwrap().clone();
+        cameras.unwrap_or_else(|| vec!["FaceTime HD Camera".into(), "USB Camera".into()])
+    }
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         let inputs = self.0.inputs.lock().unwrap().clone();
         (
             inputs.unwrap_or_else(|| vec!["Built-in Microphone".into(), "USB Mic".into()]),
             vec!["Built-in Speakers".into()],
         )
+    }
+    fn share_thumbnails(
+        &self,
+        sources: &[components::ShareSource],
+        cancel: &Arc<AtomicBool>,
+    ) -> parla::call_manager::ThumbnailRound {
+        self.0
+            .thumbnail_rounds
+            .lock()
+            .unwrap()
+            .push(sources.to_vec());
+        self.0
+            .thumbnail_cancels
+            .lock()
+            .unwrap()
+            .push(cancel.clone());
+        let gate = self.0.thumbnail_gate.lock().unwrap().take();
+        let stills: Vec<_> = if self.0.thumbnails_fail_once.swap(false, Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            sources
+                .iter()
+                .map(|s| {
+                    (
+                        *s,
+                        components::ShareThumbnail {
+                            width: 2,
+                            height: 2,
+                            bgra: vec![255; 16],
+                        },
+                    )
+                })
+                .collect()
+        };
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            stills
+        })
+    }
+    fn display_share_shows_parla(&self) -> bool {
+        self.0.display_shows_parla.load(Ordering::SeqCst)
     }
     fn share_sources(
         &self,
@@ -1107,6 +1167,7 @@ async fn a_default_device_change_reopens_what_follows_the_default(cx: &mut TestA
                 default_input: true,
                 default_output: true,
                 list: false,
+                cameras: false,
             },
             cx,
         )
@@ -1155,26 +1216,26 @@ async fn picking_a_device_saves_it_and_reopens_live(cx: &mut TestAppContext) {
         .unwrap()
         .devices
         .expect("native calls offer the picker");
-    assert!(!menu.open);
-    cx.update(CallManager::toggle_devices);
+    assert_eq!(menu.open, None);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(menu.open);
+    assert_eq!(menu.open, Some(DevicePanel::Audio));
     assert_eq!(menu.inputs, ["Built-in Microphone", "USB Mic"]);
     assert_eq!(menu.outputs, ["Built-in Speakers"]);
 
     // Escape or a click outside closes it without a pick.
     cx.update(CallManager::close_devices);
     cx.run_until_parked();
-    assert!(!bar(cx).unwrap().devices.unwrap().open);
+    assert_eq!(bar(cx).unwrap().devices.unwrap().open, None);
     assert!(e.reopens().is_empty());
-    cx.update(CallManager::toggle_devices);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
 
     cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(!menu.open, "a pick closes the picker");
+    assert_eq!(menu.open, None, "a pick closes the picker");
     assert_eq!(menu.input.as_deref(), Some("USB Mic"));
     assert_eq!(e.reopens(), [(devices(Some("USB Mic"), None), true, false)]);
     let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
@@ -1685,6 +1746,174 @@ async fn cancel_closes_the_picker_without_sharing(cx: &mut TestAppContext) {
     assert!(e.0.video_asks.lock().unwrap().is_empty());
     assert_eq!(video_controls(cx).screen, VideoControl::Off);
     assert!(sharing(cx).is_none());
+}
+
+#[gpui::test]
+async fn my_share_shows_a_self_preview_on_the_stage(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none());
+    share_first(cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera, "its frames are asked for");
+    assert_eq!(tile.name.as_ref(), "Display 1");
+    let key = cx.update(|cx| {
+        cx.global::<CallManagerHandle>()
+            .0
+            .read(cx)
+            .tile_key(&tile.id)
+    });
+    assert_eq!(key, Some(TileKey::own_screen()));
+
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none(), "Stop removes it");
+}
+
+#[gpui::test]
+async fn a_display_share_with_parla_windows_has_no_preview(cx: &mut TestAppContext) {
+    use components::SharePickerEvent as P;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::ToggleHideOwn, P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let _ = e;
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_display_share_that_films_parla_has_no_preview(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    // Hide Parla windows stays on, as by default.
+    share_first(cx);
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_window_share_keeps_its_preview_where_display_shares_film_parla(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareTab};
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::Tab(ShareTab::Window), P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera);
+}
+
+#[gpui::test]
+async fn a_slow_thumbnail_round_is_cancelled_and_never_overlapped(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let (release, gate) = futures::channel::oneshot::channel();
+    *e.0.thumbnail_gate.lock().unwrap() = Some(gate);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().len();
+    let cancelled = |i: usize| e.0.thumbnail_cancels.lock().unwrap()[i].load(Ordering::SeqCst);
+    assert_eq!((rounds(), cancelled(0)), (1, false));
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert!(cancelled(0), "the old tab's round is told to stop");
+    assert_eq!(rounds(), 1, "no second round while one is running");
+
+    release.send(()).expect("the round still runs");
+    cx.run_until_parked();
+    assert_eq!(rounds(), 2);
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Window(7)).is_some());
+    assert!(
+        p.thumbnail(ShareSource::Display(1)).is_none(),
+        "stills of a cancelled round are dropped"
+    );
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    assert!(cancelled(1), "closing the picker cancels");
+}
+
+#[gpui::test]
+async fn an_empty_thumbnail_round_is_tried_again(cx: &mut TestAppContext) {
+    use components::ShareSource;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.0.thumbnails_fail_once.store(true, Ordering::SeqCst);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_none()
+    );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_some()
+    );
+}
+
+#[gpui::test]
+async fn the_picker_fetches_thumbnails_only_while_open(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().clone();
+    assert_eq!(
+        rounds(),
+        [vec![ShareSource::Display(1), ShareSource::Display(2)]],
+        "the shown tab's sources"
+    );
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Display(1)).is_some());
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert_eq!(rounds().last().unwrap(), &vec![ShareSource::Window(7)]);
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Window(7))
+            .is_some()
+    );
+
+    let before = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), before + 1, "refreshed at a low rate");
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    let after = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), after, "stopped on close");
 }
 
 #[gpui::test]
@@ -3248,4 +3477,75 @@ async fn a_reaction_shows_on_its_tile_until_it_expires(cx: &mut TestAppContext) 
         m.stage_gestures(&model, later, cx)
     });
     assert!(g.reactions.is_empty() && g.next_expiry.is_none());
+}
+
+#[gpui::test]
+async fn picking_a_camera_saves_it_and_switches_the_live_video(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, Some(DevicePanel::Camera));
+    assert_eq!(menu.cameras, ["FaceTime HD Camera", "USB Camera"]);
+
+    // With the camera off the choice is only saved.
+    cx.update(|cx| CallManager::pick_camera(Some("FaceTime HD Camera".into()), cx));
+    cx.run_until_parked();
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, None);
+    assert_eq!(menu.camera.as_deref(), Some("FaceTime HD Camera"));
+
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::pick_camera(Some("USB Camera".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *e.0.cameras.lock().unwrap(),
+        [
+            Some("FaceTime HD Camera".to_string()),
+            Some("USB Camera".to_string())
+        ],
+        "the running camera switches"
+    );
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 0);
+    assert!(e.reopens().is_empty());
+    let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(v["calls"]["camera"], "USB Camera");
+
+    cx.update(|cx| CallManager::pick_camera(None, cx));
+    cx.run_until_parked();
+    assert_eq!(e.0.cameras.lock().unwrap().last(), Some(&None));
+}
+
+#[gpui::test]
+async fn a_hot_plugged_camera_appears_in_the_open_list(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    *e.0.camera_list.lock().unwrap() = Some(vec!["iPhone Camera".into()]);
+    manager(cx).update(cx, |m, cx| {
+        m.audio_devices_changed(
+            DeviceChange {
+                cameras: true,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().devices.unwrap().cameras, ["iPhone Camera"]);
+    assert!(e.reopens().is_empty());
 }

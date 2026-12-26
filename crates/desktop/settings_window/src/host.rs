@@ -199,8 +199,9 @@ pub trait SettingsHost: Send + Sync + 'static {
     fn device_lister(&self, _cx: &App) -> DeviceLister {
         Arc::new(|| (Vec::new(), Vec::new()))
     }
-    /// Plays the ringtone `id` once, `None` where there is no player.
-    fn play_ringtone(&self, _id: &str) -> Option<Box<dyn FnOnce()>> {
+    /// Plays the ringtone `id` once on the speaker called `output` (`None`:
+    /// the system output), `None` where there is no player.
+    fn play_ringtone(&self, _id: &str, _output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
         None
     }
 

@@ -262,7 +262,9 @@ call-bar-speaking-more =
        *[other] { $name } and { $count } more are speaking
     }
 call-bar-more = +{ $count }
-call-bar-devices = Devices
+call-bar-mic-devices = Microphone and speaker
+call-bar-camera-devices = Choose camera
+call-bar-device-camera = Camera
 call-bar-device-default = System default
 call-bar-device-input = Microphone
 call-bar-device-output = Speaker
@@ -272,6 +274,7 @@ call-bar-title = Call with { $name }
 call-bar-title-empty = Call
 call-video-speaking = { $name }, speaking
 call-video-screen-of = { $name }'s screen
+call-share-preview-paused = Preview paused so this window does not show inside itself
 call-video-more = +{ $count } more
 call-layout-grid = Grid view
 call-layout-speaker = Speaker view

@@ -175,8 +175,8 @@ fn notice_and_options() {
         "employer",
         "may change",
         "16",
-        "https://oscarbc96.github.io/parla/docs/privacy/",
-        "https://oscarbc96.github.io/parla/docs/terms/",
+        "https://justparla.com/docs/privacy/",
+        "https://justparla.com/docs/terms/",
     ] {
         assert!(notice.to_lowercase().contains(needle), "missing {needle}");
     }

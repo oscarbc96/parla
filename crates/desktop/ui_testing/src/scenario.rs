@@ -1078,8 +1078,10 @@ fn live_call_card_in_call() -> Scenario {
 /// A live native call: the people as avatars with the speaker ringed and
 /// named, a share Parla cannot show (Open in browser) and the device picker,
 /// closed or `open`.
-fn call_bar_native(name: &'static str, open: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
+fn call_bar_native(name: &'static str, panel: Option<components::DevicePanel>) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    };
     let mut s = general(name, Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
@@ -1105,7 +1107,7 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
         camera: MediaState::Unsupported,
         participants: 4,
         load_slow: false,
-        screen_share_unavailable: !open,
+        screen_share_unavailable: panel.is_none(),
         show_window: false,
         people: vec![
             person("Bob Reyes", true),
@@ -1113,13 +1115,19 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
             person("Dev Patel", false),
         ],
         devices: Some(DeviceMenu {
-            open,
+            open: panel,
+            cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+            camera: Some("Logi 4K Stream Edition".into()),
             inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
             outputs: vec!["Built-in Speakers".into(), "Headphones".into()],
             input: Some("USB Mic".into()),
             output: None,
         }),
-        video: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -1362,6 +1370,7 @@ fn call_share_picker() -> Scenario {
             title: "theme.rs".into(),
         }],
     );
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1399,6 +1408,7 @@ fn call_share_picker_window() -> Scenario {
         ],
     );
     picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1485,6 +1495,12 @@ fn call_share_presenting() -> Scenario {
     {
         v.screen = components::VideoControl::On;
     }
+    // What you share, as your own stage shows it.
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.id = "own-screen".into();
+        screen.name = "Display 1".into();
+        screen.own = true;
+    }
     s.share = Some(ShareStage {
         picker: None,
         sharing: Some("Display 1"),
@@ -1504,6 +1520,46 @@ fn call_share_presenting_region() -> Scenario {
         sh.region = true;
     }
     s
+}
+
+/// [`call_share_presenting`] sharing a display that holds the call window:
+/// the preview is paused.
+fn call_share_presenting_paused() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_paused";
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.camera = false;
+    }
+    s
+}
+
+/// Synthetic stills for the share picker's cards: a title bar over two
+/// panes, tinted per source.
+fn share_stills(picker: &mut components::SharePickerModel) {
+    let (w, h) = (96u32, 60u32);
+    let stills = picker
+        .tab_sources()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let tint = 60 + 50 * (i as u8 % 3);
+            let bgra = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if y < h / 8 {
+                        tint
+                    } else if x < w / 3 {
+                        tint + 40
+                    } else {
+                        220
+                    };
+                    [v, v, tint, 255]
+                })
+                .collect();
+            components::frame_image(w, h, bgra).map(|image| (source, image))
+        })
+        .collect();
+    picker.set_thumbnails(stills);
 }
 
 /// The call window: a shared screen with no frame yet (its name in the large
@@ -8380,8 +8436,9 @@ pub fn all() -> Vec<Scenario> {
         live_call_card_in_call(),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
-        call_bar_native("call_bar_people", false),
-        call_bar_native("call_bar_devices", true),
+        call_bar_native("call_bar_people", None),
+        call_bar_native("call_bar_devices", Some(components::DevicePanel::Audio)),
+        call_bar_native("call_bar_cameras", Some(components::DevicePanel::Camera)),
         call_video("call_video_grid", false),
         call_video("call_video_screen", true),
         call_video_live(),
@@ -8404,6 +8461,7 @@ pub fn all() -> Vec<Scenario> {
         region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_paused(),
         call_share_presenting_region(),
         live_call_start(),
         channel_admin(

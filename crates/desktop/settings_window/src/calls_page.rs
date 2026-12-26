@@ -85,9 +85,14 @@ impl SettingChange for CallsChange {
 impl SettingsView {
     /// Plays ringtone `id` once for a preview, first stopping the one still
     /// playing; leaving the page stops it too.
-    pub(super) fn play_ringtone_once(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn play_ringtone_once(
+        &mut self,
+        id: &str,
+        output: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         self.stop_ringtone_preview();
-        self.ringtone_stop = super::host(cx).play_ringtone(id);
+        self.ringtone_stop = super::host(cx).play_ringtone(id, output);
     }
 
     pub(super) fn stop_ringtone_preview(&mut self) {
@@ -136,7 +141,7 @@ impl SettingsView {
             l,
             cx,
             |v, id, cx| v.apply(CallsChange::Ringtone(id.into()), cx),
-            |v, id, cx| v.play_ringtone_once(id, cx),
+            |v, id, cx| v.play_ringtone_once(id, None, cx),
         );
         let ringing_body = div()
             .flex()
@@ -347,14 +352,15 @@ impl SettingsView {
                     })
                     .debug_selector(|| "settings-calls-test-sound".into()),
                     cx,
-                    // The chosen ringtone, once: it ends by itself.
+                    // The chosen ringtone on the chosen speaker, once: it
+                    // ends by itself.
                     |v, _, cx| {
-                        let chosen = v.settings(cx).calls.ringtone;
-                        let id = match sounds::find(&chosen) {
+                        let calls = v.settings(cx).calls;
+                        let id = match sounds::find(&calls.ringtone) {
                             Some(s) if s.kind == sounds::Kind::Ringtone => s.id,
                             _ => sounds::DEFAULT_RINGTONE,
                         };
-                        v.play_ringtone_once(id, cx);
+                        v.play_ringtone_once(id, calls.output_device.as_deref(), cx);
                     },
                 ),
                 &colors,

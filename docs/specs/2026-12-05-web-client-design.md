@@ -116,7 +116,7 @@ scripts/web/build.sh          bundle build (mise run web:build)
 
 - New client `parla-web`; `AuthConfig` gains `web_client_id` and `web_redirect_uris`.
 - Redirects: `https` only, exact match; `{public_url}/app/callback/` when the server serves the client; plus the operator's list; loopback `http://127.0.0.1:{port}/app/callback/` only in development.
-- Same PKCE S256, `state`, `iss`, single-use 60 s codes; `device_kind=web`; default scope `chat`.
+- Same PKCE S256, `state`, `iss`, single-use 60 s codes; `device_kind=web`; default scope `chat` (`admin` on request is planned: Q3, section 14).
 - Web devices get `web_refresh_ttl_s` (Q3).
 
 ### 5.2 Discovery (additive)
@@ -199,15 +199,20 @@ Proposed: independent release-please component `web` (`apps/web`, tags `web-vX.Y
 - Q4: independent `web` release component, tags `web-vX.Y.Z`.
 - Q5: `apps/web` and code moved out of the guest page are MPL-2.0.
 
+Owner decisions (2026-12-24, PAR-265):
+
+- Q3: a browser may hold `admin` too, for members administration and server status. The web refresh token lifetime stays 90 days. How the scope is asked for, limited and checked, and "keep me signed in" (section 7, not built yet), are proposed in `2026-12-24-web-shell-account-admin-plan.md` and wait for approval. Until that ships, a browser still gets `chat` only.
+- Q8: mobile browsers are in, with a phone layout (same plan). Calls in Firefox were not part of the decision and stay unsupported.
+
 ## 15. Open questions for the owner
 
 1. Q1: dedicated origin for the site copy (shared `oscarbc96.github.io` exposes token storage).
 2. Q2: servers trust the official site by default, or opt-in (proposed opt-in)?
-3. Q3: persistent refresh tokens, web token lifetime, `chat` only or `admin` too?
+3. Q3 (answered 2026-12-24, section 14): persistent refresh tokens, web token lifetime, `chat` only or `admin` too?
 4. Q4: independent `web` release (proposed) or part of the server?
 5. Q5: `apps/web` MPL-2.0, and moving Elastic-2.0 guest page code into MPL-2.0 crates.
 6. Q6: release-gate on the accessibility bridge; who upstreams it?
 7. Q7: confirm the server spec non-goal change.
-8. Q8: Firefox calls and mobile browsers in or out for v1?
+8. Q8 (answered 2026-12-24, section 14): Firefox calls and mobile browsers in or out for v1?
 9. Q9: ship Inter (about 2 MB) or system fonts?
 10. Q10: `/app/` path; rename `crates/desktop` (for example `crates/ui`)?

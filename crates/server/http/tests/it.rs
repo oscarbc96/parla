@@ -55,6 +55,7 @@ mod notify_resolve;
 mod oauth;
 mod ops;
 mod pages;
+mod pages_design;
 mod passkeys;
 mod passwords;
 mod pats;

@@ -21,6 +21,7 @@
 //! exist only around a call).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use calls::controller::{CallController, CallControllerEvent, HelperSpawner};
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
@@ -30,9 +31,10 @@ use calls::native::{
 };
 use calls::{CallKey, CallPhase, CaptureState, FailReason, JoinRoute, ladder};
 use components::{
-    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, RegionOverlayEvent,
-    ShareChoice, ShareDisplay, SharePickerEvent, SharePickerModel, ShareRect, ShareSource,
-    ShareWindow, VideoControl, VideoControls, VideoSide, VideoStageModel, VideoTileModel,
+    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, DevicePanel, MediaState,
+    RegionOverlayEvent, ShareChoice, ShareDisplay, ShareList, SharePickerEvent, SharePickerModel,
+    ShareRect, ShareSource, ShareThumbnail, ShareWindow, VideoControl, VideoControls, VideoSide,
+    VideoStageModel, VideoTileModel,
 };
 use domain::{
     ChatProvider, Connection, ConversationId, ConversationKind, MediaCapability, NativeCallJoin,
@@ -41,8 +43,8 @@ use domain::{
 use futures::StreamExt as _;
 use gpui::SharedString;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, Global, PromptLevel, Subscription, Task,
-    WindowHandle, size,
+    App, AppContext as _, Bounds, Context, Entity, Global, PromptLevel, RenderImage, Subscription,
+    Task, WindowHandle, size,
 };
 use i18n::LocalizedText;
 use settings::{CallSettings, SettingsStore, WorkspaceKey};
@@ -111,7 +113,7 @@ impl Drop for Fetch {
 pub struct CallDevices {
     pub input: Option<String>,
     pub output: Option<String>,
-    /// Opened when the camera starts; a change applies to the next start.
+    /// Opened when the camera starts; a change restarts a running camera.
     pub camera: Option<String>,
     /// Linux video through Cisco's OpenH264 (`calls.openh264`); read at join.
     pub openh264: bool,
@@ -210,6 +212,17 @@ pub trait NativeHandle: Send {
     fn send_reaction(&self, _shortcode: &str) {}
 }
 
+/// The box a share picker still is scaled into, in pixels.
+const THUMBNAIL_MAX_WIDTH: u32 = 320;
+const THUMBNAIL_MAX_HEIGHT: u32 = 180;
+/// How often the open share picker takes new stills.
+const THUMBNAIL_REFRESH: std::time::Duration = std::time::Duration::from_secs(2);
+/// Sources a tab takes stills of; the rest keep their icon.
+const MAX_THUMBNAILS: usize = 24;
+
+/// One round of picker stills, being taken.
+pub type ThumbnailRound = futures::future::BoxFuture<'static, Vec<(ShareSource, ShareThumbnail)>>;
+
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
 pub trait NativeEngine: Send + Sync {
     /// Starts joining on `devices` and returns at once; progress arrives as
@@ -229,12 +242,36 @@ pub trait NativeEngine: Send + Sync {
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         (Vec::new(), Vec::new())
     }
+    /// The connected cameras, by name, for the picker (as `device_names`).
+    fn camera_names(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The displays and windows a screen share can show, for the share
     /// picker; `None` when the system will not list them. May block (the
     /// system asks the window server): the manager calls it off the main
     /// thread.
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
         None
+    }
+    /// A still of each of `sources` for the share picker; a source that
+    /// cannot be captured is left out. May block: the manager calls it off
+    /// the main thread, only while the picker is open.
+    fn share_thumbnails(
+        &self,
+        _sources: &[ShareSource],
+        _cancel: &Arc<AtomicBool>,
+    ) -> ThumbnailRound {
+        Box::pin(std::future::ready(Vec::new()))
+    }
+    /// Whether this system can take stills at all; where it cannot, the
+    /// picker does not ask again.
+    fn has_share_thumbnails(&self) -> bool {
+        true
+    }
+    /// Whether a shared display or region shows Parla's own windows even
+    /// with **Hide Parla windows from the share** on.
+    fn display_share_shows_parla(&self) -> bool {
+        false
     }
 }
 
@@ -362,6 +399,58 @@ impl NativeEngine for CpalEngine {
             calls::native::output_device_names(),
         )
     }
+    fn camera_names(&self) -> Vec<String> {
+        // Only where a call sends the camera.
+        if !cfg!(any(target_os = "macos", target_os = "windows")) {
+            return Vec::new();
+        }
+        calls::video::capture::list_cameras()
+            .inspect_err(|e| crate::log::warn(&format!("cameras: {e}")))
+            .map(|c| c.into_iter().map(|c| c.name).collect())
+            .unwrap_or_default()
+    }
+    fn share_thumbnails(
+        &self,
+        sources: &[ShareSource],
+        cancel: &Arc<AtomicBool>,
+    ) -> ThumbnailRound {
+        let sources = sources.to_vec();
+        let cancel = cancel.clone();
+        Box::pin(async move {
+            use calls::video::capture::{self, ThumbTarget};
+            let targets: Vec<ThumbTarget> = sources
+                .iter()
+                .filter_map(|s| match *s {
+                    ShareSource::Display(id) => Some(ThumbTarget::Display(id)),
+                    ShareSource::Window(id) => Some(ThumbTarget::Window(id)),
+                    ShareSource::Region { .. } => None,
+                })
+                .collect();
+            let (width, height) = (THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_HEIGHT);
+            capture::thumbnails(&targets, width, height, &cancel)
+                .into_iter()
+                .map(|(target, t)| {
+                    let source = match target {
+                        ThumbTarget::Display(id) => ShareSource::Display(id),
+                        ThumbTarget::Window(id) => ShareSource::Window(id),
+                    };
+                    let still = ShareThumbnail {
+                        width: t.width,
+                        height: t.height,
+                        bgra: t.bgra,
+                    };
+                    (source, still)
+                })
+                .collect()
+        })
+    }
+    fn has_share_thumbnails(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+    fn display_share_shows_parla(&self) -> bool {
+        // Windows' display and region capture ignore the option (PAR-349).
+        cfg!(target_os = "windows")
+    }
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
         use calls::video::capture;
         let content = futures::executor::block_on(capture::shareable_content(false))
@@ -476,8 +565,10 @@ struct Native {
     input: Side,
     output: Side,
     /// The picker is open, with the devices listed when it opened.
-    menu_open: bool,
+    /// The open device list, if any.
+    menu_open: Option<DevicePanel>,
     device_names: (Vec<String>, Vec<String>),
+    camera_names: Vec<String>,
     /// Watches the audio devices while the call runs.
     _watch: Option<Box<dyn Send>>,
     /// The engine sends and receives video: the bar offers the buttons.
@@ -509,6 +600,11 @@ struct Native {
     region_opts: (bool, bool),
     /// Lists the picker's sources off the main thread.
     _share_list: Option<Task<()>>,
+    /// Takes the stills of the picker's current tab while it is open.
+    _thumbnails: Option<(CancelOnDrop, Task<()>)>,
+    /// The own-share preview is off: the shared source holds the call
+    /// window, which would show inside itself.
+    preview_off: bool,
     /// Remote cameras and screens on now, in arrival order.
     streams: Vec<RemoteVideo>,
     frames: Option<Arc<VideoFrames>>,
@@ -517,6 +613,28 @@ struct Native {
     id: u64,
     /// Fetches the join, then reads the call's events.
     _task: Task<()>,
+}
+
+/// Tells the thumbnail rounds of one tab to stop when it goes away.
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+impl Native {
+    /// Closes the share picker: stops its work and releases its stills.
+    fn close_picker(&mut self, cx: &mut App) {
+        self._share_list = None;
+        self._thumbnails = None;
+        if let Some(mut p) = self.picker.take() {
+            for image in p.take_thumbnails() {
+                cx.drop_image(image, None);
+            }
+        }
+    }
 }
 
 /// How long a reaction stays on its tile.
@@ -603,6 +721,8 @@ pub struct CallManager {
     window_ok: bool,
     current: Option<Ctx>,
     engine: Option<Arc<dyn NativeEngine>>,
+    /// Held while a thumbnail round runs, so rounds never overlap.
+    thumbnail_gate: Arc<futures::lock::Mutex<()>>,
     rt: Option<tokio::runtime::Handle>,
     /// The wall clock for the rejoin window.
     clock: WallClock,
@@ -850,6 +970,7 @@ impl CallManager {
                 mini_window_open: false,
                 mini_epoch: 0,
                 level_hook: None,
+                thumbnail_gate: Arc::default(),
                 region_hook: None,
                 overlay_window: None,
                 overlay_shown: None,
@@ -1286,8 +1407,9 @@ impl CallManager {
             devices,
             input: Side::default(),
             output: Side::default(),
-            menu_open: false,
+            menu_open: None,
             device_names: (Vec::new(), Vec::new()),
+            camera_names: Vec::new(),
             _watch: None,
             video_ok: false,
             camera_ok: false,
@@ -1305,6 +1427,8 @@ impl CallManager {
             region: None,
             region_opts: (true, true),
             _share_list: None,
+            _thumbnails: None,
+            preview_off: false,
             streams: Vec::new(),
             frames: None,
             handle: None,
@@ -1509,9 +1633,8 @@ impl CallManager {
         n.camera_start_pending = false;
         n.screen_start_pending = false;
         n.latest_refusal = None;
-        n.picker = None;
+        n.close_picker(cx);
         n.share_name = None;
-        n._share_list = None;
         cx.notify();
     }
 
@@ -1810,9 +1933,10 @@ impl CallManager {
     fn native_fall_back(&mut self, why: &str, cx: &mut Context<Self>) {
         self.close_video_window(cx);
         self.close_mini_window(cx);
-        let Some(n) = self.native.take() else {
+        let Some(mut n) = self.native.take() else {
             return;
         };
+        n.close_picker(cx);
         self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
@@ -1875,9 +1999,10 @@ impl CallManager {
     fn end_native(&mut self, cx: &mut Context<Self>) {
         self.close_video_window(cx);
         self.close_mini_window(cx);
-        let Some(n) = self.native.take() else {
+        let Some(mut n) = self.native.take() else {
             return;
         };
+        n.close_picker(cx);
         self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
@@ -1907,7 +2032,8 @@ impl CallManager {
     fn drop_native(&mut self, cx: &mut Context<Self>) {
         self.close_video_window(cx);
         self.close_mini_window(cx);
-        if let Some(n) = self.native.take() {
+        if let Some(mut n) = self.native.take() {
+            n.close_picker(cx);
             if let Some(f) = &n.frames {
                 f.clear();
             }
@@ -2088,6 +2214,8 @@ impl CallManager {
                     outputs: n.device_names.1.iter().map(|d| d.clone().into()).collect(),
                     input: n.devices.input.clone().map(Into::into),
                     output: n.devices.output.clone().map(Into::into),
+                    cameras: n.camera_names.iter().map(|d| d.clone().into()).collect(),
+                    camera: n.devices.camera.clone().map(Into::into),
                 }),
             });
         }
@@ -2196,6 +2324,7 @@ impl CallManager {
                 acc.default_input |= c.default_input;
                 acc.default_output |= c.default_output;
                 acc.list |= c.list;
+                acc.cameras |= c.cameras;
             }
             if !q.swap(true, std::sync::atomic::Ordering::AcqRel) {
                 let _ = tx.unbounded_send(());
@@ -2249,14 +2378,21 @@ impl CallManager {
             h.reopen(&n.devices, input, output);
         }
         let named = n.devices.input.is_some() || n.devices.output.is_some();
-        if change.list && (named || n.menu_open) {
+        if (change.list && (named || n.menu_open.is_some()))
+            || (change.cameras && n.menu_open.is_some())
+        {
             self.list_devices(cx);
         }
     }
 
     /// A fresh device listing: shows it in the picker and reopens each side
     /// whose chosen device came or went since the last listing.
-    fn devices_listed(&mut self, names: (Vec<String>, Vec<String>), cx: &mut Context<Self>) {
+    fn devices_listed(
+        &mut self,
+        names: (Vec<String>, Vec<String>),
+        cameras: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -2276,8 +2412,9 @@ impl CallManager {
         {
             h.reopen(&n.devices, input, output);
         }
-        if n.device_names != names {
+        if n.device_names != names || n.camera_names != cameras {
             n.device_names = names;
+            n.camera_names = cameras;
             cx.notify();
         }
     }
@@ -2306,8 +2443,17 @@ impl CallManager {
         let Some(n) = self.native.as_mut() else {
             return;
         };
-        // The camera is read when it starts: nothing to reopen.
-        n.devices.camera = devices.camera.clone();
+        // A running (or starting) camera is replaced; otherwise the choice is
+        // read when it starts.
+        if n.devices.camera != devices.camera {
+            n.devices.camera = devices.camera.clone();
+            if matches!(n.camera, Video::Starting | Video::On)
+                && let Some(h) = &n.handle
+            {
+                h.set_video(VideoKind::Camera, true, &n.devices);
+            }
+            cx.notify();
+        }
         let input = n.devices.input != devices.input;
         let output = n.devices.output != devices.output;
         if !input && !output {
@@ -2338,12 +2484,12 @@ impl CallManager {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let names = cx
-                .background_spawn(async move { engine.device_names() })
+            let (names, cameras) = cx
+                .background_spawn(async move { (engine.device_names(), engine.camera_names()) })
                 .await;
             this.update(cx, |m, cx| {
                 if m.native.as_ref().is_some_and(|n| n.id == id) {
-                    m.devices_listed(names, cx);
+                    m.devices_listed(names, cameras, cx);
                 }
             })
             .ok();
@@ -2351,14 +2497,15 @@ impl CallManager {
         .detach();
     }
 
-    /// Opens or closes the call bar's device picker (`CallBarEvent::ToggleDevices`).
-    pub fn toggle_devices(cx: &mut App) {
+    /// Opens or closes one of the call bar's device lists
+    /// (`CallBarEvent::ToggleDevices`).
+    pub fn toggle_devices(panel: DevicePanel, cx: &mut App) {
         Self::native_action(cx, |m, cx| {
-            let open = m.native.as_ref().is_some_and(|n| !n.menu_open);
-            if let Some(n) = m.native.as_mut() {
-                n.menu_open = open;
-            }
-            if open {
+            let Some(n) = m.native.as_mut() else {
+                return;
+            };
+            n.menu_open = (n.menu_open != Some(panel)).then_some(panel);
+            if n.menu_open.is_some() {
                 m.list_devices(cx);
             }
         });
@@ -2368,7 +2515,7 @@ impl CallManager {
     pub fn close_devices(cx: &mut App) {
         Self::native_action(cx, |m, _| {
             if let Some(n) = m.native.as_mut() {
-                n.menu_open = false;
+                n.menu_open = None;
             }
         });
     }
@@ -2381,6 +2528,11 @@ impl CallManager {
     /// The picker chose a speaker (`None`: the system default).
     pub fn pick_output(device: Option<SharedString>, cx: &mut App) {
         Self::pick(cx, "output_device", device, |d, v| d.output = v);
+    }
+
+    /// The picker chose a camera (`None`: the system default).
+    pub fn pick_camera(device: Option<SharedString>, cx: &mut App) {
+        Self::pick(cx, "camera", device, |d, v| d.camera = v);
     }
 
     /// Saves the choice as `calls.<key>`, closes the picker and applies it
@@ -2401,7 +2553,7 @@ impl CallManager {
             let Some(n) = m.native.as_mut() else {
                 return;
             };
-            n.menu_open = false;
+            n.menu_open = None;
             let mut devices = n.devices.clone();
             set(&mut devices, value);
             m.use_devices(devices, cx);
@@ -2615,6 +2767,8 @@ impl CallManager {
         if kind == VideoKind::Screen {
             n.share_name =
                 (on && n.system_dialog).then(|| components::system_share_name(cx).into());
+            // The system's dialog does not say what was picked.
+            n.preview_off = n.system_dialog;
         }
         if let Some(h) = &n.handle {
             h.set_video(kind, on, &n.devices);
@@ -2663,7 +2817,93 @@ impl CallManager {
             Some((displays, windows)) => p.set_sources(displays, windows),
             None => p.set_failed(),
         }
+        self.refresh_thumbnails(cx);
         cx.notify();
+    }
+
+    /// Takes stills of the current tab's sources now and then every
+    /// [`THUMBNAIL_REFRESH`], until the picker closes or the tab changes. A
+    /// round that is told to stop finishes the still in hand before the next
+    /// round starts.
+    fn refresh_thumbnails(&mut self, cx: &mut Context<Self>) {
+        let gate = self.thumbnail_gate.clone();
+        let (Some(n), Some(engine)) = (self.native.as_mut(), self.engine.clone()) else {
+            return;
+        };
+        n._thumbnails = None;
+        let Some(mut sources) = n
+            .picker
+            .as_ref()
+            .filter(|p| p.list == ShareList::Ready && engine.has_share_thumbnails())
+            .map(SharePickerModel::tab_sources)
+        else {
+            return;
+        };
+        sources.truncate(MAX_THUMBNAILS);
+        if sources.is_empty() {
+            return;
+        }
+        let id = n.id;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let guard = CancelOnDrop(cancel.clone());
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                let (engine, sources) = (engine.clone(), sources.clone());
+                let (gate, cancel) = (gate.clone(), cancel.clone());
+                let (done, round) = futures::channel::oneshot::channel();
+                // Detached: dropping this loop must not let go of the gate
+                // while the system is still taking a still.
+                cx.background_spawn(async move {
+                    let _one_at_a_time = gate.lock().await;
+                    if cancel.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let stills: Vec<_> = engine
+                        .share_thumbnails(&sources, &cancel)
+                        .await
+                        .into_iter()
+                        .filter_map(|(source, t)| {
+                            components::frame_image(t.width, t.height, t.bgra)
+                                .map(|image| (source, image))
+                        })
+                        .collect();
+                    let _ = done.send(stills);
+                })
+                .detach();
+                let Ok(stills) = round.await else {
+                    break;
+                };
+                let shown = this.update(cx, |m, cx| m.thumbnails_taken(id, stills, cx));
+                if !matches!(shown, Ok(true)) {
+                    break;
+                }
+                cx.background_executor().timer(THUMBNAIL_REFRESH).await;
+            }
+        });
+        n._thumbnails = Some((guard, task));
+    }
+
+    /// Shows the new stills and releases the replaced ones; `false` once the
+    /// picker is gone.
+    fn thumbnails_taken(
+        &mut self,
+        id: u64,
+        stills: Vec<(ShareSource, Arc<RenderImage>)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(p) = self
+            .native
+            .as_mut()
+            .filter(|n| n.id == id)
+            .and_then(|n| n.picker.as_mut())
+        else {
+            return false;
+        };
+        for image in p.set_thumbnails(stills) {
+            cx.drop_image(image, None);
+        }
+        cx.notify();
+        true
     }
 
     /// The share picker of the running call, while it is open.
@@ -2687,14 +2927,15 @@ impl CallManager {
     }
 
     fn on_share_picker(&mut self, e: SharePickerEvent, cx: &mut Context<Self>) {
+        let films_parla = self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.display_share_shows_parla());
         let Some(n) = self.native.as_mut() else {
             return;
         };
         match e {
-            SharePickerEvent::Cancel => {
-                n.picker = None;
-                n._share_list = None;
-            }
+            SharePickerEvent::Cancel => n.close_picker(cx),
             SharePickerEvent::Share => {
                 let Some(p) = n.picker.as_ref() else {
                     return;
@@ -2710,8 +2951,7 @@ impl CallManager {
                         height: 0,
                     };
                     let name = p.source_name(ShareSource::Region { display, rect }, cx);
-                    n.picker = None;
-                    n._share_list = None;
+                    n.close_picker(cx);
                     n.region_opts = (choice.show_cursor, choice.hide_own);
                     n.share_name = Some(name.into());
                     n.selecting = Some((display, None));
@@ -2720,21 +2960,23 @@ impl CallManager {
                     return;
                 }
                 let name: SharedString = p.source_name(choice.source, cx).into();
-                n.picker = None;
-                n._share_list = None;
+                n.close_picker(cx);
                 if !n.video_ok || !n.content_cap.can_send() {
                     return;
                 }
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.share_name = Some(name);
+                n.preview_off = !matches!(choice.source, ShareSource::Window(_))
+                    && (!choice.hide_own || films_parla);
                 if let Some(h) = &n.handle {
                     h.share_screen(choice);
                 }
             }
             e => {
-                if let Some(p) = n.picker.as_mut() {
-                    p.apply(e);
+                let changed = n.picker.as_mut().is_some_and(|p| p.apply(e));
+                if changed && matches!(e, SharePickerEvent::Tab(_)) {
+                    self.refresh_thumbnails(cx);
                 }
             }
         }
@@ -2776,6 +3018,10 @@ impl CallManager {
     }
 
     fn on_region(&mut self, e: RegionOverlayEvent) {
+        let films_parla = self
+            .engine
+            .as_ref()
+            .is_some_and(|e| e.display_share_shows_parla());
         let Some(n) = self.native.as_mut() else {
             return;
         };
@@ -2800,6 +3046,7 @@ impl CallManager {
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.region = Some((display, rect));
+                n.preview_off = !n.region_opts.1 || films_parla;
                 if let Some(h) = &n.handle {
                     h.share_screen(choice);
                 }
@@ -3011,7 +3258,8 @@ impl CallManager {
             return true;
         };
         let camera = matches!(n.camera, Video::Starting | Video::On);
-        n.people.is_empty() && n.streams.is_empty() && !camera
+        let sharing = matches!(n.screen, Video::Starting | Video::On);
+        n.people.is_empty() && n.streams.is_empty() && !camera && !sharing
     }
 
     /// The mini window has nobody to show (it shows the speaker's initials
@@ -3146,7 +3394,20 @@ impl CallManager {
             .streams
             .iter()
             .find(|s| s.key.kind == VideoKind::Screen)
-            .map(tile);
+            .map(tile)
+            // Nobody else shares: what this person shares, as they see it.
+            .or_else(|| {
+                matches!(n.screen, Video::Starting | Video::On).then(|| VideoTileModel {
+                    id: OWN_SCREEN_TILE.into(),
+                    name: n.share_name.clone().unwrap_or_default(),
+                    speaking: false,
+                    own: true,
+                    muted: false,
+                    camera: !n.preview_off,
+                    avatar: None,
+                    face_name: None,
+                })
+            });
         // The focus as a tile id: the attendee's camera or avatar tile.
         let focus = n.focus.as_ref().and_then(|a| {
             cameras
@@ -3236,6 +3497,9 @@ impl CallManager {
     pub fn tile_key(&self, id: &SharedString) -> Option<TileKey> {
         if id.as_ref() == OWN_TILE {
             return Some(TileKey::own());
+        }
+        if id.as_ref() == OWN_SCREEN_TILE {
+            return Some(TileKey::own_screen());
         }
         let (prefix, user) = id.split_once(':')?;
         let kind = match prefix {
@@ -3628,7 +3892,8 @@ impl CallManager {
             E::Leave => Self::leave(cx),
             E::ShowWindow => Self::show_window(cx),
             E::OpenInBrowser => Self::open_in_browser(cx),
-            E::ToggleDevices => Self::toggle_devices(cx),
+            E::ToggleDevices(panel) => Self::toggle_devices(panel, cx),
+            E::PickCamera(d) => Self::pick_camera(d, cx),
             E::CloseDevices => Self::close_devices(cx),
             E::PickInput(d) => Self::pick_input(d, cx),
             E::PickOutput(d) => Self::pick_output(d, cx),
@@ -3797,6 +4062,7 @@ impl CallManager {
 
 /// The stage's id of the self view.
 const OWN_TILE: &str = "own";
+const OWN_SCREEN_TILE: &str = "own-screen";
 
 /// A stage tile's id: its kind and the attendee id the call reports.
 fn tile_id(key: &TileKey) -> SharedString {
