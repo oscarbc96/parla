@@ -40,7 +40,9 @@ fn open_reply(
     fx: &mut Vec<Effect>,
 ) {
     let root = threads::root_id(&reply.id.conversation, &root);
-    threads::entry(state, &root).replies.insert(reply.clone());
+    let replies = &mut threads::entry(state, &root).replies;
+    replies.insert(reply.clone());
+    replies.note_load();
     threads::open_as(state, root.clone(), false, fx);
     if let Some(t) = state.threads.get_mut(&root) {
         t.jump = Some(reply.id);
@@ -132,12 +134,14 @@ pub(crate) fn around_loaded(
             .find(|m| m.id.ts >= target.ts)
             .or(page.messages.last())
             .map(|m| m.id.clone());
-        window(state, &c).replace(
+        let w = window(state, &c);
+        w.replace(
             page.messages.clone(),
             chosen.as_ref(),
             page.has_more_before,
             page.has_more_after,
         );
+        w.note_load();
         fx.push(Effect::Persist(PersistOp::Page {
             conversation: c.clone(),
             messages: page.messages,
@@ -162,12 +166,14 @@ pub(crate) fn around_loaded(
         open_reply(state, m.clone(), r, fx);
         return;
     }
-    window(state, &c).replace(
+    let w = window(state, &c);
+    w.replace(
         page.messages.clone(),
         Some(&target),
         page.has_more_before,
         page.has_more_after,
     );
+    w.note_load();
     fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
@@ -213,6 +219,7 @@ pub(crate) fn newer_loaded(
         w.insert(m);
     }
     w.set_has_more_after(more);
+    w.note_load();
     fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
