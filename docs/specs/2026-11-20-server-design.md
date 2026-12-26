@@ -687,7 +687,7 @@ conversation or its workspace, like its other rows. Capability
 P§9.5.2.
 
 Status (2026-11-27): built. Server side in C-3b; the join page in C-3
-(`apps/call-guest`, embedded behind the `guest-page` feature). Without
+(now `apps/web/call`, embedded behind the `web-client` feature). Without
 the page a server has no guest links (§8.6.10), so `call_guests` also needs
 the page.
 
@@ -816,11 +816,11 @@ queues.
   library by a build task and embedded in the server binary behind a cargo
   feature, so a build without the toolchain still produces a server (without
   guest links).
-  Status (2026-11-27, superseded: the page is now the call module of the
-  browser app build, `mise run web:build`, embedded by `web-client`; the
-  `server:guest-page` task and `guest-page` feature are gone): built. `mise run server:guest-page` built the page
-  on `videocall-client` 7.0.0 (the release on `videocall-types` 9.0.0) plus the three workers that library loads, from
-  upstream's tag `videocall-client-v7.0.0`; the server feature `guest-page` embeds it. A
+  Status: built. The page is the call module of the browser app
+  (`apps/web/call`): `mise run web:build` builds it on `videocall-client`
+  7.0.0 (the release on `videocall-types` 9.0.0) plus the three workers that
+  library loads, from upstream's tag `videocall-client-v7.0.0`, and the server
+  feature `web-client` embeds it. A
   server without it does not advertise `call_guests` and answers the guest
   routes with `422`. The page needs two fixed files at the site root
   (`/mic_encoder_worklet.js`, `/mic_encoder_bg.wasm`), as upstream fetches

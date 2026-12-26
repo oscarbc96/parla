@@ -26,7 +26,7 @@ pub struct UpdateNotice {
     pub download_label: String,
     pub skip_label: String,
     pub url: String,
-    /// Version tag to store in `updates.skip` (for example `v0.6.0`).
+    /// Version tag to store in `updates.skip` (for example `desktop-v0.6.0`).
     pub tag: String,
     /// Where the notice is in the Update and Restart flow.
     pub phase: UpdatePhase,
@@ -329,11 +329,9 @@ pub fn should_show_available(version: &semver::Version, skip: Option<&str>) -> b
     match skip {
         None => true,
         Some(tag) => {
-            // Settings written before the `desktop-v` tags hold `client-v0.6.0`
-            // or `v0.6.0`.
-            let skipped = package::strip_tag_prefix(tag)
-                .or_else(|| tag.strip_prefix('v'))
-                .unwrap_or(tag);
+            // The app writes the release tag; a hand-edited setting may hold
+            // the plain version.
+            let skipped = tag.strip_prefix(package::DESKTOP_TAG_PREFIX).unwrap_or(tag);
             match semver::Version::parse(skipped) {
                 Ok(s) => version > &s,
                 Err(_) => true,
