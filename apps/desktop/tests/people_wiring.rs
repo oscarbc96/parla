@@ -134,7 +134,7 @@ async fn message_to_someone_new_waits_for_the_dm(cx: &mut TestAppContext) {
         session.read_with(cx, |s, _| s.selected().cloned()),
         Some(cid("dm-u3"))
     );
-    assert!(view.read_with(cx, |v, _| v.notice().is_none()));
+    assert!(cx.update(|_, cx| crate::support::toast_keys(cx).is_empty()));
 }
 
 #[gpui::test]
@@ -145,7 +145,7 @@ async fn message_says_why_a_dm_could_not_open(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, p);
     open_people(&view, cx);
     emit(&view, cx, bo());
-    let notice = view.read_with(cx, |v, _| v.notice().map(str::to_string));
+    let notice = cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed"));
     assert!(
         notice.is_some_and(|n| n.contains("Bo Lund")),
         "a notice names the person"

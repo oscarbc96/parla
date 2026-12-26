@@ -1385,3 +1385,101 @@ fn the_app_icon_choice_writes_its_setting(cx: &mut TestAppContext) {
         assert_eq!(stored(&paths).app_icon, want, "{id}");
     }
 }
+
+fn min_size(vcx: &mut VisualTestContext) {
+    vcx.simulate_resize(gpui::size(
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH,
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT,
+    ));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn keymap_page_keeps_search_and_context_whole_at_minimum_size(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Keymap);
+    vcx.simulate_resize(gpui::size(
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH,
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT,
+    ));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-keymap-col-context").is_some());
+    min_size(vcx);
+    let field = vcx
+        .debug_bounds("settings-keymap-search")
+        .expect("the search field");
+    assert!(
+        field.size.width >= themes::metrics::LAYOUT_SETTINGS_SEARCH_WIDTH,
+        "{field:?}"
+    );
+    // No narrow Context column: the context sits whole under the action.
+    assert!(vcx.debug_bounds("settings-keymap-col-context").is_none());
+    assert!(vcx.debug_bounds("settings-keymap-context-under").is_some());
+}
+
+#[gpui::test]
+fn workspace_names_stay_whole_at_minimum_size(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| parla::settings_window::install(cx, std::sync::Arc::new(OneAccountHost)));
+    let (_view, vcx) = open_on(cx, &paths, Page::Workspaces);
+    min_size(vcx);
+    let name = vcx
+        .debug_bounds("settings-account-0-name")
+        .expect("the workspace name");
+    let out = vcx
+        .debug_bounds("settings-account-0-signout")
+        .expect("Sign out");
+    // The buttons take their own line instead of squeezing the name.
+    assert!(out.origin.y >= name.bottom(), "{name:?} {out:?}");
+}
+
+struct OneAccountHost;
+
+impl parla::settings_window::SettingsHost for OneAccountHost {
+    fn accounts(&self, _: &gpui::App) -> Vec<parla::settings_window::AccountRow> {
+        use parla::settings_window::{AccountRow, AccountStatus, StoreStatus};
+        vec![AccountRow {
+            info: domain::AccountInfo {
+                key: settings::WorkspaceKey::new("fake", "W1"),
+                name: std::sync::Arc::from("Northwind Studio"),
+                org: None,
+                icon: None,
+            },
+            status: AccountStatus::Expired,
+            user: None,
+            store: StoreStatus::Open,
+        }]
+    }
+}
+
+#[derive(Default)]
+struct RingHost(std::sync::Mutex<Vec<Option<String>>>);
+
+impl parla::settings_window::SettingsHost for RingHost {
+    fn play_ringtone(&self, _: &str, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
+        self.0.lock().unwrap().push(output.map(str::to_owned));
+        None
+    }
+}
+
+#[gpui::test]
+fn test_sound_plays_on_the_selected_speaker(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"calls":{"output_device":"Desk speaker"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let host = std::sync::Arc::new(RingHost::default());
+    let installed = host.clone();
+    cx.update(|cx| parla::settings_window::install(cx, installed));
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    click(vcx, "settings-calls-test-sound");
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        vec![Some("Desk speaker".to_string())]
+    );
+}

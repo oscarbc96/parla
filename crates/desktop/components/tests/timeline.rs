@@ -225,6 +225,12 @@ impl TimelineSource for Src {
     fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
         self.state.conversations.get(id)
     }
+    fn opened_marker(&self, c: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.opened_marker(c)
+    }
+    fn popout_marker(&self, c: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.popout_marker(c)
+    }
     fn jump(&self) -> Option<&MessageId> {
         self.state.jump.as_ref()
     }
@@ -1407,6 +1413,35 @@ fn new_divider_shows_above_first_unread_and_stays_while_reading(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn a_pop_out_timeline_shows_the_pop_outs_own_marker(cx: &mut TestAppContext) {
+    let (src, _v, vcx) = open_with_marker(cx, true, 1);
+    let ms = n_msgs(4);
+    src.update(vcx, |s, _| {
+        s.state.windows.clear();
+        domain::reduce(&mut s.state, domain::Input::OpenUnfocused(cid("C1")));
+        // The main view arrives later, further read.
+        s.state.conversations.get_mut(&cid("C1")).unwrap().last_read = Some(ms[2].id.ts.clone());
+        domain::reduce(&mut s.state, domain::Input::Open(cid("C1")));
+        s.state.windows.clear();
+    });
+    let src2 = src.clone();
+    let (_view, vcx) = vcx.add_window_view(move |_w, cx| {
+        let mut t = Timeline::new(src2, cid("C1"), Clock::H24, cx);
+        t.set_popout();
+        t
+    });
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(4), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let new = vcx.debug_bounds("timeline-new-divider").expect("divider");
+    let third = vcx.debug_bounds("timeline-row-1001200.000001").unwrap();
+    let fourth = vcx.debug_bounds("timeline-row-1001800.000001").unwrap();
+    assert!(new.bottom() <= third.top() && third.top() < fourth.top());
+}
+
+#[gpui::test]
 fn no_new_divider_when_everything_is_read(cx: &mut TestAppContext) {
     let (_s, _v, vcx) = open_with_marker(cx, false, 1);
     assert!(vcx.debug_bounds("timeline-new-divider").is_none());
@@ -1909,6 +1944,46 @@ fn enter_opens_the_selected_message_actions(cx: &mut TestAppContext) {
         vcx.debug_bounds("timeline-enter-hint").is_none(),
         "and the hint goes"
     );
+}
+
+/// The hint sits centred on its row and inside it, so the last message above
+/// the composer never clips it, and a longer translation stays on one line.
+#[gpui::test]
+fn the_enter_hint_is_centred_and_inside_the_last_row(cx: &mut TestAppContext) {
+    let first = m("2000100.000001", "u2");
+    let last = m("2000101.000001", "u2");
+    let (_src, view, vcx) = setup(cx, vec![first, last.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(last.id.clone()), cx));
+    let mut height = None;
+    for code in ["en", "es", "ca"] {
+        vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code(code.parse().unwrap())));
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let hint = vcx.debug_bounds("timeline-enter-hint").expect("hint");
+        let row = vcx
+            .debug_bounds("timeline-row-2000101.000001")
+            .expect("row");
+        let list = vcx.debug_bounds("timeline-list").expect("list");
+        assert!(
+            (hint.center().y - row.center().y).abs() <= gpui::px(0.5),
+            "{code}: centred: {hint:?} in {row:?}"
+        );
+        assert!(
+            hint.top() >= row.top() && hint.bottom() <= row.bottom(),
+            "{code}: inside the row: {hint:?} in {row:?}"
+        );
+        assert!(
+            hint.bottom() <= list.bottom() && hint.right() <= list.right(),
+            "{code}: fully visible: {hint:?} in {list:?}"
+        );
+        assert_eq!(
+            *height.get_or_insert(hint.size.height),
+            hint.size.height,
+            "{code}: one line"
+        );
+    }
 }
 
 /// Someone else deletes `id`: the source's window loses it.

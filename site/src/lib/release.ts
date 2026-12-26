@@ -10,12 +10,26 @@ export const macVariants: MacVariant[] = ["arm64", "x86_64", "universal"];
 /** The dmg URL of each variant a release published. */
 export type MacDmgs = Partial<Record<MacVariant, string>>;
 
+/** The Windows installers and Linux packages a release can publish, in page order. */
+const packageSuffixes = {
+  windowsX64: "-windows-x86_64-setup.exe",
+  windowsArm64: "-windows-arm64-setup.exe",
+  debX64: "-linux-x86_64.deb",
+  debArm64: "-linux-arm64.deb",
+  appImageX64: "-linux-x86_64.AppImage",
+  appImageArm64: "-linux-arm64.AppImage",
+};
+
+export type PackageKind = keyof typeof packageSuffixes;
+
 export interface LatestRelease {
   version: string;
   /** The universal dmg: every release has one. */
   dmgUrl: string;
   /** Every dmg the release published; older releases have the universal one only. */
   dmgs: MacDmgs;
+  /** The Windows and Linux downloads this release published. */
+  packages: { kind: PackageKind; url: string }[];
   sumsUrl: string;
   date: string;
 }
@@ -44,25 +58,24 @@ interface HistoryPayload extends ReleasePayload {
 }
 
 /**
- * Whether a release tag belongs to the Parla desktop app: `desktop-v1.2.3`, or the older
- * `client-v1.2.3` and `v1.2.3`, optionally with a prerelease suffix such as
- * `-rc.1`. Plugin, SDK and index releases (`client-plugin-giphy-v1.0.0`,
- * `giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `client-plugins-index`) share the repository's
- * releases; the site lists only the desktop app.
+ * Whether a release tag belongs to the Parla desktop app: `desktop-v1.2.3`,
+ * optionally with a prerelease suffix such as `-rc.1`. Plugin, SDK and index
+ * releases (`client-plugin-giphy-v1.0.0`, `giphy-v0.2.0`, `plugin-sdk-v0.1.0`,
+ * `client-plugins-index`) share the repository's releases; the site lists only
+ * the desktop app.
  */
 export function isDesktopTag(tag: string | undefined | null): boolean {
   return (
     typeof tag === "string" &&
-    /^(?:desktop-|client-)?v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
+    /^desktop-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
   );
 }
 
 /**
- * The version a desktop tag shows on the site, `v1.2.3` for both tag forms;
- * any other text is returned as is.
+ * The version a desktop tag shows on the site, `v1.2.3`; any other text is returned as is.
  */
 export function desktopVersion(tag: string): string {
-  return isDesktopTag(tag) ? tag.replace(/^(?:desktop|client)-/, "") : tag;
+  return isDesktopTag(tag) ? tag.replace(/^desktop-/, "") : tag;
 }
 
 /** File name of the DMG in `dmgUrl`. */
@@ -113,6 +126,15 @@ function pickDmgs(assets: ReleaseAsset[]): MacDmgs {
     if (url) dmgs[variant] = url;
   }
   return dmgs;
+}
+
+function pickPackages(assets: ReleaseAsset[]): LatestRelease["packages"] {
+  return (Object.keys(packageSuffixes) as PackageKind[]).flatMap((kind) => {
+    const url = pickAsset(assets, (name) =>
+      name.endsWith(packageSuffixes[kind]),
+    );
+    return url ? [{ kind, url }] : [];
+  });
 }
 
 /**
@@ -334,7 +356,8 @@ export async function latestRelease(
         (name) => name === "SHA256SUMS" || name.endsWith("SHA256SUMS"),
       ) ?? "";
     const date = data.published_at ?? data.created_at ?? "";
-    return { version, dmgUrl, dmgs, sumsUrl, date };
+    const packages = pickPackages(assets);
+    return { version, dmgUrl, dmgs, packages, sumsUrl, date };
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
     if (code !== "ENOENT") warn("could not read the release data", error);

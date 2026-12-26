@@ -713,7 +713,9 @@ mod macos {
     }
 
     #[test]
-    #[ignore]
+    /// Run by hand (macOS): `cargo nextest run -p parla --run-ignored ignored-only
+    /// -E 'test(/real_dmg_installs_over_a_temp_bundle$/)'`.
+    #[ignore = "builds and mounts a real dmg; run by hand"]
     fn real_dmg_installs_over_a_temp_bundle() {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source");

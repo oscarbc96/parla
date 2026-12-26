@@ -2,7 +2,7 @@
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
-use components::{FileNotice, LiveCallSource};
+use components::LiveCallSource;
 use domain::{ConversationId, LiveCall, Member, UserId};
 use gpui::{App, Context};
 use settings::JoinWith;
@@ -46,6 +46,7 @@ impl WorkspaceSession {
     /// Opens the live_call of `c` per `calls.join_with`: through the call manager
     /// (call window, then the fallback ladder) when the app installed one.
     pub fn open_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
+        Self::clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         let out = match manager {
             Some(m) => {
@@ -76,6 +77,7 @@ impl WorkspaceSession {
     /// a join. Without a call manager there is no way to start one: a notice
     /// says so.
     pub fn start_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
+        Self::clear_call_notice(cx);
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         match manager {
             Some(m) => {
@@ -110,6 +112,32 @@ impl WorkspaceSession {
         );
     }
 
+    /// Drops the toast of an earlier join or start: a new attempt speaks for
+    /// itself, and a call that connects must not sit under "could not start".
+    /// Other toasts (a failed upload or edit) stay.
+    fn clear_call_notice(cx: &mut Context<Self>) {
+        for id in [
+            "live-call-start-failed",
+            "live-call-open-in",
+            "call-native-fallback-browser",
+            "call-native-fallback-app",
+        ] {
+            components::Toasts::remove(cx, id);
+        }
+    }
+
+    /// The call this device is in changed; the timeline draws its card again.
+    pub(crate) fn set_call_here(
+        &mut self,
+        here: Option<(ConversationId, components::LiveCallHere)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.call_here != here {
+            self.call_here = here;
+            self.touch_timeline(cx);
+        }
+    }
+
     /// Shows a call notice as the workspace's toast. "Open this live_call in
     /// {provider}" gets the provider's name.
     pub(crate) fn call_notice(&mut self, text: i18n::LocalizedText, cx: &mut Context<Self>) {
@@ -121,8 +149,7 @@ impl WorkspaceSession {
         } else {
             text
         };
-        self.files.notice = Some(FileNotice::Error(text));
-        self.touch_timeline(cx);
+        self.file_error(text, cx);
     }
 
     /// The workspace's live_calls changed: lets the call manager end a call whose

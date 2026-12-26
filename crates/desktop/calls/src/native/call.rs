@@ -24,8 +24,8 @@
 
 use super::events::{self, EventSender};
 use super::pipeline::{
-    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent, RtpPacket,
-    SinkFactory, SourceFactory,
+    EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent,
+    PipelineStats, RtpPacket, SinkFactory, SourceFactory, StatsReader,
 };
 use crate::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use crate::video::{
@@ -43,8 +43,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::media::KeyframeRequestKind;
-use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid, Pt};
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid, Pt, Rid};
 use str0m::net::{Protocol, Receive};
+use str0m::rtp::Ssrc;
 use str0m::{
     Candidate, Event as RtcEvent, IceConnectionState, Input as RtcInput, Output as RtcOutput, Rtc,
 };
@@ -212,6 +213,8 @@ struct Shared {
     hand: AtomicBool,
     /// Reactions waiting to be sent, at most [`MAX_PENDING_REACTIONS`].
     reactions: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// The audio counters, once the devices opened.
+    audio: std::sync::OnceLock<StatsReader>,
     wake: Notify,
 }
 
@@ -401,16 +404,18 @@ pub struct NativeCall {
 impl NativeCall {
     /// Starts joining. Returns at once; progress arrives as events.
     pub fn join(join: NativeCallJoin, devices: Devices) -> (Self, CallEvents) {
-        Self::join_as(join, devices, Role::Normal, None)
+        Self::join_as(join, devices, Role::Normal, None, None)
     }
 
     /// A camera to start as soon as the call opens (the screen share child's
-    /// content stream).
+    /// content stream); `screen_preview` is then the owning call's frames,
+    /// where its self preview goes.
     fn join_as(
         join: NativeCallJoin,
         devices: Devices,
         role: Role,
         initial_camera: Option<VideoInput>,
+        screen_preview: Option<Arc<VideoFrames>>,
     ) -> (Self, CallEvents) {
         let (events_tx, events_rx) = events::channel();
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
@@ -437,6 +442,7 @@ impl NativeCall {
             roster: Roster::default(),
             role,
             pending_screen: None,
+            screen_preview,
             diag_sources: None,
         };
         let spawned = std::thread::Builder::new()
@@ -483,6 +489,16 @@ impl NativeCall {
     /// without video).
     pub fn frames(&self) -> Arc<VideoFrames> {
         self.frames.clone()
+    }
+
+    /// How the call's audio is doing: cuts, losses and drops so far. All zero
+    /// until the audio devices are open.
+    pub fn audio_stats(&self) -> PipelineStats {
+        self.shared
+            .audio
+            .get()
+            .map(StatsReader::read)
+            .unwrap_or_default()
     }
 
     /// The call can send and receive video (codecs were given).
@@ -628,6 +644,9 @@ struct Engine {
     role: Role,
     /// A screen share start waiting for the previous share's child to leave.
     pending_screen: Option<VideoInput>,
+    /// On the share's own call: the person's call, whose window shows the
+    /// shared source.
+    screen_preview: Option<Arc<VideoFrames>>,
     /// The source count last written to the log, so it is logged on change.
     diag_sources: Option<usize>,
 }
@@ -869,7 +888,11 @@ impl Engine {
             farewell(&mut machine, ws_tx).await;
         }
         if let Some(p) = rtp.pipeline.take() {
+            let audio = p.stats_reader();
             p.stop();
+            if self.role == Role::Normal {
+                tracing::info!("audio at the end of the call: {:?}", audio.read());
+            }
         }
         end
     }
@@ -1122,20 +1145,32 @@ impl Engine {
                 }
             }
 
+            if rtp.ask_for_first_pictures() {
+                rtp.drain(sock).await;
+            }
+
             if let Some(mid) = rtp.peer_keyframe.take()
                 && let Some(v) = video.as_mut()
                 && v.camera_mid() == Some(mid)
                 && let Some(cam) = v.camera.as_mut()
             {
-                // A peer can ask as often as it likes; force at most one
-                // keyframe per sender per second.
+                cam.peer_wants_keyframe = true;
+            }
+            // A peer can ask as often as it likes; force at most one keyframe
+            // per sender per second. An early request waits its turn: on a
+            // still screen no later frame would answer it.
+            let mut keyframe_due = None;
+            if let Some(cam) = video.as_mut().and_then(|v| v.camera.as_mut())
+                && cam.peer_wants_keyframe
+            {
                 let now = Instant::now();
-                if cam
-                    .last_peer_keyframe
-                    .is_none_or(|last| now.duration_since(last) >= PEER_KEYFRAME_INTERVAL)
-                {
-                    cam.last_peer_keyframe = Some(now);
-                    cam.sender.force_keyframe();
+                match cam.last_peer_keyframe.map(|t| t + PEER_KEYFRAME_INTERVAL) {
+                    Some(due) if now < due => keyframe_due = Some(due),
+                    _ => {
+                        cam.peer_wants_keyframe = false;
+                        cam.last_peer_keyframe = Some(now);
+                        cam.sender.force_keyframe();
+                    }
                 }
             }
 
@@ -1169,6 +1204,7 @@ impl Engine {
 
             let mut wake = rtp.deadline;
             wake = wake.min(machine.next_deadline().unwrap_or(wake));
+            wake = wake.min(keyframe_due.unwrap_or(wake));
             if let Some(d) = leave_deadline {
                 wake = wake.min(d);
             }
@@ -1226,6 +1262,7 @@ impl Engine {
                         Ok(()) => {
                             if let Some(p) = pending.take().and_then(PendingPipeline::into_pipeline) {
                                 p.set_muted(muted);
+                                let _ = self.shared.audio.set(p.stats_reader());
                                 rtp.pipeline = Some(p);
                                 media_from = Some(Instant::now());
                                 devices_deadline = None;
@@ -1282,43 +1319,41 @@ impl Engine {
                         None => std::future::pending().await,
                     }
                 }, if content.is_some() => {
-                    match event {
+                    // A share asked to stop has been reported already: only
+                    // its end matters, for the share that waits for it.
+                    let stopping = content.as_ref().is_some_and(|c| c.call.is_none());
+                    let ended = match event {
                         Some(CallEvent::LocalVideo { kind: VideoKind::Camera, state }) => {
-                            let ended = !matches!(state, LocalVideoState::On);
-                            if ended {
-                                content = None;
-                                if !self.start_pending_screen(video, &mut content) {
-                                    self.emit(CallEvent::LocalVideo {
-                                        kind: VideoKind::Screen,
-                                        state,
-                                    });
+                            if !stopping {
+                                // A capture that ended still has to leave.
+                                if !matches!(state, LocalVideoState::On)
+                                    && let Some(c) = content.as_mut()
+                                {
+                                    c.stop();
                                 }
-                            } else if self.pending_screen.is_none() {
                                 self.emit(CallEvent::LocalVideo {
                                     kind: VideoKind::Screen,
                                     state,
                                 });
                             }
+                            None
                         }
                         Some(CallEvent::Failed { reason, .. }) => {
-                            content = None;
-                            if !self.start_pending_screen(video, &mut content) {
-                                self.emit(CallEvent::LocalVideo {
-                                    kind: VideoKind::Screen,
-                                    state: LocalVideoState::Failed(reason),
-                                });
-                            }
+                            Some(LocalVideoState::Failed(reason))
                         }
                         Some(CallEvent::Left | CallEvent::Dropped { .. }) | None => {
-                            content = None;
-                            if !self.start_pending_screen(video, &mut content) {
-                                self.emit(CallEvent::LocalVideo {
-                                    kind: VideoKind::Screen,
-                                    state: LocalVideoState::Off,
-                                });
-                            }
+                            Some(LocalVideoState::Off)
                         }
-                        Some(_) => {}
+                        Some(_) => None,
+                    };
+                    if let Some(state) = ended {
+                        content = None;
+                        if !self.start_pending_screen(video, &mut content) && !stopping {
+                            self.emit(CallEvent::LocalVideo {
+                                kind: VideoKind::Screen,
+                                state,
+                            });
+                        }
                     }
                 }
                 () = self.shared.wake.notified() => {}
@@ -1468,7 +1503,14 @@ impl Engine {
             }
             match request {
                 Some(input) => {
-                    match start_camera(v, input, generation, status.clone(), frames.clone()) {
+                    // On the share's own call the captured frames are the
+                    // screen: preview them in the person's call.
+                    let preview = match &self.screen_preview {
+                        Some(owner) => (owner.clone(), TileKey::own_screen()),
+                        None => (v.frames.clone(), TileKey::own()),
+                    };
+                    let status = status.clone();
+                    match start_camera(v, input, preview, generation, status, frames.clone()) {
                         Ok(()) => {}
                         Err(e) => self.emit(CallEvent::LocalVideo {
                             kind: VideoKind::Camera,
@@ -1501,7 +1543,11 @@ impl Engine {
                 }
                 None => {
                     self.pending_screen = None;
-                    *content = None;
+                    // The stopped share is kept until it has left: the next
+                    // one joins as the same attendee and must wait for that.
+                    if let Some(c) = content.as_mut() {
+                        c.stop();
+                    }
                     self.emit(CallEvent::LocalVideo {
                         kind: VideoKind::Screen,
                         state: LocalVideoState::Off,
@@ -1528,7 +1574,13 @@ impl Engine {
             sink: Box::new(|| Ok(Box::new(NullSink) as Box<dyn super::pipeline::AudioSink>)),
             video: Some(codecs),
         };
-        let (child, events) = NativeCall::join_as(join, devices, Role::Content, Some(input));
+        let (child, events) = NativeCall::join_as(
+            join,
+            devices,
+            Role::Content,
+            Some(input),
+            Some(v.frames.clone()),
+        );
         child.mute(true);
         *content = Some(Content {
             call: Some(child),
@@ -1732,6 +1784,7 @@ fn failure_state(error: &crate::video::VideoError) -> LocalVideoState {
 fn start_camera(
     video: &mut Video,
     input: VideoInput,
+    preview: (Arc<VideoFrames>, TileKey),
     generation: u64,
     status: tokio::sync::mpsc::Sender<SenderStatus>,
     frames: tokio::sync::mpsc::Sender<SentFrame>,
@@ -1754,12 +1807,7 @@ fn start_camera(
             let _ = status_tx.try_send(SenderStatus::Failed { generation, error });
         }
     });
-    let sender = VideoSender::start(
-        input,
-        video.codecs.clone(),
-        Some((video.frames.clone(), TileKey::own())),
-        out,
-    )?;
+    let sender = VideoSender::start(input, video.codecs.clone(), Some(preview), out)?;
     video.camera = Some(Camera {
         sender,
         generation,
@@ -1772,6 +1820,7 @@ fn start_camera(
         fps,
         kbps,
         last_peer_keyframe: None,
+        peer_wants_keyframe: false,
     });
     Ok(())
 }
@@ -2044,6 +2093,8 @@ struct Rtp {
     deadline: Instant,
     /// The key of each active receive section's mid.
     video_keys: std::collections::HashMap<Mid, (TileKey, u32)>,
+    /// Receive sections given a stream whose keyframe is not asked for yet.
+    unasked: Vec<Mid>,
     diag_video_data: bool,
     diag_video_unmapped: bool,
     /// The receiver, while any receive section exists (shared with the
@@ -2053,12 +2104,28 @@ struct Rtp {
     peer_keyframe: Option<Mid>,
     /// The last ack's stream id to SSRC list.
     tracks: Vec<chime_signal::Track>,
+    /// The source each receive section is registered for.
+    sources: std::collections::HashMap<Mid, Ssrc>,
+}
+
+/// The name str0m keeps a section's source under. Its reorder buffer is per
+/// section and name, and drops packets numbered below the last one it passed
+/// on: a source that takes a section over needs its own, or everything it
+/// sends can look late.
+fn source_name(ssrc: Ssrc) -> Rid {
+    Rid::from(format!("{:08x}", *ssrc).as_str())
 }
 
 impl Rtp {
     fn new(local: SocketAddr, video: bool) -> Result<Self, String> {
         let now = Instant::now();
-        let mut config = Rtc::builder().clear_codecs().enable_opus(true, false);
+        // Audio leaves str0m as it arrives: the jitter buffer reorders it and
+        // rebuilds what is lost. By default str0m holds 15 packets (300 ms)
+        // back behind a lost one, which nobody resends.
+        let mut config = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_reordering_size_audio(0);
         if video {
             // Constrained baseline, packetization-mode 1, with RTX; nothing
             // else is offered for video.
@@ -2087,36 +2154,52 @@ impl Rtp {
             tracker: StreamTracker::default(),
             deadline: now,
             video_keys: std::collections::HashMap::new(),
+            unasked: Vec::new(),
             diag_video_data: false,
             diag_video_unmapped: false,
             video_rx: None,
             peer_keyframe: None,
             tracks: Vec::new(),
+            sources: std::collections::HashMap::new(),
         })
     }
 
     /// Tells the peer which SSRC belongs to which receive section. The
     /// service's answer carries neither `a=ssrc` lines nor the mid header
     /// extension for the sections it sends on, so the ack's track list is the
-    /// only mapping there is.
+    /// only mapping there is. A section's previous source is forgotten, or a
+    /// keyframe request could go to it instead.
     fn expect_tracks(&mut self) {
-        let tracks = std::mem::take(&mut self.tracks);
-        for track in &tracks {
+        let mut changed = Vec::new();
+        for track in &self.tracks {
             let mid = self
                 .video_keys
                 .iter()
                 .find(|(_, (_, id))| *id == track.stream_id)
                 .map(|(mid, _)| *mid);
+            let ssrc = Ssrc::from(track.ssrc);
             if let Some(mid) = mid
                 && track.ssrc != 0
                 && self.rtc.media(mid).is_some()
+                && self.sources.get(&mid) != Some(&ssrc)
             {
-                self.rtc
-                    .direct_api()
-                    .expect_stream_rx(track.ssrc.into(), None, mid, None);
+                changed.push((mid, ssrc));
             }
         }
-        self.tracks = tracks;
+        let mut api = self.rtc.direct_api();
+        // A source can move to another section, and stays on its first one
+        // unless it is removed: all old ones go before any is added.
+        self.sources
+            .retain(|_, ssrc| !changed.iter().any(|(_, new)| new == ssrc));
+        for (mid, ssrc) in &changed {
+            api.remove_stream_rx(*ssrc);
+            if let Some(old) = self.sources.insert(*mid, *ssrc) {
+                api.remove_stream_rx(old);
+            }
+        }
+        for (mid, ssrc) in changed {
+            api.expect_stream_rx(ssrc, None, mid, Some(source_name(ssrc)));
+        }
     }
 
     fn accept_answer(&mut self, sdp: &str) -> Result<(), String> {
@@ -2183,11 +2266,13 @@ impl Rtp {
         }
     }
 
-    /// Asks the peer for a keyframe on `mid` (a PLI).
-    fn request_keyframe(&mut self, mid: Mid) {
-        if let Some(mut w) = self.rtc.writer(mid) {
-            let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
-        }
+    /// Asks the peer for a keyframe on `mid` (a PLI). False when the section
+    /// has no known source to ask.
+    fn request_keyframe(&mut self, mid: Mid) -> bool {
+        let source = self.sources.get(&mid).map(|ssrc| source_name(*ssrc));
+        self.rtc
+            .writer(mid)
+            .is_some_and(|mut w| w.request_keyframe(source, KeyframeRequestKind::Pli).is_ok())
     }
 
     /// Remembers the sections the peer accepted: which mid carries which
@@ -2207,8 +2292,34 @@ impl Rtp {
                 rx.reset(&old.0);
             }
         }
+        self.unasked.retain(|mid| keys.contains_key(mid));
+        for (mid, new) in &keys {
+            if self.video_keys.get(mid) != Some(new) && !self.unasked.contains(mid) {
+                self.unasked.push(*mid);
+            }
+        }
         self.video_keys = keys;
         self.expect_tracks();
+    }
+
+    /// Asks once for a keyframe on every newly received stream. Its first one
+    /// can arrive before the section is mapped to its tile (it is dropped
+    /// then), and a still shared screen sends no later frame that would show
+    /// one is missing. A stream whose source is not known yet is asked later.
+    /// True when it asked for any.
+    fn ask_for_first_pictures(&mut self) -> bool {
+        if self.unasked.is_empty() || !self.connected {
+            return false;
+        }
+        let mut asked = false;
+        for mid in std::mem::take(&mut self.unasked) {
+            if self.request_keyframe(mid) {
+                asked = true;
+            } else {
+                self.unasked.push(mid);
+            }
+        }
+        asked
     }
 
     /// Puts str0m and the video state back to what the peer last accepted
@@ -2429,6 +2540,8 @@ struct Camera {
     kbps: u32,
     /// When a peer PLI/FIR last forced a keyframe.
     last_peer_keyframe: Option<Instant>,
+    /// A peer asked for a keyframe that is not forced yet.
+    peer_wants_keyframe: bool,
 }
 
 /// The call's video: what the meeting offers, what the window shows, the
@@ -2730,7 +2843,7 @@ struct Content {
 
 impl Content {
     /// Asks the child to leave but keeps its events: the parent waits for
-    /// `Left` (or the end of the stream) before starting a replacement.
+    /// `Left` (or the end of the stream) before starting another share.
     fn stop(&mut self) {
         if let Some(call) = self.call.take() {
             call.leave_detached();
@@ -3011,6 +3124,130 @@ a=fmtp:97 apt=96\r\n";
         // The speaker drops out: nobody speaks.
         let out = r.on_people(vec![person("a1", 1, false), person("a2", 2, true)]);
         assert!(out.contains(&CallEvent::Speaking(vec![])), "{out:?}");
+    }
+
+    /// Runs `peer` until it only waits: what it sends and what it reports.
+    fn poll(peer: &mut Rtc) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let (mut sent, mut events) = (Vec::new(), Vec::new());
+        loop {
+            match peer.poll_output().expect("poll") {
+                RtcOutput::Timeout(_) => return (sent, events),
+                RtcOutput::Transmit(t) => sent.push(t.contents.to_vec()),
+                RtcOutput::Event(e) => events.push(e),
+            }
+        }
+    }
+
+    /// Hands `peer` one datagram and returns what it did with it.
+    fn deliver(
+        peer: &mut Rtc,
+        now: Instant,
+        (source, destination): (SocketAddr, SocketAddr),
+        datagram: &[u8],
+    ) -> (Vec<Vec<u8>>, Vec<RtcEvent>) {
+        let receive = Receive {
+            proto: Protocol::Udp,
+            source,
+            destination,
+            contents: datagram.try_into().expect("datagram"),
+        };
+        peer.handle_input(RtcInput::Receive(now, receive))
+            .expect("receive");
+        poll(peer)
+    }
+
+    /// A lost packet costs its own 20 ms, rebuilt from the next packet. It
+    /// must not hold up the audio behind it: that empties the speaker, and
+    /// then more arrives at once than the jitter buffer takes. Both peers, the
+    /// network and the speaker run on a clock the test moves, so a busy
+    /// machine cannot add a cut of its own.
+    #[test]
+    fn a_lost_packet_does_not_cut_the_audio() {
+        use super::super::FRAME_SAMPLES;
+        use super::super::jitter::{JitterBuffer, Playout};
+        use super::super::pipeline::SINK_TARGET_SAMPLES;
+
+        const PACKETS: u64 = 400;
+        const LOSE_ONE_IN: u64 = 40;
+        let step = Duration::from_millis(20);
+        let ours: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let theirs: SocketAddr = "127.0.0.1:6000".parse().unwrap();
+
+        let mut rtp = Rtp::new(ours, false).expect("rtp");
+        let mut now = Instant::now();
+        let mut host = Rtc::builder()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .set_ice_lite(true)
+            .build(now);
+        host.add_local_candidate(Candidate::host(theirs, "udp").unwrap());
+        let offer = rtp.offer.take().expect("offer");
+        let offer = str0m::change::SdpOffer::from_sdp_string(&offer).unwrap();
+        let answer = host.sdp_api().accept_offer(offer).unwrap();
+        rtp.accept_answer(&answer.to_sdp_string()).unwrap();
+
+        let mut jitter = JitterBuffer::new();
+        let (mut sent, mut lost, mut arrived) = (0, 0, 0);
+        let (mut queued, mut playing, mut cuts) = (0, false, 0);
+        for _ in 0..PACKETS + 250 {
+            now += step;
+            rtp.rtc.handle_input(RtcInput::Timeout(now)).unwrap();
+            host.handle_input(RtcInput::Timeout(now)).unwrap();
+            let up = rtp.rtc.is_connected() && host.is_connected();
+            if up && sent < PACKETS {
+                let writer = host.writer(rtp.mid).expect("writer");
+                let pt = writer.payload_params().next().expect("opus").pt();
+                let time = MediaTime::new(sent * 960, Frequency::FORTY_EIGHT_KHZ);
+                writer.write(pt, now, time, vec![0; 40]).unwrap();
+                // str0m makes the packet on its next timeout: this step's.
+                host.handle_input(RtcInput::Timeout(now)).unwrap();
+                sent += 1;
+            }
+
+            // The network: no delay, and one audio packet in 40 is lost.
+            let mut to_host = poll(&mut rtp.rtc).0;
+            let mut to_us = poll(&mut host).0;
+            while !(to_host.is_empty() && to_us.is_empty()) {
+                for datagram in std::mem::take(&mut to_host) {
+                    to_us.extend(deliver(&mut host, now, (ours, theirs), &datagram).0);
+                }
+                for datagram in std::mem::take(&mut to_us) {
+                    let audio = datagram[0] >> 6 == 2 && datagram[1] & 0x7f == 111;
+                    if audio && sent % LOSE_ONE_IN == 0 {
+                        lost += 1;
+                        continue;
+                    }
+                    let (out, events) = deliver(&mut rtp.rtc, now, (theirs, ours), &datagram);
+                    to_host.extend(out);
+                    for event in events {
+                        if let RtcEvent::MediaData(d) = event {
+                            arrived += 1;
+                            jitter.push(**d.seq_range.end() as u16, d.data.to_vec());
+                        }
+                    }
+                }
+            }
+
+            // The speaker plays 20 ms, then the media thread tops it up.
+            playing |= queued >= SINK_TARGET_SAMPLES * 3 / 4;
+            if playing && sent < PACKETS {
+                if queued < FRAME_SAMPLES {
+                    cuts += 1;
+                    playing = false;
+                }
+                queued = queued.saturating_sub(FRAME_SAMPLES);
+            }
+            while queued < SINK_TARGET_SAMPLES && jitter.pop() != Playout::Empty {
+                queued += FRAME_SAMPLES;
+            }
+        }
+
+        let stats = jitter.stats();
+        let seen = format!("{sent} sent, {lost} lost, {arrived} arrived, {cuts} cuts, {stats:?}");
+        assert_eq!((sent, lost), (PACKETS, PACKETS / LOSE_ONE_IN), "{seen}");
+        assert_eq!(arrived, sent - lost, "{seen}");
+        assert_eq!(cuts, 0, "{seen}");
+        assert_eq!(stats.late + stats.overflow, 0, "{seen}");
     }
 
     #[test]

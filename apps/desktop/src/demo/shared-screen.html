@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Source of shared-screen.png, the screen shared in the demo call: an
+     invented Tidewick design. Render it at 1600x900. -->
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1600px;height:900px;background:#0d1b2a;color:#e6edf3;font:24px Inter,"Helvetica Neue",sans-serif;display:flex;overflow:hidden}
+.map{flex:1;position:relative}
+.map svg{position:absolute;inset:0}
+aside{width:560px;background:#13263a;padding:44px 40px;display:flex;flex-direction:column;gap:26px}
+h1{font-size:38px;font-weight:650}
+.sub{color:#9fb3c8;margin-top:8px}
+.row{background:#1b3550;border-radius:16px;padding:22px 24px}
+.top{display:flex;justify-content:space-between;font-weight:600}
+.top span:last-child{color:#9fb3c8;font-weight:400}
+.bar{height:10px;border-radius:5px;background:#0d1b2a;margin-top:18px;overflow:hidden}
+.bar i{display:block;height:100%;background:#4cc9a7;border-radius:5px}
+.warn{border:2px solid #f2b35e}.warn .m{color:#f2b35e;margin-top:12px}
+.btn{margin-top:auto;background:#4cc9a7;color:#0d1b2a;font-weight:650;text-align:center;padding:22px;border-radius:16px}
+.card{position:absolute;left:40px;right:40px;bottom:40px;height:270px;background:#13263aee;border-radius:20px;padding:26px 30px}
+.card b{font-size:28px}.card em{float:right;font-style:normal;color:#9fb3c8}
+</style>
+<div class="map">
+<svg viewBox="0 0 1040 900">
+<rect width="1040" height="900" fill="#12324f"/>
+<g fill="none" stroke="#2a5880" stroke-width="3">
+<path d="M0 520C180 470 260 610 430 560S700 330 1040 390"/>
+<path d="M0 440C190 390 280 520 440 470S690 250 1040 300"/>
+<path d="M0 360C200 310 300 420 450 380S690 170 1040 210"/>
+</g>
+<path d="M0 0H1040V120C880 90 760 60 640 150S470 300 340 270 160 180 0 270Z" fill="#d9c9a3"/>
+<path d="M0 0H1040V80C880 50 740 30 620 110S450 250 330 225 160 140 0 220Z" fill="#7d9b76"/>
+<path d="M700 470c40-50 130-40 150 10s-50 80-100 70-80-40-50-80z" fill="#d9c9a3"/>
+<path d="M720 478c30-34 100-28 114 6s-40 54-76 48-58-28-38-54z" fill="#7d9b76"/>
+<path d="M150 560C280 420 420 440 540 380S760 260 930 270" fill="none" stroke="#ffd166" stroke-width="6" stroke-dasharray="4 16" stroke-linecap="round"/>
+<circle cx="150" cy="560" r="15" fill="#ffd166"/><circle cx="930" cy="270" r="15" fill="#ef6f6c"/>
+<g fill="#e6edf3" font-size="26" font-weight="600"><text x="180" y="580">Sandpiper Bay</text><text x="800" y="238">Gull Harbour</text></g>
+</svg>
+<div class="card"><b>Tide at Gull Harbour</b><em>High 14:20, 4.6 m</em>
+<svg style="inset:auto 30px 22px;width:900px;height:170px;top:78px" viewBox="0 0 900 170">
+<path d="M0 130C90 130 120 20 225 20S360 130 450 130 570 20 675 20 810 130 900 130V170H0Z" fill="#4cc9a744"/>
+<path d="M0 130C90 130 120 20 225 20S360 130 450 130 570 20 675 20 810 130 900 130" fill="none" stroke="#4cc9a7" stroke-width="5"/>
+<path d="M560 0V170" stroke="#ffd166" stroke-width="3"/><circle cx="560" cy="66" r="10" fill="#ffd166"/>
+</svg></div>
+</div>
+<aside>
+<div><h1>Offline charts</h1><div class="sub">Saved regions work without a signal</div></div>
+<div class="row"><div class="top"><span>Gull Harbour</span><span>Saved</span></div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="row"><div class="top"><span>Sandpiper Bay</span><span>212 of 340 MB</span></div><div class="bar"><i style="width:62%"></i></div></div>
+<div class="row warn"><div class="top"><span>Northern Isles</span><span>340 MB</span></div><div class="m">Needs 340 MB, 120 MB free</div></div>
+<div class="btn">Manage saved regions</div>
+</aside>

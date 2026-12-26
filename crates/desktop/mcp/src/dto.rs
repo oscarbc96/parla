@@ -5,6 +5,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::backend::WorkspaceState;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceOut {
     /// Workspace key, `<provider>/<id>`.
@@ -12,6 +14,7 @@ pub struct WorkspaceOut {
     pub untrusted_name: String,
     /// Provider display name.
     pub provider: String,
+    pub state: WorkspaceState,
     pub allow_writes: bool,
     pub confirm_writes: bool,
 }

@@ -24,10 +24,10 @@ recordatorio, `actor` la persona que lo puso cuando no era ella, y el elemento
 tiene `reminder: { id, text }`; queda sin leer hasta que se ve, así que quien
 estuvo ausente lo encuentra después; un recordatorio publicado en un canal no
 añade ningún elemento), `document_mention` y
-`document_comment` ([§9.10](/parla/es/docs/protocol/documents/); `conversation` está vacío, `ts` es 0, y el elemento tiene
+`document_comment` ([§9.10](/es/docs/protocol/documents/); `conversation` está vacío, `ts` es 0, y el elemento tiene
 `document: { id, title }` y, en el caso de un comentario, `comment`: su id), y
 `list_assigned`, `list_due`, `list_comment_mention` y `list_row_changed`
-([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` está vacío, `ts` es 0, y el elemento tiene `list: { id,
+([§9.40.5a](/es/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` está vacío, `ts` es 0, y el elemento tiene `list: { id,
 title }`, `row` y, en el caso de una mención, `comment`). `types` es una lista de
 estos separada por comas; uno desconocido es `400`; `unread=true` lista solo los
 elementos sin leer; `limit` vale 30 por defecto, como máximo 100; `cursor` es opaco.
@@ -74,13 +74,13 @@ completo.
 }
 ```
 
-`mobile_after_idle_minutes` ([§9.60.3](/parla/es/docs/protocol/activity-and-settings/#push)) es `0`, `1` (por defecto), `2`, `5`, `10` o
+`mobile_after_idle_minutes` ([§9.60.3](/es/docs/protocol/activity-and-settings/#push)) es `0`, `1` (por defecto), `2`, `5`, `10` o
 `30`; cualquier otro valor, y `null`, es `400`.
 
 `level` es `all`, `mentions` (por defecto) o `none`; `desktop` y `mobile` son
 los mismos valores o `null` (se usa `level`). `thread_replies` y `keywords`
 activan esos tipos de notificación (por defecto `true`). `schedule` es `null` o
-el mismo objeto que el horario de no molestar de [§9.1](/parla/es/docs/protocol/people/) (`start`, `end`,
+el mismo objeto que el horario de no molestar de [§9.1](/es/docs/protocol/people/) (`start`, `end`,
 `days`) con el significado invertido: las notificaciones se quieren solo dentro
 de la ventana (fuera de ella, y en los días no listados, están desactivadas),
 evaluado en la zona horaria del perfil del usuario (`tz`, UTC cuando no se
@@ -125,7 +125,7 @@ Como máximo 20 dispositivos por usuario (`413`). Sin la capacidad responden
   `sender_and_conversation` (por defecto; remitente y nombre de la conversación,
   sin texto) o `minimal` (un aviso genérico sin nombres). `GET /settings` lo
   muestra; los administradores lo cambian con `PATCH`.
-- **Entrega.** Un mensaje que notifica ([§9.60.2](/parla/es/docs/protocol/activity-and-settings/#notification-settings), clase de dispositivo del dispositivo)
+- **Entrega.** Un mensaje que notifica ([§9.60.2](/es/docs/protocol/activity-and-settings/#notification-settings), clase de dispositivo del dispositivo)
   genera un trabajo por dispositivo. La carga útil es
   `{ "collapse_key": <conversation id>, "badge": <unread count>, "title",
 "body", "conversation", "ts" }` con `title` y `body` modelados por el ajuste de
@@ -134,7 +134,7 @@ Como máximo 20 dispositivos por usuario (`413`). Sin la capacidad responden
   usuario ya ha leído el mensaje (o se borró, o ya no puede leer la
   conversación), o su no molestar, silencio, nivel u horario lo desactiva para
   ese mensaje, o la regla de inactividad de abajo retrasa o descarta el push. Una
-  mención del usuario en un documento, y un comentario en un documento que sigue ([§9.10](/parla/es/docs/protocol/documents/)),
+  mención del usuario en un documento, y un comentario en un documento que sigue ([§9.10](/es/docs/protocol/documents/)),
   se envían igual y con las mismas preferencias (una mención cuenta como mención,
   un comentario como respuesta en un hilo, la mención de un VIP atraviesa el no
   molestar; un documento de una conversación que el usuario silenció no le dice
@@ -161,7 +161,7 @@ Como máximo 20 dispositivos por usuario (`413`). Sin la capacidad responden
 - **Espera a que el escritorio quede inactivo (`mobile_after_idle_minutes`).** Un
   dispositivo con registro de push es un dispositivo _móvil_, cualquier otro es
   de escritorio o web. Los clientes informan de la actividad con el frame de
-  socket `active` ([§10.4](/parla/es/docs/protocol/realtime/#client-frames)); el
+  socket `active` ([§10.4](/es/docs/protocol/realtime/#client-frames)); el
   servidor guarda una hora de última actividad por dispositivo, como máximo una
   escritura cada 30 segundos por dispositivo. Cuando se ejecuta un trabajo de
   push: (1) si el socket del propio dispositivo de push está conectado e informó
@@ -183,7 +183,7 @@ Como máximo 20 dispositivos por usuario (`413`). Sin la capacidad responden
   dispositivo en el cuerpo. El relé habla con el servicio de push de la
   plataforma. La respuesta `410` o `{ "invalid_token": true }` elimina el
   dispositivo. El servidor solo contacta con la dirección que configuró el
-  operador, bajo las reglas de salida de [§9.9.3](/parla/es/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+  operador, bajo las reglas de salida de [§9.9.3](/es/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
 
 ## 9.60.4 Solicitudes de invitación (`invite_requests`) [#invite-requests]
 
@@ -195,7 +195,7 @@ dirección es una sola solicitud pendiente por solicitante; `409` si se repite,
 `429` a partir de 10 al día). Los administradores usan
 `GET /invite-requests?state=` (`pending` por defecto; `approved`, `denied`, `all`)
 para listar, `POST /invite-requests/{id}/approve` para crear la invitación
-([§5.8](/parla/es/docs/protocol/authentication/#sessions-and-account-security), enviada por correo cuando el servidor puede enviar correo; la respuesta es la
+([§5.8](/es/docs/protocol/authentication/#sessions-and-account-security), enviada por correo cuando el servidor puede enviar correo; la respuesta es la
 solicitud con `invite_id`) y `POST /invite-requests/{id}/deny` (`{ note? }`).
 Los miembros listan solo las suyas. A un token sin `users_email_read` se le
 listan las solicitudes sin `email`. El solicitante recibe `invite_request_decided
@@ -208,9 +208,9 @@ se permite invitar directamente reciben `409`.
 **Cambios de dirección (aditivo).** Un administrador cambia el `email` de un
 miembro solo cuando el servidor puede enviar correo (si no, `400`): la nueva
 dirección debe confirmarlo y se avisa a la antigua. Sigue la regla de las
-acciones de toda la organización ([§11](/parla/es/docs/protocol/administration/), controles de inicio de sesión).
+acciones de toda la organización ([§11](/es/docs/protocol/administration/), controles de inicio de sesión).
 
-`PATCH /admin/members/{u}` ([§11](/parla/es/docs/protocol/administration/)) también acepta `display_name`, `real_name`,
+`PATCH /admin/members/{u}` ([§11](/es/docs/protocol/administration/)) también acepta `display_name`, `real_name`,
 `title`, `pronouns`, `phone` y `email`. Los propietarios editan a cualquiera; los
 administradores editan a miembros e invitados (`403` en otro caso). Un `email`
 modificado debe estar sin usar (`409`). Cuando el servidor puede enviar correo,
@@ -235,7 +235,7 @@ alcanzado `ts`; no se cuentan el autor, los bots, los miembros desactivados ni
 las personas que se unieron después del mensaje. Leer no escribe nada adicional.
 `seen_by` (ids de usuario) solo está presente cuando la audiencia es de 50
 miembros como máximo. El ajuste de espacio de trabajo
-`message_seen_enabled` ([§11](/parla/es/docs/protocol/administration/)) lo desactiva: `403` con `detail.policy`
+`message_seen_enabled` ([§11](/es/docs/protocol/administration/)) lo desactiva: `403` con `detail.policy`
 `message_seen_enabled`.
 
 ## 9.60.7 Ajustes de espacio de trabajo, canal y cuenta [#workspace-channel-and-account-settings]
@@ -271,7 +271,7 @@ miembros como máximo. El ajuste de espacio de trabajo
   correo (`400` en otro caso). Un código de seis dígitos va a la nueva dirección
   y se avisa a la antigua. La dirección cambia solo cuando
   `POST /v1/me/email/confirm { code }` tiene éxito, lo que termina otros dispositivos,
-  tokens personales y concesiones de aplicaciones como en [§9.60.5](/parla/es/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
+  tokens personales y concesiones de aplicaciones como en [§9.60.5](/es/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
 - **Menciones de canal.** `PATCH /conversations/{c}` acepta `broadcast`:
   `everyone` (por defecto), `managers` (los gestores y administradores del canal)
   o `admins` (un gestor o un administrador puede cambiarlo; `400` para otro
@@ -285,13 +285,13 @@ miembros como máximo. El ajuste de espacio de trabajo
   `display_name` y `real_name` en `PATCH /v1/me/profile`, y
   `POST /v1/me/email`, para los miembros normales e invitados del espacio de trabajo
   (`403`, `detail.policy` el ajuste). Los propietarios y administradores están
-  exentos, y un administrador aún puede editar a un miembro ([§9.60.5](/parla/es/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). A una
+  exentos, y un administrador aún puede editar a un miembro ([§9.60.5](/es/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). A una
   persona en varios espacios de trabajo la retiene cualquier espacio de trabajo
   que la bloquee. Un valor repetido no es un cambio.
 - **Exportaciones recurrentes.** `POST /workspaces/{w}/export-schedules`
   `{ frequency: daily | weekly | monthly, no_files?, keep? }` (propietario o
   administrador, ámbito `admin`; `keep` de 1 a 30, por defecto 7) hace que la
-  exportación del espacio de trabajo ([§11](/parla/es/docs/protocol/administration/)) se repita: `201` con
+  exportación del espacio de trabajo ([§11](/es/docs/protocol/administration/)) se repita: `201` con
   `{ id, workspace, creator, frequency, no_files, keep, next_run, created }`;
   una programación por espacio de trabajo (`409`); `GET` lista `{ schedules }`;
   `PATCH .../{id}` cambia los campos que acepta la creación (`frequency`,

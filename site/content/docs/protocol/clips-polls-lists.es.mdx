@@ -17,7 +17,7 @@ Capacidad `clips`. Un clip es un mensaje corto de audio o vídeo: un archivo de 
 `audio` o `video` que lleva metadatos proporcionados por el cliente. El servidor
 no transcodifica, no extrae fotogramas ni transcribe; valida y almacena lo que
 se le entrega. Las solicitudes de rango sobre la URL de contenido funcionan como
-para cualquier archivo ([§9.2](/parla/es/docs/protocol/files-and-search/#files)).
+para cualquier archivo ([§9.2](/es/docs/protocol/files-and-search/#files)).
 
 - `POST /files` acepta un campo más, `clip: { duration_ms, poster?,
 waveform?, transcript? }`. `duration_ms` va de 1 a 300000 (cinco minutos).
@@ -25,10 +25,10 @@ waveform?, transcript? }`. `duration_ms` va de 1 a 300000 (cinco minutos).
   este espacio de trabajo. `waveform` es como máximo 256 enteros de 0 a 255.
   `transcript` es texto plano de como máximo 20000 caracteres. Cualquier
   incumplimiento es `400 invalid_request`.
-- Cuando llegan los bytes ([§9.2](/parla/es/docs/protocol/files-and-search/#files) paso 2) el servidor comprueba el
+- Cuando llegan los bytes ([§9.2](/es/docs/protocol/files-and-search/#files) paso 2) el servidor comprueba el
   contenedor detectado contra una lista de permitidos: MP4 y M4A, WebM, Ogg
   (Opus), MP3 y WAV. Otro contenedor, o un archivo que no sea audio o vídeo, es
-  `400 invalid_request` y el enlace de subida queda consumido ([§9.2.1](/parla/es/docs/protocol/files-and-search/#file-rules)).
+  `400 invalid_request` y el enlace de subida queda consumido ([§9.2.1](/es/docs/protocol/files-and-search/#file-rules)).
 - Objeto de archivo: `clip: { duration_ms, poster?, waveform?, transcript? }` (null
   para otros archivos), `duration_ms` está definido, y para un clip de vídeo `video` es
   `{ mp4: <content url>, poster? }` (`mp4` nombra los bytes originales, sea cual
@@ -38,7 +38,7 @@ waveform?, transcript? }`. `duration_ms` va de 1 a 300000 (cinco minutos).
   una cadena vacía lo borra) reemplaza la transcripción. Los mensajes que llevan el archivo
   reciben `message_updated`.
 - Las transcripciones se indexan: `GET /search/files` encuentra un clip por las palabras
-  de su transcripción entre los archivos que quien llama puede ver ([§9.3](/parla/es/docs/protocol/files-and-search/#search)).
+  de su transcripción entre los archivos que quien llama puede ver ([§9.3](/es/docs/protocol/files-and-search/#search)).
 
 ## 9.40.2 Fragmentos y publicaciones [#snippets-and-posts]
 
@@ -54,8 +54,8 @@ de los fragmentos llevan `language` (null en otro caso) y `title`.
   Mantiene el id del archivo y reemplaza los bytes: la siguiente descarga devuelve el
   texto nuevo y el ETag cambia. Los mensajes que llevan el archivo reciben
   `message_updated`.
-- El texto sin procesar es `GET {file.url}` ([§9.2](/parla/es/docs/protocol/files-and-search/#files)); `preview` son los primeros 4 KB.
-- **Publicaciones.** Las publicaciones de formato largo son documentos ([§9.10](/parla/es/docs/protocol/documents/)): un documento
+- El texto sin procesar es `GET {file.url}` ([§9.2](/es/docs/protocol/files-and-search/#files)); `preview` son los primeros 4 KB.
+- **Publicaciones.** Las publicaciones de formato largo son documentos ([§9.10](/es/docs/protocol/documents/)): un documento
   independiente compartido con una conversación, o un documento de canal, con revisiones y
   comentarios. No existe un objeto aparte para ellas.
 
@@ -85,7 +85,7 @@ policy_forbidden` (`detail.policy` `public_links`) cuando el ajuste está desact
 - `url` es absoluta, bajo `api_url`, de la forma `/public/files/{token}`
   (un token aleatorio de 256 bits; solo se almacena su hash). No está bajo
   `/v1/workspaces` y no aparece en ningún listado.
-- `GET /public/files/{token}` sirve los bytes con las cabeceras de [§9.2](/parla/es/docs/protocol/files-and-search/#files)
+- `GET /public/files/{token}` sirve los bytes con las cabeceras de [§9.2](/es/docs/protocol/files-and-search/#files)
   (`attachment`, `nosniff`, `Content-Security-Policy: sandbox`, los tipos activos
   como `application/octet-stream`, `Range` y `ETag`) y añade
   `Referrer-Policy: no-referrer` y `Cache-Control: public, max-age=0,
@@ -116,7 +116,7 @@ type: "poll", id, question, options: [{ id, text, votes, voters? }],
 multiple, anonymous, closed, closes_at?, total_voters, my_votes: [option
 ids] }`. `votes` es un recuento; `voters` (ids de usuario) solo está presente cuando la
   encuesta no es anónima. `my_votes` es el del propio espectador y difiere entre
-  espectadores: el servidor construye cada trama para un espectador ([§10.2](/parla/es/docs/protocol/realtime/#the-log)). Los clientes NO DEBEN
+  espectadores: el servidor construye cada trama para un espectador ([§10.2](/es/docs/protocol/realtime/#the-log)). Los clientes NO DEBEN
   enviar un bloque `poll` en `POST .../messages` ni en una edición (`400`).
 - `PUT /conversations/{c}/polls/{ts}/vote` con `{ options: [ids] }` registra o
   cambia el voto de quien llama (una sola opción salvo que `multiple`; una lista vacía
@@ -133,7 +133,7 @@ ids] }`. `votes` es un recuento; `voters` (ids de usuario) solo está presente c
 Capacidad `lists`. Una lista es un rastreador ligero: columnas con tipo, filas y
 vistas guardadas. Pertenece al espacio de trabajo y puede adjuntarse a una conversación.
 El uso compartido, los lectores y editores, los derechos de borrado y los eventos
-al estilo `document_updated` siguen los documentos exactamente ([§9.10](/parla/es/docs/protocol/documents/)): una lista adjunta a una conversación
+al estilo `document_updated` siguen los documentos exactamente ([§9.10](/es/docs/protocol/documents/)): una lista adjunta a una conversación
 sigue a la audiencia de esa conversación, y una lista independiente se comparte con `POST
 /lists/{id}/shares` (`{ user | conversation, permission }`), `GET
 /lists/{id}/shares`, `DELETE /lists/{id}/shares/{share}`, con los mismos códigos.
@@ -161,7 +161,7 @@ row_count, can_edit }`. Un espacio de trabajo contiene como máximo 1000 listas.
   reemplaza las columnas (se comprueba la `revision` de la lista; una columna eliminada
   pierde sus celdas). Como máximo 50 columnas, con nombres de 1 a 60 caracteres. `due: true`
   marca la única columna `date` que indica cuándo vence una fila, y `done: true` la
-  única columna `checkbox` que la marca como hecha ([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists)); en cualquier otro tipo, dos veces
+  única columna `checkbox` que la marca como hecha ([§9.40.5a](/es/docs/protocol/clips-polls-lists/#notifications-of-lists)); en cualquier otro tipo, dos veces
   en una misma lista o un valor que no sea booleano es `400`.
 - Filas: `POST /lists/{id}/rows` con `{ cells }` (`201`), `PATCH
 /lists/{id}/rows/{row}` con `{ revision, cells }` fusiona las celdas dadas
@@ -169,7 +169,7 @@ row_count, can_edit }`. Un espacio de trabajo contiene como máximo 1000 listas.
 &sort=<column>&dir=asc|desc&filter=<column>:<value>` pagina `{ items,
 next_cursor }` (50 por defecto, como máximo 200). Una fila es `{ id, list, cells,
 revision, created, updated, updated_by }` (`following` se añade en la
-  página de filas: si quien llama sigue la fila, [§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists)). Una celda que no encaja con el
+  página de filas: si quien llama sigue la fila, [§9.40.5a](/es/docs/protocol/clips-polls-lists/#notifications-of-lists)). Una celda que no encaja con el
   tipo de su columna, o una columna desconocida, es `400`; una `revision` de fila que no es
   la actual es `409 conflict` con `detail.revision`. Como máximo 5000 filas
   por lista (`413`) y 20000 bytes de celdas por fila.
@@ -216,7 +216,7 @@ filter?: [{ column, op, value }] }` guarda una vista (como máximo 20; `op` es `
 list, row, author, text, created, edited? }`. Una fila lleva
   `comment_count`. Borrar una fila o su lista borra los comentarios; una
   fila desconocida es `404`.
-- **Notificaciones (`list_notifications`).** [§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists).
+- **Notificaciones (`list_notifications`).** [§9.40.5a](/es/docs/protocol/clips-polls-lists/#notifications-of-lists).
 - **Búsqueda.** `GET /search/lists?q=` encuentra listas por título y por texto de fila entre
   las que quien llama puede leer; los elementos son `{ list, row?, snippet }`.
 - **Eventos.** `list_updated { list }` (el objeto sin filas; también para cambios
@@ -229,7 +229,7 @@ list, row, author, text, created, edited? }`. Una fila lleva
 
 ## 9.40.5a Notificaciones de listas (`list_notifications`) [#notifications-of-lists]
 
-Cuatro tipos de actividad ([§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)) afectan a las filas de las listas. Un elemento tiene `conversation`
+Cuatro tipos de actividad ([§9.60.1](/es/docs/protocol/activity-and-settings/#activity)) afectan a las filas de las listas. Un elemento tiene `conversation`
 vacío, `ts` 0, `list: { id, title }`, `row` (el id de la fila) y, para una mención,
 `comment`. Cada elemento es para una persona que es miembro activo, puede leer la
 lista en ese momento y no ha silenciado la conversación de la lista (una lista sin
@@ -239,7 +239,7 @@ cualquier otro tipo. Nunca se avisa al autor del cambio.
 - `list_assigned`: una columna de personas de una fila se asignó a alguien distinto de
   quien la asignó, al crear o editar (si la misma persona se asigna otra vez, no se avisa
   de nuevo). `actor` es quien asignó.
-- `list_due`: la fila tiene fecha de vencimiento ([§9.40.5](/parla/es/docs/protocol/clips-polls-lists/#lists), columna `due`), no está hecha y
+- `list_due`: la fila tiene fecha de vencimiento ([§9.40.5](/es/docs/protocol/clips-polls-lists/#lists), columna `due`), no está hecha y
   el día empieza a las 09:00 en una zona horaria (la zona del perfil de cada
   persona avisada; si no, la `default_tz` del espacio de trabajo; si no, UTC). Va a las
   personas que nombran las columnas de personas de la fila y a sus seguidores, una vez por fila y
@@ -268,7 +268,7 @@ cualquier otro tipo. Nunca se avisa al autor del cambio.
   también los seguimientos de una persona de una lista a la que pierde acceso. `DELETE` nunca necesita
   el derecho a leer la lista. `GET /lists/{id}/rows` marca
   cada fila como `following`.
-- Cada elemento también se une al resumen por correo ([§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)) como una línea con el nombre de la
+- Cada elemento también se une al resumen por correo ([§9.8](/es/docs/protocol/drafts-sidebar-sharing/#sharing)) como una línea con el nombre de la
   lista. La visibilidad, el silencio de la conversación de la lista y el modo de correo se
   comprueban otra vez al construir el resumen, así que un elemento que ya se leyó, o una lista
   que la persona ya no puede leer, no deja ninguna línea.
@@ -287,7 +287,7 @@ plantillas integradas (de solo lectura, `builtin: true`): de canal `project`, `t
 
 - `spec` de canal: `{ name_prefix?, topic?, purpose?, document?: { title,
 blocks }, bookmarks?: [{ title, url }], posting? }` (`posting` es
-  `everyone` o `admins`, [§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)). `spec` de documento: `{ title, blocks }`. Como máximo
+  `everyone` o `admins`, [§8.6](/es/docs/protocol/conversations-and-messages/#managing-conversations)). `spec` de documento: `{ title, blocks }`. Como máximo
   20 marcadores, 100 bloques y 100 plantillas por espacio de trabajo (`413`).
 - `POST /conversations` y `POST /documents` aceptan `template_id`. Para un
   canal, el nombre es `name_prefix` más el `name` solicitado, y el tema, el
@@ -307,17 +307,17 @@ una vez que ha abandonado la conversación.
 
 Una llamada tiene un **documento de notas** y un **chat**. La capacidad `calls` cubre
 ambos. `GET /calls/{id}/notes` (miembros de la conversación) devuelve el
-resumen del documento ([§9.10](/parla/es/docs/protocol/documents/)) de las notas de la llamada, creándolo en el primer uso: un
+resumen del documento ([§9.10](/es/docs/protocol/documents/)) de las notas de la llamada, creándolo en el primer uso: un
 documento independiente titulado "Notas de llamada \<date>", creado por quien llama,
 compartido con la conversación (`edit`), con `call` establecido al id de la llamada. El
 documento conserva `participants` (los usuarios que alguna vez estuvieron en la llamada). Cuando la
 llamada termina, el mensaje de sistema de la llamada recibe un bloque de enlace al documento si
-existe. El chat de la llamada es el hilo del mensaje de la llamada ([§9.5](/parla/es/docs/protocol/calls/)), que
+existe. El chat de la llamada es el hilo del mensaje de la llamada ([§9.5](/es/docs/protocol/calls/)), que
 ya funciona con las llamadas normales de hilo.
 
 ## 9.40.8 Carpetas de marcadores [#bookmark-folders]
 
-Capacidad `bookmark_folders` (necesita `bookmarks`). Los marcadores ([§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)) ganan una
+Capacidad `bookmark_folders` (necesita `bookmarks`). Los marcadores ([§9.4.1](/es/docs/protocol/kept-lists/#kept-list-rules)) ganan una
 `folder` opcional (un id de carpeta, de un solo nivel). `GET`/`POST
 /conversations/{c}/bookmark-folders` (`{ name, position? }`, nombre de 1 a 60
 caracteres, como máximo 20 carpetas), `PATCH`/`DELETE .../{id}` (`{ name?,

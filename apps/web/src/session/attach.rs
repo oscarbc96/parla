@@ -142,7 +142,9 @@ impl WebSession {
     /// (it covers the timeline); the newest notice replaces the last.
     fn attach_notice(&mut self, text: LocalizedText, cx: &mut Context<Self>) {
         let n = FileNotice::Error(text);
-        self.attach.notice = Some(n.clone());
+        if let Some(old) = self.attach.notice.replace(n.clone()) {
+            self.withdraw_notice(&old, cx);
+        }
         self.fail_file(n, true, cx);
     }
 
@@ -202,10 +204,8 @@ impl WebSession {
             return;
         }
         // Only a refusal of ours is cleared: a download's notice stays.
-        if let Some(n) = self.attach.notice.take()
-            && self.notice_is(&n)
-        {
-            self.dismiss_notice(cx);
+        if let Some(n) = self.attach.notice.take() {
+            self.withdraw_notice(&n, cx);
         }
         let fallback = i18n::gpui::localizer(cx)
             .text(&LocalizedText::new("web", "file-fallback-name"))

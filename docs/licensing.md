@@ -18,7 +18,7 @@ it.
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |
 | Notification sounds and ringtones | `CC0-1.0` | `assets/sounds/README.md`, `NOTICE` |
-| Bundled JetBrains Mono (browser app code font) | `SIL OFL 1.1` | `assets/fonts/JetBrainsMono-OFL.txt` |
+| Bundled JetBrains Mono (default code font) | `SIL OFL 1.1` | `assets/fonts/JetBrainsMono-OFL.txt` |
 | Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/desktop/ui_testing/fonts/` |
 | Third-party crates and native libraries | permissive licences only | `deny.toml`, `NOTICE`, release `NOTICE` |
 
@@ -46,7 +46,11 @@ licence field.
 | `crates/providers/slack/markup/src/emoji_table.rs` | Emoji names generated from iamcal/emoji-data v16.0.0 | Upstream release | MIT | `crates/providers/slack/markup/EMOJI-DATA-LICENSE`, `NOTICE` |
 | `crates/providers/*/tests/fixtures/**` | 259 API samples | Synthetic or redacted; no real accounts | MPL-2.0 | `NOTICE` |
 
-No Slack artwork, sound, font, icon, colour or screenshot is bundled. The icon
+The one third-party logo is
+`crates/providers/slack/provider/assets/provider-logo.svg`, the Slack logo, a
+trademark of Slack Technologies, LLC, used only to identify that service (see
+`NOTICE`). No other Slack artwork, sound, font, icon, colour or screenshot is
+bundled. The icon
 and sound provenance is asserted by the commits that introduced them (the icon
 set and the sound generator); the licensing check in `scripts/licensing.test.ts`
 fails on a Slack path or name under `assets/` or `site/public/`.
