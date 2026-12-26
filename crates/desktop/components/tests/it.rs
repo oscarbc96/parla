@@ -65,6 +65,7 @@ mod live_calls_ui;
 mod logo;
 mod media_viewer;
 mod message_row;
+mod motion;
 mod notification_controls;
 mod onboarding;
 mod open_window;

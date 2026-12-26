@@ -25,7 +25,26 @@ fn plain(name: &str) {
 
 fn session_expired() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
-        parla::expiry_banner::expiry_banner(cx, "Example Workspace", |_, _| {}).into_any_element()
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", true, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn session_expired_uncached() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", false, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn start_failed() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::root_view::start_failed_strip(
+            cx,
+            "network error: offline",
+            Some(Box::new(|_, _| {})),
+        )
+        .into_any_element()
     })
 }
 
@@ -727,6 +746,7 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
+    live_call_card_in_call,
     call_bar_live,
     call_bar_connecting,
     call_bar_people,
@@ -1012,6 +1032,22 @@ fn composer_session_expired() {
 fn banner_session_expired() {
     run("banner_session_expired", || StageOptions {
         banner: Some(session_expired()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_session_expired_uncached() {
+    run("banner_session_expired_uncached", || StageOptions {
+        banner: Some(session_expired_uncached()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_start_failed() {
+    run("banner_start_failed", || StageOptions {
+        banner: Some(start_failed()),
         ..Default::default()
     });
 }
@@ -4696,6 +4732,7 @@ fn onboarding_capture_sized(
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     // A fixed version, so a release does not move the golden.
@@ -4801,6 +4838,7 @@ fn onboarding_transition() {
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     ob.set_version("0.4.0", cx);

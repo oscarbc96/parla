@@ -11,6 +11,7 @@
 #![allow(clippy::result_large_err)]
 
 pub use server_base::blob;
+pub(crate) mod actions;
 pub mod archive;
 pub mod auth;
 pub mod automation;

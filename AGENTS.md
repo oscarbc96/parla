@@ -179,7 +179,12 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - JavaScript: Bun only (its built-in formatter and type checker). No Node, npm or pnpm.
 - No "slack" (or look-alike) in the product, binary, repo, domain or app names
   (the Slack provider crates under `crates/providers/slack/` are the one
-  exception). No Slack logos, colours, icons, fonts, sounds or screenshots anywhere.
+  exception). No Slack logos, colours, icons, fonts, sounds or screenshots
+  anywhere, with one exception that holds for every provider: a provider's
+  official logo may appear only to identify that provider (provider picker,
+  account or workspace provider badge), shipped inside the provider's crate
+  (`crates/providers/<codename>/`) and attributed as a trademark in `NOTICE`;
+  never in core, the product name, the app icon or Parla's colours.
 - Never commit tokens, cookies or unredacted captures.
 
 ## Dev notes

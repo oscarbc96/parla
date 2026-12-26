@@ -7,18 +7,21 @@
 //! Each screen is an entity on a [`NavStack`]; [`Onboarding`] owns the flow,
 //! its keys and its events, and moves the focus to the page it pushes.
 
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, SharedString, Subscription, WeakEntity, Window, div, prelude::*,
-    relative,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Image,
+    ImageFormat, IntoElement, KeyDownEvent, Render, SharedString, Subscription, WeakEntity, Window,
+    div, img, prelude::*, relative,
 };
 use gpui_base::NavStackState;
 use themes::{ActiveTheme, ThemeColors, metrics, parla_tokens};
 
 use crate::controls::{ButtonKind, button_frame, error_banner, on_activate, on_activate_app};
 use crate::icon::{Icon, IconName};
+use crate::logo::logo;
 use crate::nav_stack::NavStack;
-use crate::sign_in::{Capability, SignInScreen, SignInText, Step};
+use crate::sign_in::{Capability, ProviderLogo, SignInScreen, SignInText, Step};
 use i18n::Translate as _;
 
 /// Where the onboarding footer's Privacy link goes. Keep in step with
@@ -55,6 +58,8 @@ pub struct ProviderCard {
     pub description: Option<SignInText>,
     /// What the provider can do, shown as chips under its name.
     pub capabilities: &'static [Capability],
+    /// The provider's mark; `None` shows the name's initials.
+    pub logo: Option<ProviderLogo>,
 }
 
 use domain::first_sync::{self, FirstSyncList, SyncStepKind};
@@ -83,6 +88,8 @@ pub struct Onboarding {
     first_sync: Entity<FirstSyncPage>,
     language: Entity<LanguagePicker>,
     providers: Vec<ProviderCard>,
+    /// The decoded image of each card with its own SVG logo, built once.
+    logo_images: Vec<Option<Arc<Image>>>,
     selected: usize,
     sign_in: Entity<SignInScreen>,
     _sign_in_changed: Subscription,
@@ -124,6 +131,15 @@ impl Onboarding {
             cx.notify();
         });
         let nav_sub = cx.observe(&nav, |_, _, cx| cx.notify());
+        let logo_images = providers
+            .iter()
+            .map(|p| match p.logo {
+                Some(ProviderLogo::Svg(svg)) => {
+                    Some(Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec())))
+                }
+                _ => None,
+            })
+            .collect();
         Self {
             step: OnboardingStep::Welcome,
             nav,
@@ -133,6 +149,7 @@ impl Onboarding {
             first_sync,
             language,
             providers,
+            logo_images,
             selected: 0,
             sign_in,
             _sign_in_changed: sub,
@@ -863,13 +880,15 @@ impl Render for ProviderPage {
         let Some(onboarding) = self.onboarding.upgrade() else {
             return div().id("onboarding-page-provider").size_full();
         };
-        let (providers, selected, steps) = onboarding.read_with(cx, |onboarding, _| {
-            (
-                onboarding.providers.clone(),
-                onboarding.selected,
-                onboarding.steps_for_added(onboarding.added),
-            )
-        });
+        let (providers, logo_images, selected, steps) =
+            onboarding.read_with(cx, |onboarding, _| {
+                (
+                    onboarding.providers.clone(),
+                    onboarding.logo_images.clone(),
+                    onboarding.selected,
+                    onboarding.steps_for_added(onboarding.added),
+                )
+            });
         let colors = *cx.theme().colors();
         let tokens = parla_tokens(cx.theme());
         let hover = colors.element_hover;
@@ -948,11 +967,7 @@ impl Render for ProviderPage {
                             .flex()
                             .items_start()
                             .gap(metrics::SPACE_5)
-                            .child(mono(
-                                sign_in_api::provider_initials(&p.name),
-                                metrics::LAYOUT_WORKSPACE_BADGE,
-                                cx,
-                            ))
+                            .child(provider_mark(i, p, logo_images[i].clone(), cx))
                             .child(
                                 div()
                                     .flex()
@@ -2129,6 +2144,27 @@ pub fn signature(cx: &App) -> Div {
         .child(div().flex_1().bg(logo.accent_1))
         .child(div().flex_1().bg(logo.accent_2))
         .child(div().flex_1().bg(logo.accent_3))
+}
+
+/// The tile at the head of a picker card: the provider's logo, or the initials
+/// of its name when it has none.
+fn provider_mark(i: usize, p: &ProviderCard, image: Option<Arc<Image>>, cx: &mut App) -> Div {
+    let size = metrics::SPACE_8;
+    let mark = match (p.logo, image) {
+        (Some(ProviderLogo::Parla), _) => logo(size, cx).into_any_element(),
+        (_, Some(image)) => img(image).size(size).into_any_element(),
+        _ => {
+            return mono(
+                sign_in_api::provider_initials(&p.name),
+                metrics::LAYOUT_WORKSPACE_BADGE,
+                cx,
+            )
+            .debug_selector(move || format!("provider-initials-{i}"));
+        }
+    };
+    mono(String::new(), metrics::LAYOUT_WORKSPACE_BADGE, cx)
+        .debug_selector(move || format!("provider-logo-{i}"))
+        .child(mark)
 }
 
 /// A square tile with initials on the sunken ground.

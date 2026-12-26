@@ -8,8 +8,8 @@ use components::onboarding::{
     Onboarding, OnboardingEvent, OnboardingStep, ProviderCard, SyncProgress, WorkspaceSync,
 };
 use components::sign_in::{
-    HostWindow, SignIn, SignInError, SignInInsets, SignInOption, SignInResult, SignInScreen,
-    SignInText, Step,
+    HostWindow, ProviderLogo, SignIn, SignInError, SignInInsets, SignInOption, SignInResult,
+    SignInScreen, SignInText, Step,
 };
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
@@ -158,6 +158,7 @@ fn setup_with(
             name: "Example".into(),
             description: None,
             capabilities: &[],
+            logo: None,
         }];
         let mut ob = Onboarding::new(providers, screen, cx);
         if added {
@@ -652,6 +653,7 @@ async fn provider_cards_fill_three_fluid_columns(cx: &mut TestAppContext) {
             name: name.into(),
             description: Some("Chats and threads".into()),
             capabilities: &[components::sign_in::Capability::Messages],
+            logo: None,
         };
         let providers = vec![card("One"), card("Two"), card("Three"), card("Four")];
         let ob = Onboarding::new(providers, screen, cx);
@@ -748,4 +750,39 @@ async fn the_provider_window_covers_exactly_its_pane_also_after_a_resize(cx: &mu
         let aside = cx.debug_bounds("sign-in-aside").expect("side panel");
         assert!(aside.right().as_f32() <= frame.x, "side panel covered");
     }
+}
+
+/// A card shows its provider's logo; without one it falls back to initials.
+#[gpui::test]
+fn provider_card_shows_the_logo_or_initials(cx: &mut TestAppContext) {
+    const SVG: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>";
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_motion(cx, components::Motion::Frozen);
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let screen = cx.new(|cx| SignInScreen::new(Rc::new(Fake), cx));
+        let card = |logo| ProviderCard {
+            name: "Example".into(),
+            description: None,
+            capabilities: &[],
+            logo,
+        };
+        let providers = vec![
+            card(Some(ProviderLogo::Svg(SVG))),
+            card(Some(ProviderLogo::Parla)),
+            card(None),
+        ];
+        let ob = Onboarding::new(providers, screen, cx);
+        window.focus(&ob.focus_handle_for(cx), cx);
+        ob
+    });
+    view.update(cx, |ob, cx| ob.next(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    for mark in ["provider-logo-0", "provider-logo-1", "provider-initials-2"] {
+        assert!(cx.debug_bounds(mark).is_some(), "{mark} is drawn");
+    }
+    assert!(cx.debug_bounds("provider-initials-0").is_none());
+    assert!(cx.debug_bounds("provider-logo-2").is_none());
 }

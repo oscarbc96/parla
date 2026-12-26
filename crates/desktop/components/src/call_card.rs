@@ -14,12 +14,26 @@ use crate::sidebar::best_name;
 /// Most avatars a card shows before "+N".
 pub const MAX_CARD_AVATARS: usize = 3;
 
+/// Where this device stands in a conversation's live call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LiveCallHere {
+    /// Not in it (another of the user's devices may be).
+    #[default]
+    Out,
+    /// In it with nothing to raise: a call without video lives in the call bar.
+    Audio,
+    /// In it, with a call window to open or raise.
+    Window,
+}
+
 /// What a card's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallAction {
     /// Join the conversation's live call (the session opens it per
     /// `calls.join_with`).
     JoinLiveCall(ConversationId),
+    /// Raise the window of the live call this device is in.
+    OpenLiveCall(ConversationId),
     /// Open a third-party call's link in the default browser.
     OpenUrl(String),
 }
@@ -29,7 +43,8 @@ pub enum CallAction {
 pub struct CallNode {
     /// "Call in #general", "Call ended", or a third-party call's title.
     pub heading: String,
-    /// The uppercase "LIVE" pill beside a live call's heading.
+    /// The uppercase pill beside a live call's heading: "LIVE", or "IN CALL"
+    /// when this device is in it.
     pub pill: Option<String>,
     /// The line under the heading: "Started by Ada · 3 here", "Lasted 15 min
     /// · 2 people joined", or a third-party call's provider. Empty: no line.
@@ -73,6 +88,10 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 && conversation
                     .as_ref()
                     .is_some_and(|c| cx.source.has_live_call(c));
+            let here = match &conversation {
+                Some(c) if live => cx.source.live_call_here(c),
+                _ => LiveCallHere::Out,
+            };
             let (heading, line) = if live {
                 // "Call in #name" for a channel; a direct message's live call
                 // is just "Call" (the conversation says who).
@@ -113,17 +132,31 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                     detail([lasted, joined]),
                 )
             };
+            // The call bar and window show who is there; without the avatars
+            // the wider pill and button leave the heading its room.
+            let (people, more) = match here {
+                LiveCallHere::Out => (people, more),
+                _ => (Vec::new(), None),
+            };
             CallNode {
                 heading,
-                pill: live.then(|| t!(l, "live-call-card-live").to_uppercase()),
+                pill: live.then(|| match here {
+                    LiveCallHere::Out => t!(l, "live-call-card-live").to_uppercase(),
+                    _ => t!(l, "live-call-card-in-call").to_uppercase(),
+                }),
                 detail: line,
                 people,
                 more,
                 live_call: true,
                 live,
-                join: conversation
-                    .filter(|_| live)
-                    .map(|c| (join_label, CallAction::JoinLiveCall(c))),
+                join: conversation.filter(|_| live).and_then(|c| match here {
+                    LiveCallHere::Out => Some((join_label, CallAction::JoinLiveCall(c))),
+                    LiveCallHere::Audio => None,
+                    LiveCallHere::Window => Some((
+                        t!(l, "call-card-open").into_owned(),
+                        CallAction::OpenLiveCall(c),
+                    )),
+                }),
             }
         }
         CallKind::External { provider } => {
@@ -187,7 +220,8 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
 /// (success tint while live, sunken once ended), the heading with the LIVE
 /// pill, the detail line, an overlapping avatar stack and Join. A live call
 /// takes the success border with a soft success glow and a success Join
-/// button. `id` gives the button its element id.
+/// button; the call this device is in has an outlined Open and no avatars
+/// instead. `id` gives the button its element id.
 pub(crate) fn render_call(
     n: &CallNode,
     c: RichColors,
@@ -195,8 +229,8 @@ pub(crate) fn render_call(
     on_join: impl Fn(CallAction, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let live_call = n.live_call && n.live;
-    // Only a live call (joined through the session) gets the success Join;
-    // a third-party call keeps the link colour of its outlined button.
+    // Only a live call still to join gets the success Join; Open and a
+    // third-party call keep the link colour of the outlined button.
     let live_call_join = n.live && matches!(n.join, Some((_, CallAction::JoinLiveCall(_))));
     let mut heading = div()
         .flex()

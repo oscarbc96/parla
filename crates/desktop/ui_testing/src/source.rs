@@ -815,6 +815,14 @@ impl TimelineSource for ScenarioSession {
     fn has_live_call(&self, c: &ConversationId) -> bool {
         self.state.live_calls.contains_key(c)
     }
+    fn live_call_here(&self, c: &ConversationId) -> components::LiveCallHere {
+        // The scenarios' own call is always the one in the open channel.
+        if self.in_call && c.0.as_ref() == "C1" {
+            components::LiveCallHere::Window
+        } else {
+            components::LiveCallHere::Out
+        }
+    }
     fn jump(&self) -> Option<&MessageId> {
         self.state.jump.as_ref()
     }
