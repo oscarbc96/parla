@@ -148,6 +148,8 @@ pub struct Tour {
     tip: usize,
     /// The last painted place, and the one the card is moving away from.
     drawn: Option<Spot>,
+    /// The coach card's height as last laid out: it has no fixed one.
+    card_height: Rc<Cell<Pixels>>,
     from: Option<Spot>,
     /// Counts tip changes: each one is a new movement.
     moves: usize,
@@ -164,6 +166,7 @@ impl Tour {
         Self {
             tip: 0,
             drawn: None,
+            card_height: Rc::new(Cell::new(metrics::LAYOUT_COACH_HEIGHT)),
             from: None,
             moves: 0,
             layout,
@@ -575,7 +578,7 @@ impl Render for Tour {
         // The centred card is laid out by flex; this is where that lands.
         let centre = point(
             (view.width - metrics::LAYOUT_COACH_WIDTH) / 2.0,
-            (view.height - metrics::LAYOUT_COACH_HEIGHT) / 2.0,
+            (view.height - self.card_height.get()) / 2.0,
         );
         let target = Spot {
             ring,
@@ -654,7 +657,14 @@ impl Render for Tour {
             // A hint card, not a modal: clicks outside the card reach the app
             // underneath, so the user can click into an input and type.
             .inset_0();
-        let coach = self.coach(spot.is_some(), cx);
+        let measured = self.card_height.clone();
+        let coach = div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(card) = bounds.first() {
+                    measured.set(card.size.height);
+                }
+            })
+            .child(self.coach(spot.is_some(), cx));
         match spot {
             Some((x, y, w, h)) => {
                 let right = x + w;

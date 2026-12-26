@@ -64,11 +64,15 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
 | Empty views (`timeline.rs` empty channel and intro, `aggregate_views.rs`, `later.rs`, `drafts_view.rs`, `saved_view.rs`, `threads_view.rs`, `catch_up.rs`, `catch_up_all.rs`) | the tile or note fades in with a 4 px rise, once per mount (`base`, standard) | `motion::hello` | in place at once |
-| Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists over the still skeleton, in the thread panel the reply rows alone | `motion::handoff` | swaps |
+| Loading skeleton to content (`timeline.rs`, `list_view.rs`, `thread_panel.rs`) | content fades in (`fast`, standard); in the timeline and lists on the pane's ground, which covers the still skeleton as it fades, in the thread panel the reply rows alone | `motion::handoff` | swaps |
 | The first-run tour (`tour.rs`) | the coach card and spotlight move to the next spot (`base`, standard) | `motion::presence` | jumps |
 | `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
+
+"All caught up" was planned with a logo bubble that pops once. The pop was
+dropped: those views have no logo bubble, so the note fades in like the other
+empty views.
 
 Everything else (popovers, menus, toasts, panels, the sidebar, badges,
 reactions, new messages, the pane split) appears and disappears in one frame.

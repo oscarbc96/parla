@@ -5438,21 +5438,24 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .when_some(fading, |d, el| {
                         d.child(div().absolute().top_0().left_0().size_full().child(el))
                     })
-                    .child(if shown < 1.0 {
+                    .child(
+                        // The first page fades in on the pane's own ground, which
+                        // covers the skeleton as it does: rows, intro and note.
                         div()
                             .size_full()
                             .relative()
-                            .opacity(shown)
+                            .when(shown < 1.0, |d| d.bg(app_bg).opacity(shown))
                             .child(
                                 list(self.list.clone(), cx.processor(Self::render_item))
                                     .size_full(),
                             )
-                            .into_any_element()
-                    } else {
-                        list(self.list.clone(), cx.processor(Self::render_item))
-                            .size_full()
-                            .into_any_element()
-                    })
+                            .when_some(empty_intro, |d, intro| {
+                                d.child(div().absolute().bottom_0().left_0().w_full().child(intro))
+                            })
+                            .when_some(empty, |d, note| {
+                                d.child(div().absolute().top_0().left_0().size_full().child(note))
+                            }),
+                    )
                     .when_some(pending, |d, el| {
                         d.child(
                             div()
@@ -5463,12 +5466,6 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                                 .bg(app_bg)
                                 .child(el),
                         )
-                    })
-                    .when_some(empty_intro, |d, intro| {
-                        d.child(div().absolute().bottom_0().left_0().w_full().child(intro))
-                    })
-                    .when_some(empty, |d, note| {
-                        d.child(div().absolute().top_0().left_0().size_full().child(note))
                     }),
             )
             .when_some(detached, |d, text| {

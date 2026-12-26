@@ -833,6 +833,8 @@ impl<S: ListSource> Render for ListView<S> {
                                 .flex()
                                 .flex_col()
                                 .size_full()
+                                // On the pane's ground, to cover the skeleton.
+                                .bg(colors.editor_background)
                                 .opacity(shown)
                                 .child(head)
                                 .child(body)
