@@ -225,6 +225,12 @@ impl TimelineSource for Src {
     fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
         self.state.conversations.get(id)
     }
+    fn opened_marker(&self, c: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.opened_marker(c)
+    }
+    fn popout_marker(&self, c: &ConversationId) -> Option<Option<domain::MessageTs>> {
+        self.state.popout_marker(c)
+    }
     fn jump(&self) -> Option<&MessageId> {
         self.state.jump.as_ref()
     }
@@ -1404,6 +1410,35 @@ fn new_divider_shows_above_first_unread_and_stays_while_reading(cx: &mut TestApp
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("timeline-new-divider").is_some());
+}
+
+#[gpui::test]
+fn a_pop_out_timeline_shows_the_pop_outs_own_marker(cx: &mut TestAppContext) {
+    let (src, _v, vcx) = open_with_marker(cx, true, 1);
+    let ms = n_msgs(4);
+    src.update(vcx, |s, _| {
+        s.state.windows.clear();
+        domain::reduce(&mut s.state, domain::Input::OpenUnfocused(cid("C1")));
+        // The main view arrives later, further read.
+        s.state.conversations.get_mut(&cid("C1")).unwrap().last_read = Some(ms[2].id.ts.clone());
+        domain::reduce(&mut s.state, domain::Input::Open(cid("C1")));
+        s.state.windows.clear();
+    });
+    let src2 = src.clone();
+    let (_view, vcx) = vcx.add_window_view(move |_w, cx| {
+        let mut t = Timeline::new(src2, cid("C1"), Clock::H24, cx);
+        t.set_popout();
+        t
+    });
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(4), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let new = vcx.debug_bounds("timeline-new-divider").expect("divider");
+    let third = vcx.debug_bounds("timeline-row-1001200.000001").unwrap();
+    let fourth = vcx.debug_bounds("timeline-row-1001800.000001").unwrap();
+    assert!(new.bottom() <= third.top() && third.top() < fourth.top());
 }
 
 #[gpui::test]
