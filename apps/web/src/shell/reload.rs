@@ -27,14 +27,15 @@ impl Shell {
             let text = p.composer.read(cx).draft_text(cx);
             (p.shown_draft || !text.text.trim().is_empty()).then(|| (p.conversation.clone(), text))
         });
-        if !anyway {
-            let (unsent, files) = self.would_lose(open.as_ref(), cx);
-            if unsent || files {
-                update::warn(self.session.downgrade(), unsent, files, cx);
-                return;
-            }
-        }
+        // Judged only after the writes, refused ones tried again included.
         if written.as_ref() == Some(&open) {
+            if !anyway {
+                let (unsent, files) = self.would_lose(open.as_ref(), cx);
+                if unsent || files {
+                    update::warn(self.session.downgrade(), unsent, files, cx);
+                    return;
+                }
+            }
             update::reload(cx);
             return;
         }
@@ -46,6 +47,9 @@ impl Shell {
             this.update(cx, |this, cx| {
                 if taken {
                     this.reload_asked(anyway, Some(open), cx);
+                } else if this.session.read(cx).call_state().active().is_some() {
+                    // Offered again when the call ends.
+                    update::withdraw(cx);
                 } else {
                     update::not_saved(this.session.downgrade(), cx);
                 }
@@ -76,6 +80,7 @@ impl Shell {
         let unsent = replying
             || editing
             || memory_only
+            || session.holds_failed_writes()
             || session.holds_unsent_text(thread.map(|p| p.root()));
         (unsent, session.has_staged_files())
     }

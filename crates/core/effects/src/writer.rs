@@ -8,11 +8,11 @@
 //! which fixes the store's order; the futures only wait for the results, so a
 //! store that batches keeps batching.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use std::collections::HashMap;
 
-use domain::{ComposedText, ConversationId, DraftKey, MessageTs, OutboxOp, PersistOp};
+use domain::{ClientMsgId, ComposedText, ConversationId, DraftKey, MessageTs, OutboxOp, PersistOp};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -84,10 +84,58 @@ impl Write {
     }
 }
 
+/// A row holding text the user typed.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Row {
+    Draft(WorkspaceKey, DraftKey),
+    Outbox(WorkspaceKey, ClientMsgId),
+}
+
+/// The rows of typed text whose last write did not succeed, or has not yet
+/// settled after one that did not. A row leaves once its newest write succeeds,
+/// so this holds only what is in flight or failed.
+#[derive(Default)]
+struct Unsaved {
+    writes: u64,
+    /// The newest write of each row, and whether the last one to say failed.
+    rows: HashMap<Row, (u64, bool)>,
+}
+
+impl Unsaved {
+    /// Notes a write of `row` handed to the store; answers its number.
+    fn started(&mut self, row: Row) -> u64 {
+        self.writes += 1;
+        self.rows.entry(row).or_default().0 = self.writes;
+        self.writes
+    }
+
+    /// Only the newest write of a row says what the store holds.
+    fn settled(&mut self, row: &Row, write: u64, ok: bool) {
+        match self.rows.get_mut(row) {
+            Some((newest, failed)) if *newest == write => {
+                if ok {
+                    self.rows.remove(row);
+                } else {
+                    *failed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+type Tracked = Arc<Mutex<Unsaved>>;
+
+/// A panic cannot leave the map half written, so a poisoned lock is still good.
+fn lock(unsaved: &Mutex<Unsaved>) -> MutexGuard<'_, Unsaved> {
+    unsaved.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The sending half: cheap to clone, never blocks.
 #[derive(Clone)]
 pub struct Writer {
     tx: mpsc::UnboundedSender<Write>,
+    unsaved: Tracked,
 }
 
 impl Writer {
@@ -96,7 +144,9 @@ impl Writer {
     /// dropped and the last write settled.
     pub fn new(store: Arc<dyn Store>) -> (Writer, impl Future<Output = ()> + Send + 'static) {
         let (tx, rx) = mpsc::unbounded::<Write>();
-        (Writer { tx }, work(store, rx))
+        let unsaved = Tracked::default();
+        let task = work(store, rx, unsaved.clone());
+        (Writer { tx, unsaved }, task)
     }
 
     /// Queues `w` behind every write pushed before it.
@@ -135,6 +185,27 @@ impl Writer {
         rx
     }
 
+    /// The drafts of `ws` whose last write failed. Ask after
+    /// [`flushed`](Self::flushed) to include every write pushed before it.
+    pub fn failed_drafts(&self, ws: &WorkspaceKey) -> Vec<DraftKey> {
+        let unsaved = lock(&self.unsaved);
+        let rows = unsaved.rows.iter().filter(|(_, (_, failed))| *failed);
+        rows.filter_map(|(row, _)| match row {
+            Row::Draft(w, key) if w == ws => Some(key.clone()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// Whether an unsent message of `ws` could not be written.
+    pub fn failed_outbox(&self, ws: &WorkspaceKey) -> bool {
+        let unsaved = lock(&self.unsaved);
+        unsaved
+            .rows
+            .iter()
+            .any(|(row, (_, failed))| *failed && matches!(row, Row::Outbox(w, _) if w == ws))
+    }
+
     /// Answers once every write pushed so far has settled; the receiver sees
     /// itself cancelled when the task is gone.
     pub fn flushed(&self) -> oneshot::Receiver<()> {
@@ -144,7 +215,7 @@ impl Writer {
     }
 }
 
-async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<Write>) {
+async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<Write>, unsaved: Tracked) {
     let mut rx = rx.fuse();
     let mut inflight: futures::stream::FuturesUnordered<BoxFuture<'_, ()>> =
         futures::stream::FuturesUnordered::new();
@@ -155,7 +226,7 @@ async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<Write>) {
                     while inflight.next().await.is_some() {}
                     let _ = done.send(());
                 }
-                w => inflight.push(start(&*store, w)),
+                w => inflight.push(start(&*store, w, &unsaved)),
             },
             () = inflight.select_next_some() => {}
             complete => break,
@@ -165,7 +236,7 @@ async fn work(store: Arc<dyn Store>, rx: mpsc::UnboundedReceiver<Write>) {
 
 /// Calls the store now (which queues the write) and returns the wait for its
 /// result.
-fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
+fn start<'a>(st: &'a dyn Store, w: Write, unsaved: &Tracked) -> BoxFuture<'a, ()> {
     use futures::FutureExt as _;
     match w {
         Write::Persist(ws, op) => {
@@ -183,12 +254,27 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
                 OutboxOp::Put(_) => "put",
                 OutboxOp::Remove(_) => "remove",
             };
-            let r = match op {
-                OutboxOp::Put(i) => st.outbox_put(&ws, i),
-                OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
+            let (r, written) = match op {
+                OutboxOp::Put(i) => {
+                    let row = Row::Outbox(ws.clone(), i.id.clone());
+                    let n = lock(unsaved).started(row.clone());
+                    (st.outbox_put(&ws, i), Some((row, n)))
+                }
+                OutboxOp::Remove(id) => {
+                    // The message left the outbox: there is no text to lose.
+                    lock(unsaved)
+                        .rows
+                        .remove(&Row::Outbox(ws.clone(), id.clone()));
+                    (st.outbox_remove(&ws, &id), None)
+                }
             };
+            let unsaved = unsaved.clone();
             async move {
-                if let Err(e) = r.await {
+                let r = r.await;
+                if let Some((row, n)) = written {
+                    lock(&unsaved).settled(&row, n, r.is_ok());
+                }
+                if let Err(e) = r {
                     log::warn!("outbox write failed: {kind}: {e}");
                 }
             }
@@ -200,9 +286,14 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
             body,
             edited,
         } => {
+            let row = Row::Draft(ws.clone(), key.clone());
+            let n = lock(unsaved).started(row.clone());
             let r = st.draft_put(&ws, key, body, edited);
+            let unsaved = unsaved.clone();
             async move {
-                if let Err(e) = r.await {
+                let r = r.await;
+                lock(&unsaved).settled(&row, n, r.is_ok());
+                if let Err(e) = r {
                     log::warn!("draft save failed: {e}");
                 }
             }
@@ -215,9 +306,13 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
             edited,
             done,
         } => {
+            let row = Row::Draft(ws.clone(), key.clone());
+            let n = lock(unsaved).started(row.clone());
             let r = st.draft_put(&ws, key, body, edited);
+            let unsaved = unsaved.clone();
             async move {
                 let r = r.await;
+                lock(&unsaved).settled(&row, n, r.is_ok());
                 if let Err(e) = &r {
                     log::warn!("draft save failed: {e}");
                 }

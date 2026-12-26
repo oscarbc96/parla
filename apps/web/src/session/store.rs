@@ -225,11 +225,15 @@ impl WebSession {
         if self.closed {
             return futures::future::ready(false).boxed();
         }
-        let answer = open.and_then(|(c, body)| {
+        let open = open.map(|(c, body)| {
             let key = DraftKey {
                 conversation: c,
                 thread: None,
             };
+            (key, body)
+        });
+        let open_key = open.as_ref().map(|(key, _)| key.clone());
+        let answer = open.and_then(|(key, body)| {
             let body = (!body.text.trim().is_empty()).then_some(body);
             if body.is_none()
                 && !self.drafts.contains_key(&key)
@@ -255,6 +259,7 @@ impl WebSession {
                     .draft_answered(self.state.workspace.clone(), key, body, edited),
             )
         });
+        self.write_failed_drafts(open_key.as_ref());
         // Drafts of conversations left just before may still be in flight.
         let flushed = self.writer.flushed();
         async move {
@@ -265,6 +270,28 @@ impl WebSession {
             flushed.await.is_ok() && taken
         }
         .boxed()
+    }
+
+    /// Tries once more to write the drafts in memory that the store refused
+    /// (not `open`, which is written apart).
+    fn write_failed_drafts(&self, open: Option<&DraftKey>) {
+        for key in self.writer.failed_drafts(&self.state.workspace) {
+            if Some(&key) == open {
+                continue;
+            }
+            if let Some((body, edited)) = self.drafts.get(&key) {
+                let ws = self.state.workspace.clone();
+                let write = Write::draft(ws, key, Some(body.clone()), *edited);
+                self.writer.push(write);
+            }
+        }
+    }
+
+    /// Whether a draft or an unsent message in memory could not be written.
+    pub(crate) fn holds_failed_writes(&self) -> bool {
+        let ws = &self.state.workspace;
+        let drafts = self.writer.failed_drafts(ws);
+        drafts.iter().any(|k| self.drafts.contains_key(k)) || self.writer.failed_outbox(ws)
     }
 
     /// Unsent text a reload would discard apart from the open composer's:
