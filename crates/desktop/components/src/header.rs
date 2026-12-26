@@ -811,7 +811,11 @@ pub fn conversation_header(
                 let on = colors.text_on_accent;
                 // A colour change, not element opacity: GPUI Fast multiplies
                 // opacity into each paint.
-                let hover = themes::color::faded(success, colors.surface_background, 0.9);
+                let hover = themes::color::faded(
+                    parla_tokens(theme).success_hover,
+                    colors.surface_background,
+                    1.0,
+                );
                 let join_label = t!(&l, "header-join-live-call").into_owned();
                 text_button_hover(
                     "header-live-call",

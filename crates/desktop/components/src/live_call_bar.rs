@@ -314,7 +314,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .text_color(colors.text_on_accent)
                     .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                     .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_success_hover()))
                     .child(t!(l, "live-call-bar-join").into_owned())
                     .on_click(cx.listener(|this, _, _, cx| this.join(cx))),
             );

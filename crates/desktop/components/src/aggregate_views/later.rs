@@ -278,7 +278,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
                     .role(gpui::Role::Button)
-                    .when(r.item.done, |d| d.opacity(0.6))
+                    .when(r.item.done, |d| {
+                        d.opacity(theme.colors().opacity.done.unwrap_or(0.6))
+                    })
                     .child(crate::message_row::avatar_sized(
                         &author,
                         theme,

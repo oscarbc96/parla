@@ -388,14 +388,24 @@ fn join_hover(has_live_call: bool, c: &RichColors) -> (Hsla, Hsla, Hsla) {
     // Main drew the whole button at 0.9 as one image. Each colour is
     // composited once over the card's raised ground instead: GPUI Fast would
     // multiply the opacity into the border paint, which sits on the faded
-    // fill, and draw a darker ring.
-    let strength = 0.9;
+    // fill, and draw a darker ring. A colour the theme chose is drawn as is.
+    let strength = |custom: Option<Hsla>| {
+        if custom.is_some() {
+            1.0
+        } else {
+            themes::HOVER_FADE
+        }
+    };
+    let over = |colour: Hsla, strength: f32| themes::color::faded(colour, c.raised, strength);
     if has_live_call {
-        let fill = themes::color::faded(c.success, c.raised, strength);
-        let text = themes::color::faded(c.on_success, c.raised, strength);
+        let fill = over(
+            c.success_hover.unwrap_or(c.success),
+            strength(c.success_hover),
+        );
+        let text = over(c.on_success, strength(c.success_hover));
         (fill, fill, text)
     } else {
-        let fg = themes::color::faded(c.link, c.raised, strength);
+        let fg = over(c.link_hover.unwrap_or(c.link), strength(c.link_hover));
         (c.raised, fg, fg)
     }
 }

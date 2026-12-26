@@ -1118,7 +1118,7 @@ impl Render for ConfirmWriteView {
                 if self.armed {
                     b.bg(fill).border_color(fill)
                 } else {
-                    b.bg(crate::controls::dimmed(fill))
+                    b.bg(crate::controls::dimmed(fill, colors.opacity))
                         .border_color(gpui::transparent_black())
                 }
                 .text_color(tokens.danger_text)

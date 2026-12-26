@@ -85,9 +85,11 @@ pub fn from_theme(theme: &crate::Theme, settings: &Settings) -> Theme {
 
     // Every `gpui_base::Scrollbar`: a pill thumb in the theme's thumb colours
     // (the Base default is a square thumb tinted from the text colour).
-    let (thumb, thumb_hover) = (colors.scrollbar_thumb, colors.scrollbar_thumb_hover);
+    let (thumb, thumb_hover) = (tokens.scrollbar_thumb, tokens.scrollbar_thumb_hover);
+    let track = tokens.scrollbar_track;
     base.scrollbar = ScrollbarTheme::new().with_styles(
         ScrollbarStyles::default()
+            .track(|t| t.bg(track))
             .thumb(|t| t.bg(thumb).radius(metrics::RADIUS_FULL))
             .thumb_hover(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL))
             .thumb_active(|t| t.bg(thumb_hover).radius(metrics::RADIUS_FULL)),

@@ -306,7 +306,7 @@ impl CatchUpAllView {
                 &colors,
             )
             .debug_selector(|| "catch-up-all-regenerate".into())
-            .when(busy, |d| d.opacity(0.5)),
+            .when(busy, |d| d.opacity(colors.opacity.disabled.unwrap_or(0.5))),
             {
                 let this = cx.entity().downgrade();
                 move |_, cx| {

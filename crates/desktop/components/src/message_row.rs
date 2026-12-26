@@ -568,6 +568,16 @@ pub fn row_opacity(state: &DeliveryState, queued: bool) -> f32 {
     }
 }
 
+/// [`row_opacity`] with the theme's own strength for a pending row.
+pub fn row_strength(state: &DeliveryState, queued: bool, pending: Option<f32>) -> f32 {
+    let strength = row_opacity(state, queued);
+    if strength < 1.0 {
+        pending.unwrap_or(strength)
+    } else {
+        strength
+    }
+}
+
 /// The rich text colours for a row: a pending row's own colours (links,
 /// mentions, code chips, card grounds) composited over its `ground`, since the
 /// inherited text colour cannot dim what the rich text paints itself. Queued
@@ -578,7 +588,7 @@ pub fn rich_colors(
     queued: bool,
     ground: Hsla,
 ) -> RichColors {
-    let strength = row_opacity(state, queued);
+    let strength = row_strength(state, queued, colors.pending);
     if strength < 1.0 {
         colors.faded(strength, ground)
     } else {
@@ -660,7 +670,8 @@ impl MessageRow {
         // draws over another (the avatar's initials over its fill); dim the
         // colours instead, which paints each leaf once. The avatar composites
         // its fill and initials over the row's ground (see `avatar_dimmed`).
-        let alpha = row_opacity(&self.state, self.queued);
+        let pending = theme.colors().opacity.pending;
+        let alpha = row_strength(&self.state, self.queued, pending);
         let mut body = div().flex().flex_col().min_w_0();
         if !self.grouped {
             body = body.child(

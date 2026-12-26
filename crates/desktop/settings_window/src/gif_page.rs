@@ -798,7 +798,9 @@ impl SettingsView {
                     v.apply(GifChange::Enabled(toggle_id.clone(), !now), cx)
                 })
             } else {
-                toggle.tab_stop(false).opacity(0.5)
+                toggle
+                    .tab_stop(false)
+                    .opacity(colors.opacity.disabled.unwrap_or(0.5))
             };
             let key_control = if r.installed {
                 let input = self.gif_input(&id, l, cx);
@@ -2185,7 +2187,9 @@ impl SettingsView {
                 v.apply(GifChange::Enabled(toggle_id.clone(), !now), cx)
             })
         } else {
-            toggle.tab_stop(false).opacity(0.5)
+            toggle
+                .tab_stop(false)
+                .opacity(colors.opacity.disabled.unwrap_or(0.5))
         };
 
         // Without a pinned state the resolver reads the same settings file the

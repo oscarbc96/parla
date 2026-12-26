@@ -111,9 +111,6 @@ impl ViewerHost for gpui::WeakEntity<crate::session::WorkspaceSession> {
 /// Thumbnails shown in the footer strip at once (centred on the current one).
 const STRIP_MAX: usize = ::media::VIEWER_THUMBS;
 
-/// Opacity of the strip's other thumbnails (board `.thumb { opacity: .6 }`).
-const THUMB_DIM_OPACITY: f32 = 0.6;
-
 pub struct MediaViewer {
     gallery: Gallery,
     /// The video clip playing here, handed over from its card.
@@ -1168,7 +1165,10 @@ impl Render for MediaViewer {
                         gpui::transparent_black()
                     })
                     .bg(tokens.viewer_stage)
-                    .when(!on, |d| d.opacity(THUMB_DIM_OPACITY))
+                    // Board `.thumb { opacity: .6 }`.
+                    .when(!on, |d| {
+                        d.opacity(theme_colors.opacity.receded.unwrap_or(0.6))
+                    })
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()

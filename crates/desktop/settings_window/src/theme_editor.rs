@@ -100,6 +100,36 @@ pub static GROUPS: [GroupDef; 8] = [
                 Against::Base,
                 TEXT,
             ),
+            token(
+                "parla.scrollbar_thumb",
+                "theme-editor-token-scrollbar",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.scrollbar_thumb_hover",
+                "theme-editor-token-scrollbar-hover",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.scrollbar_track",
+                "theme-editor-token-scrollbar-track",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.marker",
+                "theme-editor-token-marker",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.titlebar_control_background",
+                "theme-editor-token-titlebar-control",
+                Against::None,
+                MARK,
+            ),
         ],
     },
     GroupDef {
@@ -131,6 +161,18 @@ pub static GROUPS: [GroupDef; 8] = [
             token(
                 "parla.code_text",
                 "theme-editor-token-code",
+                Against::Base,
+                TEXT,
+            ),
+            token(
+                "parla.selection_background",
+                "theme-editor-token-selection",
+                Against::Key("text"),
+                TEXT,
+            ),
+            token(
+                "parla.link_hover",
+                "theme-editor-token-link-hover",
                 Against::Base,
                 TEXT,
             ),
@@ -177,6 +219,18 @@ pub static GROUPS: [GroupDef; 8] = [
                 "parla.signal",
                 "theme-editor-token-signal",
                 Against::Base,
+                MARK,
+            ),
+            token(
+                "parla.on_accent_divider",
+                "theme-editor-token-accent-divider",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.clip_thumb_glow",
+                "theme-editor-token-clip-glow",
+                Against::None,
                 MARK,
             ),
         ],
@@ -293,6 +347,42 @@ pub static GROUPS: [GroupDef; 8] = [
             token("warning", "theme-editor-token-warning", Against::Base, TEXT),
             token("error", "theme-editor-token-danger", Against::Base, TEXT),
             token("info", "theme-editor-token-info", Against::Base, TEXT),
+            token(
+                "parla.success_hover",
+                "theme-editor-token-success-hover",
+                Against::Base,
+                MARK,
+            ),
+            token(
+                "parla.danger_hover",
+                "theme-editor-token-danger-hover",
+                Against::Base,
+                MARK,
+            ),
+            token(
+                "parla.danger_soft_hover",
+                "theme-editor-token-danger-soft-hover",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.call_ring_inner",
+                "theme-editor-token-ring-inner",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.call_ring_outer",
+                "theme-editor-token-ring-outer",
+                Against::None,
+                MARK,
+            ),
+            token(
+                "parla.call_mark_background",
+                "theme-editor-token-call-mark",
+                Against::None,
+                MARK,
+            ),
         ],
     },
     GroupDef {
@@ -341,6 +431,15 @@ pub static GROUPS: [GroupDef; 8] = [
     },
 ];
 
+/// The checked tokens drawn with alpha over the app background: their ratio is
+/// that of the colour as seen.
+const OVER_BACKGROUND: [&str; 4] = [
+    "parla.selection_background",
+    "parla.success_hover",
+    "parla.danger_hover",
+    "parla.link_hover",
+];
+
 /// A token's contrast pill.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Contrast {
@@ -364,6 +463,8 @@ pub struct ThemeDraft {
     name: String,
     entries: Vec<(&'static str, Hsla)>,
     edits: Vec<(&'static str, Hsla)>,
+    /// `entries` with the colours that follow an edited one.
+    drafted: Vec<(&'static str, Hsla)>,
 }
 
 impl ThemeDraft {
@@ -375,6 +476,7 @@ impl ThemeDraft {
             base,
             forked_from,
             name,
+            drafted: entries.clone(),
             entries,
             edits: Vec::new(),
         }
@@ -385,6 +487,7 @@ impl ThemeDraft {
         self.entries = themes::color_entries(&theme);
         self.base = theme;
         self.edits.clear();
+        self.drafted = self.entries.clone();
     }
 
     pub fn name(&self) -> &str {
@@ -417,18 +520,27 @@ impl ThemeDraft {
         self.edits
             .iter()
             .find(|(k, _)| *k == key)
-            .map_or_else(|| self.base_value(key), |(_, v)| *v)
+            .map(|(_, v)| *v)
+            .or_else(|| {
+                let drafted = self.drafted.iter().find(|(k, _)| *k == key);
+                drafted.map(|(_, v)| *v)
+            })
+            .unwrap_or_else(gpui::transparent_black)
     }
 
-    /// Sets `key`; the base value drops the edit. An unknown key is ignored.
+    /// Sets `key`; the base value drops the edit, except for a colour that
+    /// follows another, which is then pinned. An unknown key is ignored.
     pub fn set(&mut self, key: &str, value: Hsla) {
         let Some(&(key, _)) = self.entries.iter().find(|(k, _)| *k == key) else {
             return;
         };
         self.edits.retain(|(k, _)| *k != key);
-        if themes::to_hex(value) != themes::to_hex(self.base_value(key)) {
+        if themes::follows_base(&self.base, key)
+            || themes::to_hex(value) != themes::to_hex(self.base_value(key))
+        {
             self.edits.push((key, value));
         }
+        self.drafted = themes::drafted_entries(&self.base, &self.edits);
     }
 
     pub fn is_changed(&self, key: &str) -> bool {
@@ -442,6 +554,7 @@ impl ThemeDraft {
     /// Drops every edit.
     pub fn reset(&mut self) {
         self.edits.clear();
+        self.drafted = self.entries.clone();
     }
 
     /// The contrast pill of `token` in `group`.
@@ -452,7 +565,13 @@ impl ThemeDraft {
             Against::Key(key) => key,
             Against::None => return Contrast::None,
         };
-        let ratio = themes::contrast(self.value(token.key), self.value(ground));
+        let mut colour = self.value(token.key);
+        let mut ground = self.value(ground);
+        if OVER_BACKGROUND.contains(&token.key) {
+            colour = themes::over(colour, self.value("background"));
+            ground = themes::over(ground, colour);
+        }
+        let ratio = themes::contrast(colour, ground);
         if ratio >= token.min {
             Contrast::Pass(ratio)
         } else {

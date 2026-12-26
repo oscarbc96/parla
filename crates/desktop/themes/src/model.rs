@@ -15,6 +15,19 @@ pub enum Appearance {
     Dark,
 }
 
+/// Strengths a theme file sets in its `opacity` object, 0 to 1. `None` keeps
+/// the strength each view draws with.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Opacities {
+    pub disabled: Option<f32>,
+    pub pending: Option<f32>,
+    pub done: Option<f32>,
+    pub receded: Option<f32>,
+    pub inactive: Option<f32>,
+    pub elsewhere: Option<f32>,
+    pub typing_rest: Option<f32>,
+}
+
 /// Interface colours. Only the tokens Parla uses; the JSON keys use dots
 /// (`element.selected`), the fields underscores.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,6 +63,8 @@ pub struct ThemeColors {
     pub scrollbar_thumb: Hsla,
     /// Scrollbar thumb hovered or dragged (`scrollbar.thumb.hover_background`).
     pub scrollbar_thumb_hover: Hsla,
+    /// The theme's `opacity` object. Here so every view with colours has it.
+    pub opacity: Opacities,
 }
 
 /// Status colours.
@@ -127,6 +142,21 @@ pub struct ParlaOverrides {
     pub logo_accent_1: Option<Hsla>,
     pub logo_accent_2: Option<Hsla>,
     pub logo_accent_3: Option<Hsla>,
+    pub selection_background: Option<Hsla>,
+    pub scrollbar_thumb: Option<Hsla>,
+    pub scrollbar_thumb_hover: Option<Hsla>,
+    pub scrollbar_track: Option<Hsla>,
+    pub danger_hover: Option<Hsla>,
+    pub danger_soft_hover: Option<Hsla>,
+    pub success_hover: Option<Hsla>,
+    pub link_hover: Option<Hsla>,
+    pub call_ring_inner: Option<Hsla>,
+    pub call_ring_outer: Option<Hsla>,
+    pub on_accent_divider: Option<Hsla>,
+    pub titlebar_control_background: Option<Hsla>,
+    pub call_mark_background: Option<Hsla>,
+    pub clip_thumb_glow: Option<Hsla>,
+    pub marker: Option<Hsla>,
 }
 
 /// Where a theme comes from: the built-in brand pair, the built-in high

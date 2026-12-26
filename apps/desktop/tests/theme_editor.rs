@@ -9,7 +9,7 @@ use parla::settings_window::theme_editor::{
     Contrast, GROUPS, ThemeDraft, file_name, parse_hex_input,
 };
 use parla::settings_window::{Page, SettingsView};
-use settings::{ConfigPaths, SettingsStore};
+use settings::{AccentPreset, ConfigPaths, SettingsStore};
 use themes::{Theme, ThemeRegistry};
 
 fn parla_light(cx: &mut TestAppContext) -> Arc<Theme> {
@@ -155,6 +155,151 @@ fn the_json_is_complete_and_marks_changed_lines(cx: &mut TestAppContext) {
     assert_eq!(saved.colors(), theme.colors());
 }
 
+// Saving: an unset state colour keeps following its base colour.
+
+/// Saves `draft` and reads the file back, as the app does on reload.
+fn reload(draft: &ThemeDraft) -> Arc<Theme> {
+    let dir = tempfile::tempdir().unwrap();
+    draft.save(dir.path()).unwrap();
+    let registry = ThemeRegistry::default();
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    registry.get(draft.name()).unwrap()
+}
+
+#[track_caller]
+fn same(got: gpui::Hsla, want: gpui::Hsla) {
+    assert_eq!(themes::to_hex(got), themes::to_hex(want));
+}
+
+fn colour(hex: &str) -> gpui::Hsla {
+    themes::parse_color(hex).unwrap()
+}
+
+#[gpui::test]
+fn saved_unset_state_colours_follow_an_edited_base_colour(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let (error, success) = (colour("#7b1fa2"), colour("#00695c"));
+    let (accent, active) = (colour("#ad1457"), colour("#1565c0"));
+    draft.set("error", error);
+    draft.set("success", success);
+    draft.set("text.accent", accent);
+    draft.set("parla.presence_active", active);
+    let saved = reload(&draft);
+    let k = themes::parla_tokens(&saved);
+    same(k.danger_hover, error.opacity(0.9));
+    same(k.danger_soft_hover, error.opacity(0.24));
+    same(k.success_hover, success.opacity(0.9));
+    same(k.selection_background, accent.opacity(0.3));
+    same(k.link_hover, accent.opacity(0.9));
+    same(k.clip_thumb_glow, accent.opacity(0.4));
+    same(k.call_ring_inner, active.opacity(0.55));
+    same(k.call_ring_outer, active.opacity(0.22));
+    same(k.call_mark_background, active.opacity(0.16));
+    assert_eq!(k.custom_success_hover(), None);
+    assert_eq!(k.custom_danger_hover(), None);
+}
+
+#[gpui::test]
+fn an_accent_preset_on_a_saved_theme_moves_the_unset_state_colours(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let amber = reload(&draft).with_accent(AccentPreset::Amber);
+    let accent = amber.colors().text_accent;
+    let k = themes::parla_tokens(&amber);
+    same(k.selection_background, accent.opacity(0.3));
+    same(k.link_hover, accent.opacity(0.9));
+    same(k.clip_thumb_glow, accent.opacity(0.4));
+}
+
+#[gpui::test]
+fn a_state_colour_the_user_edited_stays(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let chosen = colour("#00695c");
+    draft.set("parla.link_hover", chosen);
+    let saved = reload(&draft);
+    // Edit the base colour of the saved file, save again, then apply a preset.
+    draft.rebase((*saved).clone());
+    draft.set("text.accent", colour("#ad1457"));
+    let saved = reload(&draft);
+    same(themes::parla_tokens(&saved).link_hover, chosen);
+    let amber = saved.with_accent(AccentPreset::Amber);
+    same(themes::parla_tokens(&amber).link_hover, chosen);
+}
+
+/// The selection and the hover colours have alpha: their ratio is that of the
+/// colour as drawn, over the app background.
+#[gpui::test]
+fn no_built_in_theme_fails_on_a_translucent_state_colour(cx: &mut TestAppContext) {
+    parla_light(cx);
+    let mut failed = Vec::new();
+    for name in [
+        themes::DEFAULT_LIGHT,
+        themes::DEFAULT_DARK,
+        themes::HIGH_CONTRAST_LIGHT,
+        themes::HIGH_CONTRAST_DARK,
+    ] {
+        let theme = cx.update(|cx| ThemeRegistry::global(cx).get(name).unwrap());
+        let draft = ThemeDraft::new((*theme).clone(), "X".into());
+        for group in &GROUPS {
+            for token in group.tokens {
+                if ![
+                    "parla.selection_background",
+                    "parla.success_hover",
+                    "parla.danger_hover",
+                    "parla.link_hover",
+                ]
+                .contains(&token.key)
+                {
+                    continue;
+                }
+                let pill = draft.contrast(group, token);
+                if !matches!(pill, Contrast::Pass(_)) {
+                    failed.push((name, token.key, pill));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// A translucent `text` is composited over the selection before the ratio.
+#[gpui::test]
+fn selection_contrast_composites_translucent_text(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "X".into());
+    let text = draft.value("text").opacity(0.6);
+    draft.set("text", text);
+    let (group, token) = GROUPS
+        .iter()
+        .flat_map(|g| g.tokens.iter().map(move |t| (g, t)))
+        .find(|(_, t)| t.key == "parla.selection_background")
+        .unwrap();
+    let selection = themes::over(
+        draft.value("parla.selection_background"),
+        draft.value("background"),
+    );
+    let drawn = themes::contrast(selection, themes::over(draft.value("text"), selection));
+    assert_eq!(draft.contrast(group, token), Contrast::Fail(drawn));
+}
+
+/// An unset state colour shows what saving would give, and typing the colour
+/// shown before an edit keeps it.
+#[gpui::test]
+fn unset_state_colours_follow_the_draft(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let old = draft.value("parla.danger_hover");
+    let error = colour("#7b1fa2");
+    draft.set("error", error);
+    same(draft.value("parla.danger_hover"), error.opacity(0.9));
+    assert_eq!(draft.changed_count(), 1);
+    draft.set("parla.danger_hover", old);
+    same(draft.value("parla.danger_hover"), old);
+    same(themes::parla_tokens(&reload(&draft)).danger_hover, old);
+}
+
 // The page.
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
@@ -250,4 +395,57 @@ fn edit_reset_and_save_a_theme(cx: &mut TestAppContext) {
     click(vcx, "theme-editor-back");
     assert!(!view.read_with(vcx, |v: &SettingsView, _| v.theme_editor_open()));
     assert!(vcx.debug_bounds("settings-theme-edit").is_some());
+}
+
+#[test]
+fn the_editor_lists_the_state_colours() {
+    let listed: Vec<&str> = GROUPS
+        .iter()
+        .flat_map(|g| g.tokens.iter().map(|t| t.key))
+        .collect();
+    for key in [
+        "selection_background",
+        "scrollbar_thumb",
+        "scrollbar_thumb_hover",
+        "scrollbar_track",
+        "danger_hover",
+        "danger_soft_hover",
+        "success_hover",
+        "link_hover",
+        "call_ring_inner",
+        "call_ring_outer",
+        "on_accent_divider",
+        "titlebar_control_background",
+        "call_mark_background",
+        "clip_thumb_glow",
+        "marker",
+    ] {
+        assert!(listed.contains(&format!("parla.{key}").as_str()), "{key}");
+    }
+}
+
+#[gpui::test]
+fn editing_a_base_colour_updates_the_fields_that_follow_it(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let path = paths.settings.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Appearance)
+    });
+    vcx.run_until_parked();
+    let vcx: &mut VisualTestContext = vcx;
+    click(vcx, "settings-theme-edit");
+    click(vcx, "theme-editor-group-status");
+    draw(vcx);
+    view.update_in(vcx, |v, _, cx| {
+        v.set_theme_editor_hex("error", "#7b1fa2", cx)
+    });
+    draw(vcx);
+    let text = view.read_with(vcx, |v: &SettingsView, cx| {
+        v.theme_editor_hex_text("parla.danger_hover", cx)
+    });
+    let want = themes::to_hex(colour("#7b1fa2").opacity(0.9)).to_uppercase();
+    assert_eq!(text, Some(want));
+    // Refreshing the other fields edits nothing.
+    let meta = view.read_with(vcx, |v: &SettingsView, cx| v.theme_editor_meta(cx));
+    assert!(meta.contains("1 token changed"), "{meta}");
 }

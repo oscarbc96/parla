@@ -831,7 +831,10 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 .text_color(if remove { danger } else { colors.text })
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
-                .when(blocked, |d| d.opacity(0.5).cursor_default())
+                .when(blocked, |d| {
+                    d.opacity(colors.opacity.disabled.unwrap_or(0.5))
+                        .cursor_default()
+                })
                 .role(if checked.is_some() {
                     gpui::Role::MenuItemRadio
                 } else {

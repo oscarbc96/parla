@@ -1474,7 +1474,6 @@ impl Element for TextElement {
             cx,
         );
         window.set_cursor_style(CursorStyle::IBeam, &pre.hitbox);
-        let colors = *cx.theme().colors();
         let text_color = window.text_style().color;
         let Some(laid) = pre.laid.take() else {
             return;
@@ -1510,8 +1509,9 @@ impl Element for TextElement {
         });
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
+                let selection = themes::parla_tokens(cx.theme()).selection_background;
                 for r in &pre.selection {
-                    window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
+                    window.paint_quad(fill(*r, selection));
                 }
             }
             let _ = laid.shaped.paint(origin, bounds, window, cx);

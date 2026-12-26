@@ -876,3 +876,42 @@ fn redrawing_an_unchanged_input_does_not_write_to_it(cx: &mut TestAppContext) {
         assert_eq!(writes(vcx), before, "{} bytes of text", text.len());
     }
 }
+
+/// A theme's own scrollbar colours reach the `ScrollbarTheme` that draws them.
+#[gpui::test]
+fn the_scrollbar_keys_of_a_theme_colour_the_scrollbar(cx: &mut TestAppContext) {
+    let (_, vcx, _) = full(cx);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("own.json"),
+        r##"{ "name": "Own", "themes": [ { "name": "Own", "appearance": "light",
+            "style": { "parla": { "scrollbar_thumb": "#ff0000",
+            "scrollbar_thumb_hover": "#00ff00", "scrollbar_track": "#0000ff" } } } ] }"##,
+    )
+    .unwrap();
+    vcx.update(|w, cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Light;
+        settings.theme.light = "Own".into();
+        assert!(themes::apply(cx, &settings).is_none());
+        w.refresh();
+    });
+    vcx.run_until_parked();
+    let painted = |vcx: &mut VisualTestContext, hex: &str| {
+        let colour = gpui::Background::from(themes::parse_color(hex).unwrap());
+        vcx.update(|w, _| w.painted_quads())
+            .iter()
+            .any(|q| q.background == colour)
+    };
+    let b = input_bounds(vcx);
+    vcx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    vcx.run_until_parked();
+    assert!(painted(vcx, "#ff0000"), "the thumb at rest");
+    assert!(painted(vcx, "#0000ff"), "the track");
+    let thumb = point(b.right() + px(4.), b.bottom() - px(6.));
+    vcx.simulate_mouse_move(thumb, None, Modifiers::none());
+    vcx.run_until_parked();
+    assert!(painted(vcx, "#00ff00"), "the hovered thumb");
+}

@@ -1978,7 +1978,7 @@ fn bar(
             .rounded_full()
             .bg(skin.thumb)
             .shadow(vec![gpui::BoxShadow {
-                color: skin.accent.opacity(0.4),
+                color: themes::parla_tokens(theme).clip_glow(skin.accent),
                 offset: gpui::point(px(0.0), px(0.0)),
                 blur_radius: px(0.0),
                 spread_radius: metrics::SPACE_1 + px(1.0),

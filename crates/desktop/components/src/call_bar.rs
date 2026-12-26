@@ -1369,7 +1369,7 @@ impl Render for CallBar {
                     })
                     .bg(bg)
                     .hover(move |s| match look {
-                        Look::Soft => s.bg(error.opacity(0.24)),
+                        Look::Soft => s.bg(tokens.danger_soft_hover),
                         Look::Neutral => s.bg(tokens.sidebar_active),
                     })
                     .child(Icon::new(icon).size(icon_size).color(fg))
@@ -1495,7 +1495,7 @@ impl Render for CallBar {
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_TILE)
                 .rounded(metrics::RADIUS_MD)
-                .bg(mark.opacity(0.16))
+                .bg(tokens.call_mark(mark))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_LG)
@@ -1881,7 +1881,7 @@ impl Render for CallBar {
                     .focus_visible(focus_style(&theme_colors))
                     .bg(error)
                     .text_color(tokens.danger_text)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_BASE)

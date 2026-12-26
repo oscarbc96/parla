@@ -772,7 +772,7 @@ impl SettingsView {
         let refresh = if on {
             self.wire(refresh, cx, |v, _, cx| v.ask_ai(false, cx))
         } else {
-            disabled(refresh, l).opacity(0.5)
+            disabled(refresh, l).opacity(colors.opacity.disabled.unwrap_or(0.5))
         };
         let test = compact(button(
             "settings-ai-test",
@@ -998,7 +998,7 @@ impl SettingsView {
             .child(if on {
                 connection
             } else {
-                connection.opacity(0.6)
+                connection.opacity(colors.opacity.disabled.unwrap_or(0.6))
             })
             .child({
                 let semantic = Self::section(
@@ -1009,7 +1009,11 @@ impl SettingsView {
                     false,
                     cx,
                 );
-                if on { semantic } else { semantic.opacity(0.6) }
+                if on {
+                    semantic
+                } else {
+                    semantic.opacity(colors.opacity.disabled.unwrap_or(0.6))
+                }
             })
             .child(Self::section(
                 l,
@@ -1143,7 +1147,7 @@ impl SettingsView {
                 v.apply(AiChange::SemanticSearch(on), cx);
             })
         } else {
-            disabled(toggle, l).opacity(0.5)
+            disabled(toggle, l).opacity(colors.opacity.disabled.unwrap_or(0.5))
         };
         let help = if usable {
             t!(l, "settings-ai-semantic-help", cap = store::VECTOR_CAP)
