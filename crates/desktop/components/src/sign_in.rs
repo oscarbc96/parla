@@ -712,7 +712,10 @@ impl Render for SignInScreen {
             });
             self.signin.layout_window(&sign_in_api::GpuiWindow(window));
             // One height for the three controls, centred in the bar.
-            let control = themes::metrics::LAYOUT_TITLEBAR_BUTTON;
+            let control = themes::metrics::text_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+            );
             let cancel = on_activate(
                 button(
                     "cancel",

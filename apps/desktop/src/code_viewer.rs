@@ -1349,7 +1349,10 @@ fn tool_button(
         .flex_none()
         .items_center()
         .gap(m::SPACE_3)
-        .h(m::LAYOUT_TITLEBAR_BUTTON)
+        .h(m::text_rows(
+            m::LAYOUT_TITLEBAR_BUTTON,
+            &[m::font_size_xs()],
+        ))
         .px(m::SPACE_4)
         .rounded(m::RADIUS_MD)
         .text_size(m::font_size_xs())
@@ -1838,7 +1841,7 @@ impl Render for CodeViewer {
                     &tokens,
                     move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
                 )
-                .h(m::SPACE_7)
+                .h(m::text_rows(m::SPACE_7, &[m::font_size_2xs()]))
                 .rounded(m::RADIUS_SM)
                 .border_1()
                 .border_color(colors.border_strong)

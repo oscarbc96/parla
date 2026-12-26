@@ -662,7 +662,10 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                         .debug_selector(move || format!("thread-more-item-{i}"))
                         .flex()
                         .items_center()
-                        .h(LAYOUT_MENU_ROW)
+                        .h(themes::metrics::text_rows(
+                            LAYOUT_MENU_ROW,
+                            &[font_size_sm()],
+                        ))
                         .px(SPACE_4)
                         .rounded(RADIUS_SM)
                         .text_size(font_size_sm())
