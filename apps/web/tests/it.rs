@@ -14,6 +14,7 @@ mod emoji_images;
 mod files;
 mod gate_store;
 mod jump;
+mod loader_colors;
 mod message_actions;
 mod notify;
 mod read_typing_presence;
