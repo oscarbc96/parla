@@ -816,7 +816,9 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                     body = body.child(
                         row_card(("saved-row", ix), &theme)
                             .debug_selector(move || format!("saved-row-{ix}"))
-                            .when(r.done, |d| d.opacity(0.6))
+                            .when(r.done, |d| {
+                                d.opacity(theme.colors().opacity.done.unwrap_or(0.6))
+                            })
                             .child(
                                 div()
                                     .flex_1()

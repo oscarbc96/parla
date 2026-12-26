@@ -180,9 +180,43 @@ mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un te
 sense aquesta clau fa servir el seu color de vora fort. Els marcadors no
 s'animen.
 
-La nansa de la barra de desplaçament d'un missatge llarg a l'editor és
-arrodonida i fa servir els colors `scrollbar.thumb.background` i
-`scrollbar.thumb.hover_background` del tema.
+La barra de desplaçament d'un missatge llarg al redactor és arrodonida. Totes les
+barres fan servir els colors `scrollbar.thumb.background` i
+`scrollbar.thumb.hover_background` del tema, tret que `parla.scrollbar_thumb` i
+`parla.scrollbar_thumb_hover` els substitueixin. Un tema desat des de l'editor escriu
+aquestes dues claus, així que canvia-les allà.
+
+Aquests colors opcionals van a l'objecte `parla` de l'estil. Un tema sense algun d'ells es veu com abans:
+
+| Clau | Acoloreix |
+| --- | --- |
+| `selection_background` | Text seleccionat als camps de text |
+| `scrollbar_thumb` | Barra de desplaçament, en lloc de `scrollbar.thumb.background` |
+| `scrollbar_thumb_hover` | Barra amb el punter a sobre o en arrossegar-la, en lloc de `scrollbar.thumb.hover_background` |
+| `scrollbar_track` | Carril de la barra (transparent per defecte) |
+| `danger_hover` | Botó vermell amb el punter a sobre, com ara Surt |
+| `danger_soft_hover` | Control vermell suau de trucada amb el punter a sobre |
+| `success_hover` | Botó verd amb el punter a sobre, com ara Uneix-t'hi |
+| `link_hover` | Botó perfilat d'una targeta de trucada amb el punter a sobre |
+| `call_ring_inner` | Anell interior de qui et truca |
+| `call_ring_outer` | Anell exterior de qui et truca |
+| `on_accent_divider` | Separador dins del botó Envia partit |
+| `titlebar_control_background` | Botó de la barra de títol amb el punter a sobre |
+| `call_mark_background` | Fons de la icona de telèfon de la barra de trucada |
+| `clip_thumb_glow` | Halo del control de reproducció d'un clip de vídeo |
+| `marker` | Quadrat petit de la previsualització del tema a General |
+
+Un objecte opcional `opacity` a `style` fixa la intensitat dels estats atenuats, de 0 a 1. Sense valor, cada lloc conserva la seva:
+
+| Clau | Per defecte | Atenua |
+| --- | --- | --- |
+| `disabled` | 0.4 – 0.6 | Controls no disponibles |
+| `pending` | 0.5 | Un missatge que encara s'envia |
+| `done` | 0.6 | Elements fets a Més tard i Desats |
+| `receded` | 0.6 – 0.75 | El que envolta el que mires, com les altres miniatures del visor |
+| `inactive` | 0.62 – 0.7 | Un espai de treball en repòs o ja afegit |
+| `elsewhere` | 0.45 | Un espai de treball obert en una altra finestra |
+| `typing-rest` | 0.3 | Un punt de «està escrivint» en repòs |
 
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,

@@ -23,10 +23,10 @@ use settings::{Settings, ThemeMode, ThemeSelection};
 pub use accent::accent_swatch;
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
-    ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
+    ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,
 };
-pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
 
 /// Name of the built-in light theme.

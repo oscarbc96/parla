@@ -743,7 +743,10 @@ impl Render for StatusDialog {
                     (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
                     cx,
                 )
-                .when(!clears, |d| d.opacity(0.5).cursor_default()),
+                .when(!clears, |d| {
+                    d.opacity(colors.opacity.disabled.unwrap_or(0.5))
+                        .cursor_default()
+                }),
                 cx,
                 |d: &mut Self, _, cx| d.set_pause(true, cx),
             );

@@ -179,7 +179,7 @@ impl Render for CallMini {
                 .bg(bg)
                 .hover(move |s| {
                     if soft {
-                        s.bg(error.opacity(0.24))
+                        s.bg(tokens.danger_soft_hover)
                     } else {
                         s.bg(tokens.sidebar_active)
                     }
@@ -337,7 +337,7 @@ impl Render for CallMini {
                     .aria_label(leave)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .bg(error)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| crate::controls::hover_fill(s, tokens.custom_danger_hover()))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_LG)

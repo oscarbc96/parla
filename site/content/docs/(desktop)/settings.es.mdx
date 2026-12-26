@@ -187,9 +187,43 @@ archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del
 tema. Un tema sin esa clave usa su color de borde fuerte. Los marcadores no se
 animan.
 
-El tirador de la barra de desplazamiento de un mensaje largo en el editor es
-redondeado y usa los colores `scrollbar.thumb.background` y
-`scrollbar.thumb.hover_background` del tema.
+La barra de desplazamiento de un mensaje largo en el redactor es redondeada. Todas las
+barras usan los colores `scrollbar.thumb.background` y
+`scrollbar.thumb.hover_background` del tema, salvo que `parla.scrollbar_thumb` y
+`parla.scrollbar_thumb_hover` los sustituyan. Un tema guardado desde el editor escribe
+esas dos claves, así que cámbialas ahí.
+
+Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno se ve como antes:
+
+| Clave | Colorea |
+| --- | --- |
+| `selection_background` | Texto seleccionado en los campos de texto |
+| `scrollbar_thumb` | Barra de desplazamiento, en lugar de `scrollbar.thumb.background` |
+| `scrollbar_thumb_hover` | Barra con el puntero encima o al arrastrarla, en lugar de `scrollbar.thumb.hover_background` |
+| `scrollbar_track` | Canal de la barra (transparente por defecto) |
+| `danger_hover` | Botón rojo con el puntero encima, como Salir |
+| `danger_soft_hover` | Control rojo suave de llamada con el puntero encima |
+| `success_hover` | Botón verde con el puntero encima, como Unirse |
+| `link_hover` | Botón delineado de una tarjeta de llamada con el puntero encima |
+| `call_ring_inner` | Anillo interior de quien te llama |
+| `call_ring_outer` | Anillo exterior de quien te llama |
+| `on_accent_divider` | Separador dentro del botón Enviar partido |
+| `titlebar_control_background` | Botón de la barra de título con el puntero encima |
+| `call_mark_background` | Fondo del icono de teléfono de la barra de llamada |
+| `clip_thumb_glow` | Halo del control de reproducción de un clip de vídeo |
+| `marker` | Cuadrado pequeño de la vista previa del tema en General |
+
+Un objeto opcional `opacity` en `style` fija la intensidad de los estados atenuados, de 0 a 1. Sin valor, cada sitio conserva la suya:
+
+| Clave | Por defecto | Atenúa |
+| --- | --- | --- |
+| `disabled` | 0.4 – 0.6 | Controles no disponibles |
+| `pending` | 0.5 | Un mensaje que aún se está enviando |
+| `done` | 0.6 | Elementos hechos en Más tarde y Guardados |
+| `receded` | 0.6 – 0.75 | Lo que rodea a lo que miras, como las otras miniaturas del visor |
+| `inactive` | 0.62 – 0.7 | Un espacio de trabajo en reposo o ya añadido |
+| `elsewhere` | 0.45 | Un espacio de trabajo abierto en otra ventana |
+| `typing-rest` | 0.3 | Un punto de «está escribiendo» en reposo |
 
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,

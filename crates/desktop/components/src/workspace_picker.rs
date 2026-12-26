@@ -331,9 +331,9 @@ impl Render for WorkspacePicker {
             // element opacity into every paint, so the badge's initials faded
             // over the already-faded fill (main faded the badge as one image
             // and kept the initials white on the pale fill).
-            const DIM: f32 = 0.62;
+            let dim = colors.opacity.inactive.unwrap_or(0.62);
             let dimmed = w.added && !w.needs_sign_in;
-            let alpha = if dimmed { DIM } else { 1.0 };
+            let alpha = if dimmed { dim } else { 1.0 };
             let tokens = themes::parla_tokens(cx.theme());
             let control_border = tokens.border_control;
             let ground = colors.surface_background;

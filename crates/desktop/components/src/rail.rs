@@ -291,9 +291,6 @@ impl RailSelf {
 
 const TILE: gpui::Pixels = themes::metrics::LAYOUT_RAIL_TILE;
 
-/// Opacity of a workspace another main window shows (board MultiWindow `.45`).
-const ELSEWHERE_OPACITY: f32 = 0.45;
-
 /// The pin glyph inside its 16 px disc (board MultiWindow `s="10"`).
 const PIN_ICON: gpui::Pixels = px(10.0);
 
@@ -321,9 +318,10 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
             themes::metrics::RADIUS_LG,
         ));
     if w.elsewhere {
-        badge = badge.opacity(ELSEWHERE_OPACITY);
+        // Board MultiWindow `.45`: another main window shows it.
+        badge = badge.opacity(cx.theme().colors().opacity.elsewhere.unwrap_or(0.45));
     } else if w.lean && !w.active {
-        badge = badge.opacity(0.7);
+        badge = badge.opacity(cx.theme().colors().opacity.inactive.unwrap_or(0.7));
     }
     let entry = div()
         .id(SharedString::from(format!("rail-{}", w.key)))

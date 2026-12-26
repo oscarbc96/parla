@@ -5,6 +5,7 @@ use gpui::Hsla;
 
 use crate::color::rgb_to_hsla;
 use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::theme_json::to_hex;
 
 /// Colours of the Parla logo (`assets/brand/logo.svg`). `rim` is the outline of
 /// the speech bubble; a fully transparent rim means no outline.
@@ -139,6 +140,90 @@ pub struct ParlaTokens {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Selected text in a field or the composer.
+    pub selection_background: Hsla,
+    /// Scrollbar thumb at rest; `scrollbar.thumb.background` when unset.
+    pub scrollbar_thumb: Hsla,
+    /// Scrollbar thumb hovered or dragged.
+    pub scrollbar_thumb_hover: Hsla,
+    /// Scrollbar track.
+    pub scrollbar_track: Hsla,
+    /// Hovered solid danger button (Leave, Decline).
+    pub danger_hover: Hsla,
+    /// Hovered soft danger button.
+    pub danger_soft_hover: Hsla,
+    /// Hovered solid success button (Join, Accept).
+    pub success_hover: Hsla,
+    /// Border and label of a hovered outline Join button.
+    pub link_hover: Hsla,
+    /// Inner ring around a caller.
+    pub call_ring_inner: Hsla,
+    /// Outer ring around a caller.
+    pub call_ring_outer: Hsla,
+    /// Divider on an accent fill (the Send button).
+    pub on_accent_divider: Hsla,
+    /// Ground of the title bar buttons.
+    pub titlebar_control_background: Hsla,
+    /// Ground of the call bar's mark; see [`ParlaTokens::call_mark`].
+    pub call_mark_background: Hsla,
+    /// Glow of the recorder's level thumb; see [`ParlaTokens::clip_glow`].
+    pub clip_thumb_glow: Hsla,
+    /// The marker square on the General settings page.
+    pub marker: Hsla,
+    custom: Custom,
+}
+
+/// The state colours a theme chose itself, where an unset key draws something
+/// its resolved colour cannot say.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Custom {
+    success_hover: Option<Hsla>,
+    danger_hover: Option<Hsla>,
+    link_hover: Option<Hsla>,
+    call_mark: Option<Hsla>,
+    clip_glow: Option<Hsla>,
+}
+
+/// Element opacity of a hovered solid button when the theme sets no colour.
+pub const HOVER_FADE: f32 = 0.9;
+const CALL_MARK_STRENGTH: f32 = 0.16;
+const CLIP_GLOW_STRENGTH: f32 = 0.4;
+
+/// `set`, unless it is what `default` would be written as in a theme file: a
+/// forked theme writes every key and must look like its source.
+fn chosen(set: Option<Hsla>, default: Hsla) -> Option<Hsla> {
+    set.filter(|c| to_hex(*c) != to_hex(default))
+}
+
+impl ParlaTokens {
+    /// The fill of a hovered success button, when the theme chose one.
+    pub fn custom_success_hover(&self) -> Option<Hsla> {
+        self.custom.success_hover
+    }
+
+    /// The fill of a hovered danger button, when the theme chose one.
+    pub fn custom_danger_hover(&self) -> Option<Hsla> {
+        self.custom.danger_hover
+    }
+
+    /// The colour of a hovered outlined link button, when the theme chose one.
+    pub fn custom_link_hover(&self) -> Option<Hsla> {
+        self.custom.link_hover
+    }
+
+    /// The ground of the call bar's mark, whose colour is `mark`.
+    pub fn call_mark(&self, mark: Hsla) -> Hsla {
+        self.custom
+            .call_mark
+            .unwrap_or_else(|| mark.opacity(CALL_MARK_STRENGTH))
+    }
+
+    /// The glow of a level thumb on a bar whose colour is `accent`.
+    pub fn clip_glow(&self, accent: Hsla) -> Hsla {
+        self.custom
+            .clip_glow
+            .unwrap_or_else(|| accent.opacity(CLIP_GLOW_STRENGTH))
+    }
 }
 
 /// Reads the `parla` extension object of `theme`, falling back to interface tokens:
@@ -161,6 +246,13 @@ pub(crate) fn resolve(
     let d = LogoTokens::defaults(appearance);
     let sidebar_background = o.sidebar_background.unwrap_or(colors.panel_background);
     let sidebar_text = o.sidebar_text.unwrap_or(colors.text);
+    let sidebar_text_strong = o.sidebar_text_strong.unwrap_or(sidebar_text);
+    let presence_active = o.presence_active.unwrap_or(status.success);
+    let text_subtle = o.text_subtle.unwrap_or(colors.text_muted);
+    let success_hover = status.success.opacity(HOVER_FADE);
+    let danger_hover = status.error.opacity(HOVER_FADE);
+    let call_mark = presence_active.opacity(CALL_MARK_STRENGTH);
+    let clip_glow = colors.text_accent.opacity(CLIP_GLOW_STRENGTH);
     ParlaTokens {
         sidebar_background,
         sidebar_text,
@@ -171,7 +263,7 @@ pub(crate) fn resolve(
         mention_background: o
             .mention_background
             .unwrap_or(colors.text_accent.opacity(0.14)),
-        presence_active: o.presence_active.unwrap_or(status.success),
+        presence_active,
         presence_away: o.presence_away.unwrap_or(status.warning),
         avatar_text: o.avatar_text.unwrap_or_else(gpui::white),
         switch_thumb: o.switch_thumb.unwrap_or_else(gpui::white),
@@ -189,11 +281,11 @@ pub(crate) fn resolve(
         sidebar_border: o.sidebar_border.unwrap_or(sidebar_text.opacity(0.1)),
         sidebar_hover: o.sidebar_hover.unwrap_or(sidebar_text.opacity(0.07)),
         sidebar_muted: o.sidebar_muted.unwrap_or(sidebar_text.opacity(0.65)),
-        sidebar_text_strong: o.sidebar_text_strong.unwrap_or(sidebar_text),
+        sidebar_text_strong,
         signal: o.signal.unwrap_or(colors.text_accent),
         signal_text: o.signal_text.unwrap_or(colors.text_accent),
         signal_soft: o.signal_soft.unwrap_or(colors.text_accent.opacity(0.14)),
-        text_subtle: o.text_subtle.unwrap_or(colors.text_muted),
+        text_subtle,
         mention_text: o.mention_text.unwrap_or(colors.text),
         accent_soft_text: o.accent_soft_text.unwrap_or(colors.text),
         border_subtle: o.border_subtle.unwrap_or(colors.border),
@@ -227,6 +319,44 @@ pub(crate) fn resolve(
         code_comment: o.code_comment.unwrap_or(colors.text_muted),
         code_number: o.code_number.unwrap_or(status.warning),
         code_type: o.code_type.unwrap_or(status.error),
+        selection_background: o
+            .selection_background
+            .unwrap_or_else(|| colors.text_accent.opacity(0.3)),
+        scrollbar_thumb: o.scrollbar_thumb.unwrap_or(colors.scrollbar_thumb),
+        scrollbar_thumb_hover: o
+            .scrollbar_thumb_hover
+            .unwrap_or(colors.scrollbar_thumb_hover),
+        scrollbar_track: o.scrollbar_track.unwrap_or_else(gpui::transparent_black),
+        danger_hover: o.danger_hover.unwrap_or(danger_hover),
+        danger_soft_hover: o
+            .danger_soft_hover
+            .unwrap_or_else(|| status.error.opacity(0.24)),
+        success_hover: o.success_hover.unwrap_or(success_hover),
+        link_hover: o
+            .link_hover
+            .unwrap_or_else(|| colors.text_accent.opacity(HOVER_FADE)),
+        call_ring_inner: o
+            .call_ring_inner
+            .unwrap_or_else(|| presence_active.opacity(0.55)),
+        call_ring_outer: o
+            .call_ring_outer
+            .unwrap_or_else(|| presence_active.opacity(0.22)),
+        on_accent_divider: o
+            .on_accent_divider
+            .unwrap_or_else(|| colors.text_on_accent.opacity(0.22)),
+        titlebar_control_background: o
+            .titlebar_control_background
+            .unwrap_or_else(|| sidebar_text_strong.opacity(0.08)),
+        call_mark_background: o.call_mark_background.unwrap_or(call_mark),
+        clip_thumb_glow: o.clip_thumb_glow.unwrap_or(clip_glow),
+        marker: o.marker.unwrap_or_else(|| text_subtle.opacity(0.5)),
+        custom: Custom {
+            success_hover: chosen(o.success_hover, success_hover),
+            danger_hover: chosen(o.danger_hover, danger_hover),
+            link_hover: chosen(o.link_hover, colors.text_accent.opacity(HOVER_FADE)),
+            call_mark: chosen(o.call_mark_background, call_mark),
+            clip_glow: chosen(o.clip_thumb_glow, clip_glow),
+        },
     }
 }
 

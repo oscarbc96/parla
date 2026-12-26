@@ -98,20 +98,30 @@ pub fn button_frame(
             // as a darker outline and the label dimmed twice. A secondary
             // button dims its label like on main; a primary one keeps its
             // full-strength label on the dimmed fill.
-            d.bg(dimmed(fill))
+            d.bg(dimmed(fill, colors.opacity))
                 .border_color(match kind {
                     ButtonKind::Primary => gpui::transparent_black(),
-                    ButtonKind::Secondary => dimmed(border),
+                    ButtonKind::Secondary => dimmed(border, colors.opacity),
                 })
                 .when(kind == ButtonKind::Secondary, |d| {
-                    d.text_color(dimmed(text))
+                    d.text_color(dimmed(text, colors.opacity))
                 })
         })
 }
 
-/// A colour at half strength, for a disabled control's fill and border.
-pub fn dimmed(c: Colour) -> Colour {
-    c.opacity(0.5)
+/// A colour at the theme's disabled strength (half), for a disabled
+/// control's fill and border.
+pub fn dimmed(c: Colour, o: themes::Opacities) -> Colour {
+    c.opacity(o.disabled.unwrap_or(0.5))
+}
+
+/// The hover look of a solid button: the theme's hover colour, else the
+/// button at [`themes::HOVER_FADE`].
+pub fn hover_fill(s: gpui::StyleRefinement, custom: Option<Colour>) -> gpui::StyleRefinement {
+    match custom {
+        Some(fill) => s.bg(fill),
+        None => s.opacity(themes::HOVER_FADE),
+    }
 }
 
 /// A filled button in the danger colour (`status.error`, text `danger_text`;
@@ -124,7 +134,11 @@ pub fn danger_button(
 ) -> Stateful<Div> {
     let fill = theme.status().error;
     button(id, label, ButtonKind::Primary, enabled, theme.colors())
-        .bg(if enabled { fill } else { dimmed(fill) })
+        .bg(if enabled {
+            fill
+        } else {
+            dimmed(fill, theme.colors().opacity)
+        })
         .border_color(if enabled {
             fill
         } else {
@@ -616,7 +630,7 @@ mod tests {
         let colors = colors(cx);
         assert_eq!(
             label_color(button("b", "Label", ButtonKind::Secondary, false, &colors)),
-            Some(dimmed(colors.text))
+            Some(dimmed(colors.text, colors.opacity))
         );
         // A primary button keeps its full-strength label on the dimmed fill.
         assert_eq!(

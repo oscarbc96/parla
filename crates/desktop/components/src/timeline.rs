@@ -3763,7 +3763,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
         let queued = session.offline();
-        let strength = crate::message_row::row_opacity(&m.state, queued);
+        let strength =
+            crate::message_row::row_strength(&m.state, queued, theme.colors().opacity.pending);
         // A notice reads quieter than a person's message.
         let system_line = crate::message_row::headerless(m);
         let mut base_colors = RichColors::from_theme(&theme);

@@ -244,7 +244,7 @@ pub(crate) fn calendar_days<V: 'static>(
                 .border_color(gpui::transparent_black())
                 .text_size(themes::metrics::FONT_SIZE_XS)
                 .text_color(if blocked {
-                    crate::controls::dimmed(tokens.text_subtle)
+                    crate::controls::dimmed(tokens.text_subtle, colors.opacity)
                 } else if on {
                     colors.text_on_accent
                 } else if *in_month {

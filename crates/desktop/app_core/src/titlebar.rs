@@ -116,7 +116,8 @@ pub fn pause_icon(paused: bool) -> components::icon::IconName {
 pub fn bar(actions: BarActions, cx: &App) -> Div {
     let t = parla_tokens(cx.theme());
     // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
-    let control_ground = t.sidebar_text_strong.opacity(0.08);
+    let control_ground = t.titlebar_control_background;
+    let disabled = cx.theme().colors().opacity.disabled.unwrap_or(0.45);
     let button = |id: &'static str,
                   icon: components::icon::IconName,
                   label: SharedString,
@@ -133,7 +134,7 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             .rounded(themes::metrics::RADIUS_CHROME)
             .text_size(themes::metrics::FONT_SIZE_XL)
             .text_color(t.sidebar_muted)
-            .when(!enabled, |d| d.opacity(0.45))
+            .when(!enabled, |d| d.opacity(disabled))
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(move |h| h.bg(control_ground).text_color(t.sidebar_text_strong))

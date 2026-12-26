@@ -1490,7 +1490,10 @@ impl Element for TextElement {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if focused {
                 for r in &pre.selection {
-                    window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
+                    window.paint_quad(fill(
+                        *r,
+                        themes::parla_tokens(cx.theme()).selection_background,
+                    ));
                 }
             }
             let _ = laid.shaped.paint(origin, bounds, window, cx);

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
-use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::model::{Appearance, Opacities, ParlaOverrides, StatusColors, Theme, ThemeColors};
 
 #[derive(Deserialize)]
 struct Family {
@@ -81,6 +81,38 @@ fn syntax(style: &Map<String, Value>, name: &str) -> Option<Hsla> {
         .and_then(parse_color)
 }
 
+/// The strengths of the theme's `opacity` object, clamped to 0 to 1.
+fn opacities(style: &Map<String, Value>) -> Opacities {
+    let get = |name: &str| {
+        let v = style.get("opacity")?.get(name)?.as_f64()?;
+        Some((v as f32).clamp(0.0, 1.0))
+    };
+    Opacities {
+        disabled: get("disabled"),
+        pending: get("pending"),
+        done: get("done"),
+        receded: get("receded"),
+        inactive: get("inactive"),
+        elsewhere: get("elsewhere"),
+        typing_rest: get("typing-rest"),
+    }
+}
+
+/// The set strengths under their theme file names.
+fn opacity_entries(o: &Opacities) -> impl Iterator<Item = (&'static str, f32)> {
+    [
+        ("disabled", o.disabled),
+        ("pending", o.pending),
+        ("done", o.done),
+        ("receded", o.receded),
+        ("inactive", o.inactive),
+        ("elsewhere", o.elsewhere),
+        ("typing-rest", o.typing_rest),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some((k, v?)))
+}
+
 fn build_theme(raw: RawTheme) -> Theme {
     let appearance = match raw.appearance {
         RawAppearance::Light => Appearance::Light,
@@ -127,6 +159,7 @@ fn build_theme(raw: RawTheme) -> Theme {
             "scrollbar.thumb.hover_background",
             base.0.scrollbar_thumb_hover,
         ),
+        opacity: opacities(s),
     };
     let status = StatusColors {
         success: c("success", base.1.success),
@@ -201,6 +234,21 @@ fn build_theme(raw: RawTheme) -> Theme {
         logo_accent_1: color(t, "logo.accent_1"),
         logo_accent_2: color(t, "logo.accent_2"),
         logo_accent_3: color(t, "logo.accent_3"),
+        selection_background: color(t, "selection_background"),
+        scrollbar_thumb: color(t, "scrollbar_thumb"),
+        scrollbar_thumb_hover: color(t, "scrollbar_thumb_hover"),
+        scrollbar_track: color(t, "scrollbar_track"),
+        danger_hover: color(t, "danger_hover"),
+        danger_soft_hover: color(t, "danger_soft_hover"),
+        success_hover: color(t, "success_hover"),
+        link_hover: color(t, "link_hover"),
+        call_ring_inner: color(t, "call_ring_inner"),
+        call_ring_outer: color(t, "call_ring_outer"),
+        on_accent_divider: color(t, "on_accent_divider"),
+        titlebar_control_background: color(t, "titlebar_control_background"),
+        call_mark_background: color(t, "call_mark_background"),
+        clip_thumb_glow: color(t, "clip_thumb_glow"),
+        marker: color(t, "marker"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
 }
@@ -291,6 +339,24 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("parla.viewer_focus", t.viewer_focus),
         ("parla.viewer_paper_selection", t.viewer_paper_selection),
         ("parla.viewer_paper_focus", t.viewer_paper_focus),
+        ("parla.selection_background", t.selection_background),
+        ("parla.scrollbar_thumb", t.scrollbar_thumb),
+        ("parla.scrollbar_thumb_hover", t.scrollbar_thumb_hover),
+        ("parla.scrollbar_track", t.scrollbar_track),
+        ("parla.danger_hover", t.danger_hover),
+        ("parla.danger_soft_hover", t.danger_soft_hover),
+        ("parla.success_hover", t.success_hover),
+        ("parla.link_hover", t.link_hover),
+        ("parla.call_ring_inner", t.call_ring_inner),
+        ("parla.call_ring_outer", t.call_ring_outer),
+        ("parla.on_accent_divider", t.on_accent_divider),
+        (
+            "parla.titlebar_control_background",
+            t.titlebar_control_background,
+        ),
+        ("parla.call_mark_background", t.call_mark_background),
+        ("parla.clip_thumb_glow", t.clip_thumb_glow),
+        ("parla.marker", t.marker),
         ("parla.logo.background", t.logo.background),
         ("parla.logo.bubble", t.logo.bubble),
         ("parla.logo.rim", t.logo.rim),
@@ -357,6 +423,15 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
         "        \"syntax\": {{\n{}\n        }}",
         syntax.join(",\n")
     ));
+    let opacity: Vec<String> = opacity_entries(&theme.colors().opacity)
+        .map(|(k, v)| format!("          \"{k}\": {v}"))
+        .collect();
+    if !opacity.is_empty() {
+        style.push(format!(
+            "        \"opacity\": {{\n{}\n        }}",
+            opacity.join(",\n")
+        ));
+    }
     format!(
         "{{\n  \"name\": {quoted},\n  \"themes\": [\n    {{\n      \"name\": {quoted},\n      \"appearance\": \"{appearance}\",\n      \"style\": {{\n{}\n      }}\n    }}\n  ]\n}}\n",
         style.join(",\n")
@@ -421,6 +496,7 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 editor_document_highlight_read_background: hex(0xf6e3a066),
                 scrollbar_thumb: hex(0x27231d59),
                 scrollbar_thumb_hover: hex(0x27231d8c),
+                opacity: Opacities::default(),
             },
             StatusColors {
                 success: hex(0x2e8b57ff),
@@ -453,6 +529,7 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 editor_document_highlight_read_background: hex(0xf08a4b2e),
                 scrollbar_thumb: hex(0xece6db59),
                 scrollbar_thumb_hover: hex(0xece6db8c),
+                opacity: Opacities::default(),
             },
             StatusColors {
                 success: hex(0x6fc08aff),
@@ -468,7 +545,6 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Opacities;
 
     fn one(style: &str, appearance: &str) -> Theme {
         let json = format!(

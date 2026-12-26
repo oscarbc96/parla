@@ -1950,7 +1950,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     .px(SPACE_6)
                     .py(SPACE_3)
                     // The neighbours recede (board `opacity: .65`).
-                    .when(!is_hit, |d| d.opacity(0.65))
+                    .when(!is_hit, |d| {
+                        d.opacity(cx.theme().colors().opacity.receded.unwrap_or(0.65))
+                    })
                     .when(is_hit, |d| {
                         d.bg(tokens.message_mention_background)
                             .border_l_3()
