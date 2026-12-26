@@ -653,6 +653,7 @@ mod tests {
 
     use crate::frames::VideoKind;
     use crate::video::codec::FakeCodecs;
+    use crate::video::source::test_pattern;
 
     fn kind_key() -> TileKey {
         TileKey::new("u_bob", VideoKind::Camera)
@@ -913,6 +914,95 @@ mod tests {
         }
         // 30 fps captured, at most about 5 fps shown.
         assert!(previews.len() <= 8, "low rate: {}", previews.len());
+    }
+
+    /// Two different pictures at once, then silence: the second one falls
+    /// inside the preview's rate limit, as the last frame of a slide change
+    /// does.
+    struct Burst(Option<FrameTx>);
+
+    impl VideoSource for Burst {
+        fn start(&mut self, out: FrameTx) -> Result<(), VideoError> {
+            out.send(test_pattern(64, 36, 0));
+            out.send(test_pattern(64, 36, 30));
+            self.0 = Some(out);
+            Ok(())
+        }
+    }
+
+    fn burst() -> VideoInput {
+        VideoInput {
+            open: Box::new(|_| Ok((Box::new(Burst(None)), 64, 36))),
+            fps: 15,
+            kbps: 500,
+        }
+    }
+
+    fn next_preview(frames: &VideoFrames, key: &TileKey, limit: Duration) -> Option<VideoFrame> {
+        let deadline = Instant::now() + limit;
+        while Instant::now() < deadline {
+            if let Some(f) = frames.take(key) {
+                return Some(f);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
+
+    #[test]
+    fn a_still_screen_sends_its_trailing_preview() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            burst(),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        let newest = test_pattern(64, 36, 30).to_bgra_step(1).data;
+        let mut shown = None;
+        while let Some(f) = next_preview(&frames, &key, Duration::from_millis(600)) {
+            shown = Some(f);
+        }
+        assert_eq!(
+            shown.expect("a preview").bgra,
+            newest,
+            "the preview ends on the last picture"
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_still_screen_is_previewed_again_when_the_tile_is_shown_again() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            crate::video::source::StillSource::input(64, 36),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("the first preview");
+
+        // Someone else's share ends, or the call window opens again.
+        frames.set_visible(&key, false);
+        std::thread::sleep(Duration::from_millis(250));
+        frames.set_visible(&key, true);
+        frames.repaint(&key);
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("shown again");
+
+        // Another view takes the visible tile over (the inline stage).
+        frames.repaint(&key);
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("handed over");
+        assert!(
+            next_preview(&frames, &key, Duration::from_millis(500)).is_none(),
+            "once per request"
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
     }
 
     #[test]

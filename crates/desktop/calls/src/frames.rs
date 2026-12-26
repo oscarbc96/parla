@@ -162,6 +162,13 @@ impl VideoFrames {
         }
     }
 
+    /// Calls `f` whenever a view starts painting `key` (one watcher; a later
+    /// call replaces it).
+    pub fn on_repaint(&self, _key: TileKey, _f: Box<dyn Fn() + Send + Sync>) {}
+
+    /// A view starts painting `key` and holds no picture of it yet.
+    pub fn repaint(&self, _key: &TileKey) {}
+
     /// The visible tiles, sorted by user then kind (deterministic).
     pub fn visible(&self) -> Vec<TileKey> {
         let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);

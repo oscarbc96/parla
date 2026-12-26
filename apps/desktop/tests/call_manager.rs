@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -377,11 +378,11 @@ struct EngineState {
     /// Each reopen: the devices, and whether input and output reopened.
     reopens: Mutex<Vec<(CallDevices, bool, bool)>>,
     /// The call sends and receives video.
-    video: std::sync::atomic::AtomicBool,
+    video: AtomicBool,
     /// The call has video but no camera (screen only, as on Linux).
-    no_camera: std::sync::atomic::AtomicBool,
+    no_camera: AtomicBool,
     /// The system shows its own share dialog: no in-app picker.
-    system_dialog: std::sync::atomic::AtomicBool,
+    system_dialog: AtomicBool,
     /// Each camera or screen start (true) or stop asked of the engine.
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// The frame slots of the call being run.
@@ -397,6 +398,14 @@ struct EngineState {
     /// Each reaction asked of the engine.
     reactions: Mutex<Vec<String>>,
     thumbnail_rounds: Mutex<Vec<Vec<components::ShareSource>>>,
+    /// The cancel flag each round was given.
+    thumbnail_cancels: Mutex<Vec<Arc<AtomicBool>>>,
+    /// The next round waits for this (a slow system).
+    thumbnail_gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+    /// The next round takes no still (a passing failure).
+    thumbnails_fail_once: AtomicBool,
+    /// A display share films Parla's windows whatever the option says.
+    display_shows_parla: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -481,25 +490,45 @@ impl NativeEngine for FakeEngine {
     fn share_thumbnails(
         &self,
         sources: &[components::ShareSource],
-    ) -> Vec<(components::ShareSource, components::ShareThumbnail)> {
+        cancel: &Arc<AtomicBool>,
+    ) -> parla::call_manager::ThumbnailRound {
         self.0
             .thumbnail_rounds
             .lock()
             .unwrap()
             .push(sources.to_vec());
-        sources
-            .iter()
-            .map(|s| {
-                (
-                    *s,
-                    components::ShareThumbnail {
-                        width: 2,
-                        height: 2,
-                        bgra: vec![255; 16],
-                    },
-                )
-            })
-            .collect()
+        self.0
+            .thumbnail_cancels
+            .lock()
+            .unwrap()
+            .push(cancel.clone());
+        let gate = self.0.thumbnail_gate.lock().unwrap().take();
+        let stills: Vec<_> = if self.0.thumbnails_fail_once.swap(false, Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            sources
+                .iter()
+                .map(|s| {
+                    (
+                        *s,
+                        components::ShareThumbnail {
+                            width: 2,
+                            height: 2,
+                            bgra: vec![255; 16],
+                        },
+                    )
+                })
+                .collect()
+        };
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            stills
+        })
+    }
+    fn display_share_shows_parla(&self) -> bool {
+        self.0.display_shows_parla.load(Ordering::SeqCst)
     }
     fn share_sources(
         &self,
@@ -1762,6 +1791,90 @@ async fn a_display_share_with_parla_windows_has_no_preview(cx: &mut TestAppConte
     let _ = e;
     let tile = stage(cx).screen.expect("a placeholder tile");
     assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_display_share_that_films_parla_has_no_preview(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    // Hide Parla windows stays on, as by default.
+    share_first(cx);
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_window_share_keeps_its_preview_where_display_shares_film_parla(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareTab};
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::Tab(ShareTab::Window), P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera);
+}
+
+#[gpui::test]
+async fn a_slow_thumbnail_round_is_cancelled_and_never_overlapped(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let (release, gate) = futures::channel::oneshot::channel();
+    *e.0.thumbnail_gate.lock().unwrap() = Some(gate);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().len();
+    let cancelled = |i: usize| e.0.thumbnail_cancels.lock().unwrap()[i].load(Ordering::SeqCst);
+    assert_eq!((rounds(), cancelled(0)), (1, false));
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert!(cancelled(0), "the old tab's round is told to stop");
+    assert_eq!(rounds(), 1, "no second round while one is running");
+
+    release.send(()).expect("the round still runs");
+    cx.run_until_parked();
+    assert_eq!(rounds(), 2);
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Window(7)).is_some());
+    assert!(
+        p.thumbnail(ShareSource::Display(1)).is_none(),
+        "stills of a cancelled round are dropped"
+    );
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    assert!(cancelled(1), "closing the picker cancels");
+}
+
+#[gpui::test]
+async fn an_empty_thumbnail_round_is_tried_again(cx: &mut TestAppContext) {
+    use components::ShareSource;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.0.thumbnails_fail_once.store(true, Ordering::SeqCst);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_none()
+    );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_some()
+    );
 }
 
 #[gpui::test]

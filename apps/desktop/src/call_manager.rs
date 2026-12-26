@@ -219,6 +219,9 @@ const THUMBNAIL_REFRESH: std::time::Duration = std::time::Duration::from_secs(2)
 /// Sources a tab takes stills of; the rest keep their icon.
 const MAX_THUMBNAILS: usize = 24;
 
+/// One round of picker stills, being taken.
+pub type ThumbnailRound = futures::future::BoxFuture<'static, Vec<(ShareSource, ShareThumbnail)>>;
+
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
 pub trait NativeEngine: Send + Sync {
     /// Starts joining on `devices` and returns at once; progress arrives as
@@ -252,8 +255,22 @@ pub trait NativeEngine: Send + Sync {
     /// A still of each of `sources` for the share picker; a source that
     /// cannot be captured is left out. May block: the manager calls it off
     /// the main thread, only while the picker is open.
-    fn share_thumbnails(&self, _sources: &[ShareSource]) -> Vec<(ShareSource, ShareThumbnail)> {
-        Vec::new()
+    fn share_thumbnails(
+        &self,
+        _sources: &[ShareSource],
+        _cancel: &Arc<AtomicBool>,
+    ) -> ThumbnailRound {
+        Box::pin(std::future::ready(Vec::new()))
+    }
+    /// Whether this system can take stills at all; where it cannot, the
+    /// picker does not ask again.
+    fn has_share_thumbnails(&self) -> bool {
+        true
+    }
+    /// Whether a shared display or region shows Parla's own windows even
+    /// with **Hide Parla windows from the share** on.
+    fn display_share_shows_parla(&self) -> bool {
+        false
     }
 }
 
@@ -391,31 +408,38 @@ impl NativeEngine for CpalEngine {
             .map(|c| c.into_iter().map(|c| c.name).collect())
             .unwrap_or_default()
     }
-    fn share_thumbnails(&self, sources: &[ShareSource]) -> Vec<(ShareSource, ShareThumbnail)> {
-        use calls::video::capture::{self, ThumbTarget};
-        let targets: Vec<ThumbTarget> = sources
-            .iter()
-            .filter_map(|s| match *s {
-                ShareSource::Display(id) => Some(ThumbTarget::Display(id)),
-                ShareSource::Window(id) => Some(ThumbTarget::Window(id)),
-                ShareSource::Region { .. } => None,
-            })
-            .collect();
-        capture::thumbnails(&targets, THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_HEIGHT)
-            .into_iter()
-            .map(|(target, t)| {
-                let source = match target {
-                    ThumbTarget::Display(id) => ShareSource::Display(id),
-                    ThumbTarget::Window(id) => ShareSource::Window(id),
-                };
-                let still = ShareThumbnail {
-                    width: t.width,
-                    height: t.height,
-                    bgra: t.bgra,
-                };
-                (source, still)
-            })
-            .collect()
+    fn share_thumbnails(
+        &self,
+        sources: &[ShareSource],
+        _cancel: &Arc<AtomicBool>,
+    ) -> ThumbnailRound {
+        let sources = sources.to_vec();
+        Box::pin(async move {
+            use calls::video::capture::{self, ThumbTarget};
+            let targets: Vec<ThumbTarget> = sources
+                .iter()
+                .filter_map(|s| match *s {
+                    ShareSource::Display(id) => Some(ThumbTarget::Display(id)),
+                    ShareSource::Window(id) => Some(ThumbTarget::Window(id)),
+                    ShareSource::Region { .. } => None,
+                })
+                .collect();
+            capture::thumbnails(&targets, THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_HEIGHT)
+                .into_iter()
+                .map(|(target, t)| {
+                    let source = match target {
+                        ThumbTarget::Display(id) => ShareSource::Display(id),
+                        ThumbTarget::Window(id) => ShareSource::Window(id),
+                    };
+                    let still = ShareThumbnail {
+                        width: t.width,
+                        height: t.height,
+                        bgra: t.bgra,
+                    };
+                    (source, still)
+                })
+                .collect()
+        })
     }
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
         use calls::video::capture;
@@ -2724,7 +2748,8 @@ impl CallManager {
                 let stills = cx
                     .background_spawn(async move {
                         engine
-                            .share_thumbnails(&sources)
+                            .share_thumbnails(&sources, &Arc::default())
+                            .await
                             .into_iter()
                             .filter_map(|(source, t)| {
                                 components::frame_image(t.width, t.height, t.bgra)
