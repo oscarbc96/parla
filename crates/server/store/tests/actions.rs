@@ -208,7 +208,8 @@ fn records_keep_ids_only_and_the_source_address_can_be_off() {
             a.ids.insert("name".into(), good.into());
             s.record_action(a).expect(good);
         }
-        for bad in ["192.0.2.7", "a b"] {
+        // Kinds and keys take no dot, so no file name or address fits them.
+        for bad in ["192.0.2.7", "a b", "payroll_2026.xlsx", "x.192.0.2.7", "a.b"] {
             let mut a = action(2);
             a.ids.insert(bad.into(), "admin".into());
             assert!(s.record_action(a).is_err(), "key {bad}");
@@ -294,7 +295,7 @@ fn a_savepoint_that_rolls_back_drops_its_records_and_events() {
         let c = s
             .write(|t| {
                 t.record(action(1))?;
-                let inner = t.savepoint("inner", |t| {
+                let inner = t.savepoint("inner_write", |t| {
                     t.record(action(2))?;
                     Err::<(), _>(StoreError::Conflict("no".into()))
                 })?;

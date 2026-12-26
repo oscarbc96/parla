@@ -421,7 +421,7 @@ run = ["cargo build --workspace"]
 [tasks."server:test"]
 description = "Test the Parla server workspace with nextest (black-box HTTP and WebSocket tests against a real server)"
 dir = "apps/server"
-run = ["cargo nextest run --workspace --no-tests=pass --no-fail-fast"]
+run = ["cargo nextest run --workspace --no-tests=pass"]
 
 [tasks."server:lint"]
 description = "Format check, clippy -D warnings and cargo deny for the Parla server workspace"
