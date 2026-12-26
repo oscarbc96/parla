@@ -1,0 +1,278 @@
+//! Records of data leaving the server: file downloads and public links,
+//! exports, CSV downloads and API-token use. Read records are written outside
+//! the request, so every check waits for them.
+
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use parla_server_ext::{ActionRecord, Actor, EventObserver, ObservedEvent, Outcome};
+use serde_json::json;
+use server_http::store::sql;
+use test_support as common;
+
+use common::adm::{pat_client, uid};
+use common::convs_people::{SEC, clock};
+use common::docs::new_list;
+use common::files_search::png;
+use common::http::{Client, TestServer};
+
+fn all(srv: &TestServer) -> Vec<ActionRecord> {
+    srv.storage().read_actions(None, 1000).unwrap().records
+}
+
+fn named(srv: &TestServer, name: &str) -> Vec<ActionRecord> {
+    all(srv)
+        .into_iter()
+        .filter(|r| r.action.action == name)
+        .collect()
+}
+
+/// The records named `name`, once there are at least `n` of them.
+async fn wait_for(srv: &TestServer, name: &str, n: usize) -> Vec<ActionRecord> {
+    for _ in 0..400 {
+        let got = named(srv, name);
+        if got.len() >= n {
+            return got;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{n} `{name}` records expected: {:?}", all(srv));
+}
+
+fn loopback() -> std::net::IpAddr {
+    "127.0.0.1".parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_download_records_actor_file_address_and_outcome() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let f = a.upload("n.txt", "text/plain", b"hello".to_vec()).await;
+    a.content_resp(&f.id, "", &[]).await.expect(200);
+    let r = wait_for(&srv, "file.downloaded", 1).await.remove(0);
+    assert_eq!(r.action.actor, Actor::User(uid(&srv, "alice")));
+    assert_eq!(r.action.target.kind, "file");
+    assert_eq!(r.action.target.id, f.id);
+    assert_eq!(r.action.source_ip, Some(loopback()));
+    assert_eq!(r.action.outcome, Outcome::Ok);
+    assert_eq!(r.action.workspace.as_deref(), Some(a.ws.as_str()));
+
+    // A member who may not see the file is recorded as refused.
+    let b = srv.client("bob").await;
+    b.content_resp(&f.id, "", &[]).await.expect(404);
+    let r = wait_for(&srv, "file.downloaded", 2).await.remove(1);
+    assert_eq!(r.action.actor, Actor::User(uid(&srv, "bob")));
+    assert_eq!(r.action.outcome, Outcome::Denied);
+}
+
+#[tokio::test]
+async fn ranges_give_one_record_and_thumbnails_and_not_modified_give_none() {
+    let clk = clock();
+    let srv = TestServer::start_clocked(clk.clone()).await;
+    let a = srv.client("alice").await;
+    let img = a.upload("p.png", "image/png", png(100, 100)).await;
+    let other = a.upload("o.txt", "text/plain", b"o".to_vec()).await;
+
+    let first = a.content_resp(&img.id, "", &[("range", "bytes=0-3")]).await;
+    first.expect(206);
+    for range in ["bytes=4-7", "bytes=8-"] {
+        a.content_resp(&img.id, "", &[("range", range)])
+            .await
+            .expect(206);
+    }
+    let etag = first.headers["etag"].to_str().unwrap().to_owned();
+    a.content_resp(&img.id, "?w=64", &[]).await.expect(200);
+    a.content_resp(&img.id, "", &[("if-none-match", &etag)])
+        .await
+        .expect(304);
+    // Records are written in the order of the requests.
+    a.content_resp(&other.id, "", &[]).await.expect(200);
+    let got = wait_for(&srv, "file.downloaded", 2).await;
+    let targets: Vec<_> = got.iter().map(|r| r.action.target.id.clone()).collect();
+    assert_eq!(targets, [img.id.clone(), other.id.clone()]);
+
+    // After the window a further range is a further download.
+    clk.advance(61 * SEC);
+    a.content_resp(&img.id, "", &[("range", "bytes=0-3")])
+        .await
+        .expect(206);
+    wait_for(&srv, "file.downloaded", 3).await;
+}
+
+#[tokio::test]
+async fn a_public_link_records_its_file_and_no_actor() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let f = a.upload("n.txt", "text/plain", b"words".to_vec()).await;
+    a.patch_settings(&json!({"public_links": true}))
+        .await
+        .expect(200);
+    let url = a
+        .wput(&format!("/files/{}/public-link", f.id), &json!({}))
+        .await
+        .expect(201)
+        .json()["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let got = reqwest::get(&url).await.unwrap();
+    assert_eq!(got.status(), 200);
+    let r = wait_for(&srv, "file.downloaded", 1).await.remove(0);
+    assert_eq!(r.action.actor, Actor::System);
+    assert_eq!(r.action.target.id, f.id);
+    assert_eq!(
+        r.action.ids.get("via").map(String::as_str),
+        Some("public_link")
+    );
+    assert_eq!(r.action.source_ip, Some(loopback()));
+    assert_eq!(r.action.workspace.as_deref(), Some(a.ws.as_str()));
+}
+
+#[tokio::test]
+async fn an_export_records_request_completion_link_and_download() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let id = a
+        .post_json("/v1/admin/exports", &json!({ "no_files": true }))
+        .await
+        .expect(202)
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_for(&srv, "export.completed", 1).await;
+    let url = a
+        .post_json(&format!("/v1/admin/exports/{id}/link"), &json!({}))
+        .await
+        .expect(200)
+        .json()["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let got = reqwest::get(&url).await.unwrap();
+    assert_eq!(got.status(), 200);
+    got.bytes().await.unwrap();
+
+    let alice = Actor::User(uid(&srv, "alice"));
+    for (name, actor) in [
+        ("export.requested", alice.clone()),
+        ("export.completed", Actor::System),
+        ("export.linked", alice),
+        ("export.downloaded", Actor::System),
+    ] {
+        let r = wait_for(&srv, name, 1).await.remove(0);
+        assert_eq!(r.action.target.kind, "export", "{name}");
+        assert_eq!(r.action.target.id, id, "{name}");
+        assert_eq!(r.action.actor, actor, "{name}");
+        assert_eq!(r.action.outcome, Outcome::Ok, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_scheduled_export_names_its_schedule() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let made = a
+        .wpost(
+            "/export-schedules",
+            &json!({ "frequency": "daily", "no_files": true }),
+        )
+        .await;
+    made.expect(201);
+    let schedule = made.json()["id"].as_str().unwrap().to_owned();
+    let storage = srv.storage();
+    sql(&*storage).fire_export_schedule(&schedule).unwrap();
+    srv.state.jobs.wake_org(&storage.get_org().unwrap().id);
+    for name in ["export.requested", "export.completed"] {
+        let r = wait_for(&srv, name, 1).await.remove(0);
+        assert_eq!(
+            r.action.ids.get("schedule"),
+            Some(&schedule),
+            "{name}: {r:?}"
+        );
+        assert_eq!(r.action.workspace.as_deref(), Some(a.ws.as_str()));
+    }
+}
+
+#[tokio::test]
+async fn csv_downloads_are_recorded() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let list = new_list(&a, "L", json!([{ "name": "Title", "type": "text" }])).await;
+    let list = list["id"].as_str().unwrap().to_owned();
+    a.wget("/admin/members.csv").await.expect(200);
+    a.wget(&format!("/lists/{list}/rows.csv")).await.expect(200);
+    for (name, kind, id) in [
+        ("members.csv_downloaded", "workspace", a.ws.clone()),
+        ("list.csv_downloaded", "list", list),
+    ] {
+        let r = wait_for(&srv, name, 1).await.remove(0);
+        assert_eq!(r.action.target.kind, kind);
+        assert_eq!(r.action.target.id, id);
+        assert_eq!(r.action.actor, Actor::User(uid(&srv, "alice")));
+        assert_eq!(r.action.source_ip, Some(loopback()));
+    }
+}
+
+#[tokio::test]
+async fn token_use_is_recorded_once_per_token_address_and_interval() {
+    let clk = clock();
+    let srv = TestServer::start_clocked(clk.clone()).await;
+    let a = srv.client("alice").await;
+    let (p, body) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let token = body["id"].as_str().unwrap().to_owned();
+    let again = |c: Client| async move {
+        c.get("/v1/session").await.expect(200);
+    };
+    again(p.clone()).await;
+    again(p.clone()).await;
+    let r = wait_for(&srv, "token.used", 1).await.remove(0);
+    assert_eq!(r.action.target.kind, "token");
+    assert_eq!(r.action.target.id, token);
+    assert_eq!(r.action.actor, Actor::User(uid(&srv, "alice")));
+    assert_eq!(r.action.source_ip, Some(loopback()));
+    // The default interval is an hour.
+    clk.advance(3601 * SEC);
+    again(p.clone()).await;
+    let got = wait_for(&srv, "token.used", 2).await;
+    assert_eq!(got.len(), 2, "{got:?}");
+}
+
+/// Blocks on every `file.downloaded` record until released.
+#[derive(Default)]
+struct Stall {
+    released: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl EventObserver for Stall {
+    fn event(&self, _: &ObservedEvent<'_>) {}
+    fn action(&self, record: &ActionRecord) {
+        if record.action.action != "file.downloaded" {
+            return;
+        }
+        let mut released = self.released.lock().unwrap();
+        while !*released {
+            released = self.wake.wait(released).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn downloads_complete_while_an_observer_stalls() {
+    let stall = Arc::new(Stall::default());
+    let srv = TestServer::start_built(|_| {}, |b| b.event_observer(stall.clone())).await;
+    let a = srv.client("alice").await;
+    let f = a.upload("n.txt", "text/plain", b"hello".to_vec()).await;
+    let all = tokio::time::timeout(Duration::from_secs(10), async {
+        for _ in 0..20 {
+            a.content_resp(&f.id, "", &[]).await.expect(200);
+        }
+    })
+    .await;
+    // The first record reached the observer, which is still holding it.
+    wait_for(&srv, "file.downloaded", 1).await;
+    *stall.released.lock().unwrap() = true;
+    stall.wake.notify_all();
+    all.expect("a download waited for the observer");
+}

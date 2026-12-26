@@ -74,6 +74,7 @@ mod protocol_types;
 mod push;
 mod rate_limit;
 mod reactions;
+mod read_records;
 mod read_state;
 mod realtime;
 mod reminders;
