@@ -430,7 +430,10 @@ async fn badges_hold_still_until_each_sync_ends(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
     cx.run_until_parked();
     // Not the machine's setting: Windows CI runs with animations off.
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     let sidebar = view.read_with(cx, |v, _| v.sidebar().unwrap().clone());
     let key = p.workspace().clone();
