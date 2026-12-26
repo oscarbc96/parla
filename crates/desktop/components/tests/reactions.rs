@@ -1,10 +1,10 @@
-use crate::common;
+use crate::common::{self, picker_nodes, settle};
 
 use std::sync::Arc;
 
 use components::{
-    AddReaction, EmojiPicked, EmojiPicker, PickerTab, Timeline, TimelineSource, pill_label,
-    tooltip_text,
+    AddReaction, EmojiPicked, EmojiPicker, PickerDismissed, PickerTab, Timeline, TimelineSource,
+    pill_label, tooltip_text,
 };
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
@@ -601,4 +601,22 @@ fn picker_matches_the_board_and_previews_the_selection(cx: &mut TestAppContext) 
     p.update(vcx, |p, cx| p.set_skin_tone(Some(5), cx));
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert_eq!(p.read_with(vcx, |p, _| p.skin_tone()), None);
+}
+
+#[gpui::test]
+fn a_closing_reaction_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext) {
+    let (_s, view, vcx) = setup(cx, Capabilities::default());
+    vcx.run_until_parked();
+    let before = picker_nodes(vcx);
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(id(), w, cx)));
+    vcx.run_until_parked();
+    settle(vcx);
+    assert!(picker_nodes(vcx)[0] > before[0], "open");
+    let picker = view
+        .read_with(vcx, |v, _| v.picker().cloned())
+        .expect("picker opened");
+    picker.update(vcx, |_, cx| cx.emit(PickerDismissed));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker").is_some(), "still fading");
+    assert_eq!(picker_nodes(vcx), before, "leaving");
 }

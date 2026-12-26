@@ -5,8 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::gif_picker::fake::FakeGifSource;
-use components::gif_picker::{GifSources, GifTab, GifTabState};
+use components::gif_picker::fake::{FakeGifSource, item};
+use components::gif_picker::{GifPage, GifSources, GifTab, GifTabState};
 use components::motion::{self, Slide};
 use components::{Composer, ComposerSource, MenuKind, NotifyControls, NotifyMenu, SendLaterConfig};
 use domain::test_support::{cid, uid};
@@ -22,7 +22,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use settings::Clock;
 
-use crate::common::{a11y_nodes, assert_no_frames, settle};
+use crate::common::{a11y_nodes, assert_no_frames, picker_nodes, settle};
 
 /// 2026-11-15 10:00:00 UTC.
 const NOW: i64 = 1_794_736_800;
@@ -82,7 +82,7 @@ impl ComposerSource for ComposerSrc {
 
 type Toggle = fn(&mut Composer<ComposerSrc>, &mut Window, &mut Context<Composer<ComposerSrc>>);
 
-fn a_closing_picker_is_no_dialog(cx: &mut TestAppContext, toggle: Toggle, sel: &'static str) {
+fn composer(cx: &mut TestAppContext) -> (Entity<Composer<ComposerSrc>>, &mut VisualTestContext) {
     init(cx);
     cx.update(|cx| {
         let tab = GifTab {
@@ -93,7 +93,17 @@ fn a_closing_picker_is_no_dialog(cx: &mut TestAppContext, toggle: Toggle, sel: &
             hosts: vec![],
             key_url: None,
         };
-        cx.set_global(GifSources(Arc::new(FakeGifSource::new(vec![tab]))));
+        let page = || {
+            Ok(GifPage {
+                items: vec![item("a", "A cat", 4, 3)],
+                next: None,
+                attribution: None,
+            })
+        };
+        let source = FakeGifSource::new(vec![tab])
+            .with_answer(page())
+            .with_answer(page());
+        cx.set_global(GifSources(Arc::new(source)));
     });
     let src = cx.new(|_| ComposerSrc {
         me: uid("u0"),
@@ -101,6 +111,26 @@ fn a_closing_picker_is_no_dialog(cx: &mut TestAppContext, toggle: Toggle, sel: &
     });
     let (view, vcx) = cx.add_window_view(move |_, cx| Composer::new(src, cid("C1"), cx));
     draw(vcx);
+    (view, vcx)
+}
+
+/// How many places Tab visits.
+fn tab_stops(vcx: &mut VisualTestContext) -> usize {
+    vcx.update(|w, cx| {
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            w.focus_next(cx);
+            match w.focused(cx) {
+                Some(f) if !seen.contains(&f) => seen.push(f),
+                _ => break,
+            }
+        }
+        seen.len()
+    })
+}
+
+fn a_closing_picker_is_no_dialog(cx: &mut TestAppContext, toggle: Toggle, sel: &'static str) {
+    let (view, vcx) = composer(cx);
     view.update_in(vcx, toggle);
     draw(vcx);
     settle(vcx);
@@ -127,6 +157,67 @@ fn a_closing_gif_picker_is_not_exposed_as_a_dialog(cx: &mut TestAppContext) {
         |c, w, cx| c.toggle_gif_picker(w, cx),
         "composer-gif-picker",
     );
+}
+
+/// Opens, closes and reopens a picker: while it leaves, the tree holds only
+/// what it held before, and after reopening everything is back.
+fn a_closing_picker_exposes_nothing(cx: &mut TestAppContext, toggle: Toggle, sel: &'static str) {
+    let (view, vcx) = composer(cx);
+    let before = picker_nodes(vcx);
+    draw(vcx);
+    view.update_in(vcx, toggle);
+    draw(vcx);
+    settle(vcx);
+    draw(vcx);
+    let open = picker_nodes(vcx);
+    assert!(open[2] > before[2], "open: {open:?} {before:?}");
+    view.update_in(vcx, toggle);
+    draw(vcx);
+    assert!(vcx.debug_bounds(sel).is_some(), "still fading");
+    assert_eq!(picker_nodes(vcx), before, "leaving");
+    draw(vcx);
+    view.update_in(vcx, toggle);
+    draw(vcx);
+    settle(vcx);
+    draw(vcx);
+    assert_eq!(picker_nodes(vcx), open, "reopened");
+}
+
+#[gpui::test]
+fn a_closing_emoji_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext) {
+    a_closing_picker_exposes_nothing(
+        cx,
+        |c, w, cx| c.toggle_emoji_picker(w, cx),
+        "composer-emoji-picker",
+    );
+}
+
+#[gpui::test]
+fn a_closing_gif_picker_exposes_no_tiles(cx: &mut TestAppContext) {
+    a_closing_picker_exposes_nothing(
+        cx,
+        |c, w, cx| c.toggle_gif_picker(w, cx),
+        "composer-gif-picker",
+    );
+}
+
+#[gpui::test]
+fn a_closing_emoji_picker_is_no_tab_stop(cx: &mut TestAppContext) {
+    let (view, vcx) = composer(cx);
+    let before = tab_stops(vcx);
+    draw(vcx);
+    view.update_in(vcx, |c, w, cx| c.toggle_emoji_picker(w, cx));
+    draw(vcx);
+    settle(vcx);
+    draw(vcx);
+    assert!(tab_stops(vcx) > before, "open");
+    view.update_in(vcx, |c, w, cx| c.toggle_emoji_picker(w, cx));
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("composer-emoji-picker").is_some(),
+        "still fading"
+    );
+    assert_eq!(tab_stops(vcx), before, "leaving");
 }
 
 // Notify menus.

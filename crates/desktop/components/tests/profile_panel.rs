@@ -1,5 +1,5 @@
 //! the profile panel, the status dialog, own presence.
-use crate::common;
+use crate::common::{self, picker_nodes, settle};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1929,4 +1929,19 @@ fn the_remove_photo_row_reads_on_the_menu_ground_in_dark(cx: &mut TestAppContext
     let ground = theme.colors().elevated_surface_background;
     let ratio = themes::contrast(text, ground);
     assert!(ratio >= 4.5, "remove row text is {ratio:.2}:1 on the menu");
+}
+
+#[gpui::test]
+fn a_closing_status_picker_exposes_no_tabs_or_buttons(cx: &mut TestAppContext) {
+    let (d, _saved, vcx) = dialog(cx, None);
+    vcx.run_until_parked();
+    let before = picker_nodes(vcx);
+    vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+    vcx.run_until_parked();
+    settle(vcx);
+    assert!(picker_nodes(vcx)[0] > before[0], "open");
+    vcx.update(|w, cx| d.update(cx, |d, cx| d.toggle_picker(w, cx)));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker").is_some(), "still fading");
+    assert_eq!(picker_nodes(vcx), before, "leaving");
 }

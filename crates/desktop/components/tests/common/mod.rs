@@ -47,6 +47,13 @@ pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many Tab, TabList and Button nodes the tree holds: what the emoji and
+/// GIF pickers add to it.
+pub fn picker_nodes(vcx: &mut gpui::VisualTestContext) -> [usize; 3] {
+    let nodes = a11y_nodes(vcx);
+    ["Tab", "TabList", "Button"].map(|role| nodes.iter().filter(|(r, _)| r == role).count())
+}
+
 /// Whether `nodes` holds a node with `role` named `label`.
 pub fn has_node(nodes: &[(String, String)], role: &str, label: &str) -> bool {
     nodes.iter().any(|(r, l)| r == role && l == label)
