@@ -1427,6 +1427,16 @@ fn open_themed_text(
     style: &str,
     text: String,
 ) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    let f = code_file(Some(&text), text.len() as u64);
+    open_themed_file(cx, dir, style, f)
+}
+
+fn open_themed_file(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+    f: FileRef,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
     let paths = settings::ConfigPaths::at(dir);
     std::fs::create_dir_all(&paths.themes_dir).unwrap();
     let theme = format!(
@@ -1438,7 +1448,6 @@ fn open_themed_text(
     cx.update(|cx| parla::init_without_watcher(cx, paths.clone()));
     let w = cx.add_window(move |window, cx| {
         let host: Rc<dyn CodeHost> = Rc::new(Host::default());
-        let f = code_file(Some(&text), text.len() as u64);
         CodeViewer::new(gallery(f), None, host, window, cx)
     });
     cx.run_until_parked();
@@ -1499,4 +1508,22 @@ fn a_size_change_keeps_the_top_line_without_wrapping(cx: &mut TestAppContext) {
     choose_sized(cx, &paths);
     draw(cx, w);
     assert_eq!(w.read_with(cx, |v, _| v.top_line_for_tests()).unwrap(), 100);
+}
+
+/// The status bar holds the remote content button and its own top border.
+#[gpui::test]
+fn the_status_bar_holds_the_remote_button_at_the_largest_small_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let _pages = fake_previews(cx);
+    let (paths, w) = open_themed_file(cx, dir.path(), r#""font.size.2xs": 17"#, html_file());
+    choose_sized(cx, &paths);
+    let vcx = draw(cx, w);
+    let bar = vcx.debug_bounds("code-viewer-status").expect("bar");
+    let button = vcx.debug_bounds("code-viewer-remote").expect("button");
+    assert_eq!(button.size.height, gpui::px(30.0));
+    assert_eq!(bar.size.height, gpui::px(31.0));
+    assert!(
+        button.top() >= bar.top() + gpui::px(1.0),
+        "{button:?} {bar:?}"
+    );
 }

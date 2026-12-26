@@ -1881,6 +1881,7 @@ impl Render for CodeViewer {
         // indentation, size, lines, language.
         let status =
             div()
+                .debug_selector(|| "code-viewer-status".into())
                 .flex()
                 .flex_none()
                 .items_center()
