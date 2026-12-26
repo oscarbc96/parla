@@ -1,7 +1,10 @@
 //! The redirect sign-in against a mock server: the test plays the browser by
 //! reading the URL the navigator was given and calling back with a code.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use native::SecretStore as _;
 use native_web::sign_in::{FlowError, Navigator};
@@ -556,4 +559,79 @@ async fn a_started_provider_keeps_its_call_key_in_the_tab() {
         .collect();
     assert_eq!(keys.len(), 2, "{keys:?}");
     assert_eq!(keys[0], keys[1], "a reload keeps the key");
+}
+
+/// The host of a sign-in call: no window, and every address it opens is noted.
+#[derive(Default)]
+struct Host(Rc<RefCell<Vec<String>>>);
+
+impl raw_window_handle::HasWindowHandle for Host {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+impl sign_in::HostWindow for Host {
+    fn size(&self) -> (f32, f32) {
+        (640.0, 480.0)
+    }
+}
+impl sign_in::LocalizerSource for Host {
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap())
+    }
+}
+impl sign_in::SignInHost for Host {
+    fn window(&self) -> &dyn sign_in::HostWindow {
+        self
+    }
+    fn url_opener(&self) -> Rc<dyn Fn(&str)> {
+        let opened = self.0.clone();
+        Rc::new(move |url| opened.borrow_mut().push(url.to_owned()))
+    }
+}
+
+/// Runs the option of the screen with `address` typed, for a short while.
+async fn run_typed(
+    address: &str,
+    kv: Arc<MemoryKeyValue>,
+    nav: Arc<Nav>,
+) -> Option<Result<sign_in::SignInResult, sign_in::SignInError>> {
+    use sign_in::SignIn as _;
+    let run = flow(kv, nav).run(
+        native_web::sign_in::OPTION_BROWSER,
+        vec![(native_web::sign_in::FIELD_ADDRESS.into(), address.into())],
+        futures::channel::mpsc::unbounded().0,
+        &Host::default(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), run).await.ok()
+}
+
+/// The mock server's issuer is on `127.0.0.1`; the person typed `localhost`.
+#[tokio::test]
+async fn another_issuer_host_is_named_before_the_page_is_left() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let typed = s.uri().replace("127.0.0.1", "localhost");
+    let _run = run_typed(&typed, kv, nav.clone()).await;
+    assert!(
+        nav.0.lock().unwrap().is_empty(),
+        "the page was left before the other host was named"
+    );
+}
+
+#[tokio::test]
+async fn the_typed_host_leaves_the_page_at_once() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let run = run_typed(&s.uri(), kv, nav.clone()).await;
+    assert!(run.is_none(), "the page is being left");
+    assert_eq!(nav.0.lock().unwrap().len(), 1);
 }

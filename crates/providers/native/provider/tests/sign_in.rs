@@ -1,6 +1,8 @@
 //! The browser sign-in against a mock server: the test plays the browser by
 //! calling the loopback redirect itself.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -241,4 +243,80 @@ fn the_picker_logo_is_parlas_mark() {
         Arc::new(MemorySecrets::default()),
     );
     assert_eq!(s.provider_logo(), Some(sign_in::ProviderLogo::Parla));
+}
+
+/// The host of a sign-in call: no window, and every address it opens is noted.
+#[derive(Default)]
+struct Host(Rc<RefCell<Vec<String>>>);
+
+impl raw_window_handle::HasWindowHandle for Host {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+impl sign_in::HostWindow for Host {
+    fn size(&self) -> (f32, f32) {
+        (640.0, 480.0)
+    }
+}
+impl sign_in::LocalizerSource for Host {
+    fn localizer(&self) -> Arc<i18n::Localizer> {
+        Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap())
+    }
+}
+impl sign_in::SignInHost for Host {
+    fn window(&self) -> &dyn sign_in::HostWindow {
+        self
+    }
+    fn url_opener(&self) -> Rc<dyn Fn(&str)> {
+        let opened = self.0.clone();
+        Rc::new(move |url| opened.borrow_mut().push(url.to_owned()))
+    }
+}
+
+/// Runs the option of the screen with `address` typed, for a short while.
+async fn run_typed(
+    address: &str,
+    dir: &std::path::Path,
+    host: &Host,
+) -> Option<Result<sign_in::SignInResult, sign_in::SignInError>> {
+    use sign_in::SignIn as _;
+    let s = native::sign_in::NativeSignIn::new(
+        tokio::runtime::Handle::current(),
+        dir.join("a.json"),
+        Arc::new(MemorySecrets::default()),
+    );
+    let run = s.run(
+        native::sign_in::OPTION_BROWSER,
+        vec![(native::sign_in::FIELD_ADDRESS.into(), address.into())],
+        futures::channel::mpsc::unbounded().0,
+        host,
+    );
+    tokio::time::timeout(Duration::from_secs(2), run).await.ok()
+}
+
+/// The mock server's issuer is on `127.0.0.1`; the person typed `localhost`.
+#[tokio::test]
+async fn another_issuer_host_is_named_before_the_browser_opens() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::default();
+    let typed = s.uri().replace("127.0.0.1", "localhost");
+    let _run = run_typed(&typed, dir.path(), &host).await;
+    assert!(
+        host.0.borrow().is_empty(),
+        "the browser opened before the other host was named"
+    );
+}
+
+#[tokio::test]
+async fn the_typed_host_opens_the_browser_at_once() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::default();
+    let run = run_typed(&s.uri(), dir.path(), &host).await;
+    assert!(run.is_none(), "it waits for the browser");
+    assert_eq!(host.0.borrow().len(), 1);
 }
