@@ -147,6 +147,69 @@ async fn audit_rows_land_in_app_db(cx: &mut TestAppContext) {
     );
 }
 
+fn refusals(rows: &[store::AuditRow]) -> usize {
+    rows.iter().filter(|r| &*r.entry.tool == "connect").count()
+}
+
+#[gpui::test]
+async fn a_refused_connection_lands_in_app_db_once(cx: &mut TestAppContext) {
+    // Off at launch: the endpoint is bound long before there is an auditor.
+    let m = start(cx, &settings_json(false, ""));
+    m.set_settings(cx, &settings_json(true, ""));
+    // An answered call means `app.db` is open.
+    m.call("list_workspaces", json!({})).await;
+    mcp::test_support::refuse_peers(&m.socket, true);
+    for _ in 0..3 {
+        assert!(m.connect().await.is_err());
+    }
+    for _ in 0..40 {
+        if refusals(&audit_rows(&m, cx).await) > 0 {
+            break;
+        }
+    }
+    // Rows are written in order: this one lands after any extra refusal.
+    mcp::test_support::refuse_peers(&m.socket, false);
+    m.call("list_channels", json!({ "workspace": "fake/w1" }))
+        .await;
+    let mut rows = Vec::new();
+    for _ in 0..40 {
+        rows = audit_rows(&m, cx).await;
+        if rows.iter().any(|r| &*r.entry.tool == "list_channels") {
+            break;
+        }
+    }
+    assert_eq!(refusals(&rows), 1, "{rows:?}");
+    let row = rows.iter().find(|r| &*r.entry.tool == "connect").unwrap();
+    assert_eq!(row.entry.outcome, AuditOutcome::Denied);
+    assert_eq!(row.entry.detail.as_deref(), Some("peer_uid"));
+    assert!(row.entry.content.is_none() && row.entry.target.is_none());
+}
+
+#[gpui::test]
+async fn a_connection_refused_while_mcp_is_off_is_not_recorded(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    m.call("list_workspaces", json!({})).await;
+    m.set_settings(cx, &settings_json(false, ""));
+    mcp::test_support::refuse_peers(&m.socket, true);
+    assert!(m.connect().await.is_err());
+    mcp::test_support::refuse_peers(&m.socket, false);
+    m.set_settings(cx, &settings_json(true, ""));
+    m.call("list_channels", json!({ "workspace": "fake/w1" }))
+        .await;
+    let mut rows = Vec::new();
+    for _ in 0..40 {
+        rows = audit_rows(&m, cx).await;
+        if rows.iter().any(|r| &*r.entry.tool == "list_channels") {
+            break;
+        }
+    }
+    assert!(
+        rows.iter().any(|r| &*r.entry.tool == "list_channels"),
+        "{rows:?}"
+    );
+    assert_eq!(refusals(&rows), 0, "{rows:?}");
+}
+
 #[gpui::test]
 async fn audit_pruned_once_at_startup(cx: &mut TestAppContext) {
     let e = env(cx, &settings_json(false, r#""audit_retention_days": 30,"#));

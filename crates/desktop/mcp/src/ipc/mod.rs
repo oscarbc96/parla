@@ -216,6 +216,8 @@ pub struct IpcServer {
     listener: platform::Listener,
     gate: Gate,
     auditor: Option<Auditor>,
+    #[cfg(feature = "test-support")]
+    path: std::path::PathBuf,
 }
 
 impl IpcServer {
@@ -226,6 +228,8 @@ impl IpcServer {
             listener: platform::Listener::bind(path)?,
             gate: Arc::new(|| true),
             auditor: None,
+            #[cfg(feature = "test-support")]
+            path: path.to_path_buf(),
         })
     }
 
@@ -251,6 +255,8 @@ impl IpcServer {
             mut listener,
             gate,
             auditor,
+            #[cfg(feature = "test-support")]
+            path,
         } = self;
         let t = token.clone();
         tokio::spawn(async move {
@@ -267,6 +273,11 @@ impl IpcServer {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                         continue;
                     }
+                };
+                #[cfg(feature = "test-support")]
+                let peer = platform::Peer {
+                    allowed: peer.allowed && !crate::test_support::peers_refused(&path),
+                    ..peer
                 };
                 if !peer.allowed {
                     tracing::warn!("peer uid mismatch");
