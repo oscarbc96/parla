@@ -316,7 +316,9 @@ async fn a_main_window_is_titled_after_the_workspace_it_shows(cx: &mut TestAppCo
         })
     };
     let title = |cx: &mut TestAppContext, h: WindowHandle<RootView>| {
-        h.update(cx, |_, window, _| window.window_title()).unwrap()
+        VisualTestContext::from_window(h.into(), cx)
+            .window_title()
+            .unwrap_or_default()
     };
     let (n1, n2, n3) = (name(cx, "w1"), name(cx, "w2"), name(cx, "w3"));
     assert_eq!(title(cx, one), n1);

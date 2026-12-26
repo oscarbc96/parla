@@ -613,11 +613,11 @@ impl<S: ListSource> ListView<S> {
                                     .items_center()
                                     .gap(SPACE_2)
                                     .min_w_0()
-                                    .text_color(tokens.danger_text)
+                                    .text_color(theme.status().error)
                                     .child(
                                         Icon::new(IconName::Alert)
                                             .size(ICON_SIZE_SM)
-                                            .color(tokens.danger_text),
+                                            .color(theme.status().error),
                                     )
                                     .child(div().truncate().child(d.text.clone())),
                             ),
