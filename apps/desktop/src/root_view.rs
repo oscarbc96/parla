@@ -16,12 +16,12 @@ use components::sign_in::{SignInEvent, SignInScreen};
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::{
     AggregateEvent, AggregateKind, AggregateTarget, AggregateView, AllMentions, AllScheduled,
-    AllUnreads, BookmarksBar, ChannelDetailsEvent, ChannelDetailsPanel, CollectionEvent,
-    CommandDelegate, CommandItem, CommandPalette, Composer, GoBack, GoForward, PickerEvent,
-    PinsPopover, ProfilePanel, ProfilePanelEvent, QuickSwitch, RemindersEvent, RemindersView,
-    SavedView, ScheduledEvent, ScheduledSource, ScheduledView, Search, SearchPanel,
-    SearchPanelEvent, Sidebar, SidebarSource, StatusDialog, StatusDialogEvent, SwitchDelegate,
-    SwitchItem, SwitchTarget, ThreadPanel, ThreadPanelEvent, ThreadsView, Timeline,
+    AllUnreads, ChannelDetailsEvent, ChannelDetailsPanel, CollectionEvent, CommandDelegate,
+    CommandItem, CommandPalette, Composer, GoBack, GoForward, PickerEvent, PinsPopover,
+    ProfilePanel, ProfilePanelEvent, QuickSwitch, RemindersEvent, RemindersView, SavedView,
+    ScheduledEvent, ScheduledSource, ScheduledView, Search, SearchPanel, SearchPanelEvent, Sidebar,
+    SidebarSource, StatusDialog, StatusDialogEvent, SwitchDelegate, SwitchItem, SwitchTarget,
+    ThreadPanel, ThreadPanelEvent, ThreadsView, Timeline,
 };
 use domain::{ConversationId, DraftKey, MessageId, ProviderError, Session};
 use gpui::{
@@ -45,6 +45,10 @@ use crate::nav_history::{NavEntry, NavHistory, Opened};
 use crate::providers::ProviderRegistry;
 use crate::session::WorkspaceSession;
 use crate::session::{SessionEvent, StoreHealth};
+use crate::split::pane::{
+    Chat, CollectionKind, CollectionPane, DetailsPane, GroupPane, PinsPane, PluginPane,
+    ProfilePane, RightPanel, ThreadPane, replace_collection,
+};
 use crate::store_banner::store_banner;
 use crate::titlebar;
 use crate::toast::ConfigBanner;
@@ -281,28 +285,6 @@ pub enum Pane {
     RightPanel,
 }
 
-struct Chat {
-    conversation: ConversationId,
-    /// The bookmarks bar under the header, when the provider has bookmarks.
-    bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-    /// The live_call bar above the timeline, when the provider has live_calls.
-    live_call: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
-    timeline: Entity<Timeline<WorkspaceSession>>,
-    composer: Entity<Composer<WorkspaceSession>>,
-    /// The Files tab, while it is the one shown (built on each visit, so it
-    /// lists what the store holds then).
-    files: Option<Entity<components::FilesTab<WorkspaceSession>>>,
-    /// The canvas of the open conversation, asked once when it opened (the
-    /// Canvas tab shows only when there is one). Dropped on a switch; no
-    /// other conversation's answer is kept.
-    canvas: Option<domain::FileId>,
-    /// The Canvas tab, while it is the one shown.
-    canvas_view: Option<Entity<components::CanvasView<WorkspaceSession>>>,
-    /// The Files tab's Forward requests; dropped with the tab.
-    files_sub: Option<Subscription>,
-    _subs: Vec<Subscription>,
-}
-
 struct Ready {
     session: Entity<WorkspaceSession>,
     sidebar: Entity<Sidebar<WorkspaceSession>>,
@@ -319,35 +301,6 @@ struct Ready {
     _sub: Subscription,
     _events: Subscription,
     _sidebar_events: Subscription,
-}
-
-/// What fills the right column. Only one at a time.
-enum RightPanel {
-    Profile(ProfilePane),
-    /// A user group: its description and members (read-only).
-    Group(GroupPane),
-    Details(DetailsPane),
-    Thread(ThreadPane),
-    /// A view opened by a plugin (`ui.open-panel`).
-    Plugin(PluginPane),
-}
-
-/// One plugin panel shown in the right column.
-struct PluginPane {
-    panel: Entity<components::plugin_panel::PluginPanel>,
-    _sub: Subscription,
-}
-
-impl RightPanel {
-    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        match self {
-            RightPanel::Profile(p) => p.panel.focus_handle(cx),
-            RightPanel::Group(p) => p.panel.focus_handle(cx),
-            RightPanel::Details(p) => p.panel.focus_handle(cx),
-            RightPanel::Thread(p) => p.panel.focus_handle(cx),
-            RightPanel::Plugin(p) => p.panel.focus_handle(cx),
-        }
-    }
 }
 
 impl Ready {
@@ -400,135 +353,6 @@ impl Ready {
     fn set_collection(&mut self, pane: Option<CollectionPane>, cx: &mut App) {
         replace_collection(&mut self.collection, &self.session, &self.sidebar, pane, cx);
     }
-}
-
-/// `Ready::set_collection` on separate fields, for callers that hold another
-/// borrow of the `Ready`.
-fn replace_collection(
-    slot: &mut Option<CollectionPane>,
-    session: &Entity<WorkspaceSession>,
-    sidebar: &Entity<Sidebar<WorkspaceSession>>,
-    pane: Option<CollectionPane>,
-    cx: &mut App,
-) {
-    let was_people = matches!(
-        slot,
-        Some(CollectionPane {
-            kind: CollectionKind::People(_),
-            ..
-        })
-    );
-    let view = pane.as_ref().and_then(|p| p.kind.sidebar_view());
-    *slot = pane;
-    let is_people = matches!(
-        slot,
-        Some(CollectionPane {
-            kind: CollectionKind::People(_),
-            ..
-        })
-    );
-    if was_people && !is_people {
-        session.update(cx, |s, cx| s.clear_directory_watch(cx));
-    }
-    sidebar.update(cx, |s, cx| s.set_open_view(view, cx));
-}
-
-/// The workspace views that fill the centre column.
-enum CollectionKind {
-    Threads(Entity<ThreadsView<WorkspaceSession>>),
-    Later(Entity<SavedView<WorkspaceSession>>),
-    Scheduled(Entity<ScheduledView<WorkspaceSession>>),
-    Reminders(Entity<RemindersView<WorkspaceSession>>),
-    Drafts(Entity<components::DraftsView<WorkspaceSession>>),
-    People(Entity<components::PeopleDirectory<WorkspaceSession>>),
-    Files(Entity<components::FilesPage<WorkspaceSession>>),
-    /// Advanced search, a screen of its own.
-    Search(Entity<SearchPanel<WorkspaceSession>>),
-    /// The catch-up and its model requests (dropped with it, which cancels them).
-    CatchUp(
-        Entity<components::catch_up::CatchUpView>,
-        Option<crate::catch_up::CatchUpRun>,
-    ),
-    /// The cross-workspace catch-up and its model requests.
-    CatchUpAll(
-        Entity<components::catch_up_all::CatchUpAllView>,
-        Option<crate::catch_up::CatchUpRun>,
-    ),
-}
-
-impl CollectionKind {
-    /// The sidebar row this view belongs to (a catch-up has none).
-    fn sidebar_view(&self) -> Option<components::SidebarView> {
-        use components::SidebarView as V;
-        match self {
-            CollectionKind::Threads(_) => Some(V::Threads),
-            CollectionKind::Later(_) => Some(V::Later),
-            CollectionKind::Scheduled(_) => Some(V::Scheduled),
-            CollectionKind::Reminders(_) => Some(V::Reminders),
-            CollectionKind::Drafts(_) => Some(V::Drafts),
-            CollectionKind::People(_) => Some(V::People),
-            CollectionKind::Files(_) => Some(V::Files),
-            CollectionKind::Search(_)
-            | CollectionKind::CatchUp(..)
-            | CollectionKind::CatchUpAll(..) => None,
-        }
-    }
-
-    /// The view's focus handle (People: its search field).
-    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        match self {
-            CollectionKind::Threads(v) => v.focus_handle(cx),
-            CollectionKind::Later(v) => v.focus_handle(cx),
-            CollectionKind::Scheduled(v) => v.focus_handle(cx),
-            CollectionKind::Reminders(v) => v.focus_handle(cx),
-            CollectionKind::Drafts(v) => v.focus_handle(cx),
-            CollectionKind::People(v) => v.read(cx).search_focus(cx),
-            CollectionKind::Files(v) => v.read(cx).list_focus(cx),
-            CollectionKind::Search(v) => v.focus_handle(cx),
-            CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
-            CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
-        }
-    }
-
-    fn element(&self) -> AnyElement {
-        match self {
-            CollectionKind::Threads(v) => v.clone().into_any_element(),
-            CollectionKind::Later(v) => v.clone().into_any_element(),
-            CollectionKind::Scheduled(v) => v.clone().into_any_element(),
-            CollectionKind::Reminders(v) => v.clone().into_any_element(),
-            CollectionKind::Drafts(v) => v.clone().into_any_element(),
-            CollectionKind::People(v) => v.clone().into_any_element(),
-            CollectionKind::Files(v) => v.clone().into_any_element(),
-            CollectionKind::Search(v) => v.clone().into_any_element(),
-            CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
-            CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
-        }
-    }
-}
-
-struct CollectionPane {
-    kind: CollectionKind,
-    _sub: Subscription,
-}
-
-struct PinsPane {
-    popover: Entity<PinsPopover<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct DetailsPane {
-    panel: Entity<ChannelDetailsPanel<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct ProfilePane {
-    panel: Entity<ProfilePanel<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct GroupPane {
-    panel: Entity<components::GroupPanel<WorkspaceSession>>,
-    _sub: Subscription,
 }
 
 /// The status dialog, over the window.
@@ -601,11 +425,6 @@ struct ShortcutsSheetPane {
 struct CommandPalettePane {
     picker: Entity<CommandPalette>,
     previous_focus: Option<gpui::FocusHandle>,
-    _sub: Subscription,
-}
-
-struct ThreadPane {
-    panel: Entity<ThreadPanel<WorkspaceSession>>,
     _sub: Subscription,
 }
 
