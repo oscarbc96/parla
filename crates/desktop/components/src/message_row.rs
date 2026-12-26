@@ -670,7 +670,7 @@ impl MessageRow {
         // draws over another (the avatar's initials over its fill); dim the
         // colours instead, which paints each leaf once. The avatar composites
         // its fill and initials over the row's ground (see `avatar_dimmed`).
-        let pending = cx.theme().colors().opacity.pending;
+        let pending = theme.colors().opacity.pending;
         let alpha = row_strength(&self.state, self.queued, pending);
         let mut body = div().flex().flex_col().min_w_0();
         if !self.grouped {

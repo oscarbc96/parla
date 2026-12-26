@@ -178,35 +178,35 @@ A theme you save in the editor writes those two keys, so change them there.
 
 These optional colours go in the style's `parla` object. A theme without one draws what Parla drew before:
 
-| Key | Colours |
-| --- | --- |
-| `selection_background` | Selected text in text fields |
-| `scrollbar_thumb` | Scrollbar thumb, in place of `scrollbar.thumb.background` |
-| `scrollbar_thumb_hover` | Hovered or dragged scrollbar thumb, in place of `scrollbar.thumb.hover_background` |
-| `scrollbar_track` | Scrollbar track (transparent by default) |
-| `danger_hover` | Hovered red button, such as Leave |
-| `danger_soft_hover` | Hovered soft red call control |
-| `success_hover` | Hovered green button, such as Join |
-| `link_hover` | Hovered outlined button on a call card |
-| `call_ring_inner` | Inner ring around an incoming caller |
-| `call_ring_outer` | Outer ring around an incoming caller |
-| `on_accent_divider` | Divider inside the split Send button |
-| `titlebar_control_background` | Hovered title bar button |
-| `call_mark_background` | Ground behind the call bar's phone mark |
-| `clip_thumb_glow` | Glow around the video clip playback thumb |
-| `marker` | Small square in the theme preview on General |
+| Key                           | Colours                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| `selection_background`        | Selected text in text fields                                                       |
+| `scrollbar_thumb`             | Scrollbar thumb, in place of `scrollbar.thumb.background`                          |
+| `scrollbar_thumb_hover`       | Hovered or dragged scrollbar thumb, in place of `scrollbar.thumb.hover_background` |
+| `scrollbar_track`             | Scrollbar track (transparent by default)                                           |
+| `danger_hover`                | Hovered red button, such as Leave                                                  |
+| `danger_soft_hover`           | Hovered soft red call control                                                      |
+| `success_hover`               | Hovered green button, such as Join                                                 |
+| `link_hover`                  | Hovered outlined button on a call card                                             |
+| `call_ring_inner`             | Inner ring around an incoming caller                                               |
+| `call_ring_outer`             | Outer ring around an incoming caller                                               |
+| `on_accent_divider`           | Divider inside the split Send button                                               |
+| `titlebar_control_background` | Hovered title bar button                                                           |
+| `call_mark_background`        | Ground behind the call bar's phone mark                                            |
+| `clip_thumb_glow`             | Glow around the video clip playback thumb                                          |
+| `marker`                      | Small square in the theme preview on General                                       |
 
 An optional `opacity` object in `style` sets the strength of faded states, from 0 to 1. Unset, each place keeps its own strength:
 
-| Key | Default | Fades |
-| --- | --- | --- |
-| `disabled` | 0.4 – 0.6 | Unavailable controls |
-| `pending` | 0.5 | A message still being sent |
-| `done` | 0.6 | Done items in Later and Saved |
-| `receded` | 0.6 – 0.75 | Neighbours of what you look at, such as other thumbnails in the media viewer |
-| `inactive` | 0.62 – 0.7 | A workspace that is not connected in full or already added |
-| `elsewhere` | 0.45 | A workspace shown in another window |
-| `typing-rest` | 0.3 | A typing dot at rest |
+| Key           | Default    | Fades                                                                        |
+| ------------- | ---------- | ---------------------------------------------------------------------------- |
+| `disabled`    | 0.4 – 0.6  | Unavailable controls                                                         |
+| `pending`     | 0.5        | A message still being sent                                                   |
+| `done`        | 0.6        | Done items in Later and Saved                                                |
+| `receded`     | 0.6 – 0.75 | Neighbours of what you look at, such as other thumbnails in the media viewer |
+| `inactive`    | 0.62 – 0.7 | A workspace that is not connected in full or already added                   |
+| `elsewhere`   | 0.45       | A workspace shown in another window                                          |
+| `typing-rest` | 0.3        | A typing dot at rest                                                         |
 
 The font and avatar controls write `ui_font_family`, `ui_font_size`,
 `buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) and
