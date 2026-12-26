@@ -1194,29 +1194,32 @@ impl Render for SignInScreen {
                 let label = format!("{text} {host}");
                 let hint: gpui::SharedString =
                     t!(cx, "sign-in-other-host-hint").into_owned().into();
-                col = col.child(
-                    card(&colors)
-                        .id("sign-in-other-host")
-                        .debug_selector(|| "sign-in-other-host".into())
-                        // The focus is on Cancel, so the text is announced.
-                        .role(gpui::Role::Alert)
-                        .aria_label(label)
-                        .aria_description(hint.clone())
-                        .a11y_synthetic_children(crate::a11y::assertive_live_region)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
-                        .child(text)
-                        // Whole and wrapped, never cut: the end of a name is
-                        // what tells two hosts apart.
-                        .child(
-                            div()
-                                .w_full()
-                                .min_w_0()
-                                .font_family(crate::live_settings::code_font(cx))
-                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                                .child(host),
-                        )
-                        .child(div().text_color(colors.text_muted).child(hint)),
-                );
+                let dialog = div()
+                    .id("sign-in-other-host")
+                    .debug_selector(|| "sign-in-other-host".into())
+                    // The focus is on Cancel, so the text is announced.
+                    .role(gpui::Role::AlertDialog)
+                    .aria_label(label)
+                    .aria_description(hint.clone())
+                    .a11y_synthetic_children(crate::a11y::assertive_live_region)
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(themes::metrics::SPACE_7);
+                let question = card(&colors)
+                    .text_size(themes::metrics::FONT_SIZE_MD)
+                    .child(text)
+                    // Whole and wrapped, never cut: the end of a name is
+                    // what tells two hosts apart.
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .font_family(crate::live_settings::code_font(cx))
+                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .child(host),
+                    )
+                    .child(div().text_color(colors.text_muted).child(hint));
                 let cancel = on_activate(
                     button(
                         "cancel",
@@ -1245,15 +1248,14 @@ impl Render for SignInScreen {
                     cx,
                     |this, _, cx| this.accept_host(cx),
                 );
-                col = col.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(themes::metrics::SPACE_5)
-                        .child(cancel)
-                        .child(div().flex_1())
-                        .child(go_on),
-                );
+                let buttons = div()
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_5)
+                    .child(cancel)
+                    .child(div().flex_1())
+                    .child(go_on);
+                col = col.child(dialog.child(question).child(buttons));
             }
             Step::Pick(found) => {
                 col = col.child(
