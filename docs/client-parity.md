@@ -90,7 +90,7 @@ to it.
 | Edit own profile and photo, set status | done `C/profile_editor.rs`, `C/status_dialog.rs` | missing | missing | missing |
 | Presence, typing indicator | done `D/session.rs` | done `W/session/presence.rs`, `W/session/typing.rs` | partial: presence only, no typing line `I/Theme/PresenceMark.swift` | partial: presence on profile and rows, no typing line `A/home/HomeScreen.kt` |
 | Channel links and user group mentions | done `C/group_panel.rs` | missing: no override of `open_conversation`, `open_user_group` (browser) | partial: channels open, groups do not `F/taps.rs` | partial: channels open, groups do not `F/taps.rs` |
-| Shared-organisation marks | done `C/external.rs` | n.a.: Parla Server has no channels shared between organisations | missing | missing |
+| Shared-organisation marks | done `C/external.rs` | n.a.: Parla Server has no channels shared between organisations | partial: mark on the sidebar row only `I/Views/SidebarScreen.swift` | missing |
 
 ## Writing and message actions
 
@@ -170,7 +170,7 @@ to it.
 | Offline banner with Retry now | done `D/offline_banner.rs` | missing (browser) | partial: banner after a failure, no offline state `I/Views/SidebarScreen.swift` | partial: Home only, danger colours `A/home/HomeScreen.kt` |
 | Catch up after reconnect | done `D/session.rs` | done `W/session/catch_up.rs` | done `F/session.rs` | done `F/session.rs` |
 | Persistent local store, offline reading | done, encrypted `crates/core/store_sqlite/src/store_impl.rs` | partial: unencrypted browser copy `W/session/store.rs` | missing: in memory `F/session.rs` | missing: in memory `F/session.rs` |
-| Cache controls: retention, clear, rebuild, disk warning | done `S/accounts_page.rs`, `D/store_banner.rs` | partial: drops messages older than 30 days, no controls `W/session/store.rs` | n.a.: nothing stored yet (in-memory store) | n.a.: nothing stored yet (in-memory store) |
+| Cache controls: retention, clear, rebuild, disk warning | done `S/accounts_page.rs`, `D/store_banner.rs` | partial: drops messages older than 30 days, no controls `W/device_store.rs` | n.a.: nothing stored yet (in-memory store) | n.a.: nothing stored yet (in-memory store) |
 | Language and theme | done `S/lib.rs` | done `W/settings_panel.rs` | partial: follows the system `I/Theme/Theme.swift` | partial: follows the system `A/theme/ParlaTheme.kt` |
 | Theme files, accent presets | done `S/theme_editor_page.rs` | missing: built-in list only `W/settings_panel.rs` | missing (PAR-340) `I/Theme/ParlaTokens.swift` | missing (PAR-340) `A/theme/ParlaTokens.kt` |
 | Settings screens (notifications, calls, keymap, privacy) | done `S/lib.rs` | partial: language, theme, notifications `W/settings_panel.rs` | missing: no screen `I/Views/` | missing: no screen `A/` |
