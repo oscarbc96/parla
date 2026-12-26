@@ -1331,7 +1331,7 @@ fn notify_menu_open_en_xa() {
             StageOptions {
                 menu: Some((
                     components::MenuKind::Conversation(domain::test_support::cid("C1")),
-                    (700.0, 80.0),
+                    (500.0, 80.0),
                 )),
                 ..Default::default()
             },

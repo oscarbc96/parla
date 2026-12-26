@@ -1058,6 +1058,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                 }
+                w.confirm(None);
                 fx.push(Effect::Changed(Changed::Timeline(c.clone())));
             }
             if let Some(conv) = state.conversations.get_mut(&c)
@@ -1985,6 +1986,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
             if reconnect {
+                for w in state.windows.values_mut() {
+                    w.mark_unconfirmed();
+                }
                 state.collections.forget_failed();
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);

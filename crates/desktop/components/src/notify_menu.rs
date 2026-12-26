@@ -308,7 +308,6 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         &self.kind
     }
 
-    /// The extra entries' labels, in order.
     /// Opens the submenu of the host entry at `ix`.
     pub fn open_submenu(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.set_extra_open(Some(ix), cx);
@@ -328,6 +327,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             && self.sub_panel.contains(p)
     }
 
+    /// The extra entries' labels, in order.
     pub fn extra_labels(&self) -> Vec<SharedString> {
         self.extra.iter().map(|e| e.label.clone()).collect()
     }

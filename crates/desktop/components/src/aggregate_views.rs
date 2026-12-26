@@ -309,7 +309,7 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     session: Entity<S>,
     /// Previews of the shown rows, keyed by row and by the newest message and
     /// read marker they were read at; only shown rows are kept.
-    previews: HashMap<PreviewKey, (Vec<PreviewLine>, Option<domain::HeldUnread>)>,
+    previews: HashMap<PreviewKey, Vec<PreviewLine>>,
     confirming: bool,
     /// Unread and mention counts shown on the Activity tabs (unfiltered).
     /// The third is the unread feed rows; `None` without an activity feed.
@@ -563,16 +563,14 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 e.latest.clone(),
                 e.last_read.clone(),
             );
-            let (lines, count) = match self.previews.remove(&key) {
+            let lines = match self.previews.remove(&key) {
                 Some(read) => read,
-                None => (
-                    s.previews(&e.workspace.key, c, cx),
-                    s.unread_count(&e.workspace.key, c, cx),
-                ),
+                None => s.previews(&e.workspace.key, c, cx),
             };
             e.previews = lines.clone();
-            e.count = count;
-            kept.insert(key, (lines, count));
+            // Never kept: the held messages change under the same key.
+            e.count = s.unread_count(&e.workspace.key, c, cx);
+            kept.insert(key, lines);
         }
         self.previews = kept;
     }

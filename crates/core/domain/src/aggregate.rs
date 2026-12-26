@@ -159,14 +159,23 @@ pub fn held_unread(state: &WorkspaceState, conversation: &ConversationId) -> Opt
         return None;
     }
     let w = state.windows.get(conversation)?;
-    let read = state.conversations.get(conversation)?.last_read.as_ref();
+    let conv = state.conversations.get(conversation)?;
+    let read = conv.last_read.as_ref();
+    let behind_latest = conv
+        .latest
+        .as_ref()
+        .is_some_and(|l| w.newest_delivered_ts().is_none_or(|n| n < l));
     let gap_before = w.has_more_before()
         && w.messages()
             .first()
             .is_some_and(|m| read.is_none_or(|t| m.id.ts > *t));
     Some(HeldUnread {
         count: u32::try_from(count).unwrap_or(u32::MAX),
-        partial: w.has_more_after() || w.is_painted() || gap_before,
+        partial: w.has_more_after()
+            || w.is_painted()
+            || w.may_have_hole()
+            || behind_latest
+            || gap_before,
     })
 }
 

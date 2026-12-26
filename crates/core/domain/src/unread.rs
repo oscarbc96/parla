@@ -137,6 +137,9 @@ pub(crate) fn counts_loaded(
             .thread_reads
             .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
+        if let (Some(w), Some(latest)) = (state.windows.get_mut(&k.conversation), &k.latest) {
+            w.confirm(Some(latest));
+        }
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
             // A snapshot older than a live post must not move `latest` back.
             c.latest = c.latest.take().max(k.latest);

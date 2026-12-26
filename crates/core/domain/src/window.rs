@@ -42,6 +42,9 @@ pub struct MessageWindow {
     /// The newest confirmed row held when the window was painted: what a
     /// newest page is compared with (a live post landing later is above it).
     painted_top: Option<MessageTs>,
+    /// The newest delivered row held at a reconnect (`Some(None)`: none),
+    /// until it is known that nothing after it was missed.
+    unconfirmed_after: Option<Option<MessageTs>>,
     /// See [`Self::revision`].
     rev: u64,
 }
@@ -56,6 +59,7 @@ impl MessageWindow {
             loaded: false,
             painted: false,
             painted_top: None,
+            unconfirmed_after: None,
             rev: next_rev(),
         }
     }
@@ -216,6 +220,7 @@ impl MessageWindow {
         self.has_more_after = after;
         self.painted = false;
         self.painted_top = None;
+        self.unconfirmed_after = None;
         self.touch();
     }
 
@@ -279,6 +284,31 @@ impl MessageWindow {
             .rev()
             .find(|m| m.state == DeliveryState::Delivered)
             .map(|m| &m.id.ts)
+    }
+
+    /// Messages may have been missed from here on. An earlier mark stays.
+    pub(crate) fn mark_unconfirmed(&mut self) {
+        if self.unconfirmed_after.is_none() {
+            self.unconfirmed_after = Some(self.newest_delivered_ts().cloned());
+        }
+    }
+
+    /// Clears the mark if nothing newer than it exists (`latest`), or, with
+    /// `None`, because the missed messages arrived.
+    pub(crate) fn confirm(&mut self, latest: Option<&MessageTs>) {
+        if let Some(mark) = &self.unconfirmed_after
+            && latest.is_none_or(|l| mark.as_ref().is_some_and(|m| l <= m))
+        {
+            self.unconfirmed_after = None;
+            self.touch();
+        }
+    }
+
+    /// Rows held after a reconnect may sit beyond a hole of missed ones.
+    pub fn may_have_hole(&self) -> bool {
+        self.unconfirmed_after
+            .as_ref()
+            .is_some_and(|mark| self.newest_delivered_ts() > mark.as_ref())
     }
 
     pub(crate) fn find_client(&self, id: &ClientMsgId) -> Option<MessageId> {
