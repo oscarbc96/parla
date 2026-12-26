@@ -6,6 +6,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use components::call_bar::MAX_CALL_AVATARS;
+use components::live_call_bar::MAX_AVATARS;
 use components::{
     CallBar, CallBarModel, CallBarPhase, CallMini, CallPerson, LiveCallBar, LiveCallSource,
     MediaState, RingBannerData, VideoControl, VideoControls, ring_banner, ring_pulse_renders,
@@ -202,15 +204,69 @@ fn someone_joining_pops_in_then_stops(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn your_tile_fades_in_when_the_call_connects(cx: &mut TestAppContext) {
+fn the_first_other_person_to_join_pops(cx: &mut TestAppContext) {
+    // The call bar lists everyone but you, so an empty list is you alone.
     let (bar, vcx) = call_bar(cx, Mode::Live, model(&[]));
     advance(vcx, DURATION_BASE + MS);
-    set(&bar, model(&["Ada"]), vcx);
-    let first = bounds(vcx, "call-bar-avatar-0").expect("Ada");
-    // A fade, not a pop.
-    assert_eq!(first.size.width, metrics::LAYOUT_AVATAR_SM);
-    assert!(frames_requested(vcx) > 0);
+    set(&bar, model(&["Bob"]), vcx);
+    let small = bounds(vcx, "call-bar-avatar-0").expect("Bob");
+    assert!(small.size.width < metrics::LAYOUT_AVATAR_SM, "{small:?}");
     advance(vcx, DURATION_BASE + MS);
+    assert_no_frames(vcx);
+}
+
+/// A model of people given as `(id, name)`.
+fn roster(people: &[(&str, &str)]) -> CallBarModel {
+    let mut m = model(&[]);
+    m.participants = people.len() as u32;
+    m.people = people
+        .iter()
+        .map(|(id, name)| CallPerson {
+            id: id.to_string().into(),
+            ..person(name)
+        })
+        .collect();
+    m
+}
+
+#[gpui::test]
+fn a_name_that_resolves_late_animates_nothing(cx: &mut TestAppContext) {
+    let (bar, vcx) = call_bar(cx, Mode::Live, roster(&[("p1", "unknown person")]));
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, roster(&[("p1", "Bob")]), vcx);
+    let bob = bounds(vcx, "call-bar-avatar-0").expect("Bob");
+    assert_eq!(bob.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert!(bounds(vcx, "call-bar-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn two_people_with_one_name_each_pop_and_fade(cx: &mut TestAppContext) {
+    let (bar, vcx) = call_bar(cx, Mode::Live, roster(&[("p1", "Bob")]));
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, roster(&[("p1", "Bob"), ("p2", "Bob")]), vcx);
+    let second = bounds(vcx, "call-bar-avatar-1").expect("second Bob");
+    assert!(second.size.width < metrics::LAYOUT_AVATAR_SM, "{second:?}");
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, roster(&[("p2", "Bob")]), vcx);
+    assert!(bounds(vcx, "call-bar-avatar-leaving-0").is_some());
+    advance(vcx, DURATION_FAST + MS);
+    assert!(bounds(vcx, "call-bar-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn someone_coming_in_from_the_overflow_does_not_pop(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..=MAX_CALL_AVATARS).map(|i| format!("p{i}")).collect();
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (bar, vcx) = call_bar(cx, Mode::Live, model(&all));
+    advance(vcx, DURATION_BASE + MS);
+    set(&bar, model(&all[1..]), vcx);
+    let came_in: &'static str = format!("call-bar-avatar-{}", MAX_CALL_AVATARS - 1).leak();
+    let b = bounds(vcx, came_in).expect("came in");
+    assert_eq!(b.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert!(bounds(vcx, "call-bar-avatar-leaving-0").is_some());
+    advance(vcx, DURATION_FAST + MS);
     assert_no_frames(vcx);
 }
 
@@ -322,6 +378,28 @@ fn the_mini_window_icons_crossfade_then_stop(cx: &mut TestAppContext) {
     assert_no_frames(vcx);
 }
 
+fn mini_icons_swap_at_once(cx: &mut TestAppContext, mode: Mode) {
+    init(cx, mode);
+    let (h, vcx) = host::<CallMini>(cx, mode);
+    let mini = vcx.update(|_, cx| cx.new(|_| CallMini::new(model(&["Ada"]), None)));
+    show(&h, mini.clone(), vcx);
+    mini.update(vcx, |m, cx| m.set_model(muted_and_filming(), false, cx));
+    draw(vcx);
+    assert!(bounds(vcx, "call-mini-mute-fading").is_none());
+    assert!(bounds(vcx, "call-mini-camera-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_mini_window_icons_swap_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    mini_icons_swap_at_once(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_mini_window_icons_swap_at_once_when_frozen(cx: &mut TestAppContext) {
+    mini_icons_swap_at_once(cx, Mode::Frozen);
+}
+
 // The bar above the timeline.
 
 struct Src(WorkspaceState);
@@ -361,6 +439,7 @@ fn live_bar<'a>(
 ) -> (Entity<Src>, &'a mut VisualTestContext) {
     init(cx, mode);
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
+    s.self_user = Some(uid("u1"));
     for (id, name) in [("u1", "Ada"), ("u2", "Bob")] {
         s.members.insert(uid(id), member(id, name));
     }
@@ -428,6 +507,10 @@ fn live_bar_changes_at_once(cx: &mut TestAppContext, mode: Mode) {
     assert_eq!(bob.size.width, metrics::LAYOUT_AVATAR_SM);
     assert_eq!(bounds(vcx, "live-call-bar").unwrap().origin, first.origin);
     assert_no_frames(vcx);
+    call_is(&src, &["u1"], vcx);
+    assert!(bounds(vcx, "live-call-avatar-1").is_none());
+    assert!(bounds(vcx, "live-call-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -438,6 +521,76 @@ fn the_live_bar_changes_at_once_under_reduce_motion(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_live_bar_changes_at_once_when_frozen(cx: &mut TestAppContext) {
     live_bar_changes_at_once(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn your_tile_fades_in_when_you_join(cx: &mut TestAppContext) {
+    let (src, vcx) = live_bar(cx, Mode::Live, Some(&["u2"]));
+    call_is(&src, &["u2", "u1"], vcx);
+    let you = bounds(vcx, "live-call-avatar-1").expect("you");
+    // A fade, not a pop.
+    assert_eq!(you.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert!(bounds(vcx, "live-call-avatar-1-fading").is_some());
+    assert!(frames_requested(vcx) > 0);
+    advance(vcx, DURATION_BASE + MS);
+    assert!(bounds(vcx, "live-call-avatar-1-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn your_tile_fades_in_in_a_call_you_start(cx: &mut TestAppContext) {
+    let (src, vcx) = live_bar(cx, Mode::Live, None);
+    call_is(&src, &["u1"], vcx);
+    assert!(bounds(vcx, "live-call-avatar-0-fading").is_some());
+    advance(vcx, DURATION_BASE + MS);
+    assert!(bounds(vcx, "live-call-avatar-0-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+fn your_tile_is_there_at_once(cx: &mut TestAppContext, mode: Mode) {
+    let (src, vcx) = live_bar(cx, mode, Some(&["u2"]));
+    call_is(&src, &["u2", "u1"], vcx);
+    assert!(bounds(vcx, "live-call-avatar-1").is_some());
+    assert!(bounds(vcx, "live-call-avatar-1-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn your_tile_does_not_fade_under_reduce_motion(cx: &mut TestAppContext) {
+    your_tile_is_there_at_once(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn your_tile_does_not_fade_when_frozen(cx: &mut TestAppContext) {
+    your_tile_is_there_at_once(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn a_live_bar_name_that_resolves_late_animates_nothing(cx: &mut TestAppContext) {
+    let (src, vcx) = live_bar(cx, Mode::Live, Some(&["u3"]));
+    src.update(vcx, |s, cx| {
+        s.0.members.insert(uid("u3"), member("u3", "Cleo"));
+        cx.notify();
+    });
+    draw(vcx);
+    let cleo = bounds(vcx, "live-call-avatar-0").expect("Cleo");
+    assert_eq!(cleo.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert!(bounds(vcx, "live-call-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_live_bar_person_from_the_overflow_does_not_pop(cx: &mut TestAppContext) {
+    let ids: Vec<String> = (0..=MAX_AVATARS).map(|i| format!("p{i}")).collect();
+    let all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let (src, vcx) = live_bar(cx, Mode::Live, Some(&all));
+    call_is(&src, &all[1..], vcx);
+    let came_in: &'static str = format!("live-call-avatar-{}", MAX_AVATARS - 1).leak();
+    let b = bounds(vcx, came_in).expect("came in");
+    assert_eq!(b.size.width, metrics::LAYOUT_AVATAR_SM);
+    assert!(bounds(vcx, "live-call-avatar-leaving-0").is_some());
+    advance(vcx, DURATION_FAST + MS);
+    assert_no_frames(vcx);
 }
 
 // The incoming ring.
