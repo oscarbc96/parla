@@ -14,6 +14,7 @@ use gpui::{
 use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::badge::initials;
+use crate::call_motion::{Marks, Roster, arrive, leave, quiet, slide_down};
 use crate::sidebar::best_name;
 
 /// Most avatars the bar shows before "+N".
@@ -65,6 +66,8 @@ impl LiveCallAction {
 /// One participant avatar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Avatar {
+    /// The participant's user id.
+    pub id: SharedString,
     pub name: SharedString,
     pub initials: SharedString,
 }
@@ -87,6 +90,11 @@ pub struct LiveCallBar<S: LiveCallSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
     tick: Option<Task<()>>,
+    /// Whether a call was drawn last time (`None`: nothing painted yet), so
+    /// only one that starts while you look slides in.
+    was_live: Option<bool>,
+    entrance: Marks<()>,
+    roster: Roster<Avatar>,
     _sub: Subscription,
 }
 
@@ -117,6 +125,9 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
             session,
             conversation,
             tick: None,
+            was_live: None,
+            entrance: Marks::default(),
+            roster: Roster::default(),
             _sub: sub,
         }
     }
@@ -126,6 +137,9 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
         if self.conversation != c {
             self.conversation = c;
             self.tick = None;
+            self.was_live = None;
+            self.entrance.clear();
+            self.roster.reset();
             cx.notify();
         }
     }
@@ -147,6 +161,7 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
                     .map(|n| n.to_string())
                     .unwrap_or_default();
                 Avatar {
+                    id: SharedString::from(u.0.clone()),
                     initials: SharedString::from(initials(&name)),
                     name: SharedString::from(name),
                 }
@@ -216,10 +231,51 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
     }
 }
 
+impl<S: LiveCallSource + 'static> LiveCallBar<S> {
+    /// Marks a call that just started here and who came or went.
+    fn sync_motion(&mut self, v: Option<&BarView>, window: &Window, cx: &mut Context<Self>) {
+        let quiet = quiet(window, cx);
+        let was = self.was_live.replace(v.is_some());
+        let Some(v) = v else {
+            self.entrance.clear();
+            self.roster.reset();
+            return;
+        };
+        if was == Some(false) && !quiet {
+            self.entrance.start(
+                (),
+                (),
+                metrics::DURATION_BASE,
+                |b: &mut Self| &mut b.entrance,
+                cx,
+            );
+        }
+        let s = self.session.read(cx);
+        let own = s.self_user().map(|u| SharedString::from(u.0.clone()));
+        let people = s.live_call(&self.conversation).map_or_else(Vec::new, |h| {
+            h.participants
+                .iter()
+                .enumerate()
+                .map(|(i, u)| (SharedString::from(u.0.clone()), v.avatars.get(i).cloned()))
+                .collect()
+        });
+        self.roster.sync(
+            people,
+            own.as_ref(),
+            was == Some(false),
+            quiet,
+            |b: &mut Self| &mut b.roster.arrived,
+            |b: &mut Self| &mut b.roster.gone,
+            cx,
+        );
+    }
+}
+
 impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = self.view(cx);
         self.sync_timer(view.is_some(), cx);
+        self.sync_motion(view.as_ref(), window, cx);
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
@@ -231,24 +287,46 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         };
         // Overlapping avatar stack: circles ringed in the bar's ground.
         let mut avatars = div().flex().items_center();
+        // The settled avatar; the arriving and leaving ones wrap it.
+        let face = |selector: String, i: usize, a: &Avatar| {
+            div()
+                .id(("live-call-avatar", i))
+                .debug_selector(move || selector)
+                .size(metrics::LAYOUT_AVATAR_SM)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_2()
+                .border_color(colors.elevated_surface_background)
+                .bg(colors.element_selected)
+                .text_size(metrics::FONT_SIZE_3XS)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(a.initials.clone())
+        };
+        let overlap = |i: usize| {
+            if i > 0 {
+                -metrics::SPACE_3
+            } else {
+                metrics::SPACE_0
+            }
+        };
         for (i, a) in v.avatars.iter().enumerate() {
-            avatars = avatars.child(
-                div()
-                    .id(("live-call-avatar", i))
-                    .debug_selector(|| format!("live-call-avatar-{i}"))
-                    .size(metrics::LAYOUT_AVATAR_SM)
-                    .when(i > 0, |d| d.ml(-metrics::SPACE_3))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_2()
-                    .border_color(colors.elevated_surface_background)
-                    .bg(colors.element_selected)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                    .child(a.initials.clone()),
-            );
+            avatars = avatars.child(arrive(
+                face(format!("live-call-avatar-{i}"), i, a),
+                self.roster.arrived.get(&a.id),
+                metrics::LAYOUT_AVATAR_SM,
+                overlap(i),
+                format!("live-call-avatar-{i}-fading"),
+            ));
+        }
+        for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {
+            let i = v.avatars.len() + j;
+            avatars = avatars.child(leave(
+                face(format!("live-call-avatar-leaving-{j}"), i, a),
+                epoch,
+                overlap(i),
+            ));
         }
         let mut bar = div()
             .debug_selector(|| "live-call-bar".to_string())
@@ -319,14 +397,17 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .on_click(cx.listener(|this, _, _, cx| this.join(cx))),
             );
         }
-        div()
+        let root = div()
             .flex()
             .flex_none()
             .flex_col()
             .w_full()
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_3)
-            .child(bar)
-            .into_any_element()
+            .child(bar);
+        match self.entrance.get(&()) {
+            Some((epoch, ())) => slide_down(root, epoch),
+            None => root.into_any_element(),
+        }
     }
 }

@@ -1,11 +1,22 @@
 //! The incoming-live call banner: who is calling (their avatar ringed in the
 //! presence colour), a "Call · ringing" line, a round Decline button and
 //! Join. Pure view; the shell owns the ring and decides when it is shown.
+//!
+//! The banner slides in once and the two rings pulse while it is drawn. The
+//! pulse is a view of its own, so its steps repaint only the rings, and it
+//! goes (with its frames) when the banner does.
 
-use gpui::{App, ClickEvent, IntoElement, Pixels, SharedString, Window, div, prelude::*};
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, IntoElement, Pixels,
+    Render, RenderOnce, SharedString, Window, div, prelude::*,
+};
 use themes::{ActiveTheme, metrics, parla_tokens};
 
+use crate::call_motion::{quiet, slide_down};
 use crate::icon::{Icon, IconName};
+
+/// Steps in one pulse of the rings.
+const STEPS: usize = 12;
 
 /// What the banner shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,18 +41,7 @@ where
     let tokens = parla_tokens(&theme);
     let l = i18n::Translate::localizer(cx);
     // The caller's avatar in their colour, with two fading presence rings
-    // around it (the board's pulse; drawn still, so nothing animates).
-    let pulse = |inset: Pixels, radius: Pixels, strength: f32| {
-        div()
-            .absolute()
-            .top(-inset)
-            .left(-inset)
-            .right(-inset)
-            .bottom(-inset)
-            .rounded(radius)
-            .border_2()
-            .border_color(tokens.presence_active.opacity(strength))
-    };
+    // around it (the board's pulse).
     let avatar = div()
         .debug_selector(|| "ring-avatar".to_string())
         .relative()
@@ -53,8 +53,7 @@ where
             metrics::LAYOUT_AVATAR_RING,
             None,
         ))
-        .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
-        .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
+        .child(Pulse);
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
     // The raised card of the board's incoming-live call ring.
     let card = div()
@@ -173,6 +172,92 @@ where
             .flex()
             .justify_center()
             .px(metrics::SPACE_5)
-            .child(card),
+            .child(SlideIn(card.into_any_element())),
     )
+}
+
+/// The card, sliding in when it first appears. Whether it moves is decided
+/// then: a window that is activated later does not replay it.
+#[derive(IntoElement)]
+struct SlideIn(AnyElement);
+
+impl RenderOnce for SlideIn {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let moves = window.use_keyed_state("ring-slide", cx, |window, cx| !quiet(window, cx));
+        let row = div().flex().justify_center().w_full().child(self.0);
+        if *moves.read(cx) {
+            slide_down(row, 0)
+        } else {
+            row.into_any_element()
+        }
+    }
+}
+
+/// Holds the pulse view for as long as the banner is drawn.
+#[derive(IntoElement)]
+struct Pulse;
+
+impl RenderOnce for Pulse {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let rings = window.use_keyed_state("ring-pulse", cx, |_, _| RingPulse);
+        div().absolute().top_0().left_0().size_full().child(rings)
+    }
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    static PULSE_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the ring pulse has rendered on this thread (tests only).
+#[cfg(feature = "test-support")]
+pub fn ring_pulse_renders() -> usize {
+    PULSE_RENDERS.with(|r| r.get())
+}
+
+/// The two rings around the caller. Still when nothing should move.
+struct RingPulse;
+
+fn rings(color: gpui::Hsla, strength: f32) -> gpui::Div {
+    let ring = |inset: Pixels, radius: Pixels, share: f32| {
+        div()
+            .absolute()
+            .top(-inset)
+            .left(-inset)
+            .right(-inset)
+            .bottom(-inset)
+            .rounded(radius)
+            .border_2()
+            .border_color(color.opacity(share * strength))
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(ring(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
+        .child(ring(metrics::SPACE_4, metrics::RADIUS_XL, 0.22))
+}
+
+impl Render for RingPulse {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "test-support")]
+        PULSE_RENDERS.with(|r| r.set(r.get() + 1));
+        let color = parla_tokens(cx.theme()).presence_active;
+        let root = div().relative().size_full();
+        if quiet(window, cx) {
+            return root.child(rings(color, 1.0));
+        }
+        root.child(
+            div().size_full().child(
+                rings(color, 1.0).with_animation(
+                    "ring-pulse",
+                    Animation::new(metrics::DURATION_TYPING_PULSE)
+                        .repeat()
+                        .with_steps(STEPS),
+                    move |_, t| rings(color, 1.0 - 0.6 * (std::f32::consts::PI * t).sin()),
+                ),
+            ),
+        )
+    }
 }

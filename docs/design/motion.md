@@ -63,9 +63,12 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/nav_stack.rs` (onboarding pages) | horizontal page slide (`base`) | GPUI Base `NavStackState` | `NavMotion::Immediate` |
 | `components/src/caret.rs`, `text_input/caret_view.rs` | caret blink with a `fast` fade | one timer per blink phase, stops when unfocused | caret stays on |
 | `media` (animated GIF and emoji) | frame clock | `media::clock`, `Motion::Frozen` stops it | first frame |
-| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `exit`, `pop`, `presence` | finishes at once |
+| `components/src/motion.rs` | the one reduced-motion check, the presets and the mount wrapper the rows above use (no motion of its own) | `still`, `enter`, `appear`, `exit`, `pop`, `presence` | finishes at once |
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
-| `components/src/ring_banner.rs` | the call ring "pulse" | drawn still | nothing to do |
+| `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the call bar slides down 8 px with a fade, and your own tile fades in (only the bar above the timeline lists you; the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
+| `components/src/call_motion.rs` (both call bars) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
+| `components/src/call_bar.rs`, `call_mini.rs` | mute and camera toggles crossfade their icons (`fast`: the new one with the standard curve, the old one with the exit curve) | `with_animation`, one timer | swaps |
+| `components/src/ring_banner.rs` | the banner slides in (`base`); the two rings pulse while it rings, and the loop goes with the banner | `with_animation`, and `.repeat()` with 12 steps over `typing-pulse` in a view of its own | still rings |
 
 Everything else (popovers, menus, toasts, panels, the sidebar, badges,
 reactions, new messages, the pane split) appears and disappears in one frame.
@@ -79,7 +82,7 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   screenshots and visual baselines) and `cx.reduce_motion()` (the
   `reduce_motion` setting or the OS, set by
   `parla::app_state::apply_reduce_motion`).
-- **Presets.** `components::motion::{enter, exit, pop}` return the
+- **Presets.** `components::motion::{enter, appear, exit, pop}` return the
   `gpui::Animation` with the duration and curve tokens (`pop` overshoots:
   scale only). Use them before hand-building one.
 - **One-shot on a state change: `with_animation`.** Give the element an id
@@ -98,7 +101,9 @@ The rules below are also in the `gpui-pitfalls` skill (section Motion).
   value**, not a timer and a field. It reverses from where it is when the
   target flips mid-way.
 - **Curves.** `with_easing(|t| themes::metrics::cubic_bezier(EASING_STANDARD, t))`;
-  `EASING_POP` only on scale.
+  `EASING_POP` only on scale. One exception: a call avatar pops by its size,
+  because GPUI cannot scale an element yet and the avatar sits in a fixed
+  slot, so nothing around it moves.
 - **No idle work.** No timer, `repeat()` or `request_animation_frame` without
   a state that ends it. A loop (`repeat`) is only allowed while a state holds
   that the user can see (someone types, something loads), and it stops when
@@ -155,10 +160,6 @@ what reduced motion does. Ticket is the group it is filed under.
 | Rows and buttons hover (`controls.rs`, `sidebar.rs`, `list_view.rs`) | hover | soften hover flicker | background crossfades | `fast` standard on enter, instant on leave | instant | PAR-194 |
 | Switches and check boxes (`settings_controls.rs`) | toggle | show the change of state | switch thumb slides; check mark draws | `fast` standard | swaps | PAR-194 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
-| Call join (`live_call_bar.rs`, `call_bar.rs`, `call_card.rs`) | you join | you are in | call bar slides down 8 px plus fade; your tile fades in | `base` standard | appears at once | PAR-195 |
-| Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-195 |
-| Incoming ring (`ring_banner.rs`) | a call rings | draw the eye while it rings | the two rings pulse while ringing (a loop with an end: the ring stops); the banner slides in | pulse at `typing-pulse` length; banner `base` standard | still rings (today's look) | PAR-195 |
-| Mute, camera toggles | toggle | confirm the new state | icon crossfades | `fast` standard | swaps | PAR-195 |
 | Empty states (`timeline.rs` empty channel tile, `aggregate_views.rs`, `drafts_view.rs`, `saved_view.rs`) | first shown | a friendly hello, not a blank | the tile and its text fade in with a 4 px rise, once per mount | `base` standard | appears at once | PAR-196 |
 | "All caught up" (`catch_up.rs`, `catch_up_all.rs`, `threads_view.rs`) | you read the last item | a small celebration | the logo bubble pops once | `base` pop | still logo | PAR-196 |
 | Loading skeleton to content (`load_state.rs`, `thread_panel.rs`, `list_view.rs`) | content arrives | no flash from grey to text | content fades in over the skeleton; the skeleton itself stays still | `fast` standard | swaps | PAR-196 |
@@ -181,7 +182,7 @@ Ordered by delight per effort. PAR-187 comes first because the others use it.
 | PAR-192 | Sending and new messages in the timeline | M |
 | PAR-193 | Panels, sidebar collapse and the pane split | M |
 | PAR-194 | Hover, press and toggle feedback | M |
-| PAR-195 | Calls: join, participants, ring | M |
+| PAR-195 | Calls: join, participants, ring (done) | M |
 | PAR-196 | Empty states, caught up, loading handoff and the tour | S |
 
 Each ticket's PR: test first (end state, reduced motion, no frames after the
