@@ -10,10 +10,26 @@ import { join } from "node:path";
 // only shrink, and a new entry needs a reviewed reason in the pull request.
 const root = join(import.meta.dir, "..");
 const LIST = "scripts/inline-alerts.txt";
-const pattern =
+const banner =
   /error_strip\(|\b(?:danger|warning)_soft\b|Role::Alert\b|FileNotice::Error/g;
+// Error-coloured text: `text_color(..)` naming `status().error`, or a local bound
+// to it. A plain text scan: borders, backgrounds and icon `.color(..)` are not
+// counted, nor is a colour that arrives through a parameter or a field.
+// `[^;()]|\(\)` stays inside one statement, past `theme()` and `status()`.
+const direct = /text_color\((?:[^;()]|\(\))*?\bstatus\(\)\.error\b/g;
+const local =
+  /\blet\s+(?:mut\s+)?(\w+)\s*=(?:[^;()]|\(\))*?\bstatus\(\)\.error\b/g;
 
-export const count = (source: string) => source.match(pattern)?.length ?? 0;
+export function count(source: string): number {
+  const names = [...new Set([...source.matchAll(local)].map((m) => m[1]))];
+  const through = names.length
+    ? new RegExp(`text_color\\(\\s*(?:${names.join("|")})\\s*\\)`, "g")
+    : null;
+  return [banner, direct, through].reduce(
+    (n, p) => n + (p ? (source.match(p)?.length ?? 0) : 0),
+    0,
+  );
+}
 
 function actual(): Map<string, number> {
   const tracked = Buffer.from(
@@ -39,6 +55,18 @@ describe("inline alerts", () => {
     expect(count("div().bg(tokens.danger_soft)")).toBe(1);
     expect(count(".child(error_strip(c, g, &t))")).toBe(1);
     expect(count("Toasts::push(cx, toast)")).toBe(0);
+  });
+
+  test("the pattern sees red text", () => {
+    expect(count("div().text_color(cx.theme().status().error).child(n)")).toBe(1);
+    expect(count(".text_color(\n    theme.status().error,\n)")).toBe(1);
+    // The attach refusal line the timeline drew before it became a toast.
+    expect(
+      count(`let error = cx.theme().status().error;
+        notice.map(|n| div().px_4().text_color(error).child(n))`),
+    ).toBe(1);
+    expect(count("div().border_color(cx.theme().status().error)")).toBe(0);
+    expect(count("let error = theme.status().error; Icon::new(i).color(error)")).toBe(0);
   });
 
   test("no file draws more inline alerts than listed", () => {

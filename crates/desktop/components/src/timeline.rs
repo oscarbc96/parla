@@ -5367,6 +5367,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         )
                     }),
             )
+            .child({
+                let error = cx.theme().status().error;
+                div().text_color(error).child("planted alert")
+            })
             .when_some(detached, |d, text| {
                 let colors = *cx.theme().colors();
                 d.child(

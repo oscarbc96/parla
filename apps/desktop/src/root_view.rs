@@ -712,7 +712,6 @@ pub struct RootView {
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
-    /// A removal that failed, shown above the columns until the next change.
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
