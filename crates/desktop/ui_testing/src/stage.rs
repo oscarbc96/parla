@@ -1224,6 +1224,9 @@ impl Stage {
                 if st.sort_open {
                     p.toggle_sort_menu(cx);
                 }
+                if let Some(prefix) = st.filter_menu {
+                    p.toggle_filter_menu(prefix, window, cx);
+                }
             });
             panel
         });
@@ -2148,6 +2151,9 @@ pub fn capture_frames(
         h.as_f32()
     } else if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
         EDIT_STAGE_HEIGHT
+    } else if s.search.as_ref().is_some_and(|st| st.filter_menu.is_some()) {
+        // Room for the calendar under the date presets.
+        720.0
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT

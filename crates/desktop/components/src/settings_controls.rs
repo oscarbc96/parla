@@ -726,6 +726,9 @@ pub type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The search field on top of a select's list (see [`searchable_select`]).
 struct SelectSearch {
     input: Entity<TextInput>,
+    /// Shown under the rows (a calendar), with the handle around it: Tab
+    /// past the last row walks into it.
+    footer: Option<(FocusHandle, AnyElement)>,
     /// Enter in the field: picks the first visible match, `None` when there is
     /// none.
     first: Option<PickFn>,
@@ -837,7 +840,12 @@ fn select_core(
     let on_dismiss = Rc::new(on_dismiss);
     let field_focus = search.as_ref().map(|s| s.input.focus_handle(cx));
     let first = search.as_ref().and_then(|s| s.first.clone());
+    let footer_focus = search
+        .as_ref()
+        .and_then(|s| s.footer.as_ref())
+        .map(|f| f.0.clone());
     let keys = {
+        let footer_focus = footer_focus.clone();
         let (trigger_focus, focus, on_dismiss, field_focus, first) = (
             trigger_focus.clone(),
             focus.clone(),
@@ -850,6 +858,36 @@ fn select_core(
             let tab = k.key == "tab";
             let forward = k.key == "down" || (tab && !k.modifiers.shift);
             let back = k.key == "up" || (tab && k.modifiers.shift);
+            if let Some(footer) = footer_focus
+                .as_ref()
+                .filter(|f| f.contains_focused(window, cx))
+            {
+                if k.key == "escape" {
+                    on_dismiss(window, cx);
+                    window.focus(&trigger_focus, cx);
+                } else if tab {
+                    if back {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    if !footer.contains_focused(window, cx) {
+                        on_dismiss(window, cx);
+                        window.focus(&trigger_focus, cx);
+                    }
+                } else if !(forward || back) {
+                    return;
+                }
+                cx.stop_propagation();
+                return;
+            }
+            // Tab past the last row goes on into the footer.
+            let into_footer = |window: &mut Window, cx: &mut App| {
+                footer_focus.as_ref().filter(|_| tab && forward).map(|f| {
+                    window.focus(f, cx);
+                    window.focus_next(cx);
+                })
+            };
             if field_focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                 // In the search field: Escape closes, Down and Tab walk into
                 // the options, Enter picks the first match; the rest types.
@@ -860,9 +898,11 @@ fn select_core(
                     match focus.first() {
                         Some(f) => window.focus(f, cx),
                         None if tab => {
-                            on_dismiss(window, cx);
-                            window.focus(&trigger_focus, cx);
-                            return;
+                            if into_footer(window, cx).is_none() {
+                                on_dismiss(window, cx);
+                                window.focus(&trigger_focus, cx);
+                                return;
+                            }
                         }
                         None => {}
                     }
@@ -896,10 +936,13 @@ fn select_core(
                     _ => match focus.get(next) {
                         Some(f) => window.focus(f, cx),
                         None if tab => {
-                            // Past the last option: close and let Tab move on.
-                            on_dismiss(window, cx);
-                            window.focus(&trigger_focus, cx);
-                            return;
+                            // Past the last option: into the footer, else
+                            // close and let Tab move on.
+                            if into_footer(window, cx).is_none() {
+                                on_dismiss(window, cx);
+                                window.focus(&trigger_focus, cx);
+                                return;
+                            }
                         }
                         None => {}
                     },
@@ -933,7 +976,7 @@ fn select_core(
     };
     let selector = format!("{id}-list");
     // A long list (the installed fonts) scrolls inside its popover.
-    let list = match &search {
+    let list = match search {
         None => select_list(options, colors)
             .id(SharedString::from(selector.clone()))
             .overflow_y_scroll()
@@ -979,6 +1022,10 @@ fn select_core(
                         .child(s.input.clone()),
                 )
                 .child(body)
+                .when_some(s.footer, |d, (focus, footer)| {
+                    d.max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT * 1.5)
+                        .child(div().track_focus(&focus).child(footer))
+                })
         }
     };
     root.on_key_down(keys)
@@ -1027,6 +1074,7 @@ pub fn select_with_field(
     height: Pixels,
     rows: Option<Vec<Stateful<Div>>>,
     input: &Entity<TextInput>,
+    footer: Option<(FocusHandle, AnyElement)>,
     first: Option<PickFn>,
     empty: SharedString,
     colors: &ThemeColors,
@@ -1036,6 +1084,7 @@ pub fn select_with_field(
 ) -> Div {
     let search = SelectSearch {
         input: input.clone(),
+        footer,
         first,
         empty,
         border: themes::parla_tokens(cx.theme()).border_control,
@@ -1219,6 +1268,7 @@ pub fn searchable_select(
     let focused = input.focus_handle(cx).is_focused(window);
     let search = SelectSearch {
         input,
+        footer: None,
         first,
         empty: t!(cx, "select-no-matches").into_owned().into(),
         border: themes::parla_tokens(cx.theme()).border_control,
