@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use domain::notify::{Notification, NotifyContext, decide};
-use domain::{ConversationId, Message};
+use domain::{ConversationId, Message, MessageId};
 use futures::StreamExt as _;
 use gpui::{App, Context};
 use i18n::LocalizedText;
@@ -15,11 +15,17 @@ use super::{Input, ProviderEvent, WebSession};
 use crate::notify::{NotifierHandle, PageNotifier, Permission, Shown, tab_title};
 use crate::settings_state::SettingsState;
 
+/// Live messages remembered for the timeline to fade in.
+const ARRIVALS_MAX: usize = 32;
+
 /// What the session keeps for the page's notifier.
 pub(super) struct NotifyState {
     page: Option<Rc<dyn PageNotifier>>,
     /// The live post being reduced, for `MaybeNotify` to read.
     live_post: Option<Message>,
+    /// The last messages that arrived by a live event, oldest first and at
+    /// most [`ARRIVALS_MAX`]: their rows may fade in.
+    arrivals: std::collections::VecDeque<MessageId>,
     /// The title last set, so an unchanged one is not written again.
     title: Option<String>,
     /// The one wake at the end (or start) of the user's pause, with the unix
@@ -32,6 +38,7 @@ impl NotifyState {
         Self {
             page: cx.try_global::<NotifierHandle>().map(|n| n.0.clone()),
             live_post: None,
+            arrivals: Default::default(),
             title: None,
             pause_wake: None,
         }
@@ -52,10 +59,19 @@ impl Drop for NotifyState {
 }
 
 impl WebSession {
+    /// Whether `id` arrived by a live event lately.
+    pub(super) fn is_arrival(&self, id: &MessageId) -> bool {
+        self.notify.arrivals.contains(id)
+    }
+
     /// Before the reducer runs: remembers a live post for `MaybeNotify`.
     pub(super) fn note_live_post(&mut self, input: &Input) {
         if let Input::Provider(ProviderEvent::MessagePosted(m)) = input {
             self.notify.live_post = Some(m.clone());
+            if self.notify.arrivals.len() == ARRIVALS_MAX {
+                self.notify.arrivals.pop_front();
+            }
+            self.notify.arrivals.push_back(m.id.clone());
         }
     }
 
@@ -177,7 +193,7 @@ impl WebSession {
     pub(super) fn maybe_notify(
         &self,
         conversation: &ConversationId,
-        message: &domain::MessageId,
+        message: &MessageId,
         cx: &mut App,
     ) {
         let Some(page) = self.notify.page.as_ref() else {
@@ -231,7 +247,7 @@ impl WebSession {
                 .as_ref()
                 .is_some_and(|root| self.state.thread_started_by_self(conversation, root)),
             thread_followed: m.thread_root.as_ref().is_some_and(|root| {
-                self.state.thread_followed(&domain::MessageId {
+                self.state.thread_followed(&MessageId {
                     conversation: conversation.clone(),
                     ts: root.clone(),
                 })

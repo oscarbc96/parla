@@ -358,6 +358,46 @@ async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppCo
     assert_eq!(renders(&r, cx) - before, 0);
 }
 
+/// GPUI cannot redraw one list row, so the timeline draws each frame of an
+/// arriving row, and none once the row arrived.
+#[gpui::test]
+async fn an_arriving_message_draws_the_timeline_only_while_its_row_moves(cx: &mut TestAppContext) {
+    let (r, cx) = start(cx);
+    // The app follows the host's "Reduce motion"; this test needs motion.
+    cx.update(|_, cx| {
+        components::set_motion(cx, components::Motion::Live);
+        cx.set_reduce_motion(false);
+    });
+    let m = Message::new(mid("C1", "3.000000"), Some(uid("u2")), Arc::from("hello"));
+    r.env.providers[0].push_event(ProviderEvent::MessagePosted(m));
+    settle_until(cx, |cx| r.timeline.read_with(cx, |t, _| t.motions() == 1));
+    // GPUI Fast draws a view inside a list by drawing the list's view, so the
+    // timeline draws once per frame while the row moves, and no longer.
+    let frame = |cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(30));
+        cx.update(|w, cx| {
+            w.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+    };
+    let before = renders(&r, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    let moving = renders(&r, cx) - before;
+    assert!((1..=4).contains(&moving), "a draw per frame, got {moving}");
+    for _ in 0..4 {
+        frame(cx);
+    }
+    let after = renders(&r, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    assert_eq!(renders(&r, cx), after, "nothing draws once the row arrived");
+    r.timeline.read_with(cx, |t, _| assert_eq!(t.motions(), 0));
+}
+
 #[gpui::test]
 async fn a_new_reaction_pops_to_full_size_on_its_row_only(cx: &mut TestAppContext) {
     let (r, cx) = start(cx);

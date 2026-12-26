@@ -20,6 +20,7 @@ impl Render for Host {
         let theme = cx.theme().clone();
         div().child(
             MessageRow {
+                failed_opacity: None,
                 author: "Bob".into(),
                 status: None,
                 org: None,
@@ -92,6 +93,7 @@ impl Render for FailedHost {
         };
         div().child(
             MessageRow {
+                failed_opacity: None,
                 author: "Bob".into(),
                 status: None,
                 org: None,
@@ -410,6 +412,7 @@ impl Render for OrgHost {
         let theme = cx.theme().clone();
         div().child(
             MessageRow {
+                failed_opacity: None,
                 author: "Bob".into(),
                 status: None,
                 org: self.org.clone(),

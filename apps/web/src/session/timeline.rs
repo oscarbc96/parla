@@ -3,6 +3,10 @@
 use super::*;
 
 impl TimelineSource for WebSession {
+    fn arrived_live(&self, id: &MessageId) -> bool {
+        self.is_arrival(id)
+    }
+
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }

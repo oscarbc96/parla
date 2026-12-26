@@ -37,6 +37,7 @@ use crate::rich_text::{
 use crate::snippet;
 use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead, RowLayout, TopEdge};
+use crate::timeline_motion::{Offset, RowPart, Rows, Run};
 use crate::vtt as clip_vtt;
 
 actions!(
@@ -281,6 +282,11 @@ pub trait TimelineSource {
     }
     /// Requests the first history page of `c` again.
     fn retry_history(&mut self, _c: ConversationId, _cx: &mut App) {}
+    /// Whether the message `_id` arrived by a live event, not with a history
+    /// page or a reload: its row may fade in.
+    fn arrived_live(&self, _id: &MessageId) -> bool {
+        false
+    }
     /// The message a jump (search hit, pin, ...) is bringing into view, if any.
     fn jump(&self) -> Option<&MessageId> {
         None
@@ -789,6 +795,17 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Whether the source's queued work is already waiting for the end of
     /// the frame: the rows of one frame hand it over once.
     start_pending: Rc<std::cell::Cell<bool>>,
+    /// The rows in motion, and the pill's run while it slides up.
+    motion: Rows,
+    pill: Option<Run>,
+    /// The pending rows of the last sync, `true` when drawn dimmed: what a
+    /// confirmation or a failure starts from.
+    pending: HashMap<RowKey, bool>,
+    /// The loaded window has been mirrored once: only later changes animate.
+    shown: bool,
+    /// Whether that window was detached from the live tail (`None` until it
+    /// loaded).
+    detached_seen: Option<bool>,
 }
 
 /// Background of a message that mentions the user; the selected surface wins.
@@ -971,6 +988,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
             start_pending: Rc::default(),
+            motion: Rows::default(),
+            pill: None,
+            pending: HashMap::new(),
+            shown: false,
+            detached_seen: None,
         };
         this.sync(cx);
         this.arm_status_wake(cx);
@@ -1256,7 +1278,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.open_marker = Some(before);
         }
         self.session.update(cx, |s, cx| s.mark_unread(id, cx));
+        let divider = self.new_divider_at();
         self.recompute_layout(cx);
+        if self.new_divider_at() != divider {
+            self.start_divider(cx);
+        }
         self.remeasure_all();
         cx.notify();
     }
@@ -2226,6 +2252,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.layout.clear();
         self.top = TopEdge::Loading;
         self.open_marker = None;
+        self.forget_motions();
         self.list.reset(0);
         self.list.set_follow_mode(gpui::FollowMode::Tail);
         self.follow_mode = gpui::FollowMode::Tail;
@@ -3041,8 +3068,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let loaded: HashSet<&MessageId> = self.ids.iter().collect();
             self.previews.retain(|id, _| loaded.contains(id));
         }
-        self.observe_reactions(&old, cx);
+        let loaded = self.observe_reactions(&old, cx);
         self.follow_confirmed(&old, &old_keys);
+        let entered = self.start_motions(&old_keys, loaded, cx);
         if old != self.ids {
             self.drop_gone(cx);
         }
@@ -3065,7 +3093,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let marker_new = marker_was_none && self.open_marker.is_some();
         // Once per window change (the gate above), never per frame. The start
         // of history shows or hides the intro above the first row.
+        let divider = self.new_divider_at();
         let flipped = self.recompute_layout(cx);
+        if entered && divider.is_none() {
+            self.start_divider(cx);
+        }
         // Rows are laid out again only when the window changed or something a
         // row shows did (an edit, a reaction, a delivery state), not on every
         // session notify.
@@ -3074,9 +3106,184 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
+    /// Starts what the change of the window from `old` asks for: a new row at
+    /// the bottom that you sent or that just arrived, a send confirmed or
+    /// failed, and the pill when the window left the live tail. Whether a row
+    /// entered. The first sight of a window (a channel switch, or one loaded
+    /// again) starts nothing, and `loaded` rows never move.
+    fn start_motions(&mut self, old: &[RowKey], loaded: bool, cx: &mut Context<Self>) -> bool {
+        // Read before the list is spliced: where the reader was.
+        let at_bottom = self.list.is_following_tail();
+        let session = self.session.read(cx);
+        let Some(w) = session.window(&self.conversation) else {
+            // Dropped (to the newest messages, lean mode): what loads next is
+            // not new.
+            self.forget_motions();
+            return false;
+        };
+        let (shown, detached, offline) = (self.shown, w.has_more_after(), session.offline());
+        self.shown |= w.is_loaded();
+        self.motion.prune(cx);
+        let was_pending = std::mem::take(&mut self.pending);
+        let old: HashSet<&RowKey> = old.iter().collect();
+        // Rows after the last one known were appended; a window with nothing
+        // in common was replaced.
+        let appended = match self.keys.iter().rposition(|k| old.contains(k)) {
+            Some(last) => last + 1,
+            None if old.is_empty() => 0,
+            None => self.keys.len(),
+        };
+        let mut entered = false;
+        for (ix, (m, key)) in w.messages().iter().zip(&self.keys).enumerate() {
+            if m.state == DeliveryState::Pending {
+                self.pending.insert(key.clone(), !offline);
+            }
+            if !shown || loaded {
+                continue;
+            }
+            if let Some(dimmed) = was_pending.get(key) {
+                match m.state {
+                    DeliveryState::Delivered if *dimmed => {
+                        self.motion.start(key, RowPart::Confirm, cx)
+                    }
+                    DeliveryState::Failed(_) => self.motion.start(key, RowPart::Failed, cx),
+                    _ => {}
+                }
+            } else if ix >= appended && !old.contains(key) {
+                let yours =
+                    m.state == DeliveryState::Pending && m.author.as_ref() == session.self_user();
+                if yours || (at_bottom && !detached && session.arrived_live(&m.id)) {
+                    self.motion.start(key, RowPart::Enter, cx);
+                    entered = true;
+                }
+            }
+        }
+        if w.is_loaded() {
+            if !detached {
+                self.pill = None;
+            } else if self.detached_seen == Some(false) && !crate::motion::still(cx) {
+                self.pill = Some(Run::new(themes::metrics::DURATION_BASE, cx));
+            }
+            self.detached_seen = Some(detached);
+        }
+        entered
+    }
+
+    /// No window is shown: nothing moves, and the next one is seen first.
+    fn forget_motions(&mut self) {
+        self.motion.clear();
+        self.pill = None;
+        self.pending.clear();
+        self.shown = false;
+        self.detached_seen = None;
+    }
+
+    /// The row the "New" divider sits above.
+    fn new_divider_at(&self) -> Option<usize> {
+        self.layout.iter().position(|r| r.lead.new)
+    }
+
+    fn start_divider(&mut self, cx: &App) {
+        if let Some(key) = self.new_divider_at().and_then(|ix| self.keys.get(ix)) {
+            self.motion.start(key, RowPart::Divider, cx);
+        }
+    }
+
+    /// Rows and the pill in motion (test hook).
+    pub fn motions(&self) -> usize {
+        self.motion.len() + usize::from(self.pill.is_some())
+    }
+
+    /// The progress last drawn of `part` on the row of `id` (test hook).
+    pub fn motion_progress(&self, id: &MessageId, part: RowPart) -> Option<f32> {
+        let key = self.keys.get(self.ids.iter().position(|i| i == id)?)?;
+        self.motion.run(key, part).map(Run::drawn)
+    }
+
+    /// The progress last drawn of the pill's slide (test hook).
+    pub fn pill_progress(&self) -> Option<f32> {
+        self.pill.as_ref().map(Run::drawn)
+    }
+
+    fn render_item(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match self.keys.get(ix) {
+            Some(key) if self.motion.running(key, cx) => {
+                let key = key.clone();
+                self.moving_row(ix, &key, window, cx)
+            }
+            _ => self.render_row(ix, window, cx),
+        }
+    }
+
+    /// One frame of a row in motion.
+    fn moving_row(
+        &mut self,
+        ix: usize,
+        key: &RowKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut sample = |part| self.motion.run(key, part).map(|r| r.sample(window, cx));
+        let enter = sample(RowPart::Enter).unwrap_or(1.0);
+        let confirm = sample(RowPart::Confirm).unwrap_or(1.0);
+        let dimmed = crate::message_row::PENDING_OPACITY;
+        let row = self.render_row(ix, window, cx);
+        let row = div()
+            .w_full()
+            .debug_selector(|| "timeline-motion-row".into())
+            .opacity(enter * (dimmed + (1.0 - dimmed) * confirm))
+            .child(row);
+        // The slot stays where the list laid it out; only the paint is lower.
+        div()
+            .w_full()
+            .debug_selector(|| "timeline-motion-slot".into())
+            .child(Offset::new(themes::metrics::SPACE_2 * (1.0 - enter), row))
+            .into_any_element()
+    }
+
+    /// The pill, sliding up while its run lasts.
+    fn pill_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match &self.pill {
+            Some(run) if !run.done(cx) => {
+                let t = run.sample(window, cx);
+                let pill = div().opacity(t).child(self.jump_pill(cx));
+                Offset::new(themes::metrics::SPACE_4 * (1.0 - t), pill).into_any_element()
+            }
+            _ => {
+                self.pill = None;
+                self.jump_pill(cx)
+            }
+        }
+    }
+
+    /// The bar that leads back to the newest messages.
+    fn jump_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let l = i18n::gpui::localizer(cx);
+        let text = t!(l, "timeline-jump-to-latest").into_owned();
+        let colors = *cx.theme().colors();
+        div()
+            .id("timeline-jump-to-latest")
+            .debug_selector(|| "timeline-jump-to-latest".into())
+            .flex_none()
+            .px_3()
+            .py_1()
+            .text_xs()
+            .cursor_pointer()
+            .bg(colors.element_selected)
+            .text_color(colors.text)
+            .child(text)
+            .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+            .into_any_element()
+    }
+
     /// Starts the pill animations for what changed since `old`, the ids shown
-    /// before.
-    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+    /// before. Whether a load changed the window since the last sync.
+    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) -> bool {
         let loads = self
             .src(cx)
             .window(&self.conversation)
@@ -3093,6 +3300,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.background_executor().now(),
             loaded || crate::motion::still(cx),
         );
+        loaded
     }
 
     /// A message the server confirmed has a new id (its ts): the per-message
@@ -3645,13 +3853,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         Some((cards.into_any_element(), replaced))
     }
 
-    fn render_item(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.rendered += 1;
+        // What of this row is fading in, sampled before the row borrows the
+        // session.
+        let (failed_t, divider_t) = {
+            let key = self.keys.get(ix);
+            let mut sample = |part| {
+                key.and_then(|k| self.motion.run(k, part))
+                    .map(|r| r.sample(window, cx))
+            };
+            (sample(RowPart::Failed), sample(RowPart::Divider))
+        };
         if ix == 0 {
             // The oldest loaded message is on screen: the top was reached.
             let view = cx.entity();
@@ -3933,6 +4146,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, &l).into()
         });
         let row = MessageRow {
+            failed_opacity: failed_t,
             rich: Some(inline.unwrap_or_else(|| {
                 let el = render_rich_text(&rich, &rcx);
                 if system_line {
@@ -4591,7 +4805,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             ));
         }
         if lead.new {
-            col = col.child(timeline_dividers::render_new(&l, &theme));
+            let new = timeline_dividers::render_new(&l, &theme);
+            col = col.child(match divider_t {
+                Some(t) => div().w_full().opacity(t).child(new).into_any_element(),
+                None => new,
+            });
         }
         col.child(el).into_any_element()
     }
@@ -5346,10 +5564,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         // The board's timeline ground is `bg.app`: the header and tabs keep the
         // surface, so the two planes read apart (Main board).
         let app_bg = cx.theme().colors().background;
-        let detached = self.is_detached(cx).then(|| {
-            let l = i18n::gpui::localizer(cx);
-            t!(l, "timeline-jump-to-latest").into_owned()
-        });
+        let detached = self.is_detached(cx).then(|| self.pill_element(window, cx));
         // History arrived and holds nothing: say so, instead of a blank pane
         // (a direct message or group shows its intro). Still loading, the pane
         // stays blank.
@@ -5485,23 +5700,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         )
                     }),
             )
-            .when_some(detached, |d, text| {
-                let colors = *cx.theme().colors();
-                d.child(
-                    div()
-                        .id("timeline-jump-to-latest")
-                        .debug_selector(|| "timeline-jump-to-latest".into())
-                        .flex_none()
-                        .px_3()
-                        .py_1()
-                        .text_xs()
-                        .cursor_pointer()
-                        .bg(colors.element_selected)
-                        .text_color(colors.text)
-                        .child(text)
-                        .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx))),
-                )
-            })
+            .children(detached)
             .child(self.render_footer(cx))
             .when_some(self.picker.clone(), |d, p| {
                 // Over the toasts docked below the timeline.
