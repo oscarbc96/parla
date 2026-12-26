@@ -1019,7 +1019,11 @@ fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
 fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
     let (_src, _view, vcx) = setup(cx, n_msgs(40), false, every_capability());
     vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    common::rest(vcx);
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        cx.theme().colors().element_hover
+    });
     let rows: Vec<_> = (0..40)
         .filter_map(|i| {
             let ts = format!("{}.000001", 1_000_000 + i * 600);
@@ -1034,6 +1038,10 @@ fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         vcx.update(|w, cx| w.draw(cx).clear(cx));
         assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0, "{ts}");
+        assert!(
+            common::painted_under(vcx, row.center(), hover),
+            "the pointer is on row {ts}"
+        );
         vcx.executor()
             .advance_clock(themes::metrics::DURATION_FAST / 4);
         vcx.run_until_parked();
@@ -1088,7 +1096,10 @@ fn closing_the_menu_keeps_the_bar(
 
 #[gpui::test]
 fn escape_on_the_menu_keeps_the_hover_bar(cx: &mut TestAppContext) {
-    closing_the_menu_keeps_the_bar(cx, |_, vcx, _| vcx.simulate_keystrokes("escape"));
+    closing_the_menu_keeps_the_bar(cx, |view, vcx, _| {
+        vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+        vcx.simulate_keystrokes("escape")
+    });
 }
 
 #[gpui::test]

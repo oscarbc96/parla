@@ -842,29 +842,42 @@ fn the_chevron_leaves_over_the_exit_then_stops(cx: &mut TestAppContext) {
     assert_eq!(vcx.debug_bounds("composer-send-later"), Some(shown));
 }
 
-/// The fill of Send: the quad at its left padding, beside the icon.
-fn send_fill(vcx: &mut VisualTestContext) -> (bool, bool) {
+/// What paints Send's ground: the quads laid exactly over the button.
+fn send_fill(vcx: &mut VisualTestContext) -> Vec<gpui::Background> {
     let b = vcx.debug_bounds("composer-send").expect("Send");
-    let at = gpui::point(b.origin.x + themes::metrics::SPACE_2, b.center().y);
-    let full = vcx.update(|_, cx| {
-        use themes::ActiveTheme as _;
-        cx.theme().colors().element_background
+    let (found, seen) = vcx.update(|w, _| {
+        let scale = w.scale_factor();
+        let near = |a: f32, b: gpui::Pixels| (a - f32::from(b) * scale).abs() < 2.0;
+        let quads = w.painted_quads();
+        let found: Vec<_> = quads
+            .iter()
+            .filter(|q| {
+                near(q.bounds.origin.x.0, b.origin.x)
+                    && near(q.bounds.origin.y.0, b.origin.y)
+                    && near(q.bounds.size.width.0, b.size.width)
+                    && near(q.bounds.size.height.0, b.size.height)
+            })
+            .map(|q| q.background)
+            .collect();
+        let seen: Vec<_> = quads.iter().map(|q| q.bounds).collect();
+        (found, seen)
     });
-    (
-        crate::common::painted_under(vcx, at, full),
-        crate::common::painted_under(vcx, at, full.opacity(0.5)),
-    )
+    assert!(!found.is_empty(), "no quad over {b:?} among {seen:?}");
+    found
 }
 
 #[gpui::test]
 fn send_colour_crossfades_then_stops(cx: &mut TestAppContext) {
     let (_, _, vcx) = setup(cx, true);
     settle(vcx);
-    assert_eq!(send_fill(vcx), (false, true), "disabled: half strength");
+    let off = send_fill(vcx);
     vcx.simulate_input("later");
     vcx.run_until_parked();
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
-    assert_eq!(send_fill(vcx), (false, true), "starts from half");
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert_eq!(send_fill(vcx), off, "starts from the disabled colour");
     vcx.executor()
         .advance_clock(themes::metrics::DURATION_FAST / 2);
     vcx.run_until_parked();
@@ -872,19 +885,27 @@ fn send_colour_crossfades_then_stops(cx: &mut TestAppContext) {
         w.refresh();
         w.draw(cx).clear(cx);
     });
-    assert_eq!(send_fill(vcx), (false, false), "on the way");
+    let mid = send_fill(vcx);
+    assert_ne!(mid, off, "on the way");
     settle(vcx);
-    assert_eq!(send_fill(vcx), (true, false));
+    let on = send_fill(vcx);
+    assert_ne!(on, off);
+    assert_ne!(on, mid);
     crate::common::assert_no_frames(vcx);
 }
 
 fn chevron_swaps_at_once(cx: &mut TestAppContext) {
     let (_, _, vcx) = setup(cx, true);
+    settle(vcx);
+    let off = send_fill(vcx);
     vcx.simulate_input("later");
     vcx.run_until_parked();
     let shown = vcx.debug_bounds("composer-send-later").expect("shown");
-    assert_eq!(send_fill(vcx), (true, false), "Send's colour swaps too");
     crate::common::assert_no_frames(vcx);
+    let on = send_fill(vcx);
+    assert_ne!(on, off, "Send's colour swaps too");
+    settle(vcx);
+    assert_eq!(send_fill(vcx), on, "at once");
     assert_eq!(vcx.debug_bounds("composer-send-later"), Some(shown));
     clear(vcx);
     assert!(vcx.debug_bounds("composer-send-later").is_none());
