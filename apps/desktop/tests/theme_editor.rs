@@ -264,6 +264,42 @@ fn no_built_in_theme_fails_on_a_translucent_state_colour(cx: &mut TestAppContext
     assert!(failed.is_empty(), "{failed:?}");
 }
 
+/// A translucent `text` is composited over the selection before the ratio.
+#[gpui::test]
+fn selection_contrast_composites_translucent_text(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "X".into());
+    let text = draft.value("text").opacity(0.6);
+    draft.set("text", text);
+    let (group, token) = GROUPS
+        .iter()
+        .flat_map(|g| g.tokens.iter().map(move |t| (g, t)))
+        .find(|(_, t)| t.key == "parla.selection_background")
+        .unwrap();
+    let selection = themes::over(
+        draft.value("parla.selection_background"),
+        draft.value("background"),
+    );
+    let drawn = themes::contrast(selection, themes::over(draft.value("text"), selection));
+    assert_eq!(draft.contrast(group, token), Contrast::Fail(drawn));
+}
+
+/// An unset state colour shows what saving would give, and typing the colour
+/// shown before an edit keeps it.
+#[gpui::test]
+fn unset_state_colours_follow_the_draft(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let old = draft.value("parla.danger_hover");
+    let error = colour("#7b1fa2");
+    draft.set("error", error);
+    same(draft.value("parla.danger_hover"), error.opacity(0.9));
+    assert_eq!(draft.changed_count(), 1);
+    draft.set("parla.danger_hover", old);
+    same(draft.value("parla.danger_hover"), old);
+    same(themes::parla_tokens(&reload(&draft)).danger_hover, old);
+}
+
 // The page.
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
@@ -386,4 +422,30 @@ fn the_editor_lists_the_state_colours() {
     ] {
         assert!(listed.contains(&format!("parla.{key}").as_str()), "{key}");
     }
+}
+
+#[gpui::test]
+fn editing_a_base_colour_updates_the_fields_that_follow_it(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let path = paths.settings.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Appearance)
+    });
+    vcx.run_until_parked();
+    let vcx: &mut VisualTestContext = vcx;
+    click(vcx, "settings-theme-edit");
+    click(vcx, "theme-editor-group-status");
+    draw(vcx);
+    view.update_in(vcx, |v, _, cx| {
+        v.set_theme_editor_hex("error", "#7b1fa2", cx)
+    });
+    draw(vcx);
+    let text = view.read_with(vcx, |v: &SettingsView, cx| {
+        v.theme_editor_hex_text("parla.danger_hover", cx)
+    });
+    let want = themes::to_hex(colour("#7b1fa2").opacity(0.9)).to_uppercase();
+    assert_eq!(text, Some(want));
+    // Refreshing the other fields edits nothing.
+    let meta = view.read_with(vcx, |v: &SettingsView, cx| v.theme_editor_meta(cx));
+    assert!(meta.contains("1 token changed"), "{meta}");
 }

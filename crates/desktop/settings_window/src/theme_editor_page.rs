@@ -86,6 +86,12 @@ impl SettingsView {
         }
     }
 
+    /// The text of the hex field of `key`, when it was made (tests).
+    pub fn theme_editor_hex_text(&self, key: &str, cx: &App) -> Option<String> {
+        let input = self.theme_editor.as_ref()?.inputs.get(key)?;
+        Some(input.read(cx).text().to_string())
+    }
+
     /// Types `text` into the hex field of `key`, as the user would.
     pub fn set_theme_editor_hex(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
         let Some(input) = self.hex_input(key, cx) else {
