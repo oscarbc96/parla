@@ -718,7 +718,10 @@ impl Render for MediaViewer {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(m::LAYOUT_TITLEBAR_BUTTON)
+                    .size(m::text_rows(
+                        m::LAYOUT_TITLEBAR_BUTTON,
+                        &[m::font_size_xs()],
+                    ))
                     .rounded(m::RADIUS_MD)
                     .cursor_pointer()
                     .tab_stop(true)

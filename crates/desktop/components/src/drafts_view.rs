@@ -325,7 +325,10 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                 .flex()
                                 .items_center()
                                 // The board's `.chip`: 26 px, 500 12 px.
-                                .h(LAYOUT_AVATAR_SM)
+                                .h(themes::metrics::text_rows(
+                                    LAYOUT_AVATAR_SM,
+                                    &[themes::metrics::font_size_xs()],
+                                ))
                                 .px(SPACE_5)
                                 .rounded(RADIUS_FULL)
                                 .border_1()

@@ -327,7 +327,10 @@ impl SettingsView {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::LAYOUT_STATUS_PILL)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_STATUS_PILL,
+                    &[metrics::font_size_2xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_FULL)
                 .border_1()
@@ -446,7 +449,10 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_ROW_COMPACT,
+                    &[metrics::font_size_sm()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -588,7 +594,10 @@ impl SettingsView {
             .flex_none()
             .items_center()
             .w(metrics::LAYOUT_THEME_EDITOR_HEX)
-            .h(metrics::LAYOUT_ROW_COMPACT)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_ROW_COMPACT,
+                &[metrics::font_size_xs()],
+            ))
             .px(metrics::SPACE_4)
             .rounded(metrics::RADIUS_SM)
             .border_1()
@@ -670,7 +679,10 @@ impl SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .h(metrics::LAYOUT_STATUS_PILL)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_STATUS_PILL,
+                                &[metrics::font_size_2xs()],
+                            ))
                             .px(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_FULL)
                             .bg(soft)
@@ -770,7 +782,10 @@ impl SettingsView {
                 .items_center()
                 .mx(metrics::SPACE_2)
                 .px(metrics::SPACE_3)
-                .h(metrics::SPACE_7)
+                .h(metrics::text_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_3xs()],
+                ))
                 .rounded(metrics::RADIUS_XS)
                 .overflow_hidden()
                 .whitespace_nowrap()

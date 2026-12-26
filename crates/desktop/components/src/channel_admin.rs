@@ -398,7 +398,10 @@ fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::SPACE_7)
+                .size(metrics::text_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_2xs()],
+                ))
                 .rounded(metrics::RADIUS_FULL)
                 .text_size(metrics::font_size_2xs())
                 .map(|d| {

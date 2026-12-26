@@ -1163,7 +1163,10 @@ fn chip(theme: &Theme) -> gpui::Div {
         .flex()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(metrics::SPACE_8)
+        .h(metrics::text_rows(
+            metrics::SPACE_8,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(tokens.viewer_nav_bg)
@@ -1844,7 +1847,10 @@ fn speed_control(
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_3)
-                        .h(metrics::LAYOUT_MENU_ROW)
+                        .h(metrics::text_rows(
+                            metrics::LAYOUT_MENU_ROW,
+                            &[metrics::font_size_xs()],
+                        ))
                         .px(metrics::SPACE_4)
                         .rounded(metrics::RADIUS_SM)
                         .cursor_pointer()

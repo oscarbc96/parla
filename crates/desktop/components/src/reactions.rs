@@ -115,7 +115,10 @@ pub(crate) fn pills_row<V: 'static>(
             div()
                 .id(("reaction-pill", key * 64 + j))
                 .debug_selector(|| format!("reaction-{}", p.emoji.shortcode))
-                .h(themes::metrics::SPACE_8)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::SPACE_8,
+                    &[themes::metrics::font_size_xs()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .flex()
                 .items_center()

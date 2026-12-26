@@ -330,6 +330,12 @@ impl CodeViewer {
                 v.code_font = font;
                 v.typography = typography;
                 // Line heights and widths follow the font and text size.
+                // Without wrapping the list keeps a pixel offset, so the top
+                // line is put back once the rows have their new height.
+                if !v.wrap {
+                    let top = v.top_line();
+                    v.scroll.scroll_to_item_strict(top, ScrollStrategy::Top);
+                }
                 v.list.remeasure();
                 v.remeasures += 1;
                 cx.notify();

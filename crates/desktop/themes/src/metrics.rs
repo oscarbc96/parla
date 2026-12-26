@@ -227,6 +227,21 @@ pub fn text_lg() -> AbsoluteLength {
     text(FontSize::Heading, 1.125)
 }
 
+/// GPUI's own line height, a multiple of the text size: what text draws at when
+/// its element sets none (not the theme's `line-height.body`).
+// design: allow GPUI's default, not a choice of the design
+pub const LINE_HEIGHT_GPUI: f32 = 1.618;
+
+/// The height of a row that stacks lines of the text `sizes`, none of which
+/// sets a line height: `least`, or their line boxes when those are taller.
+pub fn text_rows(least: Pixels, sizes: &[Pixels]) -> Pixels {
+    let boxes: f32 = sizes
+        .iter()
+        .map(|&size| f32::from(size * LINE_HEIGHT_GPUI).round())
+        .sum();
+    least.max(px(boxes))
+}
+
 /// The height of a row whose text a theme can enlarge: `least`, or one line of
 /// `size` at `line_height` when that is taller.
 pub fn text_row(least: Pixels, size: Pixels, line_height: f32) -> Pixels {

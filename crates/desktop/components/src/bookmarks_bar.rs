@@ -304,7 +304,10 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW,
+                    &[themes::metrics::font_size_xs()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()

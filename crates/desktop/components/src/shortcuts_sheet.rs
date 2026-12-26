@@ -150,7 +150,10 @@ pub fn key_cap(key: SharedString, colors: &themes::ThemeColors, cx: &gpui::App) 
         .items_center()
         .justify_center()
         .min_w(metrics::SPACE_7)
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_2)
         .rounded(metrics::RADIUS_XS)
         .border_1()

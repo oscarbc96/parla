@@ -111,7 +111,10 @@ impl PickerDelegate for CommandDelegate {
             .justify_between()
             .gap(SPACE_5)
             .w_full()
-            .h(SPACE_9)
+            .h(themes::metrics::text_rows(
+                SPACE_9,
+                &[themes::metrics::font_size_md()],
+            ))
             .child(
                 div()
                     .debug_selector(move || format!("command-title-{i}"))

@@ -34,7 +34,7 @@ size; every other step runs from 0.75 to 1.5 times its default, in whole pixels.
 | `xs` | 12 | 9 to 18 |
 | `sm` | 13 | 10 to 20 |
 | `md` | 14 | 10 to 24 |
-| `detail` (code blocks in messages, profile, reminder and recorder details) | 14 | 11 to 21 |
+| `detail` (code blocks and the status glyph in messages, profile, reminder and recorder details) | 14 | 11 to 21 |
 | `lg` | 15 | 11 to 23 |
 | `xl` | 17 | 13 to 26 |
 | `heading` (headings inside a message) | 18 | 14 to 27 |

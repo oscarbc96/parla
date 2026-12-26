@@ -143,6 +143,14 @@ impl CallMini {
     }
 }
 
+/// The height of the mini window's bar.
+pub fn bar_height() -> gpui::Pixels {
+    metrics::text_rows(
+        metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+        &[metrics::font_size_xs()],
+    )
+}
+
 impl Render for CallMini {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
@@ -272,11 +280,7 @@ impl Render for CallMini {
             .items_center()
             .gap(metrics::SPACE_3)
             .w_full()
-            .h(metrics::text_row(
-                metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
-                metrics::font_size_xs(),
-                metrics::line_height_body(),
-            ))
+            .h(bar_height())
             .px(metrics::SPACE_5)
             .bg(tokens.sidebar_background)
             .border_t_1()
@@ -398,7 +402,10 @@ pub fn call_window_tools(
             .flex_none()
             .items_center()
             .gap(metrics::SPACE_2)
-            .h(metrics::SPACE_8)
+            .h(metrics::text_rows(
+                metrics::SPACE_8,
+                &[metrics::font_size_xs()],
+            ))
             .px(metrics::SPACE_3)
             .rounded(metrics::RADIUS_MD)
             .cursor_pointer()

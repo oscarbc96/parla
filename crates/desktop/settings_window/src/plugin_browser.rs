@@ -190,7 +190,10 @@ pub(super) fn capability_chip(chip: &Chip, l: &i18n::Localizer, cx: &gpui::App) 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_3)
         .rounded(metrics::RADIUS_2XS)
         .bg(bg)
@@ -780,7 +783,10 @@ impl SettingsView {
             .flex()
             .flex_none()
             .items_center()
-            .h(metrics::LAYOUT_ICON_BUTTON_SM)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_ICON_BUTTON_SM,
+                &[metrics::font_size_xs()],
+            ))
             .px(metrics::SPACE_5)
             .rounded(metrics::RADIUS_FULL)
             .border_1()

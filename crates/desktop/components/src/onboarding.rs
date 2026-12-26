@@ -900,7 +900,10 @@ impl Render for ProviderPage {
                         div()
                             .flex()
                             .items_center()
-                            .h(metrics::SPACE_7)
+                            .h(metrics::text_rows(
+                                metrics::SPACE_7,
+                                &[metrics::font_size_2xs()],
+                            ))
                             .px(metrics::SPACE_4)
                             .rounded_full()
                             .bg(tokens.bg_sunken)
@@ -981,7 +984,10 @@ impl Render for ProviderPage {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .h(metrics::SPACE_7)
+                                            .h(metrics::text_rows(
+                                                metrics::SPACE_7,
+                                                &[metrics::font_size_2xs()],
+                                            ))
                                             .px(metrics::SPACE_4)
                                             .rounded_full()
                                             .bg(colors.accent_soft)

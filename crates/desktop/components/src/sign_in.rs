@@ -259,7 +259,10 @@ impl SignInScreen {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(themes::metrics::SPACE_7)
+                            .size(themes::metrics::text_rows(
+                                themes::metrics::SPACE_7,
+                                &[themes::metrics::font_size_2xs()],
+                            ))
                             .rounded(themes::metrics::RADIUS_SM)
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)

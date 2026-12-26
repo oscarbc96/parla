@@ -201,7 +201,10 @@ impl PluginInstallDialog {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .h(metrics::LAYOUT_ICON_BUTTON_SM)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_ICON_BUTTON_SM,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_FULL)
                 .bg(ground)
@@ -402,7 +405,10 @@ impl PluginInstallDialog {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .h(metrics::SPACE_7)
+                    .h(metrics::text_rows(
+                        metrics::SPACE_7,
+                        &[metrics::font_size_2xs()],
+                    ))
                     .px(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
                     .bg(ground)

@@ -3376,7 +3376,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -4743,7 +4746,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .aria_label(label.clone())
                 .flex()
                 .items_center()
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()

@@ -1032,7 +1032,10 @@ impl CallBar {
                 .items_center()
                 .justify_between()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_sm()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_SM)
                 .text_size(metrics::font_size_sm())
@@ -1198,7 +1201,10 @@ impl CallBar {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::LAYOUT_CALL_BUTTON)
+                .size(metrics::text_rows(
+                    metrics::LAYOUT_CALL_BUTTON,
+                    &[metrics::font_size_2xl()],
+                ))
                 .rounded(metrics::RADIUS_MD)
                 .text_size(metrics::font_size_2xl())
                 .cursor_pointer()

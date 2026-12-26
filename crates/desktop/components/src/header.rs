@@ -373,7 +373,10 @@ fn text_button_hover(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_MD)
             .text_size(themes::metrics::font_size_sm())
@@ -411,7 +414,10 @@ fn outlined_button(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_HEADER_ACTION)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_HEADER_ACTION,
+                &[themes::metrics::font_size_sm()],
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_CHROME)
             .border_1()
@@ -709,7 +715,10 @@ pub fn conversation_header(
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_STATUS_PILL)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_STATUS_PILL,
+                    &[themes::metrics::font_size_2xs()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_FULL)
                 .bg(tokens.bg_sunken)

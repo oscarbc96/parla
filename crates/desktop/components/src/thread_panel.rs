@@ -786,7 +786,13 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         // buttons'.
                         .pl(themes::metrics::SPACE_6)
                         .pr(themes::metrics::SPACE_5)
-                        .h(themes::metrics::LAYOUT_HEADER)
+                        .h(themes::metrics::text_rows(
+                            themes::metrics::LAYOUT_HEADER,
+                            &[
+                                themes::metrics::font_size_lg(),
+                                themes::metrics::font_size_xs(),
+                            ],
+                        ))
                         .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
                         .border_b_1()

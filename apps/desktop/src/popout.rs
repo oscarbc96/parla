@@ -562,7 +562,10 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                     .flex_none()
                     .items_center()
                     .gap(SPACE_3)
-                    .h(LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::text_rows(
+                        LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_xs()],
+                    ))
                     .min_h(LAYOUT_TITLEBAR_BUTTON)
                     .px(SPACE_4)
                     .py(SPACE_0)

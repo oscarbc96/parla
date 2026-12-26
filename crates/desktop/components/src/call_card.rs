@@ -163,7 +163,10 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)

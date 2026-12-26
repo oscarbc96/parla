@@ -228,9 +228,11 @@ Cada mida té el seu valor predeterminat i el seu interval, en píxels:
 | `xl`      | 17            | 13 a 26  | `6xl`      | 72            | 54 a 108 |
 | `heading` | 18            | 14 a 27  |            |               |          |
 
-`detail` són els blocs de codi dels missatges i els detalls petits dels perfils,
-els recordatoris i la gravadora de veu; `heading` són les capçaleres dins d'un
-missatge. Les files creixen amb el text quan necessita més espai. Una lletra que
+`detail` són els blocs de codi dels missatges, la icona d'estat al costat del
+nom de l'autor i els detalls petits dels perfils, els recordatoris i la
+gravadora de veu; `heading` són les capçaleres dins d'un missatge. Una fila
+creix quan les línies que dibuixa necessiten més espai que l'alçada habitual;
+les files que no fixen un interlineat ignoren `line-height.body`. Una lletra que
 no està instal·lada se substitueix per una del sistema.
 
 Totes les claus són opcionals. Un valor de tipus incorrecte o fora de rang s'ignora.

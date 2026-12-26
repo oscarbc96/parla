@@ -1083,7 +1083,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .debug_selector(move || format!("aggregate-ws-item-{n}"))
                     .role(gpui::Role::MenuItem)
                     .aria_label(name.clone())
-                    .h(m::LAYOUT_MENU_ROW)
+                    .h(m::text_rows(m::LAYOUT_MENU_ROW, &[m::font_size_sm()]))
                     .px(m::SPACE_5)
                     .flex()
                     .items_center()

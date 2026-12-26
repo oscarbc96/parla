@@ -1311,7 +1311,10 @@ impl SettingsView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .h(metrics::SPACE_7)
+                    .h(metrics::text_rows(
+                        metrics::SPACE_7,
+                        &[metrics::font_size_2xs()],
+                    ))
                     .px(metrics::SPACE_3)
                     .rounded(metrics::RADIUS_FULL)
                     .bg(colors.accent_soft)
@@ -2283,7 +2286,10 @@ impl SettingsView {
             // A narrow window wraps the buttons under the field instead of
             // squeezing it to nothing.
             .min_w(metrics::LAYOUT_FIELD_MD)
-            .h(metrics::LAYOUT_INPUT_MIN)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_INPUT_MIN,
+                &[metrics::font_size_md()],
+            ))
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_1)
             .overflow_hidden()

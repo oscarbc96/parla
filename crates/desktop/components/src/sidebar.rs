@@ -188,7 +188,10 @@ impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = parla_tokens(cx.theme());
         div()
-            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_ROW_COMPACT,
+                &[themes::metrics::font_size_md()],
+            ))
             .px(themes::metrics::SPACE_5)
             .flex()
             .items_center()
@@ -2133,7 +2136,10 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .items_center()
                                 .justify_center()
                                 .min_w(themes::metrics::SPACE_7)
-                                .h(themes::metrics::SPACE_7)
+                                .h(themes::metrics::text_rows(
+                                    themes::metrics::SPACE_7,
+                                    &[themes::metrics::font_size_xs()],
+                                ))
                                 .px(themes::metrics::SPACE_3)
                                 .rounded_full()
                                 .bg(status.error)
@@ -2251,7 +2257,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                            .h(themes::metrics::text_rows(
+                                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                                &[themes::metrics::font_size_sm()],
+                            ))
                             .px(themes::metrics::SPACE_5)
                             .rounded(themes::metrics::RADIUS_MD)
                             .cursor_pointer()
@@ -2438,7 +2447,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                     .items_center()
                                     .justify_center()
                                     .min_w(themes::metrics::SPACE_7)
-                                    .h(themes::metrics::SPACE_7)
+                                    .h(themes::metrics::text_rows(
+                                        themes::metrics::SPACE_7,
+                                        &[themes::metrics::font_size_xs()],
+                                    ))
                                     .px(themes::metrics::SPACE_3)
                                     .rounded_full()
                                     .bg(status.error)

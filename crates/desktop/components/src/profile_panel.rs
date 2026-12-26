@@ -824,7 +824,10 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW,
+                    &[themes::metrics::font_size_sm()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .text_size(themes::metrics::font_size_sm())
@@ -1216,7 +1219,10 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .h(themes::metrics::LAYOUT_STATUS_PILL)
+                            .h(themes::metrics::text_rows(
+                                themes::metrics::LAYOUT_STATUS_PILL,
+                                &[themes::metrics::font_size_xs()],
+                            ))
                             .px(themes::metrics::SPACE_4)
                             .rounded_full()
                             .bg(tokens.bg_sunken)

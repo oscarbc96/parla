@@ -659,7 +659,10 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_ROW_COMPACT,
+                        &[metrics::font_size_xs()],
+                    ))
                     .child(
                         div()
                             .flex_1()

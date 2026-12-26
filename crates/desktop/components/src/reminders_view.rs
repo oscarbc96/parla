@@ -925,7 +925,10 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                     div()
                         .id(("reminders-repeat-option", i))
                         .debug_selector(move || format!("reminders-repeat-option-{i}"))
-                        .h(themes::metrics::LAYOUT_MENU_ROW)
+                        .h(themes::metrics::text_rows(
+                            themes::metrics::LAYOUT_MENU_ROW,
+                            &[themes::metrics::font_size_sm()],
+                        ))
                         .px(SPACE_4)
                         .flex()
                         .items_center()
@@ -1186,7 +1189,10 @@ fn snooze_menu<S: RemindersSource + 'static>(
         let mut item = div()
             .id(("reminders-snooze-preset", n * 8 + i))
             .debug_selector(move || format!("reminders-snooze-preset-{i}"))
-            .h(themes::metrics::LAYOUT_MENU_ROW)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_MENU_ROW,
+                &[themes::metrics::font_size_sm()],
+            ))
             .px(SPACE_5)
             .flex()
             .items_center()
@@ -1478,7 +1484,10 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .flex_none()
                                 .items_center()
                                 .gap(SPACE_2)
-                                .h(LAYOUT_STATUS_PILL)
+                                .h(themes::metrics::text_rows(
+                                    LAYOUT_STATUS_PILL,
+                                    &[themes::metrics::font_size_xs()],
+                                ))
                                 .px(SPACE_4)
                                 .rounded(RADIUS_FULL)
                                 .bg(bg)
@@ -1646,7 +1655,10 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                 .flex_none()
                 .items_center()
                 .gap(SPACE_2)
-                .h(LAYOUT_STATUS_PILL)
+                .h(themes::metrics::text_rows(
+                    LAYOUT_STATUS_PILL,
+                    &[themes::metrics::font_size_xs()],
+                ))
                 .px(SPACE_4)
                 .rounded(RADIUS_FULL)
                 .bg(tokens.signal_soft)

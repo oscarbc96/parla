@@ -235,10 +235,12 @@ Cada tamaño tiene su valor predeterminado y su rango, en píxeles:
 | `xl`      | 17             | 13 a 26 | `6xl`      | 72             | 54 a 108 |
 | `heading` | 18             | 14 a 27 |            |                |          |
 
-`detail` son los bloques de código de los mensajes y los detalles pequeños de
-perfiles, recordatorios y la grabadora de voz; `heading` son los encabezados
-dentro de un mensaje. Las filas crecen con su texto cuando necesita más sitio.
-Una fuente que no está instalada se sustituye por una fuente del sistema.
+`detail` son los bloques de código de los mensajes, el icono de estado junto al
+nombre del autor y los detalles pequeños de perfiles, recordatorios y la
+grabadora de voz; `heading` son los encabezados dentro de un mensaje. Una fila
+crece cuando las líneas que dibuja necesitan más sitio que su altura habitual;
+las filas que no fijan un interlineado ignoran `line-height.body`. Una fuente
+que no está instalada se sustituye por una fuente del sistema.
 
 Todas las claves son opcionales. Un valor de tipo incorrecto o fuera de rango se ignora.
 Tu propio ajuste gana al tema: cuando `settings.json` tiene `ui_font_family`,

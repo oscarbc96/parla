@@ -475,7 +475,10 @@ impl StatusDialog {
                     .flex()
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
-                    .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                    .h(themes::metrics::text_rows(
+                        themes::metrics::LAYOUT_ROW_COMPACT,
+                        &[themes::metrics::font_size_md()],
+                    ))
                     .px(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_SM)
                     .cursor_pointer()
@@ -539,7 +542,10 @@ impl Render for StatusDialog {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                .size(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                    &[themes::metrics::font_size_xl()],
+                ))
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
                 .tab_stop(true)

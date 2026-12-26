@@ -202,7 +202,10 @@ fn segment_frame(
     focusable_if(&id, enabled, colors)
         .flex()
         .items_center()
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::font_size_xs())
@@ -239,7 +242,10 @@ pub fn chip(
     focusable(&id, colors)
         .flex()
         .items_center()
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
         .border_1()
@@ -463,7 +469,10 @@ pub fn pill_trigger(
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(PILL_HEIGHT)
+        .h(themes::metrics::text_rows(
+            PILL_HEIGHT,
+            &[themes::metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
         .border_1()
@@ -504,7 +513,10 @@ pub fn filter_trigger(
         .flex()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::LAYOUT_FILTER_BUTTON)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_FILTER_BUTTON,
+            &[metrics::font_size_sm()],
+        ))
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
         .px(metrics::SPACE_5)
@@ -668,7 +680,7 @@ pub fn play_button(
 
 /// A row of `font.size.sm` text, at least `least` tall.
 fn small_text_row(least: Pixels) -> Pixels {
-    metrics::text_row(least, metrics::font_size_sm(), metrics::line_height_body())
+    metrics::text_rows(least, &[metrics::font_size_sm()])
 }
 
 /// One row of an open select list; the current one carries a check mark.
@@ -2008,7 +2020,10 @@ pub fn keyword_chip(
         .flex()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
         .border_1()
@@ -2162,7 +2177,10 @@ pub fn stepper_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(metrics::LAYOUT_ROW_COMPACT)
+        .size(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_md()],
+        ))
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::font_size_md())
         .child(label.into())
@@ -2264,7 +2282,10 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::LAYOUT_STATUS_PILL)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_STATUS_PILL,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)

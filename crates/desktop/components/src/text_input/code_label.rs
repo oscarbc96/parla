@@ -224,7 +224,10 @@ pub(super) fn code_label(
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_MD)
                 .text_size(metrics::font_size_xs())

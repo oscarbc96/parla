@@ -130,7 +130,10 @@ pub fn recent_table(
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_ROW_COMPACT,
+                    &[metrics::font_size_xs()],
+                ))
                 .when(ix > 0, |d| {
                     d.border_t_1().border_color(tokens.border_subtle)
                 })
@@ -486,7 +489,10 @@ impl AuditLogView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .w_full()
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_ROW_COMPACT,
+                        &[metrics::font_size_xs()],
+                    ))
                     .px(metrics::SPACE_6)
                     .text_size(metrics::font_size_xs())
                     .border_b_1()
@@ -520,7 +526,10 @@ impl AuditLogView {
                                     div()
                                         .truncate()
                                         .px(metrics::SPACE_4)
-                                        .h(metrics::SPACE_7)
+                                        .h(metrics::text_rows(
+                                            metrics::SPACE_7,
+                                            &[metrics::font_size_2xs()],
+                                        ))
                                         .flex()
                                         .items_center()
                                         .rounded(metrics::RADIUS_FULL)

@@ -1013,7 +1013,13 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .flex()
             .items_center()
             .gap(themes::metrics::SPACE_5)
-            .h(themes::metrics::LAYOUT_MEMBER_ROW)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_MEMBER_ROW,
+                &[
+                    themes::metrics::font_size_md(),
+                    themes::metrics::font_size_xs(),
+                ],
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_MD)
             .hover(|d| d.bg(colors.element_hover))
@@ -1108,7 +1114,10 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .flex()
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
-                    .h(themes::metrics::LAYOUT_MENU_ROW)
+                    .h(themes::metrics::text_rows(
+                        themes::metrics::LAYOUT_MENU_ROW,
+                        &[themes::metrics::font_size_sm()],
+                    ))
                     .px(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_SM)
                     .text_size(themes::metrics::font_size_sm())

@@ -6010,7 +6010,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_MD)
                 .bg(tokens.bg_sunken)
@@ -6033,7 +6036,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .items_center()
                         .gap(metrics::SPACE_4)
                         .px(metrics::SPACE_4)
-                        .h(metrics::LAYOUT_MENU_ROW)
+                        .h(metrics::text_rows(
+                            metrics::LAYOUT_MENU_ROW,
+                            &[metrics::font_size_xs()],
+                        ))
                         .rounded(metrics::RADIUS_MD)
                         .text_size(metrics::font_size_xs())
                         .text_color(if on {
@@ -6090,7 +6096,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     d.child(
                         div()
                             .px(metrics::SPACE_4)
-                            .h(metrics::LAYOUT_MENU_ROW)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_MENU_ROW,
+                                &[metrics::font_size_xs()],
+                            ))
                             .flex()
                             .items_center()
                             .text_size(metrics::font_size_xs())
@@ -6583,7 +6592,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .h(metrics::LAYOUT_MENU_ROW)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_MENU_ROW,
+                                &[metrics::font_size_xs()],
+                            ))
                             .px(metrics::SPACE_4)
                             .rounded(metrics::RADIUS_MD)
                             .border_1()
@@ -6957,7 +6969,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .items_center()
                 .justify_center()
                 .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_ROW_COMPACT,
+                    &[themes::metrics::font_size_sm()],
+                ))
                 .flex_none()
                 .rounded_sm()
                 .cursor_pointer()

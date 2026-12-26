@@ -70,7 +70,10 @@ impl AppControl {
             .justify_center()
             .gap(metrics::SPACE_3)
             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
-            .h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[metrics::font_size_xs()],
+            ))
             .px(metrics::SPACE_5)
             .rounded(metrics::RADIUS_SM)
             .border_1()

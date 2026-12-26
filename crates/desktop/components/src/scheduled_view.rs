@@ -594,7 +594,10 @@ fn tag(r: &ScheduledRow, theme: &themes::Theme, l: &i18n::Localizer) -> gpui::Di
         .gap(SPACE_2)
         .min_w_0()
         .max_w_full()
-        .h(SPACE_7)
+        .h(themes::metrics::text_rows(
+            SPACE_7,
+            &[themes::metrics::font_size_2xs()],
+        ))
         .px(SPACE_3)
         .rounded(RADIUS_FULL)
         .bg(bg)
@@ -714,7 +717,10 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .flex_none()
                 .items_center()
                 .gap(SPACE_3)
-                .h(LAYOUT_ROW_COMPACT)
+                .h(themes::metrics::text_rows(
+                    LAYOUT_ROW_COMPACT,
+                    &[themes::metrics::font_size_xs()],
+                ))
                 .px(SPACE_5)
                 .rounded(RADIUS_FULL)
                 .bg(colors.accent_soft)

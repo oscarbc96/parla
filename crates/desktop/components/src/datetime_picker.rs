@@ -159,7 +159,10 @@ pub(crate) fn weekday_head(
             div()
                 .flex()
                 .flex_1()
-                .h(themes::metrics::SPACE_7)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::SPACE_7,
+                    &[themes::metrics::font_size_2xs()],
+                ))
                 .items_center()
                 .justify_center()
                 .text_size(themes::metrics::font_size_2xs())

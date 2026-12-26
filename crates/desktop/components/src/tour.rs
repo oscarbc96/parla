@@ -384,7 +384,10 @@ impl Tour {
                         div()
                             .flex()
                             .items_center()
-                            .h(metrics::LAYOUT_ICON_BUTTON_SM)
+                            .h(metrics::text_rows(
+                                metrics::LAYOUT_ICON_BUTTON_SM,
+                                &[metrics::font_size_xs()],
+                            ))
                             .px(metrics::SPACE_4)
                             .rounded_full()
                             .bg(colors.accent_soft)

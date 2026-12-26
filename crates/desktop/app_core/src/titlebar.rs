@@ -129,7 +129,10 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+            .size(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_xl()],
+            ))
             .rounded(themes::metrics::RADIUS_CHROME)
             .text_size(themes::metrics::font_size_xl())
             .text_color(t.sidebar_muted)
@@ -197,7 +200,10 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                     .gap(themes::metrics::SPACE_3)
                     .w_full()
                     .max_w(themes::metrics::LAYOUT_TITLEBAR_SEARCH)
-                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::text_rows(
+                        themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_sm()],
+                    ))
                     .px(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_CHROME)
                     .border_1()

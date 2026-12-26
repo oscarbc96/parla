@@ -219,10 +219,11 @@ Sizes have a default and a range each (default, then range, in pixels):
 | `xl`      | 17      | 13 to 26 | `6xl`      | 72      | 54 to 108 |
 | `heading` | 18      | 14 to 27 |            |         |           |
 
-`detail` is code blocks in messages and the small details of profiles, reminders
-and the voice recorder; `heading` is headings inside a message. Rows grow with
-their text when it needs more room. A font that is not installed falls back to
-a system font.
+`detail` is code blocks in messages, the status glyph next to an author's name,
+and the small details of profiles, reminders and the voice recorder; `heading` is
+headings inside a message. A row grows when the lines it draws need more room
+than its usual height; rows that set no line height ignore `line-height.body`.
+A font that is not installed falls back to a system font.
 
 Every key is optional. A value of the wrong type or out of range is ignored.
 Your own setting wins over the theme: when `settings.json` has `ui_font_family`,

@@ -766,7 +766,10 @@ impl Renderer<'_> {
                 .flex()
                 .flex_none()
                 .items_center()
-                .h(metrics::SPACE_7)
+                .h(metrics::text_rows(
+                    metrics::SPACE_7,
+                    &[metrics::font_size_2xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_FULL)
                 .border_1()

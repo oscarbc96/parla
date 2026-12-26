@@ -435,7 +435,7 @@ impl<S: ListSource> ListView<S> {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
-        let row_h = crate::density::row_height(crate::density::current(cx));
+        let row_h = crate::density::small_row_height(crate::density::current(cx));
         let ncols = self.names.len();
         range
             .filter_map(|ix| {
@@ -757,7 +757,9 @@ impl<S: ListSource> Render for ListView<S> {
                         .role(gpui::Role::Row)
                         .flex()
                         .flex_none()
-                        .h(crate::density::row_height(crate::density::current(cx)))
+                        .h(crate::density::small_row_height(crate::density::current(
+                            cx,
+                        )))
                         .w_full()
                         .bg(tokens.bg_sunken)
                         .border_b_1()

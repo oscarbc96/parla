@@ -644,7 +644,12 @@ impl EmojiPicker {
 
 /// Height of one grid row: a cell and the gap under it.
 fn row_height() -> gpui::Pixels {
-    metrics::LAYOUT_EMOJI_CELL + metrics::SPACE_1
+    cell_height() + metrics::SPACE_1
+}
+
+/// Height of a cell: 34 px, taller when the theme's emoji size needs it.
+fn cell_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_EMOJI_CELL, &[metrics::font_size_2xl()])
 }
 
 /// A row of grid cells with the board's 2 px gaps.
@@ -656,7 +661,7 @@ fn grid_line(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
         .gap(metrics::SPACE_1)
 }
 
-/// One emoji cell: 34 px tall, the selected one on the soft accent with an
+/// One emoji cell: [`cell_height`] tall, the selected one on the soft accent with an
 /// inset accent ring (the board's `.em-grid span.on`).
 fn grid_cell(
     d: gpui::Stateful<gpui::Div>,
@@ -670,7 +675,7 @@ fn grid_cell(
     );
     d.flex_1()
         .min_w_0()
-        .h(metrics::LAYOUT_EMOJI_CELL)
+        .h(cell_height())
         .flex()
         .items_center()
         .justify_center()

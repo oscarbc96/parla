@@ -902,7 +902,10 @@ impl PickerDelegate for SwitchDelegate {
             .items_center()
             .justify_between()
             .gap(SPACE_5)
-            .h(SPACE_9)
+            .h(themes::metrics::text_rows(
+                SPACE_9,
+                &[themes::metrics::font_size_md()],
+            ))
             .child(name)
             .child(side)
             .into_any_element()

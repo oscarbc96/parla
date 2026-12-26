@@ -1063,7 +1063,10 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .justify_center()
                     .gap(themes::metrics::SPACE_3)
                     .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::text_rows(
+                        themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_xs()],
+                    ))
                     .px(themes::metrics::SPACE_5)
                     .rounded(themes::metrics::RADIUS_SM)
                     .border_1()
