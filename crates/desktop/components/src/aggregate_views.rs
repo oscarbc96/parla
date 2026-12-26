@@ -1161,7 +1161,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .pb(m::SPACE_5)
             .bg(colors.background);
         if count == 0 {
-            body = body.child(list_note(empty, colors));
+            let empty = list_note(empty, colors).debug_selector(|| "aggregate-empty".into());
+            body = body.child(crate::motion::hello("aggregate-hello", empty, cx));
         }
         let more = count.saturating_sub(self.shown);
         let hover = colors.element_hover;

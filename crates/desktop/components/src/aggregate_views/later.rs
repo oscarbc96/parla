@@ -207,7 +207,9 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             } else {
                 t!(cx, "saved-empty")
             };
-            list = list.child(list_note(empty.into_owned(), colors));
+            let empty =
+                list_note(empty.into_owned(), colors).debug_selector(|| "later-empty".into());
+            list = list.child(crate::motion::hello("later-hello", empty, cx));
         }
         let mut left = LATER_ROWS;
         for (g, group) in groups.into_iter().enumerate() {

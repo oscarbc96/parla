@@ -767,9 +767,11 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 ));
             }
             Some(rows) if rows.is_empty() => {
-                body = body.child(
+                body = body.child(crate::motion::hello(
+                    "saved-hello",
                     list_note(self.empty_text(cx), colors).debug_selector(|| "saved-empty".into()),
-                );
+                    cx,
+                ));
                 // A client-filtered page can be empty with more behind it.
                 if has_more {
                     body = body.child(self.render_more(colors, cx));

@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::{Mode, assert_hello};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1097,4 +1098,47 @@ fn the_workspace_menu_items_are_named(cx: &mut TestAppContext) {
         common::menu_item_names(vcx),
         ["All workspaces", "Alpha", "Beta"]
     );
+}
+
+fn aggregate_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, Src::default());
+    assert_hello(vcx, "aggregate-empty", mode);
+}
+
+fn later_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, Src::default());
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    assert_hello(vcx, "later-empty", mode);
+}
+
+#[gpui::test]
+fn an_empty_aggregate_says_hello(cx: &mut TestAppContext) {
+    aggregate_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn an_empty_aggregate_says_hello_reduced(cx: &mut TestAppContext) {
+    aggregate_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn an_empty_aggregate_says_hello_frozen(cx: &mut TestAppContext) {
+    aggregate_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_later_aside_says_hello(cx: &mut TestAppContext) {
+    later_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_later_aside_says_hello_reduced(cx: &mut TestAppContext) {
+    later_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_later_aside_says_hello_frozen(cx: &mut TestAppContext) {
+    later_hello(cx, Mode::Frozen);
 }

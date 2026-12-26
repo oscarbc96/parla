@@ -1,4 +1,8 @@
 use crate::common;
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_hello, assert_no_frames, mid_fade,
+    past_base,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -2426,4 +2430,131 @@ fn every_message_menu_item_is_named_by_its_label(cx: &mut TestAppContext) {
     labels.sort();
     assert!(labels.len() > 1, "{labels:?}");
     assert_eq!(common::menu_item_names(vcx), labels);
+}
+
+fn empty_text_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup(cx, vec![], false, all_caps());
+    assert_hello(vcx, "timeline-empty", mode);
+}
+
+fn empty_intro_hello(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (_s, _view, vcx) = setup_in(cx, vec![], false, all_caps(), Some(direct_c1()));
+    assert_hello(vcx, "timeline-intro", mode);
+}
+
+/// The first page replaces the skeleton: it fades in over it, then only the
+/// messages are left.
+fn first_page_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let (src, _view, vcx) = setup_with(cx, all_caps(), None, |_| {});
+    assert!(vcx.debug_bounds("timeline-loading").is_some());
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(3), false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.debug_bounds("timeline-loading").is_some(),
+        mode == Mode::Live,
+        "the skeleton stays under the content while it fades in"
+    );
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert!(vcx.debug_bounds("timeline-row-1000000.000001").is_some());
+    assert_no_frames(vcx);
+}
+
+/// A conversation that was already loaded does not fade in.
+#[gpui::test]
+fn a_loaded_conversation_does_not_fade_in(cx: &mut TestAppContext) {
+    let (_s, _view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_conversation_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_text_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_reduced(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_empty_intro_says_hello_frozen(cx: &mut TestAppContext) {
+    empty_intro_hello(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_first_page_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
+    first_page_handoff(cx, Mode::Frozen);
+}
+
+/// The ground of the timeline pane.
+fn timeline_ground(cx: &gpui::App) -> gpui::Hsla {
+    use themes::ActiveTheme as _;
+    cx.theme().colors().background
+}
+
+/// Loads `ms` into a conversation that shows its skeleton and checks the frame
+/// half way through the fade, then the end.
+fn mid_fade_covers_the_skeleton(
+    cx: &mut TestAppContext,
+    ms: Vec<Message>,
+    conversation: Option<domain::Conversation>,
+) {
+    let (src, _view, vcx) = setup_with(cx, all_caps(), conversation, |_| {});
+    src.update(vcx, |s, cx| {
+        s.load(ms, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    advance(vcx, mid_fade());
+    assert_ground_covers_skeleton(vcx, "timeline-list", timeline_ground);
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("timeline-loading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_first_page_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, n_msgs(3), None);
+}
+
+#[gpui::test]
+fn the_empty_note_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], None);
+}
+
+#[gpui::test]
+fn the_empty_intro_covers_the_skeleton_as_it_fades_in(cx: &mut TestAppContext) {
+    mid_fade_covers_the_skeleton(cx, vec![], Some(direct_c1()));
 }

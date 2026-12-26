@@ -128,10 +128,9 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                 body = body.child(list_note(t!(l, "collections-loading").into_owned(), colors));
             }
             Some(rows) if rows.is_empty() => {
-                body = body.child(
-                    list_note(t!(l, "threads-empty").into_owned(), colors)
-                        .debug_selector(|| "threads-empty".into()),
-                );
+                let empty = list_note(t!(l, "threads-empty").into_owned(), colors)
+                    .debug_selector(|| "threads-empty".into());
+                body = body.child(crate::motion::hello("threads-hello", empty, cx));
             }
             Some(rows) => {
                 for (ix, r) in rows.into_iter().enumerate() {

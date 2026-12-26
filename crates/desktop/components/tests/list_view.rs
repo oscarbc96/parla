@@ -2,6 +2,9 @@
 //! (ascending, descending, none), filters on the text box, and says so when
 //! the list is too large or the read failed (Retry reads again).
 
+use crate::common::{
+    Mode, advance, assert_ground_covers_skeleton, assert_no_frames, mid_fade, past_base,
+};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -20,7 +23,11 @@ struct Src {
     /// The answers to give, one per read; the last one repeats.
     answers: VecDeque<Result<domain::ListDoc, ListError>>,
     reads: Rc<RefCell<usize>>,
+    held: Held,
 }
+
+/// While `.0`, a read is not answered: its callback waits in `.1`.
+type Held = Rc<RefCell<(bool, Option<ListDone>)>>;
 
 impl TimelineSource for Src {
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
@@ -53,6 +60,10 @@ impl ListSource for Src {
         } else {
             self.answers.front().cloned().unwrap()
         };
+        if self.held.borrow().0 {
+            self.held.borrow_mut().1 = Some(done);
+            return;
+        }
         done(a, cx);
     }
 }
@@ -60,6 +71,18 @@ impl ListSource for Src {
 fn open(
     cx: &mut TestAppContext,
     answers: Vec<Result<domain::ListDoc, ListError>>,
+) -> (
+    Entity<ListView<Src>>,
+    Rc<RefCell<usize>>,
+    &mut VisualTestContext,
+) {
+    open_holding(cx, answers, Held::default())
+}
+
+fn open_holding(
+    cx: &mut TestAppContext,
+    answers: Vec<Result<domain::ListDoc, ListError>>,
+    held: Held,
 ) -> (
     Entity<ListView<Src>>,
     Rc<RefCell<usize>>,
@@ -78,6 +101,7 @@ fn open(
         state,
         answers: answers.into(),
         reads: r,
+        held,
     });
     let (view, vcx) =
         cx.add_window_view(move |_w, cx| ListView::new(src, FileId("F1".into()), None, cx));
@@ -222,4 +246,50 @@ fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
     assert!(vcx.debug_bounds("list-error").is_none());
     assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+}
+
+fn list_handoff(cx: &mut TestAppContext, mode: Mode) {
+    mode.apply(cx);
+    let held = Held::default();
+    let (view, _reads, vcx) = open_holding(cx, vec![Ok(sample_list("F1"))], held.clone());
+    advance(vcx, past_base());
+    held.borrow_mut().0 = true;
+    view.update(vcx, |v, cx| v.reload(cx));
+    // The skeleton is drawn while the read waits, then the answer lands.
+    redraw(vcx);
+    assert!(vcx.debug_bounds("list-loading").is_some());
+    let done = held.borrow_mut().1.take().expect("a read waits");
+    vcx.update(|_, cx| done(Ok(sample_list("F1")), cx));
+    redraw(vcx);
+    assert_eq!(
+        vcx.debug_bounds("list-loading").is_some(),
+        mode == Mode::Live,
+        "the skeleton stays under the content while it fades in"
+    );
+    if mode == Mode::Live {
+        advance(vcx, mid_fade());
+        assert_ground_covers_skeleton(vcx, "list-view", |cx| {
+            use themes::ActiveTheme as _;
+            cx.theme().colors().editor_background
+        });
+    }
+    advance(vcx, past_base());
+    assert!(vcx.debug_bounds("list-loading").is_none());
+    assert!(vcx.debug_bounds("list-title").is_some());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Live);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton_reduced(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_list_fades_in_over_the_skeleton_frozen(cx: &mut TestAppContext) {
+    list_handoff(cx, Mode::Frozen);
 }

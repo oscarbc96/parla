@@ -116,3 +116,109 @@ pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
 pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
     assert_eq!(frames_requested(vcx), 0, "frames still requested");
 }
+
+/// How a test window moves: live, or one of the two ways it holds still.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Live,
+    Reduced,
+    Frozen,
+}
+
+impl Mode {
+    /// Call before the view is made.
+    pub fn apply(self, cx: &mut gpui::TestAppContext) {
+        match self {
+            Mode::Live => {}
+            Mode::Reduced => cx.update(|cx| cx.set_reduce_motion(true)),
+            Mode::Frozen => cx.update(|cx| components::set_motion(cx, components::Motion::Frozen)),
+        }
+    }
+}
+
+/// Moves the test clock on by `by` and draws the window from scratch.
+pub fn advance(vcx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    vcx.executor().advance_clock(by);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+/// Past the end of a `base` animation.
+pub fn past_base() -> std::time::Duration {
+    themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1)
+}
+
+fn top_of(vcx: &mut gpui::VisualTestContext, selector: &'static str) -> gpui::Pixels {
+    vcx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .origin
+        .y
+}
+
+/// The hello of an empty view, drawn on its first frame just before the call:
+/// `selector` rises 4 px into place over `base` (live) or is in place at once,
+/// then asks for no frame, and drawing again (a theme change) does not replay.
+pub fn assert_hello(vcx: &mut gpui::VisualTestContext, selector: &'static str, mode: Mode) {
+    let first = top_of(vcx, selector);
+    advance(vcx, past_base());
+    let end = top_of(vcx, selector);
+    let rise = match mode {
+        Mode::Live => themes::metrics::SPACE_2,
+        _ => themes::metrics::SPACE_0,
+    };
+    assert_eq!(first - end, rise, "{selector}");
+    assert_no_frames(vcx);
+    vcx.update(|_, cx| cx.refresh_windows());
+    advance(vcx, std::time::Duration::ZERO);
+    assert_eq!(top_of(vcx, selector), end, "{selector} replayed");
+    assert_no_frames(vcx);
+}
+
+/// Half way through the fade that replaces a skeleton.
+pub fn mid_fade() -> std::time::Duration {
+    themes::metrics::DURATION_FAST / 2
+}
+
+/// Mid-fade, asserts that `pane`'s ground is painted over the still skeleton
+/// at the content's opacity, so only the rest of the skeleton shows through.
+pub fn assert_ground_covers_skeleton(
+    vcx: &mut gpui::VisualTestContext,
+    pane: &'static str,
+    ground: impl FnOnce(&gpui::App) -> gpui::Hsla,
+) {
+    let pane = vcx.debug_bounds(pane).expect("the pane");
+    let avatar = vcx.debug_bounds("skeleton-avatar").expect("the skeleton");
+    let ground = vcx.update(|_, cx| ground(cx));
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // Painted bounds are snapped to device pixels.
+    let at = |q: &gpui::Quad, b: gpui::Bounds<gpui::Pixels>| {
+        let b = b.scale(scale);
+        let near =
+            |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.as_f32() - b.as_f32()).abs() <= 1.0;
+        near(q.bounds.origin.x, b.origin.x)
+            && near(q.bounds.origin.y, b.origin.y)
+            && near(q.bounds.size.width, b.size.width)
+            && near(q.bounds.size.height, b.size.height)
+    };
+    let skeleton = quads
+        .iter()
+        .filter(|q| at(q, avatar))
+        .map(|q| q.order)
+        .max()
+        .expect("the skeleton is painted");
+    let cover = quads
+        .iter()
+        .filter(|q| q.order > skeleton && at(q, pane))
+        .filter_map(|q| q.background.as_solid())
+        .find(|c| (c.h, c.s, c.l) == (ground.h, ground.s, ground.l) && c.a < 1.0)
+        .expect("the ground is painted over the skeleton");
+    let want = themes::metrics::cubic_bezier(themes::metrics::EASING_STANDARD, 0.5);
+    assert!(
+        (cover.a - want * ground.a).abs() < 0.05,
+        "opacity {} mid-fade, want {want}",
+        cover.a
+    );
+}
