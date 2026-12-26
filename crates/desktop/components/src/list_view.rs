@@ -443,6 +443,7 @@ impl<S: ListSource> ListView<S> {
                 let cells = self.cells.get(r)?;
                 let mut row = div()
                     .id(("list-row", ix))
+                    .debug_selector(move || format!("list-row-{ix}"))
                     .role(gpui::Role::Row)
                     .flex()
                     .flex_none()
