@@ -2252,11 +2252,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.layout.clear();
         self.top = TopEdge::Loading;
         self.open_marker = None;
-        self.motion.clear();
-        self.pill = None;
-        self.pending.clear();
-        self.shown = false;
-        self.detached_seen = None;
+        self.forget_motions();
         self.list.reset(0);
         self.list.set_follow_mode(gpui::FollowMode::Tail);
         self.follow_mode = gpui::FollowMode::Tail;
@@ -3072,9 +3068,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let loaded: HashSet<&MessageId> = self.ids.iter().collect();
             self.previews.retain(|id, _| loaded.contains(id));
         }
-        self.observe_reactions(&old, cx);
+        let loaded = self.observe_reactions(&old, cx);
         self.follow_confirmed(&old, &old_keys);
-        let entered = self.start_motions(&old_keys, cx);
+        let entered = self.start_motions(&old_keys, loaded, cx);
         if old != self.ids {
             self.drop_gone(cx);
         }
@@ -3113,12 +3109,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Starts what the change of the window from `old` asks for: a new row at
     /// the bottom that you sent or that just arrived, a send confirmed or
     /// failed, and the pill when the window left the live tail. Whether a row
-    /// entered. The first sight of a window (a channel switch) starts nothing.
-    fn start_motions(&mut self, old: &[RowKey], cx: &mut Context<Self>) -> bool {
+    /// entered. The first sight of a window (a channel switch, or one loaded
+    /// again) starts nothing, and `loaded` rows never move.
+    fn start_motions(&mut self, old: &[RowKey], loaded: bool, cx: &mut Context<Self>) -> bool {
         // Read before the list is spliced: where the reader was.
         let at_bottom = self.list.is_following_tail();
         let session = self.session.read(cx);
         let Some(w) = session.window(&self.conversation) else {
+            // Dropped (to the newest messages, lean mode): what loads next is
+            // not new.
+            self.forget_motions();
             return false;
         };
         let (shown, detached, offline) = (self.shown, w.has_more_after(), session.offline());
@@ -3138,7 +3138,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             if m.state == DeliveryState::Pending {
                 self.pending.insert(key.clone(), !offline);
             }
-            if !shown {
+            if !shown || loaded {
                 continue;
             }
             if let Some(dimmed) = was_pending.get(key) {
@@ -3167,6 +3167,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.detached_seen = Some(detached);
         }
         entered
+    }
+
+    /// No window is shown: nothing moves, and the next one is seen first.
+    fn forget_motions(&mut self) {
+        self.motion.clear();
+        self.pill = None;
+        self.pending.clear();
+        self.shown = false;
+        self.detached_seen = None;
     }
 
     /// The row the "New" divider sits above.
@@ -3273,8 +3282,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Starts the pill animations for what changed since `old`, the ids shown
-    /// before.
-    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+    /// before. Whether a load changed the window since the last sync.
+    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) -> bool {
         let loads = self
             .src(cx)
             .window(&self.conversation)
@@ -3291,6 +3300,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             cx.background_executor().now(),
             loaded || crate::motion::still(cx),
         );
+        loaded
     }
 
     /// A message the server confirmed has a new id (its ts): the per-message

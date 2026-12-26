@@ -358,8 +358,8 @@ async fn collapsing_and_expanding_previews_draws_the_timeline(cx: &mut TestAppCo
     assert_eq!(renders(&r, cx) - before, 0);
 }
 
-/// The arriving row animates in a view of its own: its frames draw that row
-/// alone, not the timeline and its other rows.
+/// GPUI cannot redraw one list row, so the timeline draws each frame of an
+/// arriving row, and none once the row arrived.
 #[gpui::test]
 async fn an_arriving_message_draws_the_timeline_only_while_its_row_moves(cx: &mut TestAppContext) {
     let (r, cx) = start(cx);
