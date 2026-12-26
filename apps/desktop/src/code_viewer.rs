@@ -404,6 +404,8 @@ impl CodeViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Another file: the "Copied" mark was about the one before.
+        components::copy_feedback::clear(&self.copy_key, cx);
         self.gallery = gallery;
         self.fetcher = fetcher;
         self.host = host;

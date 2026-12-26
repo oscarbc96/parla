@@ -913,10 +913,12 @@ fn row(
             .child(value),
     );
     if let Some((text, label)) = copy {
-        let key = SharedString::from(format!("{id}-copy"));
+        let element = SharedString::from(format!("{id}-copy"));
+        // The value is in the key: the mark stays with what it copied.
+        let key = SharedString::from(format!("{id}-copy:{text}"));
         line = line.child(
             div()
-                .id(key.clone())
+                .id(element)
                 .debug_selector(move || format!("{id}-copy"))
                 .cursor_pointer()
                 .text_xs()

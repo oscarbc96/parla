@@ -1115,7 +1115,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 });
             }
         });
-        let scheduled_mark = format!("schedule-{}", cx.entity_id()).into();
+        let scheduled_mark = crate::copy_feedback::schedule_key(&conversation);
         Self {
             session,
             conversation,
@@ -3819,6 +3819,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.detach_external(left, cx);
             }
             self.conversation = c;
+            self.scheduled_mark = crate::copy_feedback::schedule_key(&self.conversation);
             // The line was about the conversation that was left.
             self.typing = None;
             // The draft stored for the conversation that was left is the

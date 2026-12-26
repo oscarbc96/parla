@@ -2662,7 +2662,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.remeasure_all();
         let now = crate::now(cx).to_zoned_datetime(self.remind_zone(cx));
         if let Some(at) = preset.at(&now) {
-            let mark = remind_mark(&id);
+            let mark = crate::copy_feedback::remind_key(&id);
             self.session.update(cx, |s, cx| s.remind_about(id, at, cx));
             crate::copy_feedback::succeed(mark, cx);
         }
@@ -2805,11 +2805,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             MessageAction::ReplyInThread => self.open_thread(id, cx),
             MessageAction::AddReaction => self.open_picker(id, window, cx),
             MessageAction::Save => {
-                let mark = save_mark(&id);
+                let mark = crate::copy_feedback::save_key(&id);
                 self.set_saved(id, true, cx);
                 crate::copy_feedback::succeed(mark, cx);
             }
-            MessageAction::RemoveSaved => self.set_saved(id, false, cx),
+            MessageAction::RemoveSaved => {
+                crate::copy_feedback::clear(&crate::copy_feedback::save_key(&id), cx);
+                self.set_saved(id, false, cx);
+            }
             MessageAction::Pin | MessageAction::Unpin => {
                 self.set_pinned(id, action == MessageAction::Pin, cx)
             }
@@ -3267,7 +3270,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let label: SharedString = t!(l, "message-actions-more").into_owned().into();
         // Formatting the key only while some mark shows keeps the bar cheap.
         let reminded = crate::copy_feedback::pending(cx)
-            .then(|| remind_mark(id))
+            .then(|| crate::copy_feedback::remind_key(id))
             .filter(|key| crate::copy_feedback::is_copied(key, cx));
         let glyph = match &reminded {
             Some(key) => crate::copy_feedback::glyph(
@@ -4594,16 +4597,6 @@ fn hover_bar_width() -> Pixels {
     themes::metrics::LAYOUT_TITLEBAR_BUTTON * 4.0 + themes::metrics::SPACE_1 * 5.0 + px(1.0) * 2.0
 }
 
-/// Where the success mark of saving message `id` shows.
-fn save_mark(id: &MessageId) -> SharedString {
-    format!("save-{}", id.ts.0).into()
-}
-
-/// Where the success mark of a reminder about message `id` shows.
-fn remind_mark(id: &MessageId) -> SharedString {
-    format!("remind-{}", id.ts.0).into()
-}
-
 /// One icon button of the message hover bar: a tab stop with the focus ring,
 /// a tooltip, and its accessible label.
 fn hover_bar_button<S: TimelineSource + 'static>(
@@ -4629,7 +4622,7 @@ fn hover_bar_button<S: TimelineSource + 'static>(
     };
     let saved = (matches!(action, MessageAction::Save | MessageAction::RemoveSaved)
         && crate::copy_feedback::pending(cx))
-    .then(|| save_mark(id))
+    .then(|| crate::copy_feedback::save_key(id))
     .filter(|key| crate::copy_feedback::is_copied(key, cx));
     let button = match &saved {
         Some(key) => {

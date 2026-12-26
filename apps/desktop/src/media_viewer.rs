@@ -254,6 +254,8 @@ impl MediaViewer {
     }
 
     fn shown_changed(&mut self, cx: &mut Context<Self>) {
+        // The "Copied" mark was about the file shown before.
+        components::copy_feedback::clear(&self.copy_key, cx);
         self.view = ViewState::default();
         self.drag = None;
         self.load(cx);

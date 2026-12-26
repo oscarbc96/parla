@@ -13,6 +13,10 @@
 //! The same mark confirms actions that copy nothing ([`succeed`]): save,
 //! remind and schedule.
 //!
+//! A mark belongs to what it confirms: the key names the subject (the
+//! message, the conversation, the copied link), and [`clear`] takes the mark
+//! away when the action is undone or fails.
+//!
 //! Every copy BUTTON goes through [`copy`], [`copy_icon_button`] or
 //! [`label`] with [`live_region`]. The deliberate exceptions, which keep
 //! writing to the clipboard themselves (the source guard test lists them):
@@ -23,6 +27,7 @@
 //! - `plugin_runtime/src/ui.rs` `UiRequest::Copy`: the plugin API, no button;
 //! - `apps/web/src/session/calls.rs` guest link: its own toast.
 
+use domain::{ConversationId, MessageId};
 use gpui::{
     AnimationExt as _, AnyElement, App, ClipboardItem, Div, ElementId, Global, IntoElement as _,
     SharedString, Stateful, Task, div, prelude::*,
@@ -69,6 +74,33 @@ pub fn succeed(key: impl Into<SharedString>, cx: &mut App) {
     // Dropping the earlier task cancels its timer.
     cx.global_mut::<CopyFeedback>().revert = Some(task);
     cx.refresh_windows();
+}
+
+/// Takes the mark of `key` away at once and drops its timer; another key's
+/// mark stays.
+pub fn clear(key: &str, cx: &mut App) {
+    if !is_copied(key, cx) {
+        return;
+    }
+    let g = cx.global_mut::<CopyFeedback>();
+    g.shown = None;
+    g.revert = None;
+    cx.refresh_windows();
+}
+
+/// Where the success mark of saving message `id` shows.
+pub fn save_key(id: &MessageId) -> SharedString {
+    format!("save-{}-{}", id.conversation.0, id.ts.0).into()
+}
+
+/// Where the success mark of a reminder about message `id` shows.
+pub fn remind_key(id: &MessageId) -> SharedString {
+    format!("remind-{}-{}", id.conversation.0, id.ts.0).into()
+}
+
+/// Where the success mark of scheduling a message in `c` shows.
+pub fn schedule_key(c: &ConversationId) -> SharedString {
+    format!("schedule-{}", c.0).into()
 }
 
 fn expire(generation: u64, cx: &mut App) {
