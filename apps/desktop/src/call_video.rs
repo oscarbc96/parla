@@ -263,6 +263,10 @@ impl CallVideoView {
             }
             for (_, k) in &keys {
                 f.set_visible(k, true);
+                // New in this view: a still source sends nothing by itself.
+                if !self.shown.iter().any(|(_, old)| old == k) {
+                    f.repaint(k);
+                }
             }
         }
         let changed = self.shown != keys || self.content != content;

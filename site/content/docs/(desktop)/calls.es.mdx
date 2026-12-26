@@ -141,17 +141,31 @@ principal primero, con su tamaño), su pestaña **Ventana** muestra las
 ventanas abiertas de otras apps por app y título, y su pestaña **Región**
 comparte una parte de una pantalla. Elige una y pulsa
 **Compartir**; **Cancelar**, Escape o un clic fuera cierran el selector sin
-compartir. Dos opciones se aplican a lo compartido:
+compartir. En macOS 14 o posterior cada tarjeta muestra una imagen de su
+pantalla o ventana, actualizada cada par de segundos solo mientras el selector
+está abierto (necesita el permiso de Grabación de pantalla); en los demás
+casos, o sin ese permiso, la tarjeta muestra un icono. Solo las primeras 24 ventanas de la pestaña
+**Ventana** tienen imagen; las demás muestran un icono. Dos opciones se aplican
+a lo compartido:
 
 - **Ocultar las ventanas de Parla al compartir** (activada por defecto, solo
-  pantallas): tus mensajes y notificaciones quedan fuera al compartir una
-  pantalla. Parla nunca muestra sus propias ventanas en la pestaña **Ventana**.
+  pantallas): en macOS tus mensajes y notificaciones quedan fuera al compartir
+  una pantalla o una región. En Windows la opción no tiene efecto al compartir
+  una pantalla o una región, así que las ventanas de Parla se ven. Parla nunca
+  muestra sus propias ventanas en la pestaña **Ventana**.
 - **Mostrar el cursor** (activada por defecto): los demás ven tu puntero.
 
 Mientras compartes, una píldora arriba en la ventana de la llamada dice qué
 compartes, "Estás compartiendo Pantalla 1", con **Detener**. **Detener**, o
 **Compartir pantalla** en el panel de la píldora de llamada, termina lo
-compartido.
+compartido. Mientras nadie más comparte, la vista grande de la ventana de la
+llamada muestra además una vista previa pequeña y de baja frecuencia de lo que
+compartes, sacada de la misma captura. La vista previa se pausa cuando la
+pantalla o región compartida contiene la ventana de la llamada (en Windows,
+siempre que compartes una pantalla o región; en macOS, con **Ocultar las
+ventanas de Parla al compartir** desactivada), para que la ventana no se vea
+dentro de sí misma, y en Linux, donde el diálogo del sistema no dice qué
+elegiste.
 
 #### Compartir una región
 
@@ -179,7 +193,7 @@ un píxel por punto (los bordes se cortan si es más grande que la vista). En la
 ventana de la llamada, **Pantalla completa** hace que la ventana de la llamada
 ocupe toda la pantalla; elígelo otra vez para salir.
 
-El selector muestra nombres, no vistas previas. No hay audio del sistema ni se
+No hay audio del sistema ni se
 puede elegir entre texto y movimiento: Parla comparte una pantalla, una región
 de una pantalla o una ventana, hasta 720p y 5 imágenes por segundo.
 

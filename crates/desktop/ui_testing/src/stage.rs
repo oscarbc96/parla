@@ -2478,7 +2478,8 @@ impl StageVideo {
         let mut images = std::collections::HashMap::new();
         let tiles = model.cameras.iter().chain(model.screen.iter());
         for (i, t) in tiles.enumerate() {
-            if t.id.starts_with("pending:") {
+            // A paused own-share preview has no frames either.
+            if t.id.starts_with("pending:") || (t.id == "own-screen" && !t.camera) {
                 continue;
             }
             let (w, h) = (64u32, 36u32);

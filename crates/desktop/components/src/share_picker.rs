@@ -12,15 +12,17 @@
 //! [`SharePickerModel::region_display`] and opens the
 //! [`crate::RegionOverlay`] on that display (PAR-053). The board's system
 //! audio and Optimise for options are left out: the capture layer cannot
-//! capture sound or change its profile, and the board's thumbnails are drawn
-//! as icons (taking a screenshot of every source costs more than the picker
-//! is worth).
+//! capture sound or change its profile. Each card shows a still of its source
+//! where the host can take one (macOS 14+, refreshed at a low rate while the
+//! picker is open), and an icon otherwise.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    App, Div, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
+    App, Div, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
+    ParentElement as _, RenderImage, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, img, prelude::*,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
@@ -111,6 +113,40 @@ pub enum SharePickerEvent {
     Cancel,
 }
 
+/// A still of a source, taken by the host: packed BGRA,
+/// `width * height * 4` bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShareThumbnail {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// The stills the cards show; equal when they are the same images.
+#[derive(Clone, Default)]
+struct Thumbnails(Vec<(ShareSource, Arc<RenderImage>)>);
+
+impl PartialEq for Thumbnails {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(&other.0)
+                .all(|(a, b)| a.0 == b.0 && a.1.id == b.1.id)
+    }
+}
+
+impl Eq for Thumbnails {}
+
+impl std::fmt::Debug for Thumbnails {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|(s, _)| s))
+            .finish()
+    }
+}
+
 /// The picker's state, kept by the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharePickerModel {
@@ -121,6 +157,7 @@ pub struct SharePickerModel {
     pub selected: Option<ShareSource>,
     pub hide_own: bool,
     pub show_cursor: bool,
+    thumbnails: Thumbnails,
 }
 
 impl Default for SharePickerModel {
@@ -140,6 +177,56 @@ impl SharePickerModel {
             selected: None,
             hide_own: true,
             show_cursor: true,
+            thumbnails: Thumbnails::default(),
+        }
+    }
+
+    /// The still shown for `source`, when one was taken.
+    pub fn thumbnail(&self, source: ShareSource) -> Option<&Arc<RenderImage>> {
+        self.thumbnails
+            .0
+            .iter()
+            .find(|(s, _)| *s == source)
+            .map(|(_, i)| i)
+    }
+
+    /// Stores new stills and hands back the ones they replace, for the host
+    /// to release.
+    pub fn set_thumbnails(
+        &mut self,
+        stills: Vec<(ShareSource, Arc<RenderImage>)>,
+    ) -> Vec<Arc<RenderImage>> {
+        let mut replaced = Vec::new();
+        for (source, image) in stills {
+            match self.thumbnails.0.iter_mut().find(|(s, _)| *s == source) {
+                Some(slot) => replaced.push(std::mem::replace(&mut slot.1, image)),
+                None => self.thumbnails.0.push((source, image)),
+            }
+        }
+        replaced
+    }
+
+    /// Removes every still, for the host to release.
+    pub fn take_thumbnails(&mut self) -> Vec<Arc<RenderImage>> {
+        std::mem::take(&mut self.thumbnails.0)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect()
+    }
+
+    /// The sources the current tab lists, in listed order.
+    pub fn tab_sources(&self) -> Vec<ShareSource> {
+        match self.tab {
+            ShareTab::Screen | ShareTab::Region => self
+                .displays
+                .iter()
+                .map(|d| ShareSource::Display(d.id))
+                .collect(),
+            ShareTab::Window => self
+                .windows
+                .iter()
+                .map(|w| ShareSource::Window(w.id))
+                .collect(),
         }
     }
 
@@ -370,7 +457,7 @@ pub fn share_picker(
         &colors,
     ));
 
-    // One source: an icon in a sunken frame, its name and detail, and the
+    // One source: its still (or an icon) in a sunken frame, its name and detail, and the
     // check while chosen.
     let card = |i: usize,
                 source: ShareSource,
@@ -385,12 +472,14 @@ pub fn share_picker(
             ShareSource::Region { .. } => SharedString::from(format!("share-region-{i}")),
         };
         let selector = id.to_string();
+        let still = model.thumbnail(source);
         let thumb = div()
             .flex()
             .items_center()
             .justify_center()
             .w_full()
-            .h(if tall {
+            .overflow_hidden()
+            .h(if tall || still.is_some() {
                 metrics::SPACE_12
             } else {
                 metrics::SPACE_10
@@ -398,8 +487,22 @@ pub fn share_picker(
             .rounded(metrics::RADIUS_SM)
             .border_1()
             .border_color(tokens.border_subtle)
-            .bg(tokens.bg_sunken)
-            .child(
+            .bg(tokens.bg_sunken);
+        let thumb = match still {
+            Some(image) => {
+                let selector = format!("{selector}-thumbnail");
+                thumb.child(
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .size_full()
+                        .child(
+                            img(image.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
+                )
+            }
+            None => thumb.child(
                 Icon::new(icon)
                     .size(if tall {
                         metrics::ICON_SIZE_2XL
@@ -407,7 +510,8 @@ pub fn share_picker(
                         metrics::ICON_SIZE_XL
                     })
                     .color(colors.text_muted),
-            );
+            ),
+        };
         let label = div()
             .flex()
             .items_center()

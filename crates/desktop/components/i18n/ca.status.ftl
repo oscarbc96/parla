@@ -281,6 +281,7 @@ call-bar-title = Trucada amb { $name }
 call-bar-title-empty = Trucada
 call-video-speaking = { $name }, parlant
 call-video-screen-of = Pantalla de { $name }
+call-share-preview-paused = Previsualització en pausa perquè aquesta finestra no es vegi dins d'ella mateixa
 call-video-more = +{ $count } més
 call-layout-grid = Vista de graella
 call-layout-speaker = Vista d'orador

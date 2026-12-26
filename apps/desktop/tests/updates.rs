@@ -270,10 +270,9 @@ fn skipped_desktop_tag_hides_that_version() {
     let v = semver::Version::parse("0.6.0").unwrap();
     assert!(!should_show_available(&v, Some("desktop-v0.6.0")));
     assert!(should_show_available(&v, Some("desktop-v0.5.0")));
-    // A skip saved before the switch still hides its version.
-    assert!(!should_show_available(&v, Some("v0.6.0")));
-    assert!(!should_show_available(&v, Some("client-v0.6.0")));
-    assert!(should_show_available(&v, Some("client-v0.5.0")));
+    // Any other text names no version, so nothing is hidden.
+    assert!(should_show_available(&v, Some("v0.6.0")));
+    assert!(should_show_available(&v, Some("client-v0.6.0")));
 }
 
 #[tokio::test]

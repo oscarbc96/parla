@@ -281,6 +281,7 @@ call-bar-title = Call with { $name }
 call-bar-title-empty = Call
 call-video-speaking = { $name }, speaking
 call-video-screen-of = { $name }'s screen
+call-share-preview-paused = Preview paused so this window does not show inside itself
 call-video-more = +{ $count } more
 call-layout-grid = Grid view
 call-layout-speaker = Speaker view

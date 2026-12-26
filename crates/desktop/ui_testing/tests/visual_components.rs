@@ -950,6 +950,15 @@ fn call_share_presenting_region() {
 }
 
 #[test]
+fn call_share_presenting_paused() {
+    run("call_share_presenting_paused", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_mini_window() {
     run("call_mini_window", || StageOptions {
         call_mini: true,
