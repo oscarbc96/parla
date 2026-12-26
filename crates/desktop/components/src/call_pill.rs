@@ -23,7 +23,7 @@ use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
     DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, speaking_ring, until_next_second,
+    danger_hover, danger_soft_hover, device_row, muted_ground, speaking_ring, until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -450,7 +450,7 @@ impl CallPill {
                        event: CallBarEvent,
                        closes: bool| {
             let (bg, fg) = if alert {
-                (tokens.danger_soft, error)
+                (muted_ground(&tokens), error)
             } else if on == Some(true) {
                 (colors.element_selected, colors.text)
             } else {
@@ -869,12 +869,12 @@ impl Render for CallPill {
                 let (icon, bg, fg, over, edge) = if *muted {
                     (
                         IconName::MicOff,
-                        tokens.danger_soft,
+                        muted_ground(&tokens),
                         error,
                         // The soft ground stays under the icon (a tint of the
                         // error colour has no contrast on the dark title bar):
                         // an edge shows the hover.
-                        tokens.danger_soft,
+                        muted_ground(&tokens),
                         error,
                     )
                 } else {

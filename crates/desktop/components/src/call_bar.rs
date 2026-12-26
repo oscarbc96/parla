@@ -509,6 +509,13 @@ pub(crate) fn call_mark_ground(mark: Hsla) -> Hsla {
     mark.opacity(0.16)
 }
 
+/// The ground of a control that is off (the muted microphone), under an icon
+/// in the error colour. A control's state, not an alert.
+// design: allow a return type, not a colour literal
+pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
+    tokens.danger_soft
+}
+
 /// The fill of a soft red control under the pointer.
 // design: allow a return type, not a colour literal
 pub(crate) fn danger_soft_hover(error: Hsla) -> Hsla {
@@ -1378,7 +1385,7 @@ impl Render for CallBar {
             |id: &'static str, icon: IconName, label: String, toggled: Option<bool>, look: Look| {
                 let colors = theme_colors;
                 let (bg, fg) = match look {
-                    Look::Soft => (tokens.danger_soft, error),
+                    Look::Soft => (muted_ground(&tokens), error),
                     Look::Neutral if toggled == Some(true) => {
                         (tokens.sidebar_active, tokens.sidebar_text_strong)
                     }
