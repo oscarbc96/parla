@@ -684,6 +684,9 @@ pub struct RootView {
     sidebar_drag: Option<DragPreview>,
     /// The width the side panel's edge drag previews; `None` when none runs.
     panel_drag: Option<gpui::Pixels>,
+    /// The side panel as last drawn (its session, view and width), kept so it
+    /// can slide out after it closed; dropped once it has.
+    panel_exit: Option<(gpui::EntityId, gpui::AnyView, gpui::Pixels)>,
     sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
@@ -863,6 +866,7 @@ impl RootView {
             sidebar_grab: themes::metrics::SPACE_0,
             sidebar_drag: None,
             panel_drag: None,
+            panel_exit: None,
             sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
@@ -7263,6 +7267,25 @@ impl Render for RootView {
         // The live width: the drag in progress counts, a closed sidebar is 0.
         let sidebar_now = self.sidebar_now(cx);
         let sidebar_w = sidebar_now.shown(window.viewport_size().width, self.sidebar_reserved());
+        // Closing and opening slide over `base`; a drag of the edge, a resize
+        // or another width applies at once, so only how open it is moves.
+        let sidebar_open = sidebar_w > themes::metrics::SPACE_0;
+        let sidebar_full = if sidebar_open {
+            sidebar_w
+        } else {
+            let mut open = sidebar_now;
+            open.reopen();
+            open.shown(window.viewport_size().width, self.sidebar_reserved())
+        };
+        let sidebar_openness = components::motion::openness(
+            "sidebar-openness",
+            sidebar_open,
+            self.sidebar_drag.is_some(),
+            window,
+            cx,
+        );
+        let sidebar_anim = sidebar_full * sidebar_openness;
+        let sidebar_moving = sidebar_anim != sidebar_w;
         if let Some(a) = &self.aggregate {
             // The Later aside's room depends on the sidebar as drawn.
             a.view
@@ -7270,18 +7293,31 @@ impl Render for RootView {
         }
         let sidebar = div()
             .debug_selector(|| "workspace-sidebar".into())
-            .w(sidebar_w)
+            .w(sidebar_anim)
             .h_full()
             .bg(tokens.sidebar_background)
             .text_color(tokens.sidebar_text)
             .border_r_1()
-            .border_color(tokens.sidebar_border)
-            .child(titlebar::body(
+            .border_color(tokens.sidebar_border);
+        let body = titlebar::body(
+            div()
+                .size_full()
+                .children(self.ready.as_ref().map(|r| r.sidebar.clone())),
+        );
+        // Sliding, the contents keep their width (less the border) and are
+        // clipped, not reflowed.
+        let sidebar = if sidebar_moving {
+            sidebar.flex_none().overflow_hidden().child(
                 div()
-                    .size_full()
-                    .children(self.ready.as_ref().map(|r| r.sidebar.clone())),
-            ));
-        let sidebar = (sidebar_w > themes::metrics::SPACE_0).then(|| {
+                    .debug_selector(|| "sidebar-content".into())
+                    .w(sidebar_full - px(1.0))
+                    .h_full()
+                    .child(body),
+            )
+        } else {
+            sidebar.child(body)
+        };
+        let sidebar = (sidebar_anim > themes::metrics::SPACE_0).then(|| {
             if tour_shown {
                 self.tour_targets
                     .track(components::tour::TourPart::Sidebar, sidebar)
@@ -7298,7 +7334,9 @@ impl Render for RootView {
                     dragging: self.sidebar_drag.is_some(),
                 },
                 &self.sidebar_labels,
-                components::sidebar_handle::handle_left(themes::metrics::LAYOUT_RAIL + sidebar_w),
+                components::sidebar_handle::handle_left(
+                    themes::metrics::LAYOUT_RAIL + sidebar_anim,
+                ),
                 cx,
                 move |action, window, cx| {
                     let width = window.viewport_size().width;
@@ -7306,6 +7344,121 @@ impl Render for RootView {
                 },
             )
         };
+        if let Some(panel) = self.search_panel() {
+            // The context pane takes only what the hits can spare.
+            let beside = if self.has_sized_panel() {
+                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
+            } else {
+                themes::metrics::SPACE_0
+            };
+            let avail =
+                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
+            let width = components::search_context_width(avail);
+            panel.update(cx, |p, _| p.set_context_width(width));
+        }
+        let side: Option<gpui::AnyView> = if self.aggregate.is_some() {
+            None
+        } else {
+            self.ready
+                .as_ref()
+                .and_then(|r| r.right.as_ref())
+                .map(|p| match p {
+                    RightPanel::Profile(p) => p.panel.clone().into(),
+                    RightPanel::Group(p) => p.panel.clone().into(),
+                    RightPanel::Details(p) => p.panel.clone().into(),
+                    RightPanel::Thread(p) => p.panel.clone().into(),
+                    RightPanel::Plugin(p) => p.panel.clone().into(),
+                })
+        };
+        let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
+        // The panel slides in from the right by its width and out again. Keyed
+        // by the session, so another workspace's panel does not slide.
+        let session = self.ready.as_ref().map(|r| r.session.entity_id());
+        let panel_open = side.is_some();
+        // A plugin's panel does not slide: its view can move to a window of
+        // its own, so it must not stay drawn here once it has left.
+        let plugin = self
+            .ready
+            .as_ref()
+            .is_some_and(|r| matches!(r.right, Some(RightPanel::Plugin(_))));
+        if plugin {
+            self.panel_exit = None;
+        }
+        let nothing_to_slide = !panel_open && self.panel_exit.is_none();
+        let openness = components::motion::openness(
+            gpui::ElementId::NamedInteger("side-panel".into(), session.map_or(0, |id| id.as_u64())),
+            panel_open,
+            plugin || nothing_to_slide || self.aggregate.is_some() || self.panel_drag.is_some(),
+            window,
+            cx,
+        );
+        let shown_panel = match (side, session) {
+            (Some(view), Some(session)) => {
+                if !plugin {
+                    self.panel_exit = Some((session, view.clone(), panel_w));
+                }
+                Some((view, panel_w))
+            }
+            _ => {
+                let exit = self.panel_exit.as_ref();
+                let leaving = exit
+                    .filter(|(s, ..)| openness > 0.0 && Some(*s) == session)
+                    .map(|(_, view, width)| (view.clone(), *width));
+                if leaving.is_none() {
+                    self.panel_exit = None;
+                }
+                leaving
+            }
+        };
+        let panel_target = if panel_open { panel_w } else { px(0.0) };
+        let panel_anim = shown_panel
+            .as_ref()
+            .map_or(px(0.0), |(_, width)| *width * openness);
+        let panel_moving = panel_anim != panel_target;
+        let panel_handle = (self.has_sized_panel() && !panel_moving).then(|| {
+            let me = cx.entity();
+            components::sidebar_handle::panel_handle(
+                panel_w,
+                self.panel_drag.is_some(),
+                &self.sidebar_labels,
+                components::sidebar_handle::handle_left(window.viewport_size().width - panel_w),
+                cx,
+                move |action, window, cx| {
+                    let width = window.viewport_size().width;
+                    me.update(cx, |this, cx| this.panel_handle_action(action, width, cx))
+                },
+            )
+        });
+        // Empty until a thread, search or profile opens: the timeline takes the width.
+        let panel = shown_panel.map(|(view, width)| {
+            let panel = div()
+                .debug_selector(|| "side-panel".into())
+                .flex_none()
+                .w(panel_anim)
+                .h_full()
+                .bg(colors.panel_background)
+                .border_l_1()
+                .border_color(colors.border);
+            let body = titlebar::body(div().size_full().child(view));
+            if openness < 1.0 {
+                // Laid out at its final width and clipped, fading in.
+                panel.overflow_hidden().child(
+                    div()
+                        .flex_none()
+                        .w(width - px(1.0))
+                        .h_full()
+                        .opacity(openness)
+                        .child(body),
+                )
+            } else {
+                panel.child(body)
+            }
+        });
+        // While either side slides, the centre is laid out once at the width it
+        // ends with and clipped, so the timeline does not reflow every frame.
+        let moving_to = (sidebar_moving || panel_moving).then(|| {
+            window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - panel_target
+        });
         let center = div()
             .flex()
             .flex_1()
@@ -7313,14 +7466,28 @@ impl Render for RootView {
             .h_full()
             .bg(colors.editor_background)
             .relative()
-            .child(titlebar::body(match &self.aggregate {
-                Some(a) => a
-                    .view
-                    .clone()
-                    .cached(gpui::StyleRefinement::default().size_full())
-                    .into_any_element(),
-                None => self.center(window, cx),
-            }))
+            .debug_selector(|| "center-pane".into())
+            .map(|d| {
+                let body = titlebar::body(match &self.aggregate {
+                    Some(a) => a
+                        .view
+                        .clone()
+                        .cached(gpui::StyleRefinement::default().size_full())
+                        .into_any_element(),
+                    None => self.center(window, cx),
+                });
+                match moving_to {
+                    Some(width) => d.overflow_hidden().child(
+                        div()
+                            .debug_selector(|| "center-content".into())
+                            .flex_none()
+                            .w(width)
+                            .h_full()
+                            .child(body),
+                    ),
+                    None => d.child(body),
+                }
+            })
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(), |d| {
@@ -7339,60 +7506,6 @@ impl Render for RootView {
                         )
                     }),
             );
-        if let Some(panel) = self.search_panel() {
-            // The context pane takes only what the hits can spare.
-            let beside = if self.has_sized_panel() {
-                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
-            } else {
-                themes::metrics::SPACE_0
-            };
-            let avail =
-                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
-            let width = components::search_context_width(avail);
-            panel.update(cx, |p, _| p.set_context_width(width));
-        }
-        let side: Option<AnyElement> = if self.aggregate.is_some() {
-            None
-        } else {
-            self.ready
-                .as_ref()
-                .and_then(|r| r.right.as_ref())
-                .map(|p| match p {
-                    RightPanel::Profile(p) => p.panel.clone().into_any_element(),
-                    RightPanel::Group(p) => p.panel.clone().into_any_element(),
-                    RightPanel::Details(p) => p.panel.clone().into_any_element(),
-                    RightPanel::Thread(p) => p.panel.clone().into_any_element(),
-                    RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
-                })
-        };
-        let panel_w = self.panel_shown(window.viewport_size().width, sidebar_w, cx);
-        let panel_handle = self.has_sized_panel().then(|| {
-            let me = cx.entity();
-            components::sidebar_handle::panel_handle(
-                panel_w,
-                self.panel_drag.is_some(),
-                &self.sidebar_labels,
-                components::sidebar_handle::handle_left(window.viewport_size().width - panel_w),
-                cx,
-                move |action, window, cx| {
-                    let width = window.viewport_size().width;
-                    me.update(cx, |this, cx| this.panel_handle_action(action, width, cx))
-                },
-            )
-        });
-        // Empty until a thread, search or profile opens: the timeline takes the width.
-        let panel = side.map(|p| {
-            div()
-                .debug_selector(|| "side-panel".into())
-                .flex_none()
-                .w(panel_w)
-                .h_full()
-                .bg(colors.panel_background)
-                .border_l_1()
-                .border_color(colors.border)
-                .child(titlebar::body(div().size_full().child(p)))
-        });
-
         let titlebar_bar =
             cfg!(target_os = "macos").then(|| titlebar::bar(self.titlebar_actions(cx), cx));
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);

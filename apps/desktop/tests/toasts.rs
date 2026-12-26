@@ -30,6 +30,8 @@ fn window_in<'a>(
     let paths = ConfigPaths::at(dir);
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
+        // Panels and the sidebar move at once here; motion_panels tests them.
+        cx.set_reduce_motion(true);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
@@ -234,6 +236,8 @@ async fn copy_link_in_a_popout_toasts_in_the_popout(cx: &mut TestAppContext) {
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
+        // Panels and the sidebar move at once here; motion_panels tests them.
+        cx.set_reduce_motion(true);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     let w = support::workspaces(cx, &e);

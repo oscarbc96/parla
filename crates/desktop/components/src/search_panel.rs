@@ -585,6 +585,8 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     asked: Option<Option<MessageId>>,
     /// Width of the context pane, `None` when the window has no room for it.
     context_width: Option<gpui::Pixels>,
+    /// The context pane's last drawn width, for its slide out.
+    context_last: gpui::Pixels,
     /// The provider's link to the hit in context (Copy link), read with it.
     preview_link: Option<String>,
     /// The user closed the context pane; it comes back for another hit.
@@ -676,6 +678,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             preview_where: SharedString::default(),
             asked: None,
             context_width: Some(themes::metrics::LAYOUT_DETAIL_PANEL),
+            context_last: themes::metrics::LAYOUT_DETAIL_PANEL,
             preview_link: None,
             context_closed: false,
             sort: SearchSort::default(),
@@ -1805,10 +1808,33 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 .child(self.render_sort(window, cx));
         }
         // Kept while a non-message hit is selected, so the width never jumps.
-        let preview = self
-            .context_width
-            .filter(|_| self.context_shown())
-            .map(|w| self.render_preview(w, cx));
+        // It slides in from the right by its width and out again; no room for
+        // it takes it away at once.
+        let open = self.context_width.filter(|_| self.context_shown());
+        if let Some(width) = open {
+            self.context_last = width;
+        }
+        let openness = crate::motion::openness(
+            gpui::ElementId::NamedInteger("search-context".into(), cx.entity_id().as_u64()),
+            open.is_some(),
+            self.context_width.is_none(),
+            window,
+            cx,
+        );
+        let width = self.context_last;
+        let preview = (open.is_some() || openness > 0.0).then(|| {
+            let preview = self.render_preview(width, cx);
+            let slot = div()
+                .debug_selector(|| "search-context".into())
+                .flex_none()
+                .w(width * openness)
+                .h_full();
+            if openness < 1.0 {
+                slot.overflow_hidden().child(preview.opacity(openness))
+            } else {
+                slot.child(preview)
+            }
+        });
         let list = div()
             .flex()
             .flex_col()
