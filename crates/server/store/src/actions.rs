@@ -73,13 +73,14 @@ impl Tx<'_> {
                 outcome,
                 ids
             ])?;
+        let cursor = ActionCursor {
+            epoch: org.epoch,
+            seq: u(seq),
+            id: Some(id.clone()),
+        };
         let record = ActionRecord {
             id,
-            cursor: ActionCursor {
-                epoch: org.epoch,
-                seq: u(seq),
-                id: Some(id.clone()),
-            },
+            cursor,
             org: org.id,
             time: self.now,
             action,
