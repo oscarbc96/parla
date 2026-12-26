@@ -28,6 +28,7 @@ pub struct MemoryStorage {
     value: RefCell<Option<String>>,
     unavailable: Cell<bool>,
     loader: RefCell<Option<String>>,
+    loader_writes: Cell<usize>,
 }
 
 impl MemoryStorage {
@@ -38,6 +39,7 @@ impl MemoryStorage {
             value: RefCell::new(None),
             unavailable: Cell::new(true),
             loader: RefCell::new(None),
+            loader_writes: Cell::new(0),
         }
     }
 
@@ -49,6 +51,11 @@ impl MemoryStorage {
     /// The stored loader colours.
     pub fn loader(&self) -> Option<String> {
         self.loader.borrow().clone()
+    }
+
+    /// How often the loader colours were written.
+    pub fn loader_writes(&self) -> usize {
+        self.loader_writes.get()
     }
 }
 
@@ -72,6 +79,7 @@ impl SettingsStorage for MemoryStorage {
         if self.unavailable.get() {
             return false;
         }
+        self.loader_writes.set(self.loader_writes.get() + 1);
         *self.loader.borrow_mut() = Some(value.to_owned());
         true
     }
