@@ -627,6 +627,76 @@ fn browsing_conversations_does_not_pile_up_layout_nodes(cx: &mut TestAppContext)
     );
 }
 
+/// Going back to a conversation left a moment ago shows its rows as they were:
+/// their layout nodes went with the switch (see the test above), so they are
+/// laid out again. The two conversations have rows at the same timestamps with
+/// texts of other lengths, so a row of one laid out as the other's shows.
+#[gpui::test]
+fn going_back_to_a_conversation_shows_its_rows_as_before(cx: &mut TestAppContext) {
+    fn messages(conversation: &str, words: impl Fn(usize) -> usize) -> Vec<Message> {
+        (0..60)
+            .map(|i| {
+                let ts = format!("{}.000001", 1_000_000 + i * 600);
+                let mut x = msg(conversation, &ts, &"word ".repeat(words(i)));
+                x.author = Some(uid("u2"));
+                x
+            })
+            .collect()
+    }
+    type Rows = Vec<(usize, gpui::Bounds<gpui::Pixels>)>;
+    fn shown(vcx: &mut gpui::VisualTestContext) -> (Rows, Vec<String>) {
+        let rows = (0..60)
+            .filter_map(|i| {
+                let row = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
+                Some((i, vcx.debug_bounds(row.leak())?))
+            })
+            .collect();
+        (rows, vcx.update(|w, _| w.painted_sprites()))
+    }
+
+    let first = messages("C1", |i| 1 + (i % 4) * 120);
+    let second = messages("C2", |i| 1 + ((i + 1) % 3) * 200);
+    let (src, view, vcx) = setup(cx, first, false, all_caps());
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::HistoryLoaded {
+                conversation: cid("C2"),
+                page: HistoryPage {
+                    messages: second,
+                    has_more: false,
+                    thread_read: None,
+                },
+            },
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+
+    let first = shown(vcx);
+    let heights: std::collections::HashSet<_> = first
+        .0
+        .iter()
+        .map(|(_, b)| f32::from(b.size.height) as i32)
+        .collect();
+    assert!(heights.len() > 1, "rows of several heights: {:?}", first.0);
+    assert_eq!(first.0.last().unwrap().0, 59, "the newest row is shown");
+
+    view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    let second = shown(vcx);
+    assert_ne!(first.0, second.0, "the conversations have other rows");
+
+    for _ in 0..3 {
+        view.update(vcx, |v, cx| v.set_conversation(cid("C1"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), first, "back in the first conversation");
+        view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), second, "back in the second conversation");
+    }
+}
+
 #[gpui::test]
 fn capabilities_gate_edit_delete(cx: &mut TestAppContext) {
     let mine = m("2000000.000001", "u1");
