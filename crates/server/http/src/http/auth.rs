@@ -1201,6 +1201,7 @@ async fn require_admin(st: &AppState, auth: &Authed, w: &str) -> ApiResult<()> {
 /// Admins invite anyone. Other members invite plain members when the
 /// workspace's `invite_workspace` policy lets them.
 async fn invite_gate(st: &AppState, auth: &Authed, w: &str, role: &str) -> ApiResult<()> {
+    let admin = auth.has_scope("admin");
     let wrole = workspace_role(st, auth, w).await?;
     if matches!(wrole.as_str(), "owner" | "admin") {
         if role == "admin" && wrole != "owner" {
@@ -1213,7 +1214,7 @@ async fn invite_gate(st: &AppState, auth: &Authed, w: &str, role: &str) -> ApiRe
     }
     let (ws, u) = (w.to_owned(), auth.user().to_owned());
     let p = st
-        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u))
+        .read(&auth.org, move |s| sql(s).policies_of(&ws, &u, admin))
         .await?;
     if !p.can("invite_workspace") {
         return Err(ApiError::new(

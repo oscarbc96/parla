@@ -50,6 +50,13 @@ fn authorize(client: &str, redirect: &str, scope: &str, f: &Flow) -> String {
 
 /// Signs in and returns the browser with the consent page.
 async fn to_consent(srv: &TestServer, login: &str, path: &str) -> (Browser, Page) {
+    let (b, p) = past_sign_in(srv, login, path).await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    (b, p)
+}
+
+/// Signs in and returns the browser with the page that follows.
+async fn past_sign_in(srv: &TestServer, login: &str, path: &str) -> (Browser, Page) {
     let mut b = Browser::new(srv);
     let p = b.get(path).await;
     assert_eq!(p.status, 200, "{}", p.body);
@@ -65,7 +72,6 @@ async fn to_consent(srv: &TestServer, login: &str, path: &str) -> (Browser, Page
         .await;
     assert_eq!(p.status, 303, "{}", p.body);
     let p = b.follow(&p.location()).await;
-    assert_eq!(p.status, 200, "{}", p.body);
     (b, p)
 }
 
@@ -2037,38 +2043,128 @@ async fn an_integrations_bot_gets_no_tokens_minted_by_people() {
     assert!(matches!(r.status, 403 | 404), "rotate: {}", r.status);
 }
 
-#[tokio::test]
-async fn only_an_admin_or_the_installer_reinstalls_and_only_an_admin_widens() {
+/// A server where members install, with a registered app: its id and secret.
+async fn members_install() -> (TestServer, String, String) {
     let srv = int_server().await;
-    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let a = srv.client("alice").await;
     a.set_perm("install_integrations", "members").await;
     let c = register(
         &a,
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    let id = c["id"].as_str().unwrap().to_owned();
-    let secret = c["client_secret"].as_str().unwrap().to_owned();
-    let go = |who: &'static str, scope: &'static str| {
-        let (srv, id, secret) = (&srv, id.clone(), secret.clone());
-        async move {
-            let f = flow();
-            let (mut br, page) = to_consent(srv, who, &authorize(&id, CB, scope, &f)).await;
-            let q = approve(&mut br, &page).await;
-            exchange_with(srv, &id, &secret, &q["code"], &f, &[]).await
-        }
-    };
-    // Alice (admin) installs; bob may not take the installation over.
-    let first = go("alice", test_support::sc::READ_SCOPE).await;
+    let text = |k: &str| c[k].as_str().unwrap().to_owned();
+    let (id, secret) = (text("id"), text("client_secret"));
+    (srv, id, secret)
+}
+
+/// `login` approves the app on the consent page and the app exchanges the code.
+async fn install_as(
+    srv: &TestServer,
+    login: &str,
+    (id, secret): (&str, &str),
+    scope: &str,
+) -> common::http::Resp {
+    let f = flow();
+    let (mut br, page) = to_consent(srv, login, &authorize(id, CB, scope, &f)).await;
+    let q = approve(&mut br, &page).await;
+    exchange_with(srv, id, secret, &q["code"], &f, &[]).await
+}
+
+/// `login` cannot approve the app that somebody else installed: the page
+/// says what to do instead of asking, and names nobody.
+async fn refused_on_the_page(srv: &TestServer, login: &str, id: &str, installer: &str) {
+    let f = flow();
+    let path = authorize(id, CB, test_support::sc::READ_SCOPE, &f);
+    let (_, page) = past_sign_in(srv, login, &path).await;
+    assert_eq!(page.status, 403, "{login}: {}", page.body);
+    assert!(
+        !page.body.contains("value=\"allow\""),
+        "{login}: nothing to approve: {}",
+        page.body
+    );
+    for word in ["already installed", "uninstall", "admin"] {
+        assert!(page.body.contains(word), "{login}, {word}: {}", page.body);
+    }
+    let who = srv.client(installer).await.bootstrap().await;
+    let name = &who
+        .members
+        .iter()
+        .find(|m| m.id == who.self_id)
+        .expect("the installer")
+        .display_name;
+    assert!(!page.body.contains(name.as_str()), "{}", page.body);
+}
+
+#[tokio::test]
+async fn only_the_installer_reinstalls_and_an_admin_widens_their_own() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "alice", app, test_support::sc::READ_SCOPE).await;
     first.expect(200);
     let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
-    assert_eq!(go("bob", test_support::sc::READ_SCOPE).await.status, 400);
+    refused_on_the_page(&srv, "bob", &id, "alice").await;
     bot.get("/v1/session").await.expect(200);
     // The installer may reinstall; an admin may widen.
-    go("alice", test_support::sc::READ_WRITE_SCOPE)
+    install_as(&srv, "alice", app, test_support::sc::READ_WRITE_SCOPE)
         .await
         .expect(200);
-    let _ = b;
+}
+
+#[tokio::test]
+async fn an_admin_does_not_take_over_an_install_from_the_consent_page() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let first = first.json();
+    let bot = Client::new(&srv.base, first["access_token"].as_str().unwrap()).await;
+    refused_on_the_page(&srv, "alice", &id, "bob").await;
+    bot.get("/v1/session").await.expect(200);
+    // With the scope the administrator uninstalls it, and installs a new one.
+    let a = srv.client("alice").await;
+    let rest = format!("/integrations/{}", first["installation"].as_str().unwrap());
+    a.wdelete(&rest).await.expect(204);
+    let own = install_as(&srv, "alice", app, test_support::sc::READ_SCOPE).await;
+    own.expect(200);
+    assert_ne!(own.json()["bot"], first["bot"], "a new bot");
+}
+
+#[tokio::test]
+async fn an_approval_from_a_page_shown_before_another_install_does_not_replace_it() {
+    let (srv, id, secret) = members_install().await;
+    let app = (id.as_str(), secret.as_str());
+    // Alice opens the page, Bob installs, then Alice approves.
+    let f = flow();
+    let path = authorize(&id, CB, test_support::sc::READ_SCOPE, &f);
+    let (mut br, page) = to_consent(&srv, "alice", &path).await;
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
+    let p = br
+        .post(
+            "/oauth/continue",
+            &[("csrf", &page.csrf()), ("action", "allow")],
+        )
+        .await;
+    assert_eq!(p.status, 403, "{}", p.body);
+    bot.get("/v1/session").await.expect(200);
+}
+
+#[tokio::test]
+async fn a_code_approved_before_another_install_does_not_replace_it() {
+    let (srv, id, secret) = members_install().await;
+    let f = flow();
+    let path = authorize(&id, CB, test_support::sc::READ_SCOPE, &f);
+    let (mut br, page) = to_consent(&srv, "alice", &path).await;
+    let q = approve(&mut br, &page).await;
+    let app = (id.as_str(), secret.as_str());
+    let first = install_as(&srv, "bob", app, test_support::sc::READ_SCOPE).await;
+    first.expect(200);
+    let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
+    let r = exchange_with(&srv, &id, &secret, &q["code"], &f, &[]).await;
+    assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(&r.body));
+    bot.get("/v1/session").await.expect(200);
 }
 
 #[tokio::test]

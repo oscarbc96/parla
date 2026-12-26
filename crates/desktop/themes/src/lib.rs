@@ -29,7 +29,7 @@ pub use model::{
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
-pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
+pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
 
 /// Name of the built-in light theme.
 pub const DEFAULT_LIGHT: &str = settings::DEFAULT_LIGHT_THEME;
@@ -142,13 +142,15 @@ pub fn rendered_names(cx: &App, sel: &ThemeSelection) -> (String, String) {
 
 /// The background of an avatar of `hue` (0 to 1) in `theme`. The built-in
 /// high contrast themes darken it so `avatar_text` reads at 7:1 on every hue.
+/// A theme file sets `parla.avatar_saturation` and `parla.avatar_lightness`.
 pub fn avatar_fill(hue: f32, theme: &Theme) -> gpui::Hsla {
-    let lightness = if theme.kind() == ThemeKind::HighContrast {
-        0.22
-    } else {
-        0.38
-    };
-    gpui::hsla(hue, 0.45, lightness, 1.0)
+    let own = theme.parla_overrides();
+    parla_tokens::avatar_colour(
+        hue,
+        own.avatar_saturation,
+        own.avatar_lightness,
+        theme.kind() == ThemeKind::HighContrast,
+    )
 }
 
 /// Why a theme selection could not be honoured exactly.

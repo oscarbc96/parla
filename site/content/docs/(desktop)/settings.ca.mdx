@@ -175,6 +175,35 @@ copia a `themes/` el fitxer de tema que triïs i el carrega. Les targetes diuen
 **Integrat** o **Teu**. Tria'ls a Paràmetres, Aparença, o defineix `theme.light`
 i `theme.dark` a `settings.json` amb el `name` del tema.
 
+Un fitxer de tema també pot definir els accents. Aquestes claus van a `style`,
+al costat de les claus de color:
+
+| Clau               | Valor                                                           |
+| ------------------ | --------------------------------------------------------------- |
+| `accents.ember`    | Color de l'accent Ember                                         |
+| `accents.amber`    | Color de l'accent Amber                                         |
+| `accents.coral`    | Color de l'accent Coral                                         |
+| `accents.ink`      | Color de l'accent Ink                                           |
+| `accents.on_light` | Primer color de text sobre un accent (blanc per defecte)        |
+| `accents.on_dark`  | Segon color de text sobre un accent (gairebé negre per defecte) |
+| `accents.wash`     | Intensitat del fons suau de l'accent, de 0 a 1                  |
+| `accents.tint`     | Intensitat de l'accent en una fila seleccionada, de 0 a 1       |
+
+Dins de l'objecte `parla`, `avatar_saturation` i `avatar_lightness` (de 0 a 1)
+defineixen el color dels avatars amb inicials; el to continua sortint del nom.
+
+El text sobre un farciment d'accent sempre es llegeix a 4,5:1 o més: Parla fa
+servir el color de text dels dos que es llegeixi millor, o negre o blanc si cap
+no n'hi ha prou. On el text del mateix tema es llegeix a 4,5:1, `accents.wash` i
+`accents.tint` es redueixen fins que hi continuï sent així a sobre. On ja es
+llegeix pitjor, mai no superen les intensitats de Parla. Cap dels dos no baixa de
+0,05, perquè es vegi la fila seleccionada, tret que això en fes il·legible el
+text: llavors mana la llegibilitat. Si les teves claus d'accent fan
+il·legible el text d'accent sobre el verd d'èxit (botons per unir-se, marques de
+fet), aquests fan servir negre o blanc; amb `parla.on_success` tries tu aquest
+color. El contrast dels colors d'avatar no es comprova. Una clau que no posis manté el valor de Parla. L'editor de temes no
+mostra aquestes claus i les conserva quan en desa una còpia.
+
 Mentre un panell carrega (l'historial, les respostes d'un fil, els fitxers),
 mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un tema
 sense aquesta clau fa servir el seu color de vora fort. Els marcadors no

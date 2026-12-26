@@ -143,6 +143,7 @@ pub async fn bootstrap(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Bootstrap>> {
+    let admin = auth.has_scope("admin");
     let role = workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let mut b = st.read(&auth.org, move |s| s.bootstrap(&w, &u)).await?;
@@ -161,7 +162,9 @@ pub async fn bootstrap(
     let (w, u) = (b.workspace.id.clone(), auth.user().to_owned());
     let (w2, u2) = (w.clone(), u.clone());
     let policies = st
-        .read(&auth.org, move |s| crate::store::sql(s).policies_of(&w, &u))
+        .read(&auth.org, move |s| {
+            crate::store::sql(s).policies_of(&w, &u, admin)
+        })
         .await?;
     b.policies = st.adjust_policies(&auth.org.org_id, &w2, &u2, &role, policies);
     let u = auth.user().to_owned();

@@ -167,6 +167,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: Option<&str>,
         name: &str,
         description: &str,
@@ -184,7 +185,7 @@ impl SqliteStorage {
             } else {
                 let b = bot.ok_or_else(|| bad("name the bot the step belongs to"))?;
                 let row = bot_row(t.conn, ws, b).map_err(|_| bad("no such bot"))?;
-                if row.owner != actor && !is_admin_role(&role) {
+                if row.owner != actor && !administers(&role, admin) {
                     return Err(StoreError::Forbidden("you do not manage that bot".into()));
                 }
                 b.to_owned()
@@ -241,6 +242,7 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         bot: &str,
         name: &str,
     ) -> Result<Committed<()>> {
@@ -248,7 +250,7 @@ impl SqliteStorage {
             let role = ops::require_ws_member(t.conn, ws, actor)?;
             if actor != bot {
                 let row = bot_row(t.conn, ws, bot)?;
-                if row.owner != actor && !is_admin_role(&role) {
+                if row.owner != actor && !administers(&role, admin) {
                     return Err(StoreError::Forbidden("you do not manage that bot".into()));
                 }
             }

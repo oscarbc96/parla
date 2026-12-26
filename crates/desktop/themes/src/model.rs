@@ -90,6 +90,7 @@ pub struct ParlaOverrides {
     pub text_subtle: Option<Hsla>,
     pub mention_text: Option<Hsla>,
     pub accent_soft_text: Option<Hsla>,
+    pub(crate) on_success: Option<Hsla>,
     pub border_subtle: Option<Hsla>,
     pub success_soft: Option<Hsla>,
     pub warning_soft: Option<Hsla>,
@@ -127,6 +128,22 @@ pub struct ParlaOverrides {
     pub logo_accent_1: Option<Hsla>,
     pub logo_accent_2: Option<Hsla>,
     pub logo_accent_3: Option<Hsla>,
+    pub(crate) accents: Accents,
+    pub(crate) avatar_saturation: Option<f32>,
+    pub(crate) avatar_lightness: Option<f32>,
+}
+
+/// The `accents.*` keys of a theme file; `None` keeps Parla's value.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Accents {
+    pub(crate) ember: Option<Hsla>,
+    pub(crate) amber: Option<Hsla>,
+    pub(crate) coral: Option<Hsla>,
+    pub(crate) ink: Option<Hsla>,
+    pub(crate) on_light: Option<Hsla>,
+    pub(crate) on_dark: Option<Hsla>,
+    pub(crate) wash: Option<f32>,
+    pub(crate) tint: Option<f32>,
 }
 
 /// Where a theme comes from: the built-in brand pair, the built-in high

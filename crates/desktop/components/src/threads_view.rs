@@ -109,7 +109,7 @@ impl<S: CollectionsSource + 'static> Focusable for ThreadsView<S> {
 }
 
 impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let subtle = themes::parla_tokens(&theme).text_subtle;
@@ -201,6 +201,7 @@ impl<S: CollectionsSource + 'static> Render for ThreadsView<S> {
                 t!(l, "threads-title").into_owned(),
                 t!(l, "close-label").into_owned(),
                 &theme,
+                crate::header_call_pill(window, cx),
                 {
                     let this = cx.entity();
                     move |_, cx| this.update(cx, |_, cx| cx.emit(CollectionEvent::Close))
