@@ -7460,7 +7460,13 @@ impl Render for RootView {
             let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)
                 .then(|| self.call_pill().cloned())
                 .flatten();
-            titlebar::bar(self.titlebar_actions(cx), call, cx)
+            titlebar::bar(
+                self.titlebar_actions(cx),
+                call,
+                titlebar::WindowControls::MAC,
+                window.viewport_size().width,
+                cx,
+            )
         });
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let root = div()

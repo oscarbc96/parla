@@ -26,16 +26,6 @@ pub fn traffic_lights_top(strip_height: Pixels) -> f32 {
     ((strip_height.as_f32() - MAC_LIGHT_SIZE) / 2.0).round()
 }
 
-/// Height of the main window's titlebar (zero off macOS, where the native
-/// titlebar stays).
-pub fn bar_height() -> Pixels {
-    if cfg!(target_os = "macos") {
-        themes::metrics::LAYOUT_TITLEBAR
-    } else {
-        px(0.0)
-    }
-}
-
 /// Height of the top strip for the current platform (zero off macOS).
 pub fn top_inset() -> Pixels {
     px(top_inset_for(cfg!(target_os = "macos")))
@@ -111,10 +101,31 @@ pub fn pause_icon(paused: bool) -> components::icon::IconName {
     }
 }
 
+/// Room the system's window controls take at each end of the titlebar.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WindowControls {
+    pub left: Pixels,
+    pub right: Pixels,
+}
+
+impl WindowControls {
+    /// The traffic lights (cluster width plus its inset).
+    pub const MAC: Self = Self {
+        left: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
+        right: Pixels::ZERO,
+    };
+}
+
 /// The main window's titlebar (macOS): drag area with the traffic lights at
 /// the left, back and forward, a search pill, the running call's pill and the
-/// pause-notifications bell.
-pub fn bar(actions: BarActions, call: Option<gpui::Entity<components::CallPill>>, cx: &App) -> Div {
+/// pause-notifications bell. `width` is the window's.
+pub fn bar(
+    actions: BarActions,
+    call: Option<gpui::Entity<components::CallPill>>,
+    controls: WindowControls,
+    _width: Pixels,
+    cx: &mut App,
+) -> Div {
     let t = parla_tokens(cx.theme());
     // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
     let control_ground = t.sidebar_text_strong.opacity(0.08);
@@ -167,9 +178,9 @@ pub fn bar(actions: BarActions, call: Option<gpui::Entity<components::CallPill>>
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(bar_height())
-        .pl(MAC_LIGHTS_CLEARANCE)
-        .pr(themes::metrics::SPACE_5)
+        .h(themes::metrics::LAYOUT_TITLEBAR)
+        .pl(controls.left.max(themes::metrics::SPACE_5))
+        .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
         .border_b_1()
         .border_color(t.sidebar_border)
@@ -257,9 +268,6 @@ pub fn bar(actions: BarActions, call: Option<gpui::Entity<components::CallPill>>
             true,
         ))
 }
-
-/// Left clearance for the traffic lights (cluster width plus its inset).
-const MAC_LIGHTS_CLEARANCE: Pixels = themes::metrics::LAYOUT_TITLEBAR_LIGHTS;
 
 /// A column body without a strip: the titlebar spans the window above it. It
 /// shrinks to the room under that titlebar, however tall its content is.

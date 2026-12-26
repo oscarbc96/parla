@@ -940,6 +940,23 @@ fn call_share_picker_region() {
     });
 }
 
+/// The search field stays in the middle of the window beside the call pill.
+#[test]
+fn titlebar_call_wide() {
+    run("titlebar_call_wide", || StageOptions {
+        title_bars: Some(gpui::px(ui_testing::stage::CALL_STAGE_WIDTH)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn titlebar_call_narrow() {
+    run("titlebar_call_narrow", || StageOptions {
+        title_bars: Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH),
+        ..Default::default()
+    });
+}
+
 #[test]
 fn region_overlay_hint() {
     run("region_overlay_hint", || StageOptions {

@@ -100,6 +100,10 @@ pub struct StageOptions {
     /// Show the scenario's `region` selection overlay alone, at
     /// `REGION_STAGE` points (PAR-053).
     pub region_overlay: bool,
+    /// Show the title bar alone, this wide: without a call, in the scenario's
+    /// call and while that call connects, for window controls at the left and
+    /// then at the right.
+    pub title_bars: Option<gpui::Pixels>,
     /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
     /// clamped as the app does.
     pub sidebar_width: Option<f32>,
@@ -575,6 +579,11 @@ pub struct Stage {
     call_mini: Option<Entity<components::CallMini>>,
     /// The body is the region selection overlay.
     region: Option<Entity<components::RegionOverlay>>,
+    /// The body is these title bars.
+    title_bars: Vec<(
+        app_core::titlebar::WindowControls,
+        Option<Entity<components::CallPill>>,
+    )>,
     /// The sidebar's state, restored as the app does at start.
     sidebar: components::sidebar_resize::SidebarWidth,
 }
@@ -629,6 +638,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -665,6 +675,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -1190,6 +1201,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1214,6 +1226,7 @@ impl Stage {
                 share: None,
                 call_mini: None,
                 region: None,
+                title_bars: Vec::new(),
                 sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1384,6 +1397,24 @@ impl Stage {
                 )
             })
         });
+        let mut title_bars = Vec::new();
+        if opts.title_bars.is_some() {
+            for controls in [app_core::titlebar::WindowControls::MAC, RIGHT_CONTROLS] {
+                title_bars.push((controls, None));
+                for connecting in [false, true] {
+                    let pill = s.call.clone().map(|mut m| {
+                        if connecting {
+                            m.phase = components::CallBarPhase::Loading;
+                            m.started = None;
+                            m.people.clear();
+                        }
+                        let me = s.call_me.clone().filter(|_| !connecting);
+                        cx.new(|cx| components::CallPill::new(m, me, cx))
+                    });
+                    title_bars.push((controls, pill));
+                }
+            }
+        }
         let share = s
             .share
             .clone()
@@ -1397,6 +1428,7 @@ impl Stage {
             share,
             call_mini,
             region,
+            title_bars,
             sidebar: components::sidebar_resize::SidebarWidth::restore(
                 opts.sidebar_width
                     .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
@@ -1450,6 +1482,18 @@ impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        if !self.title_bars.is_empty() {
+            let width = window.viewport_size().width;
+            let bars = self.title_bars.clone();
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .bg(colors.background)
+                .children(bars.into_iter().map(|(controls, pill)| {
+                    app_core::titlebar::bar(bar_actions(), pill, controls, width, cx)
+                }));
+        }
         let root = div()
             .flex()
             .size_full()
@@ -2132,7 +2176,13 @@ impl Render for Stage {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(app_core::titlebar::bar(bar_actions(), Some(pill), cx))
+                .child(app_core::titlebar::bar(
+                    bar_actions(),
+                    Some(pill),
+                    app_core::titlebar::WindowControls::MAC,
+                    window.viewport_size().width,
+                    cx,
+                ))
                 .child(div().flex_1().min_h_0().child(page)),
         }
     }
@@ -2176,7 +2226,10 @@ pub fn capture_frames(
     // use a wider stage than the 960 px default.
     // The mini call window at its own size; the call window with Keep on top
     // at its minimum size, so the baselines stay small.
-    let call_size = if opts.region_overlay {
+    let call_size = if let Some(width) = opts.title_bars {
+        // Two sets of three bars.
+        Some((width, themes::metrics::LAYOUT_TITLEBAR * 6.0))
+    } else if opts.region_overlay {
         Some((gpui::px(REGION_STAGE.0), gpui::px(REGION_STAGE.1)))
     } else if opts.call_mini {
         Some((
@@ -2311,8 +2364,14 @@ fn wide_later(s: &Scenario) -> bool {
 /// points).
 pub const REGION_STAGE: (f32, f32) = (640.0, 360.0);
 
+/// Room for minimize, maximize and close at the right of a title bar.
+const RIGHT_CONTROLS: app_core::titlebar::WindowControls = app_core::titlebar::WindowControls {
+    left: gpui::Pixels::ZERO,
+    right: gpui::px(138.0),
+};
+
 /// Logical width of the stage for the call pill with its avatars: over
-/// `LAYOUT_CALL_PILL_NARROW`.
+/// what the title bar and a header row need for them.
 pub const CALL_STAGE_WIDTH: f32 = 1280.0;
 
 /// Logical width of the stage for the channel details scenarios.

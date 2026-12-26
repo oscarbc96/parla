@@ -1190,6 +1190,12 @@ fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillSho
     s
 }
 
+/// The title bar alone (with `StageOptions::title_bars`): the search field in
+/// the middle of the window with and without the pill.
+fn titlebar_call(name: &'static str) -> Scenario {
+    call_pill(name, PillShot::Closed)
+}
+
 /// The pill in a window `width` wide and at its minimum height, in the header
 /// of a channel with people, pins and every button.
 fn call_pill_short(name: &'static str, width: gpui::Pixels, shot: PillShot) -> Scenario {
@@ -8407,6 +8413,8 @@ pub fn all() -> Vec<Scenario> {
             gpui::px(crate::harness::LOGICAL_W),
             PillShot::Closed,
         ),
+        titlebar_call("titlebar_call_wide"),
+        titlebar_call("titlebar_call_narrow"),
         call_window_screen(),
         call_window_live_call(),
         call_window_ringing(),
