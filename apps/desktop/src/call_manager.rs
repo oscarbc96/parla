@@ -21,6 +21,7 @@
 //! exist only around a call).
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use calls::controller::{CallController, CallControllerEvent, HelperSpawner};
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
