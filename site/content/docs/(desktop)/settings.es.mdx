@@ -591,11 +591,14 @@ destino, el resultado, la decisión y la duración. El registro está cifrado co
 tus otros datos locales y nunca sale de tu dispositivo. El texto de los mensajes
 solo se registra si activas `log.include_content`.
 
-Parla rechaza las conexiones de cualquier otra cuenta de usuario de tu ordenador.
-Mientras MCP está activado, un rechazo se registra como un `connect` denegado del
-cliente `unknown`, con el ID del proceso si el sistema lo da y nada de lo que
-envió la otra parte. Los rechazos repetidos añaden como máximo una entrada por
-minuto, y como máximo 1000 hasta que Parla se reinicia.
+Tu sistema operativo bloquea la mayoría de las conexiones de otras cuentas de
+usuario antes de que Parla las vea, y esas no dejan ninguna entrada. Si aun así una
+llega a Parla, por ejemplo de un proceso con permisos de administrador, o Parla no
+puede saber de qué cuenta viene, Parla la rechaza. Mientras MCP está activado, ese
+rechazo se registra como un `connect` denegado del cliente `unknown`, con el ID del
+proceso si el sistema lo da y nada de lo que envió la otra parte. Los rechazos
+repetidos añaden como máximo una entrada por minuto, y como máximo 1000 hasta que
+Parla se reinicia.
 
 Abre **Actividad del agente** desde la página Integraciones de IA externas o la paleta de comandos. Puedes filtrarlo por espacio (también uno que no está en marcha),
 herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
