@@ -912,7 +912,12 @@ impl Render for SignInScreen {
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(focus_style(&colors))
-                        .child(check_box(self.consented, &colors, control_border))
+                        .child(check_box(
+                            "consent-check",
+                            self.consented,
+                            &colors,
+                            control_border,
+                        ))
                         .child(
                             div()
                                 .flex_1()

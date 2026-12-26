@@ -809,6 +809,7 @@ fn syntax_line(
 fn check_item(checked: bool, t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     let c = cx.colors;
     let box_ = crate::controls::check_box_small_parts(
+        "check",
         checked,
         crate::controls::BoxColors {
             fill: c.accent,

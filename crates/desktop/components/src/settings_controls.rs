@@ -61,11 +61,11 @@ pub fn switch(
     thumb: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
-    let thumb = div()
-        .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
-        .shadow_sm()
-        .bg(thumb);
+    let thumb = Thumb {
+        id: id.clone(),
+        on,
+        colour: thumb,
+    };
     focusable(&id, colors)
         .flex()
         .flex_none()
@@ -79,8 +79,37 @@ pub fn switch(
         } else {
             colors.border_strong
         })
-        .when(on, |d| d.justify_end())
         .child(thumb)
+}
+
+/// The thumb of a [`switch`], sliding to the end it is at.
+#[derive(IntoElement)]
+struct Thumb {
+    id: SharedString,
+    on: bool,
+    colour: gpui::Hsla,
+}
+
+impl RenderOnce for Thumb {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        #[cfg(any(test, feature = "test-support"))]
+        let selector = format!("{}-thumb", self.id);
+        let id = gpui::ElementId::NamedChild(
+            std::sync::Arc::new(gpui::ElementId::Name(self.id)),
+            "thumb".into(),
+        );
+        let travel = metrics::LAYOUT_SWITCH_WIDTH - metrics::SPACE_6 - metrics::SPACE_1 * 2.0;
+        let thumb = div()
+            .flex_none()
+            .size(metrics::SPACE_6)
+            .ml(travel * crate::motion::toggled(id, self.on, window, cx))
+            .rounded(metrics::RADIUS_FULL)
+            .shadow_sm()
+            .bg(self.colour);
+        #[cfg(any(test, feature = "test-support"))]
+        let thumb = thumb.debug_selector(move || selector);
+        thumb
+    }
 }
 
 /// A [`switch`] that cannot be turned on here: off, its track and thumb

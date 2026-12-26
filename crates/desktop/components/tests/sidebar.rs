@@ -229,6 +229,24 @@ fn select_next_and_open(cx: &mut TestAppContext) {
     assert_eq!(opened, vec![ConversationId(Arc::from("C00001"))]);
 }
 
+/// A row's hover colour is there on the first frame and asks for no other: a
+/// pointer sweep over the list draws no animation frames.
+#[gpui::test]
+fn a_row_hover_colour_changes_at_once(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, 3);
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("sidebar-row-C00001").expect("row drawn");
+    let hover = vcx.update(|_, cx| {
+        use themes::ActiveTheme as _;
+        themes::parla_tokens(cx.theme()).sidebar_hover
+    });
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(common::painted_under(vcx, row.center(), hover));
+    assert_eq!(vcx.update(|w, cx| w.simulate_next_frame(cx)), 0);
+}
+
 #[gpui::test]
 fn click_leaves_no_focus_ring_only_the_keyboard_does(cx: &mut TestAppContext) {
     let (_src, view, vcx) = setup(cx, 3);

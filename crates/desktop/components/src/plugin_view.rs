@@ -1165,6 +1165,7 @@ impl Renderer<'_> {
                 .aria_label(label.clone())
                 .aria_toggled(toggled)
                 .child(controls::check_box_small(
+                    "check",
                     on,
                     &self.colors,
                     self.tokens.border_control,
@@ -1717,16 +1718,21 @@ impl Renderer<'_> {
                     gpui::accesskit::Toggled::False
                 };
                 on_activate_app(
-                    controls::check_box(on, &self.colors, self.tokens.border_control)
-                        .id((check_id.clone(), i))
-                        .debug_selector(move || sel.clone())
-                        .cursor_pointer()
-                        .tab_stop(true)
-                        .focusable()
-                        .focus_visible(controls::focus_style(&self.colors))
-                        .role(Role::CheckBox)
-                        .aria_label(SharedString::from(entry.label.clone()))
-                        .aria_toggled(toggled),
+                    controls::check_box(
+                        (check_id.clone(), i),
+                        on,
+                        &self.colors,
+                        self.tokens.border_control,
+                    )
+                    .id((check_id.clone(), i))
+                    .debug_selector(move || sel.clone())
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(controls::focus_style(&self.colors))
+                    .role(Role::CheckBox)
+                    .aria_label(SharedString::from(entry.label.clone()))
+                    .aria_toggled(toggled),
                     self.send(ViewEvent::Check {
                         node: id.clone(),
                         index: i as u32,
@@ -2178,15 +2184,20 @@ impl Renderer<'_> {
             .aria_label(label.clone())
             .aria_toggled(toggled)
         } else {
-            controls::check_box(on, &self.colors, self.tokens.border_control)
-                .id(("pv-check", ix))
-                .cursor_pointer()
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(controls::focus_style(&self.colors))
-                .role(Role::CheckBox)
-                .aria_label(label.clone())
-                .aria_toggled(toggled)
+            controls::check_box(
+                ("pv-check-mark", ix),
+                on,
+                &self.colors,
+                self.tokens.border_control,
+            )
+            .id(("pv-check", ix))
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(controls::focus_style(&self.colors))
+            .role(Role::CheckBox)
+            .aria_label(label.clone())
+            .aria_toggled(toggled)
         };
         div()
             .id(("pv-toggle", ix))

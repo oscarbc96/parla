@@ -770,7 +770,7 @@ fn the_menu_opens_above_the_chevron_right_aligned(cx: &mut TestAppContext) {
     let (v, _, vcx) = setup(cx, true);
     vcx.simulate_input("later");
     v.update(vcx, |c, cx| c.open_send_later(cx));
-    vcx.run_until_parked();
+    settle(vcx);
     let chevron = vcx
         .debug_bounds("composer-send-later")
         .expect("chevron drawn");
@@ -793,7 +793,79 @@ fn the_chevron_shows_only_while_there_is_text(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("composer-send-later").is_some());
     vcx.simulate_keystrokes("backspace backspace backspace backspace backspace");
     vcx.run_until_parked();
+    settle(vcx);
     assert!(vcx.debug_bounds("composer-send-later").is_none());
+}
+
+/// Lets a fast exit finish and draws again.
+fn settle(vcx: &mut VisualTestContext) {
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FAST * 2);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+fn clear(vcx: &mut VisualTestContext) {
+    vcx.simulate_keystrokes("backspace backspace backspace backspace backspace");
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+}
+
+#[gpui::test]
+fn the_chevron_leaves_over_the_exit_then_stops(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    settle(vcx);
+    let shown = vcx.debug_bounds("composer-send-later").expect("shown");
+    clear(vcx);
+    assert!(
+        vcx.debug_bounds("composer-send-later").is_some(),
+        "still drawn while leaving"
+    );
+    settle(vcx);
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
+    crate::common::assert_no_frames(vcx);
+    vcx.simulate_input("later");
+    vcx.run_until_parked();
+    let entering = vcx.debug_bounds("composer-send-later").expect("entering");
+    assert!(
+        entering.origin.x > shown.origin.x,
+        "slides in from the right"
+    );
+    settle(vcx);
+    assert_eq!(vcx.debug_bounds("composer-send-later"), Some(shown));
+}
+
+fn chevron_swaps_at_once(cx: &mut TestAppContext) {
+    let (_, _, vcx) = setup(cx, true);
+    settle(vcx);
+    vcx.simulate_input("later");
+    vcx.run_until_parked();
+    let shown = vcx.debug_bounds("composer-send-later").expect("shown");
+    crate::common::assert_no_frames(vcx);
+    settle(vcx);
+    assert_eq!(vcx.debug_bounds("composer-send-later"), Some(shown));
+    clear(vcx);
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
+    crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_chevron_swaps_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    chevron_swaps_at_once(cx);
+}
+
+#[gpui::test]
+fn the_chevron_swaps_at_once_when_frozen(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    chevron_swaps_at_once(cx);
 }
 
 #[gpui::test]

@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{Animation, App};
+use gpui::{Animation, App, ElementId, Feedback, Window};
 use gpui_base::{Presence, Transition, TransitionId};
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
@@ -34,6 +34,32 @@ pub fn exit() -> Animation {
 /// A pop that overshoots. For scale only, never a size or an offset.
 pub fn pop() -> Animation {
     animation(DURATION_BASE, metrics::EASING_POP)
+}
+
+/// Press and hover feedback: [`DURATION_FAST`], standard curve, held [`still`].
+pub fn feedback() -> Feedback {
+    Feedback {
+        duration: DURATION_FAST,
+        ease: |t| metrics::cubic_bezier(metrics::EASING_STANDARD, t),
+        still,
+    }
+}
+
+/// How far a toggle is from off (0) to on (1), moving over [`DURATION_FAST`]
+/// when `on` changes; the first draw is already there.
+pub fn toggled(id: ElementId, on: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let duration = if still(cx) {
+        Duration::ZERO
+    } else {
+        DURATION_FAST
+    };
+    gpui_base::transition(
+        id,
+        if on { 1.0_f32 } else { 0.0 },
+        Transition::new(duration).ease(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+        window,
+        cx,
+    )
 }
 
 /// Mount and unmount of `id`: it enters and leaves with the [`enter`] and

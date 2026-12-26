@@ -2163,6 +2163,7 @@ impl Render for ConfirmDialog {
                         .items_center()
                         .gap(metrics::SPACE_4)
                         .child(crate::controls::check_box_small(
+                            "check",
                             row.ticked,
                             &colors,
                             tokens.border_control,
@@ -2487,7 +2488,7 @@ impl Render for InviteDialog {
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(crate::controls::focus_style(&colors))
-                    .child(check_box(on, &colors, tokens.border_control))
+                    .child(check_box("check", on, &colors, tokens.border_control))
                     .child(
                         div()
                             .flex()

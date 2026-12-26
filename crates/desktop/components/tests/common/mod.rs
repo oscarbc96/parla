@@ -112,6 +112,40 @@ pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
     vcx.update(|w, cx| w.simulate_next_frame(cx))
 }
 
+/// Lets the pointer rest where it is: the hover bar's delay and fade pass and
+/// the window is drawn again.
+pub fn rest(vcx: &mut gpui::VisualTestContext) {
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(themes::metrics::DURATION_FAST * 2);
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+    }
+}
+
+/// Whether a quad painted under `at` has exactly `colour` as its background.
+pub fn painted_under(
+    vcx: &mut gpui::VisualTestContext,
+    at: gpui::Point<gpui::Pixels>,
+    colour: gpui::Hsla,
+) -> bool {
+    vcx.update(|w, _| {
+        let scale = w.scale_factor();
+        let (x, y) = (f32::from(at.x) * scale, f32::from(at.y) * scale);
+        let full = gpui::Background::from(colour);
+        w.painted_quads().iter().any(|q| {
+            let b = q.bounds;
+            q.background == full
+                && (b.origin.x.0..b.origin.x.0 + b.size.width.0).contains(&x)
+                && (b.origin.y.0..b.origin.y.0 + b.size.height.0).contains(&y)
+        })
+    })
+}
+
 /// Asserts the window asks for no more animation frames.
 pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
     assert_eq!(frames_requested(vcx), 0, "frames still requested");

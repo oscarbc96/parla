@@ -497,6 +497,7 @@ impl<S: ListSource> ListView<S> {
                                     .role(gpui::Role::Image)
                                     .aria_label(label)
                                     .child(crate::controls::check_box_small(
+                                        "check",
                                         *on,
                                         &colors,
                                         tokens.border_control,
@@ -582,6 +583,7 @@ impl<S: ListSource> ListView<S> {
             .font_weight(FONT_WEIGHT_SEMIBOLD)
             .text_color(tokens.text_subtle)
             .hover(|s| s.bg(colors.element_hover))
+            .hover_fade(crate::motion::feedback())
             .when(kind == ColumnKind::Number, |d| d.justify_end())
             .child(
                 div()
