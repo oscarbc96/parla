@@ -396,6 +396,7 @@ fn live_call_join(
     label: String,
     on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
+    use crate::icon::{Icon, IconName};
     let colors = theme.colors();
     let success = theme.status().success;
     let on = colors.text_on_accent;
