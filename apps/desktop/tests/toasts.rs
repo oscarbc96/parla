@@ -17,6 +17,12 @@ use parla::root_view::RootView;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
+/// These tests read where a toast rests, so nothing moves in them, whatever the
+/// OS "reduce motion" switch says (motion is tested in `components`).
+fn hold_still(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+}
+
 fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     let (_, vcx) = window_in(cx, dir.path());
@@ -32,6 +38,7 @@ fn window_in<'a>(
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
+    hold_still(cx);
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
     provider.add_conversation(conv("C1", "general"));
     provider.add_member(member("u1", "Me"));
@@ -236,6 +243,7 @@ async fn copy_link_in_a_popout_toasts_in_the_popout(cx: &mut TestAppContext) {
         parla::init_without_watcher(cx, paths);
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
+    hold_still(cx);
     let w = support::workspaces(cx, &e);
     cx.update(|cx| {
         cx.set_global(parla::removal::AppDirs {
@@ -295,6 +303,7 @@ async fn a_toast_in_a_thread_popout_sits_above_its_composer(cx: &mut TestAppCont
     let paths = ConfigPaths::at(dir.path().join("config"));
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     cx.update(|cx| parla::init_without_watcher(cx, paths));
+    hold_still(cx);
     let w = support::workspaces(cx, &e);
     cx.update(|cx| {
         cx.set_global(parla::removal::AppDirs {

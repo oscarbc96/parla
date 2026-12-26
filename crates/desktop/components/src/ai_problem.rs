@@ -204,8 +204,9 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             let copied = command.clone();
             let copy_id = SharedString::from(format!("{id}-copy"));
             let copy = crate::copy_feedback::copy_icon_button(
-                copy_id.clone(),
                 copy_id,
+                // The command is in the key: the mark stays with what it copied.
+                SharedString::from(format!("{id}-copy:{command}")),
                 t!(l, "ai-problem-copy-command").into_owned(),
                 crate::controls::IconButtonSize::Large,
                 theme,

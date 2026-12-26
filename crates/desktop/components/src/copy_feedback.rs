@@ -7,8 +7,15 @@
 //! generation) and ONE one-shot revert timer, which exists only while
 //! something shows "Copied": no idle timer, no polling. Pressing again, on
 //! the same or another button, replaces the timer (dropping a task cancels
-//! it) and restarts the delay. Reduced motion
-//! ([`crate::motion::still`]) swaps without the fade.
+//! it) and restarts the delay. The check pops in ([`crate::motion::pop`]);
+//! reduced motion ([`crate::motion::still`]) shows it without the pop.
+//!
+//! The same mark confirms actions that copy nothing ([`succeed`]): save,
+//! remind and schedule.
+//!
+//! A mark belongs to what it confirms: the key names the subject (the
+//! message, the conversation, the copied link), and [`clear`] takes the mark
+//! away when the action is undone or fails.
 //!
 //! Every copy BUTTON goes through [`copy`], [`copy_icon_button`] or
 //! [`label`] with [`live_region`]. The deliberate exceptions, which keep
@@ -20,9 +27,10 @@
 //! - `plugin_runtime/src/ui.rs` `UiRequest::Copy`: the plugin API, no button;
 //! - `apps/web/src/session/calls.rs` guest link: its own toast.
 
+use domain::{ConversationId, MessageId};
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Div, ElementId, Global,
-    IntoElement as _, SharedString, Stateful, Task, div, prelude::*,
+    AnimationExt as _, AnyElement, App, ClipboardItem, Div, ElementId, Global, IntoElement as _,
+    SharedString, Stateful, Task, div, prelude::*,
 };
 use themes::{Theme, ThemeColors, metrics};
 
@@ -45,6 +53,13 @@ impl Global for CopyFeedback {}
 /// `key` for [`DURATION_FEEDBACK`]. Replaces any earlier confirmation.
 pub fn copy(key: impl Into<SharedString>, item: ClipboardItem, cx: &mut App) {
     cx.write_to_clipboard(item);
+    succeed(key, cx);
+}
+
+/// The success mark of an action that copies nothing (save, remind, schedule):
+/// the check shows on the control with `key` for [`DURATION_FEEDBACK`], on the
+/// same one timer as the copy confirmation.
+pub fn succeed(key: impl Into<SharedString>, cx: &mut App) {
     let key = key.into();
     let generation = {
         let g = cx.default_global::<CopyFeedback>();
@@ -59,6 +74,33 @@ pub fn copy(key: impl Into<SharedString>, item: ClipboardItem, cx: &mut App) {
     // Dropping the earlier task cancels its timer.
     cx.global_mut::<CopyFeedback>().revert = Some(task);
     cx.refresh_windows();
+}
+
+/// Takes the mark of `key` away at once and drops its timer; another key's
+/// mark stays.
+pub fn clear(key: &str, cx: &mut App) {
+    if !is_copied(key, cx) {
+        return;
+    }
+    let g = cx.global_mut::<CopyFeedback>();
+    g.shown = None;
+    g.revert = None;
+    cx.refresh_windows();
+}
+
+/// Where the success mark of saving message `id` shows.
+pub fn save_key(id: &MessageId) -> SharedString {
+    format!("save-{}-{}", id.conversation.0, id.ts.0).into()
+}
+
+/// Where the success mark of a reminder about message `id` shows.
+pub fn remind_key(id: &MessageId) -> SharedString {
+    format!("remind-{}-{}", id.conversation.0, id.ts.0).into()
+}
+
+/// Where the success mark of scheduling a message in `c` shows.
+pub fn schedule_key(c: &ConversationId) -> SharedString {
+    format!("schedule-{}", c.0).into()
 }
 
 fn expire(generation: u64, cx: &mut App) {
@@ -141,10 +183,15 @@ fn live_region_element(text: SharedString) -> Stateful<Div> {
         .overflow_hidden()
 }
 
-/// The glyph of an icon-only copy button: `icon` while `key` is not copied,
-/// a check in the success colour while it is, fading in unless motion is
-/// [`still`](crate::motion::still). The animation id carries the generation, so a repeat press plays
-/// it again.
+/// The live region of a success mark, saying `text` while `key` shows it.
+pub fn live_region_saying(key: &str, text: SharedString, cx: &App) -> Option<Stateful<Div>> {
+    is_copied(key, cx).then(|| live_region_element(text))
+}
+
+/// The glyph of an icon-only copy button (or any control with a success mark):
+/// `icon` while `key` shows nothing, a check in the success colour while it
+/// does, popping in unless motion is [`still`](crate::motion::still). The
+/// animation id carries the generation, so a repeat press plays it again.
 pub fn glyph(
     key: &str,
     icon: IconName,
@@ -156,20 +203,31 @@ pub fn glyph(
     let Some(generation) = generation(key, cx) else {
         return Icon::new(icon).size(size).color(normal).into_any_element();
     };
-    let check = div()
+    let check = move |scale: f32| Icon::new(IconName::Check).size(size * scale).color(success);
+    // A box of the icon's size, so the pop never moves what is around it.
+    let slot = div()
         .debug_selector(|| "copy-feedback-copied".into())
-        .child(Icon::new(IconName::Check).size(size).color(success));
+        .size(size)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center();
+    let mark = div()
+        .debug_selector(|| "copy-feedback-check".into())
+        .flex_none();
     if crate::motion::still(cx) {
-        return check.into_any_element();
+        return slot.child(mark.child(check(1.0))).into_any_element();
     }
-    check
-        .with_animation(
-            ElementId::NamedInteger("copy-feedback".into(), generation),
-            Animation::new(metrics::DURATION_BASE),
-            |el, delta| el.opacity(delta),
-        )
-        .into_any_element()
+    slot.child(mark.with_animation(
+        ElementId::NamedInteger("copy-feedback".into(), generation),
+        crate::motion::pop(),
+        move |el, t| el.child(check(POP_FROM + (1.0 - POP_FROM) * t)),
+    ))
+    .into_any_element()
 }
+
+/// The scale the check pops from.
+const POP_FROM: f32 = 0.6;
 
 /// An icon-only copy button: the copy icon and `label` normally; a check and
 /// "Copied" (tooltip and accessible name) while `key` is copied. `item` builds

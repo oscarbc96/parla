@@ -14,7 +14,7 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Subscription, Window, div, prelude::*,
+    KeyDownEvent, Render, SharedString, Subscription, Window, div, prelude::*,
 };
 use i18n::{Localizer, Translate as _};
 use themes::{ActiveTheme as _, parla_tokens};
@@ -917,7 +917,9 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         ];
         if let Some(url) = about.link.clone() {
             // In-place feedback: the row says "Copied" instead of a toast.
-            let key = COPY_LINK_KEY;
+            // The link is in the key: the mark stays with what it copied.
+            let key = SharedString::from(format!("{COPY_LINK_KEY}:{url}"));
+            let press_key = key.clone();
             let label = if channel {
                 t!(l, "details-copy-channel-link")
             } else {
@@ -928,27 +930,27 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 link_row_with(
                     "details-about-copy-link",
                     crate::copy_feedback::glyph(
-                        key,
+                        &key,
                         IconName::Copy,
                         themes::metrics::ICON_SIZE_MD,
                         theme.colors().text_muted,
                         theme.status().success,
                         cx,
                     ),
-                    crate::copy_feedback::label(key, label, cx).to_string(),
+                    crate::copy_feedback::label(&key, label, cx).to_string(),
                     None,
                     true,
                     theme,
                     cx,
                     move |_, _, cx| {
                         crate::copy_feedback::copy(
-                            key,
+                            press_key.clone(),
                             gpui::ClipboardItem::new_string(url.to_string()),
                             cx,
                         )
                     },
                 )
-                .children(crate::copy_feedback::live_region(key, cx)),
+                .children(crate::copy_feedback::live_region(&key, cx)),
             );
         }
         // A channel can be left (and archived) with channel admin; the About

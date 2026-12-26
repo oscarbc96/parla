@@ -1415,3 +1415,56 @@ fn threads_view_cards_and_close_are_named_buttons(cx: &mut TestAppContext) {
         );
     }
 }
+
+fn hover_row(vcx: &mut gpui::VisualTestContext, ts: &'static str) {
+    let row = vcx.debug_bounds(ts).expect("the row").center();
+    vcx.simulate_mouse_move(row, None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+fn mark_ends(vcx: &mut gpui::VisualTestContext) {
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+}
+
+#[gpui::test]
+fn saving_a_message_shows_a_check_on_the_save_button(cx: &mut TestAppContext) {
+    let caps = Capabilities {
+        saved: true,
+        ..Default::default()
+    };
+    let (_s, t, vcx) = timeline(cx, caps, None, vec![m("1000.000001", "u2", "hello")]);
+    hover_row(vcx, "timeline-row-1000.000001");
+    vcx.update(|w, cx| {
+        t.update(cx, |t, cx| {
+            t.run_action(MessageAction::Save, mid("1000.000001"), w, cx)
+        })
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}
+
+#[gpui::test]
+fn adding_a_reminder_shows_a_check_on_the_more_button(cx: &mut TestAppContext) {
+    let (s, t, vcx) = timeline(
+        cx,
+        Capabilities::default(),
+        None,
+        vec![m("1000.000001", "u2", "hello")],
+    );
+    s.update(vcx, |s, _| s.remind = true);
+    hover_row(vcx, "timeline-row-1000.000001");
+    t.update(vcx, |t, cx| {
+        t.remind(mid("1000.000001"), domain::RemindPreset::In1Hour, cx)
+    });
+    vcx.run_until_parked();
+    mark_ends(vcx);
+}

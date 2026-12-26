@@ -209,6 +209,28 @@ fn presets_show_times_in_zone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scheduling_shows_a_check_on_the_chevron_then_the_split_goes(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-send-later").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(
+        vcx.debug_bounds("composer-send-later").is_none(),
+        "the field is empty: the control is as before"
+    );
+}
+
+#[gpui::test]
 fn empty_text_does_not_open_the_menu(cx: &mut TestAppContext) {
     let (v, _, vcx) = setup(cx, true);
     v.update(vcx, |c, cx| c.open_send_later(cx));
@@ -827,4 +849,19 @@ fn the_chevron_appears_at_once_under_reduce_motion(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("composer-send-later").is_some());
     crate::common::assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_scheduled_check_stays_with_its_conversation(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    v.update(vcx, |c, cx| c.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
+    assert!(vcx.debug_bounds("composer-send-later").is_none());
 }

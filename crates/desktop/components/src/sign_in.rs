@@ -953,11 +953,14 @@ impl Render for SignInScreen {
                         );
                     }
                     if let Some(copy) = o.copy.clone() {
+                        // The option is in the key: the mark stays with what it copied.
+                        let key = gpui::SharedString::from(format!("sign-in-copy:{option}"));
+                        let press_key = key.clone();
                         col = col.child(on_activate(
                             button(
                                 "copy",
                                 crate::copy_feedback::label(
-                                    "sign-in-copy",
+                                    &key,
                                     cx.localizer()
                                         .format("i18n", "sign-in-copy", None)
                                         .into_owned(),
@@ -968,11 +971,11 @@ impl Render for SignInScreen {
                                 &colors,
                             )
                             .track_focus(&self.copy_focus)
-                            .children(crate::copy_feedback::live_region("sign-in-copy", cx)),
+                            .children(crate::copy_feedback::live_region(&key, cx)),
                             cx,
                             move |_, _, cx| {
                                 crate::copy_feedback::copy(
-                                    "sign-in-copy",
+                                    press_key.clone(),
                                     ClipboardItem::new_string(copy.clone()),
                                     cx,
                                 )

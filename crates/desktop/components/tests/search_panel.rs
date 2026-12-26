@@ -638,6 +638,17 @@ fn copy_link_puts_the_hit_link_on_the_clipboard(cx: &mut TestAppContext) {
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
         Some("https://example.invalid/1.000001")
     );
+    // The button itself says so, for a while.
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_some());
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_FEEDBACK);
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
 }
 
 #[test]
@@ -938,4 +949,34 @@ fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppCon
         .filter(|(role, label)| role == "Image" && label == "Ana")
         .count();
     assert_eq!(avatars, 3, "one avatar node per context line");
+}
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_hit_it_copied(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.link = true;
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one"), row("2.000001", "deploy two")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let copy = vcx.debug_bounds("search-copy-link").expect("Copy link");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("copy-feedback-check").is_some());
+    view.update_in(vcx, |v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    assert!(vcx.debug_bounds("search-copy-link").is_some(), "hit two");
+    assert!(vcx.debug_bounds("copy-feedback-check").is_none());
+    assert!(vcx.debug_bounds("copy-feedback-live").is_none());
 }

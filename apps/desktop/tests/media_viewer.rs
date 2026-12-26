@@ -738,3 +738,112 @@ fn a_file_without_a_message_hides_open_in_channel_and_shows_its_upload_time(
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("media-viewer-open-in-channel").is_some());
 }
+
+#[gpui::test]
+fn the_copied_mark_stays_with_the_image_it_copied(cx: &mut TestAppContext) {
+    let item = |id: &str| ViewerItem {
+        file: image(id),
+        message: msg("C1", "1000.000001", "").id,
+        sender: "Bob".into(),
+        created: None,
+    };
+    let w = open_items(cx, vec![item("A"), item("B")]);
+    // What a copy of the image on screen leaves, without the disk read.
+    let key = format!("media-viewer-copy-{}-A", w.entity(cx).unwrap().entity_id());
+    cx.update(|cx| components::copy_feedback::succeed(key.clone(), cx));
+    w.update(cx, |v, window, cx| {
+        v.set_gallery(
+            Gallery::new(vec![item("B")], 0),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    assert!(!cx.update(|cx| components::copy_feedback::is_copied(&key, cx)));
+}
+
+/// Whether the viewer's copy button draws the success check.
+fn check_drawn(cx: &mut TestAppContext, w: WindowHandle<MediaViewer>) -> bool {
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx.debug_bounds("copy-feedback-copied").is_some()
+}
+
+#[gpui::test]
+fn an_image_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open(cx, Host::default());
+    w.update(cx, |v, _, cx| {
+        let src = source(&image("A")).unwrap();
+        let path = v.images_mut().cached_path(&src).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"\x89PNG\r\n\x1a\n").unwrap();
+        v.copy(cx);
+        // The file has not been read yet.
+        v.next(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.read_from_clipboard().is_some(), "A was copied");
+    assert_eq!(current(cx, w), "B");
+    assert!(!check_drawn(cx, w), "B was not copied");
+    cx.simulate_keystrokes(w.into(), "left");
+    cx.run_until_parked();
+    // Its decoded image was dropped on the way: no image, no button.
+    w.update(cx, |v, _, cx| {
+        v.images_mut().insert_ready(
+            &source(&image("A")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+        cx.notify();
+    })
+    .unwrap();
+    assert!(check_drawn(cx, w), "the mark is A's");
+}
+
+#[gpui::test]
+fn a_pdf_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "cmd-a");
+    w.update(cx, |v, window, cx| {
+        v.copy(cx);
+        // The text has not been read yet.
+        v.set_gallery(
+            Gallery::new(
+                vec![ViewerItem {
+                    file: image("B"),
+                    message: msg("C1", "1000.000002", "").id,
+                    sender: "Bob".into(),
+                    created: None,
+                }],
+                0,
+            ),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        );
+    })
+    .unwrap();
+    // The copy and B's own load (which fails here) end first.
+    cx.run_until_parked();
+    w.update(cx, |v, _, cx| {
+        v.images_mut().insert_ready(
+            &source(&image("B")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+        cx.notify();
+    })
+    .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some("Hello page 1".into())
+    );
+    assert!(!check_drawn(cx, w), "B was not copied");
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    assert!(
+        vcx.debug_bounds("media-viewer-copy").is_some(),
+        "B can copy"
+    );
+}

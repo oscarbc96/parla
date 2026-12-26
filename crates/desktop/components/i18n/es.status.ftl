@@ -360,3 +360,8 @@ profile-editor-fields-loading = Cargando campos...
 profile-editor-fields-failed = No se pudieron cargar los campos personalizados.
 profile-editor-saving = Guardando...
 message-actions-app-shortcuts = Atajos de apps
+
+# Said once by screen readers when the check shows after an action.
+success-mark-saved = Guardado
+success-mark-reminded = Recordatorio creado
+success-mark-scheduled = Programado

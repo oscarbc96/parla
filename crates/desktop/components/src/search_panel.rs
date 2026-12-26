@@ -29,6 +29,14 @@ use crate::text_input::{TextInput, TextInputEvent};
 
 actions!(workspace, [Search]);
 
+/// The success mark of the preview's "Copy link" button.
+const COPY_LINK: &str = "search-copy-link";
+
+/// The mark's key names the link, so it stays with the hit it copied.
+fn copy_link_key(url: &str) -> String {
+    format!("{COPY_LINK}:{url}")
+}
+
 /// How long typing must pause before the index is queried.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -1081,11 +1089,12 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     /// "Copy link": puts the provider's link to the hit in context on the
-    /// clipboard; false when it has none.
+    /// clipboard and marks the button; false when it has none.
     pub fn copy_link(&mut self, cx: &mut Context<Self>) -> bool {
         match self.preview_link.clone() {
             Some(url) => {
-                crate::toast_stack::Toasts::copy_link(url, cx);
+                let key = copy_link_key(&url);
+                crate::copy_feedback::copy(key, gpui::ClipboardItem::new_string(url), cx);
                 true
             }
             None => false,
@@ -2016,8 +2025,10 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 .color(colors.text_on_accent),
         );
         let jump = crate::controls::on_activate(jump, cx, |this, _, cx| this.jump(cx));
-        let copy = self.preview_link.is_some().then(|| {
-            let label: SharedString = t!(cx, "search-copy-link").into_owned().into();
+        let copy = self.preview_link.as_deref().map(|url| {
+            let key = copy_link_key(url);
+            let label =
+                crate::copy_feedback::label(&key, t!(cx, "search-copy-link").into_owned(), cx);
             let button = crate::controls::no_focus_on_click(
                 crate::controls::button_frame(
                     "search-copy-link",
@@ -2031,11 +2042,15 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 .tooltip(crate::reactions::tooltip_shared(label))
                 .debug_selector(|| "search-copy-link".into()),
             )
-            .child(
-                Icon::new(IconName::Link)
-                    .size(m::ICON_SIZE_MD)
-                    .color(colors.text),
-            );
+            .child(crate::copy_feedback::glyph(
+                &key,
+                IconName::Link,
+                m::ICON_SIZE_MD,
+                colors.text,
+                cx.theme().status().success,
+                cx,
+            ))
+            .children(crate::copy_feedback::live_region(&key, cx));
             crate::controls::on_activate(button, cx, |this, _, cx| {
                 this.copy_link(cx);
             })

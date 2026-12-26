@@ -299,17 +299,15 @@ impl MediaViewer {
         let (Some(doc), Some((a, b))) = (v.doc().cloned(), v.selection) else {
             return;
         };
+        // The file copied, not whatever is on screen when the text is read.
+        let key = self.copy_key.clone();
         cx.spawn(async move |this, cx| {
             let text = cx
                 .background_executor()
                 .spawn(async move { selected_text(|p| doc.text(p), a, b) })
                 .await;
-            let _ = this.update(cx, |v, cx| {
-                components::copy_feedback::copy(
-                    v.copy_key.clone(),
-                    gpui::ClipboardItem::new_string(text),
-                    cx,
-                );
+            let _ = this.update(cx, |_, cx| {
+                components::copy_feedback::copy(key, gpui::ClipboardItem::new_string(text), cx);
             });
         })
         .detach();
