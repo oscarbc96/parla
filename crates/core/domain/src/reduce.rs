@@ -1615,7 +1615,10 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
         _ => {}
     }
     for c in touched {
-        state.gone_candidates.remove(c);
+        if state.gone_candidates.remove(c) {
+            let open = matches!(input, Input::Open(_));
+            eprintln!("DIAG nomination of {c:?} withdrawn, by open: {open}");
+        }
     }
 }
 

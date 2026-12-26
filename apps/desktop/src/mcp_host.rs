@@ -293,7 +293,11 @@ impl McpHost {
         }
         let hop = h.hop.clone();
         h.rt.spawn(async move {
-            let ok = db.rebuild_app().await.is_ok();
+            let t = std::time::Instant::now();
+            eprintln!("DIAG rebuild asked");
+            let r = db.rebuild_app().await;
+            eprintln!("DIAG rebuild answered after {:?}: {r:?}", t.elapsed());
+            let ok = r.is_ok();
             let kind = if ok {
                 AuditNotice::None
             } else {
