@@ -353,6 +353,7 @@ impl LabelMotion {
     }
 }
 
+// design: allow a return type, not a colour literal; both ends come from the theme
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (a, b) = (color::hsla_to_rgba(from), color::hsla_to_rgba(to));
     let at = |a: f32, b: f32| a + (b - a) * t;
