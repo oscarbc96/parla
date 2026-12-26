@@ -541,6 +541,11 @@ pub(crate) fn until_next_second(cx: &App) -> Duration {
     Duration::from_millis(1000 - into + 10)
 }
 
+/// The height of a device picker's row, which grows with its text.
+pub(crate) fn device_row_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_MENU_ROW, &[metrics::font_size_sm()])
+}
+
 /// A row of a device picker: the device's name and a check when it is the
 /// choice. The caller makes it a tab stop and gives it its press.
 pub(crate) fn device_row(
@@ -557,10 +562,7 @@ pub(crate) fn device_row(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::text_rows(
-            metrics::LAYOUT_MENU_ROW,
-            &[metrics::font_size_sm()],
-        ))
+        .h(device_row_height())
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::font_size_sm())

@@ -26,7 +26,8 @@ use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
     DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, muted_ground, speaking_ring, until_next_second,
+    danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground, speaking_ring,
+    until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -446,11 +447,11 @@ impl CallPill {
         };
         // A group is its heading, then its rows.
         let below = counts[group] - 1 - i;
-        let bottom = b.bottom() - metrics::LAYOUT_MENU_ROW * below as f32;
+        let bottom = b.bottom() - device_row_height() * below as f32;
         let top = if i == 0 {
             b.top()
         } else {
-            bottom - metrics::LAYOUT_MENU_ROW
+            bottom - device_row_height()
         };
         let (view, mut offset) = (list.bounds(), list.offset());
         if top + offset.y < view.top() {
