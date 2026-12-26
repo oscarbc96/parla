@@ -34,7 +34,7 @@ fn day_code(d: jiff::civil::Date) -> u64 {
 /// The fill, border and text of a control drawn in `style`, live or not.
 pub(crate) fn frame_colors(style: ControlStyle, c: &RichColors) -> (Hsla, Hsla, Hsla) {
     match style {
-        ControlStyle::Primary => (c.accent, c.accent, c.on_success),
+        ControlStyle::Primary => (c.accent, c.accent, c.on_accent),
         ControlStyle::Danger => (c.danger, c.danger, c.on_danger),
         ControlStyle::Default => (c.raised, c.border, c.text),
     }

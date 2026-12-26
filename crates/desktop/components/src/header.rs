@@ -399,7 +399,7 @@ fn live_call_join(
     use crate::icon::{Icon, IconName};
     let colors = theme.colors();
     let success = theme.status().success;
-    let on = colors.text_on_accent;
+    let on = parla_tokens(theme).on_success;
     // A colour change, not element opacity: GPUI Fast multiplies opacity into
     // each paint.
     let hover = themes::color::faded(success, colors.surface_background, 0.9);
