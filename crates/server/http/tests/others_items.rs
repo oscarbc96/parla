@@ -21,7 +21,7 @@ use server_http::inbound_mail::InboundMailConfig;
 /// Alice administers the workspace: `a` with the `admin` scope, `chat` from a
 /// browser, `pat` with a token of every other scope. Bob and Carol are members.
 struct Cast {
-    srv: TestServer,
+    _srv: TestServer,
     a: Client,
     chat: Client,
     pat: Client,
@@ -47,7 +47,7 @@ impl Cast {
         assert_eq!(chat.user_id, a.user_id, "the same administrator");
         let (pat, _) = pat_client(&srv, &a, &protocol::scopes::NAMED).await;
         Self {
-            srv,
+            _srv: srv,
             a,
             chat,
             pat,
