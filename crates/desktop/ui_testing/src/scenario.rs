@@ -1043,6 +1043,20 @@ enum PillShot {
     Devices,
 }
 
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The pill counts the same three people as the card.
+    s.call = call_pill("live_call_card_in_call", PillShot::Closed)
+        .call
+        .map(|mut c| {
+            c.participants = 3;
+            c.people.truncate(2);
+            c
+        });
+    s
+}
+
 /// The main window during a video call: the pill in the window's top row and
 /// the conversation, its own call card included, at full height.
 fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
@@ -8339,6 +8353,7 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
+        live_call_card_in_call(),
         call_pill("call_pill", PillShot::Closed),
         call_pill("call_pill_open", PillShot::Open),
         call_pill("call_pill_connecting", PillShot::Connecting),

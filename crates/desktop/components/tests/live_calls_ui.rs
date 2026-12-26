@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallAction, LiveCallBar, LiveCallSource, Node, RichColors, RichTextCx, SidebarRow,
-    TimelineSource, build_nodes, build_rows,
+    CallAction, LiveCallBar, LiveCallHere, LiveCallSource, Node, RichColors, RichTextCx,
+    SidebarRow, TimelineSource, build_nodes, build_rows,
 };
 use domain::test_support::{cid, conv, member, mid, uid};
 use domain::{
@@ -300,6 +300,7 @@ struct Tl {
     state: WorkspaceState,
     caps: Capabilities,
     live: bool,
+    here: LiveCallHere,
 }
 
 impl TimelineSource for Tl {
@@ -325,6 +326,9 @@ impl TimelineSource for Tl {
     fn has_live_call(&self, _: &ConversationId) -> bool {
         self.live
     }
+    fn live_call_here(&self, _: &ConversationId) -> LiveCallHere {
+        self.here
+    }
     fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
         self.state.conversations.get(id)
     }
@@ -338,6 +342,7 @@ fn tl(live: bool) -> Tl {
         state,
         caps: Capabilities::default(),
         live,
+        here: LiveCallHere::Out,
     }
 }
 
@@ -407,6 +412,35 @@ fn live_and_ended_live_call_cards() {
     assert_eq!(c.detail, "2 people joined");
     assert_eq!(c.pill, None);
     assert!(c.join.is_none());
+}
+
+#[test]
+fn the_card_of_the_call_you_are_in_opens_it_instead_of_joining() {
+    let mut s = tl(true);
+    s.here = LiveCallHere::Window;
+    let c = &nodes(&s, card(CallKind::Live, None))[0];
+    assert_eq!(c.heading, "Call in #general");
+    assert_eq!(c.pill.as_deref(), Some("IN CALL"));
+    assert!(c.live, "the call is still live");
+    // The wider pill and button take the avatars' room, so the channel's name
+    // stays readable in a narrow window; the detail line has the count.
+    assert!(c.people.is_empty() && c.more.is_none());
+    assert_eq!(c.detail, "2 here");
+    assert_eq!(
+        c.join,
+        Some(("Open".into(), CallAction::OpenLiveCall(cid("C1"))))
+    );
+
+    // A call without video has no window: no button that does nothing.
+    s.here = LiveCallHere::Audio;
+    let c = &nodes(&s, card(CallKind::Live, None))[0];
+    assert_eq!(c.pill.as_deref(), Some("IN CALL"));
+    assert_eq!(c.join, None);
+
+    // An older, ended card of the same conversation stays ended.
+    s.here = LiveCallHere::Window;
+    let c = &nodes(&s, card(CallKind::Live, Some(NOW)))[0];
+    assert_eq!((c.pill.clone(), c.join.clone()), (None, None));
 }
 
 #[test]

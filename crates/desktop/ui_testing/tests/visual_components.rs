@@ -727,6 +727,7 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
+    live_call_card_in_call,
     call_pill,
     call_pill_open,
     call_pill_connecting,
@@ -4692,6 +4693,7 @@ fn onboarding_capture_sized(
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     // A fixed version, so a release does not move the golden.
@@ -4797,6 +4799,7 @@ fn onboarding_transition() {
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     ob.set_version("0.4.0", cx);

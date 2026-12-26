@@ -1706,6 +1706,7 @@ impl RootView {
                     name: s.provider_name(),
                     description: s.provider_description(),
                     capabilities: s.provider_capabilities(),
+                    logo: s.provider_logo(),
                 })
                 .collect();
             let ob = cx.new(|cx| Onboarding::new(providers, screen, cx));
@@ -2085,6 +2086,7 @@ impl RootView {
                 name: s.provider_name(),
                 description: s.provider_description(),
                 capabilities: s.provider_capabilities(),
+                logo: s.provider_logo(),
             })
             .collect();
         self.sign_in_window_opening = true;

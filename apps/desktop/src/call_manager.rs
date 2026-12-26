@@ -769,6 +769,8 @@ pub struct CallManager {
     /// The call whose declines the caller was last told about, and who had
     /// declined then (one call at a time: bounded).
     declines_told: Option<(CallKey, Vec<UserId>)>,
+    /// The call the sessions were last told this device is in.
+    here_told: Option<(CallKey, components::LiveCallHere)>,
     /// The people this client rang into the running call, from the invite reports
     /// (one call at a time: bounded). Only they are listed as pending and only their
     /// declines are announced.
@@ -982,10 +984,13 @@ impl CallManager {
                     .try_global::<SettingsStore>()
                     .is_none_or(|s| s.current().calls.openh264),
                 declines_told: None,
+                here_told: None,
                 rung: None,
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
+        cx.observe(&mgr, |mgr, cx| Self::tell_here(&mgr, cx))
+            .detach();
         let quit = mgr.clone();
         cx.on_app_quit(move |cx| quit.update(cx, |m, cx| m.quit(cx)))
             .detach();
@@ -1108,6 +1113,72 @@ impl CallManager {
                 .is_some_and(|c| c.read(cx).state().phase != CallPhase::Idle)
     }
 
+    /// The call this device is in and whether it has a window to raise.
+    fn here(&self, cx: &App) -> Option<(CallKey, components::LiveCallHere)> {
+        use components::LiveCallHere as H;
+        let how = match &self.native {
+            Some(n) if !n.video_ok => H::Audio,
+            _ => H::Window,
+        };
+        Some((self.call_key(cx)?, how))
+    }
+
+    /// [`Self::here`] for a session of `ws`.
+    pub(crate) fn here_in(
+        ws: &WorkspaceKey,
+        cx: &App,
+    ) -> Option<(ConversationId, components::LiveCallHere)> {
+        let (key, how) = cx
+            .try_global::<CallManagerHandle>()
+            .and_then(|h| h.0.read(cx).here(cx))?;
+        (key.workspace == *ws).then_some((key.conversation, how))
+    }
+
+    /// Tells the sessions when this device enters or leaves a call, so their
+    /// call cards follow. The manager notifies for much more (who speaks, the
+    /// devices): only a change goes on.
+    fn tell_here(mgr: &Entity<Self>, cx: &mut App) {
+        let now = mgr.read(cx).here(cx);
+        if mgr.read(cx).here_told == now {
+            return;
+        }
+        let before = mgr.update(cx, |m, _| std::mem::replace(&mut m.here_told, now.clone()));
+        let mut told = Vec::new();
+        for (key, _) in before.iter().chain(now.iter()) {
+            if told.contains(&key.workspace) {
+                continue;
+            }
+            told.push(key.workspace.clone());
+            let session = cx
+                .try_global::<Notifications>()
+                .and_then(|h| h.session(&key.workspace));
+            if let Some(s) = session {
+                let here = Self::here_in(&key.workspace, cx);
+                s.update(cx, |s, cx| s.set_call_here(here, cx));
+            }
+        }
+    }
+
+    /// Raises the call of `c` when this device is already in it. `None`: it is
+    /// not. Deferred: the asking session is updating, and opening the native
+    /// call's window reads it.
+    fn focus_call(
+        &mut self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        cx: &mut Context<Self>,
+    ) -> Option<LiveCallOpen> {
+        if !self.in_call_for(ws, c, cx) {
+            return None;
+        }
+        cx.defer(Self::show_window);
+        Some(if self.native.is_some() {
+            LiveCallOpen::Native
+        } else {
+            LiveCallOpen::Window
+        })
+    }
+
     /// Opens the live_call of `c` through the ladder. A window join starts the
     /// call (it may still fall back later); other rungs open at once.
     pub fn join(
@@ -1118,16 +1189,16 @@ impl CallManager {
         calls: &CallSettings,
         cx: &mut Context<Self>,
     ) -> LiveCallOpen {
+        if let Some(open) = self.focus_call(ws, &c, cx) {
+            return open;
+        }
         let caps = provider.capabilities();
         let window_ok = self.window_ok && caps.call_surface;
         let key = CallKey {
             workspace: ws.clone(),
             conversation: c.clone(),
         };
-        if let Some(n) = &self.native {
-            if n.key == key {
-                return LiveCallOpen::Native;
-            }
+        if self.native.is_some() {
             // Joining another live_call leaves this one first.
             self.end_native(cx);
         }
@@ -1190,13 +1261,13 @@ impl CallManager {
         calls: &CallSettings,
         cx: &mut Context<Self>,
     ) -> LiveCallOpen {
+        if let Some(open) = self.focus_call(ws, &c, cx) {
+            return open;
+        }
         let key = CallKey {
             workspace: ws.clone(),
             conversation: c,
         };
-        if self.native.as_ref().is_some_and(|n| n.key == key) {
-            return LiveCallOpen::Native;
-        }
         // A window call running decides through its own prompt; native stays out.
         let native_ok =
             self.engine.is_some() && provider.capabilities().native_calls && !self.in_call(cx);
@@ -1236,13 +1307,17 @@ impl CallManager {
                     p.native_call_join(&conv).await
                 }
             };
+            let asked = if start { "start" } else { "join" };
+            let failed = |e: domain::ProviderError| {
+                crate::log::warn(&format!("native call {asked} failed: {}", e.kind()));
+            };
             let res = match rt {
                 Some(rt) => rt
                     .spawn(fut)
                     .await
                     .map_err(|_| ())
-                    .and_then(|r| r.map_err(|_| ())),
-                None => fut.await.map_err(|_| ()),
+                    .and_then(|r| r.map_err(failed)),
+                None => fut.await.map_err(failed),
             };
             let events = match this.update(cx, |m, cx| m.native_joined(id, res, cx)) {
                 Ok(Some(e)) => e,
@@ -1868,6 +1943,8 @@ impl CallManager {
         if let Some(f) = &n.frames {
             f.clear();
         }
+        // Whatever rung is next, this device left the native call.
+        cx.notify();
         crate::log::warn(&format!("native call ({why}); taking the next rung"));
         if let Some(h) = n.handle {
             Self::leave_off_thread(h, cx);
@@ -1965,6 +2042,7 @@ impl CallManager {
             if let Some(h) = n.handle {
                 Self::leave_off_thread(h, cx);
             }
+            cx.notify();
         }
         self.sync_region(cx);
     }

@@ -790,7 +790,11 @@ users, as the install page explains.
 ## Rules
 
 - No Slack branding, logos, colours, icons, fonts, sounds or screenshots. No
-  "slack" in crate, binary, repo or domain names.
+  "slack" in crate, binary, repo or domain names. One exception, the same for
+  every provider: its official logo may identify it (provider picker, account or
+  workspace provider badge). The file ships inside `crates/providers/<codename>/`
+  and `NOTICE` says whose trademark it is; never in core, the product name, the
+  app icon or Parla's colours.
 - Never commit captured traffic, tokens, cookies or real user data. Use the
   redaction tooling and the `web-client-recon` skill.
 - JavaScript tooling is Bun only (its built-in formatter and type checker).
