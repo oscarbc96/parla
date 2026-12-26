@@ -8213,6 +8213,7 @@ fn header_actions(
         })),
         live_call: Some(header_live_call(&session)),
         call: None,
+        width: None,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
