@@ -196,9 +196,8 @@ pub fn assert_ground_covers_skeleton(
     // Painted bounds are snapped to device pixels.
     let at = |q: &gpui::Quad, b: gpui::Bounds<gpui::Pixels>| {
         let b = b.scale(scale);
-        let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| {
-            (a.as_f32() - b.as_f32()).abs() <= 1.0
-        };
+        let near =
+            |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.as_f32() - b.as_f32()).abs() <= 1.0;
         near(q.bounds.origin.x, b.origin.x)
             && near(q.bounds.origin.y, b.origin.y)
             && near(q.bounds.size.width, b.size.width)
