@@ -464,7 +464,7 @@ impl WorkspaceSession {
                 conversation,
                 play,
                 ringtone: settings.calls.ringtone.clone(),
-                output: None,
+                output: settings.calls.output_device.clone(),
                 missed_sound: missed_sound(&settings.notifications),
             },
             cx,
