@@ -518,7 +518,8 @@ The browser signs in as the public client `parla-web` (PKCE, single-use codes).
 Its redirect address is `https` and either the server's own
 `<public_url>/app/callback/` or an exact entry of `auth.web_redirect_uris`;
 `http` loopback callbacks are accepted only on a development server (one with
-`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`;
+`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`,
+so administration calls answer it `403` whatever the person's role;
 its refresh tokens last `auth.web_refresh_token_ttl_seconds` and are separate
 from the desktop's. Its event socket sends `{ "type": "auth", "token": ... }` as
 the first frame within 10 seconds (capability `events_auth_frame`); failed or
@@ -953,7 +954,12 @@ Bot tokens, integration clients and personal tokens carry named scopes such as
 document, section 5.3.1); any other name is refused with `400`. A bot token
 made without scopes gets every named scope except `users_email_read`,
 `files_write`, `usergroups_write`, `commands` and `subscriptions`. A call outside a token's scopes is `403` and names the missing
-scope. To take scopes away from a bot or an app at once, `PATCH
+scope. Administration needs the `admin` scope besides the role: since this
+release a personal token without it can no longer read `/storage` or
+`/link-domains`, approve a link domain, change automatic replies or take over a
+bot or a workflow. The link domains it adds to an app wait for approval, and it
+sets a conversation's retention only where the `set_conversation_retention`
+policy lets members. To take scopes away from a bot or an app at once, `PATCH
 /v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH
 /v1/workspaces/{w}/integrations/clients/{id}` with `scopes`; adding scopes
 needs a new token or install. Installing one app in several workspaces of the

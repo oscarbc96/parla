@@ -112,6 +112,14 @@ async fn mint_token(
     let scopes = pat::normalize(&req.scopes).map_err(|m| ApiError::field("scopes", m))?;
     let u = auth.user().to_owned();
     if scopes.iter().any(|s| s == "admin") {
+        // A session hands out no more than it holds.
+        if !auth.has_scope("admin") {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "Only a session with the admin scope can create admin tokens.",
+            )
+            .with_detail(json!({ "scope": "admin" })));
+        }
         let u2 = u.clone();
         let (is_admin, allowed) = st
             .read(&auth.org, move |s| sql(s).admin_token_allowed(&u2))
@@ -206,6 +214,7 @@ pub async fn create_hook(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     auth.require_write()?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let secret = random_token(32);
     let hash = sha256_hex(&secret);
     let c = st
@@ -213,6 +222,7 @@ pub async fn create_hook(
             sql(s).create_webhook(
                 &w,
                 &u,
+                admin,
                 &req.conversation,
                 &req.name,
                 req.avatar_file.as_deref(),
@@ -253,9 +263,10 @@ pub async fn patch_hook(
 ) -> ApiResult<Json<Value>> {
     auth.require_write()?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let c = st
         .commit(&auth.org, move |s| {
-            sql(s).patch_webhook(&w, &u, &id, req.name.as_deref())
+            sql(s).patch_webhook(&w, &u, admin, &id, req.name.as_deref())
         })
         .await?;
     Ok(Json(hook_json(&c.value)))
@@ -268,8 +279,11 @@ pub async fn delete_hook(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).revoke_webhook(&w, &u, &id))
-        .await?;
+    let admin = auth.has_scope("admin");
+    st.commit(&auth.org, move |s| {
+        sql(s).revoke_webhook(&w, &u, admin, &id)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -281,11 +295,12 @@ pub async fn rotate_hook(
 ) -> ApiResult<Json<Value>> {
     auth.require_write()?;
     let u = auth.user().to_owned();
+    let admin = auth.has_scope("admin");
     let secret = random_token(32);
     let hash = sha256_hex(&secret);
     let c = st
         .commit(&auth.org, move |s| {
-            sql(s).rotate_webhook(&w, &u, &id, &hash)
+            sql(s).rotate_webhook(&w, &u, admin, &id, &hash)
         })
         .await?;
     let mut body = hook_json(&c.value);

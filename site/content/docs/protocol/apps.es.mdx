@@ -149,7 +149,8 @@ mediante el intercambio OAuth, con ámbitos nunca más amplios que los concedido
 las personas no pueden emitir ni rotar sus tokens (`403`). Solo un administrador o el
 instalador original reinstala una integración, y solo un administrador amplía sus ámbitos. Un código
 canjeado dos veces revoca el token que emitió. `/workspaces/{w}/integrations/...`
-necesita el ámbito `admin` en un token de acceso personal (y también aprobar o
+necesita el ámbito `admin` en un token de acceso personal, y una sesión lo necesita
+para lo que no es de su miembro ([§5.3](/es/docs/protocol/authentication/#scopes)) (y también aprobar o
 denegar una solicitud de invitación; listar las propias y enviar siguen siendo `read` y
 `write`). El formulario de consentimiento lleva un campo `req` oculto, un resumen de la
 solicitud que muestra (cliente, redirección, ámbitos, state, challenge): `allow` y

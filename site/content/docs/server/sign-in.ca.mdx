@@ -72,7 +72,9 @@ sol ús. La seva adreça de redirecció ha de ser `https` i coincidir exactament
 amb el `<public_url>/app/callback/` propi del servidor (quan serveix el client)
 o amb una entrada d'`auth.web_redirect_uris`. Només un servidor de
 desenvolupament (amb testimonis de desenvolupament) accepta també adreces
-`http` de bucle local. Un navegador rep només l'àmbit `chat` i els seus
+`http` de bucle local. Un navegador rep només l'àmbit `chat`, de manera que
+se li rebutgen les crides d'administració sigui quin sigui el rol de la persona
+(fes servir el client d'escriptori o un testimoni amb l'àmbit `admin`), i els seus
 testimonis de renovació estan separats dels de l'escriptori. El seu sòcol
 d'esdeveniments inicia la sessió amb una primera trama en lloc d'una capçalera,
 i el servidor compta per adreça els handshakes sense capçalera que fallen.
