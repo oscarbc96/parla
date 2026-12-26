@@ -644,8 +644,9 @@ mod tests {
                 assert_eq!(key, key_b);
                 assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
             }
-            // Every key is written, so nothing is left to the fallbacks.
-            for (key, _) in &want {
+            // Every key is written, so nothing is left to the fallbacks, but
+            // the derived one: it keeps following `text.on_accent`.
+            for (key, _) in want.iter().filter(|(k, _)| *k != "parla.on_success") {
                 let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
                 assert!(json.contains(leaf), "{key} missing");
             }

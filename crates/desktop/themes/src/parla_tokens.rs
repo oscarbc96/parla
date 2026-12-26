@@ -5,7 +5,7 @@ use gpui::Hsla;
 
 use crate::color::rgb_to_hsla;
 use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
-use crate::theme_json::readable_on;
+use crate::theme_json::contrast;
 
 /// Colours of the Parla logo (`assets/brand/logo.svg`). `rim` is the outline of
 /// the speech bubble; a fully transparent rim means no outline.
@@ -91,10 +91,28 @@ pub(crate) fn avatar_colour(
     )
 }
 
-/// Black or white, whichever reads better on `fill`: one of them always
-/// reaches 4.5:1.
-pub(crate) fn black_or_white(fill: Hsla) -> Hsla {
-    readable_on(fill, gpui::black(), gpui::white())
+/// Black or white, whichever reads better on the worst of `fills`; on a single
+/// fill one of them always reaches 4.5:1.
+pub(crate) fn black_or_white(fills: &[Hsla]) -> Hsla {
+    let worst = |c: Hsla| {
+        fills
+            .iter()
+            .map(|f| contrast(c, *f))
+            .fold(f32::MAX, f32::min)
+    };
+    if worst(gpui::black()) >= worst(gpui::white()) {
+        gpui::black()
+    } else {
+        gpui::white()
+    }
+}
+
+/// What a translucent window background of a theme is judged over.
+pub(crate) fn backdrop(appearance: Appearance) -> Hsla {
+    match appearance {
+        Appearance::Light => gpui::white(),
+        Appearance::Dark => gpui::black(),
+    }
 }
 
 /// Chat colours resolved for one theme.

@@ -11,7 +11,7 @@ use settings::AccentPreset;
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Appearance, Theme, ThemeColors};
-use crate::parla_tokens::{AccentDefaults, black_or_white};
+use crate::parla_tokens::{AccentDefaults, backdrop, black_or_white};
 use crate::theme_json::{contrast, readable_on};
 
 fn opaque(rgb: u32) -> Hsla {
@@ -24,21 +24,46 @@ fn solid(mut c: Hsla) -> Hsla {
     c
 }
 
-/// `want`, lowered until `text` reads at 4.5:1 on `fill` at that strength over
-/// every ground. A ground where the theme's own text already reads below that
-/// does not count: no strength fixes it, and zero would hide the selection.
-fn legible(fill: Hsla, want: f32, text: Hsla, grounds: &[Hsla]) -> f32 {
-    let mut strength = want;
-    while strength > 0.0 {
+/// The lowest wash or tint: a weaker selection cannot be seen.
+const VISIBLE: f32 = 0.06;
+
+/// The contrast of `text` on an opaque `ground`, as drawn (with its alpha).
+fn reads(text: Hsla, ground: Hsla) -> f32 {
+    contrast(over(text, ground), ground)
+}
+
+/// `want`, at least [`VISIBLE`], lowered until `text` stays readable on `fill`
+/// at that strength over every ground: 4.5:1 where the theme's text reads so
+/// without it, else never above `default` nor worse than at `default`.
+/// Legibility wins over the lowest strength.
+fn legible(fill: Hsla, want: f32, default: f32, text: Hsla, grounds: &[Hsla]) -> f32 {
+    let at = |ground: Hsla, strength: f32| {
         let mut top = fill;
         top.a = strength;
-        let reads = |g: &Hsla| contrast(text, *g) < 4.5 || contrast(text, over(top, *g)) >= 4.5;
-        if grounds.iter().all(reads) {
+        reads(text, over(top, ground))
+    };
+    let faint = |g: &Hsla| reads(text, *g) < 4.5;
+    let holds = |strength: f32| {
+        grounds.iter().all(|g| {
+            let need = if faint(g) { at(*g, default) } else { 4.5 };
+            at(*g, strength) >= need
+        })
+    };
+    let mut strength = want.max(VISIBLE);
+    if grounds.iter().any(faint) {
+        strength = strength.min(default);
+    }
+    while strength > 0.0 {
+        if holds(strength) {
             return strength;
         }
         strength -= 0.01;
     }
-    0.0
+    if grounds.iter().all(faint) {
+        default
+    } else {
+        0.0
+    }
 }
 
 /// `top` over an opaque `under`.
@@ -107,14 +132,25 @@ impl Theme {
             c.elevated_surface_background,
         ];
         let custom = own_fill || own.wash.is_some() || own.tint.is_some();
-        let grounds = &all[..if custom { 4 } else { 3 }];
+        let count = if custom { 4 } else { 3 };
+        let mut grounds = all;
+        // What the text mixes toward; a file's translucent colours are judged
+        // as drawn.
+        let mut ink = c.text;
+        if custom {
+            let base = over(c.background, backdrop(self.appearance));
+            grounds = all.map(|g| over(g, base));
+            ink = over(c.text, grounds[0]);
+        }
+        let panel = grounds[1];
+        let grounds = &grounds[..count];
         let mut wash = own.wash.unwrap_or(d.wash);
         let mut tint = own.tint.unwrap_or(d.tint);
         // Only a file's own values can break the pairs below; a theme without
         // them looks as it always has.
         if custom {
-            wash = legible(fill, wash, c.text, grounds);
-            tint = legible(fill, tint, c.text, &[c.panel_background]);
+            wash = legible(fill, wash, d.wash, c.text, grounds);
+            tint = legible(fill, tint, d.tint, c.text, &[panel]);
         }
         c.element_background = fill;
         let on = readable_on(
@@ -125,20 +161,32 @@ impl Theme {
         c.text_on_accent = if contrast(on, fill) >= 4.5 {
             on
         } else {
-            black_or_white(fill)
+            black_or_white(&[fill])
         };
-        c.text_accent = readable(fill, c.text, grounds, 4.5);
+        c.text_accent = readable(fill, ink, grounds, 4.5);
         c.accent_soft = fill;
         c.accent_soft.a = wash;
         // Focus ring: 3:1 against every ground (WCAG non-text contrast).
-        c.border_focused = readable(fill, c.text, grounds, 3.0);
+        c.border_focused = readable(fill, ink, grounds, 3.0);
         // Selected row: an opaque tint of the fill, so body text stays readable.
         let mut selected = fill;
         selected.a = tint;
-        c.element_selected = over(selected, c.panel_background);
+        c.element_selected = over(selected, panel);
         let soft: Vec<Hsla> = grounds.iter().map(|g| over(c.accent_soft, *g)).collect();
         let mut parla = self.parla_overrides();
-        parla.accent_soft_text = Some(readable(fill, c.text, &soft, 4.5));
+        let mut soft_text = readable(fill, ink, &soft, 4.5);
+        if custom {
+            if soft.iter().any(|g| contrast(soft_text, *g) < 4.5) {
+                soft_text = black_or_white(&soft);
+            }
+            // Join buttons and success marks: the accent's text may not read
+            // on the green.
+            let success = over(self.status().success, panel);
+            if parla.on_success.is_none() && contrast(c.text_on_accent, success) < 4.5 {
+                parla.on_success = Some(black_or_white(&[success]));
+            }
+        }
+        parla.accent_soft_text = Some(soft_text);
         Theme::new(self.name.clone(), self.appearance, c, *self.status(), parla)
             .with_kind(self.kind())
     }

@@ -192,11 +192,17 @@ al costat de les claus de color:
 Dins de l'objecte `parla`, `avatar_saturation` i `avatar_lightness` (de 0 a 1)
 defineixen el color dels avatars amb inicials; el to continua sortint del nom.
 
-El text sobre un accent sempre es llegeix a 4,5:1 o més. Parla fa servir el
-color de text dels dos que es llegeixi millor, o negre o blanc si cap no n'hi
-ha prou, i redueix `accents.wash` i `accents.tint` tant com calgui. Una clau que
-no posis manté el valor de Parla. L'editor de temes no mostra aquestes claus i
-les conserva quan en desa una còpia.
+El text sobre un farciment d'accent sempre es llegeix a 4,5:1 o més: Parla fa
+servir el color de text dels dos que es llegeixi millor, o negre o blanc si cap
+no n'hi ha prou. On el text del mateix tema es llegeix a 4,5:1, `accents.wash` i
+`accents.tint` es redueixen fins que hi continuï sent així a sobre. On ja es
+llegeix pitjor, mai no superen les intensitats de Parla. Cap dels dos no baixa de
+0,06, perquè es vegi la fila seleccionada, tret que això en fes il·legible el
+text: llavors mana la llegibilitat. Si les teves claus d'accent fan
+il·legible el text d'accent sobre el verd d'èxit (botons per unir-se, marques de
+fet), aquests fan servir negre o blanc; amb `parla.on_success` tries tu aquest
+color. El contrast dels colors d'avatar no es comprova. Una clau que no posis manté el valor de Parla. L'editor de temes no
+mostra aquestes claus i les conserva quan en desa una còpia.
 
 Mentre un panell carrega (l'historial, les respostes d'un fil, els fitxers),
 mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un tema

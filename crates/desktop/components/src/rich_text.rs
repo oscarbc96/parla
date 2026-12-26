@@ -44,7 +44,7 @@ pub struct RichColors {
     pub raised: Hsla,
     /// Live and join marks (`status.success`).
     pub success: Hsla,
-    /// Readable text on a `success` fill (`text_on_accent`).
+    /// Readable text on a `success` fill (`ParlaTokens::on_success`).
     pub on_success: Hsla,
     /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
@@ -86,8 +86,7 @@ impl RichColors {
             mention_text: t.mention_text,
             raised: c.surface_background,
             success: theme.status().success,
-            // Borrows `text_on_accent`: it is white on the accent fill, and both built-in themes keep the success green dark enough for it to read.
-            on_success: c.text_on_accent,
+            on_success: t.on_success,
             subtle: t.text_subtle,
             code_keyword: t.code_keyword,
             code_string: t.code_string,

@@ -200,11 +200,18 @@ Dentro del objeto `parla`, `avatar_saturation` y `avatar_lightness` (de 0 a 1)
 definen el color de los avatares con iniciales; el tono sigue saliendo del
 nombre.
 
-El texto sobre un acento siempre se lee a 4,5:1 o más. Parla usa el color de
-texto que mejor se lea de los dos, o negro o blanco si ninguno basta, y reduce
-`accents.wash` y `accents.tint` lo necesario. Una clave que no pongas conserva
-el valor de Parla. El editor de temas no muestra estas claves y las conserva al
-guardar una copia.
+El texto sobre un relleno de acento siempre se lee a 4,5:1 o más: Parla usa el
+color de texto que mejor se lea de los dos, o negro o blanco si ninguno basta.
+Donde el texto del propio tema se lee a 4,5:1, `accents.wash` y `accents.tint`
+se reducen hasta que siga siendo así sobre ellos. Donde ya se lee peor, nunca
+superan las intensidades de Parla. Ninguno baja de 0,06, para que se vea la fila
+seleccionada, salvo que eso hiciera ilegible su texto: entonces manda la
+legibilidad. Si tus claves de acento hacen ilegible el
+texto de acento sobre el verde de éxito (botones para unirse, marcas de hecho),
+esos usan negro o blanco; con `parla.on_success` eliges tú ese color. El
+contraste de los colores de avatar no se comprueba. Una clave que
+no pongas conserva el valor de Parla. El editor de temas no muestra estas claves
+y las conserva al guardar una copia.
 
 Mientras un panel carga (el historial, las respuestas de un hilo, los
 archivos), muestra filas de marcador quietas en el color `parla.bg_skeleton` del

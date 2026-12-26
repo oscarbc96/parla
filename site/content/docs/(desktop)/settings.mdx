@@ -184,11 +184,18 @@ the colour keys:
 Inside the `parla` object, `avatar_saturation` and `avatar_lightness` (from 0 to
 1\) set the colour of initials avatars; the hue still comes from the name.
 
-Text on an accent always reads at 4.5:1 or better. Parla uses whichever of the
-two text colours reads better, or black or white when neither is enough, and
-lowers `accents.wash` and `accents.tint` as far as needed. A key you leave out
-keeps Parla's value. The theme editor does not show these keys, and keeps them
-when it saves a copy.
+Text on an accent fill always reads at 4.5:1 or better: Parla uses whichever of
+the two text colours reads better, or black or white when neither is enough.
+Where the theme's own text reads at 4.5:1, `accents.wash` and `accents.tint`
+are lowered until it still does on them. Where it already reads worse, they
+never go above Parla's own strengths. Neither goes below 0.06, so a selected row
+can be seen, unless that would make its text unreadable: then legibility wins.
+Where your accent keys make the text on an accent
+unreadable on the success green (join buttons, done marks), those use black or
+white; `parla.on_success` sets that colour yourself. Avatar colours are not
+checked for contrast. A key you leave out keeps Parla's
+value. The theme editor does not show these keys, and keeps them when it saves a
+copy.
 
 While a pane loads (history, a thread's replies, files), it shows still
 placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that

@@ -1382,7 +1382,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
     let danger = cx.theme().status().error;
     let step = |state: u8, number: &str, title: String, detail: Option<String>| {
         let (ground, ink) = match state {
-            0 => (success, colors.text_on_accent),
+            0 => (success, tokens.on_success),
             1 => (colors.element_background, colors.text_on_accent),
             _ => (tokens.bg_sunken, tokens.text_subtle),
         };
