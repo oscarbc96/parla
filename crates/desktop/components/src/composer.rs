@@ -4632,6 +4632,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// The colour Send is painted on, part way while it crossfades.
     #[doc(hidden)]
+    // design: allow a return type, not a colour literal
     pub fn send_ground(&self) -> gpui::Hsla {
         self.send_ground
     }

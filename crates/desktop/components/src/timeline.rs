@@ -620,7 +620,7 @@ struct DateMenu {
     view: (i16, i8),
 }
 
-/// A message and where its row was last laid out.
+/// A message and the part of its row on screen when it was last laid out.
 type MenuRow = Rc<std::cell::Cell<Option<(MessageId, gpui::Bounds<Pixels>)>>>;
 
 pub struct Timeline<S: TimelineSource + 'static> {
@@ -750,9 +750,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     bar_ready: Option<MessageId>,
     /// The one-shot wait for that rest; dropped when the pointer leaves.
     bar_delay: Option<gpui::Task<()>>,
-    /// Where the row with the open actions menu was last laid out. The menu
+    /// Where the row with the open actions menu was last drawn. The menu
     /// over the pointer reads as the pointer leaving, so closing it asks again.
     menu_row: MenuRow,
+    /// Whether the pointer has left the window: `mouse_position` keeps the
+    /// last point inside.
+    pointer_outside: Rc<std::cell::Cell<bool>>,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
@@ -963,6 +966,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             bar_ready: None,
             bar_delay: None,
             menu_row: Rc::default(),
+            pointer_outside: Rc::default(),
             reveal: None,
             highlighted: None,
             editing: None,
@@ -4575,11 +4579,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let slot = self.menu_row.clone();
             let id = id_for_pills.clone();
             el = el.child(
-                gpui::canvas(move |row, _, _| slot.set(Some((id, row))), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                gpui::canvas(
+                    move |row, window, _| {
+                        slot.set(Some((id, row.intersect(&window.content_mask().bounds))))
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
             );
         }
         el = el
@@ -4619,6 +4628,28 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.child(el).into_any_element()
     }
+}
+
+/// Draws nothing; notes in `outside` whether the pointer has left the window.
+fn watch_pointer_outside(outside: Rc<std::cell::Cell<bool>>) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let out = outside.clone();
+            window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, _| {
+                if phase == gpui::DispatchPhase::Capture {
+                    out.set(true);
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, _, _| {
+                if phase == gpui::DispatchPhase::Capture {
+                    outside.set(false);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// The one-line text of a thread root, for the context line of its broadcast
@@ -5343,14 +5374,21 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The menu has closed with the pointer on its row: keep the bar.
+        // The menu has closed: its row is hovered only with the pointer in the
+        // window, over the part of the row on screen.
         if self.menu.is_none()
             && let Some((id, row)) = self.menu_row.take()
-            && row.contains(&window.mouse_position())
         {
-            self.hovered = Some(id.clone());
-            self.bar_ready = Some(id);
-            self.bar_delay = None;
+            if !self.pointer_outside.get() && row.contains(&window.mouse_position()) {
+                self.hovered = Some(id.clone());
+                self.bar_ready = Some(id);
+                self.bar_delay = None;
+            } else if self.hovered.as_ref() == Some(&id) {
+                // Leaving the window from under the menu told the row nothing.
+                self.hovered = None;
+                self.bar_ready = None;
+                self.bar_delay = None;
+            }
         }
         if self.activation.is_none() {
             self.window_active = window.is_window_active();
@@ -5478,6 +5516,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                 this.drop_paths(paths.paths().to_vec(), cx)
             }))
+            .child(watch_pointer_outside(self.pointer_outside.clone()))
             .child(
                 div()
                     .id("timeline-list")
