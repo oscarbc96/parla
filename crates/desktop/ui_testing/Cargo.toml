@@ -16,6 +16,7 @@ e2e = []
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 themes.path = "../themes"
+app_core.path = "../app_core"
 components = { path = "../components", features = ["test-support"] }
 media.path = "../media"
 client_plugin_view.path = "../../plugins/client_plugin_view"

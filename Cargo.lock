@@ -11891,6 +11891,7 @@ version = "0.0.32"
 dependencies = [
  "ai",
  "anyhow",
+ "app_core",
  "calls",
  "client_plugin_view",
  "components",

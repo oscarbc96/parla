@@ -155,7 +155,7 @@ what reduced motion does. Ticket is the group it is filed under.
 | Rows and buttons hover (`controls.rs`, `sidebar.rs`, `list_view.rs`) | hover | soften hover flicker | background crossfades | `fast` standard on enter, instant on leave | instant | PAR-194 |
 | Switches and check boxes (`settings_controls.rs`) | toggle | show the change of state | switch thumb slides; check mark draws | `fast` standard | swaps | PAR-194 |
 | Long press | n/a on desktop | | hover covers it; the mobile apps follow their platform | | | none |
-| Call join (`live_call_bar.rs`, `call_bar.rs`, `call_card.rs`) | you join | you are in | call bar slides down 8 px plus fade; your tile fades in | `base` standard | appears at once | PAR-195 |
+| Call join (`live_call_bar.rs`, `call_pill.rs`, `call_card.rs`) | you join | you are in | the call pill fades in | `base` standard | appears at once | PAR-195 |
 | Someone joins or leaves a call | participant change | notice who came | their avatar pops in (scale), fades out on leave | in `base` pop, out `fast` exit | at once | PAR-195 |
 | Incoming ring (`ring_banner.rs`) | a call rings | draw the eye while it rings | the two rings pulse while ringing (a loop with an end: the ring stops); the banner slides in | pulse at `typing-pulse` length; banner `base` standard | still rings (today's look) | PAR-195 |
 | Mute, camera toggles | toggle | confirm the new state | icon crossfades | `fast` standard | swaps | PAR-195 |

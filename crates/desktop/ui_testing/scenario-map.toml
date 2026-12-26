@@ -95,12 +95,12 @@ glob = "crates/desktop/components/src/command_palette.rs"
 scenarios = ["command_palette_open"]
 
 [[map]]
-glob = "crates/desktop/components/src/{live_call_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker,region_overlay}.rs"
-scenarios = ["live_call_*", "banner_incoming_live_call", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window", "call_share_*", "region_overlay_*"]
+glob = "crates/desktop/components/src/{live_call_bar,call_card,ring_banner,call_bar,call_pill,call_mini,video_stage,share_picker,region_overlay}.rs"
+scenarios = ["live_call_*", "banner_incoming_live_call", "call_pill*", "call_window_*", "call_mini_window", "call_share_*", "region_overlay_*"]
 
 [[map]]
 glob = "apps/desktop/src/{call_window,call_mini_window,call_video}.rs"
-scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
+scenarios = ["call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"

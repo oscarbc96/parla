@@ -43,7 +43,7 @@ fn every_text_renders_in_every_locale() {
         for t in Text::ALL {
             let out = match t {
                 Text::Watching => s.count(*t, 3),
-                Text::CantDecrypt => s.name(*t, "Ana"),
+                Text::CantDecrypt | Text::MicMuted => s.name(*t, "Ana"),
                 _ => s.get(*t),
             };
             assert!(!out.trim().is_empty(), "{code} {t:?}");

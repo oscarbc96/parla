@@ -173,8 +173,9 @@ Reglas de personas.
 - **Grupos de usuarios.** `GET /user-groups` y `GET /user-groups/{id}` están
   abiertos a los miembros. `POST` (`handle`, `name`, `member_ids`), `PATCH` (un
   `member_ids` dado sustituye al conjunto), `DELETE`, `POST .../members`
-  (`user_ids`) y `DELETE .../members/{u}` son para propietarios y
-  administradores. Un handle sigue las reglas del handle del perfil, es único
+  (`user_ids`) y `DELETE .../members/{u}` son para quien permita el permiso
+  `manage_user_groups` (`policies.can`; por defecto propietarios y administradores,
+  que necesitan para ello el ámbito `admin`). Un handle sigue las reglas del handle del perfil, es único
   en el espacio de trabajo y no es `here`, `channel` ni `everyone` (`409`
   cuando ya está ocupado). Cada cambio envía `user_groups_changed`; las
   menciones de un grupo se resuelven a sus miembros en el momento de la

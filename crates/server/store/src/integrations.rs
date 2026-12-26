@@ -5,7 +5,7 @@ use crate::db::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::admin;
-use super::automation::{check_text, insert_pat, is_admin_role, remove_bot};
+use super::automation::{administers, check_text, insert_pat, is_admin_role, remove_bot};
 use super::clock::new_id;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -191,8 +191,10 @@ pub(crate) fn install_tx(
         .optional()?;
     let (installation, bot) = match existing {
         Some((id, bot)) => {
-            // Only an admin or the original installer reinstalls, and
-            // widening the scopes needs an admin.
+            // Only the installer reinstalls: it hands them a token of the
+            // bot. The consent page has no `admin` scope to ask for, so an
+            // admin replaces another member's install by uninstalling it
+            // first. Widening the scopes needs an admin besides.
             let role = ops::require_ws_member(t.conn, &ws, installer)?;
             let (by, old): (String, String) = t.conn.query_row(
                 "SELECT installed_by, scopes FROM integrations WHERE id = ?1",
@@ -200,9 +202,9 @@ pub(crate) fn install_tx(
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             let admin = is_admin_role(&role);
-            if by != installer && !admin {
+            if by != installer {
                 return Err(StoreError::Forbidden(
-                    "only an admin or the installer reinstalls an integration".into(),
+                    "someone else installed this integration; only they reinstall it".into(),
                 ));
             }
             let had: Vec<&str> = old.split_whitespace().collect();
@@ -530,6 +532,19 @@ impl SqliteStorage {
         })
     }
 
+    /// Whether another member than `user` holds the install of `client` in
+    /// `ws`: the consent page then refuses, whatever the role of `user`.
+    pub fn installed_by_other(&self, ws: &str, user: &str, client: &str) -> Result<bool> {
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM integrations
+                 WHERE workspace = ?1 AND client = ?2 AND installed_by <> ?3)",
+                [ws, client, user],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     /// An administrator sees every installation, a member their own. `admin`
     /// says whether the caller's token carries the `admin` scope; without it
     /// an administrator counts as a member (here and below).
@@ -541,7 +556,7 @@ impl SqliteStorage {
                  FROM integrations i LEFT JOIN integration_clients c ON c.id = i.client
                  WHERE i.workspace = ?1 AND (?3 OR i.installed_by = ?2) ORDER BY i.created, i.id",
             )?;
-            let rows = st.query_map(params![ws, actor, admin && is_admin_role(&role)], |r| {
+            let rows = st.query_map(params![ws, actor, administers(&role, admin)], |r| {
                 let scopes: String = r.get(4)?;
                 let list: Vec<String> = scopes.split_whitespace().map(str::to_owned).collect();
                 Ok(json!({
@@ -574,7 +589,7 @@ impl SqliteStorage {
                 )
                 .optional()?;
             let by = by.ok_or_else(|| StoreError::NotFound("integration".into()))?;
-            if by != actor && !(admin && is_admin_role(&role)) {
+            if by != actor && !administers(&role, admin) {
                 return Err(StoreError::Forbidden(
                     "only the installer or an admin removes it".into(),
                 ));

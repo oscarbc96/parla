@@ -29,7 +29,7 @@ pub use model::{
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
-pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
+pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
 
 /// Name of the built-in light theme.
 pub const DEFAULT_LIGHT: &str = settings::DEFAULT_LIGHT_THEME;

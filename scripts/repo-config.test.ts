@@ -1408,3 +1408,63 @@ describe("app token scoping", () => {
     expect(text("release-build.yml").match(/gh workflow run pages\.yml/g)!.length).toBe(1);
   });
 });
+
+// PAR-370: cargo-packager downloads through cargo-binstall from QuickInstall,
+// no job caches it, and a refused download turned jobs red that never package.
+describe("jobs that do not package leave cargo-packager out", () => {
+  const PACKAGER = "cargo:cargo-packager";
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const disables = (env: any) => String(env?.MISE_DISABLE_TOOLS ?? "").split(",").includes(PACKAGER);
+  const packages = (job: any) => job.steps.some((s: any) => /release:(app|linux|windows)\b/.test(s.run ?? ""));
+  // A full install (no tool list) installs everything mise.toml pins, and so
+  // does a later `mise run` or `mise exec` unless the tool is disabled.
+  const installs = (step: any) => {
+    const isSetup = step.uses === "./.github/actions/setup";
+    if (!isSetup && !String(step.uses ?? "").startsWith("jdx/mise-action@")) return false;
+    const list = String((isSetup ? step.with?.tools : step.with?.install_args) ?? "").trim();
+    return list === "" || list.split(/\s+/).includes(PACKAGER);
+  };
+
+  // The workflows whose jobs run on pull requests and never package.
+  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml"]) {
+    test(`${file} never installs it`, () => {
+      const wf = Bun.YAML.parse(read(`.github/workflows/${file}`)) as any;
+      const bad: string[] = [];
+      for (const [name, job] of Object.entries(wf.jobs) as [string, any][]) {
+        if (!job.steps) continue;
+        expect(packages(job), `${file} ${name} packages`).toBe(false);
+        const off = disables({ ...wf.env, ...job.env });
+        for (const step of job.steps) {
+          if (installs(step) && !(off && !("MISE_DISABLE_TOOLS" in (step.env ?? {})))) bad.push(name);
+        }
+      }
+      expect(bad).toEqual([]);
+    });
+  }
+
+  test("the packaging jobs still install it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+    const packaging = Object.entries(wf.jobs as Record<string, any>).filter(([, job]) => job.steps && packages(job));
+    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-build", "macos-bundle", "windows-build"]);
+    for (const [name, job] of packaging) {
+      expect(disables({ ...wf.env, ...job.env }), name).toBe(false);
+      expect(job.steps.some(installs), name).toBe(true);
+    }
+  });
+
+  test("the setup action retries a failed tool install once, with the same inputs", () => {
+    const steps: any[] = action.runs.steps;
+    const mise = steps.filter((s) => String(s.uses ?? "").startsWith("jdx/mise-action@"));
+    expect(mise).toHaveLength(2);
+    const [first, retry] = mise;
+    expect(first.id).toBe("tools");
+    expect(first["continue-on-error"]).toBe(true);
+    expect(retry.if).toBe("steps.tools.outcome == 'failure'");
+    expect(retry["continue-on-error"]).toBeUndefined();
+    expect(retry.uses).toBe(first.uses);
+    expect(retry.with).toEqual(first.with);
+    const wait = steps[steps.indexOf(retry) - 1];
+    expect(wait.if).toBe(retry.if);
+    expect(wait.run).toMatch(/^sleep \d+$/);
+  });
+});

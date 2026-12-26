@@ -14,25 +14,43 @@ una llamada ahí, Parla lo indica. En un espacio de trabajo de Parla Server, ini
 discreta a la cronología, como "Alice inició una llamada", sin nombre ni foto
 encima.
 
-Unirse desde Parla inicia su propio audio: la barra de llamada muestra
-**Conectando...**, luego el número de personas, con **Silenciar** y **Salir**.
-La flecha junto a **Silenciar** muestra los micrófonos y altavoces, y la que
-está junto al botón de la cámara muestra las cámaras. Cada uno sigue el valor
-predeterminado del sistema salvo que elijas un dispositivo; el cambio se aplica
-a la llamada en curso al instante. Si el micrófono no está disponible, puedes
-seguir escuchando. Si el audio nativo no puede conectar, Parla prueba la
-ventana de llamada en macOS, después el navegador y después la app del servicio.
-El tono de llamada y el resto de la barra están en
-[Uso diario](/es/docs/messaging/#llamadas).
+Unirse desde Parla inicia su propio audio y pone una pequeña píldora de llamada
+arriba a la derecha de la ventana: en la barra de título en macOS, en el extremo
+derecho de la cabecera de la conversación en Windows y Linux. La conversación
+conserva toda su altura debajo. La píldora muestra un punto, el tiempo que lleva
+la llamada (**06:12**), quién está en ella, **Silenciar** y **Salir**. Púlsala
+para abrir su panel, con el nombre de la llamada, todas las personas que están
+en ella y el resto de los controles; **Dispositivos** muestra los micrófonos,
+altavoces y cámaras. Cada uno sigue el valor predeterminado del sistema salvo que
+elijas un dispositivo; el cambio se aplica a la llamada en curso al instante. Si
+el micrófono no está disponible, puedes seguir escuchando. Si el audio nativo no
+puede conectar, Parla prueba la ventana de llamada en macOS, después el
+navegador y después la app del servicio. El tono de llamada está en [Uso
+diario](/es/docs/messaging/#llamadas).
 
-La barra de llamada lleva el nombre de la conversación (**Llamada en #general**,
-o **Llamada con** una persona). Cuando la llamada está en directo, su estado
-empieza por el tiempo que lleva la llamada (**06:12**) y sigue con quién habla o
-cuántas personas hay. Sus controles son botones con icono: pasa el puntero por
-encima de uno, o lleva el foco del teclado a él, para ver su nombre. Un
-micrófono silenciado se muestra en rojo. Mientras estás en una llamada, un botón
-verde con un auricular de teléfono aparece sobre Ajustes en la barra de espacios; abre la
-conversación de la llamada desde cualquier espacio.
+El panel lleva el nombre de la conversación (**Llamada en #general**, o
+**Llamada con** una persona) y muestra **Conectando...** hasta que la llamada
+está en directo; después, el tiempo que lleva y cuántas personas hay. Cada
+persona tiene una fila que indica cuándo habla o está silenciada. Los controles
+son botones con icono: pasa el puntero por encima de uno, o lleva el foco del
+teclado a él, para ver su nombre. Un micrófono silenciado se muestra en rojo.
+`escape`, un clic fuera o una segunda pulsación en la píldora cierran el panel;
+la llamada sigue. En una ventana baja, la lista de dispositivos se desplaza y los
+controles siguen a la vista; las flechas arriba y abajo la recorren. En una
+ventana estrecha en Windows y Linux, la píldora oculta los avatares y la cabecera
+de la conversación oculta algunos de sus botones, para que **Silenciar** y
+**Salir** quepan siempre; el menú del nombre de la conversación y el menú **Más**
+siguen abriendo sus detalles, personas y notificaciones. En
+**Todos los no leídos**, los botones pasan a una línea bajo la cabecera. En
+macOS, el campo de búsqueda sigue en el centro de la ventana durante una llamada;
+en una ventana estrecha, el campo y la píldora se reducen y la píldora oculta los
+avatares. En Windows y Linux, **Unirse a la llamada**, para otra llamada en directo, es un
+botón verde con un auricular junto a la píldora.
+
+Mientras estás en una
+llamada, un botón verde con un auricular
+de teléfono aparece sobre Ajustes en la barra de espacios; abre la conversación
+de la llamada desde cualquier espacio.
 
 ## Vídeo
 
@@ -41,38 +59,37 @@ Windows y Linux, y todos reciben vídeo; en Linux ambos necesitan el OpenH264 de
 Cisco o una tarjeta gráfica que maneje H.264 (ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
 Parla se une igualmente a la llamada.
 
-Una llamada con vídeo muestra a todos los participantes en una cuadrícula bajo
-la barra de llamada: la cámara mientras emite vídeo y, si no, su foto de perfil
-(sus iniciales si no tiene) con su nombre. Tu propio recuadro siempre está, el
-último, con tu foto mientras tu cámara está apagada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
-pasan a una tira. La vista propia se llama **Tú**; una cámara que habla tiene un
-anillo y una pequeña marca de altavoz en su etiqueta, y la barra de llamada
-también nombra a quien habla. El recuadro de alguien que la llamada indica como
+Una llamada con vídeo muestra a todos los participantes en la ventana de la
+llamada, nunca encima de tus conversaciones: la cámara mientras emite vídeo y,
+si no, su foto de perfil (sus iniciales si no tiene) con su nombre. Tu propio
+recuadro siempre está, el último, con tu foto mientras tu cámara está apagada.
+Una pantalla compartida ocupa la vista grande sobre las cámaras, que pasan a una
+tira. La vista propia se llama **Tú**; una cámara que habla tiene un anillo y
+una pequeña marca de altavoz en su etiqueta, y el panel de la píldora de llamada
+también marca a quien habla. El recuadro de alguien que la llamada indica como
 silenciado tiene un micrófono tachado en la esquina superior derecha.
 
 En la ventana de la llamada el vídeo se abre en la **Vista de orador**: quien
 habla se ve grande, y todos los demás, tú incluido, van en una tira debajo
 (cuatro recuadros como máximo, luego "+N más"; quienes hablan van primero). El
 recuadro grande es fijo: pasa a otra persona solo cuando la que se muestra no
-habla y otra empieza a hablar, y nunca a tu propio recuadro mientras haya alguien
-más en la llamada. Antes de que hable nadie es la primera otra persona, y cuando
-esa persona se va pasa a quien esté hablando o, si no, a la primera otra
-persona. El botón **Vista de cuadrícula** / **Vista de orador**, arriba a la
-izquierda del vídeo, cambia a la cuadrícula uniforme y vuelve; la elección dura
-toda la sesión. Puedes asignarle `call::ToggleStageLayout` en `keymap.json` (sin
-atajo predeterminado). El vídeo bajo la barra de llamada siempre es la
-cuadrícula, una pantalla compartida sigue grande en ambas vistas y la ventana
-mini muestra a la misma persona que la Vista de orador.
+habla y otra empieza a hablar, y nunca a tu propio recuadro mientras haya
+alguien más en la llamada. Antes de que hable nadie es la primera otra persona,
+y cuando esa persona se va pasa a quien esté hablando o, si no, a la primera
+otra persona. El botón **Vista de cuadrícula** / **Vista de orador**, arriba a
+la izquierda del vídeo, cambia a la cuadrícula uniforme y vuelve; la elección
+dura toda la sesión. Puedes asignarle `call::ToggleStageLayout` en `keymap.json`
+(sin atajo predeterminado). Una pantalla compartida sigue grande en ambas vistas
+y la ventana mini muestra a la misma persona que la Vista de orador.
 
-Los controles de la barra de llamada son **Activar vídeo**, **Compartir
+El panel de la píldora de llamada también tiene **Activar vídeo**, **Compartir
 pantalla** y **Mostrar ventana de la llamada**. **Activar vídeo** y **Compartir
 pantalla** inician y detienen lo que envías; mientras un inicio está pendiente,
 el mismo botón lo cancela. **Mostrar ventana de la llamada** abre el vídeo de la
-llamada en una ventana propia, o la trae al frente si ya está abierta. Vuelves
-cerrando esa ventana, o eligiendo el control otra vez. La ventana de la
-llamada muestra el título de la llamada arriba y los mismos controles, más
-grandes, en una fila bajo el vídeo. El vídeo nunca se muestra
-en los dos sitios a la vez. Esa ventana no tiene atajo predeterminado; puedes
+llamada en una ventana propia, o la trae al frente si ya está abierta. Si
+cierras esa ventana, la llamada sigue en la píldora. La ventana de la llamada
+muestra el título de la llamada arriba y los mismos controles, más grandes, en
+una fila bajo el vídeo. Esa ventana no tiene atajo predeterminado; puedes
 asignar `call::ToggleVideoWindow` en `keymap.json`.
 
 La ventana de la llamada también dice cuántas personas hay en la llamada (a la
@@ -153,14 +170,15 @@ a lo compartido:
 
 Mientras compartes, una píldora arriba en la ventana de la llamada dice qué
 compartes, "Estás compartiendo Pantalla 1", con **Detener**. **Detener**, o
-**Compartir pantalla** en la barra de llamada, termina lo compartido. Mientras
-nadie más comparte, la vista grande de la ventana de la llamada muestra además
-una vista previa pequeña y de baja frecuencia de lo que compartes, sacada de
-la misma captura. La vista previa se pausa cuando la pantalla o región
-compartida contiene la ventana de la llamada (en Windows, siempre que compartes
-una pantalla o región; en macOS, con **Ocultar las ventanas de Parla al
-compartir** desactivada), para que la ventana no se vea dentro de sí misma, y
-en Linux, donde el diálogo del sistema no dice qué elegiste.
+**Compartir pantalla** en el panel de la píldora de llamada, termina lo
+compartido. Mientras nadie más comparte, la vista grande de la ventana de la
+llamada muestra además una vista previa pequeña y de baja frecuencia de lo que
+compartes, sacada de la misma captura. La vista previa se pausa cuando la
+pantalla o región compartida contiene la ventana de la llamada (en Windows,
+siempre que compartes una pantalla o región; en macOS, con **Ocultar las
+ventanas de Parla al compartir** desactivada), para que la ventana no se vea
+dentro de sí misma, y en Linux, donde el diálogo del sistema no dice qué
+elegiste.
 
 #### Compartir una región
 
@@ -198,7 +216,8 @@ llamada real. Enviar tu cámara aún no se ha comprobado en una.
 ### Elegir y probar tus dispositivos
 
 Ajustes > Llamadas elige la cámara que envían tus llamadas (la predeterminada
-del sistema si no eliges una). Durante una llamada, la flecha junto al botón de la cámara
+del sistema si no eliges una). Durante una llamada, **Dispositivos** en el panel
+de la píldora, o la flecha junto al botón de la cámara en la ventana de llamada,
 muestra las cámaras conectadas, incluidas las que conectes con la lista abierta
 (macOS); al elegir una, tu vídeo cambia al instante y se recuerda para las
 siguientes llamadas. La misma página prueba tus dispositivos antes de una llamada:
@@ -249,7 +268,7 @@ OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 Si Parla pierde la conexión con una llamada en la que estás (un cambio de red,
 el servidor que se reinicia), vuelve a unirse sola, con credenciales nuevas, y
-la barra de llamada muestra su estado de conexión hasta que vuelves. Volver a
+la píldora de llamada muestra su estado de conexión hasta que vuelves. Volver a
 unirse siempre empieza en silencio, sea cual sea tu estado anterior; pulsa el
 botón del micrófono cuando la llamada esté activa para quitar el silencio. Se
 mantienen el micrófono y el altavoz elegidos. La cámara y el uso compartido de
@@ -273,4 +292,4 @@ rechazó o cerró a propósito.
 - Se muestran hasta 9 cámaras; junto a una pantalla compartida, hasta 4.
 - Sin desenfoque de fondo, reacciones ni dibujo.
 - Si una cámara o una pantalla compartida no funciona, **Abrir en el
-  navegador** en la barra de llamada te une a la llamada en el navegador.
+  navegador** en el panel de la píldora de llamada te une a la llamada en el navegador.

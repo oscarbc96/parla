@@ -13,23 +13,37 @@ workspace cannot start a call there, Parla says so.
 On a Parla Server workspace, starting a call or a webinar also adds a quiet line to the timeline, such as
 "Alice started a call", with no name or picture above it.
 
-Joining from Parla starts its own audio: the call bar shows **Connecting...**,
-then the number of people, with **Mute** and **Leave**. The chevron beside
-**Mute** lists the microphones and speakers, and the one beside the camera
-button lists the cameras. Each follows the system default unless you pick a
-device; a change applies to the running call at once. If the microphone is
-unavailable you can still listen. If native audio cannot connect, Parla tries
-the call window on macOS, then the browser, then the service's own app. Ringing
-and the rest of the call bar are in
-[Daily use](/docs/messaging/#calls).
+Joining from Parla starts its own audio and puts a small call pill at the top
+right of the window: in the title bar on macOS, at the right end of the
+conversation header on Windows and Linux. The conversation keeps its full height
+under it. The pill shows a dot, how long the call has been running (**06:12**),
+who is in it, **Mute** and **Leave**. Press it to open its panel, with the
+call's name, everyone in the call and the rest of the controls; **Devices**
+lists the microphones, speakers and cameras. Each follows the system default
+unless you pick a device; a change applies to the running call at once. If the
+microphone is unavailable you can still listen. If native audio cannot connect,
+Parla tries the call window on macOS, then the browser, then the service's own
+app. Ringing is in [Daily use](/docs/messaging/#calls).
 
-The call bar is named after the conversation (**#general call**, or **Call
-with** a person). Once the call is live, its status starts with how long the
-call has been running (**06:12**), then who is speaking or how many people are
-in it. Its controls are icon buttons: hover one, or move the keyboard focus to
-it, to see its name. A muted microphone shows in red. While you are in a call,
-a green handset tile sits above Settings in the workspace rail; it opens the
-call's conversation from any workspace.
+The panel is named after the conversation (**#general call**, or **Call with** a
+person) and shows **Connecting...** until the call is live, then how long it has
+been running and how many people are in it. Each person has a row that says when
+they are speaking or muted. The controls are icon buttons: hover one, or move
+the keyboard focus to it, to see its name. A muted microphone shows in red.
+`escape`, a click outside or a second press on the pill closes the panel; the
+call goes on. In a short window the list of devices scrolls and the controls
+stay in view; the up and down arrow keys move through it. In a narrow window on
+Windows and Linux, the pill hides the avatars and the conversation header hides
+some of its buttons, so **Mute** and **Leave** always fit; the menu of the
+conversation's name and the **More** menu still open its details, people
+and notifications. In **All unreads**, the buttons move to a line under the
+header. On macOS, the search field stays in the middle of the window during a
+call; in a narrow window the field and the pill get smaller, and the pill hides
+the avatars. On Windows and Linux, **Join call** for another live call is a green
+handset button beside the pill.
+
+While you are in a call, a green handset tile sits above Settings in the
+workspace rail; it opens the call's conversation from any workspace.
 
 ## Video
 
@@ -38,14 +52,14 @@ Windows and Linux, and all of them receive video; on Linux, both need Cisco's Op
 or a graphics card that handles H.264 (see Video on Linux). What a platform cannot send is not sent; Parla still joins
 the call.
 
-A call with video shows everyone in the call in a grid under the call bar:
-a camera while someone's video streams, otherwise their profile picture (their
-initials when they have none) with their name. Your own tile is always there,
-last, with your picture while your camera is off. A shared
-screen takes the large view above the cameras, which move to a strip. The self
-view is named **You**; a speaking camera has a ring and a small speaker mark in
-its name tag, and the call bar names the speaker too. A tile of someone the
-call reports muted has a crossed-out microphone in its top right corner.
+A call with video shows everyone in the call in the call window, never over your
+conversations: a camera while someone's video streams, otherwise their profile
+picture (their initials when they have none) with their name. Your own tile is
+always there, last, with your picture while your camera is off. A shared screen
+takes the large view above the cameras, which move to a strip. The self view is
+named **You**; a speaking camera has a ring and a small speaker mark in its name
+tag, and the call pill's panel marks the speaker too. A tile of someone the call
+reports muted has a crossed-out microphone in its top right corner.
 
 In the call window the video opens in the **Speaker view**: the person who is
 speaking is large, and everyone else, you included, sits in a strip below (four
@@ -53,22 +67,21 @@ tiles at most, then "+N more"; people who speak come first). The large tile is
 sticky: it moves to someone else only when the person shown is not speaking and
 someone else starts speaking, never to your own tile while anyone else is in the
 call. Before anyone speaks it is the first other person, and when that person
-leaves it moves to whoever is speaking, else the first other person. The
-**Grid view** / **Speaker view** button at the top left of the video switches to
-the equal grid and back; the choice lasts for the session. You can bind
-`call::ToggleStageLayout` to it in `keymap.json` (no default shortcut). The
-stage under the call bar always shows the grid, a shared screen stays large in
-both views, and the mini window shows the same person as the Speaker view.
+leaves it moves to whoever is speaking, else the first other person. The **Grid
+view** / **Speaker view** button at the top left of the video switches to the
+equal grid and back; the choice lasts for the session. You can bind
+`call::ToggleStageLayout` to it in `keymap.json` (no default shortcut). A shared
+screen stays large in both views, and the mini window shows the same person as
+the Speaker view.
 
-The call bar's controls are **Start video**, **Share screen** and **Show call
-window**. **Start video** and **Share screen** start and stop what you send;
-while a start is pending, the same button cancels it. **Show call window** opens
-the call's video in a window of its own, or raises it when it is already open.
-You go back by closing that window, or by choosing the control again. The call
-window shows the call's title at the top and the same controls, larger, in a row
-under the video. The video
-is never shown in both places at once. There is no default shortcut for the
-window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
+The panel of the call pill also has **Start video**, **Share screen** and **Show
+call window**. **Start video** and **Share screen** start and stop what you
+send; while a start is pending, the same button cancels it. **Show call window**
+opens the call's video in a window of its own, or raises it when it is already
+open. Closing that window keeps the call going in the pill. The call window
+shows the call's title at the top and the same controls, larger, in a row under
+the video. There is no default shortcut for the window; you can bind
+`call::ToggleVideoWindow` in `keymap.json`.
 
 The call window also says how many people are in the call (at the right of the
 title strip, on macOS), and its row of controls has **Show the call's chat**
@@ -137,14 +150,14 @@ still; the others show an icon. Two options apply to the share:
   windows show in it. Parla never lists its own windows on the **Window** tab.
 - **Show cursor** (on by default): others see your pointer.
 
-While you share, a pill at the top of the call window says what you share,
-"You are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the
-call bar, ends the share. While nobody else is sharing, the large view of the
-call window also shows a small, low-rate preview of what you share, taken from
-the same capture. The preview is paused when the shared display or region holds
-the call window (on Windows, every display and region share; on macOS, with
-**Hide Parla windows from the share** turned off), so the window does not show
-inside itself, and on Linux, where the system dialog does not say what you
+While you share, a pill at the top of the call window says what you share, "You
+are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the call
+pill's panel, ends the share. While nobody else is sharing, the large view of
+the call window also shows a small, low-rate preview of what you share, taken
+from the same capture. The preview is paused when the shared display or region
+holds the call window (on Windows, every display and region share; on macOS,
+with **Hide Parla windows from the share** turned off), so the window does not
+show inside itself, and on Linux, where the system dialog does not say what you
 picked.
 
 #### Sharing a region
@@ -181,8 +194,8 @@ live call. Sending your camera has not been checked on one yet.
 ### Choosing and checking your devices
 
 Settings > Calls picks the camera your calls send (the system default unless
-you pick one). During a call, the arrow beside the camera button lists the
-connected cameras, including ones plugged in while the list is open (macOS);
+you pick one). During a call, **Devices** in the call pill's panel, or the arrow
+beside the camera button in the call window, lists the connected cameras, including ones plugged in while the list is open (macOS);
 picking one switches your video at once and is remembered for later calls. The same page
 checks your devices before a call: **Turn on preview** shows the camera on
 the page, and **Test microphone** shows the microphone's input level without
@@ -228,14 +241,14 @@ OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 ### If the connection drops
 
-If Parla loses the connection to a call you are in (a network change, the
-server restarting), it rejoins by itself, with fresh credentials, and the call
-bar shows its connecting state until you are back. A rejoin always starts
-muted, whatever your state was before; press the microphone button once the
-call is live to unmute. Your chosen microphone and speaker are kept. Your
-camera and screen share stay off: turn them on again if you want them. A call
-rejoins at most twice: the third drop ends it, and so does a rejoin that
-fails, both with a notice.
+If Parla loses the connection to a call you are in (a network change, the server
+restarting), it rejoins by itself, with fresh credentials, and the call pill
+shows its connecting state until you are back. A rejoin always starts muted,
+whatever your state was before; press the microphone button once the call is
+live to unmute. Your chosen microphone and speaker are kept. Your camera and
+screen share stay off: turn them on again if you want them. A call rejoins at
+most twice: the third drop ends it, and so does a rejoin that fails, both with a
+notice.
 
 Parla rejoins only when the connection was lost less than 30 seconds ago, the
 workspace is connected, the call is still going and you are put back in the
@@ -251,5 +264,4 @@ device too), or a call the server ended, refused or closed on purpose.
 - Parla sends and receives H.264.
 - Up to 9 cameras are shown; next to a shared screen, up to 4.
 - No background blur, reactions or drawing.
-- If a camera or a shared screen does not work, **Open in browser** in the call
-  bar joins the call in your browser.
+- If a camera or a shared screen does not work, **Open in browser** in the call pill's panel joins the call in your browser.
