@@ -10,6 +10,8 @@
 
 mod camera;
 mod enumerate;
+#[cfg(test)]
+mod own_windows_tests;
 mod screen;
 
 pub use super::unsupported::{microphone_permission, request_microphone_permission};
