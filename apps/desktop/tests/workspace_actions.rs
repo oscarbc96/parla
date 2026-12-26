@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::reconnect_gap::GateStore;
 use crate::support::*;
+use domain::ChatProvider as _;
 use gpui::TestAppContext;
 use parla::removal::AppDirs;
 use parla::root_view::{Phase, RootView, SqliteHandle};
