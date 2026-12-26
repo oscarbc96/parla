@@ -65,9 +65,7 @@ export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
   // release-please names a desktop-v release "desktop: v0.0.8"; show the
   // version alone.
   const title = desktopVersion(
-    (raw.name || raw.tag_name || "")
-      .trim()
-      .replace(/^desktop:\s*/, ""),
+    (raw.name || raw.tag_name || "").trim().replace(/^desktop:\s*/, ""),
   );
   if (!title) return undefined;
   const dateText = raw.published_at ?? raw.created_at ?? "";
