@@ -6,7 +6,7 @@ use components::{DraftItem, DraftKind, DraftsSource, SidebarSection};
 use domain::{ConversationKind, DraftKey};
 use gpui::{App, Context};
 
-use crate::session::{SessionEvent, StoreWrite, WorkspaceSession};
+use crate::session::{SessionEvent, StoreHealth, StoreWrite, WorkspaceSession};
 
 impl WorkspaceSession {
     /// Reads the saved drafts (a store without a cache paint: the SQLite path
@@ -14,10 +14,11 @@ impl WorkspaceSession {
     pub(crate) fn load_drafts(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.drafts(&ws).await }, |s, r, cx| {
-            if let Ok(all) = r
-                && s.merge_loaded_drafts(all)
-            {
-                cx.notify();
+            if let Ok(all) = r {
+                s.disk.drafts |= s.health == StoreHealth::Ok;
+                if s.merge_loaded_drafts(all) {
+                    cx.notify();
+                }
             }
             s.drafts_are_loaded(cx);
         });

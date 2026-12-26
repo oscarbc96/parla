@@ -13,7 +13,7 @@ use domain::{
 };
 use gpui::{App, Context, Task};
 
-use crate::session::{SessionEvent, WorkspaceSession, new_client_id};
+use crate::session::{SessionEvent, StoreHealth, WorkspaceSession, new_client_id};
 
 /// Timer and prompt state of one session.
 #[derive(Default)]
@@ -63,7 +63,7 @@ impl WorkspaceSession {
     ) {
         match r {
             Ok(all) => {
-                self.disk.schedules |= self.real_store();
+                self.disk.schedules |= self.health == StoreHealth::Ok;
                 self.apply(Input::LocalSchedulesLoaded(all), cx);
                 self.local_tick(cx);
             }
