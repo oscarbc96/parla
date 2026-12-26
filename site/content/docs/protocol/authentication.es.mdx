@@ -112,8 +112,15 @@ dominios de enlaces, los grupos de conversaciones, eliminar una conversación, l
 respuestas automáticas, asumir el control de un bot o un flujo de trabajo,
 `GET /storage` y, para una persona, las suscripciones a eventos. Donde un miembro
 puede hacer lo mismo con lo suyo (webhooks, aplicaciones instaladas, solicitudes de aplicaciones,
-revocar un permiso de aplicación, crear un espacio de trabajo), un administrador
-sin el ámbito cuenta como un miembro. Un miembro al que la política
+revocar un permiso de aplicación, crear un espacio de trabajo, fijar los dominios de
+enlaces de una aplicación o la retención de una conversación), un administrador
+sin el ámbito cuenta como un miembro. Moderar una conversación en la que se está
+(quitar a un miembro, un mensaje o a alguien de una llamada) solo necesita el
+rol, igual que las políticas de lo que un miembro puede hacer (archivar, emojis
+personalizados, crear bots). Límites conocidos: gestionar los bots, tokens de bot,
+comandos y flujos de trabajo de otro miembro, las listas de webhooks, solicitudes
+de invitación y direcciones de publicación, y una instalación desde la página de
+consentimiento todavía comprueban solo el rol. Un miembro al que la política
 `invite_workspace` deja invitar lo hace con cualquier sesión; un administrador
 necesita el ámbito para ello.
 
@@ -259,7 +266,7 @@ token }`. `token` (`parla_pat_` y 43 caracteres aleatorios) se muestra una vez y
   una sesión cerca de su fin no pueda dejar un token que sobreviva al límite. Los tokens de bot y
   de integración los crean administradores en sus propias rutas y no se ven
   afectados.
-- **Tokens de administrador.** `admin` necesita un creador que sea propietario o administrador de algún
+- **Tokens de administrador.** `admin` necesita una sesión con el ámbito `admin` y un creador que sea propietario o administrador de algún
   espacio de trabajo (`403`, `detail.scope` `admin`) y el ajuste de organización
   `allow_admin_tokens`, desactivado por defecto (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (propietarios de la organización,

@@ -112,6 +112,14 @@ async fn mint_token(
     let scopes = pat::normalize(&req.scopes).map_err(|m| ApiError::field("scopes", m))?;
     let u = auth.user().to_owned();
     if scopes.iter().any(|s| s == "admin") {
+        // A session hands out no more than it holds.
+        if !auth.has_scope("admin") {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "Only a session with the admin scope can create admin tokens.",
+            )
+            .with_detail(json!({ "scope": "admin" })));
+        }
         let u2 = u.clone();
         let (is_admin, allowed) = st
             .read(&auth.org, move |s| sql(s).admin_token_allowed(&u2))

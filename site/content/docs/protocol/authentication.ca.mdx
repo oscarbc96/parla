@@ -111,8 +111,14 @@ d'enllaços, els grups de converses, eliminar una conversa, les respostes
 automàtiques, assumir un bot o un flux de treball, `GET /storage` i, per a una
 persona, les subscripcions a esdeveniments. On un membre pot fer el mateix amb el
 que és seu (webhooks, aplicacions instal·lades, sol·licituds d'aplicacions, revocar
-un permís d'aplicació, crear un espai de treball), un administrador sense l'àmbit
-compta com un membre. Un membre a qui la política `invite_workspace` deixa
+un permís d'aplicació, crear un espai de treball, fixar els dominis d'enllaços d'una
+aplicació o la retenció d'una conversa), un administrador sense l'àmbit
+compta com un membre. Moderar una conversa on s'és (treure'n un membre, un missatge o algú d'una trucada) només necessita el rol,
+igual que les polítiques del que un membre pot fer (arxivar, emojis
+personalitzats, crear bots). Límits coneguts: gestionar els bots, testimonis de
+bot, ordres i fluxos de treball d'un altre membre, les llistes de webhooks,
+sol·licituds d'invitació i adreces de publicació, i una instal·lació des de la
+pàgina de consentiment encara comproven només el rol. Un membre a qui la política `invite_workspace` deixa
 convidar ho fa amb qualsevol sessió; un administrador necessita l'àmbit per
 fer-ho.
 
@@ -263,7 +269,7 @@ token }`. `token` (`parla_pat_` i 43 caràcters aleatoris) es mostra un cop i
   que una sessió a punt d'acabar no pugui deixar un testimoni que sobrevisqui al límit. Els testimonis de bot i
   d'integració els creen els administradors a les seves pròpies rutes i no s'hi veuen
   afectats.
-- **Testimonis d'administrador.** `admin` necessita un creador que sigui propietari o administrador d'algun
+- **Testimonis d'administrador.** `admin` necessita una sessió amb l'àmbit `admin` i un creador que sigui propietari o administrador d'algun
   espai de treball (`403`, `detail.scope` `admin`) i la configuració de l'organització
   `allow_admin_tokens`, desactivada per defecte (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (propietaris de l'organització,

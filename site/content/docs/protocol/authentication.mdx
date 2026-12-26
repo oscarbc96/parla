@@ -108,7 +108,13 @@ previews and link domains, conversation groups, deleting a conversation,
 automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
 person, event subscriptions. Where a member may do the same for what is theirs
 (webhooks, installed apps, app requests, revoking an app grant, creating a
-workspace), an administrator without the scope counts as a member. A member the
+workspace, setting an app's link domains, setting a conversation's retention),
+an administrator without the scope counts as a member. Moderating a conversation
+one is in (removing a member, a message or somebody in a call) needs the role alone, and
+so do the policies of what a member may do (archiving, custom emoji, creating
+bots). Known limits: managing another member's bots, bot tokens, commands and
+workflows, the lists of webhooks, invite requests and posting addresses, and an
+install through the consent page still check the role alone. A member the
 `invite_workspace` policy lets invite does so with any session; an administrator
 needs the scope for it.
 
@@ -254,8 +260,8 @@ token }`. `token` (`parla_pat_` and 43 random characters) is shown once and
   a session near its end cannot leave a token that outlives the cap. Bot and
   integration tokens are made by admins on their own routes and are not
   affected.
-- **Admin tokens.** `admin` needs a creator who is an owner or admin of some
-  workspace (`403`, `detail.scope` `admin`) and the organisation setting
+- **Admin tokens.** `admin` needs a session with the `admin` scope and a creator who is
+  an owner or admin of some workspace (`403`, `detail.scope` `admin`) and the organisation setting
   `allow_admin_tokens`, off by default (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (organisation owners,
   scope `admin`) read and change `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. A token is only as strong as its user: an

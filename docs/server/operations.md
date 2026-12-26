@@ -942,7 +942,9 @@ made without scopes gets every named scope except `users_email_read`,
 scope. Administration needs the `admin` scope besides the role: since this
 release a personal token without it can no longer read `/storage` or
 `/link-domains`, approve a link domain, change automatic replies or take over a
-bot or a workflow. To take scopes away from a bot or an app at once, `PATCH
+bot or a workflow. The link domains it adds to an app wait for approval, and it
+sets a conversation's retention only where the `set_conversation_retention`
+policy lets members. To take scopes away from a bot or an app at once, `PATCH
 /v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH
 /v1/workspaces/{w}/integrations/clients/{id}` with `scopes`; adding scopes
 needs a new token or install. Installing one app in several workspaces of the
