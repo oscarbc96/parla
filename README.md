@@ -9,28 +9,51 @@
 
 <p align="center">
   An open-source, low-resource desktop client for Slack, written in Rust.
+  <br>
+  macOS, Linux and Windows. One process, no browser engine for your messages, no telemetry.
 </p>
 
 <p align="center">
-  <a href="https://oscarbc96.github.io/parla/"><strong>Website</strong></a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/">Docs</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/install/">Install</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/keymap/">Keymap</a> ·
-  <a href="https://oscarbc96.github.io/parla/docs/troubleshooting/">Troubleshooting</a>
+  <a href="https://justparla.com/"><strong>Website</strong></a> ·
+  <a href="https://justparla.com/docs/">Docs</a> ·
+  <a href="https://justparla.com/docs/install/">Install</a> ·
+  <a href="https://justparla.com/docs/keymap/">Keymap</a> ·
+  <a href="https://justparla.com/docs/troubleshooting/">Troubleshooting</a>
   <br>
-  <a href="https://oscarbc96.github.io/parla/es/">Español</a> ·
-  <a href="https://oscarbc96.github.io/parla/ca/">Català</a>
+  <a href="https://justparla.com/es/">Español</a> ·
+  <a href="https://justparla.com/ca/">Català</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-dark.png">
-    <img src="crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-light.png" alt="A thread open beside its conversation in Parla, with the sidebar on the left." width="820">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/conversation-dark.png">
+    <img src="assets/screenshots/thread-light.png" alt="A busy channel in Parla, with the sidebar on the left and code, reactions and replies in the messages." width="820">
   </picture>
 </p>
 
 > **Unofficial.** Not created by, affiliated with, or supported by Slack
 > Technologies, LLC. Use at your own risk.
+
+**[Download](#download)** · **[Try it and tell us what breaks](#help-test-it)**
+
+## How light is it
+
+Parla and the official client, side by side on one Mac, signed in to the same
+two workspaces:
+
+| | Parla | Official client |
+|---|---:|---:|
+| Memory, left idle for 10 minutes | about 110 MB | about 620 MB |
+| Memory, switching channels | about 80 MB | about 1 GB |
+| Processes | 1 | 7 |
+| App size on disk | 92 MB | 312 MB |
+
+Measured on 2026-12-21 with a beta of 0.0.31 and version 4.51.180 of the official
+client, on a Mac that was busy with other work and with Parla freshly started
+for the switching row. Read it as an order of magnitude, not a benchmark. Calls
+need more memory and are not in the table. The
+[method, every number and the script](docs/perf/compare.md) are here, so you
+can repeat it on your machine.
 
 ## What it does
 
@@ -51,11 +74,21 @@
 - **Local MCP server.** AI agents on the same machine can read your sessions,
   and write only after you confirm (by default). Off by default and local only.
 
-See the [docs](https://oscarbc96.github.io/parla/docs/) for the full tour.
+<p align="center">
+  <img src="assets/screenshots/search.png" alt="Search results in Parla." width="410">
+  <img src="assets/screenshots/call.png" alt="A live call in Parla with a shared screen and four people." width="410">
+</p>
+
+See the [docs](https://justparla.com/docs/) for the full tour. The
+people and messages in the pictures are made up.
 
 ## Status
 
-In early development.
+In early development, with frequent releases. Expect rough edges, and keep the
+official client installed for now. macOS is the supported platform. The Windows
+and Linux builds are newer, some features are still macOS only, and they need
+testers most. [Known limits and fixes](https://justparla.com/docs/troubleshooting/)
+are in the docs.
 
 ## Download
 
@@ -69,19 +102,46 @@ Every release on
 - **Windows** x86_64 and arm64: a `setup.exe` installer for your user. Not signed, so
   SmartScreen warns on the first run.
 
+The first launch takes one extra step, because the builds are not signed by
+Apple or Microsoft yet:
+
+- **macOS 15 or later:** open Parla once, then go to System Settings > Privacy &
+  Security and click **Open Anyway**. On macOS 14, Control-click Parla and choose
+  **Open**.
+- **Windows:** in the SmartScreen window, click **More info**, then
+  **Run anyway**.
+- **Debian 13, Ubuntu 24.04 or later:** `sudo apt install ./Parla-*.deb`.
+- **AppImage:** `chmod +x Parla-*.AppImage`, then run it. It needs
+  glibc 2.39 or newer.
+
+Check the download [against its checksum](#checksums-and-installing) first.
+
+## Help test it
+
+Parla needs people who use it for a real working day. You do not have to write
+code:
+
+1. [Install it](#download) and use it next to the official client.
+2. Something broke? [Report a bug](https://github.com/oscarbc96/parla/issues/new?template=bug_report.yml).
+3. Something missing that sends you back to the official client?
+   [Tell us in Discussions](https://github.com/oscarbc96/parla/discussions/new?category=ideas).
+   That is the most useful thing you can send.
+
+If you like where it is going, a star helps other people find it.
+
 ## Code signing policy
 
 Parla is applying for free Windows code signing from SignPath Foundation.
 Windows releases are not signed yet. Read the
 [code signing policy](docs/CODE_SIGNING.md), also on the website in
-[English](https://oscarbc96.github.io/parla/docs/code-signing/),
-[Español](https://oscarbc96.github.io/parla/es/docs/code-signing/) and
-[Català](https://oscarbc96.github.io/parla/ca/docs/code-signing/).
+[English](https://justparla.com/docs/code-signing/),
+[Español](https://justparla.com/es/docs/code-signing/) and
+[Català](https://justparla.com/ca/docs/code-signing/).
 
 ## Checksums and installing
 
 `SHA256SUMS` in each release lists the checksums. The
-[install guide](https://oscarbc96.github.io/parla/docs/install/) covers the
+[install guide](https://justparla.com/docs/install/) covers the
 first launch on each system and building from source.
 
 ## How sign-in works
@@ -96,8 +156,8 @@ number of your devices, with typing indicators, presence and unread counts.
 
 **This uses endpoints Slack does not document, and a session token that is
 your full account access.** Read the
-[privacy notice](https://oscarbc96.github.io/parla/docs/privacy/) and
-[sign-in guide](https://oscarbc96.github.io/parla/docs/sign-in/) before you
+[privacy notice](https://justparla.com/docs/privacy/) and
+[sign-in guide](https://justparla.com/docs/sign-in/) before you
 rely on it. It may break your employer's IT policy, and Slack may change how
 its web client works and break sign-in at any time.
 

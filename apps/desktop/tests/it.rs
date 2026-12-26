@@ -122,6 +122,7 @@ mod sidebar_flow;
 mod sidebar_resize;
 mod sidebar_sections;
 mod sign_in;
+mod split_tree;
 mod starred;
 mod start_order;
 mod store_usage;

@@ -12,7 +12,7 @@ mod camera;
 mod screen;
 
 pub use camera::{Camera, list_cameras};
-pub use screen::{Screen, shareable_content};
+pub use screen::{Screen, shareable_content, thumbnails};
 
 use std::sync::atomic::Ordering;
 

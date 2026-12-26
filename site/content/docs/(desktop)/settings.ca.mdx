@@ -17,7 +17,7 @@ Les pàgines són General, Aparença, Notificacions, Tecles, Espais de treball,
 Privadesa i emmagatzematge, Trucades, IA, Connectors, Integracions d'IA
 externes i Avançat. Espais de
 treball i Privadesa i emmagatzematge mostren la mateixa pàgina. La pàgina d'IA es
-descriu a [IA](/parla/ca/docs/ai/).
+descriu a [IA](/ca/docs/ai/).
 
 Escriu a **Cerca als paràmetres**, a dalt de la finestra, per deixar a la llista
 només les pàgines amb un nom que coincideix. `cmd-f` (`ctrl-f` a Linux i
@@ -180,11 +180,15 @@ mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un te
 sense aquesta clau fa servir el seu color de vora fort. Els marcadors no
 s'animen.
 
+La nansa de la barra de desplaçament d'un missatge llarg a l'editor és
+arrodonida i fa servir els colors `scrollbar.thumb.background` i
+`scrollbar.thumb.hover_background` del tema.
+
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
-SemiBold i Bold) ve amb Parla, així que la font d'interfície predeterminada es
-veu igual en un equip sense Inter instal·lada. L'app de navegador també inclou JetBrains Mono (Regular)
-per al codi. Un navegador no té fonts del sistema, així que quan la família de
+SemiBold i Bold) i JetBrains Mono (Regular, Medium i Bold) venen amb Parla, així que les fonts
+d'interfície i de codi predeterminades es veuen igual en un equip que no les té
+instal·lades. Un navegador no té fonts del sistema, així que quan la família de
 fonts que has triat no hi és disponible, l'app de navegador fa servir una font
 incorporada: JetBrains Mono per a una font de codi, Inter per a la resta.
 
@@ -219,7 +223,7 @@ Aparença.
 | So per a trucades de missatge directe    | Reprodueix el so i mostra Uneix-te i Refusa                                                                                             |
 | Selector de so                           | Tria el so de les trucades; la pàgina Trucades canvia el mateix valor                                                                   |
 
-Consulta [Notificacions](/parla/ca/docs/notifications/) per saber quan avisa Parla
+Consulta [Notificacions](/ca/docs/notifications/) per saber quan avisa Parla
 i com funcionen els nivells per conversa.
 
 ## Trucades
@@ -231,17 +235,17 @@ i com funcionen els nivells per conversa.
 | Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                         |
 | Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                       |
 | Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                        |
-| So de prova                           | Reprodueix un cop el to triat per la sortida del sistema                                                |
+| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                 |
 | Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                              |
 | Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                             |
 | Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                               |
-| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, només àudio                                      |
+| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                           |
 
 L'àudio de Parla s'uneix sense una finestra extra. Si no pot connectar, Parla prova
 la finestra de trucada a macOS, després el navegador i després l'app del servei.
 Els canvis de dispositiu s'apliquen a la trucada en curs a l'instant. El vídeo i
 la compartició de pantalla s'expliquen a
-[Trucades](/parla/ca/docs/calls/).
+[Trucades](/ca/docs/calls/).
 
 ## Espais de treball i privadesa
 
@@ -265,7 +269,7 @@ espai és oberta, i **No obert** mentre un funciona sense la seva memòria cau.
 **Esborra...** a la zona de perill obre **Vols eliminar totes les dades locals?**:
 treu els teus espais de treball, inicis de sessió, claus i connectors, i la teva
 configuració, dreceres i temes només si marques aquesta fila. **Elimina i surt**
-tanca després Parla (consulta [Desinstal·lar](/parla/ca/docs/uninstall/)).
+tanca després Parla (consulta [Desinstal·lar](/ca/docs/uninstall/)).
 La zona es delimita en el color de perill i cada acció destructiva pregunta en un
 diàleg propi el botó de perill del qual cal triar; Cancel·la té el focus primer.
 
@@ -278,7 +282,7 @@ s'iniciï. Els altres controls de privadesa s'apliquen a l'instant.
 carpeta on s'instal·len, al costat de `settings.json`. Els connectors s'executen
 com a WebAssembly aïllat amb un límit de memòria i de temps, i cadascun rep només
 els permisos que indica la seva targeta. La secció
-[Connectors](/parla/ca/docs/plugins/) explica com instal·lar-los, gestionar-los i
+[Connectors](/ca/docs/plugins/) explica com instal·lar-los, gestionar-los i
 escriure'n.
 
 **Explora connectors**, al costat, obre la botiga de connectors en lloc de la
@@ -431,7 +435,7 @@ guionets, com ara `--thread-ts` i `--unread-only`. Un interruptor queda activat 
 s'indica sol; desactiva'l amb `=`, com a `--remote=false`. Escriu `--` abans d'un
 valor posicional que comenci amb un guionet. `parla --help` llista les ordres i
 `parla <command> --help` mostra els arguments d'una ordre, amb la descripció de cadascuna.
-`parla --version` mostra la versió.
+`parla --version` mostra la versió. L'ajuda marca un valor obligatori com a `<CONVERSATION>` i un d'opcional com a `[TEXT]`, i llista els valors d'opcions com `--kind` (`channel`, `private`, `dm`, `group`). `set-status` necessita un text d'estat, `--emoji` o `--clear`.
 
 ```sh
 parla search "hello"
@@ -440,9 +444,11 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-Si una eina necessita un espai de treball i només n'hi ha un de compartit, pots
-ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
-`parla list-workspaces`. La sortida és text llegible per defecte. `--json`
+Si una eina necessita un espai de treball i només n'hi ha un de compartit i a
+punt, pots ometre `--workspace`. Si n'hi ha més d'un, passa la clau que mostra
+`parla list-workspaces`, que també dona el `state` de cada espai: `ready` (a
+punt), `starting` (arrencant), `signed_out` (torna a iniciar la sessió a Parla) o
+`failed` (no ha pogut arrencar). La sortida és text llegible per defecte. `--json`
 imprimeix el resultat estructurat de l'eina, útil per a scripts.
 
 Les crides de la CLI usen la mateixa aplicació en marxa, les mateixes polítiques
@@ -454,8 +460,9 @@ d'auditoria amb `parla-cli` com a client.
 programació a fer-la servir. Parla llista els agents que troba (Claude Code,
 opencode i Codex); marca els que vulguis. Escriu `parla/SKILL.md` a
 `~/.claude/skills`, `~/.config/opencode/skills` o `~/.agents/skills` (la carpeta
-que llegeix Codex). La skill llista cada ordre amb els arguments i exemples, i
-les regles per a les escriptures, amb el mateix text que `parla --help`. Després d'una actualització, Parla torna a
+que llegeix Codex). La skill té una taula de les ordres amb els arguments i un exemple de
+cadascuna, l'ordre en què fer-les servir i les regles per a les escriptures i
+els reintents, amb les mateixes definicions que `parla --help`. Després d'una actualització, Parla torna a
 escriure les còpies que va instal·lar. Mai no canvia un fitxer de skill que no
 hagi escrit, i **Treu la skill per a agents** només esborra els seus.
 
@@ -521,7 +528,7 @@ resultat, la decisió i la durada. El registre està xifrat amb les teves altres
 locals i no surt mai del teu dispositiu. El text dels missatges només es registra
 si actives `log.include_content`.
 
-Obre **Activitat de l'agent** des de la pàgina Integracions d'IA externes o la paleta d'ordres. Pots filtrar-lo per espai, eina o només
+Obre **Activitat de l'agent** des de la pàgina Integracions d'IA externes o la paleta d'ordres. Pots filtrar-lo per espai (també un que no està en marxa), eina o només
 escriptures, i buidar-lo allà. Les entrades anteriors a `audit_retention_days` (90
 per defecte) s'eliminen al següent inici.
 
@@ -636,4 +643,4 @@ mostra el fitxer, la línia i la columna perquè ho arreglis.
 No posis mai testimonis ni galetes en aquests fitxers. Parla els desa al clauer del
 sistema operatiu.
 
-Següent: [Dreceres de teclat](/parla/ca/docs/keymap/).
+Següent: [Dreceres de teclat](/ca/docs/keymap/).

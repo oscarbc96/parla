@@ -81,9 +81,7 @@ describe("built site", () => {
       ["ca", "Català"],
     ]) {
       expect(html).toContain(name);
-      expect(html).toContain(
-        code === "en" ? 'hreflang="en"' : `/parla/${code}/`,
-      );
+      expect(html).toContain(code === "en" ? 'hreflang="en"' : `/${code}/`);
     }
   });
 
@@ -129,9 +127,9 @@ describe("built site", () => {
 
   test("llms.txt and llms-full.txt list the docs pages in every locale", async () => {
     for (const [prefix, base, title] of [
-      ["", "/parla/docs", "[Install]"],
-      ["es/", "/parla/es/docs", "[Instalación]"],
-      ["ca/", "/parla/ca/docs", "[Instal·lació]"],
+      ["", "/docs", "[Install]"],
+      ["es/", "/es/docs", "[Instalación]"],
+      ["ca/", "/ca/docs", "[Instal·lació]"],
     ]) {
       const index = await Bun.file(`dist/${prefix}llms.txt`).text();
       const full = await Bun.file(`dist/${prefix}llms-full.txt`).text();
@@ -167,7 +165,7 @@ describe("built site", () => {
 
   test("docs pages offer the markdown page actions", async () => {
     const html = await Bun.file("dist/docs/install/index.html").text();
-    expect(html).toContain("/parla/docs/install.md");
+    expect(html).toContain("/docs/install.md");
     expect(html).toContain(
       "github.com/oscarbc96/parla/blob/main/site/content/docs/(desktop)/install",
     );
@@ -175,7 +173,7 @@ describe("built site", () => {
 
   test("footer links llms.txt", async () => {
     expect(await Bun.file("dist/index.html").text()).toContain(
-      'href="/parla/llms.txt"',
+      'href="/llms.txt"',
     );
   });
 
@@ -212,15 +210,15 @@ describe("built site", () => {
   test("home links each feature card to its docs page", async () => {
     const html = await Bun.file("dist/index.html").text();
     for (const href of [
-      "/parla/docs/install/",
-      "/parla/docs/offline/",
-      "/parla/docs/messaging/",
-      "/parla/docs/settings/",
-      "/parla/docs/files/",
-      "/parla/docs/notifications/",
-      "/parla/docs/sign-in/",
-      "/parla/docs/privacy/",
-      "/parla/downloads/",
+      "/docs/install/",
+      "/docs/offline/",
+      "/docs/messaging/",
+      "/docs/settings/",
+      "/docs/files/",
+      "/docs/notifications/",
+      "/docs/sign-in/",
+      "/docs/privacy/",
+      "/downloads/",
     ]) {
       expect(html).toContain(`href="${href}"`);
     }
@@ -231,8 +229,8 @@ describe("built site", () => {
     for (const prefix of ["", "es/", "ca/"]) {
       const html = await Bun.file(`dist/${prefix}index.html`).text();
       for (const shot of ["thread", ...en.home.gallery.map((g) => g.shot)]) {
-        expect(html).toContain(`src="/parla/shots/${shot}-light.webp"`);
-        expect(html).toContain(`src="/parla/shots/${shot}-dark.webp"`);
+        expect(html).toContain(`src="/shots/${shot}-light.webp"`);
+        expect(html).toContain(`src="/shots/${shot}-dark.webp"`);
       }
     }
     for (const shot of ["thread", "search", "switcher", "live-call"]) {
@@ -272,11 +270,7 @@ describe("mobile menu", () => {
     const panel = menu(html);
     expect(panel).toContain(">Product<");
     expect(panel).toContain(">More<");
-    for (const href of [
-      "/parla/downloads/",
-      "/parla/docs/",
-      "/parla/changelog/",
-    ]) {
+    for (const href of ["/downloads/", "/docs/", "/changelog/"]) {
       expect(panel).toContain(`href="${href}"`);
     }
     expect(panel).toContain("Star us on GitHub");
@@ -292,21 +286,19 @@ describe("mobile menu", () => {
     const html = await Bun.file("dist/downloads/index.html").text();
     const panel = menu(html);
     expect(panel).toMatch(
-      /<a[^>]*href="\/parla\/downloads\/"[^>]*aria-current="page"/,
+      /<a[^>]*href="\/downloads\/"[^>]*aria-current="page"/,
     );
-    expect(panel).not.toMatch(
-      /<a[^>]*href="\/parla\/docs\/"[^>]*aria-current="page"/,
-    );
+    expect(panel).not.toMatch(/<a[^>]*href="\/docs\/"[^>]*aria-current="page"/);
   });
 
   test("the download button adapts to iPhone and Android", async () => {
     const html = await Bun.file("dist/index.html").text();
     const panel = menu(html);
     expect(panel).toMatch(
-      /data-get-parla[^>]*data-href-ios="\/parla\/docs\/mobile\/ios\/"/,
+      /data-get-parla[^>]*data-href-ios="\/docs\/mobile\/ios\/"/,
     );
     expect(panel).toMatch(
-      /data-get-parla[^>]*data-href-android="\/parla\/docs\/mobile\/android\/"/,
+      /data-get-parla[^>]*data-href-android="\/docs\/mobile\/android\/"/,
     );
     expect(panel).toContain('data-label-ios="Get Parla for iPhone"');
     expect(panel).toContain('data-label-android="Get Parla for Android"');
@@ -319,5 +311,53 @@ describe("mobile menu", () => {
     const ca = await Bun.file("dist/ca/index.html").text();
     expect(ca).toMatch(/aria-label="Obre el menú"/);
     expect(menu(ca)).toContain(">Producte<");
+  });
+});
+
+describe("site chrome", () => {
+  const read = (file: string) => Bun.file(`dist/${file}`).text();
+
+  test("footer names every licence", async () => {
+    for (const file of ["index.html", "es/index.html", "ca/index.html"]) {
+      const html = await read(file);
+      const footer = html.slice(html.indexOf("<footer"));
+      for (const licence of [
+        "MPL-2.0",
+        "Elastic-2.0",
+        "Apache-2.0 OR MIT",
+        "CC-BY-4.0",
+      ]) {
+        expect(footer).toContain(licence);
+      }
+    }
+  });
+
+  test("header has a primary Download button on desktop", async () => {
+    for (const [file, label] of [
+      ["index.html", "Download"],
+      ["es/index.html", "Descargar"],
+      ["ca/index.html", "Baixa"],
+    ]) {
+      const html = await read(file);
+      const bar = html.slice(0, html.indexOf('id="site-menu"'));
+      expect(bar).toMatch(
+        new RegExp(
+          `<a[^>]*class="site-desktop-only btn btn-primary btn-sm"[^>]*>(?:\\s|<svg.*?</svg>)*${label}\\s*</a>`,
+          "s",
+        ),
+      );
+    }
+  });
+
+  test("changelog shows a feed link in each language", async () => {
+    for (const [file, href] of [
+      ["changelog/index.html", "/changelog/atom.xml"],
+      ["es/changelog/index.html", "/es/changelog/atom.xml"],
+      ["ca/changelog/index.html", "/ca/changelog/atom.xml"],
+    ]) {
+      const html = await read(file);
+      const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+      expect(main).toContain(`href="${href}"`);
+    }
   });
 });

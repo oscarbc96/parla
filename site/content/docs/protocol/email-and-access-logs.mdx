@@ -13,7 +13,7 @@ every route below answers `422 unsupported`. Paths are under
 **Workspace setting.** `GET`/`PATCH /settings` (admins) carry `email_posting`:
 `off`, `admins` or `members` (default `members`). It decides who may create
 an address; turned `off`, mail to existing addresses is dropped and the
-addresses are kept. The channel's posting rule ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)) applies to the owner of
+addresses are kept. The channel's posting rule ([§8.6](/docs/protocol/conversations-and-messages/#managing-conversations)) applies to the owner of
 an address like to any post: an address is refused (`403`, `detail.policy`
 `post`) where the person may not post, and mail to one that no longer may is
 dropped and the address turned off.
@@ -111,7 +111,7 @@ has an export: they are not part of an organisation export, so no address
 leaves the server through one.
 
 - **Sign-in records.** Every sign-in that completes (the code exchange of
-  [§5.1](/parla/docs/protocol/authentication/#flow), whatever the method) writes `{ id, at, address, device, method,
+  [§5.1](/docs/protocol/authentication/#flow), whatever the method) writes `{ id, at, address, device, method,
 outcome }`: the client address, the device name the app gave, the `method`
   (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
   `passkey`, `link`) and `outcome` (`success`; failed attempts are not
@@ -122,8 +122,8 @@ outcome }`: the client address, the device name the app gave, the `method`
   (`limit` 1 to 100, default 30; `400` otherwise); `GET
 /workspaces/{w}/members/{u}/sign-ins` the same for another member, allowed to
   the member, to organisation owners and to an admin of `w` who outranks the
-  member in every workspace they are in (the account rule of [§11](/parla/docs/protocol/administration/)); `403`
-  otherwise, `404` for someone not in `w`. A user token ([§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)) cannot read
+  member in every workspace they are in (the account rule of [§11](/docs/protocol/administration/)); `403`
+  otherwise, `404` for someone not in `w`. A user token ([§9.13a](/docs/protocol/apps/#apps-acting-for-a-member)) cannot read
   either, and a personal or bot token reads another member's only with the
   `admin` scope.
 - **Integration log.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -64,6 +64,42 @@ describe("nextest profiles", () => {
     expect(cfg.profile.perf["test-threads"]).toBe(1);
     expect(read("mise.toml")).toContain("--profile perf --run-ignored ignored-only");
     expect(read(".github/workflows/ci.yml")).toContain(`mise run test -- --profile "$TEST_PROFILE" --locked`);
+  });
+});
+
+describe("test:perf selection", () => {
+  // `--run-ignored ignored-only` alone would run every ignored test, hand-run
+  // and platform-ignored ones too. An ignore reason starting with "perf:" is
+  // what puts a test in test:perf, and the perf profile's filter must list
+  // exactly those.
+  const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  const sources = ["apps/desktop", "crates/{core,desktop,plugins,mobile,tools,providers}"].flatMap((dir) => [
+    ...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root }),
+  ]);
+
+  const packageOf = (file: string): string => {
+    let dir = dirname(file);
+    while (!existsSync(join(root, dir, "Cargo.toml"))) dir = dirname(dir);
+    return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
+  };
+
+  test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
+    const marked = sources.flatMap((file) =>
+      [...read(file).matchAll(/#\[ignore\s*=\s*"perf:[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub )?(?:async )?fn (\w+)/g)].map(
+        (m) => `${packageOf(file)} ${m[1]}`,
+      ),
+    );
+    const filter = String(cfg.profile.perf["default-filter"]);
+    const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
+    const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
+    expect(marked.length).toBeGreaterThan(0);
+    expect(listed.sort()).toEqual(marked.sort());
+    // Nothing else may widen the filter: only those terms, joined by `|`.
+    expect(filter.replace(term, "").replace(/[|\s]/g, "")).toBe("");
+  });
+
+  test("perf reports every failure", () => {
+    expect(cfg.profile.perf["fail-fast"]).toBe(false);
   });
 });
 
@@ -300,6 +336,20 @@ describe("cache quota: no entry nobody restores", () => {
   });
 });
 
+describe("the server job tests PostgreSQL as well as SQLite", () => {
+  const job = (Bun.YAML.parse(read(".github/workflows/server.yml")) as any).jobs.server;
+
+  test("a PostgreSQL service pinned by digest, named to the tests by its URL", () => {
+    expect(job.services.postgres.image).toMatch(/^postgres:15@sha256:[0-9a-f]{64}$/);
+    expect(job.env.PARLA_TEST_POSTGRES_URL).toContain(`:${job.services.postgres.env.POSTGRES_PASSWORD}@`);
+  });
+
+  test("the suite runs once per backend", () => {
+    const runs = job.steps.filter((s: any) => s.run === "mise run server:test");
+    expect(runs.map((s: any) => s.env?.PARLA_TEST_BACKEND)).toEqual([undefined, "postgres"]);
+  });
+});
+
 describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
@@ -341,6 +391,31 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
     expect(map.run).toMatch(/\[ "\$EVENT" = push \]/);
     expect(map.run).toContain("--all-unless-stamps");
     expect(map.run).toMatch(/elif[^\n]*\n\s*bun scripts\/changes.ts --base "\$BASE_SHA" --all --github-output/);
+  });
+});
+
+describe("nightly CI and release PRs", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+
+  test("a nightly run does everything, in its own queue", () => {
+    // Not a push or a pull request, so `changes` passes --all.
+    expect(ci.on.schedule).toEqual([{ cron: "23 2 * * *" }]);
+    // A group keeps one pending run: a nightly in the main queue would replace a pending push run.
+    expect(ci.concurrency.group).toContain("github.event_name == 'schedule' && '-nightly'");
+  });
+
+  test("changes exports version_only and reads the branch only for same-repository pull requests", () => {
+    expect(ci.jobs.changes.outputs.version_only).toBe("${{ steps.map.outputs.version_only }}");
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.env.HEAD_REF).toBe("${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}");
+    expect(map.run).toContain('--head-ref "$HEAD_REF"');
+  });
+
+  test("a pull request is diffed against the base its merge commit was built on", () => {
+    // `pull_request.base.sha` can be older than the main that was merged, which
+    // would count main's own commits as the pull request's changes.
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.run).toContain("bun scripts/changes.ts --base 'HEAD^1' --head-ref \"$HEAD_REF\" --github-output");
   });
 });
 
@@ -397,6 +472,12 @@ describe("site turbo tasks", () => {
 });
 
 describe("ci matrices", () => {
+  // `fromJSON(version_only == 'true' && '<Linux legs>' || '<all legs>')`.
+  const legsOf = (job: any): any[][] => {
+    const expr = String(job.strategy.matrix.include);
+    expect(expr).toContain("needs.changes.outputs.version_only == 'true'");
+    return expr.match(/'(\[[^']*\])'/g)!.map((x) => JSON.parse(x.slice(1, -1)));
+  };
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
   const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
@@ -432,13 +513,15 @@ describe("ci matrices", () => {
   });
 
   test("test runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
-    const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
+    const [versionOnly, include] = legsOf(ci.jobs.test);
     expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
       { os: "ubuntu-latest", "test-profile": "ci", visual: false },
       { os: "macos-latest", "test-profile": "ci-macos", visual: true },
       { os: "windows-latest", "test-profile": "ci-windows", visual: false },
     ]);
+    // A version-only release PR runs Linux alone.
+    expect(versionOnly).toEqual([include[0]]);
     const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
     const test = ci.jobs.test.steps.find((s: any) => s.name === "Test");
@@ -452,7 +535,8 @@ describe("ci matrices", () => {
   test("macOS renders inside its test job, Linux and Windows in their own ui job", () => {
     // macOS runners are scarce, so one job compiles the tree once there. Only `ci-ok` is required.
     // The partitions of one OS must cover the whole suite: 1/n to n/n.
-    const legs = ci.jobs.ui.strategy.matrix.include as { os: string; partition: string }[];
+    const [versionOnly, legs] = legsOf(ci.jobs.ui);
+    expect(versionOnly.map((l: any) => l.os)).toEqual(["ubuntu-latest"]);
     expect(legs.map((l) => `${l.os} ${l.partition}`)).toEqual([
       "ubuntu-latest count:1/1",
       "windows-latest count:1/2",
@@ -460,7 +544,7 @@ describe("ci matrices", () => {
     ]);
     expect(ci.jobs.ui.steps.find((s: any) => s.name === "Visual tests").run).toBe('mise run test:visual -- --partition "$PARTITION"');
     for (const s of ci.jobs.ui.steps.filter((s: any) => /test:(visual|e2e)/.test(s.run ?? ""))) expect(s.shell).toBe("bash");
-    const include = ci.jobs.test.strategy.matrix.include;
+    const include = legsOf(ci.jobs.test)[1];
     expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest"]);
     const steps: any[] = ci.jobs.test.steps;
     const names = steps.map((s) => s.name);

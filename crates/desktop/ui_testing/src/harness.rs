@@ -12,10 +12,7 @@ use gpui::{
 use image::RgbaImage;
 use settings::{Settings, ThemeMode};
 
-use crate::fonts::{
-    INTER_BOLD, INTER_ITALIC, INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD, JETBRAINS_MONO_REGULAR,
-    NOTO_EMOJI_SUBSET, require_family,
-};
+use crate::fonts::{NOTO_EMOJI_SUBSET, require_family};
 use crate::variant::{Appearance, Variant};
 
 /// Logical window size every scenario renders at.
@@ -100,15 +97,13 @@ impl UiHarness {
         let mut catalogs = vec![components::catalog(), ::media::catalog()];
         catalogs.extend_from_slice(extra);
         let cx = HeadlessAppContext::with_platform(text_system(), Arc::new(()), headless_renderer);
-        cx.text_system().add_fonts(vec![
-            Cow::Borrowed(INTER_REGULAR),
-            Cow::Borrowed(INTER_ITALIC),
-            Cow::Borrowed(INTER_MEDIUM),
-            Cow::Borrowed(INTER_SEMIBOLD),
-            Cow::Borrowed(INTER_BOLD),
-            Cow::Borrowed(JETBRAINS_MONO_REGULAR),
-            Cow::Borrowed(NOTO_EMOJI_SUBSET),
-        ])?;
+        cx.text_system().add_fonts(
+            themes::fonts::BUNDLED_FACES
+                .iter()
+                .chain([&NOTO_EMOJI_SUBSET])
+                .map(|bytes| Cow::Borrowed(*bytes))
+                .collect(),
+        )?;
         require_family(&cx, "Inter")?;
         require_family(&cx, "JetBrains Mono")?;
         require_family(&cx, "Noto Emoji")?;

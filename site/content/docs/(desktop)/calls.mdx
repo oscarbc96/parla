@@ -14,13 +14,14 @@ On a Parla Server workspace, starting a call or a webinar also adds a quiet line
 "Alice started a call", with no name or picture above it.
 
 Joining from Parla starts its own audio: the call bar shows **Connecting...**,
-then the number of people, with **Mute**, **Leave** and **Devices** for the
-microphone and speaker. **Devices** follows the system default unless you pick a
+then the number of people, with **Mute** and **Leave**. The chevron beside
+**Mute** lists the microphones and speakers, and the one beside the camera
+button lists the cameras. Each follows the system default unless you pick a
 device; a change applies to the running call at once. If the microphone is
 unavailable you can still listen. If native audio cannot connect, Parla tries
 the call window on macOS, then the browser, then the service's own app. Ringing
 and the rest of the call bar are in
-[Daily use](/parla/docs/messaging/#calls).
+[Daily use](/docs/messaging/#calls).
 
 The call bar is named after the conversation (**#general call**, or **Call
 with** a person). Once the call is live, its status starts with how long the
@@ -34,7 +35,7 @@ call's conversation from any workspace.
 
 Camera video is sent from macOS and Windows. Screen sharing is sent from macOS,
 Windows and Linux, and all of them receive video; on Linux, both need Cisco's OpenH264
-(see Video on Linux). What a platform cannot send is not sent; Parla still joins
+or a graphics card that handles H.264 (see Video on Linux). What a platform cannot send is not sent; Parla still joins
 the call.
 
 A call with video shows everyone in the call in a grid under the call bar:
@@ -124,22 +125,33 @@ on Linux.) Its
 its **Window** tab lists the open windows of other apps by app and title, and
 its **Region** tab shares part of a display. Choose one,
 then **Share**; **Cancel**, Escape or a click outside closes the
-picker without sharing. Two options apply to the share:
+picker without sharing. On macOS 14 and later each card shows a still of its
+display or window, refreshed every couple of seconds only while the picker is
+open (it needs the Screen Recording permission); elsewhere, or without it, a
+card shows an icon. Only the first 24 windows of the **Window** tab get a
+still; the others show an icon. Two options apply to the share:
 
-- **Hide Parla windows from the share** (on by default, displays only): your
-  messages and notifications stay out of a display share. Parla never lists
-  its own windows on the **Window** tab.
+- **Hide Parla windows from the share** (on by default, displays only): on
+  macOS your messages and notifications stay out of a display or region share.
+  On Windows the option has no effect on a display or region share, so Parla's
+  windows show in it. Parla never lists its own windows on the **Window** tab.
 - **Show cursor** (on by default): others see your pointer.
 
 While you share, a pill at the top of the call window says what you share,
 "You are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the
-call bar, ends the share.
+call bar, ends the share. While nobody else is sharing, the large view of the
+call window also shows a small, low-rate preview of what you share, taken from
+the same capture. The preview is paused when the shared display or region holds
+the call window (on Windows, every display and region share; on macOS, with
+**Hide Parla windows from the share** turned off), so the window does not show
+inside itself, and on Linux, where the system dialog does not say what you
+picked.
 
 #### Sharing a region
 
 On the **Region** tab, choose the display, then **Select region**. The picker
-closes and that display dims. Drag to draw a rectangle; the hole shows what you
-will share and its size in points. Drag inside the rectangle to move it and drag
+closes and that display dims. Drag to draw a rectangle; a frame with rounded corners
+shows what you will share and its size in points. Drag inside the rectangle to move it and drag
 a handle on its edges or corners to resize it. The pointer shows a hand over the
 rectangle and a resize arrow over each handle. With the keyboard, the arrow keys
 move the rectangle and Shift with the arrow keys resizes it. **Enter** (or the
@@ -159,7 +171,7 @@ When someone else shares, two controls sit in the corner of their screen:
 **Full screen** makes the call window fill the display; choose it again to leave
 full screen.
 
-The picker lists names, not previews. There is no system audio and no choice
+There is no system audio and no choice
 between text and motion: Parla shares a display, a region of one or one window,
 at up to 720p and 5 frames per second.
 
@@ -169,7 +181,9 @@ live call. Sending your camera has not been checked on one yet.
 ### Choosing and checking your devices
 
 Settings > Calls picks the camera your calls send (the system default unless
-you pick one); a new camera applies the next time it starts. The same page
+you pick one). During a call, the arrow beside the camera button lists the
+connected cameras, including ones plugged in while the list is open (macOS);
+picking one switches your video at once and is remembered for later calls. The same page
 checks your devices before a call: **Turn on preview** shows the camera on
 the page, and **Test microphone** shows the microphone's input level without
 recording anything. Neither starts by itself, and both stop when you press
@@ -196,9 +210,19 @@ share dialog, where you pick a display or a window; Parla has no picker of its
 own there, and sharing a region is available on macOS and Windows only. Sending
 your camera is not available on Linux yet. Until the
 library arrives, and if you turn **Use OpenH264 for video** off in
-Settings > Calls, calls are audio only on this computer. Turning it off takes
-effect for the next call you join, so a call in progress is not cut; the
-library is deleted the next time Parla starts.
+Settings > Calls, Parla does not download or use OpenH264, and video then works
+only when the graphics card handles H.264 through VA-API (below); otherwise
+calls are audio only on this computer. Turning it off takes effect for the next
+call you join, so a call in progress is not cut; the library is deleted the next
+time Parla starts.
+
+When the graphics card's driver supports H.264 through VA-API, Parla encodes the
+video you send and decodes the video you receive on the graphics card, which
+takes less processor time. Encoding and decoding are checked separately, so a
+driver that does only one of them still helps with that one, but only when
+OpenH264 supplies the other (with OpenH264 off, video needs a driver that does
+both). If the graphics card cannot do one of them, or fails during a call, Parla
+uses OpenH264 for it when it is available.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 

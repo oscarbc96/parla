@@ -436,6 +436,11 @@ pub fn render_video_row(
         )
 }
 
+/// A card's picture: the card's width, at most the media height, top kept.
+fn preview(src: &ImageRef, name: &str) -> MediaImage {
+    MediaImage::new(src.clone(), name).fill_width(themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32())
+}
+
 /// Draws a card. The caller adds the click handler.
 pub fn render_card(
     c: &Card,
@@ -530,22 +535,14 @@ pub fn render_card(
         Card::Tombstone => shell
             .text_color(colors.text_muted)
             .child(t!(l, "file-deleted").into_owned()),
-        Card::Image { src, name, .. } => shell.child(
-            MediaImage::new(src.clone(), name.clone())
-                .max_size(PREVIEW_W as f32, 240.0)
-                .into_any_element(),
-        ),
+        Card::Image { src, name, .. } => shell.child(preview(src, name)),
         Card::ImagePlaceholder { name, size } => shell.child(download_row(name, *size)).child(
             div()
                 .text_color(colors.text_accent)
                 .child(t!(l, "file-click-to-show").into_owned()),
         ),
         Card::Pdf { thumb, name, size } => shell
-            .children(thumb.as_ref().map(|t| {
-                MediaImage::new(t.clone(), name.clone())
-                    .max_size(PREVIEW_W as f32, 240.0)
-                    .into_any_element()
-            }))
+            .children(thumb.as_ref().map(|t| preview(t, name)))
             .child(download_row(name, *size)),
         // Drawn by `snippet::render_snippet`, which needs the timeline's callbacks.
         Card::Snippet(s) => shell.child(div().text_color(colors.text_muted).child(s.name.clone())),

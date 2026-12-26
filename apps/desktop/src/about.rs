@@ -5,14 +5,14 @@ use std::path::PathBuf;
 use gpui::{App, Bounds, Context, IntoElement, Render, Window, div, prelude::*, size};
 use themes::ActiveTheme;
 
-pub const WEBSITE_URL: &str = "https://oscarbc96.github.io/parla/";
-pub const DOCS_URL: &str = "https://oscarbc96.github.io/parla/docs/";
+pub const WEBSITE_URL: &str = "https://justparla.com/";
+pub const DOCS_URL: &str = "https://justparla.com/docs/";
 pub const SOURCE_URL: &str = "https://github.com/oscarbc96/parla";
 /// GitHub Releases, where release-please writes each version's notes.
 pub const RELEASES_URL: &str = "https://github.com/oscarbc96/parla/releases";
 pub const NOTICE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/NOTICE";
-pub const PRIVACY_URL: &str = "https://oscarbc96.github.io/parla/docs/privacy/";
-pub const TERMS_URL: &str = "https://oscarbc96.github.io/parla/docs/terms/";
+pub const PRIVACY_URL: &str = "https://justparla.com/docs/privacy/";
+pub const TERMS_URL: &str = "https://justparla.com/docs/terms/";
 pub const SECURITY_URL: &str = "https://github.com/oscarbc96/parla/blob/main/SECURITY.md";
 pub const LICENCE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/LICENSE";
 

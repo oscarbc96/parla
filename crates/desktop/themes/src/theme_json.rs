@@ -122,6 +122,11 @@ fn build_theme(raw: RawTheme) -> Theme {
             "editor.document_highlight.read_background",
             base.0.editor_document_highlight_read_background,
         ),
+        scrollbar_thumb: c("scrollbar.thumb.background", base.0.scrollbar_thumb),
+        scrollbar_thumb_hover: c(
+            "scrollbar.thumb.hover_background",
+            base.0.scrollbar_thumb_hover,
+        ),
     };
     let status = StatusColors {
         success: c("success", base.1.success),
@@ -231,6 +236,8 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
             "editor.document_highlight.read_background",
             c.editor_document_highlight_read_background,
         ),
+        ("scrollbar.thumb.background", c.scrollbar_thumb),
+        ("scrollbar.thumb.hover_background", c.scrollbar_thumb_hover),
         ("success", s.success),
         ("warning", s.warning),
         ("error", s.error),
@@ -412,6 +419,8 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 text_muted: hex(0x6b6558ff),
                 text_accent: hex(0x1d7a74ff),
                 editor_document_highlight_read_background: hex(0xf6e3a066),
+                scrollbar_thumb: hex(0x27231d59),
+                scrollbar_thumb_hover: hex(0x27231d8c),
             },
             StatusColors {
                 success: hex(0x2e8b57ff),
@@ -442,6 +451,8 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 text_muted: hex(0xa39b8cff),
                 text_accent: hex(0xf08a4bff),
                 editor_document_highlight_read_background: hex(0xf08a4b2e),
+                scrollbar_thumb: hex(0xece6db59),
+                scrollbar_thumb_hover: hex(0xece6db8c),
             },
             StatusColors {
                 success: hex(0x6fc08aff),

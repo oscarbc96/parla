@@ -15,7 +15,6 @@ file-scroll-previous = Scroll to earlier attachments
 file-scroll-next = Scroll to later attachments
 file-saved = Saved { $name }
 file-show-in-folder = Show in folder
-file-dismiss = Dismiss
 toast-dismiss = Dismiss notification
 toast-link-copied = Link copied
 size-bytes = { $value } B

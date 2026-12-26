@@ -12,6 +12,8 @@ use gpui::{
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
+use themes::ActiveTheme as _;
+use themes::metrics::SPACE_5;
 
 fn setup(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -769,6 +771,40 @@ fn dragging_the_scrollbar_thumb_scrolls(cx: &mut TestAppContext) {
     assert!(scroll_y(&i, vcx) < bottom, "{:?}", scroll_y(&i, vcx));
 }
 
+/// The thumb is a pill in the theme's thumb colour, not a square grey bar.
+#[gpui::test]
+fn the_scrollbar_thumb_is_a_pill_in_the_theme_colour(cx: &mut TestAppContext) {
+    let (_, vcx, _) = full(cx);
+    let b = input_bounds(vcx);
+    vcx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    vcx.run_until_parked();
+    let (scale, quads) = vcx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // The thumb is the only quad in the inset right of the text.
+    let thumbs: Vec<_> = quads
+        .iter()
+        .filter(|q| {
+            q.bounds.origin.x.0 >= b.right().as_f32() * scale
+                && q.bounds.size.height.0 > 0.0
+                // Not the transparent track, which is as wide as the inset and more.
+                && q.bounds.size.width.0 < SPACE_5.as_f32() * scale
+        })
+        .collect();
+    // GPUI paints a rounded quad as clipped pieces over one set of bounds.
+    let colour = vcx.update(|_, cx| cx.theme().colors().scrollbar_thumb);
+    let thumb = thumbs.first().expect("a thumb");
+    assert!(
+        thumbs
+            .iter()
+            .all(|q| q.bounds == thumb.bounds && q.background == gpui::Background::from(colour)),
+        "{thumbs:?}"
+    );
+    let pill = thumb.bounds.size.width.0 / 2.0;
+    assert!(
+        thumbs.iter().any(|q| q.corner_radii.top_left.0 == pill),
+        "{thumbs:?}"
+    );
+}
+
 struct InScroller {
     input: Entity<TextInput>,
     outer: gpui::ScrollHandle,
@@ -813,5 +849,30 @@ fn wheel_over_a_full_input_does_not_scroll_its_parent(cx: &mut TestAppContext) {
     for dy in [60., 100_000., 60., -100_000., -60.] {
         wheel(vcx, at, dy);
         assert_eq!(outer.offset().y, px(0.), "after {dy}");
+    }
+}
+
+/// GPUI records every entity update made while drawing as a write, and a view
+/// that holds the input pays an allocation for it on each redraw.
+#[gpui::test]
+fn redrawing_an_unchanged_input_does_not_write_to_it(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    let writes = |vcx: &mut VisualTestContext| i.read_with(vcx, |t, _| t.layout_writes_for_test());
+    let tall = "line\n".repeat(40);
+    for text in ["", "hello", tall.as_str()] {
+        i.update(vcx, |t, cx| t.set_text(text, cx));
+        vcx.run_until_parked();
+        let (before, renders) = i.read_with(vcx, |t, _| {
+            (t.layout_writes_for_test(), t.renders_for_test())
+        });
+        for _ in 0..3 {
+            vcx.update(|_, cx| cx.refresh_windows());
+            vcx.run_until_parked();
+        }
+        assert!(
+            i.read_with(vcx, |t, _| t.renders_for_test()) >= renders + 3,
+            "the input was redrawn"
+        );
+        assert_eq!(writes(vcx), before, "{} bytes of text", text.len());
     }
 }

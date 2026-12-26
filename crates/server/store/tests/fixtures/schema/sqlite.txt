@@ -1,4 +1,5 @@
 user_version 0
+index actions_time on actions: CREATE INDEX actions_time ON actions (time)
 index activity_document on activity: CREATE INDEX activity_document ON activity(document) WHERE document IS NOT NULL
 index activity_user on activity: CREATE INDEX activity_user ON activity(user, seq)
 index app_grants_user on app_grants: CREATE INDEX app_grants_user ON app_grants(user)
@@ -108,6 +109,7 @@ index section_items_section on section_items: CREATE INDEX section_items_section
 index sections_user on sections: CREATE INDEX sections_user ON sections(user, workspace, position)
 index sign_in_records_at on sign_in_records: CREATE INDEX sign_in_records_at ON sign_in_records(at)
 index sign_in_records_user on sign_in_records: CREATE INDEX sign_in_records_user ON sign_in_records(user, at)
+index sqlite_autoindex_actions_1 on actions: -
 index sqlite_autoindex_activity_1 on activity: -
 index sqlite_autoindex_analytics_conv_1 on analytics_conv: -
 index sqlite_autoindex_analytics_daily_1 on analytics_daily: -
@@ -274,6 +276,8 @@ index workflows_hook on workflows: CREATE UNIQUE INDEX workflows_hook ON workflo
 index workflows_owner on workflows: CREATE INDEX workflows_owner ON workflows(owner)
 index workflows_trigger on workflows: CREATE INDEX workflows_trigger ON workflows(workspace, state, trigger_kind, trigger_conv)
 index workflows_ws on workflows: CREATE INDEX workflows_ws ON workflows(workspace, created, id)
+table action_state on action_state: CREATE TABLE action_state (id INTEGER PRIMARY KEY CHECK (id = 1), head INTEGER NOT NULL, floor INTEGER NOT NULL, floor_id TEXT)
+table actions on actions: CREATE TABLE actions (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, time INTEGER NOT NULL, workspace TEXT, action TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, source_ip TEXT, device_id TEXT, outcome TEXT NOT NULL, ids_json TEXT NOT NULL, counts_json TEXT NOT NULL)
 table activity on activity: CREATE TABLE activity (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL, user TEXT NOT NULL, type TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL DEFAULT 0, thread_root INTEGER, actor TEXT, detail TEXT, created INTEGER NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, document TEXT, comment TEXT, list TEXT, list_row TEXT, reminder TEXT)
 table analytics_conv on analytics_conv: CREATE TABLE analytics_conv (workspace TEXT NOT NULL, day INTEGER NOT NULL, conversation TEXT NOT NULL, msgs INTEGER NOT NULL, PRIMARY KEY (workspace, day, conversation))
 table analytics_daily on analytics_daily: CREATE TABLE analytics_daily (workspace TEXT NOT NULL, day INTEGER NOT NULL, public_msgs INTEGER NOT NULL DEFAULT 0, private_msgs INTEGER NOT NULL DEFAULT 0, direct_msgs INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (workspace, day))
@@ -439,6 +443,7 @@ trigger search_file_detach on message_files: CREATE TRIGGER search_file_detach A
 trigger search_msg_delete on messages: CREATE TRIGGER search_msg_delete AFTER DELETE ON messages BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts); DELETE FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts; END
 trigger search_msg_insert on messages: CREATE TRIGGER search_msg_insert AFTER INSERT ON messages WHEN NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> '' BEGIN INSERT INTO search_docs (kind, conversation, ts) VALUES ('m', NEW.conversation, NEW.ts); INSERT INTO search_fts (rowid, body) VALUES (last_insert_rowid(), replace(replace(NEW.text, char(2), ' '), char(3), ' ')); END
 trigger search_msg_update on messages: CREATE TRIGGER search_msg_update AFTER UPDATE OF text, deleted ON messages BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts); DELETE FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts; INSERT INTO search_docs (kind, conversation, ts) SELECT 'm', NEW.conversation, NEW.ts WHERE NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> ''; INSERT INTO search_fts (rowid, body) SELECT last_insert_rowid(), replace(replace(NEW.text, char(2), ' '), char(3), ' ') WHERE NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> ''; END
+row action_state: 1, 0, 0, NULL
 row documents_fts_config: "version", 4
 row documents_fts_data: 1, 
 row documents_fts_data: 10, 00000000000000

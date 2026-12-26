@@ -28,6 +28,41 @@ pub struct Committed<T> {
     /// Webinars whose audience changed (attendees joined, left, raised or
     /// lowered a hand): the commit path schedules their `call_audience`.
     pub audience: Vec<String>,
+    /// Action records written by the transaction: the commit path shows them
+    /// to the observers.
+    pub actions: Vec<parla_server_ext::ActionRecord>,
+}
+
+impl<T> Committed<T> {
+    /// The same commit with another value.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Committed<U> {
+        Committed {
+            value: f(self.value),
+            events: self.events,
+            replayed: self.replayed,
+            job_armed: self.job_armed,
+            ended_access: self.ended_access,
+            audience: self.audience,
+            actions: self.actions,
+        }
+    }
+
+    /// Two commits reported as one, with the second one's value.
+    pub fn and<U>(mut self, next: Committed<U>) -> Committed<U> {
+        self.events.extend(next.events);
+        self.ended_access.extend(next.ended_access);
+        self.audience.extend(next.audience);
+        self.actions.extend(next.actions);
+        Committed {
+            value: next.value,
+            events: self.events,
+            replayed: self.replayed && next.replayed,
+            job_armed: self.job_armed || next.job_armed,
+            ended_access: self.ended_access,
+            audience: self.audience,
+            actions: self.actions,
+        }
+    }
 }
 
 /// Who may receive an event (spec section 6, `events.audience`).
@@ -222,11 +257,16 @@ pub struct StoreLimits {
     pub history_max: u32,
     /// `limits.reactions_per_message`: distinct reactions on one message.
     pub reactions_per_message: u32,
+    /// `actions.source_address`: whether action records keep it. The server
+    /// sets it from its configuration only for the storage it opens itself;
+    /// whoever opens storage for a resolver or `Server::storage` sets it here.
+    pub record_source_address: bool,
 }
 
 impl Default for StoreLimits {
     fn default() -> Self {
         Self {
+            record_source_address: true,
             max_text_bytes: 65_536,
             history_default: 50,
             history_max: 200,

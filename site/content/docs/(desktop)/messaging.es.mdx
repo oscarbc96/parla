@@ -9,8 +9,8 @@ el centro y un panel derecho para hilos, búsqueda, perfiles y detalles.
 
 Las teclas de abajo son los valores predeterminados en macOS. En Linux y Windows,
 usa `ctrl` en lugar de `cmd`. Todos los atajos se pueden cambiar en
-[Ajustes](/parla/es/docs/settings/) o en `keymap.json`; consulta
-[Atajos de teclado](/parla/es/docs/keymap/).
+[Ajustes](/es/docs/settings/) o en `keymap.json`; consulta
+[Atajos de teclado](/es/docs/keymap/).
 
 ## La barra lateral
 
@@ -226,7 +226,8 @@ con **Ver perfil** y **Compartir un archivo**.
 
 Abrir una conversación avanza su marcador de leído. Los días se separan con un
 divisor, y un divisor **Nuevo** marca el primer mensaje no leído cuando abres una
-conversación con mensajes pendientes.
+conversación con mensajes pendientes. El divisor se mantiene mientras lees, en
+la ventana principal y en cada ventana emergente.
 
 Para marcar un mensaje como no leído, selecciónalo y pulsa `cmd-shift-u`, haz
 clic derecho y elige **Marcar como no leído**, o haz clic con Alt. El marcador de
@@ -412,7 +413,7 @@ leer, y abre ese archivo. Un aviso dice "Editando en" y el nombre del editor, y
 el compositor queda en solo lectura hasta que termines:
 
 - Con un comando de editor configurado (`composer.external_editor` en
-  [Ajustes](/parla/es/docs/settings/#compositor)), o un editor gráfico en
+  [Ajustes](/es/docs/settings/#compositor)), o un editor gráfico en
   `$VISUAL` o `$EDITOR`, el texto editado vuelve cuando cierras el archivo en
   el editor.
 - Sin ninguno de los dos, el archivo se abre en la app de texto predeterminada
@@ -829,6 +830,9 @@ no muestran nada.
 
 ## Moverse por Parla
 
+- **Teclas:** el campo de la barra lateral y el menú de acciones del mensaje
+  muestran las teclas de tu sistema: símbolos en macOS (⌘K), palabras en Windows
+  y Linux (Ctrl K).
 - **Selector rápido:** `cmd-k`, el campo **Ir a o buscar** de la barra lateral o
   el control de búsqueda de la barra de título. Un solo campo encuentra canales,
   mensajes directos, grupos y personas de todos los espacios, las pantallas de la
@@ -880,9 +884,11 @@ enumera hasta cinco personas, cuánto hace que empezó la llamada y **Unirse**.
 La cabecera de la conversación muestra la etiqueta **Llamada en directo** mientras
 hay una llamada en ella, y un botón verde **Unirse a la llamada** si no estás dentro.
 La tarjeta de una llamada en la cronología indica **En directo**, quién la empezó y
-cuántas personas hay; cuando termina, indica cuánto duró y cuántas personas se
-unieron. Donde no hay ninguna llamada, el botón **Llamada** de la cabecera inicia
-uno; una ventana separada también lo tiene en su cabecera.
+cuántas personas hay; mientras estás en la llamada, indica **En la llamada** y su
+botón es **Abrir**, que trae al frente la ventana de llamada (una llamada sin
+vídeo no tiene ventana, así que no hay botón); cuando termina, indica cuánto duró
+y cuántas personas se unieron. Donde no hay ninguna llamada, el botón **Llamada**
+de la cabecera inicia una; una ventana separada también lo tiene en su cabecera.
 
 De forma predeterminada, Parla se une con su propio audio: la barra de llamada
 muestra **Conectando...**, después el número de personas, con **Silenciar** y
@@ -890,11 +896,12 @@ muestra **Conectando...**, después el número de personas, con **Silenciar** y
 audio nativo no puede conectar, Parla prueba la ventana de llamada en macOS,
 después el navegador y después la app del propio servicio.
 
-**Dispositivos** en la barra de llamada elige el micrófono y el altavoz, o el
-valor predeterminado del sistema. El cambio se aplica a la llamada en curso al
-instante. Parla también puede mostrar cámaras y una pantalla compartida bajo la
+La flecha pequeña junto a **Silenciar** en la barra de llamada elige el
+micrófono y el altavoz, y la que está junto al botón de la cámara elige la
+cámara; cada lista incluye también el valor predeterminado del sistema. El
+cambio se aplica a la llamada en curso al instante. Parla también puede mostrar cámaras y una pantalla compartida bajo la
 barra de llamada o en una ventana propia; consulta
-[Llamadas](/parla/es/docs/calls/) para el vídeo, el uso compartido y
+[Llamadas](/es/docs/calls/) para el vídeo, el uso compartido y
 los permisos.
 
 Cuando alguien te llama por mensaje directo, Parla muestra una
@@ -909,4 +916,4 @@ mientras las notificaciones están pausadas, durante las horas de silencio,
 cuando las notificaciones de escritorio están desactivadas o cuando el tono está
 desactivado.
 
-Siguiente: [Archivos](/parla/es/docs/files/).
+Siguiente: [Archivos](/es/docs/files/).

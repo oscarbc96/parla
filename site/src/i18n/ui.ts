@@ -5,6 +5,8 @@ export interface Ui {
     docs: string;
     changelog: string;
     download: string;
+    /** The primary button at the right of the desktop header. */
+    downloadButton: string;
     github: string;
     /** Mobile menu (under 900 px): the button's labels and the group headings. */
     openMenu: string;
@@ -99,6 +101,8 @@ export interface Ui {
     connectPrivacy: string;
   };
   changelog: {
+    /** Visible link to the Atom feed. */
+    feed: string;
     title: string;
     description: string;
     heading: string;
@@ -153,9 +157,16 @@ export interface Ui {
     installStep4: { title: string; text: string };
     installLink: string;
     otherPlatformsTitle: string;
-    otherPlatformsText: string;
-    /** Tag next to Windows and Linux. */
-    later: string;
+    windowsTitle: string;
+    windowsRequirements: string;
+    windowsHint: string;
+    linuxTitle: string;
+    linuxRequirements: string;
+    linuxHint: string;
+    /** Badge next to Windows and Linux. */
+    unsigned: string;
+    /** Download buttons of the Windows installers and Linux packages. */
+    packageLabels: Record<import("@/lib/release").PackageKind, string>;
     noRelease: string;
     noReleaseText: string;
     releasesLink: string;

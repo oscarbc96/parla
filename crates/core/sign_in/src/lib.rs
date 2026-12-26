@@ -348,12 +348,26 @@ pub enum SignInResult {
     Pick(WorkspacePickerSession),
 }
 
+/// The mark a provider's picker card shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderLogo {
+    /// Parla's own mark, drawn in the theme's colours.
+    Parla,
+    /// The provider's official logo as SVG, shipped in the provider's crate.
+    /// It identifies that provider and nothing else.
+    Svg(&'static [u8]),
+}
+
 /// What a provider offers on the sign-in screen.
 pub trait SignIn: 'static {
     fn provider_name(&self) -> String;
     /// One line about the provider, under its name on the picker (catalog
     /// text, so it follows the interface language). `None` shows the name only.
     fn provider_description(&self) -> Option<SignInText> {
+        None
+    }
+    /// The mark on its picker card. `None` shows the name's initials.
+    fn provider_logo(&self) -> Option<ProviderLogo> {
         None
     }
     /// What the provider can do, shown as chips on its picker card.
