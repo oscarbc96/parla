@@ -973,7 +973,7 @@ async fn mute_and_leave_never_clip_in_the_other_panes(cx: &mut TestAppContext) {
     check("search", vcx);
 
     // All unreads has two actions of its own in the row. They stay at every
-    // width, under the row when the pill needs it.
+    // width, under the row when the pill in it needs the room.
     view.update_in(vcx, |v, w, cx| {
         v.open_aggregate(AggregateKind::Unreads, w, cx)
     });
@@ -981,7 +981,13 @@ async fn mute_and_leave_never_clip_in_the_other_panes(cx: &mut TestAppContext) {
         vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
         vcx.run_until_parked();
         draw(vcx);
-        for id in ["call-pill-mute", "call-pill-leave", "aggregate-mark-all"] {
+        // In the title bar the pill takes nothing from this row, which then
+        // lays out as it does without a call.
+        let mark = PILL_IN_HEADER.then_some("aggregate-mark-all");
+        for id in ["call-pill-mute", "call-pill-leave"]
+            .into_iter()
+            .chain(mark)
+        {
             match vcx.debug_bounds(id) {
                 Some(b) if b.right() <= gpui::px(width as f32) => {}
                 b => bad.push(format!("Unreads at {width}: {id} {b:?}")),
