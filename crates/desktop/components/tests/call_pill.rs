@@ -202,6 +202,26 @@ fn the_keyboard_opens_the_panel_and_escape_closes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn enter_opens_the_panel_after_a_press_that_was_dragged_off(cx: &mut TestAppContext) {
+    let mut r = rig(cx, model());
+    r.click("call-pill-main");
+    assert!(r.shown("call-pill-panel"));
+    // The press closes the panel; released elsewhere, it is no click.
+    let main = r.cx.debug_bounds("call-pill-main").unwrap().center();
+    let away = gpui::point(themes::metrics::SPACE_3, themes::metrics::SPACE_3);
+    let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    r.cx.simulate_mouse_down(main, left, none);
+    r.cx.simulate_mouse_move(away, left, none);
+    r.cx.simulate_mouse_up(away, left, none);
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-panel"));
+    // The press left the focus on the pill.
+    r.cx.simulate_keystrokes("enter");
+    r.cx.run_until_parked();
+    assert!(r.shown("call-pill-panel"), "the first Enter opens it");
+}
+
+#[gpui::test]
 fn the_device_picker_takes_the_place_of_the_people(cx: &mut TestAppContext) {
     let mut m = model();
     let mut devices = DeviceMenu {
