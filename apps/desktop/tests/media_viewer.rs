@@ -789,6 +789,16 @@ fn an_image_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppCont
     assert_eq!(current(cx, w), "B");
     assert!(!check_drawn(cx, w), "B was not copied");
     cx.simulate_keystrokes(w.into(), "left");
+    cx.run_until_parked();
+    // Its decoded image was dropped on the way: no image, no button.
+    w.update(cx, |v, _, cx| {
+        v.images_mut().insert_ready(
+            &source(&image("A")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+        cx.notify();
+    })
+    .unwrap();
     assert!(check_drawn(cx, w), "the mark is A's");
 }
 
