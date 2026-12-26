@@ -2,9 +2,11 @@
 
 A theme file sets colours, and the font style and weight of syntax classes: the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs` (`style`,
-`parla` and `syntax`). Every colour of the theme model has a key. Sizes, radii,
-fonts, line heights, shadows, motion and opacities are fixed when the app is
-compiled; the font families and sizes are user settings, not theme values.
+`parla` and `syntax`). Every colour of the theme model has a key. It can also set
+the accent presets (`accents.*`) and the avatar fill
+(`parla.avatar_saturation`, `parla.avatar_lightness`). Sizes, radii, fonts, line
+heights, shadows, motion and opacities are fixed when the app is compiled; the
+font families and sizes are user settings, not theme values.
 
 This page lists the values the check below counts, and under
 [Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
@@ -47,7 +49,7 @@ The web pages and the mobile apps are outside the scan.
 
 | Group | Gaps | Counted as |
 | --- | --- | --- |
-| [Colours](#colours) | 12 | `colour` |
+| [Colours](#colours) | 6 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
 | [Fonts, weights and line heights](#fonts-weights-and-line-heights) | 26 | `font` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
@@ -56,7 +58,7 @@ The web pages and the mobile apps are outside the scan.
 | [Metrics constants](#metrics-constants) | 359 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **772** | |
+| **Total** | **766** | |
 
 By surface:
 
@@ -81,17 +83,7 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 
 | Where | Value | What it controls | Proposed token |
 | --- | --- | --- | --- |
-| `themes/accent.rs:19` | `#B83A0F` / `#FE6129` | Ember accent, light and dark | `accents.ember` |
-| `themes/accent.rs:20` | `#A15C00` / `#FFA611` | Amber accent | `accents.amber` |
-| `themes/accent.rs:21` | `#B5163A` / `#FD3459` | Coral accent | `accents.coral` |
-| `themes/accent.rs:22` | `#4F4C99` / `#ADAADB` | Ink accent | `accents.ink` |
-| `themes/accent.rs:83` | `#FFFFFF`, `#16151F` | text on an accent, picked by contrast | `accents.on_light`, `accents.on_dark` |
-| `themes/lib.rs:149` | 45% saturation, lightness by theme | avatar fill; the hue comes from the name | `parla.avatar_saturation`, `parla.avatar_lightness` |
 | `components/emoji_picker.rs:143` to `:148` | six colours | skin tone swatches | none: Unicode reference colours, content |
-
-An accent preset also derives its soft ground and its selected row from the
-fill, at fixed strengths (`themes/accent.rs:77` and `:90`): proposed
-`accents.wash` and `accents.tint`.
 
 ## Opacities and derived colours
 
@@ -277,7 +269,6 @@ nothing else is fixed.
 | `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs:1500` to `:1502`, `:1860` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
 | `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
 | `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
-| `themes/accent.rs:77`, `:90` | 0.12 or 0.16, 0.22 or 0.30 | accent wash and tint | `accents.wash`, `accents.tint` |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:1119` onwards | 0.35, 0.55 hovered or dragged, of the text colour | scrollbar thumb | `parla.scrollbar_thumb`, `parla.scrollbar_thumb_hover` |
 | the same | transparent | scrollbar track | `parla.scrollbar_track` |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, square, 48 px at least | scrollbar thumb shape | `scrollbar.width`, `.active-width`, `.inset`, `radius.scrollbar`, `scrollbar.min-length` |

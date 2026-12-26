@@ -396,6 +396,44 @@ fn text_button_hover(
     )
 }
 
+/// The green of a Join under the pointer. A colour change, not element opacity:
+/// GPUI Fast multiplies opacity into each paint.
+fn live_call_join_hover(theme: &Theme) -> gpui::Hsla {
+    themes::color::faded(
+        theme.status().success,
+        theme.colors().surface_background,
+        0.9,
+    )
+}
+
+/// The success-filled "Join" of a channel with a live call.
+fn live_call_join(
+    theme: &themes::Theme,
+    label: String,
+    on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::icon::{Icon, IconName};
+    let colors = theme.colors();
+    let success = theme.status().success;
+    let on = parla_tokens(theme).on_success;
+    let hover = live_call_join_hover(theme);
+    text_button_hover(
+        "header-live-call",
+        label.clone(),
+        label.into(),
+        Icon::new(IconName::Phone)
+            .size(themes::metrics::ICON_SIZE_SM)
+            .color(on)
+            .into_any_element(),
+        colors,
+        hover,
+        on_activate,
+    )
+    .bg(success)
+    .text_color(on)
+    .text_size(themes::metrics::FONT_SIZE_XS)
+}
+
 /// The header's outlined action button (the webinar entry): 30 px, a 1 px frame on the
 /// surface ground, muted label and medium weight, as on the Main board.
 fn outlined_button(
@@ -835,17 +873,18 @@ pub fn conversation_header(
         // neighbours.
         row = row.child(guard(
             if has_live_call {
-                let success = theme.status().success;
-                let on = colors.text_on_accent;
-                // A colour change, not element opacity: GPUI Fast multiplies
-                // opacity into each paint.
-                let hover = themes::color::faded(success, colors.surface_background, 0.9);
                 let join_label = t!(&l, "header-join-live-call").into_owned();
                 if pill_row.is_some() {
+                    let success = theme.status().success;
+                    let hover = live_call_join_hover(theme);
                     // Beside the pill of the call this user is in, the button
                     // of another one is its icon: the label has no room. Alone,
                     // it takes whichever colour reads on the green.
-                    let on = themes::readable_on(success, on, colors.surface_background);
+                    let on = themes::readable_on(
+                        success,
+                        parla_tokens(theme).on_success,
+                        colors.surface_background,
+                    );
                     icon_button_styled_hover(
                         "header-live-call",
                         IconName::Phone,
@@ -860,21 +899,7 @@ pub fn conversation_header(
                     .debug_selector(|| "header-live-call".into())
                     .bg(success)
                 } else {
-                    text_button_hover(
-                        "header-live-call",
-                        join_label.clone(),
-                        join_label.into(),
-                        Icon::new(IconName::Phone)
-                            .size(themes::metrics::ICON_SIZE_SM)
-                            .color(on)
-                            .into_any_element(),
-                        colors,
-                        hover,
-                        move |window, cx| join(&id, window, cx),
-                    )
-                    .bg(success)
-                    .text_color(on)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    live_call_join(theme, join_label, move |window, cx| join(&id, window, cx))
                 }
             } else {
                 button(
@@ -1153,6 +1178,17 @@ fn people_for_stack(
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn join_reads_on_the_success_green_with_a_light_accent(cx: &mut gpui::TestAppContext) {
+        use themes::ActiveTheme as _;
+        crate::app_controls::tests::light_accent(cx);
+        let mut join = cx.update(|cx| live_call_join(cx.theme(), "Join".into(), |_, _| {}));
+        let success = cx.update(|cx| cx.theme().status().success);
+        let ink = join.style().text.color.expect("text colour");
+        let ratio = themes::contrast(ink, success);
+        assert!(ratio >= 4.5, "{ratio}");
+    }
+
     use super::*;
     use domain::{ConversationId, ProviderExt};
     use settings::WorkspaceKey;
