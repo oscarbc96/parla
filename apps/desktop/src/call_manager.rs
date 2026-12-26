@@ -1817,6 +1817,8 @@ impl CallManager {
         if let Some(f) = &n.frames {
             f.clear();
         }
+        // Whatever rung is next, this device left the native call.
+        cx.notify();
         crate::log::warn(&format!("native call ({why}); taking the next rung"));
         if let Some(h) = n.handle {
             Self::leave_off_thread(h, cx);
@@ -1836,7 +1838,6 @@ impl CallManager {
                 "live-call-open-in"
             };
             notice(&key.workspace, LocalizedText::new("parla", id), cx);
-            cx.notify();
             return;
         }
         match rest.remove(0) {
@@ -1913,6 +1914,7 @@ impl CallManager {
             if let Some(h) = n.handle {
                 Self::leave_off_thread(h, cx);
             }
+            cx.notify();
         }
         self.sync_region(cx);
     }
