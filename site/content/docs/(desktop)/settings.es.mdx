@@ -191,6 +191,26 @@ El tirador de la barra de desplazamiento de un mensaje largo en el editor es
 redondeado y usa los colores `scrollbar.thumb.background` y
 `scrollbar.thumb.hover_background` del tema.
 
+Los colores del código salen del bloque `syntax`. Las clases son `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` y `attribute`. Cada una admite un
+`color`, un `font_style` (`normal`, `italic` u `oblique`) y un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una clase que no definas se dibuja en el color del texto. Una constante,
+propiedad o atributo que ya tenía el color de otra clase (un tipo, una función o
+una cadena) conserva ese color. Los comentarios van en cursiva salvo que definas
+`font_style`. El resaltado de código es sencillo, así que no encuentra todas las
+palabras de cada clase.
+
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold y Bold) y JetBrains Mono (Regular, Medium y Bold) vienen con Parla, así que las fuentes
@@ -212,7 +232,8 @@ no. Un campo que no es un color hexadecimal se marca en rojo y no se aplica.
 muestra el archivo que escribe Guardar, con tus cambios resaltados.
 
 **Guardar** escribe el tema en `themes/<nombre>.json`, con todas las claves de
-color, y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
+color (una clase de `syntax` posterior a `type` sin definir se omite, para que
+siga el color del texto), y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
 como una copia llamada `<nombre> (personalizado)`; una copia que ya guardaste se
 actualiza. **Restablecer** descarta los cambios sin guardar. La flecha de arriba
 vuelve a Apariencia.

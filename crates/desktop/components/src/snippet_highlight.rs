@@ -5,10 +5,22 @@
 
 use std::ops::Range;
 
+use themes::SyntaxClass;
+
 use crate::snippet::Language;
 
 /// Bytes of one line that are highlighted; the rest of a longer line is drawn plain.
 pub const MAX_LINE_BYTES: usize = 2_000;
+
+/// How a span was drawn before its class existed: what it keeps while the theme
+/// does not set the class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Base {
+    Plain,
+    String,
+    Function,
+    Type,
+}
 
 /// What a highlighted span is (`code.*` design tokens).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +31,52 @@ pub enum Class {
     Comment,
     Number,
     Type,
+    Variable,
+    Property(Base),
+    Operator,
+    Punctuation,
+    Constant(Base),
+    Tag,
+    Attribute(Base),
+}
+
+impl Class {
+    /// The theme's class, and the one to fall back to.
+    fn theme(self) -> (SyntaxClass, Option<SyntaxClass>) {
+        let (class, base) = match self {
+            Self::Keyword => (SyntaxClass::Keyword, Base::Plain),
+            Self::String => (SyntaxClass::String, Base::Plain),
+            Self::Function => (SyntaxClass::Function, Base::Plain),
+            Self::Comment => (SyntaxClass::Comment, Base::Plain),
+            Self::Number => (SyntaxClass::Number, Base::Plain),
+            Self::Type => (SyntaxClass::Type, Base::Plain),
+            Self::Variable => (SyntaxClass::Variable, Base::Plain),
+            Self::Property(base) => (SyntaxClass::Property, base),
+            Self::Operator => (SyntaxClass::Operator, Base::Plain),
+            Self::Punctuation => (SyntaxClass::Punctuation, Base::Plain),
+            Self::Constant(base) => (SyntaxClass::Constant, base),
+            Self::Tag => (SyntaxClass::Tag, Base::Plain),
+            Self::Attribute(base) => (SyntaxClass::Attribute, base),
+        };
+        let base = match base {
+            Base::Plain => None,
+            Base::String => Some(SyntaxClass::String),
+            Base::Function => Some(SyntaxClass::Function),
+            Base::Type => Some(SyntaxClass::Type),
+        };
+        (class, base)
+    }
+
+    /// The theme's highlight of this class (see [`themes::Syntax::highlight`]);
+    /// the default highlight leaves the text as it is.
+    pub fn highlight_style(
+        self,
+        syntax: &themes::Syntax,
+        known: [gpui::Hsla; 6],
+    ) -> gpui::HighlightStyle {
+        let (class, base) = self.theme();
+        syntax.highlight(class, base, known)
+    }
 }
 
 struct Spec {
@@ -34,12 +92,16 @@ struct Spec {
     single_quote: bool,
     /// A backtick opens a string.
     backtick: bool,
+    /// Any other word is a variable.
+    variables: bool,
+    /// The language id.
+    id: &'static str,
 }
 
 const C_LIKE: &[&str] = &["//"];
 const HASH: &[&str] = &["#"];
 
-fn spec(id: &str) -> Option<Spec> {
+fn spec(id: &'static str) -> Option<Spec> {
     let s = |keywords, line_comments, types, calls| Spec {
         keywords,
         line_comments,
@@ -48,6 +110,8 @@ fn spec(id: &str) -> Option<Spec> {
         calls,
         single_quote: true,
         backtick: false,
+        variables: !matches!(id, "html" | "css" | "json" | "yaml" | "toml" | "shell"),
+        id,
     };
     Some(match id {
         "rust" => Spec {
@@ -354,6 +418,82 @@ fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// `MAX_SIZE` and the like.
+fn is_screaming(word: &str) -> bool {
+    word.len() > 1
+        && word.bytes().any(|b| b.is_ascii_uppercase())
+        && !word.bytes().any(|b| b.is_ascii_lowercase())
+}
+
+/// The class of the word at `range`, which is not a keyword.
+fn word_class(spec: &Spec, text: &str, range: Range<usize>, in_tag: bool) -> Option<Class> {
+    let word = &text[range.clone()];
+    let before = text[..range.start].trim_end();
+    let after = &text[range.end..];
+    let next = after.trim_start();
+    let call = spec.calls && next.starts_with('(');
+    let capital = spec.types && word.starts_with(|c: char| c.is_ascii_uppercase());
+    let base = if call {
+        Base::Function
+    } else if capital {
+        Base::Type
+    } else {
+        Base::Plain
+    };
+    // `name:` that opens a line or follows `{` or `;`.
+    let key = || {
+        next.strip_prefix(':')
+            .is_some_and(|r| r.is_empty() || r.starts_with(' '))
+    };
+    match spec.id {
+        "html" => {
+            let glued = &text[..range.start];
+            return if glued.ends_with('<') || glued.ends_with("</") {
+                Some(Class::Tag)
+            } else if in_tag || next.starts_with("=\"") || next.starts_with("='") {
+                Some(Class::Attribute(Base::Plain))
+            } else {
+                None
+            };
+        }
+        "rust" if before.ends_with("#[") || before.ends_with("#![") => {
+            return Some(Class::Attribute(base));
+        }
+        "python" | "java" | "javascript" | "typescript" | "kotlin" | "swift"
+            if text[..range.start].ends_with('@') =>
+        {
+            return Some(Class::Attribute(base));
+        }
+        // A macro is not a variable.
+        "rust" if after.starts_with('!') && !after.starts_with("!=") => return None,
+        _ => {}
+    }
+    if call {
+        return Some(Class::Function);
+    }
+    if is_screaming(word) {
+        return Some(Class::Constant(base));
+    }
+    let property = match spec.id {
+        "css" => (before.is_empty() || before.ends_with(['{', ';'])) && key(),
+        "yaml" => matches!(before.trim_start(), "" | "-") && key(),
+        "toml" => before.is_empty() && next.starts_with('='),
+        _ => before.ends_with('.') && !before.ends_with(".."),
+    };
+    if property {
+        Some(Class::Property(base))
+    } else if capital {
+        Some(Class::Type)
+    } else if spec.variables
+        || (spec.id == "shell"
+            && (before.ends_with('$') || before.ends_with("${") || after.starts_with('=')))
+    {
+        Some(Class::Variable)
+    } else {
+        None
+    }
+}
+
 /// The highlighted spans of `line`, in order and not overlapping. Empty for plain text and
 /// for languages without a tokenizer.
 pub fn highlight(lang: &Language, line: &str) -> Vec<(Range<usize>, Class)> {
@@ -372,7 +512,11 @@ pub fn highlight_within(lang: &Language, line: &str, max: usize) -> Vec<(Range<u
     }
     let text = &line[..end];
     let b = text.as_bytes();
-    let mut out = Vec::new();
+    let mut out: Vec<(Range<usize>, Class)> = Vec::new();
+    // Inside an HTML tag opened on this line.
+    let mut in_tag = false;
+    let html = spec.id == "html";
+    let hyphenated = html || spec.id == "css";
     let mut i = 0;
     while i < b.len() {
         let rest = &text[i..];
@@ -395,7 +539,13 @@ pub fn highlight_within(lang: &Language, line: &str, max: usize) -> Vec<(Range<u
                 j += if b[j] == b'\\' { 2 } else { 1 };
             }
             let j = (j + 1).min(b.len());
-            out.push((i..j, Class::String));
+            // A JSON key is a property.
+            let class = if spec.id == "json" && text[j..].trim_start().starts_with(':') {
+                Class::Property(Base::String)
+            } else {
+                Class::String
+            };
+            out.push((i..j, class));
             i = j;
         } else if c.is_ascii_digit() && (i == 0 || !is_ident(b[i - 1])) {
             let mut j = i + 1;
@@ -406,7 +556,12 @@ pub fn highlight_within(lang: &Language, line: &str, max: usize) -> Vec<(Range<u
             i = j;
         } else if c.is_ascii_alphabetic() || c == b'_' {
             let mut j = i + 1;
-            while j < b.len() && is_ident(b[j]) {
+            while j < b.len()
+                && (is_ident(b[j])
+                    || (hyphenated
+                        && b[j] == b'-'
+                        && b.get(j + 1).is_some_and(u8::is_ascii_alphabetic)))
+            {
                 j += 1;
             }
             let word = &text[i..j];
@@ -415,18 +570,38 @@ pub fn highlight_within(lang: &Language, line: &str, max: usize) -> Vec<(Range<u
             } else {
                 spec.keywords.contains(&word)
             };
-            let call = spec.calls && text[j..].trim_start().starts_with('(');
             if is_kw {
                 out.push((i..j, Class::Keyword));
-            } else if call {
-                out.push((i..j, Class::Function));
-            } else if spec.types && c.is_ascii_uppercase() {
-                out.push((i..j, Class::Type));
+            } else if let Some(class) = word_class(&spec, text, i..j, in_tag) {
+                in_tag |= class == Class::Tag;
+                out.push((i..j, class));
             }
             i = j;
         } else {
+            // In HTML only a tag's own marks are code; the rest is prose.
+            let opens = html
+                && c == b'<'
+                && b.get(i + 1)
+                    .is_some_and(|&n| n == b'/' || n.is_ascii_alphabetic());
+            let mark = if html && !in_tag && !opens {
+                None
+            } else if b"()[]{},;.:".contains(&c) || (html && b"<>/".contains(&c)) {
+                Some(Class::Punctuation)
+            } else if b"+-*/%=<>!&|^~?".contains(&c) {
+                Some(Class::Operator)
+            } else {
+                None
+            };
+            in_tag = opens || (in_tag && c != b'>');
             // Step over one whole character.
-            i += rest.chars().next().map_or(1, char::len_utf8);
+            let len = rest.chars().next().map_or(1, char::len_utf8);
+            if let Some(class) = mark {
+                match out.last_mut() {
+                    Some((r, last)) if *last == class && r.end == i => r.end += len,
+                    _ => out.push((i..i + len, class)),
+                }
+            }
+            i += len;
         }
     }
     out

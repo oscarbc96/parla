@@ -260,20 +260,145 @@ fn highlighting_colours_keywords_strings_comments_numbers_and_calls() {
         got,
         [
             ("let", Class::Keyword),
+            ("n", Class::Variable),
+            ("=", Class::Operator),
             ("parse", Class::Function),
+            ("(", Class::Punctuation),
             ("\"a\"", Class::String),
+            (",", Class::Punctuation),
             ("42", Class::Number),
+            (");", Class::Punctuation),
             ("// done", Class::Comment),
         ]
     );
     let py = snippet::language_by_id("python").unwrap();
-    assert_eq!(highlight(py, "x = 'y'  # c").len(), 2);
+    assert_eq!(highlight(py, "x = 'y'  # c").len(), 4);
     // Work per line is bounded.
     let long = "a ".repeat(components::snippet_highlight::MAX_LINE_BYTES);
     assert!(
         highlight(rust, &long)
             .iter()
             .all(|(r, _)| r.end <= components::snippet_highlight::MAX_LINE_BYTES)
+    );
+}
+
+#[test]
+fn highlighting_finds_the_classes_a_theme_can_add() {
+    use components::snippet_highlight::{Base, Class, highlight};
+    let classes = |id: &str, line: &'static str| -> Vec<(&'static str, Class)> {
+        highlight(snippet::language_by_id(id).unwrap(), line)
+            .into_iter()
+            .map(|(r, c)| (&line[r], c))
+            .collect()
+    };
+    let has = |id: &str, line: &'static str, word: &str, class: Class| {
+        let got = classes(id, line);
+        assert!(got.contains(&(word, class)), "{id} {line}: {got:?}");
+    };
+    has(
+        "rust",
+        "a.len = MAX_SIZE;",
+        "len",
+        Class::Property(Base::Plain),
+    );
+    has(
+        "rust",
+        "a.len = MAX_SIZE;",
+        "MAX_SIZE",
+        Class::Constant(Base::Type),
+    );
+    has(
+        "rust",
+        "#[derive(Clone)]",
+        "derive",
+        Class::Attribute(Base::Function),
+    );
+    has("rust", "#[test]", "test", Class::Attribute(Base::Plain));
+    has("go", "x.Name != nil", "Name", Class::Property(Base::Type));
+    has("go", "x.Name != nil", "!=", Class::Operator);
+    has("python", "@cached", "cached", Class::Attribute(Base::Plain));
+    has(
+        "shell",
+        "echo $HOME_DIR",
+        "HOME_DIR",
+        Class::Constant(Base::Plain),
+    );
+    has("shell", "name=$other", "name", Class::Variable);
+    has(
+        "json",
+        r#"{"a": "b"}"#,
+        "\"a\"",
+        Class::Property(Base::String),
+    );
+    has("json", r#"{"a": "b"}"#, "\"b\"", Class::String);
+    has("yaml", "name: parla", "name", Class::Property(Base::Plain));
+    has(
+        "toml",
+        "edition = 2024",
+        "edition",
+        Class::Property(Base::Plain),
+    );
+    has(
+        "css",
+        "  font-size: 2em;",
+        "font-size",
+        Class::Property(Base::Plain),
+    );
+    let html = r#"<a href="x">don, t</a>"#;
+    has("html", html, "a", Class::Tag);
+    has("html", html, "href", Class::Attribute(Base::Plain));
+    has("html", html, "<", Class::Punctuation);
+    has("html", html, "=", Class::Operator);
+    // Prose between tags is not code, and a macro is not a variable.
+    assert!(
+        !classes("html", html)
+            .iter()
+            .any(|(w, _)| *w == "don" || *w == ",")
+    );
+    assert!(
+        !classes("rust", "println!()")
+            .iter()
+            .any(|(w, _)| *w == "println")
+    );
+}
+
+/// A span the theme does not style draws as it did before the new classes.
+#[gpui::test]
+fn an_unset_class_leaves_the_text_alone(cx: &mut TestAppContext) {
+    use components::snippet_highlight::{Base, Class};
+    cx.update(|cx| {
+        settings::init_test(cx);
+        themes::init(cx);
+    });
+    let theme = cx.update(|cx| {
+        themes::ThemeRegistry::global(cx)
+            .get(themes::DEFAULT_LIGHT)
+            .unwrap()
+    });
+    let t = themes::parla_tokens(&theme);
+    let known = [
+        t.code_keyword,
+        t.code_string,
+        t.code_function,
+        t.code_comment,
+        t.code_number,
+        t.code_type,
+    ];
+    let style = |class: Class| class.highlight_style(&t.syntax, known);
+    let unset = gpui::HighlightStyle::default();
+    for class in [
+        Class::Variable,
+        Class::Operator,
+        Class::Punctuation,
+        Class::Tag,
+        Class::Property(Base::Plain),
+    ] {
+        assert_eq!(style(class), unset, "{class:?}");
+    }
+    assert_eq!(style(Class::Constant(Base::Type)).color, Some(t.code_type));
+    assert_eq!(
+        style(Class::Attribute(Base::Function)).color,
+        Some(t.code_function)
     );
 }
 

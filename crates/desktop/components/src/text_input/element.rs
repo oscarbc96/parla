@@ -782,7 +782,13 @@ impl Format {
                 Look::Style(StyleKind::CodeBlock) => code = true,
                 Look::Style(StyleKind::Quote) => run.color = c.muted,
                 Look::Mention => mention = true,
-                Look::Syntax(class) => run.color = crate::rich_text::class_color(class, c),
+                Look::Syntax(class) => {
+                    let known = crate::rich_text::class_colors(c);
+                    let style = class.highlight_style(&c.syntax, known);
+                    run.color = style.color.unwrap_or(run.color);
+                    run.font.style = style.font_style.unwrap_or(run.font.style);
+                    run.font.weight = style.font_weight.unwrap_or(run.font.weight);
+                }
             }
         }
         if code {
