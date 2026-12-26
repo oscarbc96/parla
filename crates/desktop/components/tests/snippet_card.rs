@@ -374,7 +374,9 @@ fn an_unset_class_leaves_the_text_alone(cx: &mut TestAppContext) {
             .get(themes::DEFAULT_LIGHT)
             .unwrap()
     });
-    let t = themes::parla_tokens(&theme);
+    // The built-ins set `variable`, so start from an empty `syntax` block.
+    let mut t = themes::parla_tokens(&theme);
+    t.syntax = themes::Syntax::default();
     let known = [
         t.code_keyword,
         t.code_string,
