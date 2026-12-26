@@ -369,6 +369,8 @@ fn a_drag_of_the_sidebar_edge_is_not_animated(cx: &mut TestAppContext) {
     );
 }
 
+type Held = fn(&Entity<RootView>, &mut VisualTestContext) -> bool;
+
 /// Whether the session still holds the thread under the first message.
 fn thread_held(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> bool {
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
@@ -442,10 +444,8 @@ fn another_viewer_of_the_thread_keeps_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_replaced_closing_panel_is_released(cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
-    for (panel, held) in [
-        (Panel::Thread, thread_held as fn(&_, &mut _) -> bool),
-        (Panel::Group, members_held),
-    ] {
+    let cases: [(Panel, Held); 2] = [(Panel::Thread, thread_held), (Panel::Group, members_held)];
+    for (panel, held) in cases {
         mid_close(&view, panel, vcx);
         open(&view, Panel::Details, vcx);
         assert!(!held(&view, vcx), "{panel:?}");
@@ -589,7 +589,7 @@ fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
     assert!(!timeline.read_with(vcx, |t, _| t.is_at_bottom()));
     let row: &'static str = (0..60)
         .map(|i| &*format!("timeline-row-{}.000000", 1_700_000_200 + i).leak())
-        .find(|r| row_top(vcx, r).is_some_and(|y| y > px(150.0) && y < px(450.0)))
+        .find(|r| row_top(vcx, *r).is_some_and(|y| y > px(150.0) && y < px(450.0)))
         .expect("a row on screen");
     let before = row_top(vcx, row);
     for _ in 0..2 {
