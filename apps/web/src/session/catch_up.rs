@@ -56,6 +56,20 @@ impl WebSession {
         {
             self.plan_catch_up(counts, cx);
         }
+        self.settle_sync(cx);
+    }
+
+    /// Opens the motion gate once this connection's counts are in, planned and
+    /// caught up with.
+    fn settle_sync(&mut self, cx: &mut Context<Self>) {
+        if !self.synced
+            && !self.counts_awaited
+            && self.counts_held.is_none()
+            && !self.catch_up_queue.is_running()
+        {
+            self.synced = true;
+            cx.notify();
+        }
     }
 
     /// The connection is back: counts asked for before it say nothing of what
@@ -67,6 +81,8 @@ impl WebSession {
     pub(super) fn supersede_counts(&mut self) {
         self.counts_gen += 1;
         self.counts_held = None;
+        self.counts_awaited = true;
+        self.synced = false;
     }
 
     /// The server's counts: the sidebar badges at once, and, for the
@@ -77,6 +93,9 @@ impl WebSession {
         if self.closed
             || (!self.caps.read_state && self.catch_up_from.is_empty() && self.starts_pending == 0)
         {
+            // Nothing to wait for.
+            self.counts_awaited = false;
+            self.settle_sync(cx);
             return;
         }
         let p = self.provider.clone();
@@ -101,12 +120,22 @@ impl WebSession {
                         // nothing and consumes no start.
                         return;
                     }
+                    s.counts_awaited = false;
                     s.counts_held = Some(counts);
                     s.plan_when_ready(cx);
                 })
                 .ok();
             }
-            Err(e) => log::debug!("counts failed: {e}"),
+            Err(e) => {
+                log::debug!("counts failed: {e}");
+                this.update(cx, |s, cx| {
+                    if s.counts_gen == generation {
+                        s.counts_awaited = false;
+                        s.settle_sync(cx);
+                    }
+                })
+                .ok();
+            }
         })
         .detach();
     }
@@ -141,12 +170,16 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             loop {
                 // Signed out meanwhile: nothing more is fetched.
-                let Ok(Some((job, ()))) = this.update(cx, |s, _| {
+                let Ok(Some((job, ()))) = this.update(cx, |s, cx| {
                     if s.closed {
                         s.catch_up_queue.clear();
                         None
                     } else {
-                        s.catch_up_queue.pop()
+                        let next = s.catch_up_queue.pop();
+                        if next.is_none() {
+                            s.settle_sync(cx);
+                        }
+                        next
                     }
                 }) else {
                     break;

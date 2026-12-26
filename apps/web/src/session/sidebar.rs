@@ -3,6 +3,10 @@
 use super::*;
 
 impl SidebarSource for WebSession {
+    fn synced(&self) -> bool {
+        self.synced
+    }
+
     fn rows(&self, cx: &App) -> Vec<SidebarRow> {
         build_rows_sections(
             &self.state,

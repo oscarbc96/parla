@@ -150,6 +150,11 @@ pub struct WebSession {
     /// The generation whose badges were applied last; an older answer landing
     /// after it changes nothing.
     counts_applied: u64,
+    /// No counts have answered for this connection yet.
+    counts_awaited: bool,
+    /// The counts of this connection are in and caught up with: what changes
+    /// now is news (`SidebarSource::synced`).
+    synced: bool,
     drafts: HashMap<domain::DraftKey, (domain::ComposedText, i64)>,
     /// Drafts saved or deleted this session: a store read answering later
     /// does not bring them back.
@@ -326,6 +331,8 @@ impl WebSession {
             counts_held: None,
             counts_gen: 0,
             counts_applied: 0,
+            counts_awaited: true,
+            synced: false,
             drafts: HashMap::new(),
             drafts_touched: HashSet::new(),
             drafts_loaded: false,
@@ -384,6 +391,7 @@ impl WebSession {
                                 // catch-up starts where the store ends, read
                                 // before this connection's writes.
                                 s.supersede_counts();
+                                cx.notify();
                                 s.read_starts(false, cx);
                                 s.bootstrap(cx);
                                 if let Some(c) = s.selected.clone() {

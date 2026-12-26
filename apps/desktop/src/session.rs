@@ -281,6 +281,11 @@ pub struct WorkspaceSession {
     /// already planned still fills the open conversation, its tag tells it is
     /// stale for the progress.
     catch_up_queue: ::effects::catch_up::CatchUpQueue<QueuedJob>,
+    /// Syncs whose counts have not answered.
+    counts_awaited: u32,
+    /// The last sync is done, its catch-up too: what changes now is news
+    /// ([`SidebarSource::synced`]).
+    synced: bool,
     /// Moves with every adopted store: an answer that began under an older
     /// one (a sync in flight when the cache was cleared) is dropped.
     store_gen: u64,
@@ -687,6 +692,8 @@ impl WorkspaceSession {
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
             catch_up_queue: Default::default(),
+            counts_awaited: 0,
+            synced: false,
             store_gen: 0,
             disconnect_read: false,
             writes_tx: None,
@@ -1083,6 +1090,9 @@ impl WorkspaceSession {
         // or the refetched newest page can then never move where the catch-up
         // starts. A closed queue or a failed read answers `None` and the
         // remembered starts stand in; nothing waits on it but this sync.
+        self.synced = false;
+        self.counts_awaited += 1;
+        cx.notify();
         let latest = self.queue_latest(cx);
         let generation = self.store_gen;
         // This sync's own starts: what was remembered when it began. If the
@@ -1090,7 +1100,7 @@ impl WorkspaceSession {
         // fetched messages fill the open window), and never touches the new
         // generation's `catch_up_from`.
         let mut local = self.catch_up_from.clone();
-        self.run(
+        self.run_or(
             cx,
             async move { latest.await.ok().flatten() },
             move |s, stored, cx| {
@@ -1101,6 +1111,10 @@ impl WorkspaceSession {
                     }
                 }
                 s.sync_counts(local, generation, cx);
+            },
+            |s, cx| {
+                s.counts_awaited -= 1;
+                s.settle_sync(cx);
             },
         );
     }
@@ -1170,7 +1184,9 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
-        self.run(cx, async move { p.counts().await }, move |s, r, cx| {
+        let counts = async move { p.counts().await };
+        let then = move |s: &mut Self, r: Result<_, ProviderError>, cx: &mut Context<Self>| {
+            s.counts_awaited -= 1;
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
                 // No counts, nothing to catch up: the first sync ends here
@@ -1178,6 +1194,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
+                s.settle_sync(cx);
                 return;
             };
             if !stale {
@@ -1192,6 +1209,7 @@ impl WorkspaceSession {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
                 s.apply(Input::CountsLoaded(counts), cx);
+                s.settle_sync(cx);
                 return;
             }
             let member_of =
@@ -1218,7 +1236,20 @@ impl WorkspaceSession {
                 );
             }
             s.start_catch_up_runner(cx);
+            s.settle_sync(cx);
+        };
+        self.run_or(cx, counts, then, |s, cx| {
+            s.counts_awaited -= 1;
+            s.settle_sync(cx);
         });
+    }
+
+    /// Opens the motion gate once no sync waits for counts or catch-up jobs.
+    fn settle_sync(&mut self, cx: &mut Context<Self>) {
+        if !self.synced && self.counts_awaited == 0 && !self.catch_up_queue.is_running() {
+            self.synced = true;
+            cx.notify();
+        }
     }
 
     /// Spawns the one runner of the catch-up queue when none runs: it takes
@@ -1233,7 +1264,13 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                let Ok(next) = this.update(cx, |s, cx| {
+                    let next = s.catch_up_queue.pop();
+                    if next.is_none() {
+                        s.settle_sync(cx);
+                    }
+                    next
+                }) else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -4423,6 +4460,10 @@ fn new_uuid() -> String {
 }
 
 impl SidebarSource for WorkspaceSession {
+    fn synced(&self) -> bool {
+        self.synced
+    }
+
     fn connection(&self, _cx: &App) -> Option<domain::Connection> {
         Some(self.state.connection)
     }
