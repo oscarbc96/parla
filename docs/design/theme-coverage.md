@@ -1,16 +1,39 @@
 # Theme coverage: what a theme file cannot change
 
-A theme file sets **colours only**: the keys of `color_entries` in
-`crates/desktop/themes/src/theme_json.rs:207` (`style`, `parla` and `syntax`).
-Every colour of the theme model has a key. Sizes, radii, fonts, line heights,
-shadows, motion and opacities are fixed when the app is compiled; the font
-families and sizes are user settings, not theme values.
+A theme file sets **colours** (the keys of `color_entries` in
+`crates/desktop/themes/src/theme_json.rs`: `style`, `parla` and `syntax`) and
+**typography** ([Typography keys](#typography-keys)). Sizes of spacing and
+chrome, radii, shadows, motion and opacities are fixed when the app is
+compiled.
 
 This page lists the values the check below counts, and under
 [Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
 token that would open each to a theme file. Line numbers are those of the audit
 (25 December 2026, on commit `adba769f2`); `mise run lint:theme-coverage --
 --list` prints today's for the counted ones.
+
+## Typography keys
+
+Flat, dotted keys in the theme's `style`, next to the colours. All are optional.
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `font.family.ui` | string, a font family | Inter |
+| `font.family.mono` | string, a font family | JetBrains Mono |
+| `font.size.<step>`: `3xs` `2xs` `xs` `sm` `md` `lg` `xl` `2xl` `3xl` `4xl` `5xl` `6xl` `title` `wordmark` `display` | number, px, 6 to 144 | `font.size.*` of `parla.tokens.json` |
+| `font.weight.regular`, `.medium`, `.semibold`, `.bold` | number, 100 to 900 | 400, 500, 600, 700 |
+| `line-height.body`, `.message`, `.code`, `.display`, `.heading`, `.tight` | number, a multiple of the font size, 0.8 to 3 | 1.5, 1.55, 1.6, 1.1, 1.2, 1.35 |
+
+A value of the wrong type or out of range is dropped, like a colour that does
+not parse, and an unknown key is ignored. A saved copy of a theme (the theme
+editor) keeps the keys the theme set.
+
+The order is the user's setting, then the theme, then the default. A setting
+counts as the user's when `settings.json` has the key: `ui_font_family`,
+`buffer_font_family` and `ui_font_size`, which is `font.size.md`. Appearance,
+Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
+that orders families and the interface size; sizes, weights and line heights are
+read through `themes::metrics`.
 
 ## The check
 
@@ -49,14 +72,13 @@ The web pages and the mobile apps are outside the scan.
 | --- | --- | --- |
 | [Colours](#colours) | 12 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
-| [Fonts, weights and line heights](#fonts-weights-and-line-heights) | 18 | `font` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 25 | `size` |
-| [GPUI size helpers](#gpui-size-helpers) | 226 | `helper` |
-| [Metrics constants](#metrics-constants) | 347 | `token` |
+| [GPUI size helpers](#gpui-size-helpers) | 185 | `helper` |
+| [Metrics constants](#metrics-constants) | 328 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **752** | |
+| **Total** | **674** | |
 
 By surface:
 
@@ -144,29 +166,6 @@ fill, at fixed strengths (`themes/accent.rs:77` and `:90`): proposed
 reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
 `opacity.disabled` above should be that token.
 
-## Fonts, weights and line heights
-
-| Where | Value | What it controls | Proposed token |
-| --- | --- | --- | --- |
-| `components/badge.rs:156` | `FontWeight::BOLD` | avatar initials | `font.weight.bold` |
-| `components/message_row.rs:650` | `1.55` | message body | `line-height.message` |
-| `components/onboarding.rs:720` | `relative(1.1)` | welcome headline | `line-height.display` |
-| `components/onboarding.rs:969` | `relative(1.35)` | provider description | `line-height.tight` |
-| `components/onboarding.rs:1574` | `relative(1.5)` | sign-in side note | `line-height.body` |
-| `components/onboarding.rs:1800` | `relative(1.2)` | first sync percentage | `line-height.heading` |
-| `components/plugin_view.rs:972` | `FontWeight::BOLD` | bold text of a plugin view | `font.weight.bold` |
-| `components/rail.rs:442` | `FontWeight::BOLD` | mention count | `font.weight.bold` |
-| `components/rail.rs:502` | `FontWeight::BOLD` | expired session mark | `font.weight.bold` |
-| `components/rich_text.rs:488` | `FontWeight::BOLD` | bold text in messages | `font.weight.bold` |
-| `components/rich_text.rs:530` | `FontWeight::SEMIBOLD` | mentions | `font.weight.semibold` |
-| `components/rich_text.rs:859` | `FontWeight::SEMIBOLD` | card title | `font.weight.semibold` |
-| `components/rich_text.rs:865` | `FontWeight::BOLD` | heading in a message | `font.weight.bold` |
-| `components/rich_text.rs:891` | `relative(1.6)` | code block | `line-height.code` |
-| `components/sign_in.rs:298` | `relative(1.5)` | sign-in side note | `line-height.body` |
-| `components/timeline_dividers.rs:44` | `FontWeight::SEMIBOLD` | day divider | `font.weight.semibold` |
-| `components/timeline_dividers.rs:94` | `FontWeight::BOLD` | New messages divider | `font.weight.bold` |
-| `themes/base_theme.rs:20` | `1.5` | body line height given to the Base widgets | `line-height.body` |
-
 ## Shadows and rings
 
 The presets are GPUI's: fixed black shadows at a fixed blur, the same in every
@@ -220,9 +219,6 @@ spacing helpers map to the scale below.
 | `border.width.accent` | 1 | `components/tour.rs:603` render |
 | `border.width.quote` | 1 | `components/search_panel.rs:1956` render_preview |
 | `border.width.strong` | 33 | `app/code_viewer.rs:1638` render, `app/media_viewer.rs:1164` render, `components/aggregate_views.rs:972` tabs, `components/call_bar.rs:1408` render, `components/call_card.rs:280` render_call, `components/call_mini.rs:205` render, `components/channel_details.rs:1037` member_row, `components/channel_details.rs:1762` tab_button, `components/emoji_picker.rs:798` render, `components/header.rs:743` conversation_header, `components/header.rs:986` conversation_header, `components/keycap.rs:95` kbd, `components/keycap.rs:244` capped_row, `components/live_call_bar.rs:245` render, `components/load_state.rs:40` ring, `components/load_state.rs:49` ring, `components/plugin_view.rs:896` tabs, `components/plugin_view.rs:1041` code, `components/rail.rs:311` workspace_entry, `components/rail.rs:408` workspace_entry, `components/rail.rs:437` workspace_entry, `components/rail.rs:683` render_rail, `components/rich_text.rs:915` render_node, `components/ring_banner.rs:42` ring_banner, `components/search_panel.rs:1704` render, `components/sidebar.rs:410` presence_dot, `components/sidebar.rs:798` quick_link_tone, `components/sidebar.rs:805` quick_link_tone, `components/sidebar.rs:1927` render_rows, `components/text_input/code_label.rs:130` search_field, `components/timeline.rs:5037` render_intro, `components/video_stage.rs:561` tile_element, `settings_window/keymap_page.rs:624` keymap_page |
-| `font.size.lg` | 1 | `components/rich_text.rs:866` render_node |
-| `font.size.sm` | 8 | `components/composer/recorder.rs:651` render_failure, `components/composer/recorder.rs:763` render_review, `components/composer/recorder.rs:798` render_review, `components/message_row.rs:623` status_glyph, `components/profile_panel.rs:1190` render, `components/profile_panel.rs:1246` render, `components/reminders_view.rs:1284` render, `components/rich_text.rs:890` render_node |
-| `font.size.xs` | 32 | `components/aggregate_views.rs:870` button, `components/bookmarks_bar.rs:432` render, `components/call_card.rs:228` render_call, `components/clip.rs:1082` player_sized, `components/clip.rs:1103` audio_player, `components/composer.rs:7439` render, `components/composer.rs:7814` render, `components/composer.rs:7844` render, `components/composer/recorder.rs:437` render_recording, `components/composer/recorder.rs:484` render_recording, `components/composer/recorder.rs:518` render_recording, `components/composer/recorder.rs:779` render_review, `components/files.rs:278` shell, `components/profile_panel.rs:922` row, `components/profile_panel.rs:1286` render, `components/profile_panel.rs:1295` render, `components/reactions.rs:35` render, `components/reminders_view.rs:1017` edit_card, `components/reminders_view.rs:1026` edit_card, `components/reminders_view.rs:1723` render, `components/reminders_view.rs:1832` render, `components/rich_text.rs:951` render_node, `components/rich_text.rs:965` render_node, `components/saved_view.rs:942` render, `components/sidebar.rs:2096` render_rows, `components/sidebar.rs:2109` render_rows, `components/sidebar.rs:2613` render, `components/status_dialog.rs:717` render, `components/timeline.rs:4342` render_item, `components/timeline.rs:5257` render_footer, `components/timeline.rs:5459` render, `media/element.rs:110` placeholder |
 | `radius.full` | 54 | `app/media_viewer.rs:1056` render, `app/media_viewer.rs:1100` render, `app/update_banner.rs:63` update_banner, `app/update_banner.rs:70` update_banner, `components/aggregate_views.rs:1306` render, `components/aggregate_views.rs:1401` render, `components/aggregate_views/activity.rs:170` activity_row, `components/aggregate_views/later.rs:230` later_aside, `components/call_bar.rs:1388` render, `components/call_card.rs:177` live_pill, `components/channel_details.rs:1036` member_row, `components/channel_details.rs:1784` tab_button, `components/clip.rs:1218` render_clip, `components/clip.rs:1314` render_audio_clip, `components/clip.rs:1978` bar, `components/composer.rs:1837` render_presend, `components/composer.rs:5773` render_slash_menu, `components/composer/recorder.rs:394` render_recording, `components/composer/recorder.rs:728` render_review, `components/emoji_picker.rs:921` render, `components/live_call_bar.rs:244` render, `components/live_call_bar.rs:271` render, `components/onboarding.rs:909` render, `components/onboarding.rs:988` render, `components/onboarding.rs:1012` render, `components/onboarding.rs:1402` sign_in_aside, `components/onboarding.rs:1673` render, `components/onboarding.rs:1744` render, `components/onboarding.rs:1751` render, `components/onboarding.rs:1964` stepper_with, `components/profile_panel.rs:1221` render, `components/rail.rs:407` workspace_entry, `components/rail.rs:436` workspace_entry, `components/rail.rs:479` workspace_entry, `components/rail.rs:498` workspace_entry, `components/reactions.rs:123` pills_row, `components/reactions.rs:164` pills_row, `components/ring_banner.rs:128` ring_banner, `components/search_panel.rs:1688` render, `components/sidebar.rs:406` presence_dot, `components/sidebar.rs:2133` render_rows, `components/sidebar.rs:2438` render, `components/sidebar.rs:2657` render, `components/sign_in.rs:757` render, `components/sign_in.rs:789` render, `components/tour.rs:286` coach, `components/tour.rs:389` coach, `components/tour.rs:556` render, `components/typing_dots.rs:61` dots, `components/video_stage.rs:573` tile_element, `components/video_stage.rs:594` tile_element, `components/video_stage.rs:617` tile_element, `components/workspace_picker.rs:273` chip, `components/workspace_picker.rs:467` render |
 | `radius.lg` | 1 | `components/rail.rs:564` aggregate_entries |
 | `radius.md` | 2 | `components/files.rs:274` shell, `components/reactions.rs:34` render |
@@ -368,25 +364,6 @@ crates apps` lists them.
 | 80 | `RADIUS_FLOATING` | 9 px | Token `radius.floating`. |
 | 82 | `RADIUS_TILE` | 14 px | Token `radius.tile`. |
 | 84 | `RADIUS_CONTROL_LG` | 10 px | Token `radius.control-lg`. |
-| 87 | `FONT_SIZE_3XS` | 10 px | Token `font.size.3xs`. |
-| 90 | `FONT_SIZE_2XS` | 11 px | Token `font.size.2xs`. |
-| 93 | `FONT_SIZE_XS` | 12 px | Token `font.size.xs`. |
-| 96 | `FONT_SIZE_SM` | 13 px | Token `font.size.sm`. |
-| 99 | `FONT_SIZE_MD` | 14 px | Token `font.size.md`. |
-| 102 | `FONT_SIZE_LG` | 15 px | Token `font.size.lg`. |
-| 105 | `FONT_SIZE_XL` | 17 px | Token `font.size.xl`. |
-| 108 | `FONT_SIZE_2XL` | 20 px | Token `font.size.2xl`. |
-| 111 | `FONT_SIZE_3XL` | 24 px | Token `font.size.3xl`. |
-| 114 | `FONT_SIZE_4XL` | 32 px | Token `font.size.4xl`. |
-| 117 | `FONT_SIZE_5XL` | 44 px | Token `font.size.5xl`. |
-| 120 | `FONT_SIZE_TITLE` | 28 px | Token `font.size.title`. |
-| 123 | `FONT_SIZE_WORDMARK` | 30 px | Token `font.size.wordmark`. |
-| 126 | `FONT_SIZE_DISPLAY` | 40 px | Token `font.size.display`. |
-| 129 | `FONT_SIZE_6XL` | 72 px | Token `font.size.6xl`. |
-| 132 | `FONT_WEIGHT_REGULAR` | 400 | Token `font.weight.regular`. |
-| 135 | `FONT_WEIGHT_MEDIUM` | 500 | Token `font.weight.medium`. |
-| 138 | `FONT_WEIGHT_SEMIBOLD` | 600 | Token `font.weight.semibold`. |
-| 141 | `FONT_WEIGHT_BOLD` | 700 | Token `font.weight.bold`. |
 | 144 | `ICON_SIZE_SM` | 14 px | Token `icon-size.sm`. |
 | 147 | `ICON_SIZE_BASE` | 15 px | Token `icon-size.base`. |
 | 150 | `ICON_SIZE_MD` | 16 px | Token `icon-size.md`. |

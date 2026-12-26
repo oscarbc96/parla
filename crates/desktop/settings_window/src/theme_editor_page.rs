@@ -334,8 +334,8 @@ impl SettingsView {
                 .border_color(border)
                 .bg(bg)
                 .text_color(fg)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_medium())
                 .child(label)
         };
         div()
@@ -366,8 +366,8 @@ impl SettingsView {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(metrics::FONT_SIZE_2XL)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_2xl())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(name),
                             )
                             .child(chip(
@@ -393,7 +393,7 @@ impl SettingsView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(meta),
                     ),
@@ -427,8 +427,8 @@ impl SettingsView {
                 div()
                     .px(metrics::SPACE_4)
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "theme-editor-groups").into_owned().to_uppercase()),
             );
@@ -453,15 +453,15 @@ impl SettingsView {
                 .tab_stop(true)
                 .focusable()
                 .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                 })
                 .when(!on, |d| {
                     d.text_color(colors.text_muted)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .font_weight(metrics::font_weight_medium())
                         .hover(|h| h.bg(colors.element_hover))
                 })
                 .child(div().flex_1().min_w_0().child(name))
@@ -517,13 +517,13 @@ impl SettingsView {
                     .gap(metrics::SPACE_4)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(l.format("parla", group.label, None).into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(l.format("parla", group.caption, None).into_owned()),
                     ),
@@ -599,8 +599,8 @@ impl SettingsView {
             })
             .bg(colors.surface_background)
             .font_family(code.clone())
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(components::controls::ring(&colors))
@@ -636,8 +636,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_3)
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(label)
                             .when(changed, |d| {
                                 d.child(
@@ -655,7 +655,7 @@ impl SettingsView {
                         // A long key wraps rather than hide its end.
                         div()
                             .font_family(code)
-                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_size(metrics::font_size_2xs())
                             .text_color(tokens.text_subtle)
                             .child(token.key),
                     ),
@@ -675,8 +675,8 @@ impl SettingsView {
                             .rounded(metrics::RADIUS_FULL)
                             .bg(soft)
                             .text_color(fg)
-                            .text_size(metrics::FONT_SIZE_2XS)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_2xs())
+                            .font_weight(metrics::font_weight_bold())
                             .child(p)
                     })),
             )
@@ -775,10 +775,10 @@ impl SettingsView {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(metrics::FONT_SIZE_3XS)
+                .text_size(metrics::font_size_3xs())
                 .text_color(fg)
                 .when_some(bg, |d, bg| d.bg(bg))
-                .when(strong, |d| d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD))
+                .when(strong, |d| d.font_weight(metrics::font_weight_semibold()))
                 .child(label)
         };
         let channel = |key: &str| format!("# {}", l.format("parla", key, None));
@@ -794,8 +794,8 @@ impl SettingsView {
                 div()
                     .px(metrics::SPACE_4)
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .text_color(v("parla.sidebar_text_strong"))
                     .child(t!(l, "theme-editor-preview-workspace").into_owned()),
             )
@@ -830,13 +830,13 @@ impl SettingsView {
             .min_w_0()
             .gap(metrics::SPACE_4)
             .py(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_3XS)
+            .text_size(metrics::font_size_3xs())
             .text_color(v("text"))
             .child(
                 div()
                     .px(metrics::SPACE_4)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .child(channel("theme-editor-preview-channel-1")),
             )
             .child(
@@ -859,7 +859,7 @@ impl SettingsView {
                             .rounded(metrics::RADIUS_XS)
                             .bg(v("parla.mention_background"))
                             .text_color(v("parla.mention_text"))
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .child(t!(l, "theme-editor-preview-mention").into_owned()),
                     )
                     .child(t!(l, "theme-editor-preview-reply").into_owned()),
@@ -914,8 +914,8 @@ impl SettingsView {
             .child(
                 div()
                     .pb(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_3xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(format!("themes/{}", ui.draft.file_name()).to_uppercase()),
             )
@@ -929,7 +929,7 @@ impl SettingsView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .font_family(code)
-                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_size(metrics::font_size_2xs())
                     .text_color(colors.text)
                     .children(lines.into_iter().map(|(line, changed)| {
                         div()

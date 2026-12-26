@@ -214,8 +214,8 @@ impl Render for CallMini {
                             .rounded(metrics::RADIUS_LG)
                             .bg(tokens.sidebar_active)
                             .text_color(tokens.sidebar_text_strong)
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(v.face.initials.clone()),
                     )
                 })
@@ -225,8 +225,8 @@ impl Render for CallMini {
                         .max_w_full()
                         .px(metrics::SPACE_4)
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(colors.text)
                         .child(v.face.line.clone()),
                 )
@@ -283,7 +283,7 @@ impl Render for CallMini {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .child(v.title.clone()),
             );
@@ -410,8 +410,8 @@ pub fn call_window_tools(
             })
             .when_some(bg, |d, bg| d.bg(bg))
             .when(!keep_on_top, |d| d.hover(|s| s.bg(colors.element_hover)))
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(fg)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -481,8 +481,8 @@ pub fn call_window_people(count: u32, cx: &App) -> Option<gpui::Div> {
         div()
             .debug_selector(|| "call-window-people".to_string())
             .flex_none()
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(cx.theme().colors().text_muted)
             .child(call_window_people_label(count, cx))
     })

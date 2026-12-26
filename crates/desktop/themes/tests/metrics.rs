@@ -111,23 +111,44 @@ fn font_size_matches_tokens() {
     check_px(
         &["font", "size"],
         &[
-            ("3xs", FONT_SIZE_3XS),
-            ("2xs", FONT_SIZE_2XS),
-            ("xs", FONT_SIZE_XS),
-            ("sm", FONT_SIZE_SM),
-            ("md", FONT_SIZE_MD),
-            ("lg", FONT_SIZE_LG),
-            ("xl", FONT_SIZE_XL),
-            ("2xl", FONT_SIZE_2XL),
-            ("3xl", FONT_SIZE_3XL),
-            ("4xl", FONT_SIZE_4XL),
-            ("5xl", FONT_SIZE_5XL),
-            ("title", FONT_SIZE_TITLE),
-            ("wordmark", FONT_SIZE_WORDMARK),
-            ("display", FONT_SIZE_DISPLAY),
-            ("6xl", FONT_SIZE_6XL),
+            ("3xs", font_size_3xs()),
+            ("2xs", font_size_2xs()),
+            ("xs", font_size_xs()),
+            ("sm", font_size_sm()),
+            ("md", font_size_md()),
+            ("lg", font_size_lg()),
+            ("xl", font_size_xl()),
+            ("2xl", font_size_2xl()),
+            ("3xl", font_size_3xl()),
+            ("4xl", font_size_4xl()),
+            ("5xl", font_size_5xl()),
+            ("title", font_size_title()),
+            ("wordmark", font_size_wordmark()),
+            ("display", font_size_display()),
+            ("6xl", font_size_6xl()),
         ],
     );
+}
+
+#[test]
+fn line_height_matches_tokens() {
+    let root = tokens();
+    let table = [
+        ("body", line_height_body()),
+        ("message", line_height_message()),
+        ("code", line_height_code()),
+        ("display", line_height_display()),
+        ("heading", line_height_heading()),
+        ("tight", line_height_tight()),
+    ];
+    assert_eq!(
+        group_keys(&root, &["font", "line-height"]),
+        table.iter().map(|(k, _)| (*k).to_string()).collect()
+    );
+    for (key, value) in table {
+        let token = raw(&root, &["font", "line-height"], key).as_f64().unwrap();
+        assert_eq!(value, token as f32, "font.line-height.{key}");
+    }
 }
 
 #[test]
@@ -458,10 +479,10 @@ fn layout_matches_tokens() {
 fn font_weight_matches_tokens() {
     let root = tokens();
     let table: &[(&str, FontWeight)] = &[
-        ("regular", FONT_WEIGHT_REGULAR),
-        ("medium", FONT_WEIGHT_MEDIUM),
-        ("semibold", FONT_WEIGHT_SEMIBOLD),
-        ("bold", FONT_WEIGHT_BOLD),
+        ("regular", font_weight_regular()),
+        ("medium", font_weight_medium()),
+        ("semibold", font_weight_semibold()),
+        ("bold", font_weight_bold()),
     ];
     let have: BTreeSet<String> = table.iter().map(|(k, _)| k.to_string()).collect();
     assert_eq!(group_keys(&root, &["font", "weight"]), have);

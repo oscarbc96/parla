@@ -97,7 +97,7 @@ pub fn recent_table(
         .debug_selector(|| "audit-recent".into())
         .flex()
         .flex_col()
-        .text_size(metrics::FONT_SIZE_XS);
+        .text_size(metrics::font_size_xs());
     if rows.is_empty() {
         return table.child(
             div()
@@ -170,7 +170,7 @@ pub fn recent_table(
                         .rounded(metrics::RADIUS_FULL)
                         .bg(ground)
                         .text_color(fg)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                         .child(outcome_label(&l, r.outcome)),
                 ),
         );
@@ -488,7 +488,7 @@ impl AuditLogView {
                     .w_full()
                     .h(metrics::LAYOUT_ROW_COMPACT)
                     .px(metrics::SPACE_6)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .cursor_pointer()
@@ -526,8 +526,8 @@ impl AuditLogView {
                                         .rounded(metrics::RADIUS_FULL)
                                         .bg(pill_bg)
                                         .text_color(pill_fg)
-                                        .text_size(metrics::FONT_SIZE_2XS)
-                                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(metrics::font_size_2xs())
+                                        .font_weight(metrics::font_weight_semibold())
                                         .child(text),
                                 ),
                         ),
@@ -569,8 +569,8 @@ impl AuditLogView {
             .when(active, |d| {
                 d.bg(colors.accent_soft).text_color(tokens.accent_soft_text)
             })
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .cursor_pointer()
             .when(!active, |d| d.hover(|d| d.bg(colors.element_hover)))
             .child(label)
@@ -619,8 +619,8 @@ impl Render for AuditLogView {
             .child(
                 div()
                     .flex_1()
-                    .text_size(metrics::FONT_SIZE_XL)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_xl())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(l, "audit-title").into_owned()),
             )
             .child(self.pill(
@@ -708,8 +708,8 @@ impl Render for AuditLogView {
             .w_full()
             .h(metrics::LAYOUT_ROW_COMPACT)
             .px(metrics::SPACE_6)
-            .text_size(metrics::FONT_SIZE_2XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_2xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(parla_tokens(cx.theme()).text_subtle)
             .bg(colors.background)
             .border_b_1()
@@ -753,7 +753,7 @@ impl Render for AuditLogView {
             div()
                 .flex_1()
                 .p(metrics::SPACE_6)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(l, "audit-empty").into_owned())
                 .into_any_element()
@@ -779,7 +779,7 @@ impl Render for AuditLogView {
                 .p(metrics::SPACE_6)
                 .border_t_1()
                 .border_color(colors.border)
-                .text_size(metrics::FONT_SIZE_SM);
+                .text_size(metrics::font_size_sm());
             if let Some(why) = row.detail.as_deref() {
                 d = d.child(t!(l, "audit-detail-reason", reason = why.to_string()).into_owned());
             }

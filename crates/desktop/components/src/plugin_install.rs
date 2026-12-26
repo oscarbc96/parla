@@ -206,11 +206,11 @@ impl PluginInstallDialog {
                 .rounded(metrics::RADIUS_FULL)
                 .bg(ground)
                 .text_color(text)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_medium())
                 .when(code, |d| {
                     d.font_family(crate::live_settings::code_font(cx))
-                        .font_weight(metrics::FONT_WEIGHT_REGULAR)
+                        .font_weight(metrics::font_weight_regular())
                 })
                 .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(text))
                 .child(label)
@@ -302,8 +302,8 @@ impl PluginInstallDialog {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_2XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_2xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(SharedString::from(
                                 t!(l, "plugin-install-title", name = info.name.to_string())
                                     .into_owned(),
@@ -312,7 +312,7 @@ impl PluginInstallDialog {
                     .child(
                         div()
                             .mt(metrics::SPACE_1)
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(SharedString::from(byline.into_owned())),
                     )
@@ -379,20 +379,20 @@ impl PluginInstallDialog {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(row.title.clone()),
                     )
                     .children(row.detail.clone().map(|d| {
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(colors.text_muted)
                             .child(d)
                     }))
                     .child(
                         div()
                             .font_family(crate::live_settings::code_font(cx))
-                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_size(metrics::font_size_2xs())
                             .text_color(tokens.text_subtle)
                             .child(row.code.clone()),
                     ),
@@ -407,8 +407,8 @@ impl PluginInstallDialog {
                     .rounded(metrics::RADIUS_FULL)
                     .bg(ground)
                     .text_color(text)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(SharedString::from(label.into_owned())),
             )
     }
@@ -430,7 +430,7 @@ impl PluginInstallDialog {
                     .child(line.text.clone()),
                 TomlKind::Header => el
                     .text_color(tokens.signal_text)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .child(line.text.clone()),
                 TomlKind::Key(end) => {
                     el.child(gpui::StyledText::new(line.text.clone()).with_highlights([(
@@ -474,14 +474,14 @@ impl PluginInstallDialog {
                     .child(
                         div()
                             .font_family(code_font.clone())
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_medium())
                             .child("plugin.toml"),
                     )
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(SharedString::from(
                                 t!(l, "plugin-install-read-only").into_owned(),
@@ -501,7 +501,7 @@ impl PluginInstallDialog {
                     .py(metrics::SPACE_5)
                     .bg(colors.editor_background)
                     .font_family(code_font)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text)
                     .children(lines),
             )
@@ -515,7 +515,7 @@ impl PluginInstallDialog {
                     .pb(metrics::SPACE_5)
                     .border_t_1()
                     .border_color(colors.border)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(SharedString::from(
                         t!(l, "plugin-install-manifest-note").into_owned(),
@@ -560,8 +560,8 @@ impl Render for PluginInstallDialog {
             .child(
                 div()
                     .mb(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(colors.text_muted)
                     .child(SharedString::from(
                         t!(l, "plugin-install-heading").into_owned().to_uppercase(),
@@ -571,7 +571,7 @@ impl Render for PluginInstallDialog {
                 d.child(
                     div()
                         .py(metrics::SPACE_4)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(SharedString::from(
                             t!(l, "plugin-install-no-code").into_owned(),
@@ -586,7 +586,7 @@ impl Render for PluginInstallDialog {
             .child(
                 div()
                     .text_color(colors.text)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .child(SharedString::from(
                         t!(l, "plugin-install-sandbox-title").into_owned(),
                     )),
@@ -610,7 +610,7 @@ impl Render for PluginInstallDialog {
             .py(metrics::SPACE_5)
             .rounded(metrics::RADIUS_CONTROL_LG)
             .bg(tokens.info_soft)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(colors.text_muted)
             .child(
                 Icon::new(IconName::Shield)
@@ -662,7 +662,7 @@ impl Render for PluginInstallDialog {
                         .flex_none()
                         .cursor_pointer()
                         .role(gpui::Role::Link)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_accent)
                         .tab_stop(true)
                         .focusable()

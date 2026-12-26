@@ -610,7 +610,7 @@ pub fn render_preview(
         .border_color(tokens.code_border)
         .bg(colors.surface_background)
         .font_family(code_font)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(colors.text)
         .children(
             text.lines()
@@ -690,7 +690,7 @@ pub fn render_snippet(
         .border_b_1()
         .border_color(tokens.code_border)
         .bg(tokens.bg_sunken)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .child(
             Icon::new(IconName::Code)
                 .size(metrics::ICON_SIZE_SM)
@@ -700,7 +700,7 @@ pub fn render_snippet(
             div()
                 .min_w_0()
                 .truncate()
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(c.name.clone()),
         )
@@ -711,8 +711,8 @@ pub fn render_snippet(
                 .rounded(metrics::RADIUS_SM)
                 .bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .child(lang.display(l))
         }))
         .child(
@@ -735,7 +735,7 @@ pub fn render_snippet(
                 .flex()
                 .flex_none()
                 .gap(metrics::SPACE_3)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
                 .child(
                     div()
                         .text_color(theme.status().success)
@@ -845,7 +845,7 @@ pub fn render_snippet(
                         .min_w_full()
                         .py(metrics::SPACE_4)
                         .font_family(code_font)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text)
                         .children(rows),
                 ),
@@ -873,8 +873,8 @@ pub fn render_snippet(
                 .border_t_1()
                 .border_color(tokens.code_border)
                 .text_color(colors.text_accent)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -907,7 +907,7 @@ pub fn render_snippet(
             .py(metrics::SPACE_3)
             .border_t_1()
             .border_color(tokens.code_border)
-            .text_size(metrics::FONT_SIZE_2XS)
+            .text_size(metrics::font_size_2xs())
             .text_color(tokens.text_subtle)
             .child(text)
     });

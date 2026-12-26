@@ -121,7 +121,7 @@ impl Shell {
                 .gap(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .py(themes::metrics::SPACE_3)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .child(div().flex_1().child(say(if interrupted {
                     "call-interrupted"

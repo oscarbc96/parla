@@ -18,12 +18,12 @@ use gpui::{
 use i18n::Translate as _;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XL, FONT_SIZE_XS,
-    FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, ICON_SIZE_MD,
-    ICON_SIZE_SM, LAYOUT_DIALOG_LG, LAYOUT_DIALOG_TOP, LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM,
-    LAYOUT_POPOVER_SM, LAYOUT_ROW_COMPACT, LAYOUT_SCHEDULED_TIME, LAYOUT_TIME_FIELD_WIDTH,
-    LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_TILE, SPACE_0,
-    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
+    ICON_SIZE_BASE, ICON_SIZE_LG, ICON_SIZE_MD, ICON_SIZE_SM, LAYOUT_DIALOG_LG, LAYOUT_DIALOG_TOP,
+    LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM, LAYOUT_POPOVER_SM, LAYOUT_ROW_COMPACT,
+    LAYOUT_SCHEDULED_TIME, LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG,
+    RADIUS_MD, RADIUS_SM, RADIUS_TILE, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5,
+    SPACE_6, SPACE_7, font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xl,
+    font_size_xs, font_weight_bold, font_weight_semibold,
 };
 
 use crate::datetime_picker::{CustomCheck, check_custom};
@@ -560,7 +560,7 @@ fn small(b: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
         .py(SPACE_0)
         .gap(SPACE_2)
         .rounded(RADIUS_SM)
-        .text_size(FONT_SIZE_XS)
+        .text_size(font_size_xs())
 }
 
 /// A row's tag: Server (info), Local or sending (warning), or the failure
@@ -599,8 +599,8 @@ fn tag(r: &ScheduledRow, theme: &themes::Theme, l: &i18n::Localizer) -> gpui::Di
         .rounded(RADIUS_FULL)
         .bg(bg)
         .text_color(fg)
-        .text_size(FONT_SIZE_2XS)
-        .font_weight(FONT_WEIGHT_SEMIBOLD)
+        .text_size(font_size_2xs())
+        .font_weight(font_weight_semibold())
         .child(Icon::new(icon).size(ICON_SIZE_SM).color(fg))
         .child(
             div()
@@ -633,14 +633,14 @@ fn recipient(r: &ScheduledRow, theme: &themes::Theme, l: &i18n::Localizer) -> gp
         .child(
             div()
                 .min_w_0()
-                .text_size(FONT_SIZE_SM)
-                .font_weight(FONT_WEIGHT_BOLD)
+                .text_size(font_size_sm())
+                .font_weight(font_weight_bold())
                 .child(r.recipient.clone()),
         )
         .when(r.thread, |d| {
             d.child(
                 div()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(themes::parla_tokens(theme).text_subtle)
                     .child(t!(l, "scheduled-in-thread").into_owned()),
             )
@@ -719,8 +719,8 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .rounded(RADIUS_FULL)
                 .bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
-                .text_size(FONT_SIZE_XS)
-                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_xs())
+                .font_weight(font_weight_semibold())
                 .cursor_pointer()
                 .focus_visible(focus_style(colors))
                 .child(
@@ -812,8 +812,8 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                             div()
                                 .flex_1()
                                 .text_center()
-                                .text_size(FONT_SIZE_SM)
-                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                .text_size(font_size_sm())
+                                .font_weight(font_weight_semibold())
                                 .child(heading),
                         )
                         .child(nav("scheduled-edit-next-month", IconName::ChevRight, 1, cx)),
@@ -836,8 +836,8 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 ));
             let label = |text: String| {
                 div()
-                    .text_size(FONT_SIZE_2XS)
-                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                    .text_size(font_size_2xs())
+                    .font_weight(font_weight_semibold())
                     .text_color(colors.text_muted)
                     .child(text)
             };
@@ -865,7 +865,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                         .flex()
                         .items_center()
                         .gap(SPACE_3)
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(colors.text_muted)
                         .child(
                             Icon::new(IconName::Globe)
@@ -877,7 +877,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .when(invalid, |d| {
                     d.child(
                         div()
-                            .text_size(FONT_SIZE_XS)
+                            .text_size(font_size_xs())
                             .text_color(theme.status().error)
                             .child(t!(l, "scheduled-edit-error").into_owned()),
                     )
@@ -901,8 +901,8 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .shadow_lg()
                 .child(
                     div()
-                        .text_size(FONT_SIZE_XL)
-                        .font_weight(FONT_WEIGHT_BOLD)
+                        .text_size(font_size_xl())
+                        .font_weight(font_weight_bold())
                         .child(t!(l, "scheduled-edit-change-time").into_owned()),
                 )
                 .child(div().flex().gap(SPACE_6).child(calendar).child(side))
@@ -1013,7 +1013,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .bg(tokens.bg_sunken)
-                .text_size(FONT_SIZE_MD)
+                .text_size(font_size_md())
                 .cursor_text()
                 .when(focused, |d| d.shadow(crate::controls::ring(colors)))
                 .on_click(move |_, window, cx| window.focus(&focus, cx))
@@ -1026,7 +1026,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
             .gap(SPACE_4)
             .child(
                 div()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "scheduled-edit-hint").into_owned()),
             )
@@ -1178,7 +1178,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
             )
             .into_owned();
             let bold = HighlightStyle {
-                font_weight: Some(FONT_WEIGHT_BOLD),
+                font_weight: Some(font_weight_bold()),
                 ..Default::default()
             };
             let mut ranges = Vec::new();
@@ -1201,7 +1201,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .gap(SPACE_4)
                     .rounded(RADIUS_MD)
                     .bg(tokens.info_soft)
-                    .text_size(FONT_SIZE_SM)
+                    .text_size(font_size_sm())
                     .text_color(colors.text)
                     .child(
                         div().flex_none().pt(SPACE_1).child(
@@ -1225,8 +1225,8 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                 div()
                     .mt(SPACE_7)
                     .mb(SPACE_4)
-                    .text_size(FONT_SIZE_2XS)
-                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                    .text_size(font_size_2xs())
+                    .font_weight(font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(g.label.to_uppercase()),
             );
@@ -1297,14 +1297,14 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                     .gap(SPACE_1)
                     .child(
                         div()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_BOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_bold())
                             .child(r.time.clone()),
                     )
                     .when_some(r.relative.clone(), |d, rel| {
                         d.child(
                             div()
-                                .text_size(FONT_SIZE_XS)
+                                .text_size(font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(rel),
                         )
@@ -1344,7 +1344,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(FONT_SIZE_MD)
+                                    .text_size(font_size_md())
                                     .child(r.text.clone()),
                             ),
                     )
@@ -1412,8 +1412,8 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(FONT_SIZE_XL)
-                            .font_weight(FONT_WEIGHT_BOLD)
+                            .text_size(font_size_xl())
+                            .font_weight(font_weight_bold())
                             .child(t!(l, "scheduled-title").into_owned()),
                     )
                     .child(crate::controls::icon_button(

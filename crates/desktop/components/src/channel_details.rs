@@ -605,8 +605,8 @@ fn info_row<S: ChannelDetailsSource + 'static>(
         .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
         .child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(label),
         )
@@ -614,7 +614,7 @@ fn info_row<S: ChannelDetailsSource + 'static>(
             div()
                 .id(id)
                 .debug_selector(move || id.to_string())
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .child(value),
         )
         .when_some(edit, |d, (edit_id, text)| {
@@ -628,7 +628,7 @@ fn info_row<S: ChannelDetailsSource + 'static>(
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(crate::controls::focus_style(&colors))
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_accent)
                         .child(text),
                     cx,
@@ -694,12 +694,12 @@ fn link_row_with<S: ChannelDetailsSource + 'static>(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .child(label),
             )
             .children(count.map(|n| {
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(n)
             })),
@@ -777,7 +777,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 .px(themes::metrics::SPACE_4)
                 .py(themes::metrics::SPACE_0)
                 .rounded(themes::metrics::RADIUS_SM)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
                         .border_color(colors.accent_soft)
@@ -1056,8 +1056,8 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(themes::metrics::FONT_SIZE_MD)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_md())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(r.name.clone()),
                     )
                     .when_some(r.title.clone(), |d, t| {
@@ -1066,7 +1066,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(t),
                         )
@@ -1076,7 +1076,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 d.child(
                     div()
                         .flex_none()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(l, "details-bot").into_owned()),
                 )
@@ -1111,7 +1111,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .h(themes::metrics::LAYOUT_MENU_ROW)
                     .px(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(text)
                     .cursor_pointer()
                     .hover(|h| h.bg(colors.element_hover))
@@ -1267,7 +1267,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             body = body.child(
                 div()
                     .debug_selector(|| "details-members-recent".into())
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(&l, "details-members-recent").into_owned()),
             );
@@ -1281,7 +1281,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             body = body.child(
                 div()
                     .debug_selector(|| "details-members-empty".into())
-                    .text_size(themes::metrics::FONT_SIZE_MD)
+                    .text_size(themes::metrics::font_size_md())
                     .text_color(colors.text_muted)
                     .child(text),
             );
@@ -1314,8 +1314,8 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .pt(themes::metrics::SPACE_4)
                     .pb(themes::metrics::SPACE_2)
                     .px(themes::metrics::SPACE_4)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(text.to_uppercase())
             };
@@ -1366,7 +1366,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         .focusable()
                         .focus_visible(crate::controls::focus_style(&colors))
                         .hover(|d| d.underline())
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_accent)
                         .child(label),
                     cx,
@@ -1382,7 +1382,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             body = body.child(
                 div()
                     .debug_selector(|| "details-members-more".into())
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(&l, "details-members-more", count = hidden).into_owned()),
             );
@@ -1457,14 +1457,14 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                                     .gap(themes::metrics::SPACE_1)
                                     .child(
                                         div()
-                                            .text_size(themes::metrics::FONT_SIZE_XS)
+                                            .text_size(themes::metrics::font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(t!(&l, "details-channel-name").into_owned()),
                                     )
                                     .child(
                                         div()
                                             .truncate()
-                                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .font_weight(themes::metrics::font_weight_semibold())
                                             .child(name),
                                     ),
                             )
@@ -1491,7 +1491,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .children(name_card)
             .child(
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(&l, "notify-level-title").into_owned()),
             )
@@ -1544,7 +1544,7 @@ fn check_row<S: ChannelDetailsSource + 'static>(
             .focus_visible(crate::controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
             .when(!last, |d| d.border_b_1().border_color(separator))
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::font_size_md())
             .child(div().flex_1().child(label))
             .child(div().size(themes::metrics::ICON_SIZE_MD).when(on, |d| {
                 d.child(
@@ -1590,7 +1590,7 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
         let body = match (&about, self.tab) {
             (None, _) => div()
                 .p(themes::metrics::SPACE_7)
-                .text_size(themes::metrics::FONT_SIZE_MD)
+                .text_size(themes::metrics::font_size_md())
                 .text_color(colors.text_muted)
                 .child(t!(&l, "details-none").into_owned())
                 .into_any_element(),
@@ -1644,8 +1644,8 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(themes::metrics::FONT_SIZE_LG)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                    .text_size(themes::metrics::font_size_lg())
+                                    .font_weight(themes::metrics::font_weight_bold())
                                     .child(if name.is_empty() {
                                         t!(&l, "details-title").into_owned()
                                     } else {
@@ -1765,11 +1765,11 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
             } else {
                 gpui::transparent_black()
             })
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::font_size_md())
             .font_weight(if on {
-                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                themes::metrics::font_weight_semibold()
             } else {
-                themes::metrics::FONT_WEIGHT_MEDIUM
+                themes::metrics::font_weight_medium()
             })
             .text_color(if on { colors.text } else { colors.text_muted })
             .cursor_pointer()
@@ -1783,7 +1783,7 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
                         .px(themes::metrics::SPACE_2)
                         .rounded_full()
                         .bg(colors.element_hover)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(n.to_string()),
                 )

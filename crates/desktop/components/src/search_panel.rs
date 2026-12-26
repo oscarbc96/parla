@@ -17,9 +17,9 @@ use gpui::{
 use i18n::{Localizer, Translate as _};
 use jiff::civil::Date;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD,
-    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_SEMIBOLD, RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-    SPACE_5, SPACE_6, SPACE_7, SPACE_10,
+    RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_10,
+    font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xs, font_weight_bold,
+    font_weight_medium, font_weight_semibold,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -1234,8 +1234,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .border_color(border)
             .bg(bg)
             .text_color(fg)
-            .text_size(FONT_SIZE_SM)
-            .font_weight(FONT_WEIGHT_MEDIUM)
+            .text_size(font_size_sm())
+            .font_weight(font_weight_medium())
             .cursor_pointer()
             .tab_stop(true)
             .focusable()
@@ -1381,7 +1381,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         let remote_search = self.session.read(cx).remote_search();
         let notes = self.notes(cx);
         let highlight = HighlightStyle {
-            font_weight: Some(FONT_WEIGHT_BOLD),
+            font_weight: Some(font_weight_bold()),
             background_color: Some(tokens.message_mention_background),
             underline: Some(gpui::UnderlineStyle {
                 thickness: SPACE_1,
@@ -1420,7 +1420,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .rounded(m::RADIUS_SM)
                     .px(SPACE_3)
                     .text_color(colors.text_accent)
-                    .font_weight(FONT_WEIGHT_MEDIUM)
+                    .font_weight(font_weight_medium())
                     .cursor_pointer()
                     .child(clear_label),
                 cx,
@@ -1438,7 +1438,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .justify_between()
                     .px(SPACE_6)
                     .py(SPACE_2)
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(cx, "search-recent").into_owned())
                     .child(clear_button),
@@ -1473,7 +1473,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                             inset: false,
                         }])
                     })
-                    .text_size(FONT_SIZE_MD)
+                    .text_size(font_size_md())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -1560,7 +1560,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                             inset: false,
                         }])
                     })
-                    .text_size(FONT_SIZE_MD)
+                    .text_size(font_size_md())
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
@@ -1593,7 +1593,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                                         .flex()
                                         .items_center()
                                         .gap(SPACE_2)
-                                        .text_size(FONT_SIZE_XS)
+                                        .text_size(font_size_xs())
                                         .text_color(tokens.text_subtle)
                                         .child(
                                             Icon::new(where_icon)
@@ -1608,7 +1608,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                             .when(!row.author.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                        .font_weight(font_weight_semibold())
                                         .child(row.author.clone()),
                                 )
                             })
@@ -1650,8 +1650,8 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .rounded(m::RADIUS_SM)
                         .px(SPACE_6)
                         .py(SPACE_4)
-                        .text_size(FONT_SIZE_XS)
-                        .font_weight(FONT_WEIGHT_MEDIUM)
+                        .text_size(font_size_xs())
+                        .font_weight(font_weight_medium())
                         .when(!loading, |d| d.cursor_pointer())
                         .text_color(if loading {
                             colors.text_muted
@@ -1675,7 +1675,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .px(SPACE_6)
             .border_b_1()
             .border_color(tokens.border_subtle)
-            .text_size(FONT_SIZE_SM);
+            .text_size(font_size_sm());
         if remote_search {
             for sc in SearchScope::ALL {
                 let active = sc == self.scope;
@@ -1688,8 +1688,8 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .rounded_full()
                         .bg(tokens.signal_soft)
                         .text_color(tokens.signal_text)
-                        .text_size(FONT_SIZE_2XS)
-                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                        .text_size(font_size_2xs())
+                        .font_weight(font_weight_semibold())
                         .child(total.to_string())
                 });
                 tabs = tabs.child(
@@ -1713,9 +1713,9 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                             colors.text_muted
                         })
                         .font_weight(if active {
-                            FONT_WEIGHT_SEMIBOLD
+                            font_weight_semibold()
                         } else {
-                            FONT_WEIGHT_MEDIUM
+                            font_weight_medium()
                         })
                         .child(sc.label(cx.localizer()))
                         .children(count)
@@ -1758,7 +1758,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
-            .text_size(FONT_SIZE_LG)
+            .text_size(font_size_lg())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(crate::controls::ring(colors))
@@ -1798,7 +1798,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 .child(div().flex_1())
                 .child(
                     div()
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(t!(cx, "search-sort").into_owned()),
                 )
@@ -1832,8 +1832,8 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .h(SPACE_10)
                     .border_b_1()
                     .border_color(colors.border)
-                    .text_size(FONT_SIZE_LG)
-                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_size(font_size_lg())
+                    .font_weight(font_weight_bold())
                     .child(t!(cx, "search-title").into_owned())
                     .child(crate::controls::icon_button(
                         "search-close",
@@ -1976,20 +1976,20 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                                     .gap(SPACE_4)
                                     .child(
                                         div()
-                                            .text_size(FONT_SIZE_MD)
-                                            .font_weight(FONT_WEIGHT_BOLD)
+                                            .text_size(font_size_md())
+                                            .font_weight(font_weight_bold())
                                             .child(p.author.clone()),
                                     )
                                     .child(
                                         div()
-                                            .text_size(FONT_SIZE_XS)
+                                            .text_size(font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(p.time.clone()),
                                     ),
                             )
                             .child(
                                 div()
-                                    .text_size(FONT_SIZE_MD)
+                                    .text_size(font_size_md())
                                     .text_color(colors.text)
                                     .child(p.text.clone()),
                             ),
@@ -2047,7 +2047,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     .debug_selector(|| "search-preview-empty".into())
                     .px(SPACE_6)
                     .py(SPACE_4)
-                    .text_size(FONT_SIZE_SM)
+                    .text_size(font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(cx, "search-context-empty").into_owned()),
             );
@@ -2094,14 +2094,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(FONT_SIZE_LG)
-                                    .font_weight(FONT_WEIGHT_BOLD)
+                                    .text_size(font_size_lg())
+                                    .font_weight(font_weight_bold())
                                     .child(t!(cx, "search-in-context").into_owned()),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(FONT_SIZE_XS)
+                                    .text_size(font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .when(held, |d| d.child(self.preview_where.clone())),
                             ),
@@ -2175,7 +2175,7 @@ fn note(text: &str, color: gpui::Hsla) -> gpui::Div {
     div()
         .px(SPACE_6)
         .py(SPACE_2)
-        .text_size(FONT_SIZE_XS)
+        .text_size(font_size_xs())
         .text_color(color)
         .child(text.to_string())
 }

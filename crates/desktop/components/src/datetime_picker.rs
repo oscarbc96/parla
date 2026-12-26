@@ -162,8 +162,8 @@ pub(crate) fn weekday_head(
                 .h(themes::metrics::SPACE_7)
                 .items_center()
                 .justify_center()
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(weekday_short(i, l)),
         );
@@ -242,7 +242,7 @@ pub(crate) fn calendar_days<V: 'static>(
                 .rounded(themes::metrics::RADIUS_SM)
                 .border_1()
                 .border_color(gpui::transparent_black())
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(if blocked {
                     crate::controls::dimmed(tokens.text_subtle)
                 } else if on {
@@ -254,7 +254,7 @@ pub(crate) fn calendar_days<V: 'static>(
                 })
                 .when(on, |d| {
                     d.bg(colors.element_background)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(themes::metrics::font_weight_semibold())
                 })
                 .when(is_today && !on, |d| d.border_color(colors.border_strong))
                 .child(date.day().to_string());

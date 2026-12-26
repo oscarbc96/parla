@@ -245,8 +245,8 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .border_2()
                     .border_color(colors.elevated_surface_background)
                     .bg(colors.element_selected)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_3xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(a.initials.clone()),
             );
         }
@@ -257,7 +257,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             .gap(metrics::SPACE_5)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(colors.text)
             .bg(colors.elevated_surface_background)
             .border_1()
@@ -273,7 +273,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             )
             .child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .font_weight(metrics::font_weight_bold())
                     .child(t!(l, "live-call-bar-title").into_owned()),
             )
             .child(avatars);
@@ -281,7 +281,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             bar = bar.child(
                 div()
                     .debug_selector(|| "live-call-more".to_string())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(t!(l, "live-call-bar-more", count = v.more).into_owned()),
             );
@@ -289,7 +289,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         bar = bar.child(
             div()
                 .flex_1()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(v.started.clone()),
         );
@@ -297,7 +297,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             bar = bar.child(
                 div()
                     .debug_selector(|| "live-call-self-in".to_string())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(n),
             );
@@ -312,7 +312,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .rounded(metrics::RADIUS_MD)
                     .bg(theme.status().success)
                     .text_color(colors.text_on_accent)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
                     .child(t!(l, "live-call-bar-join").into_owned())

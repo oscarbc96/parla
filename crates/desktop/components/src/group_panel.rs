@@ -18,9 +18,9 @@ use gpui::{
 use i18n::Localizer;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XL, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_WEIGHT_BOLD,
-    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_MD, LAYOUT_AVATAR_MD, LAYOUT_HEADER, LAYOUT_MEMBER_ROW,
-    SPACE_1, SPACE_5, SPACE_6, SPACE_8,
+    ICON_SIZE_MD, LAYOUT_AVATAR_MD, LAYOUT_HEADER, LAYOUT_MEMBER_ROW, SPACE_1, SPACE_5, SPACE_6,
+    SPACE_8, font_size_2xl, font_size_lg, font_size_md, font_size_sm, font_weight_bold,
+    font_weight_semibold,
 };
 
 /// Key context of the panel.
@@ -278,7 +278,7 @@ impl<S: GroupSource + 'static> GroupPanel<S> {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(FONT_SIZE_MD)
+                            .text_size(font_size_md())
                             .text_color(colors.text)
                             .child(r.name.clone()),
                     );
@@ -331,7 +331,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                 ))
                 .into_any_element(),
             GroupBody::Ready if model.members.is_empty() => centred("group-empty")
-                .text_size(FONT_SIZE_SM)
+                .text_size(font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(l, "group-panel-empty").into_owned())
                 .into_any_element(),
@@ -377,8 +377,8 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                     .border_color(tokens.border_subtle)
                     .child(
                         div()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_BOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_bold())
                             .child(self.title.clone()),
                     )
                     .child(
@@ -410,7 +410,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                             div()
                                 .id("group-handle")
                                 .debug_selector(|| "group-handle".into())
-                                .text_size(FONT_SIZE_SM)
+                                .text_size(font_size_sm())
                                 .text_color(tokens.text_subtle)
                                 .child(model.handle.clone()),
                         )
@@ -418,8 +418,8 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                             div()
                                 .id("group-name")
                                 .debug_selector(|| "group-name".into())
-                                .text_size(FONT_SIZE_2XL)
-                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                .text_size(font_size_2xl())
+                                .font_weight(font_weight_semibold())
                                 .child(model.name.clone()),
                         )
                         .when(!model.description.is_empty(), |d| {
@@ -427,7 +427,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                                 div()
                                     .id("group-description")
                                     .debug_selector(|| "group-description".into())
-                                    .text_size(FONT_SIZE_MD)
+                                    .text_size(font_size_md())
                                     .text_color(colors.text_muted)
                                     .child(model.description.clone()),
                             )
@@ -436,7 +436,7 @@ impl<S: GroupSource + 'static> Render for GroupPanel<S> {
                             div()
                                 .id("group-count")
                                 .debug_selector(|| "group-count".into())
-                                .text_size(FONT_SIZE_SM)
+                                .text_size(font_size_sm())
                                 .text_color(tokens.text_subtle)
                                 .child(model.count.clone()),
                         ),

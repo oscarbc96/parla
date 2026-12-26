@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use domain::{AccountInfo, ImageRef, Session, WorkspaceState};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     actions, div, prelude::FluentBuilder as _, px, rgb,
 };
@@ -438,8 +438,8 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .border_color(tokens.sidebar_rail)
                 .bg(status.error)
                 .text_color(parla_tokens(cx.theme()).danger_text)
-                .text_size(themes::metrics::FONT_SIZE_3XS)
-                .font_weight(FontWeight::BOLD)
+                .text_size(themes::metrics::font_size_3xs())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(label),
         );
     }
@@ -498,8 +498,8 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .rounded_full()
                 .bg(status.warning)
                 .text_color(parla_tokens(cx.theme()).warning_text)
-                .text_size(themes::metrics::FONT_SIZE_3XS)
-                .font_weight(FontWeight::BOLD)
+                .text_size(themes::metrics::font_size_3xs())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child("!"),
         );
     }

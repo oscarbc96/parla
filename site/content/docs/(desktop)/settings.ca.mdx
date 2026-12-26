@@ -127,7 +127,8 @@ El tema, l'accent, la densitat, el moviment, la font, la tecla d'enviament i els
 barra lateral s'apliquen a l'instant. La vista prèvia a la pàgina
 mostra una finestra petita amb el tema, l'accent i la densitat actuals.
 **Restableix els valors predeterminats**, al peu de la pàgina, torna cada
-paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
+paràmetre d'Aparença al seu valor predeterminat, i treu de `settings.json` els teus
+paràmetres de font i de mida del text, perquè s'apliquin els del tema. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
 
 ### Icona de l'app
@@ -191,6 +192,35 @@ d'interfície i de codi predeterminades es veuen igual en un equip que no les t�
 instal·lades. Un navegador no té fonts del sistema, així que quan la família de
 fonts que has triat no hi és disponible, l'app de navegador fa servir una font
 incorporada: JetBrains Mono per a una font de codi, Inter per a la resta.
+
+#### Fonts, mides i interlineat
+
+Un tema també pot ajustar el text, amb aquestes claus a `style`, al costat dels colors:
+
+```json
+"style": {
+  "font.family.ui": "IBM Plex Sans",
+  "font.family.mono": "IBM Plex Mono",
+  "font.size.md": 15,
+  "font.weight.bold": 800,
+  "line-height.message": 1.7
+}
+```
+
+| Clau                                                                                                                    | Valor                                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `font.family.ui`, `font.family.mono`                                                                                    | El nom d’una família de fonts                             |
+| `font.size.3xs`, `2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `5xl`, `6xl`, `title`, `wordmark`, `display` | Un nombre de píxels, de 6 a 144. `md` és la mida del text |
+| `font.weight.regular`, `medium`, `semibold`, `bold`                                                                     | Un nombre de 100 a 900                                    |
+| `line-height.body`, `message`, `code`, `display`, `heading`, `tight`                                                    | Un múltiple de la mida de la font, de 0.8 a 3             |
+
+Totes les claus són opcionals. Un valor de tipus incorrecte o fora de rang s'ignora.
+El teu paràmetre guanya al tema: quan `settings.json` té `ui_font_family`,
+`buffer_font_family` o `ui_font_size`, no s'usa `font.family.ui`,
+`font.family.mono` ni `font.size.md` del tema, respectivament. Les llistes de
+fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
+predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
+de temes conserva aquestes claus quan desa una còpia.
 
 ### Editor de temes
 

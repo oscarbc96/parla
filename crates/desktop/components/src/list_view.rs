@@ -15,9 +15,9 @@ use gpui::{
     uniform_list,
 };
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_SM,
-    LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W, RADIUS_FULL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-    SPACE_5, SPACE_6,
+    ICON_SIZE_BASE, ICON_SIZE_SM, LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W, RADIUS_FULL, SPACE_1,
+    SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs,
+    font_weight_semibold,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -466,7 +466,7 @@ impl<S: ListSource> ListView<S> {
                         .min_w_0()
                         .px(SPACE_5)
                         .overflow_hidden()
-                        .text_size(FONT_SIZE_SM)
+                        .text_size(font_size_sm())
                         .text_color(colors.text);
                     let frame = if kind == ColumnKind::Number {
                         frame.justify_end()
@@ -514,7 +514,7 @@ impl<S: ListSource> ListView<S> {
                                 .border_1()
                                 .border_color(tokens.border_subtle)
                                 .bg(tokens.bg_sunken)
-                                .text_size(FONT_SIZE_XS)
+                                .text_size(font_size_xs())
                                 .text_color(colors.text)
                                 .child(s.clone())
                         })),
@@ -578,8 +578,8 @@ impl<S: ListSource> ListView<S> {
             .h_full()
             .px(SPACE_5)
             .cursor_pointer()
-            .text_size(FONT_SIZE_XS)
-            .font_weight(FONT_WEIGHT_SEMIBOLD)
+            .text_size(font_size_xs())
+            .font_weight(font_weight_semibold())
             .text_color(tokens.text_subtle)
             .hover(|s| s.bg(colors.element_hover))
             .when(kind == ColumnKind::Number, |d| d.justify_end())
@@ -702,8 +702,8 @@ impl<S: ListSource> Render for ListView<S> {
                             .debug_selector(|| "list-title".into())
                             .min_w_0()
                             .truncate()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_semibold())
                             .text_color(colors.text)
                             .child(self.labels.title.clone()),
                     )
@@ -711,7 +711,7 @@ impl<S: ListSource> Render for ListView<S> {
                         div()
                             .debug_selector(|| "list-count".into())
                             .flex_none()
-                            .text_size(FONT_SIZE_SM)
+                            .text_size(font_size_sm())
                             .text_color(tokens.text_subtle)
                             .child(self.labels.count.clone()),
                     )
@@ -800,7 +800,7 @@ impl<S: ListSource> Render for ListView<S> {
                             .py(SPACE_4)
                             .border_t_1()
                             .border_color(tokens.border_subtle)
-                            .text_size(FONT_SIZE_XS)
+                            .text_size(font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(self.labels.truncated.clone()),
                     )

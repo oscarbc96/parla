@@ -298,8 +298,8 @@ impl AskView {
                     .px(metrics::SPACE_4)
                     .pt(metrics::SPACE_5)
                     .pb(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(heading),
             );
@@ -316,13 +316,13 @@ impl AskView {
                     .px(metrics::SPACE_4)
                     .py(metrics::SPACE_3)
                     .rounded(metrics::RADIUS_SM)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .truncate()
                     .cursor_pointer()
                     .when(on, |d| {
                         d.bg(colors.element_selected)
                             .text_color(colors.text)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                     })
                     .when(!on, |d| {
                         d.text_color(colors.text_muted)
@@ -354,8 +354,8 @@ impl AskView {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_md())
+                            .font_weight(metrics::font_weight_bold())
                             .child(t!(l, "ask-title").into_owned()),
                     )
                     .child(new_chat),
@@ -374,7 +374,7 @@ impl AskView {
                     .py(metrics::SPACE_5)
                     .border_t_1()
                     .border_color(colors.border)
-                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_size(metrics::font_size_2xs())
                     .text_color(colors.text_muted)
                     .child(t!(l, "ask-history-note").into_owned()),
             )
@@ -417,8 +417,8 @@ impl AskView {
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.surface_background)
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(colors.text_muted)
                         .child(m.label.clone()),
                 )
@@ -431,8 +431,8 @@ impl AskView {
                         .py(metrics::SPACE_1)
                         .rounded(metrics::RADIUS_FULL)
                         .bg(bg)
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(fg)
                         // Shape as well as colour: a dot.
                         .child(
@@ -459,8 +459,8 @@ impl AskView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_LG)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_lg())
+                    .font_weight(metrics::font_weight_bold())
                     .child(title),
             )
             .children(model)
@@ -483,7 +483,7 @@ impl AskView {
                 .rounded(metrics::RADIUS_LG)
                 .bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
-                .text_size(metrics::FONT_SIZE_MD)
+                .text_size(metrics::font_size_md())
                 .child(turn.question.clone()),
         );
 
@@ -500,8 +500,8 @@ impl AskView {
                 .items_center()
                 .gap(metrics::SPACE_3)
                 .cursor_pointer()
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .role(gpui::Role::Button)
                 .aria_label(turn.trace_summary.clone())
@@ -526,7 +526,7 @@ impl AskView {
                     .when(turn.limit_reached, |d| {
                         d.child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(t!(l, "ask-trace-limit").into_owned()),
                         )
@@ -547,7 +547,7 @@ impl AskView {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_MD)
+                .text_size(metrics::font_size_md())
                 .text_color(colors.text)
                 .children(
                     turn.answer
@@ -567,7 +567,7 @@ impl AskView {
         }
         .map(|text| {
             div()
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(text)
         });
@@ -580,7 +580,7 @@ impl AskView {
                 .gap(metrics::SPACE_3)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(l, "ask-sources").into_owned()),
                 )
@@ -606,8 +606,8 @@ impl AskView {
                         .bg(tokens.bg_sunken)
                         .cursor_pointer()
                         .hover(|st| st.bg(colors.element_hover))
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(colors.text_muted)
                         .child(
                             div()
@@ -738,14 +738,14 @@ impl AskView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_MD)
+                            .text_size(metrics::font_size_md())
                             .child(self.input.clone()),
                     )
                     .child(action),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_size(metrics::font_size_2xs())
                     .text_color(colors.text_muted)
                     .child(t!(l, "ask-writes-note").into_owned()),
             )
@@ -784,13 +784,13 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
             colors.border
         })
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(colors.text_muted)
         .child(
             div()
                 .flex_none()
                 .font_family(crate::live_settings::code_font(cx))
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_weight(metrics::font_weight_medium())
                 .text_color(colors.text)
                 .child(r.name.clone()),
         )
@@ -809,8 +809,8 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
                 .rounded(metrics::RADIUS_XS)
                 .bg(tag_bg)
                 .text_color(tag_fg)
-                .text_size(metrics::FONT_SIZE_3XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_3xs())
+                .font_weight(metrics::font_weight_semibold())
                 .child(tag.into_owned()),
         )
 }
@@ -885,15 +885,15 @@ impl Render for AskView {
                 .p(metrics::SPACE_9)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XL)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_xl())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(t!(l, "ask-empty-title").into_owned()),
                 )
                 .child(
                     div()
                         .max_w(metrics::LAYOUT_DIALOG_SM)
                         .text_center()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(t!(l, "ask-empty-body").into_owned()),
                 )

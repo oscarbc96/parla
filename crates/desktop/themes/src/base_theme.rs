@@ -14,13 +14,15 @@ use gpui_base::{ScrollbarStyles, ScrollbarTheme, Theme, ThemeAppearance};
 use settings::{Settings, SettingsStore};
 
 use crate::model::Appearance;
+use crate::typography::{ExplicitFonts, explicit_fonts, resolve_fonts};
 use crate::{ActiveTheme as _, metrics, parla_tokens};
 
-/// The design body line height (`line-height.body` in the tokens file).
-const LINE_HEIGHT_BODY: f32 = 1.5;
-
-/// The Base theme for `theme`, with typography from `settings`.
-pub fn from_theme(theme: &crate::Theme, settings: &Settings) -> Theme {
+/// The Base theme for `theme`, with the fonts of [`resolve_fonts`].
+pub fn from_theme(
+    theme: &crate::Theme,
+    settings: Option<&Settings>,
+    explicit: ExplicitFonts,
+) -> Theme {
     let colors = theme.colors();
     let tokens = parla_tokens(theme);
     let mut base = Theme::default();
@@ -73,14 +75,15 @@ pub fn from_theme(theme: &crate::Theme, settings: &Settings) -> Theme {
     base.tokens.spacing = spacing;
 
     let mut typography = TypographyTokens::default();
-    typography.sans = settings.ui_font_family.clone().into();
-    typography.mono = settings.buffer_font_family.clone().into();
-    typography.xs = text_style(metrics::FONT_SIZE_XS);
-    typography.sm = text_style(metrics::FONT_SIZE_SM);
-    typography.md = text_style(px(settings.ui_font_size));
-    typography.lg = text_style(metrics::FONT_SIZE_LG);
-    typography.xl = text_style(metrics::FONT_SIZE_XL);
-    typography.mono_md = text_style(metrics::FONT_SIZE_SM);
+    let fonts = resolve_fonts(Some(theme), settings, explicit);
+    typography.sans = fonts.ui.to_string().into();
+    typography.mono = fonts.mono.to_string().into();
+    typography.xs = text_style(metrics::font_size_xs());
+    typography.sm = text_style(metrics::font_size_sm());
+    typography.md = text_style(px(fonts.size));
+    typography.lg = text_style(metrics::font_size_lg());
+    typography.xl = text_style(metrics::font_size_xl());
+    typography.mono_md = text_style(metrics::font_size_sm());
     base.tokens.typography = typography;
 
     // Every `gpui_base::Scrollbar`: a pill thumb in the theme's thumb colours
@@ -102,17 +105,15 @@ pub fn install(cx: &mut App) {
         return;
     }
     let theme = cx.theme().clone();
-    let mapped = match cx.try_global::<SettingsStore>() {
-        Some(store) => from_theme(&theme, store.current()),
-        None => from_theme(&theme, &Settings::default()),
-    };
+    let settings = cx.try_global::<SettingsStore>().map(SettingsStore::current);
+    let mapped = from_theme(&theme, settings, explicit_fonts(cx));
     cx.set_global(mapped);
 }
 
 fn text_style(size: Pixels) -> TextStyleToken {
     let mut style = TextStyleToken::default();
     style.size = size;
-    style.line_height = px(size.as_f32() * LINE_HEIGHT_BODY);
-    style.weight = metrics::FONT_WEIGHT_REGULAR;
+    style.line_height = px(size.as_f32() * metrics::line_height_body());
+    style.weight = metrics::font_weight_regular();
     style
 }

@@ -702,7 +702,7 @@ fn item(
         .when(checked, |d| {
             d.bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(themes::metrics::font_weight_semibold())
         })
         .child(
             div()
@@ -778,14 +778,14 @@ pub(crate) fn radio_item(
         .when(checked, |d| {
             d.bg(colors.accent_soft)
                 .text_color(tokens.accent_soft_text)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(themes::metrics::font_weight_semibold())
         })
         .child(radio)
         .child(div().flex_1().ellipsize().child(label))
         .children(tag.map(|t| {
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_medium())
                 .child(t)
         }))
 }
@@ -870,7 +870,7 @@ pub(crate) fn icon_item_tinted(
         .child(div().flex_1().ellipsize().child(label))
         .children(trailing.map(|t| {
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(crate::keycap::glyph_row(
                     &t.into(),
@@ -922,7 +922,7 @@ fn switch_item(
                 .child(label)
                 .children(hint.map(|h| {
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(h)
                 })),
@@ -978,8 +978,8 @@ fn sound_item(
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_medium())
                 .child(value)
                 .child(
                     Icon::new(IconName::ChevDown)
@@ -996,8 +996,8 @@ fn heading(label: String, cx: &App) -> AnyElement {
         .px(themes::metrics::SPACE_4)
         .pt(themes::metrics::SPACE_4)
         .pb(themes::metrics::SPACE_2)
-        .text_size(themes::metrics::FONT_SIZE_2XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(themes::metrics::font_size_2xs())
+        .font_weight(themes::metrics::font_weight_semibold())
         .text_color(tokens.text_subtle)
         .child(label.to_uppercase())
         .into_any_element()
@@ -1067,7 +1067,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                                     )
                                     .child(
                                         div()
-                                            .text_size(themes::metrics::FONT_SIZE_XS)
+                                            .text_size(themes::metrics::font_size_xs())
                                             .text_color(colors.text_muted)
                                             .child(t!(l, "notify-pause-custom-hint").into_owned()),
                                     )

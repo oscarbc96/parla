@@ -408,7 +408,7 @@ impl MediaViewer {
                     d.flex()
                         .items_center()
                         .justify_center()
-                        .text_size(m::FONT_SIZE_SM)
+                        .text_size(m::font_size_sm())
                         .text_color(tokens.viewer_muted)
                         .child(t!(l10n, "media-viewer-pdf-page-failed").into_owned())
                 });
@@ -492,7 +492,7 @@ impl MediaViewer {
                     }),
                 )
                 .on_scroll(cx.listener(|viewer, ev: &ScrollEvent, _, cx| {
-                    let d = ev.delta.pixel_delta(m::FONT_SIZE_MD);
+                    let d = ev.delta.pixel_delta(m::font_size_md());
                     viewer.pdf_scroll_by(-d.x.as_f32(), -d.y.as_f32(), cx);
                     cx.stop_propagation();
                 }))

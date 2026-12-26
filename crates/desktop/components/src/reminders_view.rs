@@ -16,9 +16,9 @@ use gpui::{
 use i18n::Translate as _;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, ICON_SIZE_SM, LAYOUT_EDIT_BORDER,
-    LAYOUT_STATUS_PILL, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_SM, SPACE_0,
-    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
+    ICON_SIZE_SM, LAYOUT_EDIT_BORDER, LAYOUT_STATUS_PILL, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL,
+    RADIUS_LG, RADIUS_SM, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
+    font_size_2xs, font_size_md, font_size_xl, font_size_xs,
 };
 
 use crate::send_later::SendLaterConfig;
@@ -34,7 +34,7 @@ fn compact(b: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
         .py(SPACE_0)
         .gap(SPACE_2)
         .rounded(RADIUS_SM)
-        .text_size(FONT_SIZE_XS)
+        .text_size(font_size_xs())
 }
 
 /// What the view needs from the session, so `components` does not depend on `parla`.
@@ -764,7 +764,7 @@ fn context_box<V: 'static>(
                 .gap(SPACE_1)
                 .child(
                     div()
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(head),
                 )
@@ -774,7 +774,7 @@ fn context_box<V: 'static>(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text)
                         .child(c.excerpt.clone()),
                 ),
@@ -790,12 +790,12 @@ fn context_box<V: 'static>(
     .into_owned();
     frame
         .items_center()
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .when(!c.author.is_empty(), |d| {
             d.child(
                 div()
                     .flex_none()
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text)
                     .child(c.author.clone()),
             )
@@ -833,8 +833,8 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         let l = i18n::gpui::localizer(cx);
         let label = |text: String| {
             div()
-                .text_size(FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -892,7 +892,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                 .border_1()
                 .border_color(tokens.border_control)
                 .bg(colors.surface_background)
-                .text_size(FONT_SIZE_MD)
+                .text_size(font_size_md())
                 .cursor_pointer()
                 .focus_visible(focus_style(colors))
                 .child(repeat_label(self.edit_repeat, &l))
@@ -917,7 +917,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .text_size(themes::metrics::FONT_SIZE_SM);
+                .text_size(themes::metrics::font_size_sm());
             for (i, r) in ReminderRepeat::ALL.into_iter().enumerate() {
                 let hover = colors.element_hover;
                 let on = r == self.edit_repeat;
@@ -992,7 +992,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                                 d.child(
                                     div()
                                         .id("reminders-edit-hint")
-                                        .text_size(FONT_SIZE_XS)
+                                        .text_size(font_size_xs())
                                         .text_color(color)
                                         .child(text),
                                 )
@@ -1014,7 +1014,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
             .when(self.edit_invalid, |d| {
                 d.child(
                     div()
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .text_color(theme.status().error)
                         .child(t!(l, "reminders-edit-error").into_owned()),
                 )
@@ -1023,7 +1023,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                 d.child(
                     div()
                         .id("reminders-edit-repeat-hint")
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .text_color(theme.status().error)
                         .child(t!(l, "reminders-edit-repeat-hint").into_owned()),
                 )
@@ -1170,7 +1170,7 @@ fn snooze_menu<S: RemindersSource + 'static>(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .shadow_md()
-        .text_size(themes::metrics::FONT_SIZE_SM)
+        .text_size(themes::metrics::font_size_sm())
         .text_color(colors.text)
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
             // Kept until the Snooze button's press: the root clears it at the
@@ -1270,8 +1270,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                 .mb(SPACE_4)
                 .flex()
                 .items_center()
-                .text_size(FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_2xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(tone)
                 .child(format!("{} \u{b7} {count}", label.to_uppercase()))
         };
@@ -1281,7 +1281,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                     div()
                         .id("reminders-loading")
                         .py(SPACE_7)
-                        .text_sm()
+                        .text_size(themes::metrics::text_sm())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "reminders-loading").into_owned()),
                 );
@@ -1483,8 +1483,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .rounded(RADIUS_FULL)
                                 .bg(bg)
                                 .text_color(fg)
-                                .text_size(FONT_SIZE_XS)
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(font_size_xs())
+                                .font_weight(themes::metrics::font_weight_semibold())
                                 .when_some(icon, |d, i| {
                                     d.child(Icon::new(i).size(ICON_SIZE_SM).color(fg))
                                 })
@@ -1534,10 +1534,10 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                                         div()
                                                             .min_w_0()
                                                             .max_w_full()
-                                                            .text_size(FONT_SIZE_MD)
+                                                            .text_size(font_size_md())
                                                             .when(!done, |d| {
                                                                 d.font_weight(
-                                                        themes::metrics::FONT_WEIGHT_SEMIBOLD,
+                                                        themes::metrics::font_weight_semibold(),
                                                     )
                                                             })
                                                             .when(done, |d| d.line_through())
@@ -1566,8 +1566,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .rounded(RADIUS_SM)
                                 .border_1()
                                 .border_color(gpui::transparent_black())
-                                .text_size(FONT_SIZE_XS)
-                                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                                .text_size(font_size_xs())
+                                .font_weight(themes::metrics::font_weight_medium())
                                 .text_color(colors.text_accent)
                                 .cursor_pointer()
                                 .tab_stop(true)
@@ -1651,8 +1651,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                 .rounded(RADIUS_FULL)
                 .bg(tokens.signal_soft)
                 .text_color(tokens.signal_text)
-                .text_size(FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .child(
                     Icon::new(IconName::Calendar)
                         .size(ICON_SIZE_SM)
@@ -1694,7 +1694,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                     .min_h(LAYOUT_TITLEBAR_BUTTON)
                     .flex()
                     .items_center()
-                    .text_size(FONT_SIZE_MD)
+                    .text_size(font_size_md())
                     .cursor_text()
                     .on_click(move |_, window, cx| window.focus(&what_focus, cx))
                     .child(self.what.clone()),
@@ -1720,7 +1720,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
             .mx(SPACE_6)
             .mt(SPACE_2)
             .px(SPACE_2)
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .text_color(if self.invalid {
                 theme.status().error
             } else {
@@ -1795,8 +1795,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(FONT_SIZE_XL)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(font_size_xl())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(cx, "reminders-title").into_owned()),
                     )
                     .when_some(seg, |d, s| d.child(s))
@@ -1829,7 +1829,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .py(SPACE_4)
                                 .rounded(themes::metrics::RADIUS_MD)
                                 .bg(colors.panel_background)
-                                .text_xs()
+                                .text_size(themes::metrics::text_xs())
                                 .text_color(colors.text_muted)
                                 .child(t!(cx, "reminders-local-note").into_owned()),
                         )

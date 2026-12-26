@@ -423,15 +423,15 @@ fn lock_screen(
                 .id("lock-title")
                 .role(gpui::Role::Heading)
                 .aria_level(1)
-                .text_size(metrics::FONT_SIZE_2XL)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xl())
+                .font_weight(metrics::font_weight_semibold())
                 .child(texts.title.clone()),
         )
         .child(
             div()
                 .max_w(metrics::LAYOUT_LOCK_TEXT)
                 .text_center()
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(texts.detail.clone()),
         )
@@ -440,7 +440,7 @@ fn lock_screen(
                 .debug_selector(|| "lock-error".into())
                 .max_w(metrics::LAYOUT_LOCK_TEXT)
                 .text_center()
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(danger)
                 .child(e)
         }))

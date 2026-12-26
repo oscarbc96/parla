@@ -2,8 +2,8 @@
 
 use domain::ImageRef;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
 };
 
 use themes::{ActiveTheme as _, parla_tokens};
@@ -136,7 +136,7 @@ impl WorkspaceBadge {
             .rounded(self.radius)
             .bg(fade(fill))
             .text_color(fade(text))
-            .font_weight(FontWeight::BOLD)
+            .font_weight(themes::metrics::font_weight_bold())
             .child(initials(&self.name))
             .into_any_element()
     }

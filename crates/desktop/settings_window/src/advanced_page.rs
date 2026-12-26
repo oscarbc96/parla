@@ -219,7 +219,7 @@ impl SettingsView {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .font_family(components::live_settings::code_font(cx))
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(log_dir),
             )

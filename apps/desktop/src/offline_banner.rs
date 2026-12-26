@@ -27,8 +27,8 @@ pub fn offline_banner(
         .rounded(metrics::RADIUS_MD)
         .bg(soft)
         .text_color(warning)
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .child(
             components::icon::Icon::new(components::icon::IconName::WifiOff)
                 .size(metrics::ICON_SIZE_MD)

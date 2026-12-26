@@ -156,7 +156,7 @@ pub(super) fn file_install_button(
         .px(metrics::SPACE_5)
         .py_0()
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .aria_label(label.clone())
         .child(glyph)
@@ -771,7 +771,7 @@ impl SettingsView {
         if rows.is_empty() {
             providers = providers.child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-gif-no-providers").into_owned()),
             );
@@ -819,7 +819,7 @@ impl SettingsView {
                         tokens.border_control
                     })
                     .bg(colors.surface_background)
-                    .text_size(metrics::FONT_SIZE_MD)
+                    .text_size(metrics::font_size_md())
                     .when(focused, |d| d.shadow(components::controls::ring(&colors)))
                     .w(metrics::LAYOUT_FIELD_MD)
                     .child(input);
@@ -869,7 +869,7 @@ impl SettingsView {
                         let id = id.clone();
                         move || format!("settings-gif-{id}-key-disabled")
                     })
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(
                         t!(l, "settings-gif-install-first", title = r.title.clone()).into_owned(),
@@ -977,8 +977,8 @@ impl SettingsView {
                                 .gap_y(metrics::SPACE_1)
                                 .child(
                                     div()
-                                        .text_size(metrics::FONT_SIZE_MD)
-                                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(metrics::font_size_md())
+                                        .font_weight(metrics::font_weight_semibold())
                                         .child(r.title.clone()),
                                 )
                                 .children(version)
@@ -1016,7 +1016,7 @@ impl SettingsView {
                 ))
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(
                             t!(l, "settings-gif-hosts", hosts = r.hosts.join(", ")).into_owned(),
@@ -1032,7 +1032,7 @@ impl SettingsView {
                         .focusable()
                         .rounded(metrics::RADIUS_SM)
                         .w(metrics::LAYOUT_FIELD_MD)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_accent)
                         .hover(|s| s.underline())
                         .when(self.a11y, |el| {
@@ -1049,7 +1049,7 @@ impl SettingsView {
             providers = providers.child(
                 div()
                     .debug_selector(|| "settings-gif-key-error".into())
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(error),
             );
@@ -1200,7 +1200,7 @@ impl SettingsView {
             .child(
                 div()
                     .pt(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-gif-subtitle").into_owned()),
             )
@@ -1214,7 +1214,7 @@ impl SettingsView {
                             .debug_selector(|| "settings-plugins-file-error".into())
                             .role(gpui::Role::Alert)
                             .pt(metrics::SPACE_3)
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(cx.theme().status().warning)
                             .child(error)
                     }),
@@ -1242,13 +1242,13 @@ impl SettingsView {
                         .pt(metrics::SPACE_5)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .child(t!(l, "settings-gif-send-title").into_owned()),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(subtle)
                                 .child(t!(l, "settings-gif-send-desc").into_owned()),
                         )
@@ -1282,7 +1282,7 @@ impl SettingsView {
             div()
                 .debug_selector(move || selector.clone())
                 .flex_none()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "settings-gif-version", version = v.to_string()).into_owned())
         });
@@ -1316,8 +1316,8 @@ impl SettingsView {
                     .rounded(metrics::RADIUS_FULL)
                     .bg(colors.accent_soft)
                     .text_color(tokens.accent_soft_text)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .gap(metrics::SPACE_3)
                     .role(gpui::Role::Button)
                     .when(state == InstallState::Idle, |d| {
@@ -1425,14 +1425,14 @@ impl SettingsView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(title),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .child((i + 1).to_string()),
                     )
@@ -1447,13 +1447,13 @@ impl SettingsView {
             .pt(metrics::SPACE_5)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(l, "settings-gif-order-title").into_owned()),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(t!(l, "settings-gif-order-desc").into_owned()),
             )
@@ -1484,7 +1484,7 @@ impl SettingsView {
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .child(
                 components::icon::Icon::new(components::icon::IconName::Folder)
                     .size(metrics::ICON_SIZE_SM)
@@ -1665,8 +1665,8 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_md())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(p.name),
                     )
                     .child(
@@ -1675,7 +1675,7 @@ impl SettingsView {
                                 format!("settings-local-{version_selector}-version")
                             })
                             .flex_none()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 t!(l, "settings-plugins-local-version", version = p.version)
@@ -1900,7 +1900,7 @@ impl SettingsView {
                     .into_owned(),
                 )
                 .rounded(metrics::RADIUS_SM)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_accent)
                 .hover(|s| s.underline())
                 .child(t!(l, "plugin-blocked-card-advisory").into_owned())
@@ -1950,19 +1950,19 @@ impl SettingsView {
                     .gap(metrics::SPACE_1)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(colors.text_muted)
                             .child(reason),
                     )
                     .children(block.malicious.then(|| {
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(theme.status().error)
                             .child(t!(l, "plugin-blocked-card-malicious").into_owned())
                     }))
@@ -2080,8 +2080,8 @@ impl SettingsView {
                             .gap(metrics::SPACE_1)
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_SM)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_sm())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(
                                         t!(l, "plugin-stopped-title", name = name.to_owned())
                                             .into_owned(),
@@ -2089,7 +2089,7 @@ impl SettingsView {
                             )
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_size(metrics::font_size_xs())
                                     .text_color(colors.text_muted)
                                     .child(stop_reason(stop, l)),
                             ),
@@ -2295,7 +2295,7 @@ impl SettingsView {
                 tokens.border_control
             })
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_MD)
+            .text_size(metrics::font_size_md())
             .when(focused, |d| d.shadow(components::controls::ring(&colors)))
             .child(div().flex_1().min_w_0().overflow_hidden().child(input));
         let save = self.wire(
@@ -2351,14 +2351,14 @@ impl SettingsView {
                     .child(
                         div()
                             .debug_selector(|| "settings-plugin-gh-path-label".into())
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(gh_text(l, "exec-label")),
                     )
                     .child(
                         div()
                             .debug_selector(|| "settings-plugin-gh-path-help".into())
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(subtle)
                             .child(gh_text(l, "exec-help")),
                     ),
@@ -2368,7 +2368,7 @@ impl SettingsView {
                 d.child(
                     div()
                         .debug_selector(|| "settings-plugin-gh-path-error".into())
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(cx.theme().status().warning)
                         .child(path_error),
                 )
@@ -2401,7 +2401,7 @@ impl SettingsView {
             .children(resolved.as_ref().map(|path| {
                 div()
                     .font_family(code_font.clone())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .child(path.display().to_string())
             }));
         let status_row = div()
@@ -2412,7 +2412,7 @@ impl SettingsView {
             .children(missing_hint.map(|hint| {
                 div()
                     .debug_selector(|| "settings-plugin-gh-missing-hint".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(hint)
             }));
@@ -2550,13 +2550,13 @@ impl SettingsView {
             .when(runs_programs, |d| {
                 d.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(gh_text(l, "gh-permissions-heading")),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(gh_text(l, "gh-gh-line")),
                 )
@@ -2565,7 +2565,7 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .font_family(code_font.clone())
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .children(
                             exec_lines
                                 .iter()
@@ -2577,13 +2577,13 @@ impl SettingsView {
             .when(!runs_programs, |d| {
                 d.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(gh_text(l, "network-heading")),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(gh_text(l, "network-line")),
                 )
@@ -2599,8 +2599,8 @@ impl SettingsView {
                         .gap(metrics::SPACE_2)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
-                                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                                .text_size(metrics::font_size_xs())
+                                .font_weight(metrics::font_weight_medium())
                                 .text_color(writes_tone)
                                 .child(gh_text(l, "gh-writes-line")),
                         )
@@ -2609,7 +2609,7 @@ impl SettingsView {
                                 .flex()
                                 .flex_col()
                                 .font_family(code_font.clone())
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .children(
                                     write_lines
                                         .iter()
@@ -2622,16 +2622,16 @@ impl SettingsView {
             .when(!runs_programs, |d| {
                 d.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(writes_tone)
                         .child(gh_text(l, "network-writes")),
                 )
             })
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_medium())
                     .child(gh_text(l, "gh-patterns-heading")),
             )
             .child(
@@ -2639,7 +2639,7 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .font_family(code_font.clone())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .children(
                         pattern_lines
                             .iter()
@@ -2650,7 +2650,7 @@ impl SettingsView {
             .when(panel, |d| {
                 d.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(gh_text(l, "gh-panel")),
                 )
@@ -2658,7 +2658,7 @@ impl SettingsView {
             .when(clipboard, |d| {
                 d.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(gh_text(l, "gh-clipboard")),
                 )
@@ -2709,8 +2709,8 @@ impl SettingsView {
                             .gap_y(metrics::SPACE_1)
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_MD)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_md())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(gh_text(l, "settings-title")),
                             )
                             .children(gh_version)
@@ -2720,7 +2720,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(gh_text(l, "settings-description")),
             )
@@ -2744,7 +2744,7 @@ impl SettingsView {
             card = card.child(
                 div()
                     .debug_selector(|| "settings-plugin-github-error".into())
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(error),
             );

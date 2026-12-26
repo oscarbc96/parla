@@ -448,7 +448,7 @@ impl StatusDialog {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .shadow_md()
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::font_size_md())
             .text_color(colors.text)
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" {
@@ -486,7 +486,7 @@ impl StatusDialog {
                     .when(on, |d| {
                         d.bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(themes::metrics::font_weight_semibold())
                     })
                     .child(div().w(themes::metrics::SPACE_5).children(on.then(|| {
                         crate::icon::Icon::new(crate::icon::IconName::Check)
@@ -549,7 +549,7 @@ impl Render for StatusDialog {
                 .tooltip(crate::reactions::tooltip_shared(
                     t!(l, "status-emoji-pick").into_owned().into(),
                 ))
-                .text_size(themes::metrics::FONT_SIZE_XL)
+                .text_size(themes::metrics::font_size_xl())
                 .map(|d| match emoji_glyph {
                     Some(g) => d.child(g),
                     None => d.child(
@@ -573,7 +573,7 @@ impl Render for StatusDialog {
             .pr(themes::metrics::SPACE_3)
             .rounded(themes::metrics::RADIUS_MD)
             .bg(colors.surface_background)
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::font_size_md())
             .border_1()
             .border_color(tokens.border_control)
             // The focus border is the 2px inset ring, so the field keeps its size.
@@ -630,7 +630,7 @@ impl Render for StatusDialog {
                     .px(themes::metrics::SPACE_5)
                     .rounded(themes::metrics::RADIUS_MD)
                     .cursor_pointer()
-                    .text_size(themes::metrics::FONT_SIZE_MD)
+                    .text_size(themes::metrics::font_size_md())
                     .when(!on, |d| d.hover(move |d| d.bg(hover)))
                     .when(on, |d| {
                         d.bg(colors.accent_soft).text_color(tokens.accent_soft_text)
@@ -640,13 +640,13 @@ impl Render for StatusDialog {
                             .w(themes::metrics::SPACE_8)
                             .flex()
                             .justify_center()
-                            .text_size(themes::metrics::FONT_SIZE_LG)
+                            .text_size(themes::metrics::font_size_lg())
                             .child(crate::reactions::glyph(&p.emoji)),
                     )
                     .child(div().flex_1().min_w_0().child(p.text))
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(if on {
                                 tokens.accent_soft_text
                             } else {
@@ -662,8 +662,8 @@ impl Render for StatusDialog {
         }
         let field_label = |text: String| {
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -714,7 +714,7 @@ impl Render for StatusDialog {
                 .when(invalid, |d| {
                     d.child(
                         div()
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(theme.status().error)
                             .child(t!(l, "status-custom-hint").into_owned()),
                     )
@@ -832,8 +832,8 @@ impl Render for StatusDialog {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_size(themes::metrics::FONT_SIZE_2XL)
+                            .font_weight(themes::metrics::font_weight_semibold())
+                            .text_size(themes::metrics::font_size_2xl())
                             .child(t!(l, "status-title").into_owned()),
                     )
                     .child(
@@ -873,8 +873,8 @@ impl Render for StatusDialog {
                             .children(self.workspace.as_ref().map(|w| {
                                 div()
                                     .debug_selector(|| "status-presets-heading".into())
-                                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_2xs())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .text_color(tokens.text_subtle)
                                     .child(
                                         t!(l, "status-presets-for", workspace = w.to_string())
@@ -915,7 +915,7 @@ impl Render for StatusDialog {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(t!(l, "status-footer-hint").into_owned()),
                     )

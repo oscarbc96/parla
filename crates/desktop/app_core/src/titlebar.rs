@@ -131,7 +131,7 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             .justify_center()
             .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
             .rounded(themes::metrics::RADIUS_CHROME)
-            .text_size(themes::metrics::FONT_SIZE_XL)
+            .text_size(themes::metrics::font_size_xl())
             .text_color(t.sidebar_muted)
             .when(!enabled, |d| d.opacity(0.45))
             .when(enabled, |d| {
@@ -203,7 +203,7 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                     .border_1()
                     .border_color(t.sidebar_border)
                     .bg(control_ground)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(t.sidebar_muted)
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

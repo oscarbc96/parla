@@ -278,7 +278,7 @@ impl SettingsView {
                     .child(row.value);
                 div()
                     .id(("settings-readout-row", i))
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .aria_label(aria)
                     .flex()
                     .items_center()

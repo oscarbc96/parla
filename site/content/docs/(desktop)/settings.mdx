@@ -119,7 +119,8 @@ the change follows the system at once while Parla runs.
 Theme, accent, density, reduce motion, font, send key and sidebar changes apply at once. The
 live preview beside the page shows a small window in the current theme, accent
 and density. **Reset to defaults**, at the bottom of the page, puts every
-Appearance setting back to its default. The accent
+Appearance setting back to its default, and removes your font and text size
+settings from `settings.json`, so a theme's own apply. The accent
 changes buttons, focus and selection in both themes. High contrast themes ignore
 the accent.
 
@@ -182,6 +183,34 @@ fonts look the same on a machine without them installed. A
 browser has no system fonts, so when the font family you chose is not available
 there, the browser app uses a bundled font instead: JetBrains Mono for a code
 font, Inter for the rest.
+
+#### Fonts, sizes and line heights
+
+A theme can also set the text, with these keys in `style`, next to the colours:
+
+```json
+"style": {
+  "font.family.ui": "IBM Plex Sans",
+  "font.family.mono": "IBM Plex Mono",
+  "font.size.md": 15,
+  "font.weight.bold": 800,
+  "line-height.message": 1.7
+}
+```
+
+| Key                                                                                                                     | Value                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `font.family.ui`, `font.family.mono`                                                                                    | A font family name                                  |
+| `font.size.3xs`, `2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `5xl`, `6xl`, `title`, `wordmark`, `display` | A number of pixels, 6 to 144. `md` is the Text size |
+| `font.weight.regular`, `medium`, `semibold`, `bold`                                                                     | A number from 100 to 900                            |
+| `line-height.body`, `message`, `code`, `display`, `heading`, `tight`                                                    | A multiple of the font size, from 0.8 to 3          |
+
+Every key is optional. A value of the wrong type or out of range is ignored.
+Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
+`buffer_font_family` or `ui_font_size`, the theme's `font.family.ui`,
+`font.family.mono` or `font.size.md` is not used. The font lists and Text size
+in Appearance show your setting, or the default when you have none, even while
+a theme sets another. The theme editor keeps these keys when it saves a copy.
 
 ### Theme editor
 

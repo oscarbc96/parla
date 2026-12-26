@@ -676,7 +676,7 @@ fn grid_cell(
         .justify_center()
         .rounded(metrics::RADIUS_CHROME)
         .overflow_hidden()
-        .text_size(metrics::FONT_SIZE_2XL)
+        .text_size(metrics::font_size_2xl())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when(selected, |d| {
@@ -798,7 +798,7 @@ impl Render for EmojiPicker {
             .border_2()
             .border_color(colors.border_focused)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .child(
                 Icon::new(IconName::Search)
                     .size(metrics::ICON_SIZE_BASE)
@@ -835,8 +835,8 @@ impl Render for EmojiPicker {
             div()
                 .debug_selector(move || sel.into())
                 .flex_none()
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(label.to_uppercase())
         };
@@ -888,8 +888,8 @@ impl Render for EmojiPicker {
                         d.child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .child(code),
                         )
                     })
@@ -897,7 +897,7 @@ impl Render for EmojiPicker {
                         d.child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(name),
                         )
@@ -906,7 +906,7 @@ impl Render for EmojiPicker {
             .child(
                 div()
                     .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(tone_label.clone()),
             )

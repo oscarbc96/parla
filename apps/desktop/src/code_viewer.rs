@@ -1211,7 +1211,7 @@ impl CodeViewer {
                             color: Some(p[8]),
                             wavy: false,
                         }),
-                        font_weight: is_current.then_some(m::FONT_WEIGHT_SEMIBOLD),
+                        font_weight: is_current.then_some(m::font_weight_semibold()),
                         ..Default::default()
                     },
                 )
@@ -1321,8 +1321,8 @@ fn tool_button(
         .h(m::LAYOUT_TITLEBAR_BUTTON)
         .px(m::SPACE_4)
         .rounded(m::RADIUS_MD)
-        .text_size(m::FONT_SIZE_XS)
-        .font_weight(m::FONT_WEIGHT_MEDIUM)
+        .text_size(m::font_size_xs())
+        .font_weight(m::font_weight_medium())
         .text_color(if pressed { tokens.accent_soft_text } else { fg })
         .when(pressed, |d| d.bg(colors.accent_soft))
         .cursor_pointer()
@@ -1398,15 +1398,15 @@ impl Render for CodeViewer {
                 .flex_none()
                 .max_w_1_2()
                 .truncate()
-                .text_size(m::FONT_SIZE_SM)
-                .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                .text_size(m::font_size_sm())
+                .font_weight(m::font_weight_semibold())
                 .child(lb.name.clone()),
         )
         .children(lb.meta.clone().map(|meta| {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(m::FONT_SIZE_XS)
+                .text_size(m::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(meta)
         }))
@@ -1461,8 +1461,8 @@ impl Render for CodeViewer {
                     .border_1()
                     .border_color(tokens.border_subtle)
                     .text_color(colors.text_muted)
-                    .text_size(m::FONT_SIZE_2XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_2xs())
+                    .font_weight(m::font_weight_semibold())
                     .child(lang)
             }))
             .when(self.has_preview(cx), |d| {
@@ -1668,7 +1668,7 @@ impl Render for CodeViewer {
                 .items_center()
                 .justify_center()
                 .p(m::SPACE_8)
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .text_color(colors.text_muted)
                 .font_family(ui_family.clone())
                 .child(lb.empty.clone())
@@ -1720,7 +1720,7 @@ impl Render for CodeViewer {
                 .bg(colors.elevated_surface_background)
                 .shadow_lg()
                 .font_family(ui_family.clone())
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .child(
                     Icon::new(IconName::Search)
                         .size(m::ICON_SIZE_SM)
@@ -1745,7 +1745,7 @@ impl Render for CodeViewer {
                         .role(gpui::Role::Status)
                         .aria_label(lb.find_count_label.clone())
                         .min_w(m::LAYOUT_CODE_VIEWER_FIND_COUNT)
-                        .text_size(m::FONT_SIZE_XS)
+                        .text_size(m::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(lb.find_count.clone()),
                 )
@@ -1779,7 +1779,7 @@ impl Render for CodeViewer {
             .when(view == View::Code, |d| d.py(m::SPACE_4))
             .bg(colors.surface_background)
             .font_family(self.code_font.clone())
-            .text_size(m::FONT_SIZE_SM)
+            .text_size(m::font_size_sm())
             .text_color(colors.text)
             .child(lines)
             .children(find_bar);
@@ -1812,7 +1812,7 @@ impl Render for CodeViewer {
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
-                .text_size(m::FONT_SIZE_2XS)
+                .text_size(m::font_size_2xs())
                 .text_color(colors.text)
             };
         let c = &self.controls;
@@ -1864,7 +1864,7 @@ impl Render for CodeViewer {
                 .bg(colors.background)
                 .border_t_1()
                 .border_color(colors.border)
-                .text_size(m::FONT_SIZE_2XS)
+                .text_size(m::font_size_2xs())
                 .text_color(colors.text_muted)
                 // A launch error takes the place of the standing note about the page.
                 .children(

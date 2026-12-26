@@ -77,8 +77,8 @@ impl AppControl {
             .border_color(border)
             .bg(fill)
             .text_color(text)
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
     }
 
     fn selected_label(&self) -> SharedString {

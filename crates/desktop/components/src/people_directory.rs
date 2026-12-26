@@ -28,9 +28,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD,
     ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, LAYOUT_ROW_COZY,
-    RADIUS_LG, SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+    RADIUS_LG, SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm,
+    font_size_xs, font_weight_bold, font_weight_semibold,
 };
 
 use crate::controls::ButtonKind;
@@ -607,8 +607,8 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(FONT_SIZE_SM)
-                        .font_weight(FONT_WEIGHT_BOLD)
+                        .text_size(font_size_sm())
+                        .font_weight(font_weight_bold())
                         .child(g.handle.clone()),
                 )
                 .child(
@@ -618,7 +618,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(FONT_SIZE_SM)
+                        .text_size(font_size_sm())
                         .text_color(colors.text_muted)
                         .child(g.name.clone()),
                 );
@@ -644,8 +644,8 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         div()
                             .id("people-groups-title")
                             .pb(SPACE_3)
-                            .text_size(FONT_SIZE_XS)
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_size(font_size_xs())
+                            .font_weight(font_weight_semibold())
                             .text_color(tokens.text_subtle)
                             .child(self.labels.groups.clone()),
                     )
@@ -895,7 +895,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_center()
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         // A blank line keeps every card the same height.
                         .child(text.unwrap_or(BLANK))
@@ -915,8 +915,8 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .text_center()
-                    .text_size(FONT_SIZE_SM)
-                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_size(font_size_sm())
+                    .font_weight(font_weight_bold())
                     .text_color(colors.text)
                     .cursor_pointer()
                     .tab_stop(true)
@@ -1172,8 +1172,8 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_semibold())
                             .child(self.labels.title.clone()),
                     )
                     .child(
@@ -1183,7 +1183,7 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(FONT_SIZE_XS)
+                            .text_size(font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(count),
                     )
@@ -1242,7 +1242,7 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                         .flex_none()
                         .px(SPACE_6)
                         .py(SPACE_4)
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             div()

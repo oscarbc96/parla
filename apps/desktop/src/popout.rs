@@ -536,9 +536,9 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
     };
     use components::icon::{Icon, IconName};
     use themes::metrics::{
-        FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, LAYOUT_MENU_ROW,
-        LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS, RADIUS_MD, RADIUS_SM,
-        SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        LAYOUT_MENU_ROW, LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS,
+        RADIUS_MD, RADIUS_SM, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        font_size_lg, font_size_sm, font_size_xs, font_weight_bold,
     };
     let colors = *cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
@@ -567,7 +567,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                     .px(SPACE_4)
                     .py(SPACE_0)
                     .rounded(RADIUS_SM)
-                    .text_size(FONT_SIZE_XS),
+                    .text_size(font_size_xs()),
                 move |window, cx| back(window, cx),
             )
             .child(
@@ -661,7 +661,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                         .h(LAYOUT_MENU_ROW)
                         .px(SPACE_4)
                         .rounded(RADIUS_SM)
-                        .text_size(FONT_SIZE_SM)
+                        .text_size(font_size_sm())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
@@ -707,8 +707,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .min_w_0()
             .child(
                 div()
-                    .text_size(FONT_SIZE_LG)
-                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_size(font_size_lg())
+                    .font_weight(font_weight_bold())
                     .text_color(colors.text)
                     .child(
                         i18n::gpui::localizer(cx)
@@ -718,7 +718,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             )
             .child(
                 div()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .truncate()
                     .child(subtitle.to_string()),

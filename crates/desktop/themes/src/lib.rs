@@ -14,6 +14,7 @@ pub mod metrics;
 mod model;
 mod parla_tokens;
 mod theme_json;
+mod typography;
 
 use std::sync::Arc;
 
@@ -28,6 +29,10 @@ pub use model::{
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
+pub use typography::{
+    DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, Fonts, Typography,
+    explicit_fonts, fonts, generation as typography_generation, resolve_fonts, set_explicit_fonts,
+};
 
 /// Name of the built-in light theme.
 pub const DEFAULT_LIGHT: &str = settings::DEFAULT_LIGHT_THEME;
@@ -196,7 +201,17 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     } else {
         Arc::new(active.with_accent(settings.accent_preset))
     };
+    let explicit = explicit_fonts(cx);
+    let changed = typography::record(cx, active.typography(), explicit);
+    typography::install(active.typography(), explicit.ui_size);
     model::set_active(cx, active);
+    if changed {
+        typography::bump_generation();
+        // Views copy the fonts when the settings global changes: tell them.
+        if cx.has_global::<settings::SettingsStore>() {
+            cx.global_mut::<settings::SettingsStore>();
+        }
+    }
     // gpui-base reads one global theme; keep it in step with every apply.
     base_theme::install(cx);
     warning

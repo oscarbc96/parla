@@ -12,9 +12,8 @@ pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::rich_view::{SpanCx, SpanSource, block_node};
 use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
 use gpui::{
-    AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
-    SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px,
-    relative,
+    AnyElement, App, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement, SharedString,
+    StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use i18n::Localizer;
 use jiff::tz::TimeZone;
@@ -485,7 +484,7 @@ fn next_id(cx: &RichTextCx, ids: &Cell<usize>) -> (&'static str, usize) {
 pub fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
     let mut h = role_highlight(span.role.as_ref(), &cx.colors);
     if span.style.bold {
-        h.font_weight = Some(FontWeight::BOLD);
+        h.font_weight = Some(themes::metrics::font_weight_bold());
     }
     if span.style.italic {
         h.font_style = Some(FontStyle::Italic);
@@ -527,7 +526,7 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
         }
         Some(Role::Mention { .. } | Role::Group { .. }) => {
             h.color = Some(colors.mention_text);
-            h.font_weight = Some(FontWeight::SEMIBOLD);
+            h.font_weight = Some(themes::metrics::font_weight_semibold());
             h.background_color = Some(colors.mention_bg);
         }
         Some(Role::Conversation(_)) => h.color = Some(colors.link),
@@ -856,14 +855,14 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     match n {
         Node::Text(t) => text_element(t, cx, ids),
         Node::CardTitle(t) => div()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .font_weight(themes::metrics::font_weight_semibold())
+            .text_size(themes::metrics::font_size_md())
             .text_color(c.link)
             .child(text_element(t, cx, ids))
             .into_any_element(),
         Node::Heading(t) => div()
-            .font_weight(FontWeight::BOLD)
-            .text_lg()
+            .font_weight(themes::metrics::font_weight_bold())
+            .text_size(themes::metrics::text_lg())
             .child(text_element(t, cx, ids))
             .into_any_element(),
         Node::Code { lang, text } => {
@@ -887,8 +886,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
                 .font_family(cx.code_font.clone())
-                .text_sm()
-                .line_height(relative(1.6))
+                .text_size(themes::metrics::text_sm())
+                .line_height(relative(themes::metrics::line_height_code()))
                 .children(
                     t.lines
                         .iter()
@@ -948,7 +947,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
         Node::Image { source, alt } => match cx.image {
             Some(hook) => hook(source, alt),
             None => div()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 .text_color(c.muted)
                 .child(if alt.is_empty() {
                     t!(cx.localizer, "rich-image").into_owned()
@@ -962,7 +961,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .flex_wrap()
             .gap_2()
             .items_center()
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .text_color(c.muted)
             .children(items.iter().map(|n| render_node(n, cx, ids)))
             .into_any_element(),
@@ -1008,14 +1007,14 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .gap(themes::metrics::SPACE_1)
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_xs())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .text_color(c.muted)
                             .child(text_element(k, cx, ids)),
                     )
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(c.text)
                             .child(text_element(v, cx, ids)),
                     )
@@ -1071,8 +1070,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .border_color(border)
                     .bg(fill)
                     .text_color(text)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(themes::metrics::font_size_xs())
+                    .font_weight(themes::metrics::font_weight_medium())
                     // The board draws a control that cannot be pressed here at
                     // .55: it opens in the provider.
                     .opacity(0.55)
@@ -1098,8 +1097,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_1)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_sm())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(c.link);
             row.child(match open_url {
                 Some(u) => {
@@ -1139,7 +1138,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .when(ri > 0, |d| d.border_t_1().border_color(c.border))
                     .when(head, |d| {
                         d.bg(c.code_bg)
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(c.muted)
                     })
                     .children(r.iter().map(|cell| {
@@ -1169,7 +1168,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .border_1()
                 .border_color(c.border)
                 .bg(c.raised)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(c.muted)
                 .debug_selector(|| "rich-card".into())
                 .children(children.iter().map(|n| render_node(n, cx, ids)));

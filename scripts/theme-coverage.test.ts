@@ -52,7 +52,7 @@ describe("theme coverage rules", () => {
 
   test.each([
     "div().bg(theme.colors().background)",
-    "div().p(SPACE_4).rounded(RADIUS_MD).text_size(FONT_SIZE_SM)",
+    "div().p(SPACE_4).rounded(RADIUS_MD).text_size(font_size_sm())",
     "div().w(px(0.)).h(px(1.0)).mt(px(-1.))",
     "div().opacity(0.0).opacity(1.0)",
     "div().size_full().p_0().border_1().flex_1().w_1_2()",

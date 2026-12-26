@@ -1250,7 +1250,7 @@ impl SettingsView {
                 colors.border
             })
             .bg(tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(tokens.text_subtle)
             .when(focused, |d| d.shadow(components::controls::ring(&colors)))
             .child(
@@ -1300,8 +1300,8 @@ impl SettingsView {
         .child(
             div()
                 .flex_none()
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .child(t!(l, "settings-title").into_owned()),
         )
         .child(
@@ -1360,7 +1360,7 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .px(metrics::LAYOUT_SETTINGS_INSET)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(
                         t!(
@@ -1409,13 +1409,13 @@ impl SettingsView {
             .gap(metrics::SPACE_2)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_3XL)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_3xl())
+                    .font_weight(metrics::font_weight_bold())
                     .child(title),
             )
             .children(subtitle.map(|s| {
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(s)
             }))
@@ -1962,7 +1962,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(status),
             )
@@ -2444,20 +2444,20 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(t!(l, "settings-text-size").into_owned()),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child("A"),
             )
             .child(text_size)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XL)
+                    .text_size(metrics::font_size_xl())
                     .text_color(subtle)
                     .child("A"),
             )
@@ -2465,7 +2465,7 @@ impl SettingsView {
                 div()
                     .min_w(metrics::SPACE_10)
                     .text_center()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text)
                     .child(size_label),
             );
@@ -2532,7 +2532,7 @@ impl SettingsView {
                 .child(
                     div()
                         .debug_selector(|| "settings-accent-high-contrast".into())
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(l, "settings-accent-high-contrast").into_owned()),
                 )
@@ -2824,7 +2824,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-appearance-footer").into_owned()),
             )
@@ -2890,17 +2890,43 @@ impl SettingsView {
         if now.messages.show_avatars != d.messages.show_avatars {
             self.apply(AppearanceChange::ShowAvatars(d.messages.show_avatars), cx);
         }
-        if now.ui_font_family != d.ui_font_family {
-            self.apply(AppearanceChange::UiFontFamily(d.ui_font_family.clone()), cx);
-        }
-        if now.ui_font_size != d.ui_font_size {
-            self.apply(AppearanceChange::UiFontSize(d.ui_font_size), cx);
-        }
-        if now.buffer_font_family != d.buffer_font_family {
-            self.apply(
-                AppearanceChange::BufferFontFamily(d.buffer_font_family.clone()),
-                cx,
-            );
+        // The fonts are removed, not written as defaults: a set key wins over
+        // the theme, and reset lets the theme apply again.
+        let text = |v: &str| serde_json::Value::from(v).to_string();
+        self.unset("ui_font_family", text(&d.ui_font_family), cx);
+        self.unset("ui_font_size", d.ui_font_size.to_string(), cx);
+        self.unset("buffer_font_family", text(&d.buffer_font_family), cx);
+    }
+
+    /// Removes the top-level `key` from the settings file; the page shows
+    /// `default` until the store reloads.
+    fn unset(&mut self, key: &str, default: String, cx: &mut Context<Self>) {
+        match settings::remove_key_in_file(&self.path, &[key]) {
+            // Not in the file: nothing to show differently.
+            Ok(false) => {}
+            Ok(true) => {
+                let generation = cx
+                    .try_global::<SettingsStore>()
+                    .map_or(0, SettingsStore::generation);
+                let path = vec![key.to_string()];
+                self.pending
+                    .retain(|p| p.generation == generation && p.path != path);
+                if Self::store_error(cx).is_none() {
+                    self.pending.push(Pending {
+                        path,
+                        raw: default,
+                        generation,
+                    });
+                }
+                cx.notify();
+            }
+            Err(e) => {
+                crate::log::error(&format!("settings: cannot write {key}: {e}"));
+                let l = i18n::gpui::localizer(cx);
+                self.error =
+                    Some(t!(l, "settings-error-write", reason = e.to_string()).into_owned());
+                cx.notify();
+            }
         }
     }
 
@@ -3005,7 +3031,7 @@ impl SettingsView {
                 .px(metrics::SPACE_3)
                 .h(metrics::SPACE_7)
                 .rounded(metrics::RADIUS_2XS)
-                .text_size(metrics::FONT_SIZE_3XS)
+                .text_size(metrics::font_size_3xs())
                 .text_color(if strong {
                     tokens.sidebar_text_strong
                 } else {
@@ -3023,8 +3049,8 @@ impl SettingsView {
                 .size(metrics::SPACE_6)
                 .rounded(metrics::RADIUS_FULL)
                 .bg(fill)
-                .text_size(metrics::FONT_SIZE_3XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_3xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(text)
                 .child(initials)
         };
@@ -3041,14 +3067,14 @@ impl SettingsView {
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_3XS)
-                                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                .text_size(metrics::font_size_3xs())
+                                .font_weight(metrics::font_weight_bold())
                                 .text_color(colors.text)
                                 .child(name),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_3XS)
+                                .text_size(metrics::font_size_3xs())
                                 .text_color(colors.text_muted)
                                 .child(body),
                         ),
@@ -3072,8 +3098,8 @@ impl SettingsView {
                     .child(components::logo::logo(metrics::SPACE_6, cx))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_3XS)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_3xs())
+                            .font_weight(metrics::font_weight_bold())
                             .text_color(tokens.sidebar_text_strong)
                             .child("Parla"),
                     ),
@@ -3096,8 +3122,8 @@ impl SettingsView {
             .bg(colors.background)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_bold())
                     .text_color(colors.text)
                     .child("# design"),
             )
@@ -3125,8 +3151,8 @@ impl SettingsView {
                                     .min_w_0()
                                     .child(
                                         div()
-                                            .text_size(metrics::FONT_SIZE_3XS)
-                                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                            .text_size(metrics::font_size_3xs())
+                                            .font_weight(metrics::font_weight_bold())
                                             .text_color(colors.text)
                                             .child("Jonas"),
                                     )
@@ -3135,7 +3161,7 @@ impl SettingsView {
                                             .flex()
                                             .items_center()
                                             .gap(metrics::SPACE_1)
-                                            .text_size(metrics::FONT_SIZE_3XS)
+                                            .text_size(metrics::font_size_3xs())
                                             .text_color(colors.text_muted)
                                             .child(
                                                 div()
@@ -3193,15 +3219,15 @@ impl SettingsView {
             .bg(tokens.bg_sunken)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(subtle)
                     .child(t!(l, "settings-preview-title").to_uppercase()),
             )
             .child(mini)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(caption),
             )
@@ -3475,7 +3501,7 @@ impl SettingsView {
             );
             let label = |text: String| {
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(text)
             };
@@ -3487,7 +3513,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text)
                         .child(
                             components::icon::Icon::new(components::icon::IconName::Alert)
@@ -3645,7 +3671,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(t!(l, "settings-live-calls-ring").into_owned()),
             )

@@ -3,6 +3,8 @@
 //! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings. Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
+//! `style` may also set fonts, text sizes, weights and line heights (see
+//! [`crate::typography`]); invalid ones are dropped the same way.
 
 use gpui::Hsla;
 use serde::Deserialize;
@@ -10,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::typography::Typography;
 
 #[derive(Deserialize)]
 struct Family {
@@ -203,6 +206,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         logo_accent_3: color(t, "logo.accent_3"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
+        .with_typography(Typography::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -348,6 +352,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
         } else {
             style.push(format!("        \"{key}\": \"{hex}\""));
         }
+    }
+    for (key, v) in theme.typography().entries() {
+        style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",

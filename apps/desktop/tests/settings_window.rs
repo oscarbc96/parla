@@ -539,6 +539,32 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
     assert_eq!(s.ui_font_family, d.ui_font_family);
     assert_eq!(s.ui_font_size, d.ui_font_size);
     assert_eq!(s.buffer_font_family, d.buffer_font_family);
+    assert_no_font_keys(&paths);
+}
+
+/// A font key left in the file, even at its default, would win over the theme.
+#[gpui::test]
+fn reset_to_defaults_removes_the_font_keys_so_the_theme_applies(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{"ui_font_family": "Inter", "ui_font_size": 14, "buffer_font_family": "Some Mono"}"#,
+    )
+    .unwrap();
+    vcx_reload(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    click(vcx, "settings-appearance-reset");
+    assert_no_font_keys(&paths);
+}
+
+fn assert_no_font_keys(paths: &ConfigPaths) {
+    let text = std::fs::read_to_string(&paths.settings).unwrap();
+    for key in ["ui_font_family", "ui_font_size", "buffer_font_family"] {
+        assert!(
+            !text.contains(&format!("\"{key}\"")),
+            "{key} is set: {text}"
+        );
+    }
 }
 
 #[gpui::test]

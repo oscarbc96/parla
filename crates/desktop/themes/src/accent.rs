@@ -100,6 +100,7 @@ impl Theme {
         parla.accent_soft_text = Some(readable(fill, c.text, &soft, 4.5));
         Theme::new(self.name.clone(), self.appearance, c, *self.status(), parla)
             .with_kind(self.kind())
+            .with_typography(self.typography().clone())
     }
 }
 

@@ -23,7 +23,7 @@ pub fn expiry_banner(
         .py(metrics::SPACE_5)
         .bg(soft)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         // The key in the danger colour leads the line (both boards).
         .child(
             components::icon::Icon::new(components::icon::IconName::Key)
@@ -38,7 +38,7 @@ pub fn expiry_banner(
                 .flex_wrap()
                 .gap_x(metrics::SPACE_2)
                 .child(
-                    div().font_weight(metrics::FONT_WEIGHT_BOLD).child(
+                    div().font_weight(metrics::font_weight_bold()).child(
                         t!(cx, "expiry-message", workspace = workspace.to_string()).to_string(),
                     ),
                 )

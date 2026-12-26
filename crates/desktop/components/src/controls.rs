@@ -84,8 +84,8 @@ pub fn button_frame(
         .border_color(border)
         .bg(fill)
         .text_color(text)
-        .text_size(metrics::FONT_SIZE_MD)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_md())
+        .font_weight(metrics::font_weight_medium())
         .when(enabled, |d| {
             d.cursor_pointer()
                 .tab_stop(true)
@@ -145,7 +145,7 @@ pub fn button_small(
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// [`danger_button`] in the small size (board `btn-danger btn-sm`).
@@ -160,7 +160,7 @@ pub fn danger_button_small(
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// [`button_small`] with a leading icon (the board's `btn-sm` with an icon):
@@ -200,7 +200,7 @@ pub fn small_button_with_glyph(
         .px(metrics::SPACE_5)
         .py_0()
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .gap(metrics::SPACE_4)
         .child(glyph)
         .child(label.into())
@@ -221,7 +221,7 @@ pub fn danger_small_button_with_icon(
         .px(metrics::SPACE_5)
         .py_0()
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(danger)
         .gap(metrics::SPACE_4)
         .child(
@@ -379,7 +379,7 @@ pub fn compact(el: Stateful<Div>) -> Stateful<Div> {
     el.min_h(metrics::LAYOUT_ROW_COMPACT)
         .py_0()
         .px(metrics::SPACE_5)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
 }
 
 /// Keeps a mouse press on `el` from moving the keyboard focus to it, so
@@ -506,8 +506,8 @@ pub(crate) fn check_box_parts(
         .border_color(if ticked { c.fill } else { c.border })
         .bg(if ticked { c.fill } else { c.ground })
         .text_color(c.mark)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .children(ticked.then(|| {
             crate::icon::Icon::new(crate::icon::IconName::Check)
                 .size(metrics::ICON_SIZE_SM)
@@ -533,7 +533,7 @@ pub(crate) fn field_frame(focused: bool, colors: &ThemeColors, border: Colour) -
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .when(focused, |d| {
             d.border_color(gpui::transparent_black())
                 .shadow(ring(colors))
@@ -551,14 +551,14 @@ pub fn empty_state(title: String, hint: String, colors: &ThemeColors) -> Div {
         .py(metrics::SPACE_11)
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_MD)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_md())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(title),
         )
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .child(hint),
         )
@@ -592,7 +592,7 @@ pub(crate) fn error_banner(
         .border_color(error)
         .bg(colors.surface_background)
         .text_color(error)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .child(message.into())
 }
 

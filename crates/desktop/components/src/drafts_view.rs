@@ -10,9 +10,9 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_COLLECTION_COLUMN,
-    LAYOUT_HEADER, RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6,
+    ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER,
+    RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs,
+    font_weight_bold, font_weight_medium, font_weight_semibold,
 };
 
 use crate::icon::{Icon, IconName};
@@ -231,15 +231,15 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                             .overflow_hidden()
                                             .whitespace_nowrap()
                                             .text_ellipsis()
-                                            .text_size(FONT_SIZE_SM)
-                                            .font_weight(FONT_WEIGHT_BOLD)
+                                            .text_size(font_size_sm())
+                                            .font_weight(font_weight_bold())
                                             .text_color(colors.text)
                                             .child(r.place),
                                     )
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(FONT_SIZE_XS)
+                                            .text_size(font_size_xs())
                                             .text_color(tokens.text_subtle)
                                             .child(r.when),
                                     ),
@@ -249,7 +249,7 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(FONT_SIZE_SM)
+                                    .text_size(font_size_sm())
                                     .text_color(colors.text_muted)
                                     .child(r.preview),
                             ),
@@ -276,7 +276,7 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                 div()
                     .px(SPACE_6)
                     .py(SPACE_5)
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(cx, "drafts-note").into_owned()),
             );
@@ -314,8 +314,8 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
+                            .text_size(font_size_lg())
+                            .font_weight(font_weight_semibold())
                             .child(t!(cx, "drafts-title").into_owned()),
                     )
                     .when(count > 0, |d| {
@@ -331,8 +331,8 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
-                                .text_size(FONT_SIZE_XS)
-                                .font_weight(FONT_WEIGHT_MEDIUM)
+                                .text_size(font_size_xs())
+                                .font_weight(font_weight_medium())
                                 .text_color(colors.text_muted)
                                 .child(count.to_string()),
                         )

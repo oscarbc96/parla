@@ -182,7 +182,7 @@ fn topic_element(
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .text_color(parla_tokens(theme).text_subtle)
         .child(render_rich_text(&rich, &rcx))
         .into_any_element()
@@ -376,8 +376,8 @@ fn text_button_hover(
             .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_MD)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_semibold())
             .text_color(colors.text)
             .cursor_pointer()
             .tab_stop(true)
@@ -417,8 +417,8 @@ fn outlined_button(
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_medium())
             .text_color(muted)
             .cursor_pointer()
             .tab_stop(true)
@@ -462,8 +462,8 @@ fn title_name(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(themes::metrics::FONT_SIZE_XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .text_size(themes::metrics::font_size_xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(name.to_string()),
         )
         // A channel shared with other organisations: the globe after the name.
@@ -598,7 +598,7 @@ pub fn conversation_header(
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(org),
             )
@@ -639,7 +639,7 @@ pub fn conversation_header(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(line),
                 ),
@@ -715,8 +715,8 @@ pub fn conversation_header(
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_medium())
                 .text_color(colors.text_muted)
                 .child(
                     Icon::new(IconName::Eye)
@@ -764,7 +764,7 @@ pub fn conversation_header(
                         colors,
                         move |window, cx| open(&id, window, cx),
                     )
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .tooltip(crate::reactions::tooltip_view(tip)),
                     in_titlebar,
                 ))
@@ -777,8 +777,8 @@ pub fn conversation_header(
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text_muted)
                     .tooltip(crate::reactions::tooltip_view(tip))
                     .child(lead)
@@ -827,7 +827,7 @@ pub fn conversation_header(
                 )
                 .bg(success)
                 .text_color(on)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
             } else {
                 button(
                     "header-live-call",
@@ -989,11 +989,11 @@ pub fn conversation_header(
             } else {
                 gpui::transparent_black()
             })
-            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_size(themes::metrics::font_size_sm())
             .font_weight(if on {
-                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                themes::metrics::font_weight_semibold()
             } else {
-                themes::metrics::FONT_WEIGHT_MEDIUM
+                themes::metrics::font_weight_medium()
             })
             .text_color(text)
             .child(

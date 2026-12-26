@@ -389,8 +389,8 @@ impl Tour {
                             .rounded_full()
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_xs())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(
                                 t!(cx, "tour-tip", tip = self.tip + 1, total = TIPS.len())
                                     .into_owned(),
@@ -401,13 +401,13 @@ impl Tour {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_LG)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_lg())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(title),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(body_with_caps(
                         &body,

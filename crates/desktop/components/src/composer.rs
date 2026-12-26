@@ -1837,8 +1837,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .rounded_full()
             .bg(tokens.warning_soft)
             .text_color(warning)
-            .text_size(metrics::FONT_SIZE_2XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_2xs())
+            .font_weight(metrics::font_weight_semibold())
             .child(
                 crate::icon::Icon::new(crate::icon::IconName::Alert)
                     .size(metrics::ICON_SIZE_SM)
@@ -1892,7 +1892,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(line),
                 )
@@ -1951,7 +1951,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.accent_soft_text)
                         .child(line),
                 )
@@ -2020,7 +2020,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text)
                         .child(line),
                 )
@@ -2081,7 +2081,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let subtle = themes::parla_tokens(theme).text_subtle;
         let name_style = gpui::HighlightStyle {
             color: Some(theme.colors().text_muted),
-            font_weight: Some(metrics::FONT_WEIGHT_SEMIBOLD),
+            font_weight: Some(metrics::font_weight_semibold()),
             ..Default::default()
         };
         let id = if leaving {
@@ -2100,7 +2100,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .pl(crate::message_row::body_indent() - metrics::SPACE_7)
             .pr(metrics::SPACE_7)
             .pt(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(subtle)
             .child(shown.dots.clone())
             // `min_w_0`: a long line wraps in a narrow pane instead of
@@ -3389,7 +3389,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(label),
                         )
@@ -5106,8 +5106,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .px(themes::metrics::SPACE_3)
                     .pt(themes::metrics::SPACE_1)
                     .pb(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );
@@ -5127,7 +5127,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 })
                 .px(themes::metrics::SPACE_5)
                 .rounded_sm()
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .when(selected, |d| d.bg(colors.accent_soft));
             if people {
@@ -5160,7 +5160,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .font_weight(themes::metrics::font_weight_semibold())
                                 .child(name),
                         )
                         .children(mark.map(|mark| {
@@ -5177,7 +5177,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(detail),
                     );
@@ -5227,7 +5227,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .pt(themes::metrics::SPACE_2)
                 .border_t_1()
                 .border_color(tokens.border_subtle)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(hint(
                     key(crate::keycap::UP_DOWN, cx),
@@ -5442,8 +5442,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .min_w_0()
                                         .truncate()
                                         .text_center()
-                                        .text_size(themes::metrics::FONT_SIZE_SM)
-                                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(themes::metrics::font_size_sm())
+                                        .font_weight(themes::metrics::font_weight_semibold())
                                         .child(heading),
                                 )
                                 .child(crate::controls::on_activate(
@@ -5531,7 +5531,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .flex_none()
                                     .min_h(themes::metrics::LAYOUT_INPUT_MIN)
                                     .px(themes::metrics::SPACE_5)
-                                    .text_size(themes::metrics::FONT_SIZE_SM),
+                                    .text_size(themes::metrics::font_size_sm()),
                                     cx,
                                     |this, _, cx| this.submit_custom(cx),
                                 )),
@@ -5542,7 +5542,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .debug_selector(|| "send-later-summary".into())
                                     .px(themes::metrics::SPACE_4)
                                     .pt(themes::metrics::SPACE_2)
-                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .text_size(themes::metrics::font_size_2xs())
                                     .text_color(tokens.text_subtle)
                                     .child(line),
                             )
@@ -5554,7 +5554,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .px(themes::metrics::SPACE_4)
                                     .pt(themes::metrics::SPACE_2)
                                     .text_color(theme.status().error)
-                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .text_size(themes::metrics::font_size_2xs())
                                     .child(m),
                             )
                         }),
@@ -5564,7 +5564,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .px(themes::metrics::SPACE_4)
                         .pt(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_size(themes::metrics::font_size_2xs())
                         .text_color(tokens.text_subtle)
                         .child(label),
                 );
@@ -5578,8 +5578,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .debug_selector(|| "send-later-heading".into())
                     .px(themes::metrics::SPACE_5)
                     .pb(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "send-later-title").into_owned().to_uppercase()),
             )
@@ -5588,7 +5588,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .px(themes::metrics::SPACE_5)
                         .pb(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_size(themes::metrics::font_size_2xs())
                         .text_color(tokens.text_subtle)
                         .child(label),
                 )
@@ -5605,7 +5605,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .px(themes::metrics::SPACE_4)
                     .h(themes::metrics::SPACE_9)
                     .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(if disabled.is_some() {
                         colors.text_muted
                     } else {
@@ -5622,7 +5622,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         d.child(
                             div()
                                 .flex_none()
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(date),
                         )
@@ -5630,7 +5630,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .when_some(disabled, |d, why| {
                         d.child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_2XS)
+                                .text_size(themes::metrics::font_size_2xs())
                                 .text_color(colors.text_muted)
                                 .child(why),
                         )
@@ -5697,8 +5697,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .px_3()
                     .pt_1()
                     .pb_1()
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );
@@ -5724,7 +5724,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
                     .rounded(themes::metrics::RADIUS_CHROME)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text)
                     .when(selected, |d| d.bg(colors.accent_soft))
                     .child(
@@ -5733,7 +5733,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_none()
                             .min_w(themes::metrics::LAYOUT_COMMAND_NAME)
                             .font_family(self.code_font.clone())
-                            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                            .font_weight(themes::metrics::font_weight_medium())
                             .text_color(colors.text)
                             .child(format!("/{}", e.name)),
                     )
@@ -5771,8 +5771,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .text_size(themes::metrics::FONT_SIZE_2XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_2xs())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .map(|d| {
                                 if plugin {
                                     d.bg(tokens.signal_soft).text_color(tokens.signal_text)
@@ -5806,7 +5806,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .pb_1()
                 .border_t_1()
                 .border_color(tokens.border_subtle)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(key(
                     "slash-hint-move",
@@ -5854,7 +5854,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .border_1()
                     .border_dashed()
                     .border_color(colors.border_strong)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(tokens.text_subtle)
                     .child(
                         crate::icon::Icon::new(crate::icon::IconName::Lock)
@@ -5915,7 +5915,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .border_color(colors.border)
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(tokens.text_subtle)
                             .child(self.join_text.prompt.clone()),
                     )
@@ -5944,8 +5944,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let title_focused = o.title.read(cx).focus_handle(cx).is_focused(window);
         let label = |text: String| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -5976,14 +5976,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .rounded(metrics::RADIUS_SM)
                         .bg(colors.accent_soft)
                         .text_color(tokens.accent_soft_text)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(o.language.display(&l)),
                 )
                 .when(o.auto, |d| {
                     d.child(
                         div()
-                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_size(metrics::font_size_2xs())
                             .text_color(tokens.text_subtle)
                             .child(t!(l, "snippet-offer-auto").into_owned()),
                     )
@@ -6014,7 +6014,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_MD)
                 .bg(tokens.bg_sunken)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .child(
                     crate::icon::Icon::new(crate::icon::IconName::Search)
                         .size(metrics::ICON_SIZE_SM)
@@ -6035,14 +6035,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .px(metrics::SPACE_4)
                         .h(metrics::LAYOUT_MENU_ROW)
                         .rounded(metrics::RADIUS_MD)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(if on {
                             tokens.accent_soft_text
                         } else {
                             colors.text
                         })
                         .when(on, |d| d.bg(colors.accent_soft))
-                        .when(current, |d| d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD))
+                        .when(current, |d| d.font_weight(metrics::font_weight_semibold()))
                         .cursor_pointer()
                         .hover(move |d| d.bg(hover))
                         .child(div().flex_1().child(lang.display(&l)))
@@ -6093,7 +6093,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .h(metrics::LAYOUT_MENU_ROW)
                             .flex()
                             .items_center()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(t!(l, "snippet-offer-no-language").into_owned()),
                     )
@@ -6128,7 +6128,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     } else {
                         gpui::Toggled::False
                     })
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(crate::settings_controls::switch(
                         format!("{id}-switch"),
@@ -6175,7 +6175,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     } else {
                         gpui::Toggled::False
                     })
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(crate::controls::check_box_small(
                         o.as_file,
@@ -6216,14 +6216,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_bold())
                             .text_color(colors.text)
                             .child(t!(l, "snippet-offer-dialog-title").into_owned()),
                     )
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(
                                 t!(l, "snippet-offer-heading", count = o.lines as i64).into_owned(),
@@ -6422,8 +6422,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .rounded(metrics::RADIUS_SM)
                     .bg(badge_bg)
                     .text_color(badge_fg)
-                    .text_size(metrics::FONT_SIZE_3XS)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_3xs())
+                    .font_weight(metrics::font_weight_bold())
                     .child(match ext {
                         Some(e) => div().child(e).into_any_element(),
                         None => crate::icon::Icon::new(crate::icon::IconName::File)
@@ -6503,10 +6503,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(status_color)
                 .when(matches!(f.state, StagedState::Ready), |d| {
-                    d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
+                    d.font_weight(metrics::font_weight_semibold()).child(
                         crate::icon::Icon::new(crate::icon::IconName::CheckCircle)
                             .size(metrics::ICON_SIZE_SM)
                             .color(status_color),
@@ -6541,8 +6541,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_xs())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text)
                                 .child(name.clone()),
                         )
@@ -6590,8 +6590,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .border_color(colors.border)
                             .bg(colors.surface_background)
                             .text_color(text)
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                            .text_size(metrics::font_size_xs())
+                            .font_weight(metrics::font_weight_medium())
                             .cursor_pointer()
                             .key_context(BUTTON_CONTEXT)
                             .tab_stop(true)
@@ -6662,8 +6662,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let valid = l.valid;
         let label = |text: SharedString| {
             div()
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -6695,7 +6695,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .role(gpui::Role::Alert)
                 .aria_label(m.clone())
                 .a11y_synthetic_children(crate::a11y::polite_live_region)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(error_colour)
                 .child(m)
         });
@@ -6758,8 +6758,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .gap(metrics::SPACE_5)
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(l.strings.title.clone()),
                     )
                     .child(field(
@@ -6855,7 +6855,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(c.url.clone()),
             )
@@ -6961,7 +6961,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .rounded_sm()
                 .cursor_pointer()
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(muted)
                 .hover(move |d| d.bg(hover).text_color(text))
                 .tooltip(crate::reactions::tooltip_lazy(tip))
@@ -7007,7 +7007,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7057,7 +7057,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7084,7 +7084,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::font_weight_medium())
                     .child("{}")
                     .into_any_element(),
             };
@@ -7436,7 +7436,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .px_2()
                             .pt_1()
                             .pb_2()
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(colors.text_muted)
                             // One handler for the tools' Enter and Space, and only
                             // while one of them holds the focus: listeners are
@@ -7811,7 +7811,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_4)
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .child(div().text_color(error).child(n))
                             // A paste too large for a snippet can still go as a file.
                             .when(self.oversized.is_some(), |d| {
@@ -7841,7 +7841,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .flex()
                         .gap_2()
                         .pt_1()
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .child(div().text_color(error).child(n))
                         .when_some(slash_open, |d, label| {
                             d.child(
@@ -7879,7 +7879,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .key_context(BUTTON_CONTEXT)
                         .tab_stop(true)
@@ -7901,7 +7901,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .child(t!(cx, "composer-broadcast-prefix").into_owned())
                                     .into_any_element(),
                                 div()
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .text_color(colors.text)
                                     .child(name)
                                     .into_any_element(),

@@ -89,8 +89,8 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
         .border_1()
         .border_b_2()
         .border_color(border)
-        .text_size(themes::metrics::FONT_SIZE_2XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(themes::metrics::font_size_2xs())
+        .font_weight(themes::metrics::font_weight_medium())
         .text_color(text)
         .child(glyph_row(&key, themes::metrics::ICON_SIZE_SM, text, cx))
 }

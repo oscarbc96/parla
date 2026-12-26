@@ -10,3 +10,4 @@ mod high_contrast;
 mod metrics;
 mod reload;
 mod themes;
+mod typography;
