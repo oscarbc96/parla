@@ -77,6 +77,22 @@ impl Class {
         let (class, base) = self.theme();
         syntax.highlight(class, base, known)
     }
+
+    /// The highlight a token of this class is drawn with, or `None` when it
+    /// looks like the text around it and needs no run of its own.
+    /// `italic_comments`: comments slant unless the theme says otherwise.
+    pub fn drawn_style(
+        self,
+        syntax: &themes::Syntax,
+        known: [gpui::Hsla; 6],
+        italic_comments: bool,
+    ) -> Option<gpui::HighlightStyle> {
+        let mut style = self.highlight_style(syntax, known);
+        if italic_comments && self == Self::Comment {
+            style.font_style = style.font_style.or(Some(gpui::FontStyle::Italic));
+        }
+        (style != gpui::HighlightStyle::default()).then_some(style)
+    }
 }
 
 struct Spec {

@@ -715,6 +715,7 @@ impl Format {
             }
         }
         // After the block's own look, so a token's colour wins.
+        let known = crate::rich_text::class_colors(&colors);
         let mut blocks = Vec::new();
         for r in i.styles().ranges(StyleKind::CodeBlock) {
             let block = &i.text()[r.clone()];
@@ -731,6 +732,10 @@ impl Format {
             let mut at = r.start;
             for line in block.split('\n').take(crate::snippet::MAX_LINES) {
                 for (s, class) in crate::snippet_highlight::highlight(language, line) {
+                    // An unset class would cut a run that looks like its neighbours.
+                    if class.drawn_style(&colors.syntax, known, false).is_none() {
+                        continue;
+                    }
                     looks.push(LookRange {
                         range: display.disp(at + s.start)..display.disp(at + s.end),
                         look: Look::Syntax(class),
@@ -793,10 +798,11 @@ impl Format {
                 Look::Mention => mention = true,
                 Look::Syntax(class) => {
                     let known = crate::rich_text::class_colors(c);
-                    let style = class.highlight_style(&c.syntax, known);
-                    run.color = style.color.unwrap_or(run.color);
-                    run.font.style = style.font_style.unwrap_or(run.font.style);
-                    run.font.weight = style.font_weight.unwrap_or(run.font.weight);
+                    if let Some(style) = class.drawn_style(&c.syntax, known, false) {
+                        run.color = style.color.unwrap_or(run.color);
+                        run.font.style = style.font_style.unwrap_or(run.font.style);
+                        run.font.weight = style.font_weight.unwrap_or(run.font.weight);
+                    }
                 }
             }
         }

@@ -33,7 +33,6 @@ use components::controls::{on_activate_app, ring};
 use components::media_viewer::{Gallery, ViewerItem};
 use components::plugin_web::WebBody;
 use components::settings_controls::{segment, segmented_group};
-use components::snippet_highlight::Class;
 use components::text_input::{TextInput, TextInputEvent};
 use components::{Icon, IconName};
 use domain::{FileRef, ImageRef, MessageId};
@@ -1177,13 +1176,7 @@ impl CodeViewer {
         let syntax: Vec<(Range<usize>, HighlightStyle)> = doc
             .spans(ix)
             .into_iter()
-            .filter_map(|(r, c)| {
-                let mut style = c.highlight_style(styles, known);
-                if c == Class::Comment {
-                    style.font_style = style.font_style.or(Some(gpui::FontStyle::Italic));
-                }
-                (style != HighlightStyle::default()).then_some((r, style))
-            })
+            .filter_map(|(r, c)| Some((r, c.drawn_style(styles, known, true)?)))
             .collect();
         let current = self.find.current();
         let marks: Vec<(Range<usize>, HighlightStyle)> = self

@@ -584,13 +584,9 @@ pub(crate) fn highlights<'a>(
     syntax: &'a themes::Syntax,
     known: [gpui::Hsla; 6],
 ) -> impl Iterator<Item = (std::ops::Range<usize>, gpui::HighlightStyle)> + 'a {
-    spans.iter().filter_map(move |(r, c)| {
-        let mut style = c.highlight_style(syntax, known);
-        if *c == Class::Comment {
-            style.font_style = style.font_style.or(Some(gpui::FontStyle::Italic));
-        }
-        (style != gpui::HighlightStyle::default()).then(|| (r.clone(), style))
-    })
+    spans
+        .iter()
+        .filter_map(move |(r, c)| Some((r.clone(), c.drawn_style(syntax, known, true)?)))
 }
 
 /// A preview of the first lines of `text`, highlighted as `language` (the
