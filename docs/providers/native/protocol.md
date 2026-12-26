@@ -257,7 +257,9 @@ administration: deciding invite and app requests, app clients, the list of
 members' app grants and the integration log, another member's sign-ins, link
 previews and link domains, conversation groups, deleting a conversation,
 automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
-person, event subscriptions. Where a member may do the same for what is theirs
+person, event subscriptions. A personal access token with the `subscriptions`
+scope and no `admin` reaches only the subscriptions of bots its administrator
+owns (§9.9.3). Where a member may do the same for what is theirs
 (bots and their tokens, commands, shortcuts, workflow steps and link domains,
 workflows and their runs, webhooks, posting addresses, invite requests,
 installed apps, app requests, revoking an app grant, creating a workspace, user
