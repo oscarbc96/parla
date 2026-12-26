@@ -112,8 +112,9 @@ pub fn pause_icon(paused: bool) -> components::icon::IconName {
 }
 
 /// The main window's titlebar (macOS): drag area with the traffic lights at
-/// the left, back and forward, a search pill and the pause-notifications bell.
-pub fn bar(actions: BarActions, cx: &App) -> Div {
+/// the left, back and forward, a search pill, the running call's pill and the
+/// pause-notifications bell.
+pub fn bar(actions: BarActions, call: Option<gpui::Entity<components::CallPill>>, cx: &App) -> Div {
     let t = parla_tokens(cx.theme());
     // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
     let control_ground = t.sidebar_text_strong.opacity(0.08);
@@ -240,6 +241,7 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                     ),
             ),
         )
+        .children(call)
         .child(button(
             "titlebar-pause",
             pause_icon(actions.paused),

@@ -166,4 +166,8 @@ impl LiveCallSource for WorkspaceSession {
         cx.try_global::<CallManagerHandle>()
             .is_some_and(|h| h.0.read(cx).in_call_for(self.provider.workspace(), c, cx))
     }
+
+    fn call_in_pill(&self, c: &ConversationId, cx: &App) -> bool {
+        self.in_call_here(c, cx)
+    }
 }

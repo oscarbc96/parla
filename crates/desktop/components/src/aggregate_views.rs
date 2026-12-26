@@ -1664,6 +1664,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .children(ws_chip)
                     .children(mentions_chip)
                     .children(mark)
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "aggregate-close",
                         crate::icon::IconName::X,

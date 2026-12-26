@@ -1,8 +1,9 @@
 //! The running call's video stage: the tiles the call manager lists, painted
-//! from the call's frame slots. One view sits under the call bar in the main
-//! window; another fills the call window. Only the one being shown marks tiles
-//! visible and reads the slots ([`VideoFrames::subscribe`] has one receiver),
-//! so a tile that is behind the call window costs the video threads nothing.
+//! from the call's frame slots. One view fills the call window; another is the
+//! mini window's. The main window draws none. Only the one being shown marks
+//! tiles visible and reads the slots ([`VideoFrames::subscribe`] has one
+//! receiver), so a call with neither window open costs the video threads
+//! nothing.
 //!
 //! Its own entity, so a frame repaints this view only, never the shell. It
 //! wakes on the slots' coalesced wake-up (no timer), takes the newest frame
@@ -41,8 +42,6 @@ pub struct CallVideoView {
     /// only while one is shown, dropped (cancelled) when none remain.
     _expiry: Option<Task<()>>,
     _manager: Option<Subscription>,
-    /// Fills the call window instead of sitting under the call bar.
-    fill: bool,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
     /// Where this stage is: it is active while the call's video is shown there.
@@ -60,15 +59,10 @@ pub struct CallVideoView {
 type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
 
 impl CallVideoView {
-    /// The stage under the call bar.
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Inline, true, cx)
-    }
-
     /// The stage that fills the call window. It first syncs when the manager
     /// notifies it (the window is created inside a manager update).
     pub fn new_fill(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Window, false, cx)
+        Self::build(VideoPlace::Window, cx)
     }
 
     /// Room the call window keeps under the stage besides its bar, so the
@@ -82,16 +76,15 @@ impl CallVideoView {
 
     /// The mini window's stage: the active speaker's camera alone.
     pub fn new_mini(cx: &mut Context<Self>) -> Self {
-        Self::build(VideoPlace::Mini, false, cx)
+        Self::build(VideoPlace::Mini, cx)
     }
 
-    fn build(place: VideoPlace, sync_now: bool, cx: &mut Context<Self>) -> Self {
-        let fill = place != VideoPlace::Inline;
+    fn build(place: VideoPlace, cx: &mut Context<Self>) -> Self {
         let manager = cx
             .try_global::<CallManagerHandle>()
             .map(|h| h.0.clone())
             .map(|m| cx.observe(&m, |v: &mut Self, _, cx| v.sync(cx)));
-        let mut v = Self {
+        let v = Self {
             content: VideoStageContent::default(),
             shown: Vec::new(),
             images: HashMap::new(),
@@ -100,7 +93,6 @@ impl CallVideoView {
             _wake: None,
             _expiry: None,
             _manager: manager,
-            fill,
             bottom_room: gpui::px(0.0),
             place,
             fit: ScreenFit::Fit,
@@ -116,9 +108,6 @@ impl CallVideoView {
             },
         };
         cx.on_release(|v, cx| v.drop_images(cx)).detach();
-        if sync_now {
-            v.sync(cx);
-        }
         v
     }
 
@@ -167,8 +156,8 @@ impl CallVideoView {
     }
 
     /// The call changed: the tiles, the slots they read, what is shown. Only
-    /// one view is active: the inline one while the call window is closed,
-    /// the window's while it is open.
+    /// one view is active: the call window's while it is open, else the mini
+    /// window's.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         let active = cx
             .try_global::<CallManagerHandle>()
@@ -177,7 +166,6 @@ impl CallVideoView {
             self.deactivate(cx);
             return;
         }
-        let fill = self.fill;
         let (model, frames, keys, gestures) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
@@ -189,7 +177,7 @@ impl CallVideoView {
                 };
                 // Before visible_ids: the fill decides the layout, so the
                 // frames asked for are the tiles this view paints.
-                model.fill = fill;
+                model.fill = true;
                 let keys: Vec<(SharedString, TileKey)> = model
                     .visible_ids()
                     .into_iter()
@@ -200,7 +188,7 @@ impl CallVideoView {
             }
             None => (
                 VideoStageModel {
-                    fill,
+                    fill: true,
                     ..VideoStageModel::default()
                 },
                 None,
@@ -310,7 +298,7 @@ impl CallVideoView {
             || self.content.screen.is_some()
         {
             self.content = VideoStageContent::default();
-            self.content.fill = self.fill;
+            self.content.fill = true;
         }
         if had {
             cx.notify();
@@ -371,7 +359,7 @@ impl Render for CallVideoView {
                 viewport.width,
                 viewport.height - themes::metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
             )
-        } else if self.fill {
+        } else {
             let viewport = window.viewport_size();
             gpui::size(
                 viewport.width,
@@ -380,8 +368,6 @@ impl Render for CallVideoView {
                     - themes::metrics::LAYOUT_CALL_BAR_HEIGHT
                     - self.bottom_room,
             )
-        } else {
-            window.viewport_size()
         };
         // The mini window shows a camera only; elsewhere a shared screen gets
         // the viewer's controls, and Full screen in the call window.

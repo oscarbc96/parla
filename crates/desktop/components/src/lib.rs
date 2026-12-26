@@ -17,6 +17,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod call_pill;
 pub mod canvas_view;
 pub mod caret;
 pub mod caret_bar;
@@ -155,6 +156,9 @@ pub use call_card::{CallAction, CallNode, call_node};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
+};
+pub use call_pill::{
+    CALL_PILL_PLACE, CallPill, CallPillEvent, CallPillPlace, header_call_pill, set_header_call_pill,
 };
 pub use canvas_view::{
     CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,

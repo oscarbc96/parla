@@ -1187,6 +1187,7 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                             .text_color(tokens.text_subtle)
                             .child(count),
                     )
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "people-close",
                         IconName::X,

@@ -363,8 +363,10 @@ enum Body {
         bookmarks: Option<Entity<components::BookmarksBar<ScenarioSession>>>,
         /// The live_call bar above the timeline.
         live_call: Option<Entity<components::LiveCallBar<ScenarioSession>>>,
-        /// The call bar of a running call.
+        /// The call bar of a running call (the call window).
         call_bar: Option<Entity<components::CallBar>>,
+        /// The pill of a running call (the main window).
+        call_pill: Option<Entity<components::CallPill>>,
         /// The running call's conversation, for the rail's live_call tile.
         call_title: Option<gpui::SharedString>,
         /// The call's video stage and each tile's test image.
@@ -984,7 +986,15 @@ impl Stage {
             }
             None => (None, None, None),
         };
-        let call_bar = s.call.clone().map(|m| {
+        // As the app: the main window shows the pill, the call window the bar.
+        let call_pill = s.call.clone().filter(|_| !call_window).map(|m| {
+            cx.new(|cx| {
+                let mut pill = components::CallPill::new(m, s.call_me.clone(), cx);
+                pill.set_open(s.call_open, cx);
+                pill
+            })
+        });
+        let call_bar = s.call.clone().filter(|_| call_window).map(|m| {
             cx.new(|cx| {
                 let mut bar = components::CallBar::new(m, cx);
                 // The default keymap's mute binding, as `parla::call_window`
@@ -1387,6 +1397,7 @@ impl Stage {
                 bookmarks,
                 live_call,
                 call_bar,
+                call_pill,
                 call_title,
                 video,
                 profile,
@@ -1417,7 +1428,7 @@ impl Render for Stage {
             .size_full()
             .bg(colors.background)
             .text_color(colors.text);
-        match &self.body {
+        let page = match &self.body {
             Body::SignIn(screen) => root.child(div().size_full().child(screen.clone())),
             Body::WorkspacePicker(picker) => root.child(div().size_full().child(picker.clone())),
             Body::List(view) => root.child(div().size_full().child(view.clone())),
@@ -1444,6 +1455,7 @@ impl Render for Stage {
                 bookmarks,
                 live_call,
                 call_bar,
+                call_pill,
                 call_title,
                 video,
                 profile,
@@ -1747,6 +1759,9 @@ impl Render for Stage {
                                 inset: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
                                 drag: std::rc::Rc::new(|_, _, _| {}),
                             }),
+                            call: call_pill.clone().filter(|_| {
+                                components::CALL_PILL_PLACE == components::CallPillPlace::Header
+                            }),
                             ..Default::default()
                         },
                         cx,
@@ -1807,8 +1822,6 @@ impl Render for Stage {
                             .h_full()
                             .bg(colors.editor_background)
                             .children(banner)
-                            .children(call_bar.clone())
-                            .children(video.as_ref().map(|v| v.render(window, cx)))
                             .relative()
                             .children(match (full, aggregate, collection) {
                                 (Some(v), _, _) => {
@@ -2060,7 +2073,43 @@ impl Render for Stage {
                 }
                 root
             }
+        };
+        // As the app on macOS: the title bar across the top holds the pill.
+        // Only call scenarios draw it, so the other baselines stay as they are.
+        let pill = match &self.body {
+            Body::Workspace { call_pill, .. } => call_pill.clone(),
+            _ => None,
         }
+        .filter(|_| components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar);
+        match pill {
+            None => page,
+            Some(pill) => div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(app_core::titlebar::bar(bar_actions(), Some(pill), cx))
+                .child(div().flex_1().min_h_0().child(page)),
+        }
+    }
+}
+
+/// The title bar's buttons, doing nothing.
+fn bar_actions() -> app_core::titlebar::BarActions {
+    let noop = || Rc::new(|_: &gpui::ClickEvent, _: &mut Window, _: &mut App| {});
+    app_core::titlebar::BarActions {
+        back: noop(),
+        forward: noop(),
+        search: noop(),
+        pause: noop(),
+        help: noop(),
+        can_back: true,
+        can_forward: false,
+        paused: false,
+        search_label: "Search Example Workspace".into(),
+        back_label: "Back".into(),
+        forward_label: "Forward".into(),
+        pause_label: "Pause notifications".into(),
+        help_label: "Help".into(),
     }
 }
 
@@ -2110,6 +2159,8 @@ pub fn capture_frames(
         w.as_f32()
     } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
+    } else if s.call_wide {
+        CALL_STAGE_WIDTH
     } else if s.search.is_some() || s.plugin_panel.is_some() || wide_later(&s) {
         SEARCH_STAGE_WIDTH
     } else {
@@ -2210,6 +2261,10 @@ fn wide_later(s: &Scenario) -> bool {
 /// Logical size of the stage for the region overlay scenarios (one display's
 /// points).
 pub const REGION_STAGE: (f32, f32) = (640.0, 360.0);
+
+/// Logical width of the stage for the call pill with its avatars: over
+/// `LAYOUT_CALL_PILL_NARROW`.
+pub const CALL_STAGE_WIDTH: f32 = 1280.0;
 
 /// Logical width of the stage for the channel details scenarios.
 pub const DETAILS_STAGE_WIDTH: f32 = 1280.0;
@@ -2458,10 +2513,6 @@ impl StageVideo {
             images,
             bottom_room,
         }
-    }
-
-    fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
-        self.render_with(None, window, cx)
     }
 
     fn render_with(

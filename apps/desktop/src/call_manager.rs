@@ -724,11 +724,13 @@ pub enum RegionRequest {
 /// Takes the [`RegionRequest`]s instead of opening windows (tests).
 pub type RegionHook = std::rc::Rc<dyn Fn(RegionRequest)>;
 
-/// Where the call's video is shown: under the bar, in the call window or in
-/// the mini window. Only that stage reads the frame slots.
+/// Where the call's video is shown: in the call window, in the mini window or
+/// nowhere (the main window shows the call as a pill, never its video). Only
+/// that stage reads the frame slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoPlace {
-    Inline,
+    /// Neither window is open.
+    Closed,
     Window,
     Mini,
 }
@@ -2118,6 +2120,25 @@ impl CallManager {
             .collect()
     }
 
+    /// This user in the running native call, for the pill's avatars and
+    /// people; `None` until the workspace knows who that is.
+    pub fn own_person(&self, cx: &App) -> Option<CallPerson> {
+        let n = self.native.as_ref()?;
+        let session = cx
+            .try_global::<Notifications>()?
+            .session(&n.key.workspace)?;
+        let state = session.read(cx).state();
+        let name = state
+            .members
+            .get(state.self_user.as_ref()?)
+            .and_then(components::sidebar::best_name)?;
+        Some(CallPerson {
+            name: SharedString::from(name.to_string()),
+            speaking: !n.own_attendee.is_empty() && n.speaking.contains(&n.own_attendee),
+            muted: n.muted,
+        })
+    }
+
     /// Starts watching the audio devices for call `id`: CoreAudio calls back
     /// on its own thread, the change is folded into one pending value and
     /// one wake-up, and the manager applies it on the main thread.
@@ -3224,8 +3245,28 @@ impl CallManager {
         } else if self.mini_window_open {
             VideoPlace::Mini
         } else {
-            VideoPlace::Inline
+            VideoPlace::Closed
         }
+    }
+
+    /// With no window to show it, no tile stays wanted: the video threads
+    /// convert nothing. Deferred, so a stage that moves from one window to the
+    /// other keeps its tiles.
+    fn rest_video(&self, cx: &mut Context<Self>) {
+        cx.defer(|cx| {
+            let Some(h) = cx.try_global::<CallManagerHandle>() else {
+                return;
+            };
+            let m = h.0.read(cx);
+            if m.video_place() != VideoPlace::Closed {
+                return;
+            }
+            if let Some(frames) = m.frames() {
+                for key in frames.visible() {
+                    frames.set_visible(&key, false);
+                }
+            }
+        });
     }
 
     /// The call window floats above other apps (Keep on top).
@@ -3330,6 +3371,7 @@ impl CallManager {
         let Some(handle) = opened else {
             if current {
                 self.video_window_open = false;
+                self.rest_video(cx);
             }
             crate::log::warn("call window could not open");
             return;
@@ -3348,6 +3390,7 @@ impl CallManager {
             cx.observe_release(&view, |m: &mut Self, _view, cx| {
                 m.video_window = None;
                 m.video_window_open = false;
+                m.rest_video(cx);
                 cx.notify();
             })
             .detach();
@@ -3366,6 +3409,7 @@ impl CallManager {
         }
         self.video_window_open = false;
         self.video_epoch = self.video_epoch.wrapping_add(1);
+        self.rest_video(cx);
         cx.defer(|cx| {
             let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
                 return;
@@ -3461,6 +3505,7 @@ impl CallManager {
         let Some(handle) = opened else {
             if current {
                 self.mini_window_open = false;
+                self.rest_video(cx);
             }
             crate::log::warn("mini call window could not open");
             cx.notify();
@@ -3478,6 +3523,7 @@ impl CallManager {
             cx.observe_release(&view, |m: &mut Self, _view, cx| {
                 m.mini_window = None;
                 m.mini_window_open = false;
+                m.rest_video(cx);
                 cx.notify();
             })
             .detach();
@@ -3499,6 +3545,7 @@ impl CallManager {
         };
         self.mini_window_open = false;
         self.mini_epoch = self.mini_epoch.wrapping_add(1);
+        self.rest_video(cx);
         cx.defer(move |cx| {
             let _ =
                 gpui::AnyWindowHandle::from(h).update(cx, |_, window, _| window.remove_window());

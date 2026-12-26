@@ -230,6 +230,9 @@ pub struct HeaderActions {
     /// host passes it only where it applies and says its label. The desktop
     /// app passes none, so its header is as before.
     pub webinar: Option<HeaderAction>,
+    /// The running call's pill, at the row's right end where the pill sits in
+    /// the header (see [`crate::CALL_PILL_PLACE`]).
+    pub call: Option<gpui::Entity<crate::CallPill>>,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -972,6 +975,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
+    row = row.children(actions.call.clone());
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {
         let on = actions.tab == which;
         let text = if on { colors.text } else { colors.text_muted };

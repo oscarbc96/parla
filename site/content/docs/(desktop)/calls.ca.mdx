@@ -14,25 +14,30 @@ una trucada, Parla ho indica. En un espai de treball de Parla Server, iniciar un
 discreta a la línia de temps, com ara "L'Alice ha iniciat una trucada", sense
 nom ni foto a sobre.
 
-Unir-te des de Parla inicia el seu propi àudio: la barra de trucada mostra
-**Connectant...**, després el nombre de persones, amb **Silencia** i **Surt**.
-La fletxa del costat de **Silencia** mostra els micròfons i altaveus, i la del
-costat del botó de la càmera mostra les càmeres. Cada un segueix el valor
-predeterminat del sistema tret que triïs un dispositiu; el canvi s'aplica a la
-trucada en curs a l'instant. Si el micròfon no està disponible, pots seguir
-escoltant. Si l'àudio natiu no pot connectar, Parla prova la finestra de trucada
-a macOS, després el navegador i després l'app del servei. El to de trucada i la
-resta de la barra són a
-[Ús diari](/ca/docs/messaging/#trucades).
+Unir-te des de Parla inicia el seu propi àudio i posa una petita píndola de
+trucada a dalt a la dreta de la finestra: a la barra de títol a macOS, a
+l'extrem dret de la capçalera de la conversa a Windows i Linux. La conversa
+conserva tota l'alçada a sota. La píndola mostra un punt, el temps que fa que
+dura la trucada (**06:12**), qui hi és, **Silencia** i **Surt**. Prem-la per
+obrir el seu panell, amb el nom de la trucada, totes les persones que hi són i
+la resta dels controls; **Dispositius** mostra els micròfons, altaveus i
+càmeres. Cada un segueix el valor predeterminat del sistema tret que triïs un
+dispositiu; el canvi s'aplica a la trucada en curs a l'instant. Si el micròfon
+no està disponible, pots seguir escoltant. Si l'àudio natiu no pot connectar,
+Parla prova la finestra de trucada a macOS, després el navegador i després l'app
+del servei. El to de trucada és a [Ús
+diari](/ca/docs/messaging/#trucades).
 
-La barra de trucada porta el nom de la conversa (**Trucada a #general**, o
-**Trucada amb** una persona). Quan la trucada és en directe, el seu estat comença
-pel temps que fa que dura la trucada (**06:12**) i continua amb qui parla o
-quantes persones hi ha. Els seus controls són botons amb icona: passa el punter
-per sobre d'un, o porta-hi el focus del teclat, per veure'n el nom. Un micròfon
-silenciat es mostra en vermell. Mentre ets en una trucada, un botó verd amb
-un auricular de telèfon apareix sobre Paràmetres a la barra d'espais; obre la conversa de la
-trucada des de qualsevol espai.
+El panell porta el nom de la conversa (**Trucada a #general**, o **Trucada amb**
+una persona) i mostra **Connectant...** fins que la trucada és en directe;
+després, el temps que fa que dura i quantes persones hi ha. Cada persona té una
+fila que indica quan parla o està silenciada. Els controls són botons amb icona:
+passa el punter per sobre d'un, o porta-hi el focus del teclat, per veure'n el
+nom. Un micròfon silenciat es mostra en vermell. `escape`, un clic a fora o una
+segona premuda a la píndola tanquen el panell; la trucada continua. Mentre ets
+en una trucada, un botó verd amb un auricular de telèfon apareix sobre
+Paràmetres a la barra d'espais; obre la conversa de la trucada des de qualsevol
+espai.
 
 ## Vídeo
 
@@ -41,14 +46,15 @@ Windows i Linux, i tots reben vídeo; a Linux ambdós necessiten l'OpenH264 de
 Cisco o una targeta gràfica que gestioni H.264 (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
 Parla s'uneix igualment a la trucada.
 
-Una trucada amb vídeo mostra tots els participants en una graella sota la
-barra de trucada: la càmera mentre emet vídeo i, si no, la seva foto de perfil
-(les seves inicials si no en té) amb el seu nom. El teu propi requadre sempre hi
-és, l'últim, amb la teva foto mentre la teva càmera és apagada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
+Una trucada amb vídeo mostra tots els participants a la finestra de la trucada,
+mai a sobre de les teves converses: la càmera mentre emet vídeo i, si no, la
+seva foto de perfil (les seves inicials si no en té) amb el seu nom. El teu
+propi requadre sempre hi és, l'últim, amb la teva foto mentre la teva càmera és
+apagada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
 passen a una tira. La vista pròpia es diu **Tu**; una càmera que parla té un
-anell i una petita marca d'altaveu a la seva etiqueta, i la barra de trucada
-també nomena qui parla. El requadre d'algú que la trucada indica com a silenciat
-té un micròfon ratllat a la cantonada superior dreta.
+anell i una petita marca d'altaveu a la seva etiqueta, i el panell de la píndola
+de trucada també marca qui parla. El requadre d'algú que la trucada indica com a
+silenciat té un micròfon ratllat a la cantonada superior dreta.
 
 A la finestra de la trucada el vídeo s'obre a la **Vista d'orador**: qui parla
 es veu gran, i tots els altres, tu inclòs, van en una tira a sota (quatre
@@ -60,19 +66,17 @@ persona se'n va passa a qui estigui parlant o, si no, a la primera altra
 persona. El botó **Vista de graella** / **Vista d'orador**, a dalt a l'esquerra
 del vídeo, canvia a la graella uniforme i torna; l'elecció dura tota la sessió.
 Pots assignar-li `call::ToggleStageLayout` a `keymap.json` (sense drecera
-predeterminada). El vídeo sota la barra de trucada sempre és la graella, una
-pantalla compartida continua gran a totes dues vistes i la finestra mini mostra
-la mateixa persona que la Vista d'orador.
+predeterminada). Una pantalla compartida continua gran a totes dues vistes i la
+finestra mini mostra la mateixa persona que la Vista d'orador.
 
-Els controls de la barra de trucada són **Activa el vídeo**, **Comparteix la
+El panell de la píndola de trucada també té **Activa el vídeo**, **Comparteix la
 pantalla** i **Mostra la finestra de la trucada**. **Activa el vídeo** i
 **Comparteix la pantalla** inicien i aturen el que envies; mentre un inici està
 pendent, el mateix botó el cancel·la. **Mostra la finestra de la trucada** obre
 el vídeo de la trucada en una finestra pròpia, o la porta al davant si ja està
-oberta. Tornes tancant aquesta finestra, o triant el control una altra vegada. La
+oberta. Si tanques aquesta finestra, la trucada continua a la píndola. La
 finestra de la trucada mostra el títol de la trucada a dalt i els mateixos
-controls, més grans, en una fila sota el vídeo. El
-vídeo no es mostra mai als dos llocs alhora. Aquesta finestra no té drecera
+controls, més grans, en una fila sota el vídeo. Aquesta finestra no té drecera
 predeterminada; pots assignar `call::ToggleVideoWindow` a `keymap.json`.
 
 La finestra de la trucada també diu quantes persones hi ha a la trucada (a la
@@ -147,7 +151,8 @@ compartir. Dues opcions s'apliquen al que comparteixes:
 
 Mentre comparteixes, una píndola a dalt de la finestra de la trucada diu què
 comparteixes, "Estàs compartint Pantalla 1", amb **Atura**. **Atura**, o
-**Comparteix la pantalla** a la barra de trucada, acaba el que comparteixes.
+**Comparteix la pantalla** al panell de la píndola de trucada, acaba el que
+comparteixes.
 
 #### Compartir una regió
 
@@ -183,8 +188,9 @@ en una trucada real. Enviar la teva càmera encara no s'ha comprovat en cap.
 ### Triar i provar els dispositius
 
 Paràmetres > Trucades tria la càmera que envien les teves trucades (la
-predeterminada del sistema si no en tries cap). Durant una trucada, la fletxa del costat del botó de la càmera
-mostra les càmeres connectades, incloses les que endollis amb la llista oberta
+predeterminada del sistema si no en tries cap). Durant una trucada, **Dispositius** al
+panell de la píndola, o la fletxa del costat del botó de la càmera a la finestra
+de trucada, mostra les càmeres connectades, incloses les que endollis amb la llista oberta
 (macOS); en triar-ne una, el teu vídeo canvia a l'instant i es recorda per a
 les trucades següents. La mateixa pàgina prova els dispositius abans d'una
 trucada: **Activa la previsualització** mostra la càmera a la pàgina,
@@ -234,13 +240,13 @@ OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 Si Parla perd la connexió amb una trucada en què ets (un canvi de xarxa, el
 servidor que es reinicia), es torna a unir sola, amb credencials noves, i la
-barra de trucada mostra l'estat de connexió fins que hi tornes. Tornar-se a unir
-sempre comença en silenci, sigui quin sigui el teu estat anterior; prem el botó
-del micròfon quan la trucada sigui activa per treure el silenci. Es mantenen el
-micròfon i l'altaveu triats. La càmera i la compartició de pantalla queden
-apagades: torna-les a encendre si les vols. Una trucada es torna a unir com a
-màxim dues vegades: la tercera caiguda l'acaba, i també un reingrés que falla,
-tots dos amb un avís.
+píndola de trucada mostra l'estat de connexió fins que hi tornes. Tornar-se a
+unir sempre comença en silenci, sigui quin sigui el teu estat anterior; prem el
+botó del micròfon quan la trucada sigui activa per treure el silenci. Es
+mantenen el micròfon i l'altaveu triats. La càmera i la compartició de pantalla
+queden apagades: torna-les a encendre si les vols. Una trucada es torna a unir
+com a màxim dues vegades: la tercera caiguda l'acaba, i també un reingrés que
+falla, tots dos amb un avís.
 
 Parla només es torna a unir si la connexió es va perdre fa menys de 30
 segons, l'espai de treball és connectat, la trucada continua activa i et
@@ -257,5 +263,4 @@ servidor ha acabat, rebutjat o tancat a propòsit.
 - Parla envia i rep H.264.
 - Es mostren fins a 9 càmeres; al costat d'una pantalla compartida, fins a 4.
 - Sense desenfocament de fons, reaccions ni dibuix.
-- Si una càmera o una pantalla compartida no funciona, **Obre al navegador** a
-  la barra de trucada t'uneix a la trucada al navegador.
+- Si una càmera o una pantalla compartida no funciona, **Obre al navegador** al panell de la píndola de trucada t'uneix a la trucada al navegador.

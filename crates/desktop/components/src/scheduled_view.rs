@@ -1416,6 +1416,7 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                             .font_weight(FONT_WEIGHT_BOLD)
                             .child(t!(l, "scheduled-title").into_owned()),
                     )
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "scheduled-close",
                         IconName::X,

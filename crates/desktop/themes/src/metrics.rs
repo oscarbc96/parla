@@ -494,6 +494,24 @@ pub const LAYOUT_CALL_MINI_HEIGHT: Pixels = px(200.0);
 /// Token `layout.call-mini-bar-height`.
 pub const LAYOUT_CALL_MINI_BAR_HEIGHT: Pixels = px(50.0);
 
+/// Token `layout.call-pill-height`.
+pub const LAYOUT_CALL_PILL_HEIGHT: Pixels = px(32.0);
+
+/// Token `layout.call-pill-button`.
+pub const LAYOUT_CALL_PILL_BUTTON: Pixels = px(26.0);
+
+/// Token `layout.call-pill-panel`.
+pub const LAYOUT_CALL_PILL_PANEL: Pixels = px(340.0);
+
+/// Token `layout.call-pill-row`.
+pub const LAYOUT_CALL_PILL_ROW: Pixels = px(40.0);
+
+/// Token `layout.call-pill-control`.
+pub const LAYOUT_CALL_PILL_CONTROL: Pixels = px(36.0);
+
+/// Token `layout.call-pill-narrow`.
+pub const LAYOUT_CALL_PILL_NARROW: Pixels = px(1000.0);
+
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);
 

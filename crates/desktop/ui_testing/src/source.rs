@@ -769,6 +769,9 @@ impl components::LiveCallSource for ScenarioSession {
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
         self.in_call
     }
+    fn call_in_pill(&self, _: &ConversationId, _: &App) -> bool {
+        self.in_call
+    }
 }
 
 impl TimelineSource for ScenarioSession {
