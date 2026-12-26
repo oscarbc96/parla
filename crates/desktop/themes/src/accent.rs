@@ -19,8 +19,9 @@ fn opaque(rgb: u32) -> Hsla {
 }
 
 /// `c` without its alpha: an accent fill and the text on it are solid.
-fn solid(c: Hsla) -> Hsla {
-    Hsla { a: 1.0, ..c }
+fn solid(mut c: Hsla) -> Hsla {
+    c.a = 1.0;
+    c
 }
 
 /// `want`, lowered until `text` reads at 4.5:1 on `fill` at that strength over
