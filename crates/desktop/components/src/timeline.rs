@@ -290,6 +290,10 @@ pub trait TimelineSource {
     fn opened_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
         None
     }
+    /// As [`Self::opened_marker`] for the pop-out showing `c`.
+    fn popout_marker(&self, _c: &ConversationId) -> Option<Option<MessageTs>> {
+        None
+    }
     /// Leaves a detached window (opened by a jump) for the newest messages.
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Jumps `c` to the first message at or after `at` (the start of a local
@@ -646,6 +650,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// The read marker when the conversation was opened (`None` inside: nothing
     /// unread then). It stays put while reading; `None` outside: not captured yet.
     open_marker: Option<Option<MessageTs>>,
+    /// Shown in a pop-out: the divider comes from the pop-out's marker.
+    popout: bool,
     /// The local date the day labels were computed for.
     leads_day: Option<jiff::civil::Date>,
     selected: Option<MessageId>,
@@ -896,6 +902,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             layout: Vec::new(),
             top: TopEdge::Loading,
             open_marker: None,
+            popout: false,
             leads_day: None,
             selected: None,
             pending_delete: None,
@@ -1048,6 +1055,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.highlight_timer = None;
         self.session.update(cx, |s, cx| s.jump_to_latest(c, cx));
         cx.notify();
+    }
+
+    /// The timeline is a pop-out's: its "New" divider follows the pop-out's
+    /// own marker, not the main view's.
+    pub fn set_popout(&mut self) {
+        self.popout = true;
     }
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {
@@ -3106,7 +3119,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         let s = self.src(cx);
-        if let Some(m) = s.opened_marker(&self.conversation) {
+        let held = if self.popout {
+            s.popout_marker(&self.conversation)
+        } else {
+            s.opened_marker(&self.conversation)
+        };
+        if let Some(m) = held {
             self.open_marker = Some(m);
             return;
         }

@@ -103,13 +103,12 @@ pub struct WorkspaceState {
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
     pub opened: Option<ConversationId>,
-    /// The new-messages marker of each open conversation (`opened_marker`):
-    /// only `main_marked` and `unfocused` ones, so bounded by open panes and
-    /// pop-outs.
-    pub(crate) open_markers: HashMap<ConversationId, Option<MessageTs>>,
-    /// The conversation the main view holds a marker for. Not `opened`, which
-    /// a pop-out moves too.
-    pub(crate) main_marked: Option<ConversationId>,
+    /// The main view's conversation and its new-messages marker. Not
+    /// `opened`, which a pop-out moves too.
+    pub(crate) main_marker: Option<(ConversationId, Option<MessageTs>)>,
+    /// The new-messages marker of each pop-out (`popout_marker`): keys are
+    /// `unfocused` ones, so bounded by the open pop-outs.
+    pub(crate) popout_markers: HashMap<ConversationId, Option<MessageTs>>,
     /// The conversation whose newest page was refetched after a reconnect and
     /// has not landed: rows that page lacks were deleted.
     pub(crate) refetching: Option<ConversationId>,
@@ -435,8 +434,8 @@ impl WorkspaceState {
             lean: false,
             thread_reads_by_focus: false,
             opened: None,
-            open_markers: HashMap::new(),
-            main_marked: None,
+            main_marker: None,
+            popout_markers: HashMap::new(),
             refetching: None,
             loading_older: HashSet::new(),
             history_pending: HashSet::new(),

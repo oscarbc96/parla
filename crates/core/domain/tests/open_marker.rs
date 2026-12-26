@@ -142,6 +142,8 @@ fn a_post_in_a_popped_out_conversation_gets_the_divider_in_the_main_view() {
     reduce(&mut s, Input::Open(cid("c1")));
     // Above the new post: where it had been read to before this open.
     assert_eq!(s.opened_marker(&cid("c1")), Some(Some(ts("4.000000"))));
+    // The pop-out keeps the one it opened with, for rows still to land.
+    assert_eq!(s.popout_marker(&cid("c1")), Some(Some(ts("2.000000"))));
 }
 
 #[test]

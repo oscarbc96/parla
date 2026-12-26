@@ -63,11 +63,19 @@ pub(crate) fn counts_as_mention(
 }
 
 impl WorkspaceState {
-    /// The new-messages marker kept for `c` when it was opened: `Some(None)`
-    /// when it had nothing unread, `None` when `c` is shown neither in the
-    /// main view nor in a pop-out.
+    /// The new-messages marker the main view took when it arrived at `c`, or a
+    /// pop-out's when the main view shows another one: `Some(None)` when `c`
+    /// had nothing unread, `None` when neither holds it.
     pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
-        self.open_markers.get(c).cloned()
+        match &self.main_marker {
+            Some((held, marker)) if held == c => Some(marker.clone()),
+            _ => self.popout_marker(c),
+        }
+    }
+
+    /// The new-messages marker of the pop-out showing `c`, `None` without one.
+    pub fn popout_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
+        self.popout_markers.get(c).cloned()
     }
 
     pub fn totals(&self) -> UnreadTotals {
@@ -483,41 +491,36 @@ pub(crate) fn mark_read(
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
-/// Keeps where `c` had been read to the first time it is shown (an unread
-/// conversation's `last_read`), before reading it moves that; showing a
-/// conversation already held leaves its marker as it is.
-pub(crate) fn capture_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
-    if state.open_markers.contains_key(c) {
-        return;
-    }
-    let marker = state
+/// Where `c` has been read to, when it has unreads: what a holder keeps as its
+/// new-messages marker, before reading it moves that.
+fn read_to(state: &WorkspaceState, c: &ConversationId) -> Option<MessageTs> {
+    state
         .conversations
         .get(c)
-        .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten());
-    state.open_markers.insert(c.clone(), marker);
+        .and_then(|conv| conv.unread.then(|| conv.last_read.clone()).flatten())
 }
 
-/// The main view shows `c`: the marker of the conversation it leaves goes,
-/// unless a pop-out holds that one too.
+/// The main view shows `c`: arriving from another conversation takes a fresh
+/// marker, showing the one it holds keeps it.
 pub(crate) fn capture_main_marker(state: &mut WorkspaceState, c: &ConversationId) {
-    let left = state.main_marked.replace(c.clone());
-    if let Some(left) = left.filter(|l| l != c) {
-        release_open_marker(state, &left);
+    if state.main_marker.as_ref().is_none_or(|(held, _)| held != c) {
+        state.main_marker = Some((c.clone(), read_to(state, c)));
     }
-    capture_open_marker(state, c);
 }
 
-/// Drops the marker of `c` when neither the main view nor a pop-out holds it.
-pub(crate) fn release_open_marker(state: &mut WorkspaceState, c: &ConversationId) {
-    if state.main_marked.as_ref() != Some(c) && !state.unfocused.contains(c) {
-        state.open_markers.remove(c);
+/// A pop-out shows `c`: it keeps its own marker until it closes. Opened on the
+/// conversation of the main view, it starts from the main view's.
+pub(crate) fn capture_popout_marker(state: &mut WorkspaceState, c: &ConversationId) {
+    if !state.popout_markers.contains_key(c) {
+        let marker = state.opened_marker(c).unwrap_or_else(|| read_to(state, c));
+        state.popout_markers.insert(c.clone(), marker);
     }
 }
 
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
     // The "New" divider moves to the marked message: the row before it.
-    if state.open_markers.contains_key(&c)
+    if state.opened_marker(&c).is_some()
         && let Some(w) = state.windows.get(&c)
     {
         let before = w
@@ -527,7 +530,12 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             .last()
             .map(|m| m.id.ts.clone())
             .or_else(|| Some(id.ts.just_before()));
-        state.open_markers.insert(c.clone(), before);
+        if let Some((_, m)) = state.main_marker.as_mut().filter(|(held, _)| *held == c) {
+            m.clone_from(&before);
+        }
+        if let Some(m) = state.popout_markers.get_mut(&c) {
+            *m = before;
+        }
     }
     let prev: MessageTs = state
         .windows
