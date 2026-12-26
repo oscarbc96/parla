@@ -339,36 +339,15 @@ fn drop_files_are_staged_not_uploaded(cx: &mut TestAppContext) {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, cid("C1"));
     assert_eq!(got[0].2, vec![a]);
-    view.read_with(vcx, |t, _| {
-        assert!(t.upload_notice(&common::en()).unwrap().contains("big.bin"))
+    let said = vcx.read(|cx| {
+        components::Toasts::stacks(cx)
+            .iter()
+            .flat_map(|s| s.read(cx).visible())
+            .find(|t| t.key.as_ref().is_some_and(|k| k == "upload-refused"))
+            .map(|t| t.title.to_string())
     });
+    assert!(said.is_some_and(|t| t.contains("big.bin")));
     let _ = msg("C1", "1.0", "x");
-}
-
-/// The notice under the timeline takes its own space; it never covers the list.
-#[gpui::test]
-fn upload_notice_does_not_overlap_the_list(cx: &mut TestAppContext) {
-    init(cx);
-    let calls: Calls = Rc::default();
-    let src: Entity<Src> = cx.new(|_| Src::new(calls.clone()));
-    let s2 = src;
-    let (view, vcx) =
-        cx.add_window_view(move |_w, cx| Timeline::new(s2, cid("C1"), Clock::H24, cx));
-    let dir = tempfile::tempdir().unwrap();
-    let big = dir.path().join("big.bin");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(MAX_UPLOAD_BYTES + 1)
-        .unwrap();
-    view.update(vcx, |t, cx| t.drop_paths(vec![big], cx));
-    vcx.update(|w, cx| w.draw(cx).clear(cx));
-    let list = vcx.debug_bounds("timeline-list").expect("list painted");
-    let footer = vcx.debug_bounds("timeline-footer").expect("footer painted");
-    assert!(footer.size.height > gpui::px(0.0), "notice is shown");
-    assert!(
-        list.bottom() <= footer.origin.y,
-        "list {list:?} overlaps notice {footer:?}"
-    );
 }
 
 #[gpui::test]
@@ -413,29 +392,6 @@ fn edit_menu_paste_attaches_a_clipboard_image(cx: &mut TestAppContext) {
     // The Edit menu's Paste is the text input's action, not the composer's.
     vcx.dispatch_action(components::text_input::Paste);
     assert_eq!(calls.borrow().len(), 1, "the image is staged, not dropped");
-}
-
-#[gpui::test]
-fn switching_conversation_clears_the_upload_notice(cx: &mut TestAppContext) {
-    init(cx);
-    let calls: Calls = Rc::default();
-    let src: Entity<Src> = cx.new(|_| Src::new(calls));
-    let (view, vcx) =
-        cx.add_window_view(move |_w, cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
-    let dir = tempfile::tempdir().unwrap();
-    let big = dir.path().join("big.bin");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(MAX_UPLOAD_BYTES + 1)
-        .unwrap();
-    view.update(vcx, |t, cx| t.drop_paths(vec![big], cx));
-    view.read_with(vcx, |t, _| {
-        assert!(t.upload_notice(&common::en()).is_some())
-    });
-    view.update(vcx, |t, cx| t.set_conversation(cid("C2"), cx));
-    view.read_with(vcx, |t, _| {
-        assert!(t.upload_notice(&common::en()).is_none())
-    });
 }
 
 fn named(id: &str, name: &str, kind: FileKind) -> FileRef {
