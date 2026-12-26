@@ -1682,6 +1682,23 @@ pub(crate) fn deactivation(conn: &Connection, user: &str) -> Result<Option<bool>
         .optional()?)
 }
 
+/// The record of an account that was switched off or on, from the workspace
+/// `ws` or for the whole organisation.
+pub(crate) fn record_deactivated(
+    tx: &mut Tx,
+    ws: Option<&str>,
+    actor: &str,
+    target: &str,
+    deactivated: bool,
+) -> Result<()> {
+    let name = if deactivated {
+        "member.deactivated"
+    } else {
+        "member.reactivated"
+    };
+    tx.record_admin(name, actor, ws, ("member", target), &[])
+}
+
 pub(crate) fn set_deactivated(
     tx: &mut Tx,
     ws: &str,
@@ -1714,6 +1731,7 @@ pub(crate) fn set_deactivated(
             super::automation::retire_bots_of(tx, None, target)?;
         }
         member_changed(tx, target)?;
+        record_deactivated(tx, Some(ws), actor, target, deactivated)?;
     }
     ops::member(tx.conn, ws, target)?.ok_or_else(|| StoreError::NotFound("member".into()))
 }

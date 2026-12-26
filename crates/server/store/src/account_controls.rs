@@ -335,6 +335,7 @@ impl SqliteStorage {
                 .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
             super::automation::retire_bots_of(t, None, user)?;
             super::people::member_changed(t, user)?;
+            super::people::record_deactivated(t, None, user, user, true)?;
             Ok(())
         })
     }
@@ -589,6 +590,7 @@ impl SqliteStorage {
                     super::automation::retire_bots_of(t, None, target)?;
                 }
                 super::people::member_changed(t, target)?;
+                super::people::record_deactivated(t, None, actor, target, deactivated)?;
             }
             Ok(())
         })
