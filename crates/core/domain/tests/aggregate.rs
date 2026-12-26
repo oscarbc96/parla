@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
+use domain::sync::CatchUpResult;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
-    Bootstrap, CatchUpResult, ConversationCounts, Input, Mention, ProviderEvent, WorkspaceRef,
-    WorkspaceState, all_mentions, all_scheduled, all_unreads, held_unread, reduce, unread_previews,
+    Bootstrap, ConversationCounts, Input, Mention, ProviderEvent, WorkspaceRef, WorkspaceState,
+    all_mentions, all_scheduled, all_unreads, held_unread, reduce, unread_previews,
 };
 use settings::WorkspaceKey;
 
