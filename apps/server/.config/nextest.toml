@@ -1,3 +1,7 @@
+# Temporary: one red run that shows every failing test.
+[profile.default]
+fail-fast = false
+
 # Tests that measure wall-clock time. On a loaded machine they can miss
 # their budget, so they run alone and get retries; every other test fails
 # on the first run.

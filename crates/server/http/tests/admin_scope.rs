@@ -6,6 +6,7 @@ use test_support as common;
 
 use common::adm::pat_client;
 use common::auth::{chat_session, start, start_with};
+use common::auto::make_bot;
 use common::http::{Client, Resp};
 use protocol::ErrorCode;
 use reqwest::Method;
@@ -433,4 +434,101 @@ async fn without_the_scope_an_owner_creates_workspaces_as_a_member() {
     chat.post_json("/v1/admin/workspaces", &new("Browser"))
         .await
         .expect(201);
+}
+
+/// The state of each link domain in a reply, as `(domain, state)`.
+fn link_states(v: &Value) -> Vec<(String, String)> {
+    v["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|d| {
+            let s = |k: &str| d[k].as_str().expect(k).to_owned();
+            (s("domain"), s("state"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_admin_approves_link_domains_only_with_the_admin_scope() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let chat = chat_session(&srv, "alice").await;
+    let (pat, _) = pat_client(&srv, &a, &["chat_write"]).await;
+    // Both bots of the administrator's own, so the caller manages each.
+    let mut wrong = Vec::new();
+    for (who, handle, c) in [
+        ("chat session", "cards", &chat),
+        ("chat_write token", "links", &pat),
+    ] {
+        let bot = make_bot(&a, handle).await;
+        let path = format!("/bots/{bot}/link-domains");
+        let set = |c: &Client, domains: &[&str]| {
+            let (c, path, body) = (c.clone(), path.clone(), json!({ "domains": domains }));
+            async move {
+                let r = c.wput(&path, &body).await;
+                r.expect(200);
+                link_states(&r.json())
+            }
+        };
+        let pair = |d: &str, s: &str| (d.to_owned(), s.to_owned());
+        let got = set(c, &["one.example.com"]).await;
+        if got != [pair("one.example.com", "pending")] {
+            wrong.push(format!("{who}, a new domain: {got:?}"));
+        }
+        // With the scope a new domain is approved at once.
+        set(&a, &[]).await;
+        let got = set(&a, &["one.example.com"]).await;
+        assert_eq!(got, [pair("one.example.com", "approved")], "{who}");
+        // An approved domain that stays in the list keeps its state.
+        let got = set(c, &["one.example.com", "two.example.com"]).await;
+        let want = [
+            pair("one.example.com", "approved"),
+            pair("two.example.com", "pending"),
+        ];
+        if got != want {
+            wrong.push(format!("{who}, beside an approved one: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "approved without the scope: {wrong:#?}");
+}
+
+#[tokio::test]
+async fn without_the_scope_an_admin_sets_retention_as_a_member() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let chat = chat_session(&srv, "alice").await;
+    let (pat, _) = pat_client(&srv, &a, &["channels_manage"]).await;
+    let ch = a.create_channel("notes", "channel", &[]).await;
+    let days = |n: u32| json!({ "retention_days": n });
+    let mut wrong = Vec::new();
+    for (who, c) in [("chat session", &chat), ("channels_manage token", &pat)] {
+        let r = c.patch_conv(&ch.id, &days(7)).await;
+        let policy = (r.status == 403).then(|| r.json()["error"]["detail"]["policy"].clone());
+        if policy != Some(json!("set_conversation_retention")) {
+            wrong.push(format!("{who}: {}", shown(&r)));
+        }
+    }
+    assert!(wrong.is_empty(), "set without the scope: {wrong:#?}");
+    a.patch_conv(&ch.id, &days(7)).await.expect(200);
+    // Where members may, so may a browser.
+    a.set_perm("set_conversation_retention", "members").await;
+    chat.patch_conv(&ch.id, &days(30)).await.expect(200);
+}
+
+#[tokio::test]
+async fn an_admin_in_a_channel_moderates_it_from_a_browser() {
+    let srv = start().await;
+    let (a, b, c) = (
+        srv.client("alice").await,
+        srv.client("bob").await,
+        srv.client("carol").await,
+    );
+    let ch = b
+        .create_channel("plans", "channel", &[&a.user_id, &c.user_id])
+        .await;
+    let chat = chat_session(&srv, "alice").await;
+    chat.wdelete(&format!("/conversations/{}/members/{}", ch.id, c.user_id))
+        .await
+        .expect(204);
 }
