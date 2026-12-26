@@ -656,6 +656,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                 on_activate_app(
                     div()
                         .id(("thread-more-item", i))
+                        .debug_selector(move || format!("thread-more-item-{i}"))
                         .flex()
                         .items_center()
                         .h(LAYOUT_MENU_ROW)

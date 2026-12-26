@@ -2,6 +2,7 @@
 //! (ascending, descending, none), filters on the text box, and says so when
 //! the list is too large or the read failed (Retry reads again).
 
+use crate::common;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -222,4 +223,20 @@ fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
     assert!(vcx.debug_bounds("list-error").is_none());
     assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+}
+
+/// The list's rows draw `font.size.sm`, so their height follows that size and
+/// not `font.size.md`.
+#[gpui::test]
+fn rows_follow_the_text_size_they_draw(cx: &mut TestAppContext) {
+    let (_view, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    for (style, height) in [
+        (r#""font.size.md": 24"#, 28.0),
+        (r#""font.size.sm": 20"#, 32.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        redraw(vcx);
+        let row = vcx.debug_bounds("list-row-0").expect("row drawn");
+        assert_eq!(row.size.height, gpui::px(height), "{style}");
+    }
 }

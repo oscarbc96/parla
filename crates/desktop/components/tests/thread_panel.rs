@@ -986,3 +986,32 @@ fn a_docked_thread_panel_shows_toasts_above_its_composer(cx: &mut TestAppContext
         "never covers the composer"
     );
 }
+
+/// The header stacks the title (`font.size.lg`) over the conversation
+/// (`font.size.xs`): it holds both line boxes, and is 56 px when they fit.
+#[gpui::test]
+fn the_header_holds_both_lines_of_its_heading(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = panel(cx);
+    for (style, height) in [
+        (r#""font.size.lg": 11, "font.size.xs": 9"#, 56.0),
+        // 37 px of title over 29 px of conversation, and the 1 px rule.
+        (r#""font.size.lg": 23, "font.size.xs": 18"#, 66.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let header = vcx.debug_bounds("thread-header").expect("header");
+        let heading = vcx.debug_bounds("thread-heading").expect("heading");
+        assert!(
+            header.size.height >= heading.size.height,
+            "{style}: {header:?} {heading:?}"
+        );
+        assert!(
+            header.size.height >= gpui::px(height),
+            "{style}: {header:?}"
+        );
+        assert!(
+            header.size.height <= gpui::px(height + 1.0),
+            "{style}: {header:?}"
+        );
+    }
+}

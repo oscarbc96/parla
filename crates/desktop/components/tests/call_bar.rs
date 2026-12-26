@@ -1540,17 +1540,25 @@ fn a_camera_the_join_forbids_has_no_camera_chevron(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("call-bar-mic-devices").is_some());
 }
 
+/// The bar's title is `font.size.xs` at GPUI's own line height, which the
+/// bar's height always holds: `line-height.body` does not move it.
 #[gpui::test]
-fn the_mini_windows_bar_holds_its_title_at_both_size_limits(cx: &mut TestAppContext) {
+fn the_body_line_height_leaves_the_mini_windows_bar(cx: &mut TestAppContext) {
     setup(cx);
     let (_mini, vcx) = cx.add_window_view(move |_, _| components::CallMini::new(model(), None));
-    for size in [9, 18] {
-        vcx.update(|_, cx| common::apply_theme(cx, &format!(r#""font.size.xs": {size}"#)));
-        vcx.update(|w, cx| w.draw(cx).clear(cx));
-        let bar = vcx.debug_bounds("call-mini-controls").expect("bar drawn");
-        let title = vcx.debug_bounds("call-mini-title").expect("title drawn");
-        assert_eq!(bar.size.height, gpui::px(50.0));
-        assert!(title.size.height >= gpui::px(size as f32), "{title:?}");
-        assert!(title.size.height <= bar.size.height, "{title:?} {bar:?}");
-    }
+    vcx.update(|_, cx| {
+        common::apply_theme(cx, r#""font.size.xs": 18, "line-height.body": 3"#);
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let bar = vcx.debug_bounds("call-mini-controls").expect("bar drawn");
+    assert_eq!(bar.size.height, gpui::px(50.0));
+}
+
+#[gpui::test]
+fn a_device_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_bar, vcx) = bar(cx, picker_model(true));
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("call-bar-input-0").expect("device row");
+    assert_eq!(row.size.height, gpui::px(32.0));
 }

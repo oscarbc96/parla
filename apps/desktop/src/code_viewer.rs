@@ -733,6 +733,12 @@ impl CodeViewer {
         cx.notify();
     }
 
+    /// The first line in view (tests).
+    #[doc(hidden)]
+    pub fn top_line_for_tests(&self) -> usize {
+        self.top_line()
+    }
+
     fn top_line(&self) -> usize {
         if self.wrap {
             self.list.logical_scroll_top().item_ix

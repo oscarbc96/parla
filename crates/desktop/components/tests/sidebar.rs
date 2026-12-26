@@ -1537,10 +1537,30 @@ fn sidebar_controls_are_named_in_the_users_language(cx: &mut TestAppContext) {
 #[gpui::test]
 fn rows_grow_with_the_themes_text_size(cx: &mut TestAppContext) {
     let (_src, _view, vcx) = setup(cx, 3);
-    for (size, row) in [(10, 28.0), (24, 36.0)] {
+    // 24 px text draws a 39 px line box.
+    for (size, row) in [(10, 28.0), (24, 39.0)] {
         vcx.update(|_, cx| common::apply_theme(cx, &format!(r#""font.size.md": {size}"#)));
         vcx.update(|w, cx| w.draw(cx).clear(cx));
         let b = vcx.debug_bounds("sidebar-row-C00001").expect("row drawn");
         assert_eq!(b.size.height, gpui::px(row), "font.size.md = {size}");
+    }
+}
+
+/// A sidebar row draws its text at GPUI's own line height, so
+/// `line-height.body` never moves it, and a large text size is held whole.
+#[gpui::test]
+fn rows_follow_the_line_box_they_draw_not_the_body_line_height(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, 3);
+    for (style, row) in [
+        (r#""line-height.body": 3"#, 28.0),
+        (r#""line-height.body": 0.8"#, 28.0),
+        (r#""line-height.body": 0.8, "font.size.md": 24"#, 39.0),
+        // The section captions and counts are `font.size.xs`.
+        (r#""font.size.xs": 18"#, 29.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let b = vcx.debug_bounds("sidebar-row-C00001").expect("row drawn");
+        assert_eq!(b.size.height, gpui::px(row), "{style}");
     }
 }

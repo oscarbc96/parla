@@ -787,6 +787,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         .pl(themes::metrics::SPACE_6)
                         .pr(themes::metrics::SPACE_5)
                         .h(themes::metrics::LAYOUT_HEADER)
+                        .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
                         .border_b_1()
                         .border_color(parla_tokens(&theme).border_subtle)

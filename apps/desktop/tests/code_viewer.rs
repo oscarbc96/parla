@@ -1418,6 +1418,15 @@ fn open_themed(
     dir: &std::path::Path,
     style: &str,
 ) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    open_themed_text(cx, dir, style, "let a = 1;\nlet b = 2;\n".into())
+}
+
+fn open_themed_text(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+    text: String,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
     let paths = settings::ConfigPaths::at(dir);
     std::fs::create_dir_all(&paths.themes_dir).unwrap();
     let theme = format!(
@@ -1427,10 +1436,9 @@ fn open_themed(
     std::fs::write(paths.themes_dir.join("sized.json"), theme).unwrap();
     std::fs::write(&paths.settings, r#"{ "theme": { "mode": "dark" } }"#).unwrap();
     cx.update(|cx| parla::init_without_watcher(cx, paths.clone()));
-    let text = "let a = 1;\nlet b = 2;\n";
     let w = cx.add_window(move |window, cx| {
         let host: Rc<dyn CodeHost> = Rc::new(Host::default());
-        let f = code_file(Some(text), text.len() as u64);
+        let f = code_file(Some(&text), text.len() as u64);
         CodeViewer::new(gallery(f), None, host, window, cx)
     });
     cx.run_until_parked();
@@ -1474,4 +1482,21 @@ fn code_rows_grow_with_the_largest_text_size(cx: &mut TestAppContext) {
     let row = draw(cx, w).debug_bounds("code-line-1").expect("row");
     // 20 px times the code line height of 1.6.
     assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+/// Without wrapping, a theme that changes the row height keeps the same line
+/// at the top.
+#[gpui::test]
+fn a_size_change_keeps_the_top_line_without_wrapping(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let text: String = (1..=500).map(|i| format!("let x{i} = {i};\n")).collect();
+    let (paths, w) = open_themed_text(cx, dir.path(), r#""font.size.sm": 20"#, text);
+    draw(cx, w);
+    w.update(cx, |v, _, cx| v.scroll_to_line_for_tests(100, cx))
+        .unwrap();
+    draw(cx, w);
+    assert_eq!(w.read_with(cx, |v, _| v.top_line_for_tests()).unwrap(), 100);
+    choose_sized(cx, &paths);
+    draw(cx, w);
+    assert_eq!(w.read_with(cx, |v, _| v.top_line_for_tests()).unwrap(), 100);
 }
