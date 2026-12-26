@@ -51,7 +51,7 @@ export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
   if ("title" in raw || "content" in raw) {
     const date = raw.date ? new Date(raw.date) : new Date(0);
     return {
-      id: String(raw.id ?? raw.title ?? ""),
+      id: desktopVersion(String(raw.id ?? raw.title ?? "")),
       tag: tag ?? undefined,
       title: raw.title ?? String(raw.tag_name ?? raw.name ?? ""),
       date,
@@ -63,11 +63,11 @@ export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
   // Drafts and prereleases (the desktop betas) are not changelog entries.
   if (raw.draft || raw.prerelease) return undefined;
   // release-please names a desktop-v release "desktop: v0.0.8"; show the
-  // version as the older v tags did.
+  // version alone.
   const title = desktopVersion(
     (raw.name || raw.tag_name || "")
       .trim()
-      .replace(/^(?:desktop|client):\s*/, ""),
+      .replace(/^desktop:\s*/, ""),
   );
   if (!title) return undefined;
   const dateText = raw.published_at ?? raw.created_at ?? "";
