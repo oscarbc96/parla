@@ -1410,3 +1410,68 @@ fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
     assert!(warning.bottom() <= height, "{warning:?}");
     assert!(cancel.right() <= width, "{cancel:?}");
 }
+
+/// The viewer on a two-line file, started from `dir` with the default dark
+/// theme and a theme whose `style` holds `style` waiting to be chosen.
+fn open_themed(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    let paths = settings::ConfigPaths::at(dir);
+    std::fs::create_dir_all(&paths.themes_dir).unwrap();
+    let theme = format!(
+        r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(paths.themes_dir.join("sized.json"), theme).unwrap();
+    std::fs::write(&paths.settings, r#"{ "theme": { "mode": "dark" } }"#).unwrap();
+    cx.update(|cx| parla::init_without_watcher(cx, paths.clone()));
+    let text = "let a = 1;\nlet b = 2;\n";
+    let w = cx.add_window(move |window, cx| {
+        let host: Rc<dyn CodeHost> = Rc::new(Host::default());
+        let f = code_file(Some(text), text.len() as u64);
+        CodeViewer::new(gallery(f), None, host, window, cx)
+    });
+    cx.run_until_parked();
+    (paths, w)
+}
+
+fn choose_sized(cx: &mut TestAppContext, paths: &settings::ConfigPaths) {
+    std::fs::write(
+        &paths.settings,
+        r#"{ "theme": { "mode": "dark", "dark": "Sized" } }"#,
+    )
+    .unwrap();
+    cx.update(|cx| parla::handle_change(cx, settings::ChangedFile::Settings));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_theme_that_changes_only_a_text_size_remeasures_the_rows(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 18"#);
+    click(draw(cx, w), "code-viewer-wrap");
+    let before = w.read_with(cx, |v, _| v.remeasured()).unwrap();
+    choose_sized(cx, &paths);
+    assert_eq!(w.read_with(cx, |v, _| v.remeasured()).unwrap(), before + 1);
+}
+
+#[gpui::test]
+fn code_rows_keep_their_height_at_the_smallest_text_size(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 10"#);
+    choose_sized(cx, &paths);
+    let row = draw(cx, w).debug_bounds("code-line-1").expect("row");
+    assert_eq!(row.size.height, gpui::px(21.0));
+}
+
+#[gpui::test]
+fn code_rows_grow_with_the_largest_text_size(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 20"#);
+    choose_sized(cx, &paths);
+    let row = draw(cx, w).debug_bounds("code-line-1").expect("row");
+    // 20 px times the code line height of 1.6.
+    assert_eq!(row.size.height, gpui::px(32.0));
+}

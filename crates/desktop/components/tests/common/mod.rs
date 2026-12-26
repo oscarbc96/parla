@@ -94,3 +94,22 @@ pub fn a11y_buttons(vcx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
         })
         .collect()
 }
+
+/// Applies a dark theme whose `style` holds `style` and draws the windows
+/// again.
+pub fn apply_theme(cx: &mut gpui::App, style: &str) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = format!(
+        r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(dir.path().join("sized.json"), file).expect("theme file");
+    let mut settings = settings::Settings::default();
+    themes::init(cx, &settings);
+    let registry = themes::ThemeRegistry::global(cx);
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    settings.theme.mode = settings::ThemeMode::Dark;
+    settings.theme.dark = "Sized".into();
+    themes::apply(cx, &settings);
+    cx.refresh_windows();
+}

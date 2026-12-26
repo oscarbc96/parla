@@ -172,3 +172,118 @@ fn a_saved_copy_keeps_the_keys_the_theme_set(cx: &mut TestAppContext) {
         assert_eq!(copy.typography(), theme.typography());
     });
 }
+
+/// Every size step with its default in pixels, as the design docs list them,
+/// and its allowed range: `md` has the range of the user's Text size, every
+/// other 0.75 to 1.5 times its default, in whole pixels.
+const STEPS: [(&str, f32, f32, f32); 17] = [
+    ("3xs", 10.0, 8.0, 15.0),
+    ("2xs", 11.0, 8.0, 17.0),
+    ("xs", 12.0, 9.0, 18.0),
+    ("sm", 13.0, 10.0, 20.0),
+    ("md", 14.0, 10.0, 24.0),
+    ("detail", 14.0, 11.0, 21.0),
+    ("lg", 15.0, 11.0, 23.0),
+    ("xl", 17.0, 13.0, 26.0),
+    ("heading", 18.0, 14.0, 27.0),
+    ("2xl", 20.0, 15.0, 30.0),
+    ("3xl", 24.0, 18.0, 36.0),
+    ("title", 28.0, 21.0, 42.0),
+    ("wordmark", 30.0, 23.0, 45.0),
+    ("4xl", 32.0, 24.0, 48.0),
+    ("display", 40.0, 30.0, 60.0),
+    ("5xl", 44.0, 33.0, 66.0),
+    ("6xl", 72.0, 54.0, 108.0),
+];
+
+/// Every size a view can draw, in pixels at the 16 px rem.
+fn drawn_sizes() -> Vec<gpui::Pixels> {
+    let rems = [text_xs(), text_sm(), text_lg()].map(|s| s.to_pixels(px(16.0)));
+    [
+        font_size_3xs(),
+        font_size_2xs(),
+        font_size_xs(),
+        font_size_sm(),
+        font_size_md(),
+        font_size_lg(),
+        font_size_xl(),
+        font_size_2xl(),
+        font_size_3xl(),
+        font_size_title(),
+        font_size_wordmark(),
+        font_size_4xl(),
+        font_size_display(),
+        font_size_5xl(),
+        font_size_6xl(),
+    ]
+    .into_iter()
+    .chain(rems)
+    .collect()
+}
+
+#[gpui::test]
+fn each_size_step_has_its_own_range(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        for (step, _, min, max) in STEPS {
+            for (value, kept) in [
+                (min, true),
+                (max, true),
+                (min - 1.0, false),
+                (max + 1.0, false),
+            ] {
+                let settings = load(cx, &format!(r#""font.size.{step}": {value}"#));
+                apply(cx, &settings);
+                assert_eq!(
+                    cx.theme().typography() != &Default::default(),
+                    kept,
+                    "font.size.{step} = {value}"
+                );
+            }
+        }
+    });
+}
+
+#[gpui::test]
+fn setting_every_key_to_its_default_draws_as_no_key_at_all(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let settings = load(cx, "");
+        apply(cx, &settings);
+        let sizes = drawn_sizes();
+
+        let mut style: Vec<String> = STEPS
+            .iter()
+            .map(|(step, size, ..)| format!(r#""font.size.{step}": {size}"#))
+            .collect();
+        style.push(
+            r#""font.family.ui": "Inter", "font.family.mono": "JetBrains Mono",
+               "font.weight.regular": 400, "font.weight.medium": 500,
+               "font.weight.semibold": 600, "font.weight.bold": 700,
+               "line-height.body": 1.5, "line-height.message": 1.55,
+               "line-height.code": 1.6, "line-height.display": 1.1,
+               "line-height.heading": 1.2, "line-height.tight": 1.35"#
+                .to_string(),
+        );
+        let settings = load(cx, &style.join(","));
+        apply(cx, &settings);
+        assert_eq!(drawn_sizes(), sizes);
+        assert_eq!(font_weight_regular(), FontWeight::NORMAL);
+        assert_eq!(font_weight_bold(), FontWeight::BOLD);
+        assert_eq!(line_height_body(), 1.5);
+        assert_eq!(line_height_code(), 1.6);
+        let fonts = themes::fonts(cx);
+        assert_eq!(fonts.ui, "Inter");
+        assert_eq!(fonts.mono, themes::DEFAULT_MONO_FAMILY);
+    });
+}
+
+#[gpui::test]
+fn the_detail_and_heading_steps_move_only_their_own_text(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let settings = load(cx, r#""font.size.detail": 16, "font.size.heading": 22"#);
+        apply(cx, &settings);
+        assert_eq!(text_sm(), px(16.0).into());
+        assert_eq!(text_lg(), px(22.0).into());
+        assert_eq!(font_size_sm(), px(13.0));
+        assert_eq!(font_size_lg(), px(15.0));
+    });
+}

@@ -105,6 +105,7 @@ mod text_input;
 mod text_input_blink;
 mod text_input_editing;
 mod text_input_format;
+mod theme_rows;
 mod thread_panel;
 mod timeline;
 mod timeline_dividers;

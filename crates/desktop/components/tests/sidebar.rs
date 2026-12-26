@@ -1533,3 +1533,14 @@ fn sidebar_controls_are_named_in_the_users_language(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn rows_grow_with_the_themes_text_size(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, 3);
+    for (size, row) in [(10, 28.0), (24, 36.0)] {
+        vcx.update(|_, cx| common::apply_theme(cx, &format!(r#""font.size.md": {size}"#)));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let b = vcx.debug_bounds("sidebar-row-C00001").expect("row drawn");
+        assert_eq!(b.size.height, gpui::px(row), "font.size.md = {size}");
+    }
+}

@@ -276,6 +276,8 @@ pub struct CodeViewer {
     host: Rc<dyn CodeHost>,
     fetcher: Option<Arc<dyn MediaFetcher>>,
     code_font: SharedString,
+    /// Times a settings change made every row be measured again.
+    remeasures: usize,
     task: Option<Task<()>>,
     cache: LineCache,
     labels: Labels,
@@ -325,6 +327,7 @@ impl CodeViewer {
                 v.code_font = font;
                 // Line heights and widths follow the font.
                 v.list.remeasure();
+                v.remeasures += 1;
                 cx.notify();
             }
         });
@@ -376,6 +379,7 @@ impl CodeViewer {
             host,
             fetcher,
             code_font: components::live_settings::code_font(cx),
+            remeasures: 0,
             task: None,
             cache: LineCache::default(),
             labels: Labels::default(),
@@ -648,6 +652,11 @@ impl CodeViewer {
 
     pub fn load_state(&self) -> Load {
         self.load
+    }
+
+    /// Times a settings change made every row be measured again (for tests).
+    pub fn remeasured(&self) -> usize {
+        self.remeasures
     }
 
     /// Lines of the text shown (0 with none).
