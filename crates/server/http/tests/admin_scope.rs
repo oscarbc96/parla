@@ -5,7 +5,7 @@
 use test_support as common;
 
 use common::adm::pat_client;
-use common::auth::{chat_session, start};
+use common::auth::{chat_session, start, start_with};
 use common::http::{Client, Resp};
 use protocol::ErrorCode;
 use reqwest::Method;
@@ -17,6 +17,8 @@ use server_http::auth::scopes::TABLE;
 /// one is a security decision: its handler has to narrow the caller itself.
 const MEMBERS_OWN: &[(&str, &str)] = &[
     ("POST", "v1/admin/workspaces"),
+    ("POST", "v1/admin/invites/{id}/resend"),
+    ("POST", "w/admin/invites"),
     ("DELETE", "w/app-grants/{id}"),
     ("GET", "w/integrations"),
     ("DELETE", "w/integrations/{id}"),
@@ -242,7 +244,7 @@ async fn a_personal_token_without_admin_does_not_administer_either() {
 #[tokio::test]
 async fn a_chat_session_is_refused_exactly_the_administration_rows_of_the_table() {
     const WRITES: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
-    let srv = start().await;
+    let srv = start_with(|cfg| cfg.rate_limits.enabled = false).await;
     let chat = chat_session(&srv, "alice").await;
     let (mut refused, mut open, mut bad) = (0, 0, vec![]);
     for (pattern, read, write) in TABLE {
@@ -263,19 +265,22 @@ async fn a_chat_session_is_refused_exactly_the_administration_rows_of_the_table(
             let mut answered = 0;
             for method in methods {
                 let r = call(&chat, method, &path).await;
+                assert_ne!(r.status, 429, "{method} {pattern}");
                 if r.status == 405 {
                     continue;
                 }
                 answered += 1;
                 let ctx = format!("{method} {pattern} ({cell}): {}", shown(&r));
+                let own = MEMBERS_OWN.contains(&(*method, *pattern));
                 let admin = PEOPLE_ARE_ADMINS.contains(pattern)
                     || (*method, *pattern) == ("DELETE", "w/conversations/{c}")
                     // Of another person, as `x` is.
                     || *pattern == "w/members/{u}/sign-ins"
-                    || (cell == "admin" && !MEMBERS_OWN.contains(&(*method, *pattern)));
+                    || (cell == "admin" && !own);
                 match (admin, needs_admin(&r)) {
                     (true, true) => refused += 1,
-                    (false, false) if r.status != 401 => open += 1,
+                    // A member's own calls have tests of their own below.
+                    (false, refusal) if r.status != 401 && (own || !refusal) => open += 1,
                     _ => bad.push(ctx),
                 }
             }
@@ -383,6 +388,25 @@ async fn without_the_scope_an_admin_sees_only_their_own_app_requests() {
     assert!(list(chat).await.is_empty(), "another member's request");
     assert_eq!(list(b).await, std::slice::from_ref(&id));
     assert_eq!(list(a).await, [id]);
+}
+
+#[tokio::test]
+async fn a_member_invites_from_a_browser_where_the_policy_says_so() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    a.set_perm("invite_workspace", "members").await;
+    let invite = json!({ "role": "member" });
+    let bob = chat_session(&srv, "bob").await;
+    let r = bob.wpost("/admin/invites", &invite).await;
+    r.expect(201);
+    let id = r.json()["id"].as_str().unwrap().to_owned();
+    let resend = format!("/v1/admin/invites/{id}/resend");
+    let r = bob.post_json(&resend, &json!({})).await;
+    assert!(refused_scope(&r).is_none(), "{}", shown(&r));
+    // The administrator's browser session has the role and not the scope.
+    let chat = chat_session(&srv, "alice").await;
+    assert!(needs_admin(&chat.wpost("/admin/invites", &invite).await));
+    assert!(needs_admin(&chat.post_json(&resend, &json!({})).await));
 }
 
 #[tokio::test]
