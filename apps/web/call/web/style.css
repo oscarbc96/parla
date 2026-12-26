@@ -1,29 +1,29 @@
 /* The guest page. Colours, type and radii are the values of
    docs/design/parla.tokens.json, as on the server's pages. The call itself is a
    dark room in both appearances. */
-:root{color-scheme:light dark;--bg:#f8f7f5;--fg:#1a1917;--muted:#5a5650;--card:#ffffff;--line:#8a857c;--line-soft:#e5e2dd;--focus:#e44a14;--accent:#211e4c;--accent-fg:#ffffff;--bad:#b5163a;--ok:#1f7a55;--tile:#1e1e24}
-@media (prefers-color-scheme:dark){:root{--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#18181c;--line:#6b6b7b;--line-soft:#2a2a33;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c}}
-main:has(#s-call:not([hidden])){color-scheme:dark;--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#121215;--line:#6b6b7b;--line-soft:#2a2a33;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;width:min(76rem,calc(100vw - 2rem))}
+:root{color-scheme:light dark;--bg:#f8f7f5;--fg:#1a1917;--muted:#5a5650;--card:#ffffff;--line:#e5e2dd;--control:#8a857c;--focus:#e44a14;--accent:#211e4c;--accent-fg:#ffffff;--bad:#b5163a;--ok:#1f7a55;--tile:#0e0d1f}
+@media (prefers-color-scheme:dark){:root{--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#18181c;--line:#2a2a33;--control:#6b6b7b;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;--tile:#0e0d1f}}
+main:has(#s-call:not([hidden])){color-scheme:dark;--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#121215;--line:#2a2a33;--control:#6b6b7b;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;width:min(76rem,calc(100vw - 2rem))}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:400 14px/1.5 Inter,system-ui,sans-serif}
-main{width:min(52rem,calc(100vw - 2rem));background:var(--card);color:var(--fg);border:1px solid var(--line-soft);border-radius:12px;padding:1.5rem;margin:1rem 0}
+main{width:min(52rem,calc(100vw - 2rem));background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:1.5rem;margin:1rem 0}
 main:has(#s-wait:not([hidden]),#s-done:not([hidden]),#s-unsupported:not([hidden])){width:min(28rem,calc(100vw - 2rem))}
 #s-wait,#s-done,#s-unsupported{text-align:center}
 h1{font-size:1.5rem;line-height:1.25;margin:0 0 1rem}
 h2{font-size:1rem;margin:1rem 0 .5rem}
 label{display:block;margin:.75rem 0 .25rem;font-size:13px;font-weight:500}
-input,textarea{width:100%;padding:.6rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+input,textarea{width:100%;padding:.6rem .75rem;border:1px solid var(--control);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
 textarea{resize:vertical}
 input.link{margin-top:.5rem;font-size:13px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button{margin-top:1rem;min-height:2.5rem;padding:0 1rem;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--accent-fg);font:500 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
-button.plain{background:transparent;color:var(--fg);border-color:var(--line)}
+button.plain{background:transparent;color:var(--fg);border-color:var(--control)}
 button.plain[aria-pressed=true]{border-color:var(--accent)}
 button.bad{background:var(--bad);border-color:var(--bad);color:var(--accent-fg)}
 button.icon{display:grid;place-items:center;width:2.75rem;height:2.75rem;padding:0;border-radius:999px}
-button.icon[aria-pressed]{background:transparent;color:var(--fg);border-color:var(--line)}
+button.icon[aria-pressed]{background:transparent;color:var(--fg);border-color:var(--control)}
 button.icon[aria-pressed=false]{color:var(--bad);border-color:var(--bad)}
 button.icon[aria-pressed=true] .slash{display:none}
 svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -40,7 +40,7 @@ video,canvas{display:block;width:100%;border-radius:8px;background:var(--tile)}
 #preview{height:100%;object-fit:cover;transform:scaleX(-1)}
 .level{display:block;width:100%;height:.5rem;margin-top:.5rem}
 .steps{margin:1.25rem 0 0;padding-left:1.25rem;font-size:13px;color:var(--muted)}
-.spinner{width:2rem;height:2rem;margin:0 auto;border:3px solid var(--line-soft);border-top-color:var(--accent);border-radius:999px;animation:spin 1s linear infinite}
+.spinner{width:2rem;height:2rem;margin:0 auto;border:3px solid var(--line);border-top-color:var(--accent);border-radius:999px;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
 .status{width:2.5rem;height:2.5rem;color:var(--muted)}
@@ -59,11 +59,11 @@ ul{padding-left:1.2rem;margin:.25rem 0}
 .head{align-items:center;margin-bottom:.75rem}
 .head p{margin:0}
 .head button{margin-top:0;min-height:2rem}
-.mark{font-size:13px;padding:.15rem .55rem;border:1px solid var(--line);border-radius:999px}
+.mark{font-size:13px;padding:.15rem .55rem;border:1px solid var(--control);border-radius:999px}
 .mark[data-state=on]{border-color:var(--ok);color:var(--ok)}
 .mark[data-state=off]{border-color:var(--bad);color:var(--bad)}
 .notice-line{margin:0 0 .75rem;font-weight:600;text-align:center}
-.panel{border:1px solid var(--line-soft);border-radius:12px;padding:.75rem 1rem;margin-bottom:.75rem}
+.panel{border:1px solid var(--line);border-radius:12px;padding:.75rem 1rem;margin-bottom:.75rem}
 .panel h2{margin-top:.25rem}
 .code{font:1.2rem/1.4 ui-monospace,monospace;letter-spacing:.05em;margin:.25rem 0}
 #safety-emoji{font-size:1.6rem;letter-spacing:.2em}
@@ -82,7 +82,7 @@ ul{padding-left:1.2rem;margin:.25rem 0}
 label.check{display:flex;align-items:center;gap:.4rem}
 label.check input{width:auto}
 .questions{padding-left:0;list-style:none}
-.questions li{display:flex;gap:.75rem;align-items:flex-start;padding:.5rem 0;border-top:1px solid var(--line-soft)}
+.questions li{display:flex;gap:.75rem;align-items:flex-start;padding:.5rem 0;border-top:1px solid var(--line)}
 .questions .q-body{flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
 .questions .q-meta{display:block;font-size:13px;color:var(--muted)}
 .questions button{margin-top:0;min-height:2rem;min-width:3.5rem}
