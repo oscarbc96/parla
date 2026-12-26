@@ -644,14 +644,16 @@ fn going_back_to_a_conversation_shows_its_rows_as_before(cx: &mut TestAppContext
             .collect()
     }
     type Rows = Vec<(usize, gpui::Bounds<gpui::Pixels>)>;
-    fn shown(vcx: &mut gpui::VisualTestContext) -> (Rows, Vec<String>) {
-        let rows = (0..60)
+    /// The rows in view. A list may also lay out rows above it, and how many
+    /// depends on what it measured before.
+    fn shown(vcx: &mut gpui::VisualTestContext) -> Rows {
+        (0..60)
             .filter_map(|i| {
                 let row = format!("timeline-row-{}.000001", 1_000_000 + i * 600);
                 Some((i, vcx.debug_bounds(row.leak())?))
             })
-            .collect();
-        (rows, vcx.update(|w, _| w.painted_sprites()))
+            .filter(|(_, b)| b.bottom() > px(0.0))
+            .collect()
     }
 
     let first = messages("C1", |i| 1 + (i % 4) * 120);
@@ -675,17 +677,16 @@ fn going_back_to_a_conversation_shows_its_rows_as_before(cx: &mut TestAppContext
 
     let first = shown(vcx);
     let heights: std::collections::HashSet<_> = first
-        .0
         .iter()
         .map(|(_, b)| f32::from(b.size.height) as i32)
         .collect();
-    assert!(heights.len() > 1, "rows of several heights: {:?}", first.0);
-    assert_eq!(first.0.last().unwrap().0, 59, "the newest row is shown");
+    assert!(heights.len() > 1, "rows of several heights: {first:?}");
+    assert_eq!(first.last().unwrap().0, 59, "the newest row is shown");
 
     view.update(vcx, |v, cx| v.set_conversation(cid("C2"), cx));
     vcx.run_until_parked();
     let second = shown(vcx);
-    assert_ne!(first.0, second.0, "the conversations have other rows");
+    assert_ne!(first, second, "the conversations have other rows");
 
     for _ in 0..3 {
         view.update(vcx, |v, cx| v.set_conversation(cid("C1"), cx));
