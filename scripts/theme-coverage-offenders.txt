@@ -18,7 +18,6 @@ crates/desktop/components/src/aggregate_views/later.rs alpha 1
 crates/desktop/components/src/aggregate_views/later.rs helper 1
 crates/desktop/components/src/app_form.rs helper 1
 crates/desktop/components/src/app_form.rs shadow 1
-crates/desktop/components/src/audit_log.rs font 3
 crates/desktop/components/src/badge.rs font 1
 crates/desktop/components/src/bookmarks_bar.rs helper 1
 crates/desktop/components/src/call_bar.rs alpha 3
@@ -95,7 +94,6 @@ crates/desktop/components/src/search_panel.rs alpha 1
 crates/desktop/components/src/search_panel.rs helper 3
 crates/desktop/components/src/search_panel.rs shadow 2
 crates/desktop/components/src/settings_controls.rs alpha 1
-crates/desktop/components/src/settings_controls.rs font 2
 crates/desktop/components/src/settings_controls.rs shadow 10
 crates/desktop/components/src/share_picker.rs shadow 2
 crates/desktop/components/src/shortcuts_sheet.rs shadow 1
@@ -129,14 +127,11 @@ crates/desktop/components/src/workspace_picker.rs helper 4
 crates/desktop/components/src/workspace_picker.rs shadow 1
 crates/desktop/media/src/element.rs helper 1
 crates/desktop/plugin_runtime/src/safe_mode.rs shadow 1
-crates/desktop/settings_window/src/advanced_page.rs font 1
 crates/desktop/settings_window/src/ai_page.rs alpha 4
 crates/desktop/settings_window/src/gif_page.rs alpha 2
 crates/desktop/settings_window/src/keymap_page.rs helper 1
 crates/desktop/settings_window/src/lib.rs alpha 1
 crates/desktop/settings_window/src/lib.rs shadow 1
-crates/desktop/settings_window/src/live_readout.rs font 1
-crates/desktop/settings_window/src/mcp_page.rs font 1
 crates/desktop/settings_window/src/theme_editor_page.rs shadow 1
 crates/desktop/themes/src/accent.rs colour 5
 crates/desktop/themes/src/base_theme.rs font 1

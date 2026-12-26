@@ -241,6 +241,7 @@ impl SettingsView {
             .try_global::<PinnedReadout>()
             .map_or(self.readout.readings, |p| p.0);
         let rows = readout_rows(&readings, l);
+        let code = components::live_settings::code_font(cx);
         div()
             .id("settings-readout")
             .debug_selector(|| "settings-readout".into())
@@ -268,7 +269,7 @@ impl SettingsView {
                 let value = div()
                     .flex_none()
                     .whitespace_nowrap()
-                    .when(row.numeric, |d| d.font_family("JetBrains Mono"))
+                    .when(row.numeric, |d| d.font_family(code.clone()))
                     .text_color(if row.numeric {
                         colors.text
                     } else {

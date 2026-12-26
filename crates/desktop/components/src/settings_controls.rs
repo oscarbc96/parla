@@ -2063,6 +2063,7 @@ pub fn time_field(
     focused: bool,
     colors: &ThemeColors,
     border: gpui::Hsla,
+    code_font: SharedString,
 ) -> Div {
     let selector = id.into().to_string();
     crate::controls::field_frame(focused, colors, border)
@@ -2072,7 +2073,7 @@ pub fn time_field(
         .min_h(metrics::SPACE_9)
         .py_0()
         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
-        .font_family("JetBrains Mono")
+        .font_family(code_font)
         .font_weight(metrics::FONT_WEIGHT_MEDIUM)
         .text_size(metrics::FONT_SIZE_SM)
         .child(input)
@@ -2175,6 +2176,7 @@ pub fn stepper(
     colors: &ThemeColors,
     subtle: gpui::Hsla,
     sunken: gpui::Hsla,
+    code_font: SharedString,
 ) -> Div {
     let unit: SharedString = unit.into();
     div()
@@ -2194,7 +2196,7 @@ pub fn stepper(
                 .items_center()
                 .justify_center()
                 .min_w(metrics::LAYOUT_STEPPER_VALUE)
-                .font_family("JetBrains Mono")
+                .font_family(code_font)
                 .text_size(metrics::FONT_SIZE_XS)
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .text_color(colors.text)

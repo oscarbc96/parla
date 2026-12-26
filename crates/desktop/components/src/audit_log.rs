@@ -92,6 +92,7 @@ pub fn recent_table(
     let colors = theme.colors();
     let tokens = parla_tokens(theme);
     let l = i18n::gpui::localizer(cx);
+    let code = crate::live_settings::code_font(cx);
     let mut table = div()
         .debug_selector(|| "audit-recent".into())
         .flex()
@@ -137,7 +138,7 @@ pub fn recent_table(
                     div()
                         .flex_none()
                         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
-                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .font_family(code.clone())
                         .text_color(tokens.text_subtle)
                         .child(time),
                 )
@@ -146,7 +147,7 @@ pub fn recent_table(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .font_family(code.clone())
                         .child(r.tool.to_string()),
                 )
                 // The client, and the workspace when the call named one.
@@ -462,6 +463,7 @@ impl AuditLogView {
         let tokens = parla_tokens(cx.theme());
         let l = i18n::gpui::localizer(cx);
         let workspaces = self.names.workspaces(cx);
+        let code = crate::live_settings::code_font(cx);
         range
             .filter_map(|ix| self.rows.get(ix).map(|r| (ix, r)))
             .map(|(ix, row)| {
@@ -504,10 +506,10 @@ impl AuditLogView {
                     let cell = match i {
                         0 => div()
                             .truncate()
-                            .font_family("JetBrains Mono")
+                            .font_family(code.clone())
                             .text_color(colors.text_muted)
                             .child(text),
-                        2 => div().truncate().font_family("JetBrains Mono").child(text),
+                        2 => div().truncate().font_family(code.clone()).child(text),
                         // The soft fill sits on the app ground, so the text keeps
                         // its contrast on a hovered or selected row too.
                         5 => div().flex().child(
@@ -799,7 +801,7 @@ impl Render for AuditLogView {
                             .bg(colors.background)
                             .border_1()
                             .border_color(colors.border)
-                            .font_family("JetBrains Mono")
+                            .font_family(crate::live_settings::code_font(cx))
                             .child(crate::confirm_write::escape_text(content)),
                     );
             }

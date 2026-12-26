@@ -2512,6 +2512,7 @@ impl SettingsView {
                                     &colors,
                                     subtle,
                                     tokens.bg_sunken,
+                                    components::live_settings::code_font(cx),
                                 ),
                                 &colors,
                                 subtle,

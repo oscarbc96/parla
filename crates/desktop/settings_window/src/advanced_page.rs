@@ -218,7 +218,7 @@ impl SettingsView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .font_family("JetBrains Mono")
+                    .font_family(components::live_settings::code_font(cx))
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
                     .child(log_dir),

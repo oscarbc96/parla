@@ -665,7 +665,7 @@ impl SettingsView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_family("JetBrains Mono")
+                            .font_family(components::live_settings::code_font(cx))
                             .text_size(metrics::FONT_SIZE_XS)
                             .child(name.clone()),
                     )

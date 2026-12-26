@@ -3505,6 +3505,7 @@ impl SettingsView {
                     from_focused,
                     &colors,
                     border_for(from_bad),
+                    components::live_settings::code_font(cx),
                 ))
                 .children(hint("settings-quiet-from-hint", from_bad))
                 .child(label(t!(l, "settings-quiet-to").into_owned()))
@@ -3514,6 +3515,7 @@ impl SettingsView {
                     to_focused,
                     &colors,
                     border_for(to_bad),
+                    components::live_settings::code_font(cx),
                 ))
                 .children(hint("settings-quiet-to-hint", to_bad));
         }
@@ -3804,7 +3806,17 @@ impl SettingsView {
         };
         let dec = end(self, cx, false, dec_name);
         let inc = end(self, cx, true, inc_name);
-        stepper(dec, value.to_string(), unit, inc, &colors, subtle, sunken)
+        let font = components::live_settings::code_font(cx);
+        stepper(
+            dec,
+            value.to_string(),
+            unit,
+            inc,
+            &colors,
+            subtle,
+            sunken,
+            font,
+        )
     }
 
     /// A button for an action that cannot be undone: filled in the danger

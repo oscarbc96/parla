@@ -34,7 +34,7 @@ Reviewers look for these:
   argument: `let strength = 0.9`, `pulse(.., 0.55)`;
 - a conditional or a sum: `.opacity(if a { 0.4 } else { 1.0 })`,
   `px(16.0 * n)`;
-- a font named through a constant: `.font_family(DEFAULT_CODE_FONT)`;
+- a font named through a constant other than `DEFAULT_CODE_FONT`;
 - `.font_bold()` and the like, and `Pixels(13.0)` in place of `px(13.0)`;
 - a fraction such as `relative(0.5)`, or a token times a number;
 - a colour or a number swapped for another in the same file, since only the
@@ -49,14 +49,14 @@ The web pages and the mobile apps are outside the scan.
 | --- | --- | --- |
 | [Colours](#colours) | 12 | `colour` |
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
-| [Fonts, weights and line heights](#fonts-weights-and-line-heights) | 26 | `font` |
+| [Fonts, weights and line heights](#fonts-weights-and-line-heights) | 18 | `font` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 25 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 226 | `helper` |
 | [Metrics constants](#metrics-constants) | 347 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **760** | |
+| **Total** | **752** | |
 
 By surface:
 
@@ -148,9 +148,6 @@ reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
 
 | Where | Value | What it controls | Proposed token |
 | --- | --- | --- | --- |
-| `components/audit_log.rs:511` | `"JetBrains Mono"` | first column of the audit log | `font.family.mono` |
-| `components/audit_log.rs:514` | `"JetBrains Mono"` | third column of the audit log | `font.family.mono` |
-| `components/audit_log.rs:806` | `"JetBrains Mono"` | audit log detail | `font.family.mono` |
 | `components/badge.rs:156` | `FontWeight::BOLD` | avatar initials | `font.weight.bold` |
 | `components/message_row.rs:650` | `1.55` | message body | `line-height.message` |
 | `components/onboarding.rs:720` | `relative(1.1)` | welcome headline | `line-height.display` |
@@ -165,19 +162,10 @@ reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
 | `components/rich_text.rs:859` | `FontWeight::SEMIBOLD` | card title | `font.weight.semibold` |
 | `components/rich_text.rs:865` | `FontWeight::BOLD` | heading in a message | `font.weight.bold` |
 | `components/rich_text.rs:891` | `relative(1.6)` | code block | `line-height.code` |
-| `components/settings_controls.rs:2075` | `"JetBrains Mono"` | time field | `font.family.mono` |
-| `components/settings_controls.rs:2197` | `"JetBrains Mono"` | stepper value | `font.family.mono` |
 | `components/sign_in.rs:298` | `relative(1.5)` | sign-in side note | `line-height.body` |
 | `components/timeline_dividers.rs:44` | `FontWeight::SEMIBOLD` | day divider | `font.weight.semibold` |
 | `components/timeline_dividers.rs:94` | `FontWeight::BOLD` | New messages divider | `font.weight.bold` |
-| `settings_window/advanced_page.rs:221` | `"JetBrains Mono"` | file paths on the Advanced page | `font.family.mono` |
-| `settings_window/live_readout.rs:271` | `"JetBrains Mono"` | live numbers | `font.family.mono` |
-| `settings_window/mcp_page.rs:668` | `"JetBrains Mono"` | MCP command line | `font.family.mono` |
 | `themes/base_theme.rs:20` | `1.5` | body line height given to the Base widgets | `line-height.body` |
-
-The eight places with `"JetBrains Mono"` ignore the code font the user chose in
-Settings, not only the theme. So do two more that name it through a constant:
-[Seen by hand](#seen-by-hand).
 
 ## Shadows and rings
 
@@ -269,7 +257,6 @@ nothing else is fixed.
 | `components/typing_dots.rs:81`, `:83` | 1.0, 0.6, 0.3 | the three typing dots when still (reduced motion) and in the first frame | `opacity.typing-rest` for the last; the middle one is derived from it |
 | `components/settings_controls.rs:1490`, `:1491`, `:1493` | 0.55 | sidebar bars of the theme card preview | none: see below |
 | `components/settings_controls.rs:1501`, `:1502` | 0.4 | message bars of the theme card preview | none: see below |
-| `components/audit_log.rs:140`, `:149` | `DEFAULT_CODE_FONT` | time and tool name in the recent calls table; ignores the user's code font too | `font.family.mono` |
 | `components/audit_log.rs:446` to `:449`, `:452`, `:453` | 150, 110, 130, 110, 80 and 60 px | column widths of the audit log | `layout.audit-column-*` |
 | `components/rich_text.rs:923` | 16 px a level | indent of a list in a message | `space.6` |
 | `components/files.rs:17`, `:535`, `:546` | 360 by 240 px | largest picture or PDF preview of a file card | `layout.media-width`, `layout.media-height` |

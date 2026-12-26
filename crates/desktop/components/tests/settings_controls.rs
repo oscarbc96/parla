@@ -345,6 +345,7 @@ impl Render for Cards {
                 false,
                 &colors,
                 colors.border_strong,
+                "JetBrains Mono".into(),
             ))
             .child(notice(
                 "note",
