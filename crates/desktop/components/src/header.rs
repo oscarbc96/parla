@@ -233,6 +233,9 @@ pub struct HeaderActions {
     /// The running call's pill, at the row's right end where the pill sits in
     /// the header (see [`crate::CALL_PILL_PLACE`]).
     pub call: Option<gpui::Entity<crate::CallPill>>,
+    /// The row's width, from a host that knows it: with the pill in a narrow
+    /// row the rest makes room, so its Mute and Leave never clip.
+    pub width: Option<gpui::Pixels>,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -577,6 +580,15 @@ pub fn conversation_header(
         .as_ref()
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
+    // The room the pill leaves. Narrow: the badge, which says the call again,
+    // goes. Tight: so do the people, the star and another call's button. Beside
+    // a side panel, under the centre pane's minimum, only the name and the pill
+    // stay: the name's menu opens the rest.
+    let pill_row = actions.width.filter(|_| actions.call.is_some());
+    let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
+    let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
+    let bare = actions.title_menu.is_some()
+        && pill_row.is_some_and(|w| w < themes::metrics::LAYOUT_CENTER_MIN);
     let mut title = div()
         .flex()
         .items_center()
@@ -606,7 +618,7 @@ pub fn conversation_header(
                     .child(org),
             )
         });
-    if let Some(toggle) = actions.star.clone() {
+    if let Some(toggle) = actions.star.clone().filter(|_| !tight) {
         let id = c.id.clone();
         let label = if actions.starred {
             t!(&l, "header-unstar")
@@ -631,6 +643,8 @@ pub fn conversation_header(
         .flex_col()
         .flex_1()
         .min_w_0()
+        // Its icon and chevron: the pill's label gives way before them.
+        .when(tight, |d| d.min_w(themes::metrics::SPACE_10))
         .child(title)
         .when_some(subtitle, |d, line| {
             d.child(
@@ -684,7 +698,7 @@ pub fn conversation_header(
                 (t.drag)(e, window, cx)
             })
         })
-        .when(peer.is_some(), |d| {
+        .when(peer.is_some() && !bare, |d| {
             d.child(
                 div().debug_selector(|| "header-dm-avatar".into()).child(
                     crate::message_row::avatar_with_presence(
@@ -729,7 +743,7 @@ pub fn conversation_header(
                 .child(t!(&l, "header-read-only").into_owned()),
         );
     }
-    if let Some(n) = info.member_count {
+    if let Some(n) = info.member_count.filter(|_| !tight) {
         let (people, recent) = people_for_stack(state, c);
         let count = t!(&l, "header-members", count = n).into_owned();
         let tip = if recent {
@@ -792,7 +806,7 @@ pub fn conversation_header(
     // A live call here: the live call pill, and Join is the success
     // filled "Join" button (the board's CallInChannel header).
     let has_live_call = state.live_calls.contains_key(&c.id);
-    if has_live_call {
+    if has_live_call && !narrow {
         row = row.child(
             crate::call_card::live_pill(
                 t!(&l, "live-call-live-pill").to_uppercase(),
@@ -802,7 +816,7 @@ pub fn conversation_header(
             .debug_selector(|| "header-live-call-live".into()),
         );
     }
-    if let Some(join) = actions.live_call.clone() {
+    if let Some(join) = actions.live_call.clone().filter(|_| !tight) {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
         // A live call draws the success-filled "Join" (board
@@ -860,7 +874,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone()) {
+    if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone().filter(|_| !bare)) {
         row = row.child(guard(
             button(
                 "header-profile",
@@ -873,7 +887,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(toggle) = actions.pins.clone() {
+    if let Some(toggle) = actions.pins.clone().filter(|_| !bare) {
         let id = c.id.clone();
         let pinned = state.pins.get(&c.id).map_or(0, Vec::len);
         let label = if pinned > 0 {
@@ -909,7 +923,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(open) = actions.notify_menu.clone() {
+    if let Some(open) = actions.notify_menu.clone().filter(|_| !bare) {
         let level = state.prefs_for(&c.id).map(|p| p.level).unwrap_or_default();
         let quiet = matches!(level, domain::NotifyLevel::Nothing);
         let id = c.id.clone();
@@ -942,7 +956,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(toggle) = actions.details.clone() {
+    if let Some(toggle) = actions.details.clone().filter(|_| !bare) {
         let id = c.id.clone();
         row = row.child(guard(
             button(
@@ -956,7 +970,7 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    if let Some(open) = actions.more_menu.clone() {
+    if let Some(open) = actions.more_menu.clone().filter(|_| !bare) {
         let id = c.id.clone();
         let anchor: Anchor = Anchor::default();
         let at = anchor.clone();

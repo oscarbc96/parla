@@ -398,7 +398,7 @@ fn devices_closes_the_list_that_is_open(cx: &mut TestAppContext) {
     );
 }
 
-/// Tab does not scroll, so every device it reaches is in the picker's box.
+/// The picker scrolls only when the window is too short for its rows.
 #[gpui::test]
 fn every_device_shows_in_the_picker(cx: &mut TestAppContext) {
     let names = |kind: &str| (0..4).map(|i| format!("{kind} {i}").into()).collect();
@@ -508,6 +508,8 @@ fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
     let mut r = picking_in_a_short_window(cx);
+    // The keyboard is in use (this window binds no Tab key).
+    r.cx.simulate_keystrokes("up");
     for row in &DEVICE_ROWS[1..] {
         r.cx.update(|window, cx| window.focus_next(cx));
         r.cx.run_until_parked();
@@ -523,12 +525,12 @@ fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
         r.cx.run_until_parked();
         assert_in_the_list(&mut r, row, "down");
     }
-    // The focus moved with the arrows: Enter picks the last camera.
+    // The focus moved with the arrows: Enter picks the camera before the last.
     r.calls();
-    r.cx.simulate_keystrokes("enter");
+    r.cx.simulate_keystrokes("up enter");
     assert_eq!(
         r.calls(),
-        [CallBarEvent::PickCamera(Some("Camera 2".into()))]
+        [CallBarEvent::PickCamera(Some("Camera 1".into()))]
     );
 }
 

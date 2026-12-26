@@ -4802,6 +4802,21 @@ impl RootView {
         panel.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar)
     }
 
+    /// The centre pane's width on screen: the window's without the rail, the
+    /// sidebar and an open side panel.
+    fn pane_width(&self, window: &Window, cx: &App) -> gpui::Pixels {
+        let viewport = window.viewport_size().width;
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
+        let panel = if self.has_sized_panel() {
+            self.panel_shown(viewport, sidebar, cx)
+        } else {
+            themes::metrics::SPACE_0
+        };
+        viewport - themes::metrics::LAYOUT_RAIL - sidebar - panel
+    }
+
     /// Changes the shared panel width and saves it once.
     fn edit_panel(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PanelWidth)) {
         self.sidebar_model.update(cx, |m, cx| {
@@ -6937,6 +6952,7 @@ impl RootView {
                                 cx,
                             );
                             actions.call = components::header_call_pill(window, cx);
+                            actions.width = Some(self.pane_width(window, cx));
                             actions.canvas = chat.canvas.is_some();
                             actions.tab = if chat.files.is_some() {
                                 components::ConversationTab::Files
@@ -7072,7 +7088,7 @@ impl RootView {
     /// repaints only when the model differs); only a pill that appears or goes
     /// repaints the window, once, with the cached header rows in it.
     fn call_changed(&mut self, cx: &mut Context<Self>) {
-        if self.sync_call_pill(cx) {
+        if self.sync_call_pill(None, cx) {
             if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
                 cx.refresh_windows();
             }
@@ -7081,8 +7097,9 @@ impl RootView {
     }
 
     /// Creates, updates or drops the pill from the call manager's model. True
-    /// when it appeared or went.
-    fn sync_call_pill(&mut self, cx: &mut Context<Self>) -> bool {
+    /// when it appeared or went. `row` is the width of the header row it sits
+    /// in, known at render.
+    fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
         let call = cx.try_global::<CallManagerHandle>().and_then(|h| {
             let m = h.0.read(cx);
@@ -7090,12 +7107,23 @@ impl RootView {
         });
         match (call, &self.call_pill) {
             (Some((model, me)), Some(h)) => {
-                h.pill.update(cx, |p, cx| p.set_call(model, me, cx));
+                h.pill.update(cx, |p, cx| {
+                    p.set_call(model, me, cx);
+                    if let Some(row) = row {
+                        p.set_row(row, cx);
+                    }
+                });
                 return false;
             }
             (None, None) => return false,
             (Some((model, me)), None) => {
-                let pill = cx.new(|cx| components::CallPill::new(model, me, cx));
+                let pill = cx.new(|cx| {
+                    let mut pill = components::CallPill::new(model, me, cx);
+                    if let Some(row) = row {
+                        pill.set_row(row, cx);
+                    }
+                    pill
+                });
                 let subs = [
                     cx.subscribe(&pill, |_, _, e: &components::CallBarEvent, cx| {
                         CallManager::bar_event(e.clone(), cx)
@@ -7186,7 +7214,10 @@ impl Render for RootView {
                 .child(titlebar::column(screen.clone()))
                 .into_any_element();
         }
-        self.sync_call_pill(cx);
+        // The header row's width, where the pill sits in one.
+        let row = (components::CALL_PILL_PLACE == components::CallPillPlace::Header)
+            .then(|| self.pane_width(window, cx));
+        self.sync_call_pill(row, cx);
 
         let items = self.rail_items(cx);
         let rail_me = self.rail_self(cx);
@@ -7380,14 +7411,7 @@ impl Render for RootView {
             );
         if let Some(panel) = self.search_panel() {
             // The context pane takes only what the hits can spare.
-            let beside = if self.has_sized_panel() {
-                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
-            } else {
-                themes::metrics::SPACE_0
-            };
-            let avail =
-                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
-            let width = components::search_context_width(avail);
+            let width = components::search_context_width(self.pane_width(window, cx));
             panel.update(cx, |p, _| p.set_context_width(width));
         }
         let side: Option<AnyElement> = if self.aggregate.is_some() {

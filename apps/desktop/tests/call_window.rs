@@ -650,6 +650,14 @@ async fn mute_and_leave_never_clip_in_a_narrow_window(cx: &mut TestAppContext) {
                 seen.push(format!("{id} {:?}..{:?}", b.left(), b.right()));
             }
         }
+        // The title keeps room for its own icons.
+        if let (Some(star), Some(title)) = (
+            vcx.debug_bounds("header-star"),
+            vcx.debug_bounds("conversation-title"),
+        ) && star.right() > title.right()
+        {
+            clipped.push(format!("{at}: header-star {star:?} in {title:?}; {seen:?}"));
+        }
         for id in ["call-pill-mute", "call-pill-leave"] {
             let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
             if b.right() > row.right() || b.left() < row.left() {

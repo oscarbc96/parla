@@ -12,10 +12,13 @@
 //! [`CallBarEvent`] and repaints on a model change or, while the call is live,
 //! at most once a second through a one-shot timer.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures,
-    Global, IntoElement, KeyDownEvent, MouseButton, Render, ScrollHandle, SharedString, Task,
-    WeakEntity, Window, WindowId, div, prelude::*,
+    Global, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, ScrollHandle, SharedString,
+    Task, WeakEntity, Window, WindowId, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -81,6 +84,67 @@ pub fn header_call_pill(window: &Window, cx: &App) -> Option<Entity<CallPill>> {
         .and_then(|(_, p)| p.upgrade())
 }
 
+/// A header row `width` wide has no room for the pill beside everything else:
+/// the pill hides its avatars and the row what says the call again. It is the
+/// row of a window `LAYOUT_CALL_PILL_NARROW` wide with the default sidebar.
+pub(crate) fn header_is_narrow(width: Pixels) -> bool {
+    width < metrics::LAYOUT_CALL_PILL_NARROW - metrics::LAYOUT_RAIL - metrics::LAYOUT_SIDEBAR
+}
+
+/// A header row `width` wide has no room for the pill's whole label either: it
+/// shortens before anything else clips.
+pub(crate) fn header_is_tight(width: Pixels) -> bool {
+    width < metrics::LAYOUT_CALL_PILL_TIGHT
+}
+
+/// The bottom of a pill centred in its row at the window's top, until a paint
+/// tells the real one.
+fn resting_bottom() -> Pixels {
+    let row = match CALL_PILL_PLACE {
+        CallPillPlace::Titlebar => metrics::LAYOUT_TITLEBAR,
+        CallPillPlace::Header => metrics::LAYOUT_HEADER,
+    };
+    (row + metrics::LAYOUT_CALL_PILL_HEIGHT) / 2.0
+}
+
+/// The rows of each group of the picker: microphones, speakers, cameras.
+fn device_counts(menu: &DeviceMenuView, cameras: bool) -> [usize; 3] {
+    [
+        menu.inputs.len(),
+        menu.outputs.len(),
+        if cameras { menu.cameras.len() } else { 0 },
+    ]
+}
+
+/// The group and the place in it of the picker's row `row`.
+fn device_place(counts: [usize; 3], mut row: usize) -> Option<(usize, usize)> {
+    for (group, n) in counts.into_iter().enumerate() {
+        if row < n {
+            return Some((group, row));
+        }
+        row -= n;
+    }
+    None
+}
+
+/// The ground of a panel control and its ground under the pointer. A pressed
+/// toggle (`on`) stays pressed under it.
+fn control_grounds(
+    on: Option<bool>,
+    alert: bool,
+    colors: &themes::ThemeColors,
+    tokens: &themes::ParlaTokens,
+    error: gpui::Hsla,
+) -> (gpui::Hsla, gpui::Hsla) {
+    if alert {
+        (muted_ground(tokens), danger_soft_hover(error))
+    } else if on == Some(true) {
+        (colors.element_selected, colors.element_selected)
+    } else {
+        (tokens.bg_sunken, colors.element_hover)
+    }
+}
+
 /// The pill's panel opened or closed (a host with native views hides them
 /// while it is open).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,8 +162,12 @@ pub struct CallPill {
     open_at_down: bool,
     /// The main button.
     focus: FocusHandle,
-    /// The picker's first row, focused when the picker opens.
-    first_row: FocusHandle,
+    /// The picker's rows in order, microphones first. The first is focused
+    /// when the picker opens.
+    device_focus: Vec<FocusHandle>,
+    devices_scroll: ScrollHandle,
+    /// The row that had the focus at the last paint: a change scrolls to it.
+    device_shown: Option<usize>,
     /// The Devices button, which takes the focus back after a pick.
     devices_focus: FocusHandle,
     /// Move the focus into the picker on the next paint.
@@ -107,6 +175,11 @@ pub struct CallPill {
     /// The people list, a tab stop only while it scrolls.
     people_focus: FocusHandle,
     people_scroll: ScrollHandle,
+    /// The width of the header row the pill sits in, from a host that knows it.
+    row: Option<Pixels>,
+    /// Where the pill ends in the window, as last painted: the panel under it
+    /// has the rest of the height.
+    bottom: Rc<Cell<Pixels>>,
     /// The one-shot that repaints the time at the next whole second.
     tick: Option<Task<()>>,
     /// Tabular numerals, so the running time does not jitter (built once).
@@ -126,11 +199,15 @@ impl CallPill {
             open: false,
             open_at_down: false,
             focus: cx.focus_handle().tab_stop(true),
-            first_row: cx.focus_handle().tab_stop(true),
+            device_focus: Vec::new(),
+            devices_scroll: ScrollHandle::new(),
+            device_shown: None,
             devices_focus: cx.focus_handle().tab_stop(true),
             focus_picker: false,
             people_focus: cx.focus_handle().tab_stop(true),
             people_scroll: ScrollHandle::new(),
+            row: None,
+            bottom: Rc::new(Cell::new(resting_bottom())),
             tick: None,
             tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
             renders: 0,
@@ -149,6 +226,15 @@ impl CallPill {
             self.model = model;
             self.me = me;
             self.focus_picker = self.open && !was_picking && self.picking();
+            cx.notify();
+        }
+    }
+
+    /// Takes the width of the header row the pill sits in; repaints only when
+    /// that changes what the pill shows.
+    pub fn set_row(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        let step = |w| (header_is_narrow(w), header_is_tight(w));
+        if self.row.replace(width).map(step) != Some(step(width)) {
             cx.notify();
         }
     }
@@ -243,6 +329,76 @@ impl CallPill {
         .min(gpui::Pixels::ZERO)
         .max(-max);
         self.people_scroll.set_offset(offset);
+        true
+    }
+
+    /// Gives each row of the picker its focus handle, moves the focus into a
+    /// picker that just opened and scrolls to a row the keyboard focused.
+    fn sync_devices(&mut self, v: &CallBarLayout, window: &mut Window, cx: &mut Context<Self>) {
+        let opened = std::mem::take(&mut self.focus_picker);
+        let Some(menu) = v.devices.as_ref().filter(|d| self.open && d.open.is_some()) else {
+            self.device_shown = None;
+            return;
+        };
+        let counts = device_counts(menu, has_camera(v));
+        self.device_focus
+            .resize_with(counts.iter().sum(), || cx.focus_handle().tab_stop(true));
+        if opened && let Some(first) = self.device_focus.first() {
+            self.devices_scroll.set_offset(Default::default());
+            window.focus(first, cx);
+        }
+        let focused = self.device_focus.iter().position(|f| f.is_focused(window));
+        if focused != self.device_shown {
+            self.device_shown = focused;
+            // Not under a press, whose release would land on another row.
+            if let Some(row) = focused.filter(|_| window.last_input_was_keyboard()) {
+                self.scroll_to_device(counts, row);
+            }
+        }
+    }
+
+    /// Scrolls the picker by the least that shows its row `row`, a group's
+    /// first one with its heading.
+    fn scroll_to_device(&self, counts: [usize; 3], row: usize) {
+        let list = &self.devices_scroll;
+        let Some((group, i)) = device_place(counts, row) else {
+            return;
+        };
+        let Some(b) = list.bounds_for_item(group) else {
+            return;
+        };
+        // A group is its heading, then its rows.
+        let below = counts[group] - 1 - i;
+        let bottom = b.bottom() - metrics::LAYOUT_MENU_ROW * below as f32;
+        let top = if i == 0 {
+            b.top()
+        } else {
+            bottom - metrics::LAYOUT_MENU_ROW
+        };
+        let (view, mut offset) = (list.bounds(), list.offset());
+        if top + offset.y < view.top() {
+            offset.y = view.top() - top;
+        } else if bottom + offset.y > view.bottom() {
+            offset.y = view.bottom() - bottom;
+        }
+        list.set_offset(offset);
+    }
+
+    /// Moves the focus in the picker for a key; false for a key it does not
+    /// take.
+    fn move_in_devices(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
+        let Some(at) = self.device_focus.iter().position(|f| f.is_focused(window)) else {
+            return false;
+        };
+        let last = self.device_focus.len() - 1;
+        let to = match key {
+            "up" => at.saturating_sub(1),
+            "down" => (at + 1).min(last),
+            "home" => 0,
+            "end" => last,
+            _ => return false,
+        };
+        window.focus(&self.device_focus[to], cx);
         true
     }
 
@@ -375,8 +531,10 @@ impl CallPill {
                 .text_color(colors.text_muted)
                 .child(text)
         };
+        let speakers = menu.inputs.len();
         let group = |id: &'static str,
                      label: String,
+                     first: usize,
                      rows: &[DeviceRow],
                      pick: fn(Option<SharedString>) -> CallBarEvent| {
             let mut group = div()
@@ -390,10 +548,9 @@ impl CallPill {
             for (i, r) in rows.iter().enumerate() {
                 let device = r.device.clone();
                 let row = device_row((id, i), r, &colors);
-                let row = if (id, i) == ("call-pill-input", 0) {
-                    row.track_focus(&self.first_row)
-                } else {
-                    row.tab_stop(true).focusable()
+                let row = match self.device_focus.get(first + i) {
+                    Some(focus) => row.track_focus(focus),
+                    None => row,
                 };
                 group = group.child(on_activate(row, cx, move |this, window, cx| {
                     // The pick closes the picker and its rows go: the focus
@@ -409,17 +566,26 @@ impl CallPill {
             .debug_selector(|| "call-pill-devices-list".to_string())
             .flex()
             .flex_col()
-            // Every row shows: Tab does not scroll, so a cut-off row would
-            // take the focus unseen.
+            // The one part of the panel that gives way in a short window.
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.devices_scroll)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.move_in_devices(&e.keystroke.key, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .child(group(
                 "call-pill-input",
                 t!(l, "call-bar-device-input").into_owned(),
+                0,
                 &menu.inputs,
                 CallBarEvent::PickInput,
             ))
             .child(group(
                 "call-pill-output",
                 t!(l, "call-bar-device-output").into_owned(),
+                speakers,
                 &menu.outputs,
                 CallBarEvent::PickOutput,
             ))
@@ -427,6 +593,7 @@ impl CallPill {
                 d.child(group(
                     "call-pill-video-input",
                     t!(l, "call-bar-device-camera").into_owned(),
+                    speakers + menu.outputs.len(),
                     &menu.cameras,
                     CallBarEvent::PickCamera,
                 ))
@@ -449,13 +616,8 @@ impl CallPill {
                        alert: bool,
                        event: CallBarEvent,
                        closes: bool| {
-            let (bg, fg) = if alert {
-                (muted_ground(&tokens), error)
-            } else if on == Some(true) {
-                (colors.element_selected, colors.text)
-            } else {
-                (tokens.bg_sunken, colors.text)
-            };
+            let (bg, over) = control_grounds(on, alert, &colors, &tokens, error);
+            let fg = if alert { error } else { colors.text };
             on_activate(
                 div()
                     .id(id)
@@ -467,13 +629,7 @@ impl CallPill {
                     .h(metrics::LAYOUT_CALL_PILL_CONTROL)
                     .rounded(metrics::RADIUS_FLOATING)
                     .bg(bg)
-                    .hover(move |s| {
-                        s.bg(if alert {
-                            danger_soft_hover(error)
-                        } else {
-                            colors.element_hover
-                        })
-                    })
+                    .hover(move |s| s.bg(over))
                     .cursor_pointer()
                     .map(|d| {
                         if id == "call-pill-devices" {
@@ -508,6 +664,7 @@ impl CallPill {
         let mut row = div()
             .debug_selector(|| "call-pill-controls".to_string())
             .flex()
+            .flex_none()
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
             row = row.child(control(
@@ -585,8 +742,10 @@ impl CallPill {
         row.into_any_element()
     }
 
-    /// The panel under the pill.
-    fn panel(&self, v: &CallBarLayout, cx: &mut Context<Self>) -> AnyElement {
+    /// The panel under the pill, no taller than the window under it.
+    fn panel(&self, v: &CallBarLayout, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let room =
+            window.viewport_size().height - self.bottom.get() - metrics::SPACE_3 - metrics::SPACE_4;
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -600,6 +759,7 @@ impl CallPill {
         };
         let head = div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(metrics::SPACE_4)
             .child(
@@ -637,10 +797,7 @@ impl CallPill {
                 )
             });
         let middle = match v.devices.as_ref().filter(|d| d.open.is_some()) {
-            Some(menu) => {
-                let cameras = v.video.as_ref().is_some_and(|v| !v.camera.hidden);
-                Some(self.device_rows(menu, cameras, cx))
-            }
+            Some(menu) => Some(self.device_rows(menu, has_camera(v), cx)),
             None if self.model.people.is_empty() && self.me.is_none() => None,
             None => Some(self.people_rows(cx)),
         };
@@ -665,6 +822,7 @@ impl CallPill {
                     .items_center()
                     .justify_center()
                     .gap(metrics::SPACE_3)
+                    .flex_none()
                     .w_full()
                     .h(metrics::LAYOUT_CALL_PILL_CONTROL)
                     .rounded(metrics::RADIUS_FLOATING)
@@ -699,6 +857,7 @@ impl CallPill {
             .flex_col()
             .gap(metrics::SPACE_4)
             .w(metrics::LAYOUT_CALL_PILL_PANEL)
+            .max_h(room)
             .mt(metrics::SPACE_3)
             .p(metrics::LAYOUT_COMPACT_PAD)
             .rounded(metrics::RADIUS_LG)
@@ -715,6 +874,7 @@ impl CallPill {
             .children(note.map(|(text, color)| {
                 div()
                     .debug_selector(|| "call-pill-note".to_string())
+                    .flex_none()
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(color)
                     .child(text)
@@ -726,15 +886,18 @@ impl CallPill {
     }
 }
 
+/// The picker lists the cameras: the call has a camera button.
+fn has_camera(v: &CallBarLayout) -> bool {
+    v.video.as_ref().is_some_and(|v| !v.camera.hidden)
+}
+
 impl Render for CallPill {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         self.sync_tick(cx);
-        if std::mem::take(&mut self.focus_picker) && self.open && self.picking() {
-            window.focus(&self.first_row, cx);
-        }
         let v = call_bar_layout(&self.model, cx);
-        let panel = self.open.then(|| self.panel(&v, cx));
+        self.sync_devices(&v, window, cx);
+        let panel = self.open.then(|| self.panel(&v, window, cx));
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -761,7 +924,12 @@ impl Render for CallPill {
         // This user keeps the last avatar, whoever else is hidden.
         let total = self.model.people.len() + usize::from(self.me.is_some());
         let others = MAX_PILL_AVATARS - usize::from(self.me.is_some());
-        let narrow = window.viewport_size().width < metrics::LAYOUT_CALL_PILL_NARROW;
+        let narrow = match self.row {
+            Some(row) => header_is_narrow(row),
+            None => window.viewport_size().width < metrics::LAYOUT_CALL_PILL_NARROW,
+        };
+        let tight = self.row.is_some_and(header_is_tight);
+        let bottom = self.bottom.clone();
         let avatars = (total > 0 && !narrow).then(|| {
             let faces = self.model.people.iter().take(others).chain(&self.me);
             let more = total.saturating_sub(MAX_PILL_AVATARS);
@@ -791,6 +959,7 @@ impl Render for CallPill {
             .track_focus(&self.focus)
             .flex()
             .flex_none()
+            .when(tight, |d| d.flex_shrink_1().min_w_0())
             .items_center()
             .gap(metrics::SPACE_4)
             .h(metrics::LAYOUT_CALL_PILL_BUTTON)
@@ -815,6 +984,13 @@ impl Render for CallPill {
                 div()
                     .debug_selector(|| "call-pill-time".to_string())
                     .flex_none()
+                    .when(tight, |d| {
+                        d.flex_shrink_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                    })
                     .font_features(self.tabular.clone())
                     .child(time),
             )
@@ -917,6 +1093,7 @@ impl Render for CallPill {
             .relative()
             .flex()
             .flex_none()
+            .when(tight, |d| d.flex_shrink_1().min_w_0())
             .items_center()
             .gap(metrics::SPACE_2)
             .h(metrics::LAYOUT_CALL_PILL_HEIGHT)
@@ -945,9 +1122,54 @@ impl Render for CallPill {
                 }
                 cx.stop_propagation();
             }))
+            .child(
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, _, _| bottom.set(bounds.bottom()),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .child(main)
             .children(mute)
             .children(leave)
             .children(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn a_pressed_toggle_stays_pressed_under_the_pointer(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            themes::init_default(cx);
+            let theme = cx.theme();
+            let (colors, tokens) = (theme.colors(), parla_tokens(theme));
+            let error = theme.status().error;
+            let grounds = |on, alert| control_grounds(on, alert, colors, &tokens, error);
+            let (rest, over) = grounds(Some(true), false);
+            assert_eq!(
+                (rest, over),
+                (colors.element_selected, colors.element_selected)
+            );
+            let (rest, over) = grounds(Some(false), false);
+            assert_eq!((rest, over), (tokens.bg_sunken, colors.element_hover));
+            assert_eq!(grounds(None, true).1, danger_soft_hover(error));
+        });
+    }
+
+    #[test]
+    fn a_row_of_the_picker_is_found_in_its_group() {
+        let counts = [2, 1, 3];
+        assert_eq!(device_place(counts, 0), Some((0, 0)));
+        assert_eq!(device_place(counts, 2), Some((1, 0)));
+        assert_eq!(device_place(counts, 5), Some((2, 2)));
+        assert_eq!(device_place(counts, 6), None);
+        // A call without cameras.
+        assert_eq!(device_place([1, 1, 0], 2), None);
     }
 }

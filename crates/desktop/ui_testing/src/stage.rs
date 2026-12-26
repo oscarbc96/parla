@@ -1725,6 +1725,15 @@ impl Render for Stage {
                 }
                 let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
+                // The app tells the pill its header row's width too.
+                let pane_w =
+                    window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+                if components::CALL_PILL_PLACE == components::CallPillPlace::Header
+                    && session.read(cx).full_header
+                    && let Some(pill) = &call_pill
+                {
+                    pill.update(cx, |p, cx| p.set_row(pane_w, cx));
+                }
                 let header = chrome.as_ref().and_then(|_| {
                     let s = session.read(cx);
                     let c = s.state().conversations.get(open)?;
@@ -1732,6 +1741,7 @@ impl Render for Stage {
                     let full = s.full_header;
                     // As in the app: no Join for the call this user is in.
                     let in_call = full && components::live_call_action(s, open, cx).is_none();
+                    let row_w = full.then_some(pane_w);
                     Some(components::conversation_header(
                         s,
                         s.state(),
@@ -1793,6 +1803,7 @@ impl Render for Stage {
                                 inset: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
                                 drag: std::rc::Rc::new(|_, _, _| {}),
                             }),
+                            width: row_w,
                             call: call_pill.clone().filter(|_| {
                                 components::CALL_PILL_PLACE == components::CallPillPlace::Header
                             }),

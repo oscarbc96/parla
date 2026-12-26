@@ -512,6 +512,9 @@ pub const LAYOUT_CALL_PILL_CONTROL: Pixels = px(36.0);
 /// Token `layout.call-pill-narrow`.
 pub const LAYOUT_CALL_PILL_NARROW: Pixels = px(1000.0);
 
+/// Token `layout.call-pill-tight`.
+pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(520.0);
+
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);
 

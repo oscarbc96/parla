@@ -53,10 +53,10 @@ The web pages and the mobile apps are outside the scan.
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 25 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 226 | `helper` |
-| [Metrics constants](#metrics-constants) | 353 | `token` |
+| [Metrics constants](#metrics-constants) | 354 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **766** | |
+| **Total** | **767** | |
 
 By surface:
 
@@ -102,9 +102,9 @@ fill, at fixed strengths (`themes/accent.rs:77` and `:90`): proposed
 | `app_core/titlebar.rs:119` | `0.08` | ground of the title bar buttons | `parla.titlebar_control_background` |
 | `app_core/titlebar.rs:136` | `0.45` | disabled title bar button | `opacity.disabled` |
 | `components/aggregate_views/later.rs:281` | `0.6` | a saved item marked done | `opacity.done` |
-| `components/call_bar.rs:515` | `0.24` | hover of the soft red controls: Leave, and the call pill's | `parla.danger_soft_hover` |
+| `components/call_bar.rs:522` | `0.24` | hover of the soft red controls: Leave, and the call pill's | `parla.danger_soft_hover` |
 | `components/call_bar.rs:509` | `0.16` | ground of the call bar's mark and of the call pill | `parla.call_mark_background` |
-| `components/call_bar.rs:521` | `0.9` | hover of the solid Leave button, the call pill's too | `parla.danger_hover` |
+| `components/call_bar.rs:528` | `0.9` | hover of the solid Leave button, the call pill's too | `parla.danger_hover` |
 | `components/call_mini.rs:182` | `0.24` | hover of the soft Leave button, mini window | `parla.danger_soft_hover` |
 | `components/call_mini.rs:340` | `0.9` | hover of the solid Leave button, mini window | `parla.danger_hover` |
 | `components/catch_up.rs:264` | `0.5` | Regenerate while busy | `opacity.disabled` |
@@ -114,7 +114,7 @@ fill, at fixed strengths (`themes/accent.rs:77` and `:90`): proposed
 | `components/controls.rs:114` | `0.5` | fill and border of every disabled control | `opacity.disabled` |
 | `components/files_tab.rs:613` | `0.5` | text of a deleted file's row | `opacity.disabled` |
 | `components/files_tab.rs:626` | `0.5` | thumbnail of a deleted file | `opacity.disabled` |
-| `components/header.rs:814` | `0.9` | hover of the Join button in the header | `parla.success_hover` |
+| `components/header.rs:831` | `0.9` | hover of the Join button in the header | `parla.success_hover` |
 | `components/live_call_bar.rs:317` | `0.9` | hover of Join on the live call bar | `parla.success_hover` |
 | `components/profile_panel.rs:834` | `0.5` | blocked item of the picture menu | `opacity.disabled` |
 | `components/rail.rs:295` | `0.45` | workspace shown by another main window | `opacity.elsewhere` |
@@ -188,7 +188,7 @@ theme. The rings take their colour from the theme, but their width is fixed.
 | --- | --- | --- |
 | `shadow.2xl` | 2 | `app/media_viewer.rs:1029` render, `app/media_viewer/pdf.rs:405` pdf_element |
 | `shadow.lg` | 25 | `app/code_viewer.rs:1721` render, `app/crash_dialog.rs:79` render, `app/update_banner.rs:261` update_ready_card, `components/clip.rs:1220` render_clip, `components/composer.rs:5102` render_popup, `components/composer.rs:5692` render_slash_menu, `components/composer.rs:6205` render_snippet_offer, `components/composer.rs:8051` popover_frame, `components/emoji_picker.rs:973` render, `components/picker.rs:367` render, `components/controls.rs` floating, `components/plugin_install.rs:458` manifest, `components/plugin_install.rs:695` render, `components/region_overlay.rs:794` render, `components/ring_banner.rs:75` ring_banner, `components/saved_view.rs:1091` render_due_menu, `components/scheduled_view.rs:901` edit_card, `components/share_picker.rs:694` share_picker, `components/share_picker.rs:790` pill, `components/shortcuts_sheet.rs:368` render, `components/timeline.rs:3450` actions_menu, `components/timeline.rs:4848` render_date_menu, `components/toast_stack.rs:470` render, `components/tour.rs:373` coach, `plugin_runtime/safe_mode.rs:289` render |
-| `shadow.md` | 28 | `app/popout.rs:650` thread_header, `components/aggregate_views.rs:1060` workspace_chip, `components/app_form.rs:500` render, `components/call_bar.rs:1918` render, `components/call_bar.rs:1924` render, `components/channel_admin.rs:56` frame, `components/channel_details.rs:1148` member_menu_view, `components/clip.rs:1835` speed_control, `components/composer.rs:6086` render_snippet_offer, `components/onboarding.rs:628` render, `components/profile_editor.rs:453` render, `components/profile_panel.rs:773` picture_menu_list, `components/reminders_view.rs:968` edit_card, `components/reminders_view.rs:1172` snooze_menu, `components/scheduled_view.rs:1110` edit_card, `components/settings_controls.rs:709` select_list, `components/settings_controls.rs:1669` slider, `components/sidebar.rs:200` render, `components/sidebar.rs:2862` overlay, `components/status_dialog.rs:450` expiry_menu, `components/status_dialog.rs:820` render, `components/submenu.rs:82` menu_panel, `components/text_input/code_label.rs:326` code_label, `components/timeline.rs:3223` hover_bar, `components/video_stage.rs:970` layout_toggle_button, `components/video_stage.rs:1027` screen_controls, `settings_window/lib.rs:3178` preview_aside, `settings_window/theme_editor_page.rs:886` theme_editor_preview |
+| `shadow.md` | 28 | `app/popout.rs:650` thread_header, `components/aggregate_views.rs:1060` workspace_chip, `components/app_form.rs:500` render, `components/call_bar.rs:2098` render, `components/call_bar.rs:2104` render, `components/channel_admin.rs:56` frame, `components/channel_details.rs:1148` member_menu_view, `components/clip.rs:1835` speed_control, `components/composer.rs:6086` render_snippet_offer, `components/onboarding.rs:628` render, `components/profile_editor.rs:453` render, `components/profile_panel.rs:773` picture_menu_list, `components/reminders_view.rs:968` edit_card, `components/reminders_view.rs:1172` snooze_menu, `components/scheduled_view.rs:1110` edit_card, `components/settings_controls.rs:709` select_list, `components/settings_controls.rs:1669` slider, `components/sidebar.rs:200` render, `components/sidebar.rs:2862` overlay, `components/status_dialog.rs:450` expiry_menu, `components/status_dialog.rs:820` render, `components/submenu.rs:82` menu_panel, `components/text_input/code_label.rs:326` code_label, `components/timeline.rs:3223` hover_bar, `components/video_stage.rs:970` layout_toggle_button, `components/video_stage.rs:1027` screen_controls, `settings_window/lib.rs:3178` preview_aside, `settings_window/theme_editor_page.rs:886` theme_editor_preview |
 | `shadow.ring` | 21 | `app/media_viewer.rs:145` ring, `components/call_card.rs:245` render_call, `components/channel_admin.rs:332` visibility_card, `components/clip.rs:1980` bar, `components/composer/recorder.rs:396` render_recording, `components/controls.rs:24` ring, `components/emoji_picker.rs:683` grid_cell, `components/emoji_picker.rs:927` render, `components/emoji_picker.rs:934` render, `components/message_row.rs:321` avatar_with_presence_shared, `components/reminders_view.rs:1509` render, `components/search_panel.rs:1468` render, `components/search_panel.rs:1555` render, `components/settings_controls.rs:344` choice_card_with_art, `components/settings_controls.rs:604` sound_tile, `components/settings_controls.rs:1793` accent_swatch, `components/settings_controls.rs:1800` accent_swatch, `components/settings_controls.rs:1840` accent_ring, `components/settings_controls.rs:1965` radio_card, `components/timeline.rs:4441` render_item, `components/workspace_picker.rs:361` render |
 | `shadow.sm` | 7 | `components/composer.rs:7400` render, `components/composer/recorder.rs:363` card_frame, `components/composer/recorder.rs:496` render_recording, `components/reminders_view.rs:1678` render, `components/settings_controls.rs:67` switch, `components/settings_controls.rs:221` segment_frame, `components/tour.rs:560` render |
 
@@ -231,11 +231,11 @@ spacing helpers map to the scale below.
 | --- | --- | --- |
 | `border.width.accent` | 1 | `components/tour.rs:603` render |
 | `border.width.quote` | 1 | `components/search_panel.rs:1956` render_preview |
-| `border.width.strong` | 33 | `app/code_viewer.rs:1638` render, `app/media_viewer.rs:1164` render, `components/aggregate_views.rs:972` tabs, `components/call_bar.rs:1408` render, `components/call_card.rs:280` render_call, `components/call_mini.rs:205` render, `components/channel_details.rs:1037` member_row, `components/channel_details.rs:1762` tab_button, `components/emoji_picker.rs:798` render, `components/header.rs:743` conversation_header, `components/header.rs:986` conversation_header, `components/keycap.rs:95` kbd, `components/keycap.rs:244` capped_row, `components/live_call_bar.rs:245` render, `components/load_state.rs:40` ring, `components/load_state.rs:49` ring, `components/plugin_view.rs:896` tabs, `components/plugin_view.rs:1041` code, `components/rail.rs:311` workspace_entry, `components/rail.rs:408` workspace_entry, `components/rail.rs:437` workspace_entry, `components/rail.rs:683` render_rail, `components/rich_text.rs:915` render_node, `components/ring_banner.rs:42` ring_banner, `components/search_panel.rs:1704` render, `components/sidebar.rs:410` presence_dot, `components/sidebar.rs:798` quick_link_tone, `components/sidebar.rs:805` quick_link_tone, `components/sidebar.rs:1927` render_rows, `components/text_input/code_label.rs:130` search_field, `components/timeline.rs:5037` render_intro, `components/video_stage.rs:561` tile_element, `settings_window/keymap_page.rs:624` keymap_page |
+| `border.width.strong` | 33 | `app/code_viewer.rs:1638` render, `app/media_viewer.rs:1164` render, `components/aggregate_views.rs:972` tabs, `components/call_bar.rs:533` speaking_ring, `components/call_card.rs:280` render_call, `components/call_mini.rs:205` render, `components/channel_details.rs:1037` member_row, `components/channel_details.rs:1762` tab_button, `components/emoji_picker.rs:798` render, `components/header.rs:760` conversation_header, `components/header.rs:1004` conversation_header, `components/keycap.rs:95` kbd, `components/keycap.rs:244` capped_row, `components/live_call_bar.rs:245` render, `components/load_state.rs:40` ring, `components/load_state.rs:49` ring, `components/plugin_view.rs:896` tabs, `components/plugin_view.rs:1041` code, `components/rail.rs:311` workspace_entry, `components/rail.rs:408` workspace_entry, `components/rail.rs:437` workspace_entry, `components/rail.rs:683` render_rail, `components/rich_text.rs:915` render_node, `components/ring_banner.rs:42` ring_banner, `components/search_panel.rs:1704` render, `components/sidebar.rs:410` presence_dot, `components/sidebar.rs:798` quick_link_tone, `components/sidebar.rs:805` quick_link_tone, `components/sidebar.rs:1927` render_rows, `components/text_input/code_label.rs:130` search_field, `components/timeline.rs:5037` render_intro, `components/video_stage.rs:561` tile_element, `settings_window/keymap_page.rs:624` keymap_page |
 | `font.size.lg` | 1 | `components/rich_text.rs:866` render_node |
 | `font.size.sm` | 8 | `components/composer/recorder.rs:651` render_failure, `components/composer/recorder.rs:763` render_review, `components/composer/recorder.rs:798` render_review, `components/message_row.rs:623` status_glyph, `components/profile_panel.rs:1190` render, `components/profile_panel.rs:1246` render, `components/reminders_view.rs:1284` render, `components/rich_text.rs:890` render_node |
 | `font.size.xs` | 32 | `components/aggregate_views.rs:870` button, `components/bookmarks_bar.rs:432` render, `components/call_card.rs:228` render_call, `components/clip.rs:1082` player_sized, `components/clip.rs:1103` audio_player, `components/composer.rs:7439` render, `components/composer.rs:7814` render, `components/composer.rs:7844` render, `components/composer/recorder.rs:437` render_recording, `components/composer/recorder.rs:484` render_recording, `components/composer/recorder.rs:518` render_recording, `components/composer/recorder.rs:779` render_review, `components/files.rs:278` shell, `components/profile_panel.rs:922` row, `components/profile_panel.rs:1286` render, `components/profile_panel.rs:1295` render, `components/reactions.rs:35` render, `components/reminders_view.rs:1017` edit_card, `components/reminders_view.rs:1026` edit_card, `components/reminders_view.rs:1723` render, `components/reminders_view.rs:1832` render, `components/rich_text.rs:951` render_node, `components/rich_text.rs:965` render_node, `components/saved_view.rs:942` render, `components/sidebar.rs:2096` render_rows, `components/sidebar.rs:2109` render_rows, `components/sidebar.rs:2613` render, `components/status_dialog.rs:717` render, `components/timeline.rs:4342` render_item, `components/timeline.rs:5257` render_footer, `components/timeline.rs:5459` render, `media/element.rs:110` placeholder |
-| `radius.full` | 54 | `app/media_viewer.rs:1056` render, `app/media_viewer.rs:1100` render, `app/update_banner.rs:63` update_banner, `app/update_banner.rs:70` update_banner, `components/aggregate_views.rs:1306` render, `components/aggregate_views.rs:1401` render, `components/aggregate_views/activity.rs:170` activity_row, `components/aggregate_views/later.rs:230` later_aside, `components/call_bar.rs:1388` render, `components/call_card.rs:177` live_pill, `components/channel_details.rs:1036` member_row, `components/channel_details.rs:1784` tab_button, `components/clip.rs:1218` render_clip, `components/clip.rs:1314` render_audio_clip, `components/clip.rs:1978` bar, `components/composer.rs:1837` render_presend, `components/composer.rs:5773` render_slash_menu, `components/composer/recorder.rs:394` render_recording, `components/composer/recorder.rs:728` render_review, `components/emoji_picker.rs:921` render, `components/live_call_bar.rs:244` render, `components/live_call_bar.rs:271` render, `components/onboarding.rs:909` render, `components/onboarding.rs:988` render, `components/onboarding.rs:1012` render, `components/onboarding.rs:1402` sign_in_aside, `components/onboarding.rs:1673` render, `components/onboarding.rs:1744` render, `components/onboarding.rs:1751` render, `components/onboarding.rs:1964` stepper_with, `components/profile_panel.rs:1221` render, `components/rail.rs:407` workspace_entry, `components/rail.rs:436` workspace_entry, `components/rail.rs:479` workspace_entry, `components/rail.rs:498` workspace_entry, `components/reactions.rs:123` pills_row, `components/reactions.rs:164` pills_row, `components/ring_banner.rs:128` ring_banner, `components/search_panel.rs:1688` render, `components/sidebar.rs:406` presence_dot, `components/sidebar.rs:2133` render_rows, `components/sidebar.rs:2438` render, `components/sidebar.rs:2657` render, `components/sign_in.rs:757` render, `components/sign_in.rs:789` render, `components/tour.rs:286` coach, `components/tour.rs:389` coach, `components/tour.rs:556` render, `components/typing_dots.rs:61` dots, `components/video_stage.rs:573` tile_element, `components/video_stage.rs:594` tile_element, `components/video_stage.rs:617` tile_element, `components/workspace_picker.rs:273` chip, `components/workspace_picker.rs:467` render |
+| `radius.full` | 54 | `app/media_viewer.rs:1056` render, `app/media_viewer.rs:1100` render, `app/update_banner.rs:63` update_banner, `app/update_banner.rs:70` update_banner, `components/aggregate_views.rs:1306` render, `components/aggregate_views.rs:1401` render, `components/aggregate_views/activity.rs:170` activity_row, `components/aggregate_views/later.rs:230` later_aside, `components/call_bar.rs:1588` render, `components/call_card.rs:177` live_pill, `components/channel_details.rs:1036` member_row, `components/channel_details.rs:1784` tab_button, `components/clip.rs:1218` render_clip, `components/clip.rs:1314` render_audio_clip, `components/clip.rs:1978` bar, `components/composer.rs:1837` render_presend, `components/composer.rs:5773` render_slash_menu, `components/composer/recorder.rs:394` render_recording, `components/composer/recorder.rs:728` render_review, `components/emoji_picker.rs:921` render, `components/live_call_bar.rs:244` render, `components/live_call_bar.rs:271` render, `components/onboarding.rs:909` render, `components/onboarding.rs:988` render, `components/onboarding.rs:1012` render, `components/onboarding.rs:1402` sign_in_aside, `components/onboarding.rs:1673` render, `components/onboarding.rs:1744` render, `components/onboarding.rs:1751` render, `components/onboarding.rs:1964` stepper_with, `components/profile_panel.rs:1221` render, `components/rail.rs:407` workspace_entry, `components/rail.rs:436` workspace_entry, `components/rail.rs:479` workspace_entry, `components/rail.rs:498` workspace_entry, `components/reactions.rs:123` pills_row, `components/reactions.rs:164` pills_row, `components/ring_banner.rs:128` ring_banner, `components/search_panel.rs:1688` render, `components/sidebar.rs:406` presence_dot, `components/sidebar.rs:2133` render_rows, `components/sidebar.rs:2438` render, `components/sidebar.rs:2657` render, `components/sign_in.rs:757` render, `components/sign_in.rs:789` render, `components/tour.rs:286` coach, `components/tour.rs:389` coach, `components/tour.rs:556` render, `components/typing_dots.rs:61` dots, `components/video_stage.rs:573` tile_element, `components/video_stage.rs:594` tile_element, `components/video_stage.rs:617` tile_element, `components/workspace_picker.rs:273` chip, `components/workspace_picker.rs:467` render |
 | `radius.lg` | 1 | `components/rail.rs:564` aggregate_entries |
 | `radius.md` | 2 | `components/files.rs:274` shell, `components/reactions.rs:34` render |
 | `radius.sm` | 4 | `components/composer.rs:5129` render_popup, `components/composer.rs:6962` render_toolbar, `components/composer.rs:8098` action_button, `components/rail.rs:465` workspace_entry |
@@ -526,185 +526,186 @@ crates apps` lists them.
 | 507 | `LAYOUT_CALL_PILL_ROW` | 40 px | Token `layout.call-pill-row`. |
 | 510 | `LAYOUT_CALL_PILL_CONTROL` | 36 px | Token `layout.call-pill-control`. |
 | 513 | `LAYOUT_CALL_PILL_NARROW` | 1000 px | Token `layout.call-pill-narrow`. |
-| 498 | `LAYOUT_DIALOG_MD` | 520 px | Token `layout.dialog-md`. |
-| 501 | `LAYOUT_DIALOG_STATUS` | 500 px | Token `layout.dialog-status`. |
-| 504 | `LAYOUT_DIALOG_LG` | 560 px | Token `layout.dialog-lg`. |
-| 507 | `LAYOUT_FIELD_LG` | 44 px | Token `layout.field-lg`. |
-| 510 | `LAYOUT_PROFILE_COVER` | 200 px | Token `layout.profile-cover`. |
-| 513 | `LAYOUT_SIGN_IN_WIDTH` | 560 px | Token `layout.sign-in-width`. |
-| 516 | `LAYOUT_SIGN_IN_CONTENT_MAX` | 560 px | Token `layout.sign-in-content-max`. |
-| 519 | `LAYOUT_SIGN_IN_HEIGHT` | 640 px | Token `layout.sign-in-height`. |
-| 522 | `LAYOUT_WINDOW_WIDTH` | 1100 px | Token `layout.window-width`. |
-| 525 | `LAYOUT_WINDOW_HEIGHT` | 700 px | Token `layout.window-height`. |
-| 528 | `LAYOUT_WINDOW_POPOUT_HEIGHT` | 700 px | Token `layout.window-popout-height`. |
-| 531 | `LAYOUT_WINDOW_POPOUT_WIDTH` | 900 px | Token `layout.window-popout-width`. |
-| 534 | `LAYOUT_WINDOW_PLUGIN_WIDTH` | 1200 px | Token `layout.window-plugin-width`. |
-| 537 | `LAYOUT_WINDOW_PLUGIN_HEIGHT` | 800 px | Token `layout.window-plugin-height`. |
-| 540 | `LAYOUT_WINDOW_ABOUT_WIDTH` | 560 px | Token `layout.window-about-width`. |
-| 543 | `LAYOUT_WINDOW_ABOUT_HEIGHT` | 640 px | Token `layout.window-about-height`. |
-| 546 | `LAYOUT_WINDOW_AUDIT_WIDTH` | 980 px | Token `layout.window-audit-width`. |
-| 549 | `LAYOUT_WINDOW_AUDIT_HEIGHT` | 560 px | Token `layout.window-audit-height`. |
-| 552 | `LAYOUT_WINDOW_SETTINGS_WIDTH` | 1120 px | Token `layout.window-settings-width`. |
-| 555 | `LAYOUT_WINDOW_SETTINGS_HEIGHT` | 760 px | Token `layout.window-settings-height`. |
-| 558 | `LAYOUT_WINDOW_SETTINGS_MIN_WIDTH` | 760 px | Token `layout.window-settings-min-width`. |
-| 561 | `LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT` | 520 px | Token `layout.window-settings-min-height`. |
-| 564 | `LAYOUT_SETTINGS_HEADER` | 48 px | Token `layout.settings-header`. |
-| 567 | `LAYOUT_SETTINGS_NAV` | 220 px | Token `layout.settings-nav`. |
-| 570 | `LAYOUT_SETTINGS_LABEL` | 200 px | Token `layout.settings-label`. |
-| 573 | `LAYOUT_SETTINGS_ROW_LABEL_MIN` | 160 px | Token `layout.settings-row-label-min`. |
-| 576 | `LAYOUT_SETTINGS_NOTIFY_COLUMN` | 168 px | Token `layout.settings-notify-column`. |
-| 579 | `LAYOUT_SETTINGS_SOUND_NAME` | 80 px | Token `layout.settings-sound-name`. |
-| 582 | `LAYOUT_SETTINGS_CONTENT_MAX` | 560 px | Token `layout.settings-content-max`. |
-| 585 | `LAYOUT_SETTINGS_INSET` | 10 px | Token `layout.settings-inset`. |
-| 588 | `LAYOUT_SEGMENT_PAD` | 3 px | Token `layout.segment-pad`. |
-| 591 | `LAYOUT_SETTINGS_SEARCH_WIDTH` | 360 px | Token `layout.settings-search-width`. |
-| 594 | `LAYOUT_SETTINGS_SEARCH_HEIGHT` | 30 px | Token `layout.settings-search-height`. |
-| 597 | `LAYOUT_SETTINGS_SECTION_PAD` | 18 px | Token `layout.settings-section-pad`. |
-| 600 | `LAYOUT_SETTINGS_PREVIEW` | 260 px | Token `layout.settings-preview`. |
-| 603 | `LAYOUT_SETTINGS_PREVIEW_WINDOW` | 300 px | Token `layout.settings-preview-window`. |
-| 606 | `LAYOUT_SETTINGS_PREVIEW_SIDEBAR` | 92 px | Token `layout.settings-preview-sidebar`. |
-| 609 | `LAYOUT_THEME_EDITOR_GROUPS` | 168 px | Token `layout.theme-editor-groups`. |
-| 612 | `LAYOUT_THEME_EDITOR_ASIDE` | 330 px | Token `layout.theme-editor-aside`. |
-| 615 | `LAYOUT_THEME_EDITOR_PREVIEW` | 190 px | Token `layout.theme-editor-preview`. |
-| 618 | `LAYOUT_THEME_EDITOR_HEX` | 112 px | Token `layout.theme-editor-hex`. |
-| 621 | `LAYOUT_THEME_EDITOR_CONTRAST` | 92 px | Token `layout.theme-editor-contrast`. |
-| 624 | `LAYOUT_PLUGIN_BROWSER_NAV` | 240 px | Token `layout.plugin-browser-nav`. |
-| 627 | `LAYOUT_PLUGIN_CARD_MIN` | 288 px | Token `layout.plugin-card-min`. |
-| 630 | `LAYOUT_PLUGIN_CARD_TILE` | 40 px | Token `layout.plugin-card-tile`. |
-| 633 | `LAYOUT_SETTINGS_SLIDER_WIDTH` | 180 px | Token `layout.settings-slider-width`. |
-| 636 | `LAYOUT_SETTINGS_MENU_STRIP` | 22 px | Token `layout.settings-menu-strip`. |
-| 639 | `LAYOUT_SETTINGS_KEYMAP_TABLE_MAX` | 440 px | Token `layout.settings-keymap-table-max`. |
-| 642 | `LAYOUT_THEME_CARD_HEIGHT` | 108 px | Token `layout.theme-card-height`. |
-| 645 | `LAYOUT_SWITCH_WIDTH` | 34 px | Token `layout.switch-width`. |
-| 648 | `LAYOUT_DAY_TILE` | 30 px | Token `layout.day-tile`. |
-| 651 | `LAYOUT_STEPPER_VALUE` | 56 px | Token `layout.stepper-value`. |
-| 654 | `LAYOUT_STATUS_PILL` | 22 px | Token `layout.status-pill`. |
-| 657 | `LAYOUT_THEME_CARD_WIDTH` | 150 px | Token `layout.theme-card-width`. |
-| 660 | `LAYOUT_THEME_PREVIEW_HEIGHT` | 72 px | Token `layout.theme-preview-height`. |
-| 663 | `LAYOUT_THEME_PREVIEW_SIDEBAR` | 34 px | Token `layout.theme-preview-sidebar`. |
-| 666 | `LAYOUT_DENSITY_CARD_WIDTH` | 200 px | Token `layout.density-card-width`. |
-| 669 | `LAYOUT_TIME_FIELD_WIDTH` | 72 px | Token `layout.time-field-width`. |
-| 672 | `LAYOUT_EDIT_BORDER` | 1.5 px | Token `layout.edit-border`. |
-| 675 | `LAYOUT_SCHEDULED_TIME` | 76 px | Token `layout.scheduled-time`. |
-| 678 | `LAYOUT_WINDOW_CONFIRM_MIN_WIDTH` | 480 px | Token `layout.window-confirm-min-width`. |
-| 681 | `LAYOUT_WINDOW_CONFIRM_MIN_HEIGHT` | 320 px | Token `layout.window-confirm-min-height`. |
-| 684 | `LAYOUT_WINDOW_CONFIRM_HEIGHT` | 520 px | Token `layout.window-confirm-height`. |
-| 687 | `LAYOUT_CONFIRM_LABEL` | 110 px | Token `layout.confirm-label`. |
-| 690 | `LAYOUT_SIGNATURE_BAR` | 3 px | Token `layout.signature-bar`. |
-| 693 | `LAYOUT_CARD_STRIPE` | 3 px | Token `layout.card-stripe`. |
-| 696 | `LAYOUT_LOAD_STATE_HEIGHT` | 240 px | Token `layout.load-state-height`. |
-| 699 | `LAYOUT_STEPPER_SEGMENT` | 18 px | Token `layout.stepper-segment`. |
-| 702 | `LAYOUT_STEPPER_SEGMENT_ACTIVE` | 28 px | Token `layout.stepper-segment-active`. |
-| 705 | `LAYOUT_CODE_CELL_W` | 40 px | Token `layout.code-cell-width`. |
-| 708 | `LAYOUT_CODE_CELL_H` | 48 px | Token `layout.code-cell-height`. |
-| 711 | `LAYOUT_CODE_DASH_W` | 8 px | Token `layout.code-dash-width`. |
-| 714 | `LAYOUT_CODE_DASH_H` | 2 px | Token `layout.code-dash-height`. |
-| 718 | `LAYOUT_COMPACT_PAD` | 14 px | Token `layout.compact-pad`: padding of a compact surface (a provider card, a workspace row and the onboarding footer). |
-| 722 | `LAYOUT_INLINE_GAP` | 14 px | Token `layout.inline-gap`: between an icon or logo and its text, and between a workspace row's parts. |
-| 726 | `LAYOUT_TIGHT_GAP` | 10 px | Token `layout.tight-gap`: between a control and its hint, a card's head and its chips, or the rows of a short list. |
-| 729 | `LAYOUT_WELCOME_INSET` | 72 px | Token `layout.welcome-inset`. |
-| 732 | `LAYOUT_WELCOME_INSET_END` | 56 px | Token `layout.welcome-inset-end`. |
-| 735 | `LAYOUT_WELCOME_GAP` | 28 px | Token `layout.welcome-gap`. |
-| 738 | `LAYOUT_WELCOME_CARD_PAD` | 28 px | Token `layout.welcome-card-pad`. |
-| 741 | `LAYOUT_WELCOME_CARD_GAP` | 22 px | Token `layout.welcome-card-gap`. |
-| 744 | `LAYOUT_WELCOME_SIGNATURE_WIDTH` | 96 px | Token `layout.welcome-signature-width`. |
-| 747 | `LAYOUT_BUTTON_LG` | 44 px | Token `layout.button-lg`. |
-| 750 | `LAYOUT_WORKSPACE_LOGO` | 44 px | Token `layout.workspace-logo`. |
-| 753 | `LAYOUT_SELECTION_HALO` | 3 px | Token `layout.selection-halo`. |
-| 756 | `LAYOUT_FIRST_SYNC_WIDTH` | 600 px | Token `layout.first-sync-width`. |
-| 759 | `LAYOUT_SYNC_STEP_ICON` | 28 px | Token `layout.sync-step-icon`. |
-| 762 | `LAYOUT_SYNC_LOGO` | 52 px | Token `layout.sync-logo`. |
-| 765 | `LAYOUT_TOUR_SPOTLIGHT_HEIGHT` | 240 px | Token `layout.tour-spotlight-height`. |
-| 768 | `LAYOUT_TOUR_RADIUS` | 14 px | Token `layout.tour-radius`. |
-| 771 | `LAYOUT_TOUR_CARET` | 14 px | Token `layout.tour-caret`. |
-| 774 | `LAYOUT_TOUR_DOT` | 7 px | Token `layout.tour-dot`. |
-| 777 | `LAYOUT_TOUR_DOT_ACTIVE` | 18 px | Token `layout.tour-dot-active`. |
-| 780 | `LAYOUT_COACH_PAD` | 18 px | Token `layout.coach-pad`. |
-| 783 | `LAYOUT_COACH_PAD_BOTTOM` | 14 px | Token `layout.coach-pad-bottom`. |
-| 786 | `LAYOUT_COACH_WIDTH` | 340 px | Token `layout.coach-width`. |
-| 789 | `LAYOUT_COACH_HEIGHT` | 200 px | Token `layout.coach-height`. |
-| 792 | `EASING_STANDARD` | [0.2, 0.0, 0.0, 1.0] | Token `motion.easing.standard`: the control points of a cubic Bezier. |
-| 795 | `EASING_EXIT` | [0.4, 0.0, 1.0, 1.0] | Token `motion.easing.exit`: the control points of a cubic Bezier. |
-| 798 | `EASING_POP` | [0.34, 1.56, 0.64, 1.0] | Token `motion.easing.pop`: ease out with a small overshoot, for scale only. |
-| 822 | `DURATION_FAST` | 120 ms | Token `motion.duration.fast`. |
-| 825 | `DURATION_BASE` | 180 ms | Token `motion.duration.base`. |
-| 828 | `DURATION_SLOW` | 260 ms | Token `motion.duration.slow`. |
-| 831 | `DURATION_FEEDBACK` | 1500 ms | Token `motion.duration.feedback`. |
-| 834 | `DURATION_SPINNER_DELAY` | 150 ms | Token `motion.duration.spinner-delay`. |
-| 837 | `DURATION_SPINNER_TURN` | 1000 ms | Token `motion.duration.spinner-turn`. |
-| 840 | `DURATION_TYPING_PULSE` | 1200 ms | Token `motion.duration.typing-pulse`. |
-| 843 | `LAYOUT_SWITCHER_WIDTH` | 640 px | Token `layout.switcher-width`. |
-| 846 | `LAYOUT_SHEET_WIDTH` | 960 px | Token `layout.sheet-width`. |
-| 849 | `LAYOUT_SHEET_SEARCH` | 260 px | Token `layout.sheet-search`. |
-| 852 | `LAYOUT_SWITCHER_TOP` | 120 px | Token `layout.switcher-top`. |
-| 855 | `LAYOUT_SWITCHER_INPUT_HEIGHT` | 56 px | Token `layout.switcher-input-height`. |
-| 858 | `LAYOUT_POPOUT_HEADER` | 52 px | Token `layout.popout-header`. |
-| 861 | `LAYOUT_COLUMN_WIDE` | 160 px | Token `layout.column-wide`. |
-| 864 | `LAYOUT_CENTER_MIN` | 400 px | Token `layout.center-min`. |
-| 867 | `LAYOUT_WINDOW_MIN_WIDTH` | 800 px | Token `layout.window-min-width`. |
-| 870 | `LAYOUT_WINDOW_MIN_HEIGHT` | 480 px | Token `layout.window-min-height`. |
-| 873 | `LAYOUT_SIGN_IN_MIN_WIDTH` | 440 px | Token `layout.sign-in-min-width`. |
-| 876 | `LAYOUT_SIGN_IN_MIN_HEIGHT` | 520 px | Token `layout.sign-in-min-height`. |
-| 879 | `LAYOUT_WINDOW_MEDIA_WIDTH` | 1200 px | Token `layout.window-media-width`. |
-| 882 | `LAYOUT_WINDOW_MEDIA_HEIGHT` | 800 px | Token `layout.window-media-height`. |
-| 885 | `LAYOUT_WINDOW_MEDIA_MIN_WIDTH` | 640 px | Token `layout.window-media-min-width`. |
-| 888 | `LAYOUT_WINDOW_MEDIA_MIN_HEIGHT` | 480 px | Token `layout.window-media-min-height`. |
-| 891 | `LAYOUT_MEDIA_VIEWER_HEADER` | 52 px | Token `layout.media-viewer-header`. |
-| 894 | `LAYOUT_MEDIA_VIEWER_FOOTER` | 76 px | Token `layout.media-viewer-footer`. |
-| 897 | `LAYOUT_MEDIA_VIEWER_THUMB_WIDTH` | 64 px | Token `layout.media-viewer-thumb-width`. |
-| 900 | `LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT` | 44 px | Token `layout.media-viewer-thumb-height`. |
-| 903 | `LAYOUT_MEDIA_VIEWER_NAV` | 44 px | Token `layout.media-viewer-nav`. |
-| 906 | `LAYOUT_MEDIA_VIEWER_ZOOM_LABEL` | 44 px | Token `layout.media-viewer-zoom-label`. |
-| 909 | `LAYOUT_MEDIA_VIEWER_META` | 180 px | Token `layout.media-viewer-meta`. |
-| 912 | `LAYOUT_MEDIA_VIEWER_CARD` | 320 px | Token `layout.media-viewer-card`. |
-| 915 | `LAYOUT_CODE_VIEWER_TOOLBAR` | 40 px | Token `layout.code-viewer-toolbar`. |
-| 918 | `LAYOUT_CODE_VIEWER_LINE` | 21 px | Token `layout.code-viewer-line`. |
-| 921 | `LAYOUT_CODE_VIEWER_GUTTER` | 52 px | Token `layout.code-viewer-gutter`. |
-| 924 | `LAYOUT_CODE_VIEWER_STATUS` | 28 px | Token `layout.code-viewer-status`. |
-| 927 | `LAYOUT_CODE_VIEWER_FIND_INPUT` | 160 px | Token `layout.code-viewer-find-input`. |
-| 930 | `LAYOUT_CODE_VIEWER_FIND_COUNT` | 64 px | Token `layout.code-viewer-find-count`. |
-| 933 | `LAYOUT_CODE_VIEWER_NARROW` | 880 px | Token `layout.code-viewer-narrow`. |
-| 936 | `LAYOUT_WINDOW_ABOUT_MIN_WIDTH` | 440 px | Token `layout.window-about-min-width`. |
-| 939 | `LAYOUT_WINDOW_ABOUT_MIN_HEIGHT` | 480 px | Token `layout.window-about-min-height`. |
-| 942 | `LAYOUT_WINDOW_POPOUT_MIN_WIDTH` | 480 px | Token `layout.window-popout-min-width`. |
-| 945 | `LAYOUT_WINDOW_POPOUT_MIN_HEIGHT` | 400 px | Token `layout.window-popout-min-height`. |
-| 948 | `LAYOUT_WINDOW_AUDIT_MIN_WIDTH` | 640 px | Token `layout.window-audit-min-width`. |
-| 951 | `LAYOUT_WINDOW_AUDIT_MIN_HEIGHT` | 400 px | Token `layout.window-audit-min-height`. |
-| 954 | `LAYOUT_WINDOW_ASK_WIDTH` | 1040 px | Token `layout.window-ask-width`. |
-| 957 | `LAYOUT_WINDOW_ASK_HEIGHT` | 720 px | Token `layout.window-ask-height`. |
-| 960 | `LAYOUT_WINDOW_ASK_MIN_WIDTH` | 720 px | Token `layout.window-ask-min-width`. |
-| 963 | `LAYOUT_WINDOW_ASK_MIN_HEIGHT` | 440 px | Token `layout.window-ask-min-height`. |
-| 966 | `LAYOUT_ASK_HISTORY` | 240 px | Token `layout.ask-history`. |
-| 969 | `LAYOUT_ASK_COLUMN` | 720 px | Token `layout.ask-column`. |
-| 972 | `LAYOUT_COLLECTION_COLUMN` | 920 px | Token `layout.collection-column`. |
-| 975 | `LAYOUT_CODE_HEAD` | 36 px | Token `layout.code-head`. |
-| 978 | `LAYOUT_CODE_MAX_W` | 760 px | Token `layout.code-max-w`. |
-| 981 | `LAYOUT_CANVAS_MAX_W` | 720 px | Token `layout.canvas-max-w`. |
-| 984 | `LAYOUT_CLIP_VOLUME` | 64 px | Token `layout.clip-volume`. |
-| 987 | `SHARE_POPUP_HEIGHT` | 0.4 | Token `share.popup-height`. |
-| 990 | `LAYOUT_SLASH_ROW` | 34 px | Token `layout.slash-row`. |
-| 993 | `LAYOUT_UPLOAD_CHIP` | 236 px | Token `layout.upload-chip`. |
-| 996 | `LAYOUT_FILE_BADGE_WIDTH` | 34 px | Token `layout.file-badge-width`. |
-| 999 | `LAYOUT_FILE_BADGE_HEIGHT` | 38 px | Token `layout.file-badge-height`. |
-| 1002 | `LAYOUT_EMOJI_PICKER` | 352 px | Token `layout.emoji-picker`. |
-| 1005 | `LAYOUT_EMOJI_CELL` | 34 px | Token `layout.emoji-cell`. |
-| 1008 | `LAYOUT_ICON_TILE` | 30 px | Token `layout.icon-tile`. |
-| 1011 | `LAYOUT_SKIN_SWATCH` | 18 px | Token `layout.skin-swatch`. |
-| 1014 | `LAYOUT_EMOJI_PREVIEW` | 26 px | Token `layout.emoji-preview`. |
-| 1017 | `LAYOUT_CELL_RING` | 1.5 px | Token `layout.cell-ring`. |
-| 1020 | `LAYOUT_CLIP_WIDTH` | 480 px | Token `layout.clip-width`. |
-| 1023 | `LAYOUT_CLIP_HEIGHT` | 270 px | Token `layout.clip-height`. |
-| 1026 | `LAYOUT_CLIP_THUMB_WIDTH` | 168 px | Token `layout.clip-thumb-width`. |
-| 1029 | `LAYOUT_CLIP_THUMB_HEIGHT` | 96 px | Token `layout.clip-thumb-height`. |
-| 1032 | `LAYOUT_REC_DOT` | 10 px | Token `layout.rec-dot`. |
-| 1035 | `LAYOUT_WAVE_BAR` | 3 px | Token `layout.wave-bar`. |
-| 1038 | `LAYOUT_CODE_GUTTER` | 40 px | Token `layout.code-gutter`. |
-| 1041 | `LAYOUT_SKELETON_IMAGE_WIDTH` | 140 px | Token `layout.skeleton-image-width`. |
-| 1044 | `LAYOUT_SKELETON_IMAGE_HEIGHT` | 90 px | Token `layout.skeleton-image-height`. |
-| 1047 | `LAYOUT_CODE_FADE` | 56 px | Token `layout.code-fade`. |
-| 1050 | `LAYOUT_LIST_COLUMN_W` | 176 px | Token `layout.list-column-w`. |
-| 1053 | `LAYOUT_LIST_FILTER_W` | 264 px | Token `layout.list-filter-w`. |
-| 1056 | `LAYOUT_PASTE_PREVIEW_H` | 128 px | Token `layout.paste-preview-h`. |
-| 1059 | `LAYOUT_DIALOG_PLUGIN_INSTALL` | 600 px | Token `layout.dialog-plugin-install`. |
-| 1062 | `LAYOUT_PLUGIN_MANIFEST` | 380 px | Token `layout.plugin-manifest`. |
-| 1065 | `LAYOUT_PLUGIN_INSTALL_ICON` | 52 px | Token `layout.plugin-install-icon`. |
+| 516 | `LAYOUT_CALL_PILL_TIGHT` | 520 px | Token `layout.call-pill-tight`. |
+| 519 | `LAYOUT_DIALOG_MD` | 520 px | Token `layout.dialog-md`. |
+| 522 | `LAYOUT_DIALOG_STATUS` | 500 px | Token `layout.dialog-status`. |
+| 525 | `LAYOUT_DIALOG_LG` | 560 px | Token `layout.dialog-lg`. |
+| 528 | `LAYOUT_FIELD_LG` | 44 px | Token `layout.field-lg`. |
+| 531 | `LAYOUT_PROFILE_COVER` | 200 px | Token `layout.profile-cover`. |
+| 534 | `LAYOUT_SIGN_IN_WIDTH` | 560 px | Token `layout.sign-in-width`. |
+| 537 | `LAYOUT_SIGN_IN_CONTENT_MAX` | 560 px | Token `layout.sign-in-content-max`. |
+| 540 | `LAYOUT_SIGN_IN_HEIGHT` | 640 px | Token `layout.sign-in-height`. |
+| 543 | `LAYOUT_WINDOW_WIDTH` | 1100 px | Token `layout.window-width`. |
+| 546 | `LAYOUT_WINDOW_HEIGHT` | 700 px | Token `layout.window-height`. |
+| 549 | `LAYOUT_WINDOW_POPOUT_HEIGHT` | 700 px | Token `layout.window-popout-height`. |
+| 552 | `LAYOUT_WINDOW_POPOUT_WIDTH` | 900 px | Token `layout.window-popout-width`. |
+| 555 | `LAYOUT_WINDOW_PLUGIN_WIDTH` | 1200 px | Token `layout.window-plugin-width`. |
+| 558 | `LAYOUT_WINDOW_PLUGIN_HEIGHT` | 800 px | Token `layout.window-plugin-height`. |
+| 561 | `LAYOUT_WINDOW_ABOUT_WIDTH` | 560 px | Token `layout.window-about-width`. |
+| 564 | `LAYOUT_WINDOW_ABOUT_HEIGHT` | 640 px | Token `layout.window-about-height`. |
+| 567 | `LAYOUT_WINDOW_AUDIT_WIDTH` | 980 px | Token `layout.window-audit-width`. |
+| 570 | `LAYOUT_WINDOW_AUDIT_HEIGHT` | 560 px | Token `layout.window-audit-height`. |
+| 573 | `LAYOUT_WINDOW_SETTINGS_WIDTH` | 1120 px | Token `layout.window-settings-width`. |
+| 576 | `LAYOUT_WINDOW_SETTINGS_HEIGHT` | 760 px | Token `layout.window-settings-height`. |
+| 579 | `LAYOUT_WINDOW_SETTINGS_MIN_WIDTH` | 760 px | Token `layout.window-settings-min-width`. |
+| 582 | `LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT` | 520 px | Token `layout.window-settings-min-height`. |
+| 585 | `LAYOUT_SETTINGS_HEADER` | 48 px | Token `layout.settings-header`. |
+| 588 | `LAYOUT_SETTINGS_NAV` | 220 px | Token `layout.settings-nav`. |
+| 591 | `LAYOUT_SETTINGS_LABEL` | 200 px | Token `layout.settings-label`. |
+| 594 | `LAYOUT_SETTINGS_ROW_LABEL_MIN` | 160 px | Token `layout.settings-row-label-min`. |
+| 597 | `LAYOUT_SETTINGS_NOTIFY_COLUMN` | 168 px | Token `layout.settings-notify-column`. |
+| 600 | `LAYOUT_SETTINGS_SOUND_NAME` | 80 px | Token `layout.settings-sound-name`. |
+| 603 | `LAYOUT_SETTINGS_CONTENT_MAX` | 560 px | Token `layout.settings-content-max`. |
+| 606 | `LAYOUT_SETTINGS_INSET` | 10 px | Token `layout.settings-inset`. |
+| 609 | `LAYOUT_SEGMENT_PAD` | 3 px | Token `layout.segment-pad`. |
+| 612 | `LAYOUT_SETTINGS_SEARCH_WIDTH` | 360 px | Token `layout.settings-search-width`. |
+| 615 | `LAYOUT_SETTINGS_SEARCH_HEIGHT` | 30 px | Token `layout.settings-search-height`. |
+| 618 | `LAYOUT_SETTINGS_SECTION_PAD` | 18 px | Token `layout.settings-section-pad`. |
+| 621 | `LAYOUT_SETTINGS_PREVIEW` | 260 px | Token `layout.settings-preview`. |
+| 624 | `LAYOUT_SETTINGS_PREVIEW_WINDOW` | 300 px | Token `layout.settings-preview-window`. |
+| 627 | `LAYOUT_SETTINGS_PREVIEW_SIDEBAR` | 92 px | Token `layout.settings-preview-sidebar`. |
+| 630 | `LAYOUT_THEME_EDITOR_GROUPS` | 168 px | Token `layout.theme-editor-groups`. |
+| 633 | `LAYOUT_THEME_EDITOR_ASIDE` | 330 px | Token `layout.theme-editor-aside`. |
+| 636 | `LAYOUT_THEME_EDITOR_PREVIEW` | 190 px | Token `layout.theme-editor-preview`. |
+| 639 | `LAYOUT_THEME_EDITOR_HEX` | 112 px | Token `layout.theme-editor-hex`. |
+| 642 | `LAYOUT_THEME_EDITOR_CONTRAST` | 92 px | Token `layout.theme-editor-contrast`. |
+| 645 | `LAYOUT_PLUGIN_BROWSER_NAV` | 240 px | Token `layout.plugin-browser-nav`. |
+| 648 | `LAYOUT_PLUGIN_CARD_MIN` | 288 px | Token `layout.plugin-card-min`. |
+| 651 | `LAYOUT_PLUGIN_CARD_TILE` | 40 px | Token `layout.plugin-card-tile`. |
+| 654 | `LAYOUT_SETTINGS_SLIDER_WIDTH` | 180 px | Token `layout.settings-slider-width`. |
+| 657 | `LAYOUT_SETTINGS_MENU_STRIP` | 22 px | Token `layout.settings-menu-strip`. |
+| 660 | `LAYOUT_SETTINGS_KEYMAP_TABLE_MAX` | 440 px | Token `layout.settings-keymap-table-max`. |
+| 663 | `LAYOUT_THEME_CARD_HEIGHT` | 108 px | Token `layout.theme-card-height`. |
+| 666 | `LAYOUT_SWITCH_WIDTH` | 34 px | Token `layout.switch-width`. |
+| 669 | `LAYOUT_DAY_TILE` | 30 px | Token `layout.day-tile`. |
+| 672 | `LAYOUT_STEPPER_VALUE` | 56 px | Token `layout.stepper-value`. |
+| 675 | `LAYOUT_STATUS_PILL` | 22 px | Token `layout.status-pill`. |
+| 678 | `LAYOUT_THEME_CARD_WIDTH` | 150 px | Token `layout.theme-card-width`. |
+| 681 | `LAYOUT_THEME_PREVIEW_HEIGHT` | 72 px | Token `layout.theme-preview-height`. |
+| 684 | `LAYOUT_THEME_PREVIEW_SIDEBAR` | 34 px | Token `layout.theme-preview-sidebar`. |
+| 687 | `LAYOUT_DENSITY_CARD_WIDTH` | 200 px | Token `layout.density-card-width`. |
+| 690 | `LAYOUT_TIME_FIELD_WIDTH` | 72 px | Token `layout.time-field-width`. |
+| 693 | `LAYOUT_EDIT_BORDER` | 1.5 px | Token `layout.edit-border`. |
+| 696 | `LAYOUT_SCHEDULED_TIME` | 76 px | Token `layout.scheduled-time`. |
+| 699 | `LAYOUT_WINDOW_CONFIRM_MIN_WIDTH` | 480 px | Token `layout.window-confirm-min-width`. |
+| 702 | `LAYOUT_WINDOW_CONFIRM_MIN_HEIGHT` | 320 px | Token `layout.window-confirm-min-height`. |
+| 705 | `LAYOUT_WINDOW_CONFIRM_HEIGHT` | 520 px | Token `layout.window-confirm-height`. |
+| 708 | `LAYOUT_CONFIRM_LABEL` | 110 px | Token `layout.confirm-label`. |
+| 711 | `LAYOUT_SIGNATURE_BAR` | 3 px | Token `layout.signature-bar`. |
+| 714 | `LAYOUT_CARD_STRIPE` | 3 px | Token `layout.card-stripe`. |
+| 717 | `LAYOUT_LOAD_STATE_HEIGHT` | 240 px | Token `layout.load-state-height`. |
+| 720 | `LAYOUT_STEPPER_SEGMENT` | 18 px | Token `layout.stepper-segment`. |
+| 723 | `LAYOUT_STEPPER_SEGMENT_ACTIVE` | 28 px | Token `layout.stepper-segment-active`. |
+| 726 | `LAYOUT_CODE_CELL_W` | 40 px | Token `layout.code-cell-width`. |
+| 729 | `LAYOUT_CODE_CELL_H` | 48 px | Token `layout.code-cell-height`. |
+| 732 | `LAYOUT_CODE_DASH_W` | 8 px | Token `layout.code-dash-width`. |
+| 735 | `LAYOUT_CODE_DASH_H` | 2 px | Token `layout.code-dash-height`. |
+| 739 | `LAYOUT_COMPACT_PAD` | 14 px | Token `layout.compact-pad`: padding of a compact surface (a provider card, a workspace row and the onboarding footer). |
+| 743 | `LAYOUT_INLINE_GAP` | 14 px | Token `layout.inline-gap`: between an icon or logo and its text, and between a workspace row's parts. |
+| 747 | `LAYOUT_TIGHT_GAP` | 10 px | Token `layout.tight-gap`: between a control and its hint, a card's head and its chips, or the rows of a short list. |
+| 750 | `LAYOUT_WELCOME_INSET` | 72 px | Token `layout.welcome-inset`. |
+| 753 | `LAYOUT_WELCOME_INSET_END` | 56 px | Token `layout.welcome-inset-end`. |
+| 756 | `LAYOUT_WELCOME_GAP` | 28 px | Token `layout.welcome-gap`. |
+| 759 | `LAYOUT_WELCOME_CARD_PAD` | 28 px | Token `layout.welcome-card-pad`. |
+| 762 | `LAYOUT_WELCOME_CARD_GAP` | 22 px | Token `layout.welcome-card-gap`. |
+| 765 | `LAYOUT_WELCOME_SIGNATURE_WIDTH` | 96 px | Token `layout.welcome-signature-width`. |
+| 768 | `LAYOUT_BUTTON_LG` | 44 px | Token `layout.button-lg`. |
+| 771 | `LAYOUT_WORKSPACE_LOGO` | 44 px | Token `layout.workspace-logo`. |
+| 774 | `LAYOUT_SELECTION_HALO` | 3 px | Token `layout.selection-halo`. |
+| 777 | `LAYOUT_FIRST_SYNC_WIDTH` | 600 px | Token `layout.first-sync-width`. |
+| 780 | `LAYOUT_SYNC_STEP_ICON` | 28 px | Token `layout.sync-step-icon`. |
+| 783 | `LAYOUT_SYNC_LOGO` | 52 px | Token `layout.sync-logo`. |
+| 786 | `LAYOUT_TOUR_SPOTLIGHT_HEIGHT` | 240 px | Token `layout.tour-spotlight-height`. |
+| 789 | `LAYOUT_TOUR_RADIUS` | 14 px | Token `layout.tour-radius`. |
+| 792 | `LAYOUT_TOUR_CARET` | 14 px | Token `layout.tour-caret`. |
+| 795 | `LAYOUT_TOUR_DOT` | 7 px | Token `layout.tour-dot`. |
+| 798 | `LAYOUT_TOUR_DOT_ACTIVE` | 18 px | Token `layout.tour-dot-active`. |
+| 801 | `LAYOUT_COACH_PAD` | 18 px | Token `layout.coach-pad`. |
+| 804 | `LAYOUT_COACH_PAD_BOTTOM` | 14 px | Token `layout.coach-pad-bottom`. |
+| 807 | `LAYOUT_COACH_WIDTH` | 340 px | Token `layout.coach-width`. |
+| 810 | `LAYOUT_COACH_HEIGHT` | 200 px | Token `layout.coach-height`. |
+| 813 | `EASING_STANDARD` | [0.2, 0.0, 0.0, 1.0] | Token `motion.easing.standard`: the control points of a cubic Bezier. |
+| 816 | `EASING_EXIT` | [0.4, 0.0, 1.0, 1.0] | Token `motion.easing.exit`: the control points of a cubic Bezier. |
+| 819 | `EASING_POP` | [0.34, 1.56, 0.64, 1.0] | Token `motion.easing.pop`: ease out with a small overshoot, for scale only. |
+| 843 | `DURATION_FAST` | 120 ms | Token `motion.duration.fast`. |
+| 846 | `DURATION_BASE` | 180 ms | Token `motion.duration.base`. |
+| 849 | `DURATION_SLOW` | 260 ms | Token `motion.duration.slow`. |
+| 852 | `DURATION_FEEDBACK` | 1500 ms | Token `motion.duration.feedback`. |
+| 855 | `DURATION_SPINNER_DELAY` | 150 ms | Token `motion.duration.spinner-delay`. |
+| 858 | `DURATION_SPINNER_TURN` | 1000 ms | Token `motion.duration.spinner-turn`. |
+| 861 | `DURATION_TYPING_PULSE` | 1200 ms | Token `motion.duration.typing-pulse`. |
+| 864 | `LAYOUT_SWITCHER_WIDTH` | 640 px | Token `layout.switcher-width`. |
+| 867 | `LAYOUT_SHEET_WIDTH` | 960 px | Token `layout.sheet-width`. |
+| 870 | `LAYOUT_SHEET_SEARCH` | 260 px | Token `layout.sheet-search`. |
+| 873 | `LAYOUT_SWITCHER_TOP` | 120 px | Token `layout.switcher-top`. |
+| 876 | `LAYOUT_SWITCHER_INPUT_HEIGHT` | 56 px | Token `layout.switcher-input-height`. |
+| 879 | `LAYOUT_POPOUT_HEADER` | 52 px | Token `layout.popout-header`. |
+| 882 | `LAYOUT_COLUMN_WIDE` | 160 px | Token `layout.column-wide`. |
+| 885 | `LAYOUT_CENTER_MIN` | 400 px | Token `layout.center-min`. |
+| 888 | `LAYOUT_WINDOW_MIN_WIDTH` | 800 px | Token `layout.window-min-width`. |
+| 891 | `LAYOUT_WINDOW_MIN_HEIGHT` | 480 px | Token `layout.window-min-height`. |
+| 894 | `LAYOUT_SIGN_IN_MIN_WIDTH` | 440 px | Token `layout.sign-in-min-width`. |
+| 897 | `LAYOUT_SIGN_IN_MIN_HEIGHT` | 520 px | Token `layout.sign-in-min-height`. |
+| 900 | `LAYOUT_WINDOW_MEDIA_WIDTH` | 1200 px | Token `layout.window-media-width`. |
+| 903 | `LAYOUT_WINDOW_MEDIA_HEIGHT` | 800 px | Token `layout.window-media-height`. |
+| 906 | `LAYOUT_WINDOW_MEDIA_MIN_WIDTH` | 640 px | Token `layout.window-media-min-width`. |
+| 909 | `LAYOUT_WINDOW_MEDIA_MIN_HEIGHT` | 480 px | Token `layout.window-media-min-height`. |
+| 912 | `LAYOUT_MEDIA_VIEWER_HEADER` | 52 px | Token `layout.media-viewer-header`. |
+| 915 | `LAYOUT_MEDIA_VIEWER_FOOTER` | 76 px | Token `layout.media-viewer-footer`. |
+| 918 | `LAYOUT_MEDIA_VIEWER_THUMB_WIDTH` | 64 px | Token `layout.media-viewer-thumb-width`. |
+| 921 | `LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT` | 44 px | Token `layout.media-viewer-thumb-height`. |
+| 924 | `LAYOUT_MEDIA_VIEWER_NAV` | 44 px | Token `layout.media-viewer-nav`. |
+| 927 | `LAYOUT_MEDIA_VIEWER_ZOOM_LABEL` | 44 px | Token `layout.media-viewer-zoom-label`. |
+| 930 | `LAYOUT_MEDIA_VIEWER_META` | 180 px | Token `layout.media-viewer-meta`. |
+| 933 | `LAYOUT_MEDIA_VIEWER_CARD` | 320 px | Token `layout.media-viewer-card`. |
+| 936 | `LAYOUT_CODE_VIEWER_TOOLBAR` | 40 px | Token `layout.code-viewer-toolbar`. |
+| 939 | `LAYOUT_CODE_VIEWER_LINE` | 21 px | Token `layout.code-viewer-line`. |
+| 942 | `LAYOUT_CODE_VIEWER_GUTTER` | 52 px | Token `layout.code-viewer-gutter`. |
+| 945 | `LAYOUT_CODE_VIEWER_STATUS` | 28 px | Token `layout.code-viewer-status`. |
+| 948 | `LAYOUT_CODE_VIEWER_FIND_INPUT` | 160 px | Token `layout.code-viewer-find-input`. |
+| 951 | `LAYOUT_CODE_VIEWER_FIND_COUNT` | 64 px | Token `layout.code-viewer-find-count`. |
+| 954 | `LAYOUT_CODE_VIEWER_NARROW` | 880 px | Token `layout.code-viewer-narrow`. |
+| 957 | `LAYOUT_WINDOW_ABOUT_MIN_WIDTH` | 440 px | Token `layout.window-about-min-width`. |
+| 960 | `LAYOUT_WINDOW_ABOUT_MIN_HEIGHT` | 480 px | Token `layout.window-about-min-height`. |
+| 963 | `LAYOUT_WINDOW_POPOUT_MIN_WIDTH` | 480 px | Token `layout.window-popout-min-width`. |
+| 966 | `LAYOUT_WINDOW_POPOUT_MIN_HEIGHT` | 400 px | Token `layout.window-popout-min-height`. |
+| 969 | `LAYOUT_WINDOW_AUDIT_MIN_WIDTH` | 640 px | Token `layout.window-audit-min-width`. |
+| 972 | `LAYOUT_WINDOW_AUDIT_MIN_HEIGHT` | 400 px | Token `layout.window-audit-min-height`. |
+| 975 | `LAYOUT_WINDOW_ASK_WIDTH` | 1040 px | Token `layout.window-ask-width`. |
+| 978 | `LAYOUT_WINDOW_ASK_HEIGHT` | 720 px | Token `layout.window-ask-height`. |
+| 981 | `LAYOUT_WINDOW_ASK_MIN_WIDTH` | 720 px | Token `layout.window-ask-min-width`. |
+| 984 | `LAYOUT_WINDOW_ASK_MIN_HEIGHT` | 440 px | Token `layout.window-ask-min-height`. |
+| 987 | `LAYOUT_ASK_HISTORY` | 240 px | Token `layout.ask-history`. |
+| 990 | `LAYOUT_ASK_COLUMN` | 720 px | Token `layout.ask-column`. |
+| 993 | `LAYOUT_COLLECTION_COLUMN` | 920 px | Token `layout.collection-column`. |
+| 996 | `LAYOUT_CODE_HEAD` | 36 px | Token `layout.code-head`. |
+| 999 | `LAYOUT_CODE_MAX_W` | 760 px | Token `layout.code-max-w`. |
+| 1002 | `LAYOUT_CANVAS_MAX_W` | 720 px | Token `layout.canvas-max-w`. |
+| 1005 | `LAYOUT_CLIP_VOLUME` | 64 px | Token `layout.clip-volume`. |
+| 1008 | `SHARE_POPUP_HEIGHT` | 0.4 | Token `share.popup-height`. |
+| 1011 | `LAYOUT_SLASH_ROW` | 34 px | Token `layout.slash-row`. |
+| 1014 | `LAYOUT_UPLOAD_CHIP` | 236 px | Token `layout.upload-chip`. |
+| 1017 | `LAYOUT_FILE_BADGE_WIDTH` | 34 px | Token `layout.file-badge-width`. |
+| 1020 | `LAYOUT_FILE_BADGE_HEIGHT` | 38 px | Token `layout.file-badge-height`. |
+| 1023 | `LAYOUT_EMOJI_PICKER` | 352 px | Token `layout.emoji-picker`. |
+| 1026 | `LAYOUT_EMOJI_CELL` | 34 px | Token `layout.emoji-cell`. |
+| 1029 | `LAYOUT_ICON_TILE` | 30 px | Token `layout.icon-tile`. |
+| 1032 | `LAYOUT_SKIN_SWATCH` | 18 px | Token `layout.skin-swatch`. |
+| 1035 | `LAYOUT_EMOJI_PREVIEW` | 26 px | Token `layout.emoji-preview`. |
+| 1038 | `LAYOUT_CELL_RING` | 1.5 px | Token `layout.cell-ring`. |
+| 1041 | `LAYOUT_CLIP_WIDTH` | 480 px | Token `layout.clip-width`. |
+| 1044 | `LAYOUT_CLIP_HEIGHT` | 270 px | Token `layout.clip-height`. |
+| 1047 | `LAYOUT_CLIP_THUMB_WIDTH` | 168 px | Token `layout.clip-thumb-width`. |
+| 1050 | `LAYOUT_CLIP_THUMB_HEIGHT` | 96 px | Token `layout.clip-thumb-height`. |
+| 1053 | `LAYOUT_REC_DOT` | 10 px | Token `layout.rec-dot`. |
+| 1056 | `LAYOUT_WAVE_BAR` | 3 px | Token `layout.wave-bar`. |
+| 1059 | `LAYOUT_CODE_GUTTER` | 40 px | Token `layout.code-gutter`. |
+| 1062 | `LAYOUT_SKELETON_IMAGE_WIDTH` | 140 px | Token `layout.skeleton-image-width`. |
+| 1065 | `LAYOUT_SKELETON_IMAGE_HEIGHT` | 90 px | Token `layout.skeleton-image-height`. |
+| 1068 | `LAYOUT_CODE_FADE` | 56 px | Token `layout.code-fade`. |
+| 1071 | `LAYOUT_LIST_COLUMN_W` | 176 px | Token `layout.list-column-w`. |
+| 1074 | `LAYOUT_LIST_FILTER_W` | 264 px | Token `layout.list-filter-w`. |
+| 1077 | `LAYOUT_PASTE_PREVIEW_H` | 128 px | Token `layout.paste-preview-h`. |
+| 1080 | `LAYOUT_DIALOG_PLUGIN_INSTALL` | 600 px | Token `layout.dialog-plugin-install`. |
+| 1083 | `LAYOUT_PLUGIN_MANIFEST` | 380 px | Token `layout.plugin-manifest`. |
+| 1086 | `LAYOUT_PLUGIN_INSTALL_ICON` | 52 px | Token `layout.plugin-install-icon`. |
