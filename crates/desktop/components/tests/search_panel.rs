@@ -939,3 +939,244 @@ fn context_lines_by_one_author_have_unique_accessibility_ids(cx: &mut TestAppCon
         .count();
     assert_eq!(avatars, 3, "one avatar node per context line");
 }
+
+#[cfg(target_os = "macos")]
+const MOD: &str = "cmd";
+#[cfg(not(target_os = "macos"))]
+const MOD: &str = "ctrl";
+
+fn pills(vcx: &mut VisualTestContext) -> usize {
+    [
+        "search-pill-0",
+        "search-pill-1",
+        "search-pill-2",
+        "search-pill-3",
+        "search-pill-4",
+        "search-pill-5",
+        "search-pill-6",
+        "search-pill-7",
+    ]
+    .into_iter()
+    .take_while(|s| vcx.debug_bounds(s).is_some())
+    .count()
+}
+
+fn typed<'a>(
+    cx: &'a mut TestAppContext,
+    text: &str,
+) -> (Entity<SearchPanel<Src>>, &'a mut VisualTestContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    vcx.run_until_parked();
+    vcx.simulate_input(text);
+    vcx.run_until_parked();
+    (view, vcx)
+}
+
+fn set<'a>(
+    cx: &'a mut TestAppContext,
+    query: &str,
+) -> (Entity<SearchPanel<Src>>, &'a mut VisualTestContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query(query, cx));
+    vcx.run_until_parked();
+    (view, vcx)
+}
+
+fn keys(vcx: &mut VisualTestContext, keys: &str) {
+    vcx.simulate_keystrokes(keys);
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_filter_followed_by_a_space_becomes_a_pill(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "deploy in:#general from:@ana from:@bruno ");
+    assert_eq!(pills(vcx), 3);
+    assert_eq!(
+        query(&view, vcx).trim(),
+        "in:#general from:@ana from:@bruno deploy"
+    );
+}
+
+#[gpui::test]
+fn every_operator_becomes_a_pill(cx: &mut TestAppContext) {
+    let (_view, vcx) = set(
+        cx,
+        "to:@a with:@b on:2026-01-02 during:2026-01 is:thread has:pin before:2026-03-01 after:2026-02-01",
+    );
+    assert_eq!(pills(vcx), 8);
+}
+
+#[gpui::test]
+fn incomplete_malformed_quoted_and_excluded_words_stay_text(cx: &mut TestAppContext) {
+    let text = "in: before:2026-13-01 has:nope \"from:@ana\" -in:#x in:#open";
+    let (view, vcx) = typed(cx, text);
+    assert_eq!(pills(vcx), 0);
+    assert_eq!(query(&view, vcx), text);
+}
+
+#[gpui::test]
+fn pasting_a_query_makes_pills(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "");
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "wwe in:#testestest from:@ana".into(),
+    ));
+    keys(vcx, &format!("{MOD}-v"));
+    assert_eq!(pills(vcx), 2);
+    assert_eq!(query(&view, vcx), "in:#testestest from:@ana wwe");
+}
+
+#[gpui::test]
+fn a_set_query_keeps_its_text_and_shows_pills(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "deploy in:#general");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "deploy in:#general");
+}
+
+#[gpui::test]
+fn a_second_date_bound_replaces_the_first(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "before:2026-01-01 before:2026-02-01 ");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx).trim(), "before:2026-02-01");
+}
+
+#[gpui::test]
+fn the_remove_button_takes_one_pill_away(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "in:#general from:@ana deploy");
+    press(vcx, "search-pill-remove-0");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "from:@ana deploy");
+}
+
+#[gpui::test]
+fn backspace_selects_the_last_pill_then_removes_it(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "in:#general from:@ana");
+    keys(vcx, "backspace");
+    assert_eq!(query(&view, vcx), "in:#general from:@ana");
+    keys(vcx, "backspace");
+    assert_eq!(query(&view, vcx), "in:#general");
+}
+
+#[gpui::test]
+fn arrows_move_between_pills_and_delete_removes(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "in:#general from:@ana deploy");
+    keys(vcx, "home left left delete");
+    assert_eq!(query(&view, vcx), "from:@ana deploy");
+    // Right past the last pill returns to the text, where Delete edits it.
+    keys(vcx, "left right delete");
+    assert_eq!(query(&view, vcx), "from:@ana eploy");
+}
+
+#[gpui::test]
+fn typing_leaves_the_selected_pill_alone(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "in:#general");
+    keys(vcx, "backspace");
+    vcx.simulate_input("x");
+    keys(vcx, "backspace");
+    assert_eq!(query(&view, vcx).trim(), "in:#general");
+}
+
+#[gpui::test]
+fn undo_works_on_the_text_and_never_brings_a_pill_back_as_text(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "wwe in:#general abc");
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx).trim(), "in:#general wwe");
+    keys(vcx, &format!("{MOD}-z {MOD}-z {MOD}-z"));
+    assert_eq!(query(&view, vcx).trim(), "in:#general");
+}
+
+#[gpui::test]
+fn copying_everything_gives_the_query_as_text(cx: &mut TestAppContext) {
+    let (_view, vcx) = set(cx, "in:#general deploy");
+    keys(vcx, &format!("{MOD}-a {MOD}-c"));
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()),
+        Some("in:#general deploy".into())
+    );
+}
+
+#[gpui::test]
+fn the_filter_buttons_and_pills_agree(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "in:#general");
+    press(vcx, "search-filter-0");
+    press(vcx, "search-choice-0");
+    assert_eq!(pills(vcx), 0);
+    assert_eq!(query(&view, vcx), "");
+}
+
+#[gpui::test]
+fn pills_and_their_remove_buttons_have_names(cx: &mut TestAppContext) {
+    let (_view, vcx) = set(cx, "in:#general");
+    vcx.simulate_accessibility_activation();
+    vcx.update(|w, _| w.refresh());
+    let nodes = common::a11y_nodes(vcx);
+    assert!(common::has_node(&nodes, "Group", "Filter in: #general"));
+    assert!(common::has_node(
+        &nodes,
+        "Button",
+        "Remove filter in: #general"
+    ));
+}
+
+#[gpui::test]
+fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppContext) {
+    let query: Vec<String> = (0..30).map(|i| format!("from:@person{i}")).collect();
+    let (_view, vcx) = set(cx, &query.join(" "));
+    let field = vcx.debug_bounds("search-field").expect("field");
+    for inside in ["text-input", "search-clear"] {
+        let b = vcx.debug_bounds(inside).expect(inside);
+        assert!(
+            b.top() >= field.top() && b.bottom() <= field.bottom(),
+            "{inside} {b:?} outside {field:?}"
+        );
+    }
+    assert!(field.size.height < gpui::px(200.), "{field:?}");
+}
+
+fn dated<'a>(
+    cx: &'a mut TestAppContext,
+    query: &str,
+    filter: &'static str,
+) -> (Entity<SearchPanel<Src>>, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        // 2026-12-24 12:00 UTC.
+        let now = jiff::Timestamp::from_second(1_798_113_600).unwrap();
+        components::set_now(cx, std::sync::Arc::new(domain::FixedNow(now)));
+        components::set_time_zone(cx, jiff::tz::TimeZone::UTC);
+    });
+    let (view, vcx) = set(cx, query);
+    press(vcx, filter);
+    (view, vcx)
+}
+
+#[gpui::test]
+fn a_calendar_day_sets_the_date_and_closes_the_menu(cx: &mut TestAppContext) {
+    let (view, vcx) = dated(cx, "deploy", "search-filter-2");
+    assert!(vcx.debug_bounds("search-date-day-2026-12-24").is_some());
+    press(vcx, "search-date-day-2026-12-10");
+    assert_eq!(query(&view, vcx), "deploy before:2026-12-10");
+    assert_eq!(pills(vcx), 1);
+    assert!(vcx.debug_bounds("search-filter-2-list").is_none());
+}
+
+#[gpui::test]
+fn the_calendar_changes_month(cx: &mut TestAppContext) {
+    let (view, vcx) = dated(cx, "", "search-filter-3");
+    press(vcx, "search-date-prev");
+    press(vcx, "search-date-day-2026-11-05");
+    assert_eq!(query(&view, vcx), "after:2026-11-05");
+    press(vcx, "search-filter-3");
+    // It opens on the picked month.
+    press(vcx, "search-date-next");
+    press(vcx, "search-date-day-2026-12-02");
+    assert_eq!(query(&view, vcx), "after:2026-12-02");
+}
+
+#[gpui::test]
+fn the_calendar_works_from_the_keyboard(cx: &mut TestAppContext) {
+    let (view, vcx) = dated(cx, "", "search-filter-2");
+    // Past the four presets: previous month, next month, then the first cell.
+    keys(vcx, "tab tab tab tab tab tab tab enter");
+    assert_eq!(query(&view, vcx), "before:2026-11-30");
+    assert!(vcx.debug_bounds("search-filter-2-list").is_none());
+}
