@@ -390,6 +390,36 @@ fn text_button_hover(
     )
 }
 
+/// The success-filled "Join" of a channel with a live call.
+fn live_call_join(
+    theme: &themes::Theme,
+    label: String,
+    on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::icon::{Icon, IconName};
+    let colors = theme.colors();
+    let success = theme.status().success;
+    let on = parla_tokens(theme).on_success;
+    // A colour change, not element opacity: GPUI Fast multiplies opacity into
+    // each paint.
+    let hover = themes::color::faded(success, colors.surface_background, 0.9);
+    text_button_hover(
+        "header-live-call",
+        label.clone(),
+        label.into(),
+        Icon::new(IconName::Phone)
+            .size(themes::metrics::ICON_SIZE_SM)
+            .color(on)
+            .into_any_element(),
+        colors,
+        hover,
+        on_activate,
+    )
+    .bg(success)
+    .text_color(on)
+    .text_size(themes::metrics::FONT_SIZE_XS)
+}
+
 /// The header's outlined action button (the webinar entry): 30 px, a 1 px frame on the
 /// surface ground, muted label and medium weight, as on the Main board.
 fn outlined_button(
@@ -807,27 +837,11 @@ pub fn conversation_header(
         // neighbours.
         row = row.child(guard(
             if has_live_call {
-                let success = theme.status().success;
-                let on = colors.text_on_accent;
-                // A colour change, not element opacity: GPUI Fast multiplies
-                // opacity into each paint.
-                let hover = themes::color::faded(success, colors.surface_background, 0.9);
-                let join_label = t!(&l, "header-join-live-call").into_owned();
-                text_button_hover(
-                    "header-live-call",
-                    join_label.clone(),
-                    join_label.into(),
-                    Icon::new(IconName::Phone)
-                        .size(themes::metrics::ICON_SIZE_SM)
-                        .color(on)
-                        .into_any_element(),
-                    colors,
-                    hover,
+                live_call_join(
+                    theme,
+                    t!(&l, "header-join-live-call").into_owned(),
                     move |window, cx| join(&id, window, cx),
                 )
-                .bg(success)
-                .text_color(on)
-                .text_size(themes::metrics::FONT_SIZE_XS)
             } else {
                 button(
                     "header-live-call",
@@ -1104,6 +1118,17 @@ fn people_for_stack(
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn join_reads_on_the_success_green_with_a_light_accent(cx: &mut gpui::TestAppContext) {
+        use themes::ActiveTheme as _;
+        crate::app_controls::tests::light_accent(cx);
+        let mut join = cx.update(|cx| live_call_join(cx.theme(), "Join".into(), |_, _| {}));
+        let success = cx.update(|cx| cx.theme().status().success);
+        let ink = join.style().text.color.expect("text colour");
+        let ratio = themes::contrast(ink, success);
+        assert!(ratio >= 4.5, "{ratio}");
+    }
+
     use super::*;
     use domain::{ConversationId, ProviderExt};
     use settings::WorkspaceKey;

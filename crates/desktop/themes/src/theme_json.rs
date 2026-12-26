@@ -1,6 +1,7 @@
 //! Reads theme-family JSON: `{ "name", "author", "themes": [ { "name", "appearance",
 //! "style": { ... } } ] }`. Colour keys in `style` are dotted (`element.selected`),
-//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings. Comments and trailing
+//! values are `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` strings (strengths such as
+//! `accents.wash` are numbers from 0 to 1). Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
 
@@ -9,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
-use crate::model::{Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 use crate::syntax::{Syntax, SyntaxClass};
 
 #[derive(Deserialize)]
@@ -70,6 +71,56 @@ pub(crate) fn parse_family(bytes: &[u8]) -> anyhow::Result<Vec<Theme>> {
 
 fn color(style: &Map<String, Value>, key: &str) -> Option<Hsla> {
     style.get(key)?.as_str().and_then(parse_color)
+}
+
+/// A strength from 0 to 1; anything but a number is dropped.
+fn number(style: &Map<String, Value>, key: &str) -> Option<f32> {
+    Some((style.get(key)?.as_f64()? as f32).clamp(0.0, 1.0))
+}
+
+fn accents(style: &Map<String, Value>) -> Accents {
+    Accents {
+        ember: color(style, "accents.ember"),
+        amber: color(style, "accents.amber"),
+        coral: color(style, "accents.coral"),
+        ink: color(style, "accents.ink"),
+        on_light: color(style, "accents.on_light"),
+        on_dark: color(style, "accents.on_dark"),
+        wash: number(style, "accents.wash"),
+        tint: number(style, "accents.tint"),
+    }
+}
+
+/// The `accents.*` and avatar lines a fork writes: only those the theme sets,
+/// as `(style, parla)`.
+fn set_accents(o: &ParlaOverrides) -> (Vec<String>, Vec<String>) {
+    let a = o.accents;
+    let colours = [
+        ("ember", a.ember),
+        ("amber", a.amber),
+        ("coral", a.coral),
+        ("ink", a.ink),
+        ("on_light", a.on_light),
+        ("on_dark", a.on_dark),
+    ];
+    let strengths = [("wash", a.wash), ("tint", a.tint)];
+    let style = colours
+        .into_iter()
+        .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": \"{}\"", to_hex(v?))))
+        .chain(
+            strengths
+                .into_iter()
+                .filter_map(|(k, v)| Some(format!("        \"accents.{k}\": {}", v?))),
+        )
+        .collect();
+    let parla = [
+        ("avatar_saturation", o.avatar_saturation),
+        ("avatar_lightness", o.avatar_lightness),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some(format!("          \"{k}\": {}", v?)))
+    .collect();
+    (style, parla)
 }
 
 fn build_theme(raw: RawTheme) -> Theme {
@@ -160,6 +211,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         text_subtle: color(t, "text_subtle"),
         mention_text: color(t, "mention_text"),
         accent_soft_text: color(t, "accent_soft_text"),
+        on_success: color(t, "on_success"),
         border_subtle: color(t, "border_subtle"),
         success_soft: color(t, "success_soft"),
         warning_soft: color(t, "warning_soft"),
@@ -195,6 +247,9 @@ fn build_theme(raw: RawTheme) -> Theme {
         logo_accent_1: color(t, "logo.accent_1"),
         logo_accent_2: color(t, "logo.accent_2"),
         logo_accent_3: color(t, "logo.accent_3"),
+        accents: accents(s),
+        avatar_saturation: number(t, "avatar_saturation"),
+        avatar_lightness: number(t, "avatar_lightness"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
 }
@@ -264,6 +319,7 @@ pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
         ("parla.accent_soft_text", t.accent_soft_text),
         ("parla.border_subtle", t.border_subtle),
         ("parla.success_soft", t.success_soft),
+        ("parla.on_success", t.on_success),
         ("parla.warning_soft", t.warning_soft),
         ("parla.danger_soft", t.danger_soft),
         ("parla.info", t.info),
@@ -321,6 +377,7 @@ pub fn to_hex(c: Hsla) -> String {
 
 /// A theme-family file holding one theme named `name`: every key of
 /// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
+/// plus the `accents.*` and avatar keys the theme sets,
 /// so the file needs no fallback. One key per line, in [`color_entries`] order.
 pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> String {
     let quoted = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into());
@@ -339,7 +396,13 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let entries = color_entries(theme);
     let mut style = Vec::new();
     let mut parla = Vec::new();
+    // Follows `text.on_accent` until a file sets it or the editor edits it.
+    let derived = theme.parla_overrides().on_success.is_none()
+        && !edits.iter().any(|(k, _)| *k == "parla.on_success");
     for (key, v) in &entries {
+        if derived && *key == "parla.on_success" {
+            continue;
+        }
         let hex = value(key, *v);
         if let Some(rest) = key.strip_prefix("parla.") {
             parla.push(format!("          \"{rest}\": \"{hex}\""));
@@ -347,6 +410,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
             style.push(format!("        \"{key}\": \"{hex}\""));
         }
     }
+    let (accent_style, avatar) = set_accents(&theme.parla_overrides());
+    style.extend(accent_style);
+    parla.extend(avatar);
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")
@@ -587,14 +653,19 @@ mod tests {
                 assert_eq!(key, key_b);
                 assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
             }
-            // Every key is written, so nothing is left to the fallbacks; the
-            // later syntax classes follow the text colour unless a theme sets them.
+            // Every key is written, so nothing is left to the fallbacks, but
+            // the derived ones: `parla.on_success` keeps following
+            // `text.on_accent`, and the later syntax classes follow the text
+            // colour unless a theme sets them.
             let follows_text = |key: &str| {
                 SyntaxClass::ALL[6..]
                     .iter()
                     .any(|c| c.key() == key && theme.tokens().syntax.get(*c).color.is_none())
             };
-            for (key, _) in want.iter().filter(|(key, _)| !follows_text(key)) {
+            for (key, _) in want
+                .iter()
+                .filter(|(key, _)| *key != "parla.on_success" && !follows_text(key))
+            {
                 let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
                 assert!(json.contains(leaf), "{key} missing");
             }

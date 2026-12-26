@@ -7,8 +7,9 @@ use std::rc::Rc;
 
 use domain::{Control, ControlInput, ControlKind, ControlStyle, MessageId};
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+    App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
 };
 use gpui_base::{Align, Placement};
 use themes::{ActiveTheme as _, metrics};
@@ -28,6 +29,15 @@ fn id(uid: usize, part: &'static str) -> gpui::ElementId {
 /// A day as a small number (year, month, day), for a picker's element id.
 fn day_code(d: jiff::civil::Date) -> u64 {
     d.year() as u64 * 512 + d.month() as u64 * 32 + d.day() as u64
+}
+
+/// The fill, border and text of a control drawn in `style`, live or not.
+pub(crate) fn frame_colors(style: ControlStyle, c: &RichColors) -> (Hsla, Hsla, Hsla) {
+    match style {
+        ControlStyle::Primary => (c.accent, c.accent, c.on_accent),
+        ControlStyle::Danger => (c.danger, c.danger, c.on_danger),
+        ControlStyle::Default => (c.raised, c.border, c.text),
+    }
 }
 
 #[derive(IntoElement)]
@@ -58,12 +68,7 @@ impl AppControl {
 
     /// The control's frame in the colours of its style.
     fn frame<E: gpui::Styled>(&self, el: E) -> E {
-        let c = &self.colors;
-        let (fill, border, text) = match self.control.style {
-            ControlStyle::Primary => (c.accent, c.accent, c.on_success),
-            ControlStyle::Danger => (c.danger, c.danger, c.on_danger),
-            ControlStyle::Default => (c.raised, c.border, c.text),
-        };
+        let (fill, border, text) = frame_colors(self.control.style, &self.colors);
         el.flex()
             .flex_none()
             .items_center()
@@ -279,5 +284,55 @@ impl RenderOnce for AppControl {
                 on_activate_app(button, press).into_any_element()
             }
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use themes::{ThemeRegistry, contrast, load_user_themes};
+
+    /// Applies a light theme whose accent is a yellow on which white, the
+    /// text of the success green, cannot be read.
+    pub(crate) fn light_accent(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let yellow = "#ffd400"; // design: allow the colour of a test theme file
+        let json = format!(
+            r#"{{ "name": "F", "themes": [ {{ "name": "Mine",
+            "appearance": "light", "style": {{ "accents.ember": "{yellow}" }} }} ] }}"#
+        );
+        std::fs::write(dir.path().join("mine.json"), json).unwrap();
+        cx.update(|cx| {
+            themes::init(cx, &settings::Settings::default());
+            let errors = load_user_themes(&ThemeRegistry::global(cx), dir.path());
+            assert!(errors.is_empty(), "{errors:?}");
+            let mut s = settings::Settings::default();
+            s.theme.mode = settings::ThemeMode::Light;
+            s.theme.light = "Mine".into();
+            s.accent_preset = settings::AccentPreset::Ember;
+            themes::apply(cx, &s);
+        });
+    }
+
+    #[gpui::test]
+    fn a_primary_app_button_reads_on_a_light_accent(cx: &mut TestAppContext) {
+        light_accent(cx);
+        let control = AppControl {
+            index: 0,
+            uid: 0,
+            control: Control {
+                style: ControlStyle::Primary,
+                ..Control::inert("Go", ControlKind::Button)
+            },
+            message: domain::test_support::mid("C1", "1"),
+            on_control: Rc::new(|_, _, _| {}),
+            colors: cx.update(|cx| RichColors::from_theme(cx.theme())),
+        };
+        let mut frame = control.frame(div());
+        let ink = frame.style().text.color.expect("text colour");
+        let fill = control.colors.accent;
+        assert_eq!(ink, control.colors.on_accent);
+        assert!(contrast(ink, fill) >= 4.5, "{}", contrast(ink, fill));
     }
 }

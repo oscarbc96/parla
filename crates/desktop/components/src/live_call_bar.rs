@@ -311,7 +311,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .py(metrics::SPACE_2)
                     .rounded(metrics::RADIUS_MD)
                     .bg(theme.status().success)
-                    .text_color(colors.text_on_accent)
+                    .text_color(tokens.on_success)
                     .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
