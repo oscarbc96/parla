@@ -59,9 +59,11 @@ impl SubmenuAnchor {
     }
 }
 
-/// A menu panel: the popover look shared by menus and submenus.
+/// A menu panel: the popover look shared by menus and submenus. A `leaving`
+/// one is no longer a menu to assistive technology.
 pub fn menu_panel(
     id: &'static str,
+    leaving: bool,
     children: Vec<AnyElement>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -69,7 +71,7 @@ pub fn menu_panel(
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .role(gpui::Role::Menu)
+        .when(!leaving, |d| d.role(gpui::Role::Menu))
         .occlude()
         .w(themes::metrics::LAYOUT_POPOVER_SM)
         .p(themes::metrics::SPACE_3)
@@ -105,7 +107,7 @@ pub fn submenu(
             .offset(gpui::point(themes::metrics::SPACE_2, px(0.0)));
     }
     let row = anchor.clone();
-    let mut panel = menu_panel(id, children, cx);
+    let mut panel = menu_panel(id, sample.leaving, children, cx);
     if !sample.leaving {
         panel = panel.on_mouse_down_out(move |e, window, cx| {
             if !row.contains(&e.position) {

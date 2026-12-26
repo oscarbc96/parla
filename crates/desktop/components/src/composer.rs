@@ -7583,15 +7583,16 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         "composer-emoji-picker".into()
                                                     })
                                                     .id("composer-emoji-picker")
-                                                    .role(gpui::Role::Dialog)
-                                                    .aria_label(tool_text.emoji.clone())
                                                     .pb_1()
+                                                    // A leaving picker is drawn and nothing else.
                                                     .when(!fade.leaving, |d| {
-                                                        d.on_mouse_down_out(cx.listener(
-                                                            |this, _, _, cx| {
-                                                                this.close_emoji_picker_by_click(cx)
-                                                            },
-                                                        ))
+                                                        d.role(gpui::Role::Dialog)
+                                                            .aria_label(tool_text.emoji.clone())
+                                                            .on_mouse_down_out(cx.listener(
+                                                                |this, _, _, cx| {
+                                                                    this.close_emoji_picker_by_click(cx)
+                                                                },
+                                                            ))
                                                     })
                                                     .child(p),
                                             ),
@@ -7654,17 +7655,18 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             "composer-gif-picker".into()
                                                         })
                                                         .id("composer-gif-picker")
-                                                        .role(gpui::Role::Dialog)
-                                                        .aria_label(tool_text.gif.clone())
                                                         .pb_1()
+                                                        // A leaving picker is drawn and nothing else.
                                                         .when(!fade.leaving, |d| {
-                                                            d.on_mouse_down_out(cx.listener(
-                                                                |this, _, _, cx| {
-                                                                    this.close_gif_picker_by_click(
-                                                                        cx,
-                                                                    )
-                                                                },
-                                                            ))
+                                                            d.role(gpui::Role::Dialog)
+                                                                .aria_label(tool_text.gif.clone())
+                                                                .on_mouse_down_out(cx.listener(
+                                                                    |this, _, _, cx| {
+                                                                        this.close_gif_picker_by_click(
+                                                                            cx,
+                                                                        )
+                                                                    },
+                                                                ))
                                                         })
                                                         .child(p),
                                                 ),

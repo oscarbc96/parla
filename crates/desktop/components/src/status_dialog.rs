@@ -748,6 +748,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-off").into_owned(),
                     self.pause == PauseChoice::Off,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
@@ -759,6 +760,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-until-clears").into_owned(),
                     self.pause == PauseChoice::UntilClears,
                     (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
+                    true,
                     cx,
                 )
                 .when(!clears, |d| d.opacity(0.5).cursor_default()),
@@ -771,6 +773,7 @@ impl Render for StatusDialog {
                     t!(l, "status-pause-custom").into_owned(),
                     self.pause == PauseChoice::Custom,
                     None,
+                    true,
                     cx,
                 ),
                 cx,
