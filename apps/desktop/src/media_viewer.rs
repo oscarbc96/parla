@@ -824,6 +824,7 @@ impl Render for MediaViewer {
                 .items_center()
                 .gap(m::SPACE_5)
                 .h(m::LAYOUT_MEDIA_VIEWER_HEADER)
+                .debug_selector(|| "media-viewer-header".into())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(tokens.viewer_bg)

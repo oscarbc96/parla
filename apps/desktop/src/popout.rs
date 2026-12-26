@@ -688,6 +688,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex_none()
             .items_center()
             .h(POPOUT_THREAD_HEADER)
+            .debug_selector(|| "thread-window-header".into())
             .pl(left)
             .pr(SPACE_6)
             .gap(SPACE_3)

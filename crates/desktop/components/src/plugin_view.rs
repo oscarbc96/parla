@@ -1820,6 +1820,7 @@ impl Renderer<'_> {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::LAYOUT_ROW_COMPACT)
+                    .debug_selector(move || format!("pv-tree-row-{i}"))
                     .pr(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_SM)
                     .when(entry.selected, |d| d.bg(self.colors.element_selected))

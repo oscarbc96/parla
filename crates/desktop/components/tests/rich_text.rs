@@ -1744,3 +1744,37 @@ fn only_the_first_lines_of_a_long_block_are_coloured() {
     assert!(!block.lines[0].1.is_empty());
     assert!(block.lines[components::snippet::MAX_LINES].1.is_empty());
 }
+
+/// Both header shapes stack the name (`font.size.xl`) over a second line
+/// (`font.size.xs`): the header holds both line boxes and the 1 px rule, and
+/// what hangs under it (the pins popover) starts below that.
+#[gpui::test]
+fn the_conversation_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let mut s = src();
+    let mut channel = domain::test_support::conv("C1", "general");
+    channel.topic = Arc::from("see <https://a.test/x|docs>");
+    s.state.conversations.insert(cid("C1"), channel.clone());
+    let mut dm = channel.clone();
+    dm.id = cid("D1");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    let big = r#""font.size.xl": 26, "font.size.xs": 18"#;
+
+    let cx = header_of(cx, s, channel.clone());
+    cx.update(|_, cx| common::apply_theme(cx, big));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let header = cx.debug_bounds("conversation-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(72.0), "channel");
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    assert_eq!(topic.size.height, gpui::px(29.0), "topic");
+    assert_eq!(
+        components::header::total_height(&channel),
+        header.size.height + themes::metrics::LAYOUT_TAB_HEIGHT,
+        "anchor under the tabs"
+    );
+    assert_eq!(
+        components::header::total_height(&dm),
+        gpui::px(72.0),
+        "anchor under a direct message's header"
+    );
+}
