@@ -444,6 +444,34 @@
       "body": { "$value": "16px", "$description": "Size of a screen's body and subtitle text." }
     }
   },
+  "guest": {
+    "$type": "color",
+    "$description": "Guest call page (apps/web/call/web/style.css): aliases of the built-in themes, so it matches the server pages. It follows the browser's light or dark; neither a theme file nor a server admin can change it.",
+    "light": {
+      "bg": { "$value": "{theme.light.bg.app}" },
+      "card": { "$value": "{theme.light.bg.surface}" },
+      "line": { "$value": "{theme.light.border.default}" },
+      "control": { "$value": "{theme.light.border.control}" },
+      "fg": { "$value": "{theme.light.text.default}" },
+      "accent": { "$value": "{theme.light.accent.default}" },
+      "accent-fg": { "$value": "{theme.light.accent.text}" },
+      "bad": { "$value": "{theme.light.status.danger}" },
+      "focus": { "$value": "{theme.light.border.focus}" },
+      "tile": { "$value": "{theme.light.viewer.bg}" }
+    },
+    "dark": {
+      "bg": { "$value": "{theme.dark.bg.app}" },
+      "card": { "$value": "{theme.dark.bg.surface}" },
+      "line": { "$value": "{theme.dark.border.default}" },
+      "control": { "$value": "{theme.dark.border.control}" },
+      "fg": { "$value": "{theme.dark.text.default}" },
+      "accent": { "$value": "{theme.dark.accent.default}" },
+      "accent-fg": { "$value": "{theme.dark.accent.text}" },
+      "bad": { "$value": "{theme.dark.status.danger}" },
+      "focus": { "$value": "{theme.dark.border.focus}" },
+      "tile": { "$value": "{theme.dark.viewer.bg}" }
+    }
+  },
   "theme": {
     "light": {
       "$description": "Parla Light, the default light theme. Navy ink on paper, orange signal.",

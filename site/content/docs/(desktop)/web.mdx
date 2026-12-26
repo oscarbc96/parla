@@ -13,7 +13,9 @@ messages. Search works; files can be viewed, downloaded and attached; calls work
 Parla Server built with the `web-client` feature serves the app at `/app/`, for
 example `https://chat.example.org/app/`. It also works behind a reverse proxy
 that serves the server under a path such as `/parla/`. Light or dark follows
-the browser.
+the browser. While the app loads, the page uses the background, text and accent
+colours of the theme it showed last in this browser; the first visit uses the
+built-in theme.
 
 If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
 `http` from another computer (browsers only allow WebGPU on secure pages), the
@@ -165,6 +167,10 @@ call controls says when the link is ready or copied. It keeps saying copied
 until the call ends, and you can select the button again to copy again. If the
 server refuses, the call goes on. Without webinars on the server there is
 no Start a webinar button.
+
+The guest page uses the colours of Parla Light or Parla Dark, following the
+guest's browser, like the server's sign-in pages. The server's admin cannot
+change them.
 
 ## On this device
 
