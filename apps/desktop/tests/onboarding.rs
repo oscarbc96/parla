@@ -439,6 +439,35 @@ async fn typing_works_with_the_tour_up_and_after_it(cx: &mut TestAppContext) {
     assert_eq!(composer_text(&view, cx).as_deref(), Some("hi!"));
 }
 
+/// In a small window the coach card stays clear of the stepper, and the rail
+/// ring takes in the whole "+" tile (D1-09).
+#[gpui::test]
+async fn the_tour_card_and_ring_fit_a_small_window(cx: &mut TestAppContext) {
+    let (_view, cx, _f) = tour_up(cx);
+    cx.simulate_resize(gpui::size(gpui::px(960.0), gpui::px(640.0)));
+    // Tip 1 is the sidebar, tip 2 the rail.
+    for tip in 0..2 {
+        for _ in 0..3 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        let card = cx.debug_bounds("tour-coach").expect("card");
+        let stepper = cx.debug_bounds("tour-stepper").expect("stepper");
+        assert!(
+            !card.intersects(&stepper),
+            "tip {tip}: card {card:?} over stepper {stepper:?}"
+        );
+        if tip == 1 {
+            let spot = cx.debug_bounds("tour-spotlight").expect("spotlight");
+            let add = cx.debug_bounds("rail-add").expect("add tile");
+            assert!(spot.bottom() >= add.bottom(), "ring {spot:?} cuts {add:?}");
+        }
+        if tip == 0 {
+            click(cx, "tour-next");
+        }
+    }
+}
+
 /// Clicking a sidebar row with the tour up opens it and types into its composer.
 #[gpui::test]
 async fn clicking_a_sidebar_row_with_the_tour_up_lets_you_type(cx: &mut TestAppContext) {

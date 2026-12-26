@@ -104,7 +104,7 @@ scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"
 
 [[map]]
 glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
-scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
+scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "conversation_menu_move", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "live_call_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*", "shared_channel"]
 
 [[map]]
 glob = "crates/desktop/components/src/people_directory.rs"

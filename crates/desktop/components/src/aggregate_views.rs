@@ -121,6 +121,15 @@ pub trait AggregateSource {
         latest: domain::MessageTs,
         cx: &mut App,
     );
+    /// Unread messages held for a conversation; `None` when none are held.
+    fn unread_count(
+        &self,
+        _workspace: &WorkspaceKey,
+        _conversation: &domain::ConversationId,
+        _cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        None
+    }
     /// The newest held unread messages of a conversation, oldest first and
     /// bounded; none when it is not held. Read only for shown rows, and
     /// again only when the row's newest or read marker changes.
@@ -172,6 +181,8 @@ pub struct AggregateEntry {
     pub muted: bool,
     pub unread: bool,
     pub mentions: u32,
+    /// Unread messages held for the row ("All unreads" only, shown rows only).
+    pub count: Option<domain::HeldUnread>,
     /// Held mention texts, or the time of a scheduled item.
     pub lines: Vec<String>,
     pub tag: Option<String>,
@@ -298,7 +309,7 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     session: Entity<S>,
     /// Previews of the shown rows, keyed by row and by the newest message and
     /// read marker they were read at; only shown rows are kept.
-    previews: HashMap<PreviewKey, Vec<PreviewLine>>,
+    previews: HashMap<PreviewKey, (Vec<PreviewLine>, Option<domain::HeldUnread>)>,
     confirming: bool,
     /// Unread and mention counts shown on the Activity tabs (unfiltered).
     /// The third is the unread feed rows; `None` without an activity feed.
@@ -552,12 +563,16 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 e.latest.clone(),
                 e.last_read.clone(),
             );
-            let lines = match self.previews.remove(&key) {
-                Some(l) => l,
-                None => s.previews(&e.workspace.key, c, cx),
+            let (lines, count) = match self.previews.remove(&key) {
+                Some(read) => read,
+                None => (
+                    s.previews(&e.workspace.key, c, cx),
+                    s.unread_count(&e.workspace.key, c, cx),
+                ),
             };
             e.previews = lines.clone();
-            kept.insert(key, lines);
+            e.count = count;
+            kept.insert(key, (lines, count));
         }
         self.previews = kept;
     }
@@ -626,6 +641,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     tag: None,
                     failed: false,
                     previews: Vec::new(),
+                    count: None,
                     latest: r.latest,
                     last_read: r.last_read,
                     activity: None,
@@ -657,6 +673,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         tag: load.then(|| t!(l, "aggregate-open-to-load").into_owned()),
                         failed: false,
                         previews: Vec::new(),
+                        count: None,
                         latest: m.row.latest,
                         last_read: m.row.last_read,
                         activity: None,
@@ -702,6 +719,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             tag,
                             failed,
                             previews: Vec::new(),
+                            count: None,
                             latest: None,
                             last_read: None,
                             activity: None,
@@ -729,6 +747,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             tag: None,
                             failed: false,
                             previews: Vec::new(),
+                            count: None,
                             latest: None,
                             last_read: None,
                             activity: Some(card),
@@ -1404,6 +1423,28 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                     .text_size(m::FONT_SIZE_2XS)
                                     .font_weight(m::FONT_WEIGHT_BOLD)
                                     .child(e.mentions.to_string()),
+                            )
+                        })
+                        // Unread without a mention: the held count, in grey.
+                        .when_some(e.count.filter(|_| e.mentions == 0), |d, n| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || format!("aggregate-count-{i}"))
+                                    .flex_none()
+                                    .min_w(m::SPACE_8)
+                                    .px(m::SPACE_3)
+                                    .flex()
+                                    .justify_center()
+                                    .rounded(m::RADIUS_FULL)
+                                    .bg(tokens.bg_sunken)
+                                    .text_color(colors.text_muted)
+                                    .text_size(m::FONT_SIZE_2XS)
+                                    .font_weight(m::FONT_WEIGHT_BOLD)
+                                    .child(if n.partial {
+                                        format!("{}+", n.count)
+                                    } else {
+                                        n.count.to_string()
+                                    }),
                             )
                         })
                         .when_some(summary, |d, s| {

@@ -82,8 +82,8 @@ mod window;
 pub use accounts::{AccountInfo, OrgInfo, launch_key};
 pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
-    AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
-    unread_previews,
+    AggregateRow, AggregateScheduled, HeldUnread, WorkspaceRef, all_mentions, all_scheduled,
+    all_unreads, held_unread, unread_previews,
 };
 pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
 pub use call_keys::{

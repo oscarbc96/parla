@@ -68,6 +68,8 @@ pub struct StageOptions {
     pub menu: Option<(components::MenuKind, (f32, f32))>,
     /// Open the menu's notification levels (a row menu's submenu).
     pub menu_levels: bool,
+    /// Add the row menu's "Move to" entry and open its submenu.
+    pub menu_move: bool,
     /// Open the Conversation menu's Sound choices (a select inside a menu).
     pub menu_sound: bool,
     /// `menu` is the header's title menu: a `Row` menu with the title
@@ -1289,6 +1291,7 @@ impl Stage {
             let extra = vec![components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -1348,7 +1351,26 @@ impl Stage {
                         .is_some_and(|c| c.kind == domain::ConversationKind::Direct),
                     _ => false,
                 };
+            let mut extra = extra;
+            let move_ix = opts.menu_move.then(|| {
+                let noop = || -> components::ExtraActionFn { Rc::new(|_, _| {}) };
+                extra.push(
+                    components::MenuExtra::new("Move to", noop())
+                        .icon(components::IconName::Layers)
+                        .after_notifications()
+                        .divider_before()
+                        .with_submenu(
+                            ["Projects", "Focus", "Channels"]
+                                .map(|n| components::MenuExtra::new(n, noop()))
+                                .into(),
+                        ),
+                );
+                extra.len() - 1
+            });
             let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
+            if let Some(ix) = move_ix {
+                m.update(cx, |m, cx| m.open_submenu(ix, cx));
+            }
             if opts.menu_levels {
                 m.update(cx, |m, cx| m.show_levels(true, cx));
             }

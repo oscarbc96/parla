@@ -133,21 +133,13 @@ mod app {
         cx.run_until_parked();
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        let labels = view.read_with(cx, |v, cx| {
-            v.notify_menu()
-                .unwrap()
-                .read(cx)
-                .extra_labels()
-                .into_iter()
-                .map(|l| l.to_string())
-                .collect::<Vec<_>>()
-        });
-        let ix = labels
+        let targets = move_targets(&view, cx);
+        let ix = targets
             .iter()
-            .position(|l| l == "Move to Focus")
-            .unwrap_or_else(|| panic!("no Move to: {labels:?}"));
+            .position(|l| l == "Focus")
+            .unwrap_or_else(|| panic!("no Focus: {targets:?}"));
         let b = cx
-            .debug_bounds(Box::leak(format!("notify-extra-{ix}").into_boxed_str()))
+            .debug_bounds(Box::leak(format!("notify-sub-extra-{ix}").into_boxed_str()))
             .expect("move entry");
         cx.simulate_click(b.center(), gpui::Modifiers::none());
         cx.run_until_parked();
@@ -167,17 +159,9 @@ mod app {
         cx.run_until_parked();
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        let labels = view.read_with(cx, |v, cx| {
-            v.notify_menu()
-                .unwrap()
-                .read(cx)
-                .extra_labels()
-                .into_iter()
-                .map(|l| l.to_string())
-                .collect::<Vec<_>>()
-        });
-        assert!(!labels.iter().any(|l| l == "Move to Focus"), "{labels:?}");
-        assert!(labels.iter().any(|l| l == "Move to Channels"), "{labels:?}");
+        let targets = move_targets(&view, cx);
+        assert!(!targets.iter().any(|l| l == "Focus"), "{targets:?}");
+        assert!(targets.iter().any(|l| l == "Channels"), "{targets:?}");
         // The popover's sort goes to settings.json and applies at once.
         session.update(cx, |s, cx| {
             s.sidebar_option_now(components::SidebarOption::Sort(SidebarSort::Recent), cx)
@@ -185,6 +169,34 @@ mod app {
         cx.run_until_parked();
         let sort = cx.update(|_, cx| cx.global::<SettingsStore>().current().sidebar.sort);
         assert_eq!(sort, SidebarSort::Recent);
+    }
+
+    /// Opens the row menu's "Move to" submenu and returns its entries.
+    fn move_targets(
+        view: &gpui::Entity<RootView>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Vec<String> {
+        let ix = view.read_with(cx, |v, cx| {
+            let labels = v.notify_menu().unwrap().read(cx).extra_labels();
+            labels
+                .iter()
+                .position(|l| l == "Move to")
+                .unwrap_or_else(|| panic!("no Move to: {labels:?}"))
+        });
+        let b = cx
+            .debug_bounds(Box::leak(format!("notify-extra-{ix}").into_boxed_str()))
+            .expect("Move to row");
+        cx.simulate_click(b.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        view.read_with(cx, |v, cx| {
+            v.notify_menu()
+                .unwrap()
+                .read(cx)
+                .submenu_labels(ix)
+                .into_iter()
+                .map(|l| l.to_string())
+                .collect()
+        })
     }
 
     async fn start<'a>(

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
     Bootstrap, Input, Mention, ProviderEvent, WorkspaceRef, WorkspaceState, all_mentions,
-    all_scheduled, all_unreads, reduce, unread_previews,
+    all_scheduled, all_unreads, held_unread, reduce, unread_previews,
 };
 use settings::WorkspaceKey;
 
@@ -263,4 +263,34 @@ fn unread_previews_skip_own_and_unsent_and_keep_mentions_of_muted() {
         !ids(&s).contains(&"7.000001".to_string()),
         "never unsent ones"
     );
+}
+
+#[test]
+fn held_unread_counts_others_delivered_messages_after_last_read() {
+    let mut c = unread("C1", "x", "4.000001", 0, false);
+    c.last_read = Some(ts("1.000001"));
+    let (_, mut s) = ws("a", vec![c, unread("C2", "y", "1.000001", 0, false)]);
+    reduce(&mut s, Input::Open(cid("C1")));
+    for (t, author) in [
+        ("1.000001", "other"),
+        ("2.000001", "other"),
+        ("3.000001", "me"),
+        ("4.000001", "other"),
+    ] {
+        let mut m = msg("C1", t, "x");
+        m.author = Some(uid(author));
+        reduce(&mut s, Input::Provider(ProviderEvent::MessagePosted(m)));
+    }
+    if let Some(c) = s.conversations.get_mut(&cid("C1")) {
+        c.last_read = Some(ts("1.000001"));
+    }
+    let h = held_unread(&s, &cid("C1")).expect("held");
+    assert_eq!((h.count, h.partial), (2, false));
+    assert_eq!(held_unread(&s, &cid("C2")), None, "no held window");
+    // History older than the held rows may hold more unread ones.
+    s.windows
+        .get_mut(&cid("C1"))
+        .unwrap()
+        .set_has_more_after(true);
+    assert!(held_unread(&s, &cid("C1")).unwrap().partial);
 }

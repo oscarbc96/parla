@@ -1543,6 +1543,15 @@ impl AggregateSource for Workspaces {
         }
     }
 
+    fn unread_count(
+        &self,
+        workspace: &WorkspaceKey,
+        conversation: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        domain::held_unread(self.session(workspace)?.read(cx).state(), conversation)
+    }
+
     fn previews(
         &self,
         workspace: &WorkspaceKey,

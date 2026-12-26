@@ -108,33 +108,66 @@ pub fn unread_previews<'a>(
     conversation: &ConversationId,
     max: usize,
 ) -> Vec<&'a Message> {
-    let (Some(w), Some(conv)) = (
-        state.windows.get(conversation),
-        state.conversations.get(conversation),
-    ) else {
-        return Vec::new();
-    };
-    let read = conv.last_read.as_ref();
-    let muted = state.is_muted(conv);
-    let mut out: Vec<&Message> = w
-        .messages()
-        .iter()
-        .rev()
-        .filter(|m| read.is_none_or(|t| m.id.ts > *t))
-        // Never my own or unsent messages; a muted (mention-only) row shows
-        // the mentions that put it there.
-        .filter(|m| m.state == DeliveryState::Delivered)
-        .filter(|m| match &state.self_user {
-            Some(me) => {
-                m.author.as_ref() != Some(me)
-                    && (!muted || counts_as_mention(m, me, conv, muted, &state.user_groups))
-            }
-            None => !muted,
-        })
-        .take(max)
-        .collect();
+    let mut out: Vec<&Message> = unread_newest_first(state, conversation).take(max).collect();
     out.reverse();
     out
+}
+
+/// The held messages that make a conversation unread, newest first.
+fn unread_newest_first<'a>(
+    state: &'a WorkspaceState,
+    conversation: &ConversationId,
+) -> impl Iterator<Item = &'a Message> {
+    let held = state
+        .windows
+        .get(conversation)
+        .zip(state.conversations.get(conversation));
+    held.into_iter().flat_map(move |(w, conv)| {
+        let muted = state.is_muted(conv);
+        let read = conv.last_read.as_ref();
+        w.messages()
+            .iter()
+            .rev()
+            .filter(move |m| read.is_none_or(|t| m.id.ts > *t))
+            // Never my own or unsent messages; a muted (mention-only) row shows
+            // the mentions that put it there.
+            .filter(|m| m.state == DeliveryState::Delivered)
+            .filter(move |m| match &state.self_user {
+                Some(me) => {
+                    m.author.as_ref() != Some(me)
+                        && (!muted || counts_as_mention(m, me, conv, muted, &state.user_groups))
+                }
+                None => !muted,
+            })
+    })
+}
+
+/// Unread messages of a conversation that are held in memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldUnread {
+    pub count: u32,
+    /// More may exist outside the held window.
+    pub partial: bool,
+}
+
+/// How many unread messages of `conversation` are held; `None` when there are
+/// none to count. Providers give no unread message count, so it counts what is
+/// in memory and says so when history not held could add to it.
+pub fn held_unread(state: &WorkspaceState, conversation: &ConversationId) -> Option<HeldUnread> {
+    let count = unread_newest_first(state, conversation).count();
+    if count == 0 {
+        return None;
+    }
+    let w = state.windows.get(conversation)?;
+    let read = state.conversations.get(conversation)?.last_read.as_ref();
+    let gap_before = w.has_more_before()
+        && w.messages()
+            .first()
+            .is_some_and(|m| read.is_none_or(|t| m.id.ts > *t));
+    Some(HeldUnread {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+        partial: w.has_more_after() || w.is_painted() || gap_before,
+    })
 }
 
 /// One scheduled message of any workspace, provider-side or local.

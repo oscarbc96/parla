@@ -95,6 +95,8 @@ pub enum MenuKind {
 enum Nav {
     /// A host entry, by its index.
     Extra(usize),
+    /// An entry of the open host submenu, by its index in it.
+    Child(usize),
     /// Notifications: opens the levels.
     Levels,
     Mute,
@@ -180,6 +182,8 @@ pub struct MenuExtra {
     pub danger: bool,
     /// A divider above the entry, to set it apart.
     pub divider_before: bool,
+    /// Entries that open beside this one instead of it running `action`.
+    pub submenu: Vec<MenuExtra>,
 }
 
 impl MenuExtra {
@@ -192,6 +196,7 @@ impl MenuExtra {
             shortcut: None,
             danger: false,
             divider_before: false,
+            submenu: Vec::new(),
         }
     }
 
@@ -214,6 +219,11 @@ impl MenuExtra {
 
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn with_submenu(mut self, entries: Vec<MenuExtra>) -> Self {
+        self.submenu = entries;
         self
     }
 
@@ -241,6 +251,11 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     sound_row: SubmenuAnchor,
     /// The Notifications row, for the levels submenu.
     levels_row: SubmenuAnchor,
+    /// The host entry whose submenu is open, and each host row's window bounds.
+    extra_open: Option<usize>,
+    extra_anchors: Vec<SubmenuAnchor>,
+    /// The open submenu's panel, which hangs outside the menu's bounds.
+    sub_panel: SubmenuAnchor,
     focus: FocusHandle,
     _sub: Option<gpui::Subscription>,
     /// Redraws the switches when the session applies a change.
@@ -270,6 +285,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let this = Self {
             session,
             kind,
+            extra_anchors: extra.iter().map(|_| SubmenuAnchor::default()).collect(),
             extra,
             custom: None,
             no_levels: false,
@@ -278,6 +294,8 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             sound_open: false,
             sound_row: SubmenuAnchor::default(),
             levels_row: SubmenuAnchor::default(),
+            extra_open: None,
+            sub_panel: SubmenuAnchor::default(),
             focus: cx.focus_handle(),
             _sub: None,
             _observe: observe,
@@ -291,6 +309,25 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     }
 
     /// The extra entries' labels, in order.
+    /// Opens the submenu of the host entry at `ix`.
+    pub fn open_submenu(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.set_extra_open(Some(ix), cx);
+    }
+
+    /// The labels of the submenu of the host entry at `ix`.
+    pub fn submenu_labels(&self, ix: usize) -> Vec<SharedString> {
+        self.extra.get(ix).map_or_else(Vec::new, |e| {
+            e.submenu.iter().map(|s| s.label.clone()).collect()
+        })
+    }
+
+    /// Whether a window point is on the open submenu: a press there is not
+    /// a press outside the menu.
+    pub fn in_submenu(&self, p: &gpui::Point<gpui::Pixels>) -> bool {
+        (self.sound_open || self.levels_open || self.extra_open.is_some())
+            && self.sub_panel.contains(p)
+    }
+
     pub fn extra_labels(&self) -> Vec<SharedString> {
         self.extra.iter().map(|e| e.label.clone()).collect()
     }
@@ -536,8 +573,10 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let label = e.label.to_string();
         let danger = e.danger.then(|| cx.theme().status().error);
         let shortcut = e.shortcut.clone();
+        let opens = !e.submenu.is_empty();
+        let open = self.extra_open == Some(ix);
         let row = match e.icon {
-            Some(icon) => icon_item_tinted(id, icon, label, None, false, danger, cx).children(
+            Some(icon) => icon_item_tinted(id, icon, label, None, opens, danger, cx).children(
                 shortcut.map(|s| {
                     div()
                         .debug_selector(move || format!("notify-extra-shortcut-{ix}"))
@@ -557,15 +596,49 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         };
         let active = cx.theme().colors().element_active;
         out.push(
-            row.when(marked, |d| d.bg(active))
-                .on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
-                .into_any_element(),
+            row.when(opens, |d| {
+                d.aria_expanded(open)
+                    .relative()
+                    // Painted while closed, so the submenu opens in place.
+                    .children(self.extra_anchors.get(ix).map(SubmenuAnchor::probe))
+            })
+            .when(marked || open, |d| d.bg(active))
+            .on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
+            .into_any_element(),
         );
+    }
+
+    /// A submenu's rows plus the probe that records its panel.
+    fn probed(&self, mut rows: Vec<AnyElement>) -> Vec<AnyElement> {
+        rows.push(self.sub_panel.probe().into_any_element());
+        rows
+    }
+
+    /// The rows of an open host submenu.
+    fn child_rows(&self, entries: &[MenuExtra], cx: &Context<Self>) -> Vec<AnyElement> {
+        let marked = self.highlighted(cx);
+        let active = cx.theme().colors().element_active;
+        entries
+            .iter()
+            .enumerate()
+            .map(|(ix, e)| {
+                item(
+                    format!("notify-sub-extra-{ix}"),
+                    e.label.to_string(),
+                    false,
+                    cx,
+                )
+                .when(marked == Some(Nav::Child(ix)), |d| d.bg(active))
+                .on_click(cx.listener(move |this, _, window, cx| this.run_child(ix, window, cx)))
+                .into_any_element()
+            })
+            .collect()
     }
 
     /// A row menu: switches to the notification levels (`true`) or back.
     pub fn show_levels(&mut self, open: bool, cx: &mut Context<Self>) {
         self.levels_open = open;
+        self.extra_open = None;
         // Into the levels unmarked; back out on the Notifications row.
         self.highlight = None;
         if !open {
@@ -593,6 +666,9 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
                 .filter(move |(_, e)| e.after == after)
                 .map(|(ix, _)| Nav::Extra(ix))
         };
+        if let Some(e) = self.extra_open.and_then(|ix| self.extra.get(ix)) {
+            return (0..e.submenu.len()).map(Nav::Child).collect();
+        }
         if matches!(self.kind, MenuKind::Conversation(_)) {
             if self.sound_open {
                 return vec![Nav::SoundChoice(true), Nav::SoundChoice(false)];
@@ -645,6 +721,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.highlighted(cx) {
             Some(Nav::Extra(ix)) => self.run_extra(ix, window, cx),
+            Some(Nav::Child(ix)) => self.run_child(ix, window, cx),
             Some(Nav::Levels) => self.show_levels(true, cx),
             Some(Nav::Mute) => self.toggle_mute(cx),
             Some(Nav::Level(level)) => self.choose_level(level, cx),
@@ -661,7 +738,38 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         self.levels_open
     }
 
+    /// Opens or closes the submenu of the host entry at `ix`. With the
+    /// arrows, the mark goes to its first entry and back to the row.
+    fn set_extra_open(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        let marked = self.highlight.is_some();
+        let was = std::mem::replace(&mut self.extra_open, ix);
+        self.levels_open = false;
+        self.highlight = match (marked, ix, was) {
+            (true, Some(_), _) => Some(0),
+            (true, None, Some(was)) => self.nav(cx).iter().position(|n| *n == Nav::Extra(was)),
+            _ => None,
+        };
+        cx.notify();
+    }
+
+    fn run_child(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.extra_open.and_then(|p| self.extra.get(p));
+        if let Some(e) = open.and_then(|e| e.submenu.get(ix)).cloned() {
+            (e.action)(window, cx);
+        }
+        cx.emit(DismissEvent);
+    }
+
+    /// Whether the entry at `ix` opens a submenu.
+    fn opens_submenu(&self, ix: usize) -> bool {
+        self.extra.get(ix).is_some_and(|e| !e.submenu.is_empty())
+    }
+
     fn run_extra(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.opens_submenu(ix) {
+            let next = (self.extra_open != Some(ix)).then_some(ix);
+            return self.set_extra_open(next, cx);
+        }
         if let Some(e) = self.extra.get(ix).cloned() {
             (e.action)(window, cx);
         }
@@ -852,6 +960,7 @@ pub(crate) fn icon_item_tinted(
     let hover = colors.element_active;
     let id: SharedString = id.into();
     let sel = id.to_string();
+    let icon_sel = format!("{sel}-icon");
     div()
         .id(id)
         .debug_selector(move || sel)
@@ -866,7 +975,12 @@ pub(crate) fn icon_item_tinted(
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when_some(tint, |d, c| d.text_color(c))
-        .child(Icon::new(icon).color(tint.unwrap_or(colors.text_muted)))
+        .child(
+            div()
+                .flex_none()
+                .debug_selector(move || icon_sel)
+                .child(Icon::new(icon).color(tint.unwrap_or(colors.text_muted))),
+        )
         .child(div().flex_1().ellipsize().child(label))
         .children(trailing.map(|t| {
             div()
@@ -1224,8 +1338,13 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     );
                 }
                 let label = self.mute_label(muted, cx);
+                let icon = if muted {
+                    IconName::Bell
+                } else {
+                    IconName::BellOff
+                };
                 out.push(
-                    item("notify-mute", label, muted, cx)
+                    icon_item("notify-mute", icon, label, None, false, cx)
                         .when(marked == Some(Nav::Mute), |d| d.bg(active))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
                         .into_any_element(),
@@ -1251,6 +1370,9 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
                     Some(Nav::Sound) => this.set_sound_open(true, cx),
                     Some(Nav::Levels) => this.show_levels(true, cx),
+                    Some(Nav::Extra(ix)) if this.opens_submenu(ix) => {
+                        this.set_extra_open(Some(ix), cx)
+                    }
                     _ => {}
                 }),
             )
@@ -1258,6 +1380,9 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 this.set_sound_open(false, cx);
                 if this.levels_open {
                     this.show_levels(false, cx);
+                }
+                if this.extra_open.is_some() {
+                    this.set_extra_open(None, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
@@ -1267,16 +1392,32 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     this.set_sound_open(false, cx);
                 } else if this.levels_open {
                     this.show_levels(false, cx);
+                } else if this.extra_open.is_some() {
+                    this.set_extra_open(None, cx);
                 } else {
                     cx.emit(DismissEvent);
                 }
             }))
             .child(menu_panel("notify-menu", out, cx))
+            .children(
+                self.extra_open
+                    .and_then(|ix| self.extra.get(ix))
+                    .zip(self.extra_open.and_then(|ix| self.extra_anchors.get(ix)))
+                    .map(|(parent, anchor)| {
+                        submenu(
+                            "notify-extra-menu",
+                            anchor,
+                            self.probed(self.child_rows(&parent.submenu, cx)),
+                            cx.listener(|this, _, _, cx| this.set_extra_open(None, cx)),
+                            cx,
+                        )
+                    }),
+            )
             .children(sub.map(|levels| {
                 submenu(
                     "notify-submenu",
                     &self.levels_row,
-                    levels,
+                    self.probed(levels),
                     cx.listener(|this, _, _, cx| this.show_levels(false, cx)),
                     cx,
                 )
@@ -1285,7 +1426,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 submenu(
                     "notify-sound-menu",
                     &self.sound_row,
-                    choices,
+                    self.probed(choices),
                     cx.listener(|this, _, _, cx| this.set_sound_open(false, cx)),
                     cx,
                 )

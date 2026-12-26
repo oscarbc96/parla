@@ -239,6 +239,8 @@ pub struct Aggregate {
     pub confirm: bool,
     /// Unread previews by conversation.
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
+    /// Unread messages held by conversation, for the mention-free counts.
+    pub counts: Vec<(domain::ConversationId, domain::HeldUnread)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
     /// Activity feed items of every workspace (the All tab is shown when
@@ -7968,6 +7970,17 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         ],
         confirm: false,
         previews: Vec::new(),
+        counts: [
+            ("#general", 4, false),
+            ("#support", 2, false),
+            ("#random", 6, true),
+        ]
+        .into_iter()
+        .map(|(label, count, partial)| {
+            let id = unread_item(a.clone(), label, true, 0).conversation;
+            (id, domain::HeldUnread { count, partial })
+        })
+        .collect(),
         later: Vec::new(),
         activity: Vec::new(),
     });
