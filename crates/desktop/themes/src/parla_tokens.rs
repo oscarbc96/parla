@@ -166,7 +166,7 @@ pub struct ParlaTokens {
     pub titlebar_control_background: Hsla,
     /// Ground of the call bar's mark; see [`ParlaTokens::call_mark`].
     pub call_mark_background: Hsla,
-    /// Glow of the recorder's level thumb; see [`ParlaTokens::clip_glow`].
+    /// Glow of a clip's seek thumb; see [`ParlaTokens::clip_glow`].
     pub clip_thumb_glow: Hsla,
     /// The marker square on the General settings page.
     pub marker: Hsla,
@@ -218,7 +218,7 @@ impl ParlaTokens {
             .unwrap_or_else(|| mark.opacity(CALL_MARK_STRENGTH))
     }
 
-    /// The glow of a level thumb on a bar whose colour is `accent`.
+    /// The glow of the seek thumb of a clip on a bar whose colour is `accent`.
     pub fn clip_glow(&self, accent: Hsla) -> Hsla {
         self.custom
             .clip_glow

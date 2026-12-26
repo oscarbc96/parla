@@ -9,7 +9,7 @@ use parla::settings_window::theme_editor::{
     Contrast, GROUPS, ThemeDraft, file_name, parse_hex_input,
 };
 use parla::settings_window::{Page, SettingsView};
-use settings::{ConfigPaths, SettingsStore};
+use settings::{AccentPreset, ConfigPaths, SettingsStore};
 use themes::{Theme, ThemeRegistry};
 
 fn parla_light(cx: &mut TestAppContext) -> Arc<Theme> {
@@ -153,6 +153,115 @@ fn the_json_is_complete_and_marks_changed_lines(cx: &mut TestAppContext) {
     let saved = registry.get("Mine").unwrap();
     assert_eq!(themes::parla_tokens(&saved).info, red());
     assert_eq!(saved.colors(), theme.colors());
+}
+
+// Saving: an unset state colour keeps following its base colour.
+
+/// Saves `draft` and reads the file back, as the app does on reload.
+fn reload(draft: &ThemeDraft) -> Arc<Theme> {
+    let dir = tempfile::tempdir().unwrap();
+    draft.save(dir.path()).unwrap();
+    let registry = ThemeRegistry::default();
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    registry.get(draft.name()).unwrap()
+}
+
+#[track_caller]
+fn same(got: gpui::Hsla, want: gpui::Hsla) {
+    assert_eq!(themes::to_hex(got), themes::to_hex(want));
+}
+
+fn colour(hex: &str) -> gpui::Hsla {
+    themes::parse_color(hex).unwrap()
+}
+
+#[gpui::test]
+fn saved_unset_state_colours_follow_an_edited_base_colour(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let (error, success) = (colour("#7b1fa2"), colour("#00695c"));
+    let (accent, active) = (colour("#ad1457"), colour("#1565c0"));
+    draft.set("error", error);
+    draft.set("success", success);
+    draft.set("text.accent", accent);
+    draft.set("parla.presence_active", active);
+    let saved = reload(&draft);
+    let k = themes::parla_tokens(&saved);
+    same(k.danger_hover, error.opacity(0.9));
+    same(k.danger_soft_hover, error.opacity(0.24));
+    same(k.success_hover, success.opacity(0.9));
+    same(k.selection_background, accent.opacity(0.3));
+    same(k.link_hover, accent.opacity(0.9));
+    same(k.clip_thumb_glow, accent.opacity(0.4));
+    same(k.call_ring_inner, active.opacity(0.55));
+    same(k.call_ring_outer, active.opacity(0.22));
+    same(k.call_mark_background, active.opacity(0.16));
+    assert_eq!(k.custom_success_hover(), None);
+    assert_eq!(k.custom_danger_hover(), None);
+}
+
+#[gpui::test]
+fn an_accent_preset_on_a_saved_theme_moves_the_unset_state_colours(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let amber = reload(&draft).with_accent(AccentPreset::Amber);
+    let accent = amber.colors().text_accent;
+    let k = themes::parla_tokens(&amber);
+    same(k.selection_background, accent.opacity(0.3));
+    same(k.link_hover, accent.opacity(0.9));
+    same(k.clip_thumb_glow, accent.opacity(0.4));
+}
+
+#[gpui::test]
+fn a_state_colour_the_user_edited_stays(cx: &mut TestAppContext) {
+    let theme = parla_light(cx);
+    let mut draft = ThemeDraft::new((*theme).clone(), "Mine".into());
+    let chosen = colour("#00695c");
+    draft.set("parla.link_hover", chosen);
+    let saved = reload(&draft);
+    // Edit the base colour of the saved file, save again, then apply a preset.
+    draft.rebase((*saved).clone());
+    draft.set("text.accent", colour("#ad1457"));
+    let saved = reload(&draft);
+    same(themes::parla_tokens(&saved).link_hover, chosen);
+    let amber = saved.with_accent(AccentPreset::Amber);
+    same(themes::parla_tokens(&amber).link_hover, chosen);
+}
+
+/// The selection and the hover colours have alpha: their ratio is that of the
+/// colour as drawn, over the app background.
+#[gpui::test]
+fn no_built_in_theme_fails_on_a_translucent_state_colour(cx: &mut TestAppContext) {
+    parla_light(cx);
+    let mut failed = Vec::new();
+    for name in [
+        themes::DEFAULT_LIGHT,
+        themes::DEFAULT_DARK,
+        themes::HIGH_CONTRAST_LIGHT,
+        themes::HIGH_CONTRAST_DARK,
+    ] {
+        let theme = cx.update(|cx| ThemeRegistry::global(cx).get(name).unwrap());
+        let draft = ThemeDraft::new((*theme).clone(), "X".into());
+        for group in &GROUPS {
+            for token in group.tokens {
+                if ![
+                    "parla.selection_background",
+                    "parla.success_hover",
+                    "parla.danger_hover",
+                    "parla.link_hover",
+                ]
+                .contains(&token.key)
+                {
+                    continue;
+                }
+                let pill = draft.contrast(group, token);
+                if !matches!(pill, Contrast::Pass(_)) {
+                    failed.push((name, token.key, pill));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
 }
 
 // The page.
