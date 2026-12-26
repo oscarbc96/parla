@@ -31,7 +31,8 @@ use crate::e2ee::{FrameKeys, SenderState};
 mod member; // member hook
 use crate::group::{Action, GuestE2ee, KEYS_WAIT};
 use crate::model::{
-    Effect, Event, Model, Phase, Place, Protection, Transport, parse_events, parse_place, refusal,
+    Effect, EndAction, Event, Model, Outcome, Phase, Place, Protection, Transport, parse_events,
+    parse_place, refusal, tile_state,
 };
 use crate::strings::Text;
 use crate::support::{Support, verdict};
@@ -60,7 +61,11 @@ const TEXTS: &[(&str, Text)] = &[
     ("t-waiting", Text::Waiting),
     ("t-people", Text::People),
     ("t-people-call", Text::People),
-    ("leave", Text::Leave),
+    ("wait-leave", Text::Leave),
+    ("t-waiting-hint", Text::WaitingHint),
+    ("t-step-admit", Text::StepAdmit),
+    ("t-step-devices", Text::StepDevices),
+    ("copy-link", Text::CopyLink),
     ("t-unsupported", Text::Unsupported),
     ("t-use-another", Text::UseAnotherBrowser),
     ("t-self", Text::You),
@@ -200,13 +205,14 @@ pub fn start() {
         let support = detect(&win, &doc).await;
         if let Err(missing) = verdict(&support) {
             show_unsupported(&doc, &missing);
+            wire_copy(&win, &doc);
             return;
         }
         let loc = win.location();
         let origin = loc.origin().unwrap_or_default();
         let Some(place) = parse_place(&loc.pathname().unwrap_or_default()) else {
             show_only(&doc, "s-done");
-            set_text(&doc, "done-msg", Text::LinkInvalid.get());
+            show_end(&doc, Outcome::LinkInvalid);
             return;
         };
         let app = Rc::new(App {
@@ -392,6 +398,55 @@ fn fill_texts(doc: &Document) {
     for (id, t) in TEXTS {
         set_text(doc, id, t.get());
     }
+    label_button(doc, "leave", Text::Leave);
+}
+
+/// An icon button's name, for a screen reader and the tooltip.
+fn label_button(doc: &Document, id: &str, text: Text) {
+    if let Some(b) = el(doc, id) {
+        let label = text.get();
+        let _ = b.set_attribute("aria-label", &label);
+        let _ = b.set_attribute("title", &label);
+    }
+}
+
+/// The end state: what happened and what to do now.
+fn show_end(doc: &Document, o: Outcome) {
+    set_text(doc, "done-title", o.title().get());
+    set_text(doc, "done-msg", o.text().get());
+    set_text(
+        doc,
+        "done-hint",
+        o.hint().map(Text::get).unwrap_or_default(),
+    );
+    let action = o.action();
+    set_hidden(doc, "done-action", action.is_none());
+    if let Some(a) = action {
+        set_text(doc, "done-action", a.text().get());
+    }
+}
+
+/// Puts the page's address on the clipboard and says so in `status`.
+fn copy_link(win: &Window, doc: &Document, status: &'static str) {
+    let href = win.location().href().unwrap_or_default();
+    let written = JsFuture::from(win.navigator().clipboard().write_text(&href));
+    let doc = doc.clone();
+    spawn_local(async move {
+        if written.await.is_ok() {
+            set_text(&doc, status, Text::LinkCopied.get());
+        }
+    });
+}
+
+/// The copy button of a browser that cannot join.
+fn wire_copy(win: &Window, doc: &Document) {
+    let Some(b) = el(doc, "copy-link") else {
+        return;
+    };
+    let (w, d) = (win.clone(), doc.clone());
+    let c = Closure::<dyn FnMut()>::new(move || copy_link(&w, &d, "copy-status"));
+    let _ = b.add_event_listener_with_callback("click", c.as_ref().unchecked_ref());
+    c.forget();
 }
 
 const SECTIONS: &[&str] = &["s-unsupported", "s-setup", "s-wait", "s-call", "s-done"];
@@ -460,6 +515,20 @@ fn wire(app: &Rc<App>) {
     on_click(app, "mic", |a| dispatch(a, Event::ToggleMic));
     on_click(app, "cam", |a| dispatch(a, Event::ToggleCamera));
     on_click(app, "leave", |a| dispatch(a, Event::Leave));
+    on_click(app, "wait-leave", |a| dispatch(a, Event::Leave));
+    on_click(app, "done-action", |a| {
+        let Phase::Done(o) = a.model.borrow().phase else {
+            return;
+        };
+        match o.action() {
+            // A fresh page: a new name form, and no keys left over.
+            Some(EndAction::Rejoin | EndAction::TryAgain) => {
+                let _ = a.win.location().reload();
+            }
+            Some(EndAction::CopyLink) => copy_link(&a.win, &a.doc, "done-copied"),
+            None => {}
+        }
+    });
     wire_webinar(app);
     on_click(app, "verify", |a| {
         a.verify_open.set(!a.verify_open.get());
@@ -733,18 +802,22 @@ fn render(app: &Rc<App>) {
     let joining = m.phase == Phase::Joining;
     if let Some(b) = el(doc, "join").and_then(|e| e.dyn_into::<HtmlButtonElement>().ok()) {
         b.set_disabled(joining);
-        b.set_text_content(Some(&if joining {
-            Text::Joining.get()
-        } else {
-            Text::Join.get()
-        }));
+        b.set_text_content(Some(&m.join_text().get()));
     }
     for id in ["setup-mic", "mic"] {
-        toggle_button(doc, id, m.mic, Text::MicOn, Text::MicOff);
+        icon_toggle(doc, id, m.mic, Text::MicOn, Text::MicOff);
     }
     for id in ["setup-cam", "cam"] {
-        toggle_button(doc, id, m.camera, Text::CameraOn, Text::CameraOff);
+        icon_toggle(doc, id, m.camera, Text::CameraOn, Text::CameraOff);
     }
+    render_self(doc, &m);
+    let securing = m.securing_notice().map(Text::get);
+    set_text(
+        doc,
+        "securing-note",
+        securing.as_deref().unwrap_or_default(),
+    );
+    set_hidden(doc, "securing-note", securing.is_none());
     set_text(
         doc,
         "call-status",
@@ -755,7 +828,7 @@ fn render(app: &Rc<App>) {
         },
     );
     if let Phase::Done(o) = m.phase {
-        set_text(doc, "done-msg", o.text().get());
+        show_end(doc, o);
     }
     for list in ["people", "people-call"] {
         if let Some(ul) = el(doc, list) {
@@ -776,9 +849,30 @@ fn render(app: &Rc<App>) {
         Phase::InCall => start_tick(app),
         _ => stop_tick(app),
     }
-    if !matches!(phase, Phase::Setup | Phase::Joining | Phase::Waiting) {
+    // Waiting, the microphone and camera are off, as the page says.
+    if !matches!(phase, Phase::Setup | Phase::Joining) {
         stop_preview(app);
     }
+}
+
+fn icon_toggle(doc: &Document, id: &str, on: bool, yes: Text, no: Text) {
+    label_button(doc, id, if on { yes } else { no });
+    if let Some(b) = el(doc, id) {
+        let _ = b.set_attribute("aria-pressed", if on { "true" } else { "false" });
+    }
+}
+
+/// The own tile: initials without a camera, a mark when muted.
+fn render_self(doc: &Document, m: &Model) {
+    let name = el(doc, "name")
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        .map(|i| i.value())
+        .unwrap_or_default();
+    let state = tile_state(&name, m.mic, m.camera, false);
+    set_text(doc, "self-avatar", state.initials.as_deref().unwrap_or(""));
+    set_hidden(doc, "self-avatar", state.initials.is_none());
+    set_hidden(doc, "self-muted", !state.muted);
+    label_button(doc, "self-muted", Text::MicOff);
 }
 
 fn toggle_button(doc: &Document, id: &str, on: bool, yes: Text, no: Text) {
@@ -1247,6 +1341,7 @@ fn sync_preview(app: &Rc<App>) {
         if a.preview_gen.get() != generation {
             return;
         }
+        dispatch(&a, Event::Devices { ok });
         set_text(
             &a.doc,
             "devices-msg",
@@ -1306,10 +1401,7 @@ async fn start_preview(
         .await?
         .dyn_into()?;
     // A newer request, or the form left the screen, while the browser asked.
-    let setup = matches!(
-        app.model.borrow().phase,
-        Phase::Setup | Phase::Joining | Phase::Waiting
-    );
+    let setup = matches!(app.model.borrow().phase, Phase::Setup | Phase::Joining);
     if app.preview_gen.get() != generation || !setup {
         for t in stream.get_tracks().iter() {
             if let Ok(t) = t.dyn_into::<web_sys::MediaStreamTrack>() {
@@ -1658,7 +1750,29 @@ fn add_tile(app: &Rc<App>, sid: &str) {
     };
     canvas(format!("v-{sid}"), false);
     canvas(format!("s-{sid}"), true);
-    if let Ok(cap) = doc.create_element("figcaption") {
+    let part = |tag: &str, class: &str| -> Option<Element> {
+        let e = doc.create_element(tag).ok()?;
+        e.set_class_name(class);
+        Some(e)
+    };
+    if let Some(avatar) = part("div", "avatar") {
+        let _ = avatar.set_attribute("aria-hidden", "true");
+        let _ = avatar.set_attribute("hidden", "");
+        let _ = tile.append_child(&avatar);
+    }
+    if let Some(cap) = part("figcaption", "") {
+        if let Some(name) = part("span", "name") {
+            let _ = cap.append_child(&name);
+        }
+        if let Some(muted) = part("span", "muted-mark") {
+            let _ = muted.set_attribute("role", "img");
+            let _ = muted.set_attribute("hidden", "");
+            // The same picture as the own tile's mark.
+            if let Some(own) = el(doc, "self-muted") {
+                muted.set_inner_html(&own.inner_html());
+            }
+            let _ = cap.append_child(&muted);
+        }
         let _ = tile.append_child(&cap);
     }
     if let Ok(status) = doc.create_element("p") {
@@ -1718,7 +1832,7 @@ fn refresh_tiles(app: &Rc<App>) {
             .get_peer_user_id(sid)
             .and_then(|u| model.name_of(&u))
             .unwrap_or_default();
-        if let Ok(Some(cap)) = tile.el.query_selector("figcaption") {
+        if let Ok(Some(cap)) = tile.el.query_selector("figcaption .name") {
             cap.set_text_content(Some(&name));
         }
         // D 11.5: nothing for a second, then "Waiting for keys", then after
@@ -1742,16 +1856,31 @@ fn refresh_tiles(app: &Rc<App>) {
         if let Ok(Some(retry)) = tile.el.query_selector(".retry") {
             let _ = retry.toggle_attribute_with_force("hidden", state != SenderState::CantDecrypt);
         }
-        set_hidden(
-            &app.doc,
-            &format!("s-{sid}"),
-            !m.client.is_screen_share_enabled_for_peer(sid),
+        let screen = m.client.is_screen_share_enabled_for_peer(sid);
+        let video = m.client.is_video_enabled_for_peer(sid);
+        set_hidden(&app.doc, &format!("s-{sid}"), !screen);
+        set_hidden(&app.doc, &format!("v-{sid}"), !video);
+        // Initials come from the name alone, without the "(guest)" suffix.
+        let person = m
+            .client
+            .get_peer_user_id(sid)
+            .and_then(|u| model.participants.iter().find(|p| p.user == u))
+            .map(|p| p.display_name.clone())
+            .unwrap_or_default();
+        let seen = tile_state(
+            &person,
+            m.client.is_audio_enabled_for_peer(sid),
+            video,
+            screen,
         );
-        set_hidden(
-            &app.doc,
-            &format!("v-{sid}"),
-            !m.client.is_video_enabled_for_peer(sid),
-        );
+        if let Ok(Some(avatar)) = tile.el.query_selector(".avatar") {
+            avatar.set_text_content(seen.initials.as_deref());
+            let _ = avatar.toggle_attribute_with_force("hidden", seen.initials.is_none());
+        }
+        if let Ok(Some(mark)) = tile.el.query_selector(".muted-mark") {
+            let _ = mark.set_attribute("aria-label", &Text::MicMuted.with_name(&shown));
+            let _ = mark.toggle_attribute_with_force("hidden", !seen.muted);
+        }
     }
     // Re-affirmed so a heartbeat after a reconnect inside the library
     // carries them (upstream's page does the same).
