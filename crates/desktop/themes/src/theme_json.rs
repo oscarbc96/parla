@@ -217,6 +217,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         text_subtle: color(t, "text_subtle"),
         mention_text: color(t, "mention_text"),
         accent_soft_text: color(t, "accent_soft_text"),
+        on_success: None,
         border_subtle: color(t, "border_subtle"),
         success_soft: color(t, "success_soft"),
         warning_soft: color(t, "warning_soft"),
