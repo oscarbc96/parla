@@ -464,8 +464,10 @@ fn word_class(spec: &Spec, text: &str, range: Range<usize>, in_tag: bool) -> Opt
         {
             return Some(Class::Attribute(base));
         }
-        // A macro is not a variable.
-        "rust" if after.starts_with('!') && !after.starts_with("!=") => return None,
+        // A macro is not a variable; a capitalised one keeps its type colour.
+        "rust" if after.starts_with('!') && !after.starts_with("!=") => {
+            return capital.then_some(Class::Type);
+        }
         _ => {}
     }
     if call {
