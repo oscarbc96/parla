@@ -20,7 +20,10 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, by version. A new one is appended after the last.
-const FILES: &[(u32, &str)] = &[(1, include_str!("migrations/0001_init.sql"))];
+const FILES: &[(u32, &str)] = &[
+    (1, include_str!("migrations/0001_init.sql")),
+    (3, include_str!("migrations/0003_action_records.sql")),
+];
 
 /// The lower-cased search text of a profile field value: the one folding
 /// both back ends use, done in Rust because SQL `lower()` differs.
@@ -101,6 +104,17 @@ fn applied_versions(conn: &Connection) -> Result<Vec<u32>> {
     let mut st = conn.prepare("SELECT version FROM schema_applied")?;
     let rows = st.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The migrations this binary has that the database has not run, in order.
+/// Compared one by one: a database can lack a lower version than its highest.
+pub fn pending_versions(conn: &Connection) -> Result<Vec<u32>> {
+    let done = applied_versions(conn)?;
+    Ok(FILES
+        .iter()
+        .map(|f| f.0)
+        .filter(|v| !done.contains(v))
+        .collect())
 }
 
 /// Brings the schema up to date (when `migrate`) under an exclusive lock, or
@@ -193,7 +207,7 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         let info = run(&mut c, true).unwrap();
         assert_eq!((info.version, info.min_binary), (latest_version(), 1));
-        assert_eq!(applied(&c), (1..=latest_version()).collect::<Vec<_>>());
+        assert_eq!(applied(&c), FILES.iter().map(|f| f.0).collect::<Vec<_>>());
         // A second run finds nothing to do.
         assert_eq!(run(&mut c, false).unwrap().version, latest_version());
     }

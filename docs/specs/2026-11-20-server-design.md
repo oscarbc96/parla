@@ -376,7 +376,8 @@ translated but has its own `tsvector` statements. Every Postgres write is one
 transaction that first takes a transaction-scoped advisory lock for the
 organisation database (the counterpart of SQLite's single writer), so `seq` is
 gapless and `ts` increases; migrations run under a session lock. The black-box
-suite runs on both (`PARLA_TEST_BACKEND=postgres` with `PARLA_TEST_POSTGRES_URL`).
+suite runs on both (`PARLA_TEST_BACKEND=postgres` with `PARLA_TEST_POSTGRES_URL`);
+the `Server` workflow runs it on each.
 Backup and restore of a Postgres database use the database's own tools;
 moving between back ends is `parla-server export` and `import` (§8.8).
 

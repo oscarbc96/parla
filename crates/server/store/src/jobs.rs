@@ -511,23 +511,10 @@ pub(crate) fn deliver_scheduled(
         Some(_) if off => Err("the author's account is deactivated".into()),
         Some(role) => {
             let perms = perms_for(&role);
-            tx.conn.execute_batch("SAVEPOINT scheduled_send")?;
-            let before = tx.events.len();
-            match post_scheduled(tx, &row, &perms) {
-                Ok(m) => {
-                    tx.conn.execute_batch("RELEASE scheduled_send")?;
-                    Ok(m)
-                }
-                Err(e) => {
-                    tx.conn
-                        .execute_batch("ROLLBACK TO scheduled_send; RELEASE scheduled_send")?;
-                    tx.events.truncate(before);
-                    if permanent(&e) {
-                        Err(e.to_string())
-                    } else {
-                        return Err(e);
-                    }
-                }
+            match tx.savepoint("scheduled_send", |tx| post_scheduled(tx, &row, &perms))? {
+                Ok(m) => Ok(m),
+                Err(e) if permanent(&e) => Err(e.to_string()),
+                Err(e) => return Err(e),
             }
         }
     };

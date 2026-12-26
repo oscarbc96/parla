@@ -45,6 +45,7 @@ pub mod workflows;
 
 mod access_logs;
 mod account_controls;
+mod actions;
 mod activity;
 mod admin;
 mod analytics;
@@ -114,6 +115,8 @@ mod ws_delete;
 
 use std::sync::Arc;
 
+use parla_server_ext::{ActionCursor, ActionPage, ActionRecord, NewAction};
+
 use protocol::{
     AroundPage, Bootstrap, Conversation, ConversationPrefs, CountsEntry, CreateConversation,
     DurableEvent, EditMessage, Group, HistoryPage, HistoryQuery, Id, Member, Message, Micros, Page,
@@ -121,6 +124,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
+pub use actions::action_error;
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
@@ -153,7 +157,7 @@ pub use identity::*;
 pub use lists::KIND_LIST_DUE;
 pub use lists::{due_on_import as lists_due_on_import, index_list, index_row as index_list_row};
 pub use mentions::rebuild_imported;
-pub use migrate::{BINARY_LEVEL, latest_version};
+pub use migrate::{BINARY_LEVEL, latest_version, pending_versions};
 pub use people::{EmailAccess, PeopleFilter};
 pub use people::{defined_fields, set_field_value};
 pub use pg::doctor as pg_doctor;
@@ -458,6 +462,21 @@ pub trait Storage: Send + Sync + 'static {
     fn trim_events(&self, ws: &str, policy: &TrimPolicy) -> Result<TrimStats>;
     /// Deletes idempotency keys created before `older_than` (microseconds); returns the count.
     fn trim_idempotency(&self, older_than: Micros) -> Result<u64>;
+
+    // ---- action records ----
+    /// Writes a record on its own (see [`Tx::record`] to write it with a change).
+    ///
+    /// No name prefix is checked here, unlike [`ActionLog::record`]: in-process
+    /// code with the storage, such as a job source or a resolver, is trusted
+    /// and can write any name, including the server's own. The source address
+    /// follows this store's [`StoreLimits`].
+    ///
+    /// [`ActionLog::record`]: parla_server_ext::ActionLog::record
+    fn record_action(&self, action: NewAction) -> Result<Committed<ActionRecord>>;
+    /// Records after `after` (`None`: from the oldest kept), in commit order.
+    fn read_actions(&self, after: Option<&ActionCursor>, limit: u32) -> Result<ActionPage>;
+    /// Deletes records created before `older_than` (microseconds); returns the count.
+    fn trim_actions(&self, older_than: Micros) -> Result<u64>;
 }
 
 /// Runs a blocking storage call on Tokio's blocking pool.

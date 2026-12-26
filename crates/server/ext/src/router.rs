@@ -43,4 +43,7 @@ pub trait RouterExt: Send + Sync + 'static {
     fn fixed_prefixes(&self) -> Vec<String> {
         vec![]
     }
+
+    /// Called once when the server is built, with the record log.
+    fn attach_actions(&self, _log: std::sync::Arc<dyn crate::ActionLog>) {}
 }
