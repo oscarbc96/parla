@@ -1613,6 +1613,14 @@ impl WorkspaceSession {
         );
     }
 
+    /// The drafts and the scheduled messages kept only on this device, which
+    /// Remove workspace loses (server-scheduled ones are still sent). `None`
+    /// until both were read from the store.
+    pub fn unsent_counts(&self) -> Option<(usize, usize)> {
+        (self.drafts_loaded && self.local_schedules_loaded())
+            .then_some((self.drafts.len(), self.state.local_schedules.len()))
+    }
+
     /// The saved draft for a conversation or thread composer.
     pub fn draft(&self, key: &DraftKey) -> Option<domain::ComposedText> {
         self.drafts.get(key).map(|(b, _)| b.clone())

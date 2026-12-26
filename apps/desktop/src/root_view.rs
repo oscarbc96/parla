@@ -2248,7 +2248,22 @@ impl RootView {
                 .map(|a| a.name.to_string())
                 .unwrap_or_else(|| key.id.0.clone())
         };
+        // What only this device holds; unknown until the session has read it.
+        let unsent = self
+            .workspaces
+            .read(cx)
+            .session(&key)
+            .and_then(|s| s.read(cx).unsent_counts());
         let l = i18n::gpui::localizer(cx);
+        let drafts_row = match unsent {
+            Some((drafts, scheduled)) => t!(
+                l,
+                "shell-remove-item-drafts-counted",
+                drafts = drafts,
+                scheduled = scheduled
+            ),
+            None => t!(l, "shell-remove-item-drafts"),
+        };
         let (title, detail, confirm) = (
             t!(l, "shell-remove-title", name = name.clone()).into_owned(),
             t!(l, "shell-remove-detail").into_owned(),
@@ -2259,7 +2274,7 @@ impl RootView {
         let list = app_confirm::Extras {
             checklist: [
                 t!(l, "shell-remove-item-messages"),
-                t!(l, "shell-remove-item-drafts"),
+                drafts_row,
                 t!(l, "shell-remove-item-sign-in"),
             ]
             .into_iter()
@@ -2288,6 +2303,7 @@ impl RootView {
     /// cache dirs (and the settings, keymap and themes when that row is
     /// ticked), then quits.
     pub fn delete_all_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let workspaces = self.workspaces.read(cx).accounts().len();
         let l = i18n::gpui::localizer(cx);
         app_confirm::open(
             self,
@@ -2296,7 +2312,7 @@ impl RootView {
             t!(l, "shell-delete-all-confirm").into_owned(),
             true,
             Some(components::icon::IconName::Refresh),
-            delete_all_extras(&l),
+            delete_all_extras(&l, workspaces),
             window,
             cx,
             |this, ticked, _window, cx| this.delete_all_now(delete_all_settings(ticked), cx),
@@ -8269,21 +8285,27 @@ struct RailSelfCache {
     item: components::rail::RailSelf,
 }
 
-/// The "Remove all local data?" checklist: what always goes, then the
-/// optional settings row (unticked). Parla keeps no AI history or index, so
-/// the board's row for those is left out.
-pub fn delete_all_checklist(l: &i18n::Localizer) -> Vec<components::ChecklistRow> {
+/// The "Remove all local data?" checklist: what always goes (`workspaces`
+/// signed in), then the optional settings row (unticked). Ask history lives in
+/// memory only, so it has no row.
+pub fn delete_all_checklist(
+    l: &i18n::Localizer,
+    workspaces: usize,
+) -> Vec<components::ChecklistRow> {
     use components::ChecklistRow;
     vec![
-        ChecklistRow::fixed(t!(l, "shell-delete-all-item-workspaces").into_owned()),
+        ChecklistRow::fixed(
+            t!(l, "shell-delete-all-item-workspaces", count = workspaces).into_owned(),
+        ),
         ChecklistRow::fixed(t!(l, "shell-delete-all-item-credentials").into_owned()),
+        ChecklistRow::fixed(t!(l, "shell-delete-all-item-ai-index").into_owned()),
         ChecklistRow::fixed(t!(l, "shell-delete-all-item-plugins").into_owned()),
         ChecklistRow::optional(t!(l, "shell-delete-all-item-settings").into_owned(), false),
     ]
 }
 
 /// Index of the settings row in [`delete_all_checklist`].
-const DELETE_ALL_SETTINGS_ROW: usize = 3;
+const DELETE_ALL_SETTINGS_ROW: usize = 4;
 
 /// Whether the answer ticked "Settings, keymap and your themes".
 pub fn delete_all_settings(ticked: &[bool]) -> bool {
@@ -8295,9 +8317,9 @@ pub fn delete_all_settings(ticked: &[bool]) -> bool {
 
 /// The dialog's checklist, subtitle and "Export settings first" button, for
 /// the main window and the Settings window alike.
-pub fn delete_all_extras(l: &i18n::Localizer) -> app_confirm::Extras {
+pub fn delete_all_extras(l: &i18n::Localizer, workspaces: usize) -> app_confirm::Extras {
     app_confirm::Extras {
-        checklist: delete_all_checklist(l),
+        checklist: delete_all_checklist(l, workspaces),
         typed: None,
         subtitle: Some(t!(l, "shell-delete-all-detail").into_owned()),
         extra: Some((

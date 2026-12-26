@@ -135,6 +135,73 @@ async fn confirmed_remove_deletes_and_shows_the_next_workspace(cx: &mut TestAppC
     assert_eq!(shown(&view, cx), "w2");
 }
 
+/// The open confirmation's checklist labels.
+fn rows(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |v, cx| {
+        v.app_confirm_dialog()
+            .expect("a confirmation is shown")
+            .read(cx)
+            .row_labels()
+    })
+}
+
+#[gpui::test]
+async fn remove_lists_the_draft_and_scheduled_counts(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
+    session.update(cx, |s, cx| {
+        for c in ["C1", "C2"] {
+            let key = domain::DraftKey {
+                conversation: domain::test_support::cid(c),
+                thread: None,
+            };
+            s.set_draft(key, "not sent yet", cx);
+        }
+        // With a file the schedule stays on this device.
+        let file = domain::Upload {
+            source: domain::UploadSource::Path("/tmp/parla-test-report.pdf".into()),
+            name: "report.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 10,
+            filetype: None,
+            clip: None,
+        };
+        s.schedule(
+            domain::test_support::cid("C1"),
+            None,
+            "later".into(),
+            vec![file],
+            i64::from(u32::MAX),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("2 drafts") && r.contains("1 scheduled message")),
+        "{rows:?}"
+    );
+}
+
+#[gpui::test]
+async fn delete_all_lists_the_workspace_count_and_the_ai_index(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(rows.iter().any(|r| r.contains("3 workspaces")), "{rows:?}");
+    assert!(rows.iter().any(|r| r == "AI search index"), "{rows:?}");
+}
+
 /// Counts quit requests instead of quitting the test app.
 fn count_quits(cx: &mut gpui::VisualTestContext) -> std::rc::Rc<std::cell::Cell<u32>> {
     let n = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -175,7 +242,7 @@ async fn delete_all_ticked_settings_row_removes_settings(cx: &mut TestAppContext
         window.draw(cx).clear(cx);
     });
     let row = cx
-        .debug_bounds("confirm-checklist-3")
+        .debug_bounds("confirm-checklist-4")
         .expect("the settings row");
     cx.simulate_click(row.center(), gpui::Modifiers::none());
     cx.run_until_parked();
