@@ -620,6 +620,9 @@ struct DateMenu {
     view: (i16, i8),
 }
 
+/// A message and where its row was last laid out.
+type MenuRow = Rc<std::cell::Cell<Option<(MessageId, gpui::Bounds<Pixels>)>>>;
+
 pub struct Timeline<S: TimelineSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
@@ -749,7 +752,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     bar_delay: Option<gpui::Task<()>>,
     /// Where the row with the open actions menu was last laid out. The menu
     /// over the pointer reads as the pointer leaving, so closing it asks again.
-    menu_row: Rc<std::cell::Cell<Option<(MessageId, gpui::Bounds<Pixels>)>>>,
+    menu_row: MenuRow,
     /// Message to scroll to and select once it is in the loaded window.
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
