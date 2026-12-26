@@ -42,7 +42,11 @@ pub fn expiry_banner(
                         t!(cx, "expiry-message", workspace = workspace.to_string()).to_string(),
                     ),
                 )
-                .child(t!(cx, "expiry-detail").to_string()),
+                .child(
+                    div()
+                        .debug_selector(|| "expiry-detail".into())
+                        .child(t!(cx, "expiry-detail").to_string()),
+                ),
         )
         .child(components::controls::on_activate_app(
             components::controls::compact(components::controls::button(
