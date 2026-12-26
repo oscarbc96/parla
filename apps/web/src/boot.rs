@@ -115,7 +115,7 @@ async fn run() -> Result<(), JsValue> {
                 // The browser's own database; memory when it refuses it, takes
                 // too long, or the tab holds no row naming it. The app starts
                 // either way.
-                let (store, _) = match device_store::database_for(&flow.accounts(), &ws) {
+                let (store, kept) = match device_store::database_for(&flow.accounts(), &ws) {
                     Some(name) => {
                         let opener = async move {
                             store_indexeddb::IdbStore::open(&name, native::codec())
@@ -150,6 +150,7 @@ async fn run() -> Result<(), JsValue> {
                     parser: native::parser(),
                     port: Some(port),
                     store,
+                    durable: kept == device_store::Kept::Device,
                 })
             })
         })

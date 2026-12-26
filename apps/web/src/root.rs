@@ -36,6 +36,9 @@ pub struct Started {
     pub port: Option<crate::call::SharedPort>,
     /// Where the session keeps what outlives it: unsent messages and drafts.
     pub store: Arc<dyn store::Store>,
+    /// Whether the store outlives the tab (false: memory, as in a private
+    /// window).
+    pub durable: bool,
 }
 
 impl Started {
@@ -47,6 +50,7 @@ impl Started {
             parser: Arc::new(domain::PlainParser),
             port: None,
             store: Arc::new(store::MemoryStore::default()),
+            durable: true,
         }
     }
 }
