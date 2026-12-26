@@ -558,6 +558,72 @@ async fn the_offer_has_release_notes_and_a_dismiss_button(cx: &mut TestAppContex
     );
 }
 
+/// An automatic (`manual: false`) or a manual check finds [`version`].
+fn check(cx: &mut TestAppContext, manual: bool) {
+    cx.update(|cx| {
+        let h = cx.global::<UpdateManagerHandle>().0.clone();
+        h.update(cx, |m, cx| {
+            m.apply_status(
+                UpdateStatus::Available {
+                    version: version(),
+                    url: Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
+                        .unwrap(),
+                    package: None,
+                },
+                manual,
+                cx,
+            )
+        });
+    });
+}
+
+/// Closing the offer hides it until the next launch: automatic checks stay
+/// quiet about that version, a manual one shows it again.
+#[gpui::test]
+async fn a_closed_offer_stays_quiet_until_a_manual_check(cx: &mut TestAppContext) {
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), false);
+    let mut app = cx.clone();
+    let (_host, vcx) = cx.add_window_view(|_, _| Host);
+
+    check(&mut app, false);
+    assert_eq!(buttons(vcx), ["update-download", "update-skip"]);
+    let dismiss = vcx.debug_bounds("update-dismiss").expect("dismiss button");
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+
+    check(&mut app, false);
+    assert!(buttons(vcx).is_empty(), "closed until next launch");
+    assert!(app.update(|cx| cx.global::<ConfigBanner>().update.is_none()));
+
+    check(&mut app, true);
+    assert_eq!(buttons(vcx), ["update-download", "update-skip"]);
+}
+
+/// The toast sits in one window: closing that window brings it back in another.
+#[gpui::test]
+async fn closing_the_window_with_the_offer_moves_it_to_another(cx: &mut TestAppContext) {
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), false);
+    let mut app = cx.clone();
+    let mut other = cx.clone();
+    let (_a, first) = cx.add_window_view(|_, _| Host);
+    let (_b, second) = other.add_window_view(|_, _| Host);
+    buttons(first);
+    buttons(second);
+
+    offer(&mut app, None);
+    let (with, without) = if buttons(first).is_empty() {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    assert!(!buttons(with).is_empty(), "one window shows the offer");
+    assert!(buttons(without).is_empty(), "only one does");
+
+    with.update(|window, _| window.remove_window());
+    assert_eq!(buttons(without), ["update-download", "update-skip"]);
+}
+
 /// A finished install is announced once, by the card: no toast beside it.
 #[gpui::test]
 async fn ready_announces_itself_with_the_card_only(cx: &mut TestAppContext) {

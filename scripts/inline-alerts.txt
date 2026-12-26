@@ -4,7 +4,8 @@ apps/desktop/src/crash_dialog.rs 1
 apps/desktop/src/expiring_banner.rs 1
 apps/desktop/src/expiry_banner.rs 1
 apps/desktop/src/offline_banner.rs 1
-apps/desktop/src/root_view.rs 8
+apps/desktop/src/root_view.rs 10
+apps/web/a11y_dom/src/roles.rs 1
 apps/web/src/session/attach.rs 1
 apps/web/src/session/files.rs 6
 apps/web/src/shell/files.rs 1

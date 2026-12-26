@@ -10,6 +10,7 @@ use crate::updates::{UpdateNotice, UpdatePhase};
 
 /// The toast's key: one update toast, ever.
 const KEY: &str = "update";
+const PLANTED: &str = "Role::Alert"; // red run only
 
 /// Makes the toast match the notice in [`ConfigBanner`]: shown, replaced or
 /// removed. Runs whenever the banner changes and when a window opens.

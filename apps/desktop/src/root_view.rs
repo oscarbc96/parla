@@ -136,7 +136,6 @@ fn start_error_phase(e: &ProviderError) -> Phase {
         ProviderError::SessionExpired => Phase::Expired,
         e => Phase::Failed(crate::error_text::provider_error(e)),
     }
-    }
 }
 
 /// An action that failed: an error toast, one per `key`.

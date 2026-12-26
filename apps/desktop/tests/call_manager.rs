@@ -778,7 +778,9 @@ async fn missing_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
     let notice = cx.read(crate::support::newest_toast);
-    assert!(notice.is_some());
+    assert_eq!(notice.as_deref(), Some("call-native-no-mic"));
+    let kind = cx.read(|cx| crate::support::toast_kind(cx, "call-native-no-mic"));
+    assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
 #[gpui::test]
@@ -790,7 +792,9 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
     let notice = cx.read(crate::support::newest_toast);
-    assert!(notice.is_some());
+    assert_eq!(notice.as_deref(), Some("call-native-mic-denied"));
+    let kind = cx.read(|cx| crate::support::toast_kind(cx, "call-native-mic-denied"));
+    assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
 #[gpui::test]
