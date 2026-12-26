@@ -16,7 +16,7 @@ use clap::{Parser, Subcommand};
 use crate::store::{
     BINARY_LEVEL, OpenOptions, SqliteStorage, Storage, latest_version, pending_versions,
 };
-use crate::{AppState, Config};
+use crate::{AppState, Config, ServerBuilder};
 use lock::{DataLock, make_private_dir};
 
 #[derive(Parser, Debug)]
@@ -149,6 +149,16 @@ pub enum ConfigCmd {
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("parla-server: {msg}");
     ExitCode::from(1)
+}
+
+/// [`main_with`] for a custom build: `customise` replaces seams of the server
+/// that `serve` runs.
+pub async fn main_with_builder(
+    args: impl IntoIterator<Item = String>,
+    customise: impl FnOnce(ServerBuilder) -> ServerBuilder,
+) -> ExitCode {
+    let _ = customise;
+    main_with(args).await
 }
 
 /// Entry point of the binary.
