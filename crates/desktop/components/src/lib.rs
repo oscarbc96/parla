@@ -257,9 +257,9 @@ pub use rich_text::{
     break_long_tokens, build_nodes, code_block, code_block_builds, render_rich_text,
     role_highlight,
 };
-pub use ring_banner::{RingBannerData, ring_banner};
 #[cfg(feature = "test-support")]
 pub use ring_banner::ring_pulse_renders;
+pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{
     CollectionEvent, CollectionsSource, DueChoice, DueRow, Preview, PreviewCache, SavedRow,
     SavedView, preview,
