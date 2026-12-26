@@ -1829,7 +1829,13 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 .flex_none()
                 .w(width * openness)
                 .h_full();
-            if openness < 1.0 {
+            if open.is_none() {
+                // Leaving: it takes no more clicks.
+                slot.relative()
+                    .overflow_hidden()
+                    .child(preview.opacity(openness))
+                    .child(div().absolute().top_0().left_0().size_full().occlude())
+            } else if openness < 1.0 {
                 slot.overflow_hidden().child(preview.opacity(openness))
             } else {
                 slot.child(preview)

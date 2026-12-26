@@ -52,8 +52,30 @@ pub fn openness(
     window: &mut Window,
     cx: &mut App,
 ) -> f32 {
+    follow(id, open, timing(open, snap, cx), window, cx)
+}
+
+/// [`openness`] with [`enter`]'s timing both ways: a width that collapses and
+/// comes back, such as the sidebar's, rather than something that leaves.
+pub fn collapse_openness(
+    id: impl Into<TransitionId>,
+    open: bool,
+    snap: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    follow(id, open, timing(true, snap, cx), window, cx)
+}
+
+fn follow(
+    id: impl Into<TransitionId>,
+    open: bool,
+    policy: Transition,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
     let target = if open { 1.0_f32 } else { 0.0 };
-    gpui_base::transition(id, target, timing(open, snap, cx), window, cx)
+    gpui_base::transition(id, target, policy, window, cx)
 }
 
 /// The timing of a value that moves, such as how open a panel is, for
