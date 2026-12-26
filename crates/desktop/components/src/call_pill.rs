@@ -826,7 +826,10 @@ impl Render for CallPill {
             )
             // Capture phase: the panel's press-outside close also runs in
             // capture, after this one (the panel paints later).
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.open_at_down = this.open));
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.open_at_down = this.open))
+            // A press released elsewhere sends no click to use the mark up: it
+            // must not swallow a later Enter or Space.
+            .capture_key_down(cx.listener(|this, _, _, _| this.open_at_down = false));
         let main = on_activate(main, cx, |this, _, cx| {
             if !std::mem::take(&mut this.open_at_down) {
                 this.toggle(cx);
