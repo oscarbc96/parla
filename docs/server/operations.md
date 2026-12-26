@@ -244,6 +244,21 @@ with no outbound access. The fetcher never connects to private or loopback
 addresses unless you name the host in `previews.allow_hosts`. See
 `configuration.md`.
 
+## Custom builds
+
+A program that replaces seams (an authenticator, message hooks, extra routes
+and so on) does not need its own `serve`.
+`parla_server::cli::main_with_builder(args, customise)` runs every
+`parla-server` command, and `serve` builds its server through
+`Server::builder(config)` after `customise` has changed it, with the same
+configuration, data directory lock, extraction child, metrics listener and
+drain as the stock binary. `customise` only affects `serve`: the other commands
+are the stock ones.
+
+The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
+before it starts a runtime; `apps/server/examples/custom.rs` is a complete
+program that does both.
+
 ## Several organisations in one process
 
 An embedding that serves several organisations through the resolver seam

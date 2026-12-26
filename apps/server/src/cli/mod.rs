@@ -16,7 +16,7 @@ use clap::{Parser, Subcommand};
 use crate::store::{
     BINARY_LEVEL, OpenOptions, SqliteStorage, Storage, latest_version, pending_versions,
 };
-use crate::{AppState, Config, ServerBuilder};
+use crate::{Config, Server, ServerBuilder};
 use lock::{DataLock, make_private_dir};
 
 #[derive(Parser, Debug)]
@@ -151,18 +151,21 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(1)
 }
 
-/// [`main_with`] for a custom build: `customise` replaces seams of the server
-/// that `serve` runs.
+/// Entry point of the binary.
+pub async fn main_with(args: impl IntoIterator<Item = String>) -> ExitCode {
+    main_with_builder(args, |b| b).await
+}
+
+/// [`main_with`] for a custom build. Every command runs as it does there, and
+/// `serve` builds its server through [`Server::builder`] after `customise` has
+/// changed it, so a custom build replaces seams without copying `serve`.
+///
+/// The binary still has to handle the extraction child before it starts a
+/// runtime, as `examples/custom.rs` does.
 pub async fn main_with_builder(
     args: impl IntoIterator<Item = String>,
     customise: impl FnOnce(ServerBuilder) -> ServerBuilder,
 ) -> ExitCode {
-    let _ = customise;
-    main_with(args).await
-}
-
-/// Entry point of the binary.
-pub async fn main_with(args: impl IntoIterator<Item = String>) -> ExitCode {
     let cli = match Cli::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
@@ -216,15 +219,19 @@ pub async fn main_with(args: impl IntoIterator<Item = String>) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            run_loaded(other, loaded).await
+            run_loaded(other, loaded, customise).await
         }
     }
 }
 
-async fn run_loaded(cmd: Cmd, l: settings::Loaded) -> ExitCode {
+async fn run_loaded(
+    cmd: Cmd,
+    l: settings::Loaded,
+    customise: impl FnOnce(ServerBuilder) -> ServerBuilder,
+) -> ExitCode {
     let data = l.config.data_dir.clone();
     match cmd {
-        Cmd::Serve { no_migrate } => serve(l, no_migrate).await,
+        Cmd::Serve { no_migrate } => serve(l, no_migrate, customise).await,
         Cmd::Doctor => {
             let ok = doctor::report(&doctor::run(&l));
             if ok {
@@ -497,7 +504,11 @@ fn restore(data: &Path, src: &Path, force: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-async fn serve(l: settings::Loaded, no_migrate: bool) -> ExitCode {
+async fn serve(
+    l: settings::Loaded,
+    no_migrate: bool,
+    customise: impl FnOnce(ServerBuilder) -> ServerBuilder,
+) -> ExitCode {
     let settings::Loaded {
         listen, mut config, ..
     } = l;
@@ -508,10 +519,11 @@ async fn serve(l: settings::Loaded, no_migrate: bool) -> ExitCode {
         Err(e) => return fail(e),
     };
     let (public, data) = (config.public_url.clone(), config.data_dir.clone());
-    let state = match AppState::open(config) {
+    let server = match customise(Server::builder(config)).build() {
         Ok(s) => s,
         Err(e) => return fail(e),
     };
+    let state = server.state().clone();
     // Files are read for text in a child process of this binary when it can
     // be found again; otherwise in process.
     if let Some(child) = crate::extract::isolate::ChildProcess::current() {
@@ -576,7 +588,7 @@ async fn serve(l: settings::Loaded, no_migrate: bool) -> ExitCode {
         // From now on a reader that ends badly was cut short, not at fault.
         crate::extract::isolate::set_shutting_down(true);
     };
-    let r = crate::serve_with_shutdown(listener, state, shutdown).await;
+    let r = server.serve_with_shutdown(listener, shutdown).await;
     match r {
         Ok(()) => {
             log_state.ops.log.info("stopped", &[]);
