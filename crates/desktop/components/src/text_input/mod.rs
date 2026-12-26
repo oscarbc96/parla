@@ -1591,3 +1591,88 @@ impl Render for TextInput {
 pub fn new(cx: &mut App) -> Entity<TextInput> {
     cx.new(TextInput::new)
 }
+
+#[cfg(test)]
+mod extract_tests {
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+
+    fn type_in(i: &Entity<TextInput>, vcx: &mut VisualTestContext, text: &str) {
+        vcx.update(|w, cx| {
+            i.update(cx, |t, cx| {
+                for c in text.chars() {
+                    t.replace_text_in_range(None, &c.to_string(), w, cx);
+                }
+            })
+        });
+    }
+
+    /// Types `text`, then `filter` over `over`, extracts the filter and undoes
+    /// once. Returns the text after the extraction and after the undo.
+    fn extracted(
+        cx: &mut TestAppContext,
+        text: &str,
+        over: Range<usize>,
+        filter: &str,
+        paste: bool,
+    ) -> (String, String) {
+        cx.update(|cx| {
+            themes::init_default(cx);
+            crate::init(cx);
+        });
+        let (i, vcx) = cx.add_window_view(|_, cx| TextInput::new(cx));
+        type_in(&i, vcx, text);
+        i.update(vcx, |t, cx| t.select(over.clone(), cx));
+        if paste {
+            vcx.update(|w, cx| i.update(cx, |t, cx| t.replace_text_in_range(None, filter, w, cx)));
+        } else {
+            type_in(&i, vcx, filter);
+        }
+        let at = over.start;
+        i.update(vcx, |t, cx| t.extract(at..at + filter.len(), cx));
+        let now = i.read_with(vcx, |t, _| t.text().to_string());
+        i.update(vcx, |t, cx| t.undo(cx));
+        (now, i.read_with(vcx, |t, _| t.text().to_string()))
+    }
+
+    fn keeps(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
+        for paste in [false, true] {
+            let (now, undone) = extracted(cx, text, at..at, filter, paste);
+            assert_eq!(now, text, "extracted, paste {paste}");
+            assert_eq!(undone, text, "undone, paste {paste}");
+        }
+    }
+
+    #[gpui::test]
+    fn find_me(cx: &mut TestAppContext) {
+        keeps(cx, "find me", 0, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn important(cx: &mut TestAppContext) {
+        keeps(cx, "important", 0, "in:#x ");
+    }
+
+    #[gpui::test]
+    fn deploy_failed(cx: &mut TestAppContext) {
+        keeps(cx, "deploy failed", 7, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn bug(cx: &mut TestAppContext) {
+        keeps(cx, "bug", 0, "before:2026-01-01 ");
+    }
+
+    #[gpui::test]
+    fn login(cx: &mut TestAppContext) {
+        keeps(cx, "login", 0, "from:@ana ");
+    }
+
+    #[gpui::test]
+    fn a_filter_over_the_whole_text(cx: &mut TestAppContext) {
+        let (now, undone) = extracted(cx, "important", 0..9, "in:#x ", false);
+        assert_eq!(now, "");
+        assert_eq!(undone, "important");
+    }
+}

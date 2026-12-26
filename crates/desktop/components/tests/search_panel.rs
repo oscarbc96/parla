@@ -1237,3 +1237,85 @@ fn the_calendar_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(query(&view, vcx), "before:2026-11-30");
     assert!(vcx.debug_bounds("search-filter-2-list").is_none());
 }
+
+/// Types `filter` with the caret `at` characters into `text`, then undoes once:
+/// the free text must be whole again.
+fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &str, paste: bool) {
+    let (view, vcx) = typed(cx, text);
+    keys(vcx, "home");
+    for _ in 0..at {
+        keys(vcx, "right");
+    }
+    if paste {
+        vcx.write_to_clipboard(gpui::ClipboardItem::new_string(filter.into()));
+        keys(vcx, &format!("{MOD}-v"));
+    } else {
+        vcx.simulate_input(filter);
+        vcx.run_until_parked();
+    }
+    assert_eq!(pills(vcx), 1);
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(
+        query(&view, vcx),
+        format!("{} {text}", filter.trim()),
+        "after undo"
+    );
+}
+
+#[gpui::test]
+fn undo_keeps_text_that_starts_like_the_typed_filter(cx: &mut TestAppContext) {
+    undo_after_filter(cx, "find me", 0, "from:@ana ", false);
+}
+
+#[gpui::test]
+fn undo_keeps_text_that_starts_like_the_pasted_filter(cx: &mut TestAppContext) {
+    undo_after_filter(cx, "important", 0, "in:#x ", true);
+}
+
+#[gpui::test]
+fn undo_keeps_text_after_a_filter_typed_in_the_middle(cx: &mut TestAppContext) {
+    undo_after_filter(cx, "deploy failed", 7, "from:@ana ", false);
+}
+
+#[gpui::test]
+fn undo_brings_back_text_a_filter_was_typed_over(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "important");
+    keys(vcx, &format!("{MOD}-a"));
+    vcx.simulate_input("in:#x ");
+    vcx.run_until_parked();
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x important");
+}
+
+/// Selects the pill, moves the caret or selection with `then`, and presses
+/// Backspace: the text is edited, the pill stays.
+fn backspace_after(cx: &mut TestAppContext, then: &str, left: &str) {
+    let (view, vcx) = set(cx, "in:#general deploy");
+    keys(vcx, "home left");
+    keys(vcx, then);
+    keys(vcx, "backspace");
+    assert_eq!(pills(vcx), 1, "the pill stays");
+    assert_eq!(query(&view, vcx).trim(), left);
+}
+
+#[gpui::test]
+fn end_drops_the_pill_selection(cx: &mut TestAppContext) {
+    backspace_after(cx, "end", "in:#general deplo");
+}
+
+#[gpui::test]
+fn select_all_drops_the_pill_selection(cx: &mut TestAppContext) {
+    backspace_after(cx, &format!("{MOD}-a"), "in:#general");
+}
+
+#[gpui::test]
+fn shift_arrows_drop_the_pill_selection(cx: &mut TestAppContext) {
+    backspace_after(cx, "shift-right", "in:#general eploy");
+}
+
+#[gpui::test]
+fn a_loaded_query_keeps_the_last_date_bound(cx: &mut TestAppContext) {
+    let (view, vcx) = set(cx, "before:2026-01-01 x before:2026-02-01");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "before:2026-02-01 x");
+}
