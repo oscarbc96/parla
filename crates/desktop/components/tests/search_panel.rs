@@ -1133,9 +1133,10 @@ fn pills_and_their_remove_buttons_have_names(cx: &mut TestAppContext) {
 fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppContext) {
     let query: Vec<String> = (0..30).map(|i| format!("from:@person{i}")).collect();
     let (_view, vcx) = set(cx, &query.join(" "));
-    for width in [None, Some(320.)] {
+    // Then as narrow as the panel gets: a window of just its own width.
+    for width in [None, Some(themes::metrics::LAYOUT_DETAIL_PANEL)] {
         if let Some(width) = width {
-            vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
+            vcx.simulate_resize(gpui::size(width, gpui::px(600.)));
             vcx.run_until_parked();
         }
         let field = vcx.debug_bounds("search-field").expect("field");
@@ -1151,7 +1152,7 @@ fn many_pills_keep_the_caret_and_clear_button_inside_the_field(cx: &mut TestAppC
         }
         assert!(field.size.height < gpui::px(200.), "{field:?}");
         if let Some(width) = width {
-            assert!(field.right() <= gpui::px(width), "{field:?}");
+            assert!(field.right() <= width, "{field:?}");
         }
     }
 }

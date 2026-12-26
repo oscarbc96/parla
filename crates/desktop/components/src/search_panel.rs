@@ -575,6 +575,8 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     pill_scroll: ScrollHandle,
     /// The next change of the text is a paste.
     pasted: bool,
+    /// The last change seen was a composition: its commit may change no text.
+    composing: bool,
     /// Around the calendar of a date select.
     calendar_focus: FocusHandle,
     scope: SearchScope,
@@ -678,6 +680,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             selected_pill: None,
             pill_scroll: ScrollHandle::new(),
             pasted: false,
+            composing: false,
             calendar_focus: cx.focus_handle(),
             scope: SearchScope::Messages,
             selected: 0,
@@ -978,7 +981,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// The text of the field changed: finished filters become pills.
     fn on_text(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
         let pasted = std::mem::take(&mut self.pasted);
-        if input.read(cx).text() == self.text {
+        let composing = input.read(cx).is_composing();
+        let committed = std::mem::replace(&mut self.composing, composing) && !composing;
+        if input.read(cx).text() == self.text && !committed {
             return;
         }
         self.selected_pill = None;

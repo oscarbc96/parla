@@ -841,6 +841,8 @@ impl TextInput {
         if self.buf.marked().is_some() {
             self.buf.unmark();
             self.history.break_run();
+            // The text is final now: hosts that waited for the commit act.
+            cx.emit(TextInputEvent::Changed);
             cx.notify();
         }
     }
