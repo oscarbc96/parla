@@ -463,7 +463,11 @@ impl Render for LanguagePicker {
                 &colors,
             )
             // Board `.sel`: content width, 32px high, 10px side padding.
-            .h(metrics::SPACE_9)
+            .h(metrics::ruled_rows(
+                metrics::SPACE_9,
+                &[metrics::font_size_sm()],
+                2,
+            ))
             .min_w(metrics::SPACE_0)
             .px(metrics::LAYOUT_TIGHT_GAP),
             cx,

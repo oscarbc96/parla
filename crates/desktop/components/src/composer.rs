@@ -5506,7 +5506,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                         .min_w_0()
                                         .items_center()
                                         .gap(themes::metrics::SPACE_2)
-                                        .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                        .h(themes::metrics::ruled_rows(
+                                            themes::metrics::LAYOUT_INPUT_MIN,
+                                            &[themes::metrics::font_size_md()],
+                                            2,
+                                        ))
                                         .px(themes::metrics::SPACE_4)
                                         .rounded(themes::metrics::RADIUS_MD)
                                         .border_1()
@@ -6266,7 +6270,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .child(
                                 div()
                                     .debug_selector(|| "composer-snippet-title".into())
-                                    .h(metrics::LAYOUT_INPUT_MIN)
+                                    .h(metrics::ruled_rows(
+                                        metrics::LAYOUT_INPUT_MIN,
+                                        &[metrics::font_size_md()],
+                                        2,
+                                    ))
                                     .px(metrics::SPACE_5)
                                     .flex()
                                     .items_center()
@@ -7669,10 +7677,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     // One line always: a long hint ends in an ellipsis.
                                     .truncate()
                                     .when(staged_hint.is_none(), |d| {
-                                        d.flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                        d.flex().flex_wrap().items_center().h(
+                                            themes::metrics::text_rows(
+                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                &[themes::metrics::font_size_xs()],
+                                            ),
+                                        )
                                     })
                                     .when_some(staged_hint.clone(), |d, h| {
                                         d.child(SharedString::from(h))
@@ -7682,11 +7692,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     // of view, instead of clipping mid-word. The auto margin
                                     // right-aligns it.
                                     .when(staged_hint.is_none(), |d| {
-                                        d.child(
-                                            div()
-                                                .w(themes::metrics::SPACE_1)
-                                                .h(themes::metrics::LAYOUT_ROW_COMPACT),
-                                        )
+                                        d.child(div().w(themes::metrics::SPACE_1).h(
+                                            themes::metrics::text_rows(
+                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                &[themes::metrics::font_size_xs()],
+                                            ),
+                                        ))
                                         .child(
                                             self.footer_glyphs()
                                                 .capped_row(colors.border, subtle)

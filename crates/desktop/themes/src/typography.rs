@@ -202,12 +202,12 @@ fn store(slot: &AtomicU32, v: Option<f32>) {
     slot.store(v.map_or(UNSET, f32::to_bits), Relaxed);
 }
 
-/// The applied theme's size for `step`, if it sets one.
 /// The design's size of `step`, in px.
 pub(crate) fn default_size(step: FontSize) -> f32 {
     SIZE_STEPS[step as usize].1
 }
 
+/// The applied theme's size for `step`, if it sets one.
 pub(crate) fn size(step: FontSize) -> Option<f32> {
     load(&SIZE[step as usize])
 }

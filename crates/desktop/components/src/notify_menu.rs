@@ -774,7 +774,10 @@ pub(crate) fn radio_item(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
-        .h(themes::metrics::LAYOUT_ROW_COZY)
+        .h(themes::metrics::text_rows(
+            themes::metrics::LAYOUT_ROW_COZY,
+            &[themes::metrics::font_size_md()],
+        ))
         .rounded(themes::metrics::RADIUS_SM)
         .cursor_pointer()
         .when(!checked, |d| d.hover(move |d| d.bg(hover)))
@@ -864,7 +867,10 @@ pub(crate) fn icon_item_tinted(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
-        .h(themes::metrics::LAYOUT_ROW_COZY)
+        .h(themes::metrics::text_rows(
+            themes::metrics::LAYOUT_ROW_COZY,
+            &[themes::metrics::font_size_md()],
+        ))
         .rounded(themes::metrics::RADIUS_SM)
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
@@ -960,7 +966,10 @@ fn sound_item(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
-        .h(themes::metrics::LAYOUT_ROW_COZY)
+        .h(themes::metrics::text_rows(
+            themes::metrics::LAYOUT_ROW_COZY,
+            &[themes::metrics::font_size_md()],
+        ))
         .rounded(themes::metrics::RADIUS_SM)
         .cursor_pointer()
         .hover(move |d| d.bg(hover))

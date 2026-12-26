@@ -2094,8 +2094,16 @@ pub fn time_field(
     crate::controls::field_frame(focused, colors, border)
         .debug_selector(move || selector.clone())
         .flex_none()
-        .h(metrics::SPACE_9)
-        .min_h(metrics::SPACE_9)
+        .h(metrics::ruled_rows(
+            metrics::SPACE_9,
+            &[metrics::font_size_sm()],
+            2,
+        ))
+        .min_h(metrics::ruled_rows(
+            metrics::SPACE_9,
+            &[metrics::font_size_sm()],
+            2,
+        ))
         .py_0()
         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
         .font_family(code_font)

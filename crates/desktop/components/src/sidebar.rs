@@ -2331,7 +2331,11 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         d.role(gpui::Role::Button).aria_label(jump.clone())
                     })
                     .mx(themes::metrics::SPACE_5)
-                    .h(themes::metrics::LAYOUT_SIDEBAR_SEARCH)
+                    .h(themes::metrics::ruled_rows(
+                        themes::metrics::LAYOUT_SIDEBAR_SEARCH,
+                        &[themes::metrics::font_size_sm()],
+                        2,
+                    ))
                     .px(themes::metrics::SPACE_4)
                     .flex()
                     .items_center()
@@ -2792,7 +2796,11 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .id("sidebar-new-section")
                         .debug_selector(|| "sidebar-new-section".to_string())
                         .key_context(FIELD_KEY_CONTEXT)
-                        .h(themes::metrics::LAYOUT_SIDEBAR_SEARCH)
+                        .h(themes::metrics::ruled_rows(
+                            themes::metrics::LAYOUT_SIDEBAR_SEARCH,
+                            &[themes::metrics::font_size_sm()],
+                            2,
+                        ))
                         .px(themes::metrics::SPACE_4)
                         .flex()
                         .items_center()

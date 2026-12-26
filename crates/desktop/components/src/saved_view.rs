@@ -1216,7 +1216,11 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
                                     .min_w_0()
                                     .items_center()
                                     .gap(themes::metrics::SPACE_2)
-                                    .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                    .h(themes::metrics::ruled_rows(
+                                        themes::metrics::LAYOUT_INPUT_MIN,
+                                        &[themes::metrics::font_size_md()],
+                                        2,
+                                    ))
                                     .px(themes::metrics::SPACE_4)
                                     .rounded(themes::metrics::RADIUS_MD)
                                     .border_1()

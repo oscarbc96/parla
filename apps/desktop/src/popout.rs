@@ -17,7 +17,6 @@ use crate::session::WorkspaceSession;
 use crate::window_state::{self, PopOutTarget, SavedWindow};
 use crate::workspaces::WorkspacesHandle;
 
-/// Height of the pop-out thread window's header, which carries the traffic lights.
 /// The thread window's header: its title over the conversation, and the rule.
 fn popout_thread_header() -> gpui::Pixels {
     themes::metrics::ruled_rows(

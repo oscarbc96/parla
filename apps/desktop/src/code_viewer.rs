@@ -1892,7 +1892,12 @@ impl Render for CodeViewer {
                     if self.remote_ask {
                         d.min_h(m::LAYOUT_CODE_VIEWER_STATUS).py(m::SPACE_1)
                     } else {
-                        d.h(m::LAYOUT_CODE_VIEWER_STATUS)
+                        d.h(m::ruled_rows(
+                            m::LAYOUT_CODE_VIEWER_STATUS,
+                            &[m::font_size_2xs()],
+                            // Its own border and the remote content button's.
+                            3,
+                        ))
                     }
                 })
                 .px(m::SPACE_6)

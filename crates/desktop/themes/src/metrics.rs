@@ -242,12 +242,18 @@ pub fn text_rows(least: Pixels, sizes: &[Pixels]) -> Pixels {
     least.max(px(boxes))
 }
 
-/// [`text_rows`] for an element with a border: once its lines make it grow
-/// past `least`, the `border` (the top and bottom widths, in pixels) comes on
-/// top.
+/// [`text_rows`] for an element with a border: it is never shorter than its
+/// lines and the `border` (the top and bottom widths, in pixels) together.
 pub fn ruled_rows(least: Pixels, sizes: &[Pixels], border: u8) -> Pixels {
+    least.max(text_rows(px(0.0), sizes) + px(f32::from(border)))
+}
+
+/// [`ruled_rows`] for a keycap, which at the design's text size is already
+/// tighter than its line and border: the border counts only once the lines
+/// reach `least`, so an unset theme draws as before.
+pub fn keycap_rows(least: Pixels, sizes: &[Pixels], border: u8) -> Pixels {
     let rows = text_rows(px(0.0), sizes);
-    if rows > least {
+    if rows >= least {
         rows + px(f32::from(border))
     } else {
         least

@@ -215,7 +215,6 @@ theme. The rings take their colour from the theme, but their width is fixed.
 | `app/root_view.rs:6992` | `px(12.0)` | right inset of the overlay under the header | `space.5` |
 | `app/root_view.rs:7748` | `px(8.0)` | gap between a context menu and the window edge | `space.4` |
 | `calls/helper/window.rs:165` | `px(1100.0), px(800.0)` | first size of the call helper window | `layout.call-window-width` / `-height` |
-| `components/header.rs:181` | `px(20.0)` | height of the one-line topic | `layout.header-topic-height` |
 | `components/rail.rs:298` | `px(10.0)` | pin glyph | `icon-size.badge` |
 | `components/rail.rs:402` | `px(-4.0)` | offset of the pinned disc | `layout.rail-badge-offset` |
 | `components/rail.rs:403` | `px(16.0)` | pinned disc | `layout.rail-badge-size` |

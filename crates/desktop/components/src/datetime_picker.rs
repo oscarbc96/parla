@@ -239,7 +239,11 @@ pub(crate) fn calendar_days<V: 'static>(
                 .focus_visible(crate::controls::focus_style(colors))
                 .flex()
                 .flex_1()
-                .h(themes::metrics::LAYOUT_DAY_TILE)
+                .h(themes::metrics::ruled_rows(
+                    themes::metrics::LAYOUT_DAY_TILE,
+                    &[themes::metrics::font_size_xs()],
+                    2,
+                ))
                 .items_center()
                 .justify_center()
                 .rounded(themes::metrics::RADIUS_SM)

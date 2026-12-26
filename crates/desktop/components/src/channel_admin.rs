@@ -617,7 +617,13 @@ impl Render for CreateChannelDialog {
                             field_frame(false, &colors, tokens.border_control)
                                 .debug_selector(|| "create-channel-purpose".into())
                                 .items_start()
-                                .h(metrics::SPACE_12)
+                                // One line at the design's text size, two once it
+                                // grows: the 4 px padding twice and the border.
+                                .h(metrics::ruled_rows(
+                                    metrics::SPACE_12,
+                                    &[metrics::font_size_md(), metrics::font_size_md()],
+                                    10,
+                                ))
                                 .child(div().flex_1().min_w_0().child(self.purpose.clone())),
                         ),
                 )

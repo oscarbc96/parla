@@ -1765,7 +1765,11 @@ fn tab_button<S: ChannelDetailsSource + 'static>(
             .flex()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_DETAILS_TAB_HEIGHT)
+            .h(themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_DETAILS_TAB_HEIGHT,
+                &[themes::metrics::font_size_md()],
+                2,
+            ))
             .px(themes::metrics::SPACE_1)
             .mr(themes::metrics::SPACE_6)
             .border_b_2()
