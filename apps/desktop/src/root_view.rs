@@ -732,6 +732,8 @@ pub struct RootView {
     rail_self: Option<RailSelfCache>,
     /// The rail's callbacks, built once.
     rail_actions: Option<RailActions>,
+    /// The rail badges and unread bars that are moving.
+    rail_motion: components::badge_motion::RailMotion,
     /// The titlebar's callbacks, built once, and its labels, rebuilt when the
     /// language or the workspace name changes.
     titlebar_cache: Option<TitlebarCache>,
@@ -887,6 +889,7 @@ impl RootView {
             rail_icon: None,
             rail_self: None,
             rail_actions: None,
+            rail_motion: Default::default(),
             titlebar_cache: None,
             header_fns: Default::default(),
             rail_probe: None,
@@ -7219,7 +7222,21 @@ impl Render for RootView {
                     }),
                 }
             });
-        let rail_children = components::rail::render_rail(&items, &actions, cx);
+        // Unread counts that arrive with a workspace's first load are not news.
+        let loaded: Vec<WorkspaceKey> = {
+            let w = self.workspaces.read(cx);
+            w.accounts()
+                .iter()
+                .filter(|a| {
+                    w.session(&a.key)
+                        .is_some_and(|s| !s.read(cx).state().conversations.is_empty())
+                })
+                .map(|a| a.key.clone())
+                .collect()
+        };
+        self.rail_motion.sync(&items, &|k| loaded.contains(k), cx);
+        let rail_children =
+            components::rail::render_rail_moving(&items, &actions, Some(&self.rail_motion), cx);
         if actions.scroll.pending() {
             // The list is measured after its first frame; draw once more to
             // scroll the selected workspace into view.

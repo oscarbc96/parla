@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::badge_motion::{BadgeChange, BadgeMotion, LabelMotion, Look, row_label, sidebar_pill};
 use crate::conversation_menu::level_mark;
 use crate::icon::IconName;
 use domain::sidebar::{NavRow, Presence, SectionTitle, SidebarQuery};
@@ -261,6 +262,17 @@ struct RowBadges {
     /// organisations", localised once per rows change.
     shared: Option<SharedString>,
 }
+
+/// The moving parts of a conversation row, each its own view so its frames
+/// repaint it alone. Made in `refresh`; a row without one is drawn plain.
+#[derive(Default)]
+struct RowMotion {
+    badge: Option<Entity<BadgeMotion>>,
+    label: Option<Entity<LabelMotion>>,
+}
+
+/// A row is told apart by its section too: a conversation can sit in two.
+type RowKey = (SidebarSection, ConversationId);
 
 /// What the sidebar needs from the session, so `components` does not depend on `parla`.
 pub trait SidebarSource {
@@ -642,6 +654,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// call count of each conversation row, built with `texts` so a frame
     /// allocates none of them.
     badges: Vec<RowBadges>,
+    /// The rows that are moving.
+    motion: HashMap<RowKey, RowMotion>,
     /// The section header under the pointer: it shows its "+".
     hovered_section: Option<SidebarSection>,
     /// One focus handle per section header (a tab stop; its "+" shows while
@@ -871,6 +885,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             connection,
             texts: Vec::new(),
             badges: Vec::new(),
+            motion: HashMap::new(),
             hovered_section: None,
             section_focus: SidebarSection::ALL
                 .iter()
@@ -982,6 +997,16 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
 
     /// How many times the sidebar has rendered (a test hook: it must not grow
     /// while the list is idle).
+    /// The mention badge of `id` while it moves.
+    pub fn badge_motion(&self, id: &ConversationId) -> Option<Entity<BadgeMotion>> {
+        self.moving(id).find_map(|m| m.badge.clone())
+    }
+
+    /// The label of `id` while it fades to unread.
+    pub fn label_motion(&self, id: &ConversationId) -> Option<Entity<LabelMotion>> {
+        self.moving(id).find_map(|m| m.label.clone())
+    }
+
     pub fn renders(&self) -> usize {
         self.renders
     }
@@ -1297,14 +1322,100 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // The cursor's row and section before the rows move under it.
         let cursor_was = self.cursor_row.filter(|_| self.cursor.is_some());
         let cursor_section_was = cursor_was.and_then(|i| self.row_section.get(i).copied());
+        let shown = self.shown_unreads();
         self.rows = rows;
         self.rebuild_texts(cx);
+        self.start_motion(shown, cx);
         if let Some(was) = cursor_was {
             self.cursor_row = self.relocate_cursor(was, cursor_section_was);
         }
         self.sync_sections(cx);
         self.place();
         true
+    }
+
+    /// Each row's mention count and whether it reads unread, before the rows
+    /// change.
+    fn shown_unreads(&self) -> HashMap<RowKey, (u32, bool)> {
+        self.rows
+            .iter()
+            .zip(&self.row_section)
+            .filter_map(|(r, section)| match r {
+                SidebarRow::Conversation {
+                    id,
+                    mentions,
+                    unread,
+                    muted,
+                    ..
+                } => Some(((*section, id.clone()), (*mentions, *unread && !*muted))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Starts what the new rows changed against `shown`. A row that was not
+    /// listed before (startup, a new conversation) is drawn as it is.
+    fn start_motion(&mut self, shown: HashMap<RowKey, (u32, bool)>, cx: &mut App) {
+        let mut running = std::mem::take(&mut self.motion);
+        if crate::motion::still(cx) {
+            return;
+        }
+        let now = crate::now_secs(cx);
+        for (ix, (row, section)) in self.rows.iter().zip(&self.row_section).enumerate() {
+            let SidebarRow::Conversation {
+                id,
+                label,
+                mentions,
+                unread,
+                muted,
+                selected,
+                status,
+                ..
+            } = row
+            else {
+                continue;
+            };
+            let key = (*section, id.clone());
+            let Some(&(was_mentions, was_unread)) = shown.get(&key) else {
+                continue;
+            };
+            let mut m = running.remove(&key).unwrap_or_default();
+            m.badge = m.badge.filter(|b| !b.read(cx).done(cx));
+            m.label = m.label.filter(|l| !l.read(cx).done(cx));
+            if *mentions != was_mentions {
+                m.badge = BadgeChange::of(was_mentions, *mentions).map(|change| {
+                    BadgeMotion::new(
+                        Look::Sidebar,
+                        change,
+                        was_mentions.to_string().into(),
+                        mentions.to_string().into(),
+                        cx,
+                    )
+                });
+            }
+            let grow = !status.as_ref().is_some_and(|s| s.visible(now));
+            let reads_unread = *unread && !*muted;
+            if reads_unread != was_unread {
+                m.label = (reads_unread && !*selected)
+                    .then(|| LabelMotion::new(ix, label.clone(), grow, cx));
+            } else if let Some(l) = &m.label {
+                l.update(cx, |l, cx| {
+                    l.place(ix, label.clone(), grow);
+                    cx.notify();
+                });
+            }
+            if m.badge.is_some() || m.label.is_some() {
+                self.motion.insert(key, m);
+            }
+        }
+    }
+
+    /// The mention badge of `id` while it moves (ended ones draw their end).
+    fn moving(&self, id: &ConversationId) -> impl Iterator<Item = &RowMotion> {
+        self.motion
+            .iter()
+            .filter(move |((_, c), _)| c == id)
+            .map(|(_, m)| m)
     }
 
     /// Keeps one focus handle per listed custom section, and the order.
@@ -1580,7 +1691,6 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.first_rendered = range.start;
         let theme = cx.theme().clone();
         let tokens = parla_tokens(&theme);
-        let status = theme.status();
         // One height for the whole batch; the uniform list measures the first row.
         let row_h = crate::density::row_height(self.density);
         // High contrast (board A11yFocus): rows carry a 2px border and the
@@ -1904,6 +2014,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         RowTone::Muted => tokens.sidebar_muted,
                         RowTone::Normal => tokens.sidebar_text,
                     };
+                    let moving = (!self.motion.is_empty())
+                        .then(|| self.motion.get(&(in_section, id.clone())))
+                        .flatten();
                     // One element per row (the inset comes from the margin).
                     let mut el = div()
                         .id(("sidebar-row", ix))
@@ -2032,25 +2145,22 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                             // a peer's status emoji follows the name. Rows without
                             // a status keep a single element (redraw allocations).
                             let now = crate::now_secs(cx);
-                            let label_el = div()
-                                .id(("sidebar-label", ix))
-                                .debug_selector(move || format!("sidebar-label-{ix}"))
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(
-                                    self.texts.get(ix).cloned().unwrap_or_else(|| label.clone()),
-                                );
-                            match peer_status.as_ref().filter(|m| m.visible(now)) {
-                                None => label_el.flex_1().into_any_element(),
-                                Some(mark) => div()
+                            let fading = moving.and_then(|m| m.label.clone());
+                            let text =
+                                || self.texts.get(ix).cloned().unwrap_or_else(|| label.clone());
+                            match (peer_status.as_ref().filter(|m| m.visible(now)), fading) {
+                                (None, Some(fading)) => fading.into_any_element(),
+                                (None, None) => row_label(ix, text()).flex_1().into_any_element(),
+                                (Some(mark), fading) => div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
                                     .items_center()
                                     .gap(themes::metrics::SPACE_2)
-                                    .child(label_el)
+                                    .child(match fading {
+                                        Some(fading) => fading.into_any_element(),
+                                        None => row_label(ix, text()).into_any_element(),
+                                    })
                                     .child(crate::status_mark::status_mark_element(
                                         ("sidebar-status", ix),
                                         move || format!("sidebar-status-{ix}"),
@@ -2120,27 +2230,16 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 ),
                         );
                     }
-                    if *mentions > 0 {
+                    if let Some(badge) = moving.and_then(|m| m.badge.clone()) {
+                        el = el.child(badge);
+                    } else if *mentions > 0 {
                         el = el.child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .min_w(themes::metrics::SPACE_7)
-                                .h(themes::metrics::SPACE_7)
-                                .px(themes::metrics::SPACE_3)
-                                .rounded_full()
-                                .bg(status.error)
-                                .text_color(tokens.danger_text)
-                                .text_size(themes::metrics::FONT_SIZE_XS)
-                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                                .child(
-                                    self.badges
-                                        .get(ix)
-                                        .map(|b| b.mentions.clone())
-                                        .unwrap_or_else(|| mentions.to_string().into()),
-                                ),
+                            sidebar_pill(cx).child(
+                                self.badges
+                                    .get(ix)
+                                    .map(|b| b.mentions.clone())
+                                    .unwrap_or_else(|| mentions.to_string().into()),
+                            ),
                         );
                     }
                     let (id, menu_id) = (id.clone(), id.clone());

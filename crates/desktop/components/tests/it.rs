@@ -15,6 +15,7 @@ mod attachment_strip;
 mod audit_log;
 mod avatar;
 mod badge;
+mod badge_motion;
 mod call_bar;
 mod catch_up;
 mod channel_admin;
