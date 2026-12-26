@@ -197,7 +197,7 @@ pub fn assert_ground_covers_skeleton(
     let at = |q: &gpui::Quad, b: gpui::Bounds<gpui::Pixels>| {
         let b = b.scale(scale);
         let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| {
-            (f32::from(a) - f32::from(b)).abs() <= 1.0
+            (a.as_f32() - b.as_f32()).abs() <= 1.0
         };
         near(q.bounds.origin.x, b.origin.x)
             && near(q.bounds.origin.y, b.origin.y)
