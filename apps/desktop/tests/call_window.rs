@@ -436,6 +436,76 @@ async fn the_inline_stage_hands_the_frames_to_the_window(cx: &mut TestAppContext
     assert_eq!(inline.read_with(vcx, |v, _| v.images()), 1);
 }
 
+/// Paints the stage only while `drawn`: a window another app covers gets no
+/// frames from the system, so its views stop rendering while video goes on.
+struct Covered {
+    video: Entity<CallVideoView>,
+    drawn: bool,
+}
+
+impl gpui::Render for Covered {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::ParentElement as _;
+        gpui::div().children(self.drawn.then(|| self.video.clone()))
+    }
+}
+
+#[gpui::test]
+async fn a_covered_window_holds_no_backlog_of_frames(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    cx.run_until_parked();
+    let frames = r.engine.frames();
+    let ada = TileKey::new("a-ada", VideoKind::Camera);
+    let (host, vcx) = cx.add_window_view(|_, cx| Covered {
+        video: cx.new(CallVideoView::new),
+        drawn: true,
+    });
+    let video = host.read_with(vcx, |h, _| h.video.clone());
+    vcx.run_until_parked();
+    assert!(frames.put(&ada, frame(1)));
+    vcx.run_until_parked();
+
+    host.update(vcx, |h, cx| {
+        h.drawn = false;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let mut first_unpainted = None;
+    for v in 0..200u8 {
+        assert!(frames.put(&ada, frame(v)));
+        vcx.run_until_parked();
+        if v == 0 {
+            first_unpainted =
+                Some(video.read_with(vcx, |v, _| Arc::downgrade(v.image(&ada).unwrap())));
+        }
+    }
+    assert_eq!(video.read_with(vcx, |v, _| v.images()), 1);
+    assert_eq!(
+        video.read_with(vcx, |v, _| v.retired()),
+        1,
+        "only the frame that was painted waits for the next paint"
+    );
+    assert!(
+        first_unpainted.unwrap().upgrade().is_none(),
+        "a frame that was never painted is freed when a newer one replaces it"
+    );
+
+    // Uncovered: the newest frame paints and nothing waits any more.
+    host.update(vcx, |h, cx| {
+        h.drawn = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(video.read_with(vcx, |v, _| v.images()), 1);
+    assert_eq!(video.read_with(vcx, |v, _| v.retired()), 0);
+}
+
 #[gpui::test]
 async fn the_window_closes_when_the_call_ends(cx: &mut TestAppContext) {
     let r = setup(cx);

@@ -9,6 +9,7 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -1046,4 +1047,39 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
 pub fn frame_image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+/// The newest frame of a live video as an image, with whether a paint has used
+/// it. Only a painted image has an atlas texture to drop. A window that is
+/// covered or minimised never paints while frames keep coming, so a view that
+/// kept every replaced image for the next paint would grow without limit.
+pub struct FrameImage {
+    image: Arc<RenderImage>,
+    painted: Cell<bool>,
+}
+
+impl FrameImage {
+    /// See [`frame_image`].
+    pub fn new(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
+        Some(Self {
+            image: frame_image(width, height, bgra)?,
+            painted: Cell::new(false),
+        })
+    }
+
+    pub fn image(&self) -> &Arc<RenderImage> {
+        &self.image
+    }
+
+    /// The image for a paint: from now on it may have an atlas texture.
+    pub fn paint(&self) -> &Arc<RenderImage> {
+        self.painted.set(true);
+        &self.image
+    }
+
+    /// The image to drop from the atlas; `None`, freeing it here, when no
+    /// paint has used it.
+    pub fn retire(self) -> Option<Arc<RenderImage>> {
+        self.painted.get().then_some(self.image)
+    }
 }

@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoStageContent,
-    VideoStageModel, frame_image, video_stage_full,
+    FrameImage, LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout,
+    VideoStageContent, VideoStageModel, video_stage_full,
 };
 use futures::StreamExt as _;
 use gpui::{
@@ -32,8 +32,9 @@ pub struct CallVideoView {
     content: VideoStageContent,
     /// The tiles painted now and the slot each reads.
     shown: Vec<(SharedString, TileKey)>,
-    images: HashMap<TileKey, Arc<RenderImage>>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    images: HashMap<TileKey, FrameImage>,
+    /// Painted images replaced since the last paint, to drop from the atlas:
+    /// at most the tiles of that paint.
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,
@@ -156,6 +157,11 @@ impl CallVideoView {
         self.images.len()
     }
 
+    /// The image a tile holds now (tests).
+    pub fn image(&self, key: &TileKey) -> Option<&Arc<RenderImage>> {
+        self.images.get(key).map(FrameImage::image)
+    }
+
     /// The tiles painted now, with the slot each reads (tests).
     pub fn shown(&self) -> &[(SharedString, TileKey)] {
         &self.shown
@@ -242,7 +248,8 @@ impl CallVideoView {
         };
         if !same {
             // Another call (or none): start over.
-            self.retired.extend(self.images.drain().map(|(_, i)| i));
+            self.retired
+                .extend(self.images.drain().filter_map(|(_, i)| i.retire()));
             self.shown.clear();
             self._wake = frames.as_ref().map(|f| {
                 let mut rx = f.subscribe();
@@ -261,9 +268,8 @@ impl CallVideoView {
             for (_, k) in &self.shown {
                 if !keys.iter().any(|(_, n)| n == k) {
                     f.set_visible(k, false);
-                    if let Some(i) = self.images.remove(k) {
-                        self.retired.push(i);
-                    }
+                    self.retired
+                        .extend(self.images.remove(k).and_then(FrameImage::retire));
                 }
             }
             // This view owns visibility now: anything else marked on these
@@ -299,7 +305,8 @@ impl CallVideoView {
         let had = self.frames.is_some() || !self.shown.is_empty() || !self.images.is_empty();
         // This view may not render again (the call ended, or the other view
         // took over), so its atlas textures go now, not on a paint.
-        self.retired.extend(self.images.drain().map(|(_, i)| i));
+        self.retired
+            .extend(self.images.drain().filter_map(|(_, i)| i.retire()));
         self.drop_images(cx);
         self.shown.clear();
         self.frames = None;
@@ -322,7 +329,7 @@ impl CallVideoView {
         let images: Vec<_> = self
             .retired
             .drain(..)
-            .chain(self.images.drain().map(|(_, image)| image))
+            .chain(self.images.drain().filter_map(|(_, i)| i.retire()))
             .collect();
         for image in images {
             cx.drop_image(image, None);
@@ -340,10 +347,9 @@ impl CallVideoView {
             let Some(frame) = f.take(k) else {
                 continue;
             };
-            if let Some(image) = frame_image(frame.width, frame.height, frame.bgra) {
-                if let Some(old) = self.images.insert(k.clone(), image) {
-                    self.retired.push(old);
-                }
+            if let Some(image) = FrameImage::new(frame.width, frame.height, frame.bgra) {
+                let old = self.images.insert(k.clone(), image);
+                self.retired.extend(old.and_then(FrameImage::retire));
                 changed = true;
             }
         }
@@ -408,7 +414,7 @@ impl Render for CallVideoView {
                     .iter()
                     .find(|(i, _)| i == id)
                     .and_then(|(_, k)| images.get(k))
-                    .cloned()
+                    .map(|i| i.paint().clone())
             },
             available,
             viewer,
