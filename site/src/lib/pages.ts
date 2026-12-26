@@ -1,6 +1,8 @@
 import { localeCodes, getUi } from "@/i18n";
+import { getMarketing } from "@/i18n/marketing";
 import { source } from "@/lib/source";
 import { getReleasePages } from "@/lib/github";
+import { marketingKeys, marketingPath } from "@/lib/marketing";
 
 /** A page of the site, in one locale. `path` is locale-free and ends in `/`. */
 export interface SitePage {
@@ -10,7 +12,7 @@ export interface SitePage {
   ogKey: string;
   title: string;
   description: string;
-  kind: "home" | "changelog" | "downloads" | "docs";
+  kind: "home" | "changelog" | "downloads" | "marketing" | "docs";
 }
 
 /** Locale-free path of a docs page. */
@@ -53,6 +55,16 @@ export function getSitePages(): SitePage[] {
         kind: "downloads",
       },
     ];
+    for (const key of marketingKeys) {
+      pages.push({
+        locale,
+        path: marketingPath(key),
+        ogKey: key,
+        title: getMarketing(locale)[key].title,
+        description: getMarketing(locale)[key].description,
+        kind: "marketing",
+      });
+    }
     for (const page of source.getPages(locale)) {
       pages.push({
         locale,

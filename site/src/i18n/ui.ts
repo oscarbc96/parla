@@ -1,3 +1,21 @@
+import type { MarketingKey } from "@/lib/marketing";
+
+/** The text of the four marketing pages, see `src/i18n/marketing/`. */
+export type Marketing = Record<MarketingKey, MarketingPage>;
+
+/** One of the four marketing pages. */
+export interface MarketingPage {
+  title: string;
+  description: string;
+  label: string;
+  heading: string;
+  lede: string;
+  sections: {
+    heading: string;
+    items: { title: string; text: string; linkText?: string }[];
+  }[];
+}
+
 /** Shape of the UI strings every locale provides. */
 export interface Ui {
   nav: {
@@ -8,7 +26,7 @@ export interface Ui {
     /** The primary button at the right of the desktop header. */
     downloadButton: string;
     github: string;
-    /** Mobile menu (under 900 px): the button's labels and the group headings. */
+    /** Mobile menu (under 1200 px): the button's labels and the group headings. */
     openMenu: string;
     closeMenu: string;
     product: string;
@@ -18,6 +36,11 @@ export interface Ui {
     getParlaIphone: string;
     getParlaAndroid: string;
     starGithub: string;
+    features: string;
+    apps: string;
+    providers: string;
+    plugins: string;
+    selfHost: string;
   };
   footer: {
     license: string;
@@ -99,6 +122,9 @@ export interface Ui {
     connectBullet3: string;
     connectSignIn: string;
     connectPrivacy: string;
+    providersLabel: string;
+    providersHeading: string;
+    providers: { title: string; text: string; linkText: string }[];
   };
   changelog: {
     /** Visible link to the Atom feed. */
@@ -122,6 +148,10 @@ export interface Ui {
     older: string;
     /** BCP 47 tag used to format dates. */
     dateLocale: string;
+    latestHeading: string;
+    productDesktop: string;
+    productWeb: string;
+    productServer: string;
   };
   downloads: {
     title: string;
@@ -201,6 +231,14 @@ export interface Ui {
     betaComponentNames: Record<string, string>;
     /** Where the iOS betas go. */
     betaMobileText: string;
+    mobileTitle: string;
+    mobileText: string;
+    mobileLink: string;
+    serverWebTitle: string;
+    serverText: string;
+    serverLink: string;
+    webText: string;
+    webLink: string;
   };
   notFound: {
     title: string;
