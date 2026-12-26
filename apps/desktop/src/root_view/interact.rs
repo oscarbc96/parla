@@ -96,7 +96,7 @@ impl RootView {
         if self.app_form.take().is_none() {
             return;
         }
-        match self.ready.as_ref().and_then(|r| r.chat.as_ref()) {
+        match self.shown(cx).chat.as_ref() {
             Some(chat) => {
                 let focus = chat.composer.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
@@ -113,7 +113,7 @@ impl RootView {
         };
         let s = session.read(cx);
         let st = s.state();
-        if !st.caps.app_shortcuts || self.shown_conversation().is_none() {
+        if !st.caps.app_shortcuts || self.shown_conversation(cx).is_none() {
             return Vec::new();
         }
         let l = i18n::gpui::localizer(cx);
@@ -141,9 +141,10 @@ impl RootView {
         let Some(id) = name.strip_prefix(SHORTCUT_PREFIX) else {
             return false;
         };
-        let (Some(session), Some(conversation)) =
-            (self.session().cloned(), self.shown_conversation().cloned())
-        else {
+        let (Some(session), Some(conversation)) = (
+            self.session().cloned(),
+            self.shown_conversation(cx).cloned(),
+        ) else {
             return true;
         };
         let shortcut = session

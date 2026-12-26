@@ -78,7 +78,7 @@ async fn the_sidebar_entry_opens_the_page_with_the_files_newest_first(cx: &mut T
     session.update(cx, |s, cx| s.open_files(cx));
     cx.run_until_parked();
     let page = view
-        .read_with(cx, |v, _| v.files_page().cloned())
+        .read_with(cx, |v, cx| v.files_page(cx).cloned())
         .expect("page open");
     let tab = page.read_with(cx, |p, _| p.tab().clone());
     cx.run_until_parked();

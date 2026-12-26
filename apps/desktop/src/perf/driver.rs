@@ -186,12 +186,12 @@ impl Env {
     /// The session's state through `f`.
     fn read<R>(
         &mut self,
-        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession) -> R,
+        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession, &gpui::App) -> R,
     ) -> Option<R> {
         self.window
             .update(&mut self.cx, |root, _, cx| {
                 let s = root.session()?;
-                Some(f(root, s.read(cx)))
+                Some(f(root, s.read(cx), cx))
             })
             .ok()
             .flatten()
@@ -262,8 +262,8 @@ impl Env {
             })
             .map_err(|e| e.to_string())?;
         self.wait_for("the conversation", move |e| {
-            e.read(|root, s| {
-                root.shown_conversation() == Some(&id3)
+            e.read(|root, s, cx| {
+                root.shown_conversation(cx) == Some(&id3)
                     && s.state()
                         .windows
                         .get(&id3)
@@ -773,7 +773,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let shown = env
-                .read(|root, _| root.shown_conversation() == Some(&id))
+                .read(|root, _, cx| root.shown_conversation(cx) == Some(&id))
                 .unwrap_or(false);
             if shown {
                 switch_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
@@ -966,7 +966,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
             env.window
                 .update(&mut env.cx, |root_view, window, cx| {
                     root_view.open_search(window, cx);
-                    if let Some(p) = root_view.search_panel().cloned() {
+                    if let Some(p) = root_view.search_panel(cx).cloned() {
                         p.update(cx, |p, cx| p.set_query("deploy", cx));
                     }
                 })

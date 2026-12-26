@@ -6,10 +6,117 @@ use components::{
     SavedView, ScheduledView, SearchPanel, Sidebar, ThreadPanel, ThreadsView, Timeline,
 };
 use domain::ConversationId;
-use gpui::{AnyElement, App, Entity, Focusable as _, IntoElement as _, Subscription};
+use gpui::{
+    AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement as _, Subscription,
+};
 
+use crate::root_view::thread_key;
 use crate::session::WorkspaceSession;
 
+/// One pane of the window. `RootView` draws it and wires its events; the pane
+/// holds what is shown and the focus handle that contains all of it.
+pub(crate) struct PaneView {
+    pub(crate) session: Option<Entity<WorkspaceSession>>,
+    pub(crate) chat: Option<Chat>,
+    /// The one open right-column panel (search, profile, details, thread or
+    /// plugin): opening another replaces it.
+    pub(crate) right: Option<RightPanel>,
+    /// A workspace view (Threads, Later, Scheduled, Reminders, Drafts, People
+    /// or a catch-up) filling the centre column. Written only through
+    /// `RootView::set_collection`.
+    pub(crate) collection: Option<CollectionPane>,
+    /// The pins popover under the header.
+    pub(crate) pins: Option<PinsPane>,
+    pub(crate) focus: FocusHandle,
+}
+
+impl PaneView {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            session: None,
+            chat: None,
+            right: None,
+            collection: None,
+            pins: None,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Nothing shown and no workspace.
+    pub(crate) fn clear(&mut self) {
+        self.session = None;
+        self.chat = None;
+        self.right = None;
+        self.collection = None;
+        self.pins = None;
+    }
+
+    /// Starts empty on `session`.
+    pub(crate) fn show_session(&mut self, session: Entity<WorkspaceSession>) {
+        self.clear();
+        self.session = Some(session);
+    }
+
+    /// The conversation's tab: Files, Canvas or, with neither, Messages.
+    pub(crate) fn set_tab(
+        &mut self,
+        files: Option<(Entity<components::FilesTab<WorkspaceSession>>, Subscription)>,
+        canvas: Option<Entity<components::CanvasView<WorkspaceSession>>>,
+    ) {
+        if let Some(chat) = &mut self.chat {
+            (chat.files, chat.files_sub) = files.unzip();
+            chat.canvas_view = canvas;
+        }
+    }
+
+    /// Empties the right column. A thread there keeps its composer text as a
+    /// draft and is closed on the session.
+    pub(crate) fn close_right(&mut self, cx: &mut App) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        match self.right.take() {
+            Some(RightPanel::Thread(t)) => {
+                let panel = t.panel.read(cx);
+                let root = panel.root().clone();
+                let composer = panel.composer().clone();
+                let text = composer.update(cx, |c, cx| c.release_draft(cx));
+                session.update(cx, |s, cx| {
+                    s.set_draft(thread_key(&root), text, cx);
+                    s.close_thread(root, cx)
+                });
+            }
+            // The member list on the session goes with the panel.
+            Some(RightPanel::Group(_)) => session.update(cx, |s, cx| s.hide_user_group(cx)),
+            // A plugin's panel replaced by another view is closed the way
+            // the user closing it is: the plugin hears `Closed`, and the
+            // panel leaves the plugin UI (its page's web view and WebKit
+            // processes with it), so nothing hidden is left behind.
+            Some(RightPanel::Plugin(p)) => {
+                let id = p.panel.read(cx).view_id().clone();
+                session.update(cx, |s, cx| {
+                    s.plugin_view_event(&id, client_plugin_view::ViewEvent::Closed, cx)
+                });
+                if let Some(handle) = cx
+                    .try_global::<crate::plugins::ui::PluginUiHandle>()
+                    .cloned()
+                {
+                    handle.0.update(cx, |u, cx| u.close(&id, cx));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens a centre view: the right column closes entirely (a thread keeps
+    /// its draft) and so do the pins.
+    pub(crate) fn prepare_centre_view(&mut self, cx: &mut App) {
+        self.close_right(cx);
+        self.pins = None;
+    }
+}
+
+/// An open conversation.
 pub(crate) struct Chat {
     pub(crate) conversation: ConversationId,
     /// The bookmarks bar under the header, when the provider has bookmarks.
@@ -61,8 +168,7 @@ impl RightPanel {
     }
 }
 
-/// `Ready::set_collection` on separate fields, for callers that hold another
-/// borrow of the `Ready`.
+/// Swaps the centre view in `slot` (see `RootView::set_collection`).
 pub(crate) fn replace_collection(
     slot: &mut Option<CollectionPane>,
     session: &Entity<WorkspaceSession>,
