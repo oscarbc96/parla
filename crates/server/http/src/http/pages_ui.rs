@@ -244,19 +244,21 @@ fn error(e: Option<&str>) -> String {
 /// are not in the catalog; each names "password" as its second word.
 fn field_of(message: &str) -> Option<&'static str> {
     let is = |key| message == t(key);
-    Some(if is("p.handle.bad") || is("p.handle.retry") {
-        "handle"
-    } else if is("p.email.bad") {
-        "email"
-    } else if is("p.setup.bad_token") {
-        "setup_token"
-    } else if is("p.code.bad") || is("p.second.bad") {
-        "code"
-    } else if message.split(' ').nth(1) == Some("password") {
-        "password"
-    } else {
-        return None;
-    })
+    Some(
+        if is("p.handle.bad") || is("p.handle.retry") || is("p.taken") {
+            "handle"
+        } else if is("p.email.bad") {
+            "email"
+        } else if is("p.setup.bad_token") {
+            "setup_token"
+        } else if is("p.code.bad") || is("p.second.bad") {
+            "code"
+        } else if message.split(' ').nth(1) == Some("password") {
+            "password"
+        } else {
+            return None;
+        },
+    )
 }
 
 /// A form's inputs with `err` beside the input it is about, or above them

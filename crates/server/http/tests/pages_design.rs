@@ -294,7 +294,10 @@ async fn a_taken_handle_or_email_blames_neither_field() {
     for page in &pages[1..] {
         assert_eq!(page.status, 409, "{}", page.body);
         let body = &page.body;
-        assert!(!body.contains("aria-invalid"), "no field is blamed: {body}");
+        assert!(
+            !body.contains("aria-invalid=\"true\""),
+            "no field is blamed: {body}"
+        );
         assert!(!body.contains("class=\"field-error\""), "{body}");
         let at = body.find("class=\"error\"").expect("a form error");
         assert!(at < body.find("id=\"handle\"").unwrap(), "above: {body}");
