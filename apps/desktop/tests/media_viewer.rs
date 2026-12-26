@@ -763,3 +763,67 @@ fn the_copied_mark_stays_with_the_image_it_copied(cx: &mut TestAppContext) {
     .unwrap();
     assert!(!cx.update(|cx| components::copy_feedback::is_copied(&key, cx)));
 }
+
+/// Whether the viewer's copy button draws the success check.
+fn check_drawn(cx: &mut TestAppContext, w: WindowHandle<MediaViewer>) -> bool {
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    vcx.debug_bounds("copy-feedback-copied").is_some()
+}
+
+#[gpui::test]
+fn an_image_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open(cx, Host::default());
+    w.update(cx, |v, _, cx| {
+        let src = source(&image("A")).unwrap();
+        let path = v.images_mut().cached_path(&src).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"\x89PNG\r\n\x1a\n").unwrap();
+        v.copy(cx);
+        // The file has not been read yet.
+        v.next(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.read_from_clipboard().is_some(), "A was copied");
+    assert_eq!(current(cx, w), "B");
+    assert!(!check_drawn(cx, w), "B was not copied");
+    cx.simulate_keystrokes(w.into(), "left");
+    assert!(check_drawn(cx, w), "the mark is A's");
+}
+
+#[gpui::test]
+fn a_pdf_copy_that_ends_late_does_not_mark_the_next_file(cx: &mut TestAppContext) {
+    let w = open_pdf(cx, pdf_fixture::sample(1));
+    cx.simulate_keystrokes(w.into(), "cmd-a");
+    w.update(cx, |v, window, cx| {
+        v.copy(cx);
+        // The text has not been read yet.
+        v.set_gallery(
+            Gallery::new(
+                vec![ViewerItem {
+                    file: image("B"),
+                    message: msg("C1", "1000.000002", "").id,
+                    sender: "Bob".into(),
+                    created: None,
+                }],
+                0,
+            ),
+            ViewerCache::new(Arc::new(Pending), std::env::temp_dir()),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        );
+        v.images_mut().insert_ready(
+            &source(&image("B")).unwrap(),
+            ViewerImage::solid(400, 200, [40, 90, 160, 255]),
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some("Hello page 1".into())
+    );
+    assert!(!check_drawn(cx, w), "B was not copied");
+}

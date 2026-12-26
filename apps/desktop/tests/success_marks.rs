@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use components::{MessageAction, copy_feedback};
+use components::{MessageAction, SavedView, copy_feedback};
 use domain::test_support::{FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
 use domain::{Capabilities, MessageId, ProviderError, RemindPreset};
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use settings::ConfigPaths;
@@ -138,4 +138,17 @@ async fn a_failed_schedule_takes_its_mark_away(cx: &mut TestAppContext) {
     p.fail_next(Op::Schedule, ProviderError::Network("down".into()));
     schedule(&view, cx);
     assert!(!marked(cx));
+}
+
+#[gpui::test]
+async fn removing_a_save_from_later_takes_its_mark_away(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, _p, cx) = window(cx);
+    run(&view, MessageAction::Save, cx);
+    assert!(marked(cx));
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let later = cx.new(|cx| SavedView::new(session, cx));
+    later.update(cx, |v, cx| v.remove(mid(), cx));
+    cx.run_until_parked();
+    assert!(!marked(cx), "nothing is saved, nothing says so");
 }
