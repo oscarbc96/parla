@@ -1071,13 +1071,19 @@ fn sweeping_over_rows_asks_for_no_frame(cx: &mut TestAppContext) {
 }
 
 /// Opens the More menu of the settled bar, closes it with `close` while the
-/// pointer is on the row, and checks the next frame.
+/// pointer is on the row, and checks the next frame. The row is the first of
+/// several in a tall window, so the menu hangs below More: over it, closing
+/// would fade More's own hover tint in.
 fn closing_the_menu_keeps_the_bar(
     cx: &mut TestAppContext,
     close: impl FnOnce(&Entity<Timeline<Src>>, &mut gpui::VisualTestContext, gpui::Point<gpui::Pixels>),
 ) {
-    let mine = m("2000000.000001", "u1");
-    let (_src, view, vcx) = setup(cx, vec![mine], false, every_capability());
+    let ms = (0..30)
+        .map(|i| m(format!("{}.000001", 2_000_000 + i).leak(), "u1"))
+        .collect();
+    let (_src, view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
     let row = vcx
         .debug_bounds("timeline-row-2000000.000001")
         .expect("the row");
@@ -1087,7 +1093,8 @@ fn closing_the_menu_keeps_the_bar(
     vcx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
     vcx.simulate_click(more.center(), gpui::Modifiers::none());
     common::rest(vcx);
-    assert!(vcx.debug_bounds("message-actions").is_some(), "menu open");
+    let menu = vcx.debug_bounds("message-actions").expect("menu open");
+    assert!(!menu.contains(&more.center()), "the menu is clear of More");
     close(&view, vcx, more.center());
     vcx.run_until_parked();
     vcx.update(|w, cx| {
