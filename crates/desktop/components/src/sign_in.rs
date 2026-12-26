@@ -1189,9 +1189,15 @@ impl Render for SignInScreen {
             Step::Waiting => {}
             Step::PickWorkspaces(_) => {}
             Step::ConfirmHost { typed, host } => {
-                let text = t!(cx, "sign-in-other-host", typed = typed).into_owned();
+                let text = t!(cx, "sign-in-other-host", typed = typed.as_str()).into_owned();
                 // One label, so the host is announced with the text.
-                let label = format!("{text} {host}");
+                let label = t!(
+                    cx,
+                    "sign-in-other-host-label",
+                    typed = typed,
+                    host = host.as_str()
+                )
+                .into_owned();
                 let hint: gpui::SharedString =
                     t!(cx, "sign-in-other-host-hint").into_owned().into();
                 let dialog = div()

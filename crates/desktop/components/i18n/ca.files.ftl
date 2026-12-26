@@ -76,6 +76,7 @@ sign-in-private = Finestra privada
 sign-in-browser-note = Aquesta és la pàgina d'inici de sessió del teu espai de treball, mostrada en una vista web aïllada que es destrueix després.
 sign-in-keychain = Només es desa al teu clauer
 sign-in-other-host = Has escrit { $typed }. La pàgina d'inici de sessió d'aquest servidor és en un altre amfitrió:
+sign-in-other-host-label = Has escrit { $typed }. La pàgina d'inici de sessió d'aquest servidor és en un altre amfitrió: { $host }
 sign-in-other-host-hint = Continua només si confies en aquest amfitrió. Fins aleshores no s'obre res.
 sign-in-other-host-continue = Continua
 sign-in-manual-title = Enganxa la teva sessió
