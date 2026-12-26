@@ -85,7 +85,7 @@ impl Tree {
     pub fn split(&mut self, axis: Axis) -> Result<PaneId, Full>;   // splits `focused`, focuses the new pane
     pub fn close(&mut self, id: PaneId) -> Closed;                 // sibling takes the space; LastPane when one is left
     pub fn neighbour(&self, from: PaneId, dir: Dir, rects: &Rects) -> Option<PaneId>;
-    pub fn resize(&mut self, divider: DividerId, ratio: f32, min: Size); // clamps to the minimum sizes
+    pub fn resize(&mut self, divider: DividerId, ratio: f32, area: Size, min: Size) -> Option<f32>; // clamps to the minimum sizes
     pub fn equalize(&mut self);
     pub fn leaves(&self) -> impl Iterator<Item = PaneId>;          // reading order: left to right, top to bottom
 }
