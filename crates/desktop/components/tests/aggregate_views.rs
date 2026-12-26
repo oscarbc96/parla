@@ -1133,3 +1133,28 @@ fn every_unread_group_shows_a_count(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("aggregate-count-1").is_none());
     assert!(vcx.debug_bounds("aggregate-badge-1").is_some());
 }
+
+/// Catch-up and deletes change the held messages but neither the latest
+/// message nor the read marker (D2-19).
+#[gpui::test]
+fn unread_count_follows_the_held_messages(cx: &mut TestAppContext) {
+    let held = |count| domain::HeldUnread {
+        count,
+        partial: false,
+    };
+    let src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        counts: [(cid("C1"), held(2))].into(),
+        ..Default::default()
+    };
+    let (s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    for n in [10, 9] {
+        s.update(vcx, |s, cx| {
+            s.counts.insert(cid("C1"), held(n));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(v.read_with(vcx, |v, _| v.rows()[0].count), Some(held(n)));
+    }
+}

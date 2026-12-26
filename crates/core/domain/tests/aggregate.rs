@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
-    Bootstrap, Input, Mention, ProviderEvent, WorkspaceRef, WorkspaceState, all_mentions,
-    all_scheduled, all_unreads, held_unread, reduce, unread_previews,
+    Bootstrap, CatchUpResult, ConversationCounts, Input, Mention, ProviderEvent, WorkspaceRef,
+    WorkspaceState, all_mentions, all_scheduled, all_unreads, held_unread, reduce, unread_previews,
 };
 use settings::WorkspaceKey;
 
@@ -293,4 +293,94 @@ fn held_unread_counts_others_delivered_messages_after_last_read() {
         .unwrap()
         .set_has_more_after(true);
     assert!(held_unread(&s, &cid("C1")).unwrap().partial);
+}
+
+/// C1 read at 1, holding 2: then a reconnect, with 3 and 4 posted while away.
+fn reconnected() -> WorkspaceState {
+    let mut c = unread("C1", "x", "2.000001", 0, false);
+    c.last_read = Some(ts("1.000001"));
+    let (_, mut s) = ws("a", vec![c]);
+    reduce(&mut s, Input::Open(cid("C1")));
+    post(&mut s, "2.000001");
+    if let Some(c) = s.conversations.get_mut(&cid("C1")) {
+        c.last_read = Some(ts("1.000001"));
+    }
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    s
+}
+fn post(s: &mut WorkspaceState, t: &str) {
+    let mut m = msg("C1", t, "x");
+    m.author = Some(uid("other"));
+    reduce(s, Input::Provider(ProviderEvent::MessagePosted(m)));
+}
+fn counts(s: &mut WorkspaceState, latest: &str) {
+    reduce(
+        s,
+        Input::CountsLoaded(vec![ConversationCounts {
+            conversation: cid("C1"),
+            latest: Some(ts(latest)),
+            last_read: Some(ts("1.000001")),
+            unread: true,
+            mentions: 0,
+            thread_mentions: 0,
+        }]),
+    );
+}
+fn caught_up(s: &mut WorkspaceState, times: &[&str]) {
+    let messages = times
+        .iter()
+        .map(|t| {
+            let mut m = msg("C1", t, "x");
+            m.author = Some(uid("other"));
+            m
+        })
+        .collect();
+    reduce(
+        s,
+        Input::CaughtUp(CatchUpResult {
+            conversation: cid("C1"),
+            after: ts("2.000001"),
+            messages,
+            gap: None,
+        }),
+    );
+}
+fn held(s: &WorkspaceState) -> (u32, bool) {
+    let h = held_unread(s, &cid("C1")).expect("held");
+    (h.count, h.partial)
+}
+
+#[test]
+fn held_unread_is_partial_while_latest_is_newer_than_the_held_messages() {
+    let mut s = reconnected();
+    counts(&mut s, "4.000001");
+    assert_eq!(held(&s), (1, true));
+    caught_up(&mut s, &["3.000001", "4.000001"]);
+    assert_eq!(held(&s), (3, false));
+}
+
+/// The live post makes the newest held message the latest one, hiding the
+/// hole before it.
+#[test]
+fn held_unread_is_partial_when_a_live_post_lands_before_the_catch_up() {
+    let mut s = reconnected();
+    post(&mut s, "5.000001");
+    assert_eq!(held(&s), (2, true));
+    counts(&mut s, "5.000001");
+    assert_eq!(held(&s), (2, true));
+    caught_up(&mut s, &["3.000001", "4.000001", "5.000001"]);
+    assert_eq!(held(&s), (4, false));
+}
+
+#[test]
+fn held_unread_is_exact_when_nothing_was_missed() {
+    let mut s = reconnected();
+    counts(&mut s, "2.000001");
+    assert_eq!(held(&s), (1, false));
+    post(&mut s, "5.000001");
+    assert_eq!(held(&s), (2, false));
 }
