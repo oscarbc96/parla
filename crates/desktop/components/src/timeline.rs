@@ -620,8 +620,8 @@ struct DateMenu {
     view: (i16, i8),
 }
 
-/// A message and the part of its row on screen when it was last laid out.
-type MenuRow = Rc<std::cell::Cell<Option<(MessageId, gpui::Bounds<Pixels>)>>>;
+/// A message and the hitbox its row inserts in the frame after its menu closes.
+type MenuProbe = (MessageId, Rc<std::cell::RefCell<Option<gpui::Hitbox>>>);
 
 pub struct Timeline<S: TimelineSource + 'static> {
     session: Entity<S>,
@@ -750,9 +750,11 @@ pub struct Timeline<S: TimelineSource + 'static> {
     bar_ready: Option<MessageId>,
     /// The one-shot wait for that rest; dropped when the pointer leaves.
     bar_delay: Option<gpui::Task<()>>,
-    /// Where the row with the open actions menu was last drawn. The menu
-    /// over the pointer reads as the pointer leaving, so closing it asks again.
-    menu_row: MenuRow,
+    /// The message whose actions menu the last render showed. The menu over
+    /// the pointer reads as the pointer leaving, so closing it asks again.
+    menu_was: Option<MessageId>,
+    /// Set for the one frame after that menu closes.
+    menu_probe: Option<MenuProbe>,
     /// Whether the pointer has left the window: `mouse_position` keeps the
     /// last point inside.
     pointer_outside: Rc<std::cell::Cell<bool>>,
@@ -965,7 +967,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             hovered: None,
             bar_ready: None,
             bar_delay: None,
-            menu_row: Rc::default(),
+            menu_was: None,
+            menu_probe: None,
             pointer_outside: Rc::default(),
             reveal: None,
             highlighted: None,
@@ -2737,6 +2740,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.bar_ready = None;
         self.bar_delay = None;
         cx.notify();
+    }
+
+    /// Ends the hover of the closed menu's row unless GPUI's hit test finds
+    /// the pointer on it: not covered, clipped or scrolled away.
+    fn check_menu_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, hitbox)) = self.menu_probe.take() else {
+            return;
+        };
+        // `Hitbox::is_hovered` is false after a key, such as Escape.
+        // `is_hovered_at` is not, but it tests the last point inside the
+        // window, so leaving the window is tracked here.
+        let on_row = !self.pointer_outside.get()
+            && hitbox
+                .borrow()
+                .as_ref()
+                .is_some_and(|h| h.is_hovered_at(window.mouse_position(), window));
+        if !on_row && self.hovered.as_ref() == Some(&id) {
+            self.point_away(cx);
+        }
     }
 
     /// The message whose actions menu is open, if one is.
@@ -4575,13 +4597,21 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             );
         }
         // Last, so the floating bar and the menu paint above attachments.
-        if actions_menu.is_some() {
-            let slot = self.menu_row.clone();
-            let id = id_for_pills.clone();
+        el = el
+            .children(hover_bar)
+            .children(enter_hint)
+            .children(actions_menu);
+        if let Some((probed, slot)) = &self.menu_probe
+            && *probed == id_for_pills
+        {
+            // Above the row's own children, so only what covers the row
+            // keeps the pointer from it.
+            let slot = slot.clone();
             el = el.child(
                 gpui::canvas(
                     move |row, window, _| {
-                        slot.set(Some((id, row.intersect(&window.content_mask().bounds))))
+                        let hitbox = window.insert_hitbox(row, gpui::HitboxBehavior::Normal);
+                        *slot.borrow_mut() = Some(hitbox);
                     },
                     |_, _, _, _| {},
                 )
@@ -4591,10 +4621,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .size_full(),
             );
         }
-        el = el
-            .children(hover_bar)
-            .children(enter_hint)
-            .children(actions_menu);
         let lead = self.layout.get(ix).map(|r| r.lead).unwrap_or_default();
         // The intro needs the first page in: a live message that arrives
         // before it is not the start of history.
@@ -5374,21 +5400,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
 impl<S: TimelineSource + 'static> Render for Timeline<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The menu has closed: its row is hovered only with the pointer in the
-        // window, over the part of the row on screen.
+        // The menu has closed: draw its row hovered, unless the pointer is on
+        // another, and check against the frame once it is drawn.
+        let was = std::mem::replace(&mut self.menu_was, self.menu.clone());
         if self.menu.is_none()
-            && let Some((id, row)) = self.menu_row.take()
+            && let Some(id) = was
         {
-            if !self.pointer_outside.get() && row.contains(&window.mouse_position()) {
+            if self.hovered.as_ref().is_none_or(|h| *h == id) {
                 self.hovered = Some(id.clone());
-                self.bar_ready = Some(id);
-                self.bar_delay = None;
-            } else if self.hovered.as_ref() == Some(&id) {
-                // Leaving the window from under the menu told the row nothing.
-                self.hovered = None;
-                self.bar_ready = None;
+                self.bar_ready = Some(id.clone());
                 self.bar_delay = None;
             }
+            self.menu_probe = Some((id, Rc::default()));
+            cx.defer_in(window, Self::check_menu_row);
         }
         if self.activation.is_none() {
             self.window_active = window.is_window_active();
