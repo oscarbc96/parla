@@ -300,6 +300,20 @@ describe("cache quota: no entry nobody restores", () => {
   });
 });
 
+describe("the server job tests PostgreSQL as well as SQLite", () => {
+  const job = (Bun.YAML.parse(read(".github/workflows/server.yml")) as any).jobs.server;
+
+  test("a PostgreSQL service pinned by digest, named to the tests by its URL", () => {
+    expect(job.services.postgres.image).toMatch(/^postgres:15@sha256:[0-9a-f]{64}$/);
+    expect(job.env.PARLA_TEST_POSTGRES_URL).toContain(`:${job.services.postgres.env.POSTGRES_PASSWORD}@`);
+  });
+
+  test("the suite runs once per backend", () => {
+    const runs = job.steps.filter((s: any) => s.run === "mise run server:test");
+    expect(runs.map((s: any) => s.env?.PARLA_TEST_BACKEND)).toEqual([undefined, "postgres"]);
+  });
+});
+
 describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;

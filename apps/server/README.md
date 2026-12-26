@@ -223,6 +223,23 @@ with `protocol` types. The reusable client is `crates/server/test_support/src/ht
 (`TestServer`, `Client`, `Events`). Each crate keeps its tests in its own
 `tests/it.rs`.
 
+The tests use SQLite, and those about PostgreSQL skip with a message unless
+`PARLA_TEST_POSTGRES_URL` names a PostgreSQL 15 or newer whose user may create
+databases (each test creates its own and drops it). With
+`PARLA_TEST_BACKEND=postgres` as well, the black-box tests run every server on
+PostgreSQL, and the tests that need the SQLite file skip:
+
+```sh
+docker run --rm -d --name parla-test-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:15
+export PARLA_TEST_POSTGRES_URL=postgresql://postgres:test@127.0.0.1:5432/postgres
+mise run server:test
+PARLA_TEST_BACKEND=postgres mise run server:test
+```
+
+The `Server` workflow runs both against a throwaway PostgreSQL. In CI (`CI` is
+set) a missing URL or an unreachable database fails the tests instead of
+skipping them.
+
 Beyond the per-feature tests:
 
 - `crates/server/http/tests/conformance.rs` runs the conformance suite against the real
