@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Context, Global, Task, WeakEntity};
+use i18n::LocalizedText;
 
 use crate::session::{SessionEvent, WebSession};
 
@@ -102,16 +103,19 @@ fn file_name(address: &str) -> &str {
     address.rsplit('/').next().unwrap_or(address)
 }
 
-fn text(key: &'static str, cx: &App) -> String {
-    i18n::gpui::localizer(cx)
-        .text(&i18n::LocalizedText::new("web", key))
-        .into_owned()
+/// Ids are spelled out as `LocalizedText::new` at each use: the catalog check
+/// finds them that way.
+fn text(message: LocalizedText, cx: &App) -> String {
+    i18n::gpui::localizer(cx).text(&message).into_owned()
 }
 
 fn toast(cx: &App) -> components::Toast {
-    components::Toast::new(components::ToastKind::Update, text("new-version", cx))
-        .key(KEY)
-        .persistent()
+    components::Toast::new(
+        components::ToastKind::Update,
+        text(LocalizedText::new("web", "new-version"), cx),
+    )
+    .key(KEY)
+    .persistent()
 }
 
 /// A button that asks the shell to reload.
@@ -126,7 +130,7 @@ fn ask(session: WeakEntity<WebSession>, anyway: bool) -> impl Fn(&mut App) {
 fn offer(session: WeakEntity<WebSession>, cx: &mut App) {
     let t = toast(cx).primary_action(
         "new-version-reload",
-        text("new-version-reload", cx),
+        text(LocalizedText::new("web", "new-version-reload"), cx),
         ask(session, false),
     );
     components::Toasts::upsert(cx, t);
@@ -135,28 +139,32 @@ fn offer(session: WeakEntity<WebSession>, cx: &mut App) {
 /// What a reload would discard, with the choice to do it or keep working.
 pub(crate) fn warn(session: WeakEntity<WebSession>, unsent_text: bool, files: bool, cx: &mut App) {
     let detail = match (unsent_text, files) {
-        (true, true) => "new-version-loses-both",
-        (false, true) => "new-version-loses-files",
-        _ => "new-version-loses-text",
+        (true, true) => LocalizedText::new("web", "new-version-loses-both"),
+        (false, true) => LocalizedText::new("web", "new-version-loses-files"),
+        _ => LocalizedText::new("web", "new-version-loses-text"),
     };
     let t = toast(cx)
         .detail(text(detail, cx))
         .primary_action(
             "new-version-anyway",
-            text("new-version-anyway", cx),
+            text(LocalizedText::new("web", "new-version-anyway"), cx),
             ask(session, true),
         )
-        .sticky_action("new-version-keep", text("new-version-keep", cx), withdraw);
+        .sticky_action(
+            "new-version-keep",
+            text(LocalizedText::new("web", "new-version-keep"), cx),
+            withdraw,
+        );
     components::Toasts::upsert(cx, t);
 }
 
 /// The draft could not be written: the page stays, and says so.
 pub(crate) fn not_saved(session: WeakEntity<WebSession>, cx: &mut App) {
     let t = toast(cx)
-        .detail(text("new-version-not-saved", cx))
+        .detail(text(LocalizedText::new("web", "new-version-not-saved"), cx))
         .primary_action(
             "new-version-reload",
-            text("new-version-reload", cx),
+            text(LocalizedText::new("web", "new-version-reload"), cx),
             ask(session, false),
         );
     components::Toasts::upsert(cx, t);

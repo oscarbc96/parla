@@ -199,19 +199,21 @@ fn stored_drafts(store: &GateStore) -> Vec<String> {
 }
 
 fn join_call(s: &mut Setup<'_>) {
-    s.provider
-        .push_event(ProviderEvent::LiveCallUpdated(LiveCall {
-            id: LiveCallId("h1".into()),
-            conversation: cid("c1"),
-            participants: vec![uid("u2")].into(),
-            started: 0,
-            created_by: Some(uid("u2")),
-            is_dm: false,
-            webinar: None,
-            thread: None,
-            invited: Default::default(),
-            declined: Default::default(),
-        }));
+    let call = LiveCall {
+        id: LiveCallId("h1".into()),
+        conversation: cid("c1"),
+        participants: vec![uid("u2")].into(),
+        started: 0,
+        created_by: Some(uid("u2")),
+        is_dm: false,
+        webinar: None,
+        thread: None,
+        invited: Default::default(),
+        declined: Default::default(),
+    };
+    // Listed too: a reconnect ends a call the server no longer lists.
+    s.provider.set_live_calls(vec![call.clone()]);
+    s.provider.push_event(ProviderEvent::LiveCallUpdated(call));
     s.cx.run_until_parked();
     s.session.update(s.cx, |s, cx| s.join(cid("c1"), cx));
     s.cx.run_until_parked();
