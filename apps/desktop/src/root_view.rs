@@ -1256,6 +1256,12 @@ impl RootView {
                 self.phase = start_error_phase(e);
                 cx.notify();
             }
+            WorkspacesEvent::Retrying(key) => {
+                if self.account.as_ref() == Some(key) {
+                    self.phase = Phase::Starting;
+                    cx.notify();
+                }
+            }
             WorkspacesEvent::OpenLink(url) => {
                 self.open_link_url(url.clone(), window, cx);
             }
@@ -6784,22 +6790,54 @@ impl RootView {
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(expiry_banner(cx, &self.expired_workspace_name(cx), {
-                    let this = cx.entity();
-                    move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
-                }))
+                // No session ever ran, so there is nothing cached to read.
+                .child(expiry_banner(
+                    cx,
+                    &self.expired_workspace_name(cx),
+                    false,
+                    {
+                        let this = cx.entity();
+                        move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
+                    },
+                ))
                 .into_any_element(),
-            (Phase::Failed(msg), _) => div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .child(error_strip(
+            (Phase::Failed(msg), _) => {
+                let mut strip = error_strip(
                     &colors,
                     parla_tokens(cx.theme()).danger_soft,
                     &i18n::gpui::localizer(cx).text(msg),
-                ))
-                .child(message(&t!(cx, "shell-start-failed")))
-                .into_any_element(),
+                );
+                // Only a failed start can be started again (not an unknown
+                // provider or a failed removal).
+                if let Some(key) = self
+                    .account
+                    .clone()
+                    .filter(|k| self.workspaces.read(cx).start_error(k).is_some())
+                {
+                    let workspaces = self.workspaces.clone();
+                    strip = strip.child(components::controls::on_activate_app(
+                        components::controls::compact(components::controls::button(
+                            "retry-start",
+                            t!(cx, "shell-retry").to_string(),
+                            components::controls::ButtonKind::Secondary,
+                            true,
+                            &colors,
+                        ))
+                        .flex_none()
+                        .debug_selector(|| "retry-start".into()),
+                        move |_, cx| {
+                            workspaces.update(cx, |w, cx| w.retry(&key, cx));
+                        },
+                    ));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .child(strip)
+                    .child(message(&t!(cx, "shell-start-failed")))
+                    .into_any_element()
+            }
             (Phase::Ready, Some(r)) => {
                 let expired = r.session.read(cx).state().session == Session::Expired;
                 let mut col = div().flex().flex_col().flex_1().min_w_0().h_full();
@@ -6844,7 +6882,14 @@ impl RootView {
                     } else {
                         name
                     };
-                    col = col.child(expiry_banner(cx, &name, {
+                    let cached = r
+                        .session
+                        .read(cx)
+                        .state()
+                        .windows
+                        .values()
+                        .any(|w| !w.is_empty());
+                    col = col.child(expiry_banner(cx, &name, cached, {
                         let this = cx.entity();
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));
