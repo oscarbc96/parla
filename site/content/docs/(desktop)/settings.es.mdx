@@ -191,6 +191,28 @@ El tirador de la barra de desplazamiento de un mensaje largo en el editor es
 redondeado y usa los colores `scrollbar.thumb.background` y
 `scrollbar.thumb.hover_background` del tema.
 
+Los colores del código salen del bloque `syntax`. Las clases son `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` y `attribute`. Cada una admite un
+`color`, un `font_style` (`normal`, `italic` u `oblique`) y un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una clase que no definas se dibuja en el color del texto, con una excepción:
+una constante, propiedad o atributo que Parla ya dibujaba como tipo, función o
+cadena se sigue dibujando como esa clase (su color, estilo y grosor de fuente)
+en todo lo que no definas. Los comentarios van en cursiva salvo que definas
+`font_style`, salvo en el redactor de mensajes, donde van rectos si no lo
+defines. El resaltado de código es sencillo, así que no encuentra todas las
+palabras de cada clase.
+
 Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 `buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold y Bold) y JetBrains Mono (Regular, Medium y Bold) vienen con Parla, así que las fuentes
@@ -212,7 +234,8 @@ no. Un campo que no es un color hexadecimal se marca en rojo y no se aplica.
 muestra el archivo que escribe Guardar, con tus cambios resaltados.
 
 **Guardar** escribe el tema en `themes/<nombre>.json`, con todas las claves de
-color, y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
+color (una clase de `syntax` posterior a `type` sin definir se omite, para que
+siga el color del texto), y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
 como una copia llamada `<nombre> (personalizado)`; una copia que ya guardaste se
 actualiza. **Restablecer** descarta los cambios sin guardar. La flecha de arriba
 vuelve a Apariencia.
@@ -235,18 +258,18 @@ Parla y cómo funcionan los niveles por conversación.
 
 ## Llamadas
 
-| Control                               | Qué hace                                                                                                        |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Tono para llamadas de mensaje directo | Suena cuando alguien inicia una llamada contigo                                                                 |
-| Tono de llamada                       | Mosaicos Campanilla, Marimba, Pulso o Carillón, o silencio con solo un aviso; el botón de reproducir lo escucha |
-| Unirse con                            | Audio de Parla, ventana de Parla, navegador o la app del servicio                                               |
-| Silenciar el micrófono al unirse      | Se une silenciado                                                                                               |
-| Micrófono y Altavoz                   | Dispositivos de audio para el audio de Parla, o el valor predeterminado del sistema                             |
-| Sonido de prueba                      | Reproduce una vez el tono elegido por el altavoz seleccionado                                                   |
-| Probar micrófono                      | Muestra el nivel de entrada del micrófono mientras está activo; no se graba nada                                |
-| Cámara                                | La cámara que envían las llamadas de Parla, o la predeterminada del sistema                                     |
-| Vista previa de la cámara             | Muestra la cámara en la página hasta que la detienes o sales                                                    |
-| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, vídeo solo con VA-API                                      |
+| Control                               | Qué hace                                                                                                                                                                                                                                                   |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tono para llamadas de mensaje directo | Suena cuando alguien inicia una llamada contigo                                                                                                                                                                                                            |
+| Tono de llamada                       | Mosaicos Campanilla, Marimba, Pulso o Carillón, o silencio con solo un aviso; el botón de reproducir lo escucha. La escucha y las llamadas entrantes suenan por el altavoz seleccionado, o por la salida del sistema si no hay ninguno o está desconectado |
+| Unirse con                            | Audio de Parla, ventana de Parla, navegador o la app del servicio                                                                                                                                                                                          |
+| Silenciar el micrófono al unirse      | Se une silenciado                                                                                                                                                                                                                                          |
+| Micrófono y Altavoz                   | Dispositivos de audio para el audio de Parla, o el valor predeterminado del sistema                                                                                                                                                                        |
+| Sonido de prueba                      | Reproduce una vez el tono elegido por el altavoz seleccionado                                                                                                                                                                                              |
+| Probar micrófono                      | Muestra el nivel de entrada del micrófono mientras está activo; no se graba nada                                                                                                                                                                           |
+| Cámara                                | La cámara que envían las llamadas de Parla, o la predeterminada del sistema                                                                                                                                                                                |
+| Vista previa de la cámara             | Muestra la cámara en la página hasta que la detienes o sales                                                                                                                                                                                               |
+| Usar OpenH264 para el vídeo           | Solo Linux: descarga el códec de Cisco; desactivado, vídeo solo con VA-API                                                                                                                                                                                 |
 
 El audio de Parla se une sin una ventana extra. Si no puede conectar, Parla prueba
 la ventana de llamada en macOS, después el navegador y después la app del

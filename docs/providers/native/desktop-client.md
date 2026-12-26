@@ -230,9 +230,6 @@ webinar: hosts and panelists on a stage, attendees in an audience.
   An attendee's leaf stays while the attendee list names them; one it no
   longer names goes half a second after that list, if the person is not on
   the stage by then. Nobody's status lists the audience.
-- `mise run server:webinar-e2e` checks it against a real server: a host, a
-  panelist and three attendees (no guest: the guest page has its own smoke
-  test), PASS or FAIL per step.
 
 ## Transport seams (desktop and browser)
 

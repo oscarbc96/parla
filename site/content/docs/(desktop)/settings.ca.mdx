@@ -184,6 +184,28 @@ La nansa de la barra de desplaçament d'un missatge llarg a l'editor és
 arrodonida i fa servir els colors `scrollbar.thumb.background` i
 `scrollbar.thumb.hover_background` del tema.
 
+Els colors del codi surten del bloc `syntax`. Les classes són `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` i `attribute`. Cadascuna admet un
+`color`, un `font_style` (`normal`, `italic` o `oblique`) i un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una classe que no defineixis es dibuixa en el color del text, amb una
+excepció: una constant, propietat o atribut que Parla ja dibuixava com a tipus,
+funció o cadena es continua dibuixant com aquesta classe (el seu color, estil i
+gruix de lletra) en tot allò que no defineixis. Els comentaris van en cursiva tret
+que defineixis `font_style`, excepte al redactor de missatges, on van rectes si
+no el defineixes. El ressaltat de codi és senzill, així que no troba
+totes les paraules de cada classe.
+
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold i Bold) i JetBrains Mono (Regular, Medium i Bold) venen amb Parla, així que les fonts
@@ -204,7 +226,8 @@ Un camp que no és un color hexadecimal es marca en vermell i no s'aplica.
 **Previsualització** dibuixa una finestra petita amb els colors nous; **JSON**
 mostra el fitxer que escriu Desa, amb els teus canvis ressaltats.
 
-**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color, i
+**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color (una classe de `syntax` posterior a `type` sense
+definir s'omet, perquè segueixi el color del text), i
 el fa el teu tema per a aquella aparença. Un tema integrat es desa com una còpia
 anomenada `<nom> (personalitzat)`; una còpia que ja has desat s'actualitza.
 **Restableix** descarta els canvis sense desar. La fletxa de dalt torna a
@@ -228,18 +251,18 @@ i com funcionen els nivells per conversa.
 
 ## Trucades
 
-| Control                               | Què fa                                                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                                                |
-| To de trucada                         | Mosaics Campaneta, Marimba, Pols o Carilló, o silenci amb només un avís; el botó de reproduir l'escolta |
-| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                         |
-| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                       |
-| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                        |
-| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                 |
-| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                              |
-| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                             |
-| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                               |
-| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                           |
+| Control                               | Què fa                                                                                                                                                                                                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                                                                                                                                                                                       |
+| To de trucada                         | Mosaics Campaneta, Marimba, Pols o Carilló, o silenci amb només un avís; el botó de reproduir l'escolta. L'escolta i les trucades entrants sonen per l'altaveu seleccionat, o per la sortida del sistema si no n'hi ha cap o està desconnectat |
+| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                                                                                                                                                                |
+| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                                                                                                                                                              |
+| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                                                                                                                                                               |
+| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                                                                                                                                                        |
+| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                                                                                                                                                                     |
+| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                                                                                                                                                                    |
+| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                                                                                                                                                                      |
+| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                                                                                                                                                                  |
 
 L'àudio de Parla s'uneix sense una finestra extra. Si no pot connectar, Parla prova
 la finestra de trucada a macOS, després el navegador i després l'app del servei.
