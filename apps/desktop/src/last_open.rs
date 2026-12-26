@@ -38,7 +38,7 @@ impl WorkspaceSession {
             .get(&c)
             .is_some_and(|conv| conv.is_member && !conv.is_archived);
         if known {
-            self.open(c, cx);
+            self.reopen(c, cx);
         } else if !self.bootstrapped {
             self.last_open = Some(c);
         }

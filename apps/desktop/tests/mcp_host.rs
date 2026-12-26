@@ -6,7 +6,7 @@ use crate::support;
 use std::time::Duration;
 
 use crate::support::mcp_env::{settings_json, start, start_with};
-use crate::support::{env, settle};
+use crate::support::{env, settle, settle_until};
 use gpui::TestAppContext;
 use mcp::ipc::IpcError;
 use parla::instance::{Instance, handoff};
@@ -203,29 +203,17 @@ async fn unreadable_app_db_keeps_mcp_running_with_banner(cx: &mut TestAppContext
     m.set_settings(cx, &settings_json(true, ""));
     let r = m.call("list_workspaces", json!({})).await;
     assert!(r.to_string().contains("fake/w1"), "MCP keeps running: {r}");
-    settle(cx);
-    cx.update(|cx| {
-        let b = cx.global::<ConfigBanner>();
-        assert!(
-            b.notices.iter().any(|(k, _)| *k == "mcp-audit"),
-            "{:?}",
-            b.notices
-        );
+    settle_until(cx, |cx| {
+        cx.update(|cx| {
+            let b = cx.global::<ConfigBanner>();
+            b.notices.iter().any(|(k, _)| *k == "mcp-audit")
+        })
     });
     // The action replaces the file; the banner goes and rows are written again.
-    let t = std::time::Instant::now();
     cx.update(parla::mcp_host::McpHost::rebuild_audit);
-    for _ in 0..6 {
-        settle(cx);
-    }
-    eprintln!("DIAG settles took {:?}", t.elapsed());
-    if cx.update(|cx| !cx.global::<ConfigBanner>().notices.is_empty()) {
-        // Does the rebuild still land, or has it failed?
-        crate::support::settle_until(cx, |cx| {
-            cx.update(|cx| cx.global::<ConfigBanner>().notices.is_empty())
-        });
-        panic!("DIAG the notice went only after {:?}", t.elapsed());
-    }
+    settle_until(cx, |cx| {
+        cx.update(|cx| cx.global::<ConfigBanner>().notices.is_empty())
+    });
 }
 
 #[gpui::test]
