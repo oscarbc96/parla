@@ -294,6 +294,9 @@ async fn the_previews_entry_collapses_and_expands(cx: &mut TestAppContext) {
 /// a menu to assistive technology, then goes, with the focus on the composer.
 #[gpui::test]
 async fn a_picked_menu_fades_out_and_goes(cx: &mut TestAppContext) {
+    // Installed before the app starts, or it follows the machine's "reduce
+    // motion" setting (on for Windows CI runners), where menus close at once.
+    cx.update(|cx| components::set_motion(cx, components::Motion::Live));
     let _dir = init(cx);
     let (view, cx) = start(cx, false, "C1").await;
     open_menu(&view, cx);
