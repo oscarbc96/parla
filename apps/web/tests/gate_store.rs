@@ -34,6 +34,7 @@ pub struct GateStore {
     outbox_gate: Mutex<Option<oneshot::Receiver<()>>>,
     conversations_gate: Mutex<Option<oneshot::Receiver<()>>>,
     draft_put_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    outbox_put_gate: Mutex<Option<oneshot::Receiver<()>>>,
     /// Whether draft writes fail.
     draft_puts_fail: AtomicBool,
     /// Whether outbox writes fail.
@@ -55,6 +56,7 @@ impl GateStore {
             outbox_gate: Mutex::new(None),
             conversations_gate: Mutex::new(None),
             draft_put_gate: Mutex::new(None),
+            outbox_put_gate: Mutex::new(None),
             draft_puts_fail: AtomicBool::new(false),
             outbox_puts_fail: AtomicBool::new(false),
         })
@@ -64,6 +66,13 @@ impl GateStore {
     pub fn hold_draft_put(&self) -> oneshot::Sender<()> {
         let (tx, rx) = oneshot::channel();
         *self.draft_put_gate.lock().unwrap() = Some(rx);
+        tx
+    }
+
+    /// The next outbox put lands only once the sender fires.
+    pub fn hold_outbox_put(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.outbox_put_gate.lock().unwrap() = Some(rx);
         tx
     }
 
@@ -260,7 +269,14 @@ impl Store for GateStore {
         if self.outbox_puts_fail.load(Ordering::SeqCst) {
             return Box::pin(async { Err(StoreError::Other("disk full".into())) });
         }
-        self.inner.outbox_put(ws, item)
+        let gate = self.outbox_put_gate.lock().unwrap().take();
+        let ws = ws.clone();
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            self.inner.outbox_put(&ws, item).await
+        })
     }
     fn outbox_remove(&self, ws: &WorkspaceKey, id: &ClientMsgId) -> R<'_, ()> {
         self.inner.outbox_remove(ws, id)

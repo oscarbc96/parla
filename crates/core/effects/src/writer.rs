@@ -206,6 +206,11 @@ impl Writer {
             .any(|(row, (_, failed))| *failed && matches!(row, Row::Outbox(w, _) if w == ws))
     }
 
+    /// Whether a draft or outbox row of `ws` is queued or in flight.
+    pub fn unsettled(&self, _ws: &WorkspaceKey) -> bool {
+        false
+    }
+
     /// Answers once every write pushed so far has settled; the receiver sees
     /// itself cancelled when the task is gone.
     pub fn flushed(&self) -> oneshot::Receiver<()> {

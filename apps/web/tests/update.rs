@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use domain::test_support::{FakeProvider, cid, conv, member, msg, uid};
 use domain::test_support::{Op, mid};
@@ -469,4 +470,62 @@ fn an_edit_in_progress_asks_before_reloading(cx: &mut TestAppContext) {
     click(s.cx, "new-version-reload");
     assert_eq!(s.page.reloads.get(), 0);
     assert!(detail(s.cx).contains("unsent text"));
+}
+
+/// Types a draft in `c1` whose write is held, then leaves for `c2`.
+fn leave_a_draft_in_flight(s: &mut Setup<'_>) -> oneshot::Sender<()> {
+    let release = s.store.hold_draft_put();
+    type_draft(&s.shell, s.cx, "half a thought");
+    open(&s.shell, s.cx, "c2");
+    release
+}
+
+fn send_held(s: &mut Setup<'_>) {
+    s.provider.hold(Op::Send);
+    s.session
+        .update(s.cx, |s, cx| s.send(cid("c2"), "on its way".into(), cx));
+    s.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_write_that_never_settles_warns_and_reload_anyway_goes_at_once(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    let _never = s.store.hold_draft_put();
+    type_draft(&s.shell, s.cx, "half a thought");
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    s.cx.executor().advance_clock(Duration::from_secs(6));
+    s.cx.run_until_parked();
+    assert_eq!(s.page.reloads.get(), 0);
+    assert!(detail(s.cx).contains("unsent text"));
+    click(s.cx, "new-version-anyway");
+    assert_eq!(s.page.reloads.get(), 1);
+}
+
+#[gpui::test]
+fn a_message_sent_while_reload_waits_is_waited_for_too(cx: &mut TestAppContext) {
+    let mut s = setup(cx, Page::newer(), true);
+    let draft = leave_a_draft_in_flight(&mut s);
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    let message = s.store.hold_outbox_put();
+    send_held(&mut s);
+    draft.send(()).unwrap();
+    s.cx.run_until_parked();
+    assert_eq!(s.page.reloads.get(), 0, "the message is not written yet");
+    message.send(()).unwrap();
+    s.cx.run_until_parked();
+    assert_eq!(s.page.reloads.get(), 1);
+}
+
+#[gpui::test]
+fn a_waiting_reload_does_not_stop_later_writes(cx: &mut TestAppContext) {
+    let mut s = setup(cx, Page::newer(), true);
+    let _draft = leave_a_draft_in_flight(&mut s);
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    send_held(&mut s);
+    let ws = WorkspaceKey::new("fake", "w1");
+    let kept = futures::executor::block_on(s.store.outbox(&ws)).unwrap();
+    assert_eq!(kept.len(), 1);
 }
