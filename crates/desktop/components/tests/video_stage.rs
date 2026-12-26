@@ -199,6 +199,57 @@ fn a_filled_stage_gives_the_shared_screen_the_height_left(cx: &mut TestAppContex
     );
 }
 
+struct SharedScreen {
+    model: VideoStageModel,
+    image: VideoPicture,
+}
+
+impl Render for SharedScreen {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let image = self.image.clone();
+        let content = self.model.content(cx);
+        video_stage(
+            content,
+            move |id| (id.as_ref() == "s").then(|| image.clone()),
+            gpui::size(gpui::px(600.0), gpui::px(500.0)),
+            cx,
+        )
+    }
+}
+
+#[gpui::test]
+fn a_shared_screen_picture_stays_inside_its_view(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    for fill in [true, false] {
+        let image = VideoPicture::bgra(64, 36, vec![255; 64 * 36 * 4]).unwrap();
+        let model = VideoStageModel {
+            cameras: vec![tile("a", false), own()],
+            screen: Some(tile("s", true)),
+            fill,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        let (_v, vcx) = cx.add_window_view(move |_, _| SharedScreen { model, image });
+        // Wide and low, like a small call window: a picture as wide as the
+        // view would be taller than it.
+        vcx.simulate_resize(gpui::size(px(480.0), px(260.0)));
+        vcx.run_until_parked();
+        let screen = vcx.debug_bounds("video-screen").expect("the screen");
+        let picture = vcx.debug_bounds("video-screen-image").expect("its picture");
+        assert!(
+            picture.top() >= screen.top() && picture.bottom() <= screen.bottom(),
+            "fill {fill}: the picture {picture:?} is cut by its view {screen:?}"
+        );
+        assert!(
+            picture.size.height > px(0.0),
+            "fill {fill}: it has a height"
+        );
+    }
+}
+
 #[gpui::test]
 fn an_inline_stage_keeps_the_fixed_screen_height_and_a_left_grid(cx: &mut TestAppContext) {
     cx.update(|cx| {

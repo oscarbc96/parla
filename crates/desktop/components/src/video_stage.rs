@@ -734,8 +734,12 @@ pub fn video_stage_full(
         });
         stage = stage.child(
             view.child(match image(&s.id) {
+                // Pinned to the edges: a height in percent has nothing definite
+                // to refer to in a view that grows, and the picture would be cut.
                 Some(i) => i
                     .element(fit)
+                    .absolute()
+                    .inset_0()
                     .debug_selector(|| "video-screen-image".to_string())
                     .into_any_element(),
                 None => div()
