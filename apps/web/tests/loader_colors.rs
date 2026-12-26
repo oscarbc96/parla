@@ -23,8 +23,8 @@ fn active(cx: &gpui::App) -> serde_json::Value {
     let colors = cx.theme().colors();
     serde_json::json!({
         "background": hex(colors.background),
-        "text": hex(colors.text),
-        "accent": hex(colors.text_accent),
+        "text": hex(colors.text_muted),
+        "accent": hex(colors.element_background),
     })
 }
 
@@ -44,4 +44,24 @@ fn the_active_theme_is_kept_for_the_loader(cx: &mut TestAppContext) {
     cx.update(|cx| SettingsState::update(cx, |s| s.theme.mode = ThemeMode::Dark));
     cx.run_until_parked();
     assert_ne!(stored(&storage), first, "a theme change is kept");
+}
+
+/// The built-in themes' own loader colours (`docs/design/tokens.css`), so the
+/// second visit looks exactly like the first.
+#[gpui::test]
+fn the_built_in_themes_keep_the_built_in_loader(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let seam: Rc<dyn SettingsStorage> = storage.clone();
+    cx.update(|cx| SettingsState::start(cx, seam, &[parla_web::catalog()], None));
+    for (mode, background, text, accent) in [
+        (ThemeMode::Light, "#f8f7f5", "#5a5650", "#211e4c"),
+        (ThemeMode::Dark, "#121215", "#b4b4c2", "#fe6129"),
+    ] {
+        cx.update(|cx| SettingsState::update(cx, |s| s.theme.mode = mode));
+        cx.run_until_parked();
+        assert_eq!(
+            stored(&storage),
+            serde_json::json!({ "background": background, "text": text, "accent": accent }),
+        );
+    }
 }
