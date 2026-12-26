@@ -5,7 +5,7 @@
 //! next change after it ends; a row without one draws the plain element.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Entity, FontWeight,
@@ -16,6 +16,7 @@ use gpui::{
 use settings::WorkspaceKey;
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 use themes::{ActiveTheme as _, color, parla_tokens};
+use web_time::Instant;
 
 use crate::rail::{RailItem, RailWorkspace};
 
