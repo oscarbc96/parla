@@ -219,6 +219,18 @@ fn join_session(
     thread: Option<domain::MessageTs>,
     cx: &mut TestAppContext,
 ) {
+    dial_session(provider, session, thread, cx);
+    engine.say(CallEvent::Live);
+    cx.run_until_parked();
+}
+
+/// Joins the call of `C1`, which stays connecting.
+fn dial_session(
+    provider: &FakeProvider,
+    session: &Entity<WorkspaceSession>,
+    thread: Option<domain::MessageTs>,
+    cx: &mut TestAppContext,
+) {
     provider.push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
         id: LiveCallId(Arc::from("H-C1")),
         conversation: cid("C1"),
@@ -235,8 +247,6 @@ fn join_session(
     session.update(cx, |s, cx| {
         components::LiveCallSource::join_live_call(s, cid("C1"), cx)
     });
-    cx.run_until_parked();
-    engine.say(CallEvent::Live);
     cx.run_until_parked();
 }
 
@@ -706,6 +716,10 @@ enum Shown {
     Direct,
     /// Another channel, with a live call of its own to join.
     OtherCall,
+    /// The call's own channel while it connects.
+    Connecting,
+    /// The call's own channel after the workspace signed out.
+    SignedOut,
 }
 
 /// Everything the header can carry, in the language with the longest labels:
@@ -718,9 +732,14 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
     };
     let mut channel = conv("C1", "general");
     channel.member_count = Some(128);
-    let app = boot_locale(cx, caps, channel, "es");
+    // "Connecting" is longest in Catalan.
+    let locale = match shown {
+        Shown::Connecting => "ca",
+        _ => "es",
+    };
+    let app = boot_locale(cx, caps, channel, locale);
     let open = match shown {
-        Shown::Call => cid("C1"),
+        Shown::Call | Shown::Connecting | Shown::SignedOut => cid("C1"),
         Shown::Direct => {
             let mut dm = conv("D1", "Ada");
             dm.kind = domain::ConversationKind::Direct;
@@ -755,7 +774,15 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
     session.update(vcx, |s, cx| s.open(cid("C1"), cx));
     draw(vcx);
-    join_session(&app.provider, &session, &app.engine, None, vcx);
+    if shown == Shown::Connecting {
+        dial_session(&app.provider, &session, None, vcx);
+    } else {
+        join_session(&app.provider, &session, &app.engine, None, vcx);
+    }
+    if shown == Shown::SignedOut {
+        app.provider
+            .push_event(domain::ProviderEvent::SessionExpired);
+    }
     if shown == Shown::OtherCall {
         app.provider
             .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
@@ -792,12 +819,26 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
         if shown == Shown::OtherCall {
             assert!(vcx.debug_bounds("header-live-call").is_some(), "Join");
         }
+        if shown == Shown::SignedOut {
+            assert!(vcx.debug_bounds("header-read-only").is_some(), "Read only");
+        }
+        // The steps themselves, where each form has the least room.
+        let pane = vcx.debug_bounds("conversation-header").unwrap().size.width;
         if panel {
             let details = vcx.debug_bounds("header-details").unwrap();
             vcx.simulate_click(details.center(), gpui::Modifiers::none());
         }
+        let mut widths = Vec::new();
         let mut width = widest;
         while width >= LAYOUT_WINDOW_MIN_WIDTH {
+            widths.push(width);
+            width -= step;
+        }
+        use themes::metrics::{LAYOUT_CALL_PILL_ROW_NARROW, LAYOUT_CALL_PILL_TIGHT};
+        widths.extend(
+            [LAYOUT_CALL_PILL_ROW_NARROW, LAYOUT_CALL_PILL_TIGHT].map(|row| widest - pane + row),
+        );
+        for width in widths {
             vcx.simulate_resize(gpui::size(width, LAYOUT_WINDOW_MIN_HEIGHT));
             draw(vcx);
             let bounds = vcx.debug_bounds(row).expect("the pill's row");
@@ -818,6 +859,15 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
             {
                 over.push(format!("star by {:?}", star.right() - title.right()));
             }
+            // The pill's own parts do not paint over Mute.
+            let main = vcx.debug_bounds("call-pill-main").expect("the pill");
+            for id in ["call-pill-time", "call-pill-avatars", "call-pill-chevron"] {
+                if let Some(b) = vcx.debug_bounds(id)
+                    && b.right() > main.right()
+                {
+                    over.push(format!("{id} by {:?}", b.right() - main.right()));
+                }
+            }
             // Below the row's own steps a keyboard still reaches the rest.
             if vcx.debug_bounds("header-more").is_none() {
                 over.push("no More menu".into());
@@ -829,7 +879,6 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
                     over.join(", ")
                 ));
             }
-            width -= step;
         }
     }
     assert!(bad.is_empty(), "{shown:?}: {bad:#?}");
@@ -848,6 +897,16 @@ async fn a_direct_message_never_clips_mute_and_leave(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn another_live_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
     sweep(cx, Shown::OtherCall);
+}
+
+#[gpui::test]
+async fn a_connecting_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Connecting);
+}
+
+#[gpui::test]
+async fn a_signed_out_workspace_never_clips_mute_and_leave(cx: &mut TestAppContext) {
+    sweep(cx, Shown::SignedOut);
 }
 
 /// The panes that are not a conversation carry the pill in their own header:
