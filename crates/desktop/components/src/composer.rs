@@ -7320,6 +7320,12 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             window,
             cx,
         );
+        if let Some((picker, fade)) = &emoji_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
+        if let Some((picker, fade)) = &gif_picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let tools = self.tool_set(cx);
         let (gif_button, record_button) = (tools.gif, tools.record);
         let tool_text = self.join_text.clone();

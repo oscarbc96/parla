@@ -5369,6 +5369,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             window,
             cx,
         );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)

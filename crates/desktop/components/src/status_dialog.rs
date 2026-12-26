@@ -535,6 +535,9 @@ impl Render for StatusDialog {
             window,
             cx,
         );
+        if let Some((picker, fade)) = &picker {
+            picker.update(cx, |p, cx| p.set_leaving(fade.leaving, cx));
+        }
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);

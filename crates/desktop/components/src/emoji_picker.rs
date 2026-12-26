@@ -255,6 +255,7 @@ pub struct EmojiPicker {
     focus: FocusHandle,
     caret: Entity<CaretBar>,
     renders: usize,
+    leaving: bool,
     /// Scroll of the grid, which keeps the keyboard selection in view.
     scroll: UniformListScrollHandle,
 }
@@ -273,6 +274,7 @@ impl EmojiPicker {
         let mut p = Self {
             caret: CaretBar::new(focus.clone(), cx),
             renders: 0,
+            leaving: false,
             query: String::new(),
             custom,
             images,
@@ -290,6 +292,15 @@ impl EmojiPicker {
         };
         p.refresh();
         p
+    }
+
+    /// Set by the host that fades the picker: a leaving one is drawn and gives
+    /// no roles, labels or selection, and is no Tab stop.
+    pub(crate) fn set_leaving(&mut self, leaving: bool, cx: &mut Context<Self>) {
+        if self.leaving != leaving {
+            self.leaving = leaving;
+            cx.notify();
+        }
     }
 
     pub fn tabs(&self) -> Vec<PickerTab> {
@@ -730,6 +741,8 @@ impl Render for EmojiPicker {
             .max(1);
         let grid_h = row_height() * rows.min(grid_rows) as f32;
 
+        let live = !self.leaving;
+
         // Category icon tabs; Custom sits last when the workspace has custom emoji.
         let tab = |id: (&'static str, usize),
                    icon: IconName,
@@ -739,9 +752,13 @@ impl Render for EmojiPicker {
             let hover = colors.element_hover;
             div()
                 .id(id)
-                .role(gpui::Role::Tab)
-                .aria_label(label.clone())
-                .aria_selected(active)
+                .when(live, |d| {
+                    d.role(gpui::Role::Tab)
+                        .aria_label(label.clone())
+                        .aria_selected(active)
+                        .tab_stop(true)
+                        .focusable()
+                })
                 .flex()
                 .flex_none()
                 .items_center()
@@ -749,8 +766,6 @@ impl Render for EmojiPicker {
                 .size(metrics::LAYOUT_ICON_TILE)
                 .rounded(metrics::RADIUS_CHROME)
                 .cursor_pointer()
-                .tab_stop(true)
-                .focusable()
                 .focus_visible(crate::controls::focus_style(&colors))
                 .when(active && !sliding, |d| d.bg(colors.accent_soft))
                 .when(!active, |d| d.hover(move |d| d.bg(hover)))
@@ -768,7 +783,7 @@ impl Render for EmojiPicker {
         let mut tabs = div()
             .id("picker-tabs")
             .debug_selector(|| "picker-tabs".into())
-            .role(gpui::Role::TabList)
+            .when(live, |d| d.role(gpui::Role::TabList))
             .flex()
             .flex_none()
             .gap(metrics::SPACE_1)
@@ -942,14 +957,16 @@ impl Render for EmojiPicker {
                 div()
                     .id("picker-tone")
                     .debug_selector(|| "picker-tone".into())
-                    .role(gpui::Role::Button)
-                    .aria_label(t!(cx, "picker-skin-tone-next").into_owned())
+                    .when(live, |d| {
+                        d.role(gpui::Role::Button)
+                            .aria_label(t!(cx, "picker-skin-tone-next").into_owned())
+                            .tab_stop(true)
+                            .focusable()
+                    })
                     .flex_none()
                     .size(metrics::LAYOUT_SKIN_SWATCH)
                     .rounded_full()
                     .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
                     .bg(tone_swatch(self.skin_tone))
                     .shadow(vec![
                         gpui::BoxShadow {
