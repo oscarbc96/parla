@@ -822,7 +822,7 @@ fn other_host(
 fn assert_tab_works(view: &gpui::Entity<SignInScreen>, cx: &mut gpui::VisualTestContext) {
     cx.simulate_keystrokes("tab");
     cx.run_until_parked();
-    let handle = view.read_with(cx, |v, cx| gpui::Focusable::focus_handle(v, cx));
+    let handle = view.read_with(cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| {
         assert!(handle.contains_focused(window, cx), "the focus is lost");
         assert!(!handle.is_focused(window), "Tab reached no control");
