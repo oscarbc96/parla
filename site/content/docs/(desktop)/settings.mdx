@@ -174,7 +174,8 @@ key uses its strong border colour. The placeholders do not animate.
 The scrollbar thumb of a long message in the composer is rounded. All scrollbars use the
 theme's `scrollbar.thumb.background` and `scrollbar.thumb.hover_background`
 colours, unless `parla.scrollbar_thumb` and `parla.scrollbar_thumb_hover` replace them.
-A theme you save in the editor writes those two keys, so change them there.
+A theme you save in the editor writes those two keys only if the theme already set them or
+you edited them; a key it writes wins over the `scrollbar.thumb.*` colour.
 
 These optional colours go in the style's `parla` object. A theme without one draws what Parla drew before:
 
@@ -191,7 +192,7 @@ These optional colours go in the style's `parla` object. A theme without one dra
 | `call_ring_inner`             | Inner ring around an incoming caller                                               |
 | `call_ring_outer`             | Outer ring around an incoming caller                                               |
 | `on_accent_divider`           | Divider inside the split Send button                                               |
-| `titlebar_control_background` | Hovered title bar button                                                           |
+| `titlebar_control_background` | Title bar search field at rest and hovered title bar button                        |
 | `call_mark_background`        | Ground behind the call bar's phone mark                                            |
 | `clip_thumb_glow`             | Glow around the video clip playback thumb                                          |
 | `marker`                      | Small square in the theme preview on General                                       |

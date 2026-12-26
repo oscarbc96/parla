@@ -191,7 +191,8 @@ La barra de desplazamiento de un mensaje largo en el redactor es redondeada. Tod
 barras usan los colores `scrollbar.thumb.background` y
 `scrollbar.thumb.hover_background` del tema, salvo que `parla.scrollbar_thumb` y
 `parla.scrollbar_thumb_hover` los sustituyan. Un tema guardado desde el editor escribe
-esas dos claves, así que cámbialas ahí.
+esas dos claves solo si el tema ya las tenía o las has editado; una clave escrita
+prevalece sobre el color `scrollbar.thumb.*`.
 
 Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno se ve como antes:
 
@@ -208,7 +209,7 @@ Estos colores opcionales van en el objeto `parla` del estilo. Un tema sin alguno
 | `call_ring_inner`             | Anillo interior de quien te llama                                                            |
 | `call_ring_outer`             | Anillo exterior de quien te llama                                                            |
 | `on_accent_divider`           | Separador dentro del botón Enviar partido                                                    |
-| `titlebar_control_background` | Botón de la barra de título con el puntero encima                                            |
+| `titlebar_control_background` | Campo de búsqueda de la barra de título y botón con el puntero encima                        |
 | `call_mark_background`        | Fondo del icono de teléfono de la barra de llamada                                           |
 | `clip_thumb_glow`             | Halo del control de reproducción de un clip de vídeo                                         |
 | `marker`                      | Cuadrado pequeño de la vista previa del tema en General                                      |

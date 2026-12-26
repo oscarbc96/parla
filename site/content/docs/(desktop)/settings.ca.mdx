@@ -184,7 +184,8 @@ La barra de desplaçament d'un missatge llarg al redactor és arrodonida. Totes 
 barres fan servir els colors `scrollbar.thumb.background` i
 `scrollbar.thumb.hover_background` del tema, tret que `parla.scrollbar_thumb` i
 `parla.scrollbar_thumb_hover` els substitueixin. Un tema desat des de l'editor escriu
-aquestes dues claus, així que canvia-les allà.
+aquestes dues claus només si el tema ja les tenia o les has editades; una clau escrita
+preval sobre el color `scrollbar.thumb.*`.
 
 Aquests colors opcionals van a l'objecte `parla` de l'estil. Un tema sense algun d'ells es veu com abans:
 
@@ -201,7 +202,7 @@ Aquests colors opcionals van a l'objecte `parla` de l'estil. Un tema sense algun
 | `call_ring_inner`             | Anell interior de qui et truca                                                                |
 | `call_ring_outer`             | Anell exterior de qui et truca                                                                |
 | `on_accent_divider`           | Separador dins del botó Envia partit                                                          |
-| `titlebar_control_background` | Botó de la barra de títol amb el punter a sobre                                               |
+| `titlebar_control_background` | Camp de cerca de la barra de títol i botó amb el punter a sobre                               |
 | `call_mark_background`        | Fons de la icona de telèfon de la barra de trucada                                            |
 | `clip_thumb_glow`             | Halo del control de reproducció d'un clip de vídeo                                            |
 | `marker`                      | Quadrat petit de la previsualització del tema a General                                       |

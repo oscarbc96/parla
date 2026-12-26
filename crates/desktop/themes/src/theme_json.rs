@@ -417,6 +417,23 @@ const FOLLOWS_BASE: &[(&str, IsSet)] = &[
     ("parla.marker", |o| o.marker.is_some()),
 ];
 
+/// Whether `key` is unset in `theme` and follows another of its colours.
+pub fn follows_base(theme: &Theme, key: &str) -> bool {
+    let own = theme.parla_overrides();
+    FOLLOWS_BASE.iter().any(|(k, set)| *k == key && !set(&own))
+}
+
+/// The [`color_entries`] of `theme` as they read once saved with `edits`: an
+/// unset, unedited key of [`FOLLOWS_BASE`] takes its value from the edited
+/// colours.
+pub fn drafted_entries(theme: &Theme, edits: &[(&str, Hsla)]) -> Vec<(&'static str, Hsla)> {
+    let json = to_family_json(theme, "draft", edits);
+    let saved = parse_family(json.as_bytes())
+        .ok()
+        .and_then(|t| t.into_iter().next());
+    color_entries(saved.as_ref().unwrap_or(theme))
+}
+
 /// A theme-family file holding one theme named `name`: every key of
 /// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
 /// so the file needs no fallback. The exception is an unset, unedited key of
@@ -440,10 +457,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let mut style = Vec::new();
     let mut parla = Vec::new();
     let mut syntax = Vec::new();
-    let own = theme.parla_overrides();
     for (key, v) in &entries {
         let edited = edits.iter().any(|(k, _)| k == key);
-        if !edited && FOLLOWS_BASE.iter().any(|(k, set)| k == key && !set(&own)) {
+        if !edited && follows_base(theme, key) {
             continue;
         }
         let hex = value(key, *v);

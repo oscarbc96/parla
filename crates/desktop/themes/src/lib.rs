@@ -27,7 +27,9 @@ pub use model::{
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
-pub use theme_json::{color_entries, contrast, parse_color, to_family_json, to_hex};
+pub use theme_json::{
+    color_entries, contrast, drafted_entries, follows_base, parse_color, to_family_json, to_hex,
+};
 
 /// Name of the built-in light theme.
 pub const DEFAULT_LIGHT: &str = settings::DEFAULT_LIGHT_THEME;

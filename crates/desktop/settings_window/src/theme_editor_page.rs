@@ -147,8 +147,11 @@ impl SettingsView {
             t.set_text(&text, cx);
             t
         });
-        let sub = cx.subscribe(&input, move |v, _, _: &TextInputEvent, cx| {
-            v.hex_typed(key, cx);
+        let sub = cx.subscribe(&input, move |v, input, _: &TextInputEvent, cx| {
+            // A refill is not an edit: it would pin a colour that follows.
+            if input.read(cx).user_edit() {
+                v.hex_typed(key, cx);
+            }
         });
         let ui = self.theme_editor.as_mut()?;
         ui.inputs.insert(key, input.clone());
@@ -168,6 +171,7 @@ impl SettingsView {
             Some(c) => {
                 ui.invalid.remove(key);
                 ui.draft.set(key, c);
+                self.fill_inputs(Some(key), cx);
             }
             None => {
                 ui.invalid.insert(key);
@@ -178,13 +182,22 @@ impl SettingsView {
 
     /// Puts every made field back to the drafted value.
     fn refill_inputs(&mut self, cx: &mut Context<Self>) {
-        let Some(ui) = self.theme_editor.as_mut() else {
+        if let Some(ui) = self.theme_editor.as_mut() {
+            ui.invalid.clear();
+        }
+        self.fill_inputs(None, cx);
+    }
+
+    /// Writes the drafted value into every made field but `typed` and the
+    /// invalid ones.
+    fn fill_inputs(&mut self, typed: Option<&str>, cx: &mut Context<Self>) {
+        let Some(ui) = self.theme_editor.as_ref() else {
             return;
         };
-        ui.invalid.clear();
         let fills: Vec<(Entity<TextInput>, String)> = ui
             .inputs
             .iter()
+            .filter(|(k, _)| Some(**k) != typed && !ui.invalid.contains(**k))
             .map(|(k, i)| (i.clone(), hex_text(ui.draft.value(k))))
             .collect();
         for (input, text) in fills {
