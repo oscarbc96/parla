@@ -280,7 +280,8 @@ async fn an_admin_manages_their_own_bot_from_a_browser() {
 /// A subscription of Bob's bot and one of the administrator's. A chat session
 /// never reaches these calls; a personal token does with `subscriptions`.
 struct Subs {
-    k: Cast,
+    /// Keeps the server running.
+    _k: Cast,
     rx: Receiver,
     their_bot: String,
     theirs: String,
@@ -301,7 +302,7 @@ impl Subs {
         let (narrow, _) = pat_client(&k.srv, &k.a, &["subscriptions", "history_read"]).await;
         let (full, _) = pat_client(&k.srv, &k.a, &["subscriptions", "admin"]).await;
         Self {
-            k,
+            _k: k,
             rx,
             their_bot,
             theirs,
