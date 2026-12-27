@@ -26,7 +26,8 @@ use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
     DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, muted_ground, speaking_ring, until_next_second,
+    danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground, speaking_ring,
+    until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -175,6 +176,21 @@ pub(crate) fn header_row_slot(
     slot
 }
 
+/// The pill's height: its label's line and the border, when they outgrow the
+/// design's.
+fn pill_height() -> Pixels {
+    metrics::ruled_rows(
+        metrics::LAYOUT_CALL_PILL_HEIGHT,
+        &[metrics::font_size_xs()],
+        2,
+    )
+}
+
+/// A person's row in the panel, which grows with the name's line.
+fn person_row_height() -> Pixels {
+    metrics::text_rows(metrics::LAYOUT_CALL_PILL_ROW, &[metrics::font_size_sm()])
+}
+
 /// The bottom of a pill centred in its row at the window's top, until a paint
 /// tells the real one.
 fn resting_bottom() -> Pixels {
@@ -182,7 +198,7 @@ fn resting_bottom() -> Pixels {
         CallPillPlace::Titlebar => metrics::LAYOUT_TITLEBAR,
         CallPillPlace::Header => metrics::LAYOUT_HEADER,
     };
-    ((row + metrics::LAYOUT_CALL_PILL_HEIGHT) / 2.0).ceil()
+    ((row + pill_height()) / 2.0).ceil()
 }
 
 /// The rows of each group of the picker: microphones, speakers, cameras.
@@ -424,8 +440,8 @@ impl CallPill {
         let max = self.people_scroll.max_offset().y;
         let mut offset = self.people_scroll.offset();
         offset.y = match key {
-            "up" => offset.y + metrics::LAYOUT_CALL_PILL_ROW,
-            "down" => offset.y - metrics::LAYOUT_CALL_PILL_ROW,
+            "up" => offset.y + person_row_height(),
+            "down" => offset.y - person_row_height(),
             "home" => gpui::Pixels::ZERO,
             "end" => -max,
             _ => return false,
@@ -473,11 +489,11 @@ impl CallPill {
         };
         // A group is its heading, then its rows.
         let below = counts[group] - 1 - i;
-        let bottom = b.bottom() - metrics::LAYOUT_MENU_ROW * below as f32;
+        let bottom = b.bottom() - device_row_height() * below as f32;
         let top = if i == 0 {
             b.top()
         } else {
-            bottom - metrics::LAYOUT_MENU_ROW
+            bottom - device_row_height()
         };
         let (view, mut offset) = (list.bounds(), list.offset());
         if top + offset.y < view.top() {
@@ -524,7 +540,7 @@ impl CallPill {
             .aria_label(t!(l, "call-pill-people").into_owned())
             .flex()
             .flex_col()
-            .max_h(metrics::LAYOUT_CALL_PILL_ROW * PANEL_ROWS as f32)
+            .max_h(person_row_height() * PANEL_ROWS as f32)
             .overflow_y_scroll()
             .track_scroll(&self.people_scroll)
             // The keyboard reaches the people under the fold.
@@ -571,8 +587,8 @@ impl CallPill {
                     .flex_none()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_CALL_PILL_ROW)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .h(person_row_height())
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     // The speaker's ring, a gap off the avatar; the word beside
                     // it says it too.
@@ -602,7 +618,7 @@ impl CallPill {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .child(name),
                     )
                     .children(state.map(|(text, color)| {
@@ -611,7 +627,7 @@ impl CallPill {
                             .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(color)
                             .when(muted, |d| {
                                 d.child(
@@ -637,8 +653,8 @@ impl CallPill {
                 .flex_none()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -884,15 +900,15 @@ impl CallPill {
                         div()
                             .debug_selector(|| "call-pill-title".to_string())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_LG)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_lg())
+                            .font_weight(metrics::font_weight_bold())
                             .child(v.title.clone()),
                     )
                     .child(
                         div()
                             .debug_selector(|| "call-pill-status".to_string())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .font_features(self.tabular.clone())
                             .child(status),
@@ -942,7 +958,7 @@ impl CallPill {
                 .flex_none()
                 .items_start()
                 .gap(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(error)
                 .child(
                     div()
@@ -963,13 +979,16 @@ impl CallPill {
                     .gap(metrics::SPACE_3)
                     .flex_none()
                     .w_full()
-                    .h(metrics::LAYOUT_CALL_PILL_CONTROL)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_CALL_PILL_CONTROL,
+                        &[metrics::font_size_sm()],
+                    ))
                     .rounded(metrics::RADIUS_FLOATING)
                     .bg(error)
                     .hover(move |s| s.bg(danger_hover(error)))
                     .text_color(tokens.danger_text)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -1006,7 +1025,7 @@ impl CallPill {
             .map(floating)
             .text_color(colors.text)
             // Not the pill's semibold.
-            .font_weight(metrics::FONT_WEIGHT_REGULAR)
+            .font_weight(metrics::font_weight_regular())
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.set_open(false, cx)))
             .child(head)
             .children(middle)
@@ -1015,7 +1034,7 @@ impl CallPill {
                 div()
                     .debug_selector(|| "call-pill-note".to_string())
                     .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(color)
                     .child(text)
             }))
@@ -1120,7 +1139,10 @@ impl Render for CallPill {
             .min_w_0()
             .items_center()
             .gap(metrics::SPACE_4)
-            .h(metrics::LAYOUT_CALL_PILL_BUTTON)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_CALL_PILL_BUTTON,
+                &[metrics::font_size_xs()],
+            ))
             .pl(metrics::SPACE_4)
             .pr(metrics::SPACE_3)
             .rounded(metrics::RADIUS_FULL)
@@ -1298,14 +1320,14 @@ impl Render for CallPill {
             .min_w_0()
             .items_center()
             .gap(metrics::SPACE_2)
-            .h(metrics::LAYOUT_CALL_PILL_HEIGHT)
+            .h(pill_height())
             .px(metrics::SPACE_1)
             .rounded(metrics::RADIUS_FULL)
             .border_1()
             .border_color(call_mark_ground(mark))
             .bg(call_mark_ground(mark))
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(text)
             // The ground around it may drag the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

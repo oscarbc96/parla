@@ -1584,3 +1584,92 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
     pop.run_until_parked();
     assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
 }
+
+#[gpui::test]
+fn a_thread_window_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    let paths = settings::ConfigPaths::at(dir.path());
+    std::fs::create_dir_all(&paths.themes_dir).unwrap();
+    std::fs::write(
+        paths.themes_dir.join("sized.json"),
+        r#"{ "name": "Sized", "themes": [ { "name": "Sized", "appearance": "dark",
+             "style": { "font.size.sm": 20 } } ] }"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &paths.themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("thread-more-item-0").expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+/// Loads and applies a dark theme whose `style` holds `style`.
+pub(crate) fn sized_theme(cx: &mut TestAppContext, dir: &tempfile::TempDir, style: &str) {
+    let themes_dir = dir.path().join("sized-themes");
+    std::fs::create_dir_all(&themes_dir).unwrap();
+    std::fs::write(
+        themes_dir.join("sized.json"),
+        format!(
+            r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+                 "style": {{ {style} }} }} ] }}"#
+        ),
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+}
+
+/// Two lines (`font.size.lg` over `font.size.xs`) and the 1 px rule, with the
+/// menu hanging under all of it.
+#[gpui::test]
+fn the_thread_window_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    sized_theme(cx, &dir, r#""font.size.lg": 23, "font.size.xs": 18"#);
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let header = vcx.debug_bounds("thread-window-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(67.0));
+    let menu = vcx.debug_bounds("thread-more-menu").expect("menu");
+    assert_eq!(menu.top(), header.bottom(), "menu anchor");
+}

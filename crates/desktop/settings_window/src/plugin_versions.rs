@@ -271,7 +271,7 @@ impl SettingsView {
             let selector = format!("{prefix}-{id}-version-offline");
             div()
                 .debug_selector(move || selector.clone())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(subtle)
                 .child(t!(l, "settings-plugin-version-offline").into_owned())
         });
