@@ -2350,7 +2350,7 @@ impl RootView {
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
                 SessionEvent::DraftDropped(d) => {
-                    for c in this.draft_composers(&d.key, cx) {
+                    for c in this.composers_of(&d.key, cx) {
                         c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
                     }
                 }
@@ -3576,22 +3576,12 @@ impl RootView {
 
     /// The composers this window shows for the draft `key`: the chat's and the
     /// open thread's. Pop-outs subscribe to their session themselves.
-    fn draft_composers(&self, key: &DraftKey, cx: &App) -> Vec<Entity<Composer<WorkspaceSession>>> {
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
+    fn composers_of(&self, key: &DraftKey, cx: &App) -> Vec<Entity<Composer<WorkspaceSession>>> {
+        self.draft_composers(cx)
             .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
-        composers
+            .filter(|(k, _)| k == key)
+            .map(|(_, composer)| composer)
+            .collect()
     }
 
     /// A draft deleted from the Drafts view empties every composer showing it
@@ -3599,7 +3589,7 @@ impl RootView {
     /// A thread panel can sit beside the Drafts view, so the open thread's
     /// composer is emptied too when its root matches.
     fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
-        let mut composers = self.draft_composers(key, cx);
+        let mut composers = self.composers_of(key, cx);
         if let Some(ws) = self.account.clone() {
             composers.extend(crate::popout::composers_for(&ws, key, cx));
         }
@@ -3620,7 +3610,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let composers = self.draft_composers(key, cx);
+        let composers = self.composers_of(key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
             return;
@@ -3645,7 +3635,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let composers = self.draft_composers(key, cx);
+        let composers = self.composers_of(key, cx);
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_remote_edit(&late.baseline, &late.text, cx);
