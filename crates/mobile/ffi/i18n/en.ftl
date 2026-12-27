@@ -69,9 +69,9 @@ mobile-profile-deactivated = Deactivated
 mobile-profile-message = Message
 mobile-profile-message-opening = Opening the conversation
 mobile-profile-retry = Try again
-mobile-header-members = { $count ->
+mobile-header-members = { $total ->
     [one] 1 member
-   *[other] { $count } members
+   *[other] { $total } members
   }
 mobile-thread-heading = Thread
 mobile-first-sync-key = Key kept in the { $keystore }

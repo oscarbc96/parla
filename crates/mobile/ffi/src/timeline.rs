@@ -427,7 +427,7 @@ fn header(
         }),
         K::Channel | K::PrivateChannel | K::Group => c.member_count.map(|n| {
             let mut a = i18n::FluentArgs::new();
-            a.set("count", f64::from(n));
+            a.set("total", f64::from(n));
             l.format("mobile", "mobile-header-members", Some(&a))
                 .into_owned()
         }),
