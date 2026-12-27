@@ -2737,9 +2737,16 @@ pub(crate) fn trim_events(tx: &mut Tx, ws: &str, policy: &TrimPolicy) -> Result<
 mod reaction_plan_tests {
     use super::{REACTION_COUNTS_SQL, REACTION_USERS_SQL};
     use crate::db::dialect::translate;
+    use crate::reactions::{ENTRY_USERS_SQL, REACTORS_SQL};
     use crate::{OpenOptions, PostgresConfig, SqlStorage};
 
-    const SQL: [&str; 2] = [REACTION_COUNTS_SQL, REACTION_USERS_SQL];
+    /// Each query with its arguments, as literals both back ends take.
+    const SQL: [(&str, &str); 4] = [
+        (REACTION_COUNTS_SQL, "'c', 0, 1, 'u'"),
+        (REACTION_USERS_SQL, "'c', 0, 1, 20"),
+        (ENTRY_USERS_SQL, "'c', 0, 'e'"),
+        (REACTORS_SQL, "'c', 0, 'e', 0, 'u', 20"),
+    ];
 
     #[test]
     fn sqlite_reads_reactions_through_the_primary_key() {
@@ -2747,10 +2754,12 @@ mod reaction_plan_tests {
         let path = dir.path().join("org.db");
         drop(SqlStorage::open(&path, OpenOptions::default()).unwrap());
         let db = rusqlite::Connection::open(&path).unwrap();
-        for sql in SQL {
+        for (sql, _) in SQL {
             let mut st = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            // The plan does not depend on the values; unbound ones are NULL.
             let plan = st
-                .query_map(rusqlite::params!["c", 0, 1, 20], |r| r.get::<_, String>(3))
+                .raw_query()
+                .mapped(|r| r.get::<_, String>(3))
                 .unwrap()
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
@@ -2775,12 +2784,11 @@ mod reaction_plan_tests {
         drop(SqlStorage::open_pg(&cfg, OpenOptions::default()).unwrap());
         let mut c = cfg.connect().unwrap();
         c.batch_execute("SET enable_seqscan = off").unwrap();
-        for (n, sql) in SQL.into_iter().enumerate() {
+        for (n, (sql, args)) in SQL.into_iter().enumerate() {
             let sql = translate(sql).unwrap();
             c.batch_execute(&format!("PREPARE q{n} AS {sql}")).unwrap();
-            let last = if n == 0 { "'u'" } else { "20" };
             let plan = c
-                .simple_query(&format!("EXPLAIN EXECUTE q{n}('c', 0, 1, {last})"))
+                .simple_query(&format!("EXPLAIN EXECUTE q{n}({args})"))
                 .unwrap()
                 .iter()
                 .filter_map(|m| match m {
