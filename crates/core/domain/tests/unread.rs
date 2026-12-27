@@ -1413,3 +1413,90 @@ fn opening_clears_a_cached_unread_whose_latest_was_deleted() {
     assert_eq!(mark_reads(&fx), ["9.000000"]);
     assert!(!s.conversations[&cid("c1")].unread);
 }
+
+/// Starting: the cache is painted and no bootstrap has answered.
+fn painted(c: domain::Conversation) -> WorkspaceState {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![c],
+            members: vec![],
+            conversation: None,
+            messages: vec![],
+        },
+    );
+    s
+}
+
+fn read_marker(s: &mut WorkspaceState, at: &str) {
+    reduce(
+        s,
+        Input::Provider(ProviderEvent::ReadMarker {
+            conversation: cid("c1"),
+            ts: ts(at),
+        }),
+    );
+}
+
+#[test]
+fn a_marker_before_the_first_bootstrap_keeps_a_held_post_read() {
+    let mut s = painted(read_to_five());
+    post(&mut s, mention_at_nine());
+    read_marker(&mut s, "9.000000");
+    let fx = boot(&mut s, vec![read_to_five()]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(!c.unread);
+        assert_eq!(c.mentions, 0);
+        assert_eq!(c.latest, Some(ts("9.000000")));
+        assert_eq!(c.last_read, Some(ts("9.000000")));
+    }
+}
+
+#[test]
+fn a_marker_before_the_first_bootstrap_reaches_only_some_held_posts() {
+    let mut s = painted(read_to_five());
+    let me = Mention::User(uid("me"));
+    post(&mut s, mentioning(msg("c1", "8.000000", "a"), me.clone()));
+    post(&mut s, mention_at_nine());
+    read_marker(&mut s, "8.000000");
+    let fx = boot(&mut s, vec![read_to_five()]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(c.unread);
+        assert_eq!(c.mentions, 1);
+        assert_eq!(c.last_read, Some(ts("8.000000")));
+    }
+}
+
+#[test]
+fn a_held_post_in_the_watched_conversation_is_marked_read_once() {
+    let mut s = painted(read_to_five());
+    focus(&mut s, Some("c1"), true, true);
+    let at_once = post(&mut s, mention_at_nine());
+    assert_eq!(mark_reads(&at_once), ["9.000000"]);
+    let mut answer = read_to_five();
+    answer.latest = Some(ts("9.000000"));
+    answer.unread = true;
+    answer.mentions = 1;
+    let fx = boot(&mut s, vec![answer]);
+    assert!(mark_reads(&fx).is_empty());
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(!c.unread);
+        assert_eq!(c.mentions, 0);
+        assert_eq!(c.last_read, Some(ts("9.000000")));
+    }
+}
+
+#[test]
+fn the_newest_held_posts_are_the_ones_counted() {
+    let mut s = painted(read_to_five());
+    for i in 10..35 {
+        let m = msg("c1", &format!("{i}.000000"), "a");
+        post(&mut s, mentioning(m, Mention::User(uid("me"))));
+    }
+    // The bootstrap covers the 20th post.
+    let mut answer = read_to_five();
+    answer.latest = Some(ts("29.000000"));
+    boot(&mut s, vec![answer]);
+    assert_eq!(s.conversations[&cid("c1")].mentions, 5);
+}
