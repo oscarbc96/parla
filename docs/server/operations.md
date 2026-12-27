@@ -1007,6 +1007,8 @@ workflows, webhooks, invite requests and posting addresses, manages user groups
 only where the `manage_user_groups` policy lets members, and does not replace an
 app another member installed. A browser session never has the scope, so use the
 desktop client or a token with it for these; moderation works from any session.
+`policies.can` tells a personal or app token without the scope that it may not
+`invite_workspace` or `manage_workspace`.
 To replace an app somebody else installed, uninstall it with the scope and
 install it again (this creates a new bot, which has to be added to its
 conversations again), or ask the person who installed it to reinstall it. The

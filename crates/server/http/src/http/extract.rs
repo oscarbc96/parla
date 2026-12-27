@@ -127,7 +127,7 @@ impl Authed {
 
     /// Whether the caller is a person signed in, and not a personal or bot
     /// token or an app's user token (those are checked by their named scopes).
-    fn is_session(&self) -> bool {
+    pub(crate) fn is_session(&self) -> bool {
         !self
             .principal
             .device_id

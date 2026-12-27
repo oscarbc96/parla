@@ -329,6 +329,7 @@ async fn run(
         let page_size = st.config.replay_page.max(1);
         loop {
             let (w, u, cur, sc) = (ws.clone(), user.clone(), last_seq, scope.clone());
+            let token = sc.is_some();
             let page = blocking(&storage, move |s| {
                 let page = s.events_after(&w, &u, cur, page_size)?;
                 // A token's socket is replayed what its scopes cover only.
@@ -345,7 +346,7 @@ async fn run(
                     None => s.frames(&w, &u, &page.events)?,
                 };
                 if !admin {
-                    sql(s).unscoped_policies(&w, &u, &mut frames)?;
+                    sql(s).unscoped_policies(&w, &u, token, &mut frames)?;
                 }
                 Ok::<_, crate::store::StoreError>((page.last_seq, page.has_more, frames))
             })
