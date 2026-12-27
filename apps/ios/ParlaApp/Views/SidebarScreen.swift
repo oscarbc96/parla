@@ -24,6 +24,8 @@ struct SidebarScreen: View {
     var onOpen: (SidebarRowView) -> Void = { _ in }
     /// The themes, offered from this screen's header; none in previews and tests.
     var appearance: AppearanceModel? = nil
+    /// Opens with the Appearance sheet up (the `appearance` screenshot route).
+    var startsOnAppearance = false
     @State private var choosingTheme = false
     /// Redraws this screen, alive under the Appearance sheet, when a theme is picked.
     @ObservedObject private var theme = ThemeStore.shared
@@ -63,6 +65,7 @@ struct SidebarScreen: View {
                 }
             }
         }
+        .onAppear { if startsOnAppearance { choosingTheme = true } }
         .sheet(isPresented: $choosingTheme) {
             if let appearance {
                 AppearanceScreen(strings: strings, model: appearance)
@@ -219,7 +222,9 @@ struct FailureBanner: View {
             Text(failure.text)
                 .parlaFont(ParlaTokens.mobileFontBody)
                 .foregroundStyle(ParlaTokens.statusDanger)
-            FailureActions(strings: strings, failure: failure, retry: retry, signInAgain: signInAgain)
+            FailureActions(
+                strings: strings, failure: failure, retry: retry, signInAgain: signInAgain,
+                retryId: "mobile-session-retry-now")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(ParlaTokens.mobileCardMargin)
@@ -235,15 +240,17 @@ struct FailureActions: View {
     let failure: SessionFailure
     let retry: () -> Void
     let signInAgain: () -> Void
+    var retryId = "mobile-signin-retry"
+
+    /// The string id of the one action a failure offers, if any.
+    static func actionId(_ failure: SessionFailure, retryId: String) -> String? {
+        if failure.expired { return "mobile-session-sign-in-again" }
+        return failure.canRetry ? retryId : nil
+    }
 
     var body: some View {
-        if failure.expired {
-            Button(strings("mobile-session-sign-in-again"), action: signInAgain)
-                .parlaFont(ParlaTokens.mobileFontBody, .medium)
-                .foregroundStyle(ParlaTokens.textLink)
-                .frame(minHeight: ParlaTokens.mobileTapTarget)
-        } else if failure.canRetry {
-            Button(strings("mobile-signin-retry"), action: retry)
+        if let id = Self.actionId(failure, retryId: retryId) {
+            Button(strings(id), action: failure.expired ? signInAgain : retry)
                 .parlaFont(ParlaTokens.mobileFontBody, .medium)
                 .foregroundStyle(ParlaTokens.textLink)
                 .frame(minHeight: ParlaTokens.mobileTapTarget)

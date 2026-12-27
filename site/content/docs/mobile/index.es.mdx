@@ -16,10 +16,14 @@ conexión escrito a mano ni una segunda implementación del modelo.
 escritorio.** Hoy:
 
 - **Sin ficha en las tiendas.** Ninguna de las dos está en la App Store ni en
-  Google Play. Los flujos de lanzamiento solo pueden subir a TestFlight y a una
-  pista de Google Play cuando un mantenedor los lanza con la opción de tienda, y
-  las tiendas aún necesitan sus fichas antes de que alguien pueda instalar desde
-  ellas.
+  Google Play. Las versiones estables solo llegan a TestFlight o a una pista de
+  Google Play cuando un mantenedor lanza el flujo con la opción de tienda, y las tiendas aún necesitan sus fichas
+  antes de que alguien pueda instalar desde ellas.
+- **Aún no hay betas.** Una fusión en `main` que cambia aquello con lo que se
+  compila una app inicia una beta automática: iOS a TestFlight, Android a una
+  pista de pruebas de Google Play más un prelanzamiento en GitHub con un APK
+  firmado. Los secretos de tienda y de firma no están configurados, así que
+  ambas se omiten y no se publica nada.
 - **Compilar desde el código fuente.** Hoy la única forma de ejecutar cualquiera
   de las dos apps es compilarla desde el repositorio.
 - **Lo que funciona:** puedes iniciar sesión y añadir espacios de trabajo, ver la
@@ -46,7 +50,7 @@ su etiqueta. Cada una tiene:
 
 El lanzamiento de iOS en GitHub adjunta el núcleo Rust como XCFramework
 (`ParlaFFI.xcframework.zip`) y los enlaces de Swift generados (`ParlaKit.swift`),
-no una app instalable. El lanzamiento de Android no adjunta nada: un paquete sin
+no una app instalable. El lanzamiento estable de Android no adjunta nada: un paquete sin
 firmar nunca se publica.
 
 ## Páginas

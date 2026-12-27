@@ -69,10 +69,22 @@ ends. Presence is a filled dot for active and a ring for away. VoiceOver reads
 each row as the core words it. Tapping a row opens its conversation (see below). When the app goes to the background the connection is suspended, and
 it catches up when you come back.
 
-If something goes wrong after the sidebar is showing, a banner appears above it
-with the reason and a "Try again" button, and the sidebar keeps updating. If
-the sign-in has expired, the banner (or, before the first sync ends, the whole
-screen) offers "Sign in again", which takes you back to choosing a service.
+If something goes wrong after the sidebar is showing, a banner appears with the
+reason and a "Retry now" button, and the sidebar keeps updating. An open
+conversation, thread or profile stays on screen with the messages already loaded
+and the same banner on top, and the conversation's bar says "Offline, showing
+cached messages". If the sign-in has expired, the banner (or, before the first
+sync ends, the whole screen) offers "Sign in again", which takes you back to
+choosing a service. A dropped network connection on its own shows no banner:
+Parla reconnects by itself.
+
+While the sign-in is expired nothing is sent: what you type stays as a draft and
+the composer says why. Messages that had not been sent yet come back as drafts
+when you sign in again. They are not sent for you, so check the conversation
+first in case one had already arrived. A restored draft does not remember "also
+send to the conversation", so turn it on again if you had it. Drafts belong to
+the person who wrote them: if someone else signs in to the same workspace, they
+are deleted.
 
 ## Conversations
 
@@ -132,4 +144,5 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`
   tag; the first build also needs its App Store listing before it can be
-  submitted.
+  submitted. Automatic TestFlight betas are skipped until the store secrets are
+  set up.

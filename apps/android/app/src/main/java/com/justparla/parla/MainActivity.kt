@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val model = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[AppModel::class.java]
+        model.startRoute = startRoute(intent)
         setContent {
             ParlaTheme {
                 ParlaApp(model)
@@ -124,6 +125,10 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     var splashDone by mutableStateOf(false)
     val began: Long = SystemClock.elapsedRealtime()
 
+    /** The screenshot route of a debug build; set before [load], applied once. */
+    var startRoute: StartRoute? = null
+    var startRouteApplied = false
+
     private var loaded = false
     private var webSupported = false
     private var core: ParlaCore? = null
@@ -134,7 +139,9 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opened on first use, on [syncThread]: it starts the session bridge thread. A failure is final. */
-    private val workspacesOnce = OnceOrFail { checkNotNull(core).workspaces(checkNotNull(keychain)) }
+    private val workspacesOnce = OnceOrFail {
+        if (startRoute?.demo == true) demoWorkspaces(checkNotNull(core)) else checkNotNull(core).workspaces(checkNotNull(keychain))
+    }
 
     /** The workspaces to set up and the ones done, as the core's list; made on [syncThread]. */
     @Volatile
@@ -420,11 +427,16 @@ private fun ParlaApp(model: AppModel) {
 
 @Composable
 private fun FirstScreens(data: StartData, model: AppModel) {
-    var screen by rememberSaveable { mutableStateOf(if (model.route?.opensHome == true) Screen.HOME else Screen.WELCOME) }
+    var screen by rememberSaveable {
+        mutableStateOf(model.startRoute?.screen ?: if (model.route?.opensHome == true) Screen.HOME else Screen.WELCOME)
+    }
     var origin by rememberSaveable { mutableStateOf(Origin.START) }
-    var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
+    var selectedId by rememberSaveable {
+        mutableStateOf((model.startRoute as? StartRoute.SignIn)?.providerId ?: data.sections.defaultId)
+    }
     val selection = ServiceSelection(data.sections, selectedId)
     if (homeSessionShown(screen, origin)) HomeLifecycle(model)
+    DemoRoute(model)
     when (screen) {
         Screen.HOME -> HomeRoute(
             data, model,
@@ -440,6 +452,7 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 screen = Screen.SIGN_IN
             },
             onRetryList = { model.resolveRoute(onEmpty = { screen = Screen.WELCOME }) },
+            startsOnAppearance = model.startRoute == StartRoute.Appearance,
         )
         Screen.WORKSPACES -> {
             BackHandler { screen = Screen.HOME }
@@ -516,6 +529,28 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                     onSignInAgain = { screen = Screen.SIGN_IN },
                 )
             }
+        }
+    }
+}
+
+/** Opens what a demo screenshot route names, once the demo's sidebar is in. */
+@Composable
+private fun DemoRoute(model: AppModel) {
+    val route = model.startRoute?.takeIf { it.demo } ?: return
+    val controller = model.home.controller ?: return
+    val sections = controller.state.sidebar?.sections ?: return
+    LaunchedEffect(controller) {
+        if (model.startRouteApplied) return@LaunchedEffect
+        model.startRouteApplied = true
+        val title = sections.flatMap { it.rows }.firstOrNull { it.id == DEMO_CHANNEL }?.label ?: DEMO_CHANNEL
+        when (route) {
+            StartRoute.Channel -> controller.openTimeline(DEMO_CHANNEL, title)
+            StartRoute.Thread -> {
+                controller.openTimeline(DEMO_CHANNEL, title)
+                controller.openThread(DEMO_CHANNEL, DEMO_THREAD_ROOT, null)
+            }
+            StartRoute.Profile -> controller.openProfile(DEMO_PERSON)
+            else -> Unit
         }
     }
 }
@@ -618,9 +653,10 @@ private fun HomeRoute(
     onSwitcher: () -> Unit,
     onSignInAgain: (WorkspaceEntry) -> Unit,
     onRetryList: () -> Unit,
+    startsOnAppearance: Boolean = false,
 ) {
     val coordinator = model.home
-    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain, onRetryList, data.appearance)
+    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain, onRetryList, data.appearance, startsOnAppearance)
 }
 
 /** The app going to the background pauses Home's session; coming back resumes it. */

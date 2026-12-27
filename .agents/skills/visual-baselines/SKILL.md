@@ -8,7 +8,8 @@ description: Use when adding or changing a Parla visual (golden image) scenario,
 Golden PNGs live in `crates/desktop/ui_testing/baselines/<os>/components/<name>@<scale>x-{light,dark}.png`.
 Each scenario renders in light and dark (`Variant::defaults(name)`): 1x on Linux
 and Windows, 2x on macOS except the large groups in `MACOS_1X_GROUPS`
-(`src/variant.rs`), which render at 1x to keep the set within its budget.
+(`src/variant.rs`), which render at 1x to keep the set within its budget (site
+shot scenarios stay at 2x, `MACOS_2X_SCENARIOS`).
 
 ## Add a scenario
 

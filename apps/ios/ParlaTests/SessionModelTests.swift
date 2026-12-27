@@ -601,23 +601,15 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(model.banner)
     }
 
-    func testFailureAfterReadyDismissesTheOpenConversationOnly() async {
-        let model = await readyModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "Offline", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 1)
-        XCTAssertEqual(model.banner?.text, "Offline")
-    }
-
-    func testFailureBeforeReadyDoesNotDismissAnything() async {
-        let model = await openedModel()
-        var dismissed = 0
-        model.dismissConversation = { dismissed += 1 }
-        box.listener?.onFailed(failure: SessionFailure(text: "No network", expired: false, canRetry: true))
-        await drain()
-        XCTAssertEqual(dismissed, 0)
+    func testTheBannerOffersRetryNowOrSignInAgain() {
+        let retry = "mobile-session-retry-now"
+        func id(expired: Bool, canRetry: Bool) -> String? {
+            FailureActions.actionId(
+                SessionFailure(text: "x", expired: expired, canRetry: canRetry), retryId: retry)
+        }
+        XCTAssertEqual(id(expired: false, canRetry: true), retry)
+        XCTAssertEqual(id(expired: true, canRetry: false), "mobile-session-sign-in-again")
+        XCTAssertNil(id(expired: false, canRetry: false))
     }
 
     func testAFirstSyncCallbackAfterReadyDoesNotReplaceTheSidebar() async {

@@ -77,11 +77,23 @@ anell per a absent. VoiceOver llegeix cada fila amb les paraules del nucli. Toca
 una fila obre la seva conversa (vegeu a sota). Quan l'app passa a
 segon pla la connexió se suspèn, i es posa al dia en tornar.
 
-Si alguna cosa falla quan la barra lateral ja es mostra, apareix un avís a sobre
-amb el motiu i un botó "Torna-ho a provar", i la barra lateral continua
-actualitzant-se. Si l'inici de sessió ha caducat, l'avís (o, abans d'acabar la
-primera sincronització, tota la pantalla) ofereix "Torna a iniciar sessió", que et
-porta de nou a triar un servei.
+Si alguna cosa falla quan la barra lateral ja es mostra, apareix un avís amb el
+motiu i un botó "Reintenta ara", i la barra lateral continua actualitzant-se.
+Una conversa, un fil o un perfil obert es manté a la pantalla amb els missatges
+ja carregats i el mateix avís a sobre, i la barra de la conversa diu "Sense
+connexió, es mostren els missatges desats". Si l'inici de sessió ha caducat,
+l'avís (o, abans d'acabar la primera sincronització, tota la pantalla) ofereix
+"Torna a iniciar sessió", que et porta de nou a triar un servei. Perdre la
+connexió de xarxa, sense més, no mostra cap avís: Parla es torna a connectar
+sola.
+
+Mentre l'inici de sessió està caducat no s'envia res: el que escrius es queda com
+a esborrany i el camp de text explica per què. Els missatges que encara no
+s'havien enviat tornen com a esborranys quan tornes a iniciar sessió. No
+s'envien sols, així que comprova abans la conversa per si algun ja havia
+arribat. Un esborrany recuperat no recorda «enviar també a la conversa», així
+que torna-ho a activar si ho tenies. Els esborranys són de qui els ha escrit: si
+una altra persona inicia sessió al mateix espai de treball, s'esborren.
 
 ## Converses
 
@@ -149,4 +161,5 @@ Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors
 - Sense fitxa a l'App Store. Un mantenidor pot pujar una compilació a TestFlight
   llançant el flux **iOS release** amb l'opció de botiga sobre una etiqueta
   `ios-v*`; la primera compilació també necessita la seva fitxa a l'App Store
-  abans de poder enviar-se a revisió.
+  abans de poder enviar-se a revisió. Les betes automàtiques de TestFlight
+  s'ometen fins que es configurin els secrets de botiga.

@@ -1712,3 +1712,23 @@ These records hold personal data: the network address a person signed in from.
 - How long: `actions.retention_days` (default 90), then the hourly housekeeping
   deletes them. Backups keep theirs as long as you keep the backup.
 - To store no address, set `actions.source_address = false`.
+
+## Speed test
+
+`mise run server:perf` measures the budgets of the server spec, section 12: it
+builds `parla-server` with the `perf` profile, runs `apps/server/tests/perf.rs`
+against it and writes `apps/server/target/perf-summary.md`, one row per
+measurement. Every row is printed, then the run fails if any is over budget.
+It needs no other service.
+
+The workflow `Server performance` (`.github/workflows/server-perf.yml`) runs it
+on a Linux runner every Monday on `main`, and by hand on any branch that has the
+file:
+
+```sh
+gh workflow run server-perf.yml --ref <branch>
+```
+
+The report is the run's `server-perf` artifact. A hosted runner is slower and
+noisier than a quiet machine: confirm a row near its budget on one before
+acting on it.
