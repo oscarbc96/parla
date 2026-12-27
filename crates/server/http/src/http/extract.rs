@@ -57,6 +57,33 @@ impl FromRequestParts<Arc<AppState>> for MaybeAuthed {
     }
 }
 
+/// The address a request came from (through trusted proxies), for records.
+pub struct SourceIp(pub Option<std::net::IpAddr>);
+
+impl SourceIp {
+    fn of(parts: &Parts, st: &AppState) -> Self {
+        let peer = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0.ip());
+        let forwarded = parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|h| h.to_str().ok());
+        Self(st.config.client_ip(peer, forwarded))
+    }
+}
+
+impl FromRequestParts<Arc<AppState>> for SourceIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        st: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self::of(parts, st))
+    }
+}
+
 /// The bearer token of a request.
 pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -194,7 +221,8 @@ impl FromRequestParts<Arc<AppState>> for Authed {
         let token = bearer(&parts.headers)
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
         let caller = parts.extensions.get::<Caller>();
-        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller).await
+        let ip = SourceIp::of(parts, st).0;
+        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller, ip).await
     }
 }
 
@@ -209,6 +237,7 @@ impl Authed {
         method: &axum::http::Method,
         path: &str,
         caller: Option<&Caller>,
+        ip: Option<std::net::IpAddr>,
     ) -> ApiResult<Self> {
         match st.tokens.validate(&org.org_id, token).await {
             Ok(principal) => {
@@ -315,6 +344,15 @@ impl Authed {
                     && crate::auth::scopes::session_needs_admin(method, path)
                 {
                     return Err(ApiError::needs_admin_scope());
+                }
+                // Personal, bot and app user tokens; not people's sessions.
+                if !auth.is_session() {
+                    st.reads.token_used(
+                        &auth.org.org_id,
+                        auth.user(),
+                        &auth.principal.device_id,
+                        ip,
+                    );
                 }
                 Ok(auth)
             }

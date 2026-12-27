@@ -74,6 +74,24 @@ fn targets(page: &parla_server_ext::ActionPage) -> Vec<&str> {
 }
 
 #[test]
+fn an_export_record_with_odd_ids_is_kept_as_unknown() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        s.write(|t| {
+            let actor = Actor::User("U-1".into());
+            let a = export_action("export.requested", actor, "x-1", "workspace:acme-1", None);
+            t.record_export(a)
+        })
+        .unwrap();
+        let r = s.read_actions(None, 10).unwrap().records.remove(0).action;
+        assert_eq!(r.target.id, "unknown");
+        assert_eq!(r.workspace.as_deref(), Some("unknown"));
+        assert_eq!(r.actor, Actor::User("unknown".into()));
+    }
+}
+
+#[test]
 fn a_write_that_rolls_back_leaves_no_record() {
     for db in backends() {
         let s = db.open(true);

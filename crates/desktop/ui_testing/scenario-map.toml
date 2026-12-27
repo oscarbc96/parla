@@ -79,6 +79,10 @@ glob = "crates/desktop/components/src/search_panel.rs"
 scenarios = ["search_*"]
 
 [[map]]
+glob = "crates/desktop/components/src/search_pills.rs"
+scenarios = ["search_*"]
+
+[[map]]
 glob = "crates/desktop/components/src/toast_stack.rs"
 scenarios = ["toast_stack", "plugin_denied_toast"]
 

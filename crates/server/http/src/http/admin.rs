@@ -8,13 +8,14 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use parla_server_ext::{Actor, NewAction};
 use protocol::{ErrorCode, Member};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::auth::{ClientIp, account_caller};
 use super::error::{ApiError, ApiResult};
-use super::extract::{Authed, Json as Body, P, Q, RawJson};
+use super::extract::{Authed, Json as Body, P, Q, RawJson, SourceIp};
 use crate::auth::tokens::sha256_hex;
 use crate::realtime::WsKey;
 use crate::state::AppState;
@@ -195,9 +196,11 @@ fn csv_lines(rows: &[Value]) -> String {
 /// (200 members), so memory stays bounded however large the workspace is.
 pub async fn members_csv(
     State(st): State<Arc<AppState>>,
+    method: axum::http::Method,
     auth: Authed,
     P(w): P<String>,
     Q(q): Q<MembersQuery>,
+    SourceIp(ip): SourceIp,
 ) -> ApiResult<axum::response::Response> {
     use axum::body::{Body as AxBody, Bytes};
     use axum::http::header;
@@ -226,6 +229,18 @@ pub async fn members_csv(
     // The first page is read before the answer starts, so a refusal is an
     // ordinary error response.
     let (rows, next) = fetch(None).await?;
+    let mut a = NewAction::new(
+        "members.csv_downloaded",
+        Actor::User(actor),
+        "workspace",
+        &w,
+    );
+    a.workspace = Some(w);
+    a.source_ip = ip;
+    // axum answers HEAD with the GET route; nothing is sent then.
+    if method != axum::http::Method::HEAD {
+        st.reads.csv(&org.org_id, a);
+    }
     let head = format!("{}\r\n{}", CSV_COLUMNS.join(","), csv_lines(&rows));
     let stream = futures_util::stream::unfold(
         (Some(head), next, fetch),

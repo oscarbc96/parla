@@ -3,6 +3,7 @@
 //! show the conversation, author, time and a highlighted snippet.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +26,10 @@ use themes::{ActiveTheme, parla_tokens};
 
 use crate::icon::{Icon, IconName};
 use crate::message_row::PreviewLine;
-use crate::text_input::{TextInput, TextInputEvent};
+use crate::search_pills::{Pill, PillText, next_pill};
+use crate::text_input::{
+    Backspace, Copy as CopyText, Delete, Left, Paste, Right, TextInput, TextInputEvent,
+};
 
 actions!(workspace, [Search]);
 
@@ -550,6 +554,10 @@ fn has_choices(l: &Localizer) -> Vec<FilterChoice> {
 /// The open filter select.
 struct FilterMenu {
     prefix: &'static str,
+    /// The day it opened on (the date selects).
+    today: Date,
+    /// The month the calendar shows.
+    month: (i16, i8),
     /// What it offers, read when it opens (never per frame).
     choices: Vec<FilterChoice>,
 }
@@ -558,7 +566,20 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     /// Keeps the selected hit in view when Up and Down move it.
     scroll: ScrollHandle,
     session: Entity<S>,
+    /// The whole query: the pills' filters, then the text.
     query: String,
+    /// The free text, as the field holds it.
+    text: String,
+    pills: Vec<Pill>,
+    /// The pill the arrows are on; the caret stays in the field.
+    pill_selection: Option<(usize, u64)>,
+    pill_scroll: ScrollHandle,
+    /// The next change of the text is a paste.
+    pasted: bool,
+    /// The last change seen was a composition: its commit may change no text.
+    composing: bool,
+    /// Around the calendar of a date select.
+    calendar_focus: FocusHandle,
     scope: SearchScope,
     selected: usize,
     /// Query whose results `selected` was last reset for.
@@ -636,12 +657,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             i
         });
         let _input_sub = cx.subscribe(&input, |this, input, _: &TextInputEvent, cx| {
-            let text = input.read(cx).text().to_string();
-            if text != this.query {
-                this.query = text;
-                this.schedule(cx);
-                cx.notify();
-            }
+            this.on_text(&input, cx);
         });
         let menu_input = cx.new(|cx| {
             let mut i = TextInput::new(cx);
@@ -660,6 +676,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             full: false,
             session,
             query: String::new(),
+            text: String::new(),
+            pills: Vec::new(),
+            pill_selection: None,
+            pill_scroll: ScrollHandle::new(),
+            pasted: false,
+            composing: false,
+            calendar_focus: cx.focus_handle(),
             scope: SearchScope::Messages,
             selected: 0,
             seen: Arc::from(""),
@@ -749,9 +772,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// a search opened from a timeline stays in that conversation.
     pub fn in_conversation(session: Entity<S>, target: &str, cx: &mut Context<Self>) -> Self {
         let mut this = Self::new(session, cx);
-        this.query = format!("in:{target} ");
-        let q = this.query.clone();
-        this.input.update(cx, |i, cx| i.set_text(&q, cx));
+        this.load(format!("in:{target} "), cx);
         this
     }
 
@@ -914,14 +935,220 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
 
     /// Replaces the field text and schedules the search.
     pub fn set_query(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.query = text.into();
-        let q = self.query.clone();
-        self.input.update(cx, |i, cx| i.set_text(&q, cx));
+        self.load(text.into(), cx);
         self.schedule(cx);
         // Results already held (a reopened panel) show in context at once.
         self.sync_selection(cx);
         self.refresh_preview(cx);
         cx.notify();
+    }
+
+    /// Shows `query` in the field: its filters as pills, the rest as text.
+    fn load(&mut self, query: String, cx: &mut Context<Self>) {
+        let mut rest = query.clone();
+        let mut tokens = Vec::new();
+        let mut replaced = false;
+        while let Some((token, range)) = next_pill(&rest, true, None) {
+            tokens.push(token.to_string());
+            rest.replace_range(range, "");
+        }
+        self.query = query;
+        self.pills.clear();
+        for token in tokens.iter().rev() {
+            replaced |= self.add_pill(token);
+        }
+        self.pill_selection = None;
+        self.text = rest;
+        // A replaced date bound must leave the query too.
+        if replaced {
+            self.query = self.composed();
+        }
+        let text = self.text.clone();
+        self.input.update(cx, |i, cx| i.set_text(&text, cx));
+        self.reveal_pill();
+    }
+
+    /// Adds a pill, unless it is there; a date bound holds one value. Whether
+    /// it took the place of another.
+    fn add_pill(&mut self, token: &str) -> bool {
+        let pill = Pill::new(token);
+        let had = self.pills.len();
+        if single_valued(&pill.prefix) {
+            self.pills.retain(|p| p.prefix != pill.prefix);
+        }
+        let replaced = self.pills.len() < had;
+        if !self.pills.iter().any(|p| p.token == pill.token) {
+            self.pills.push(pill);
+        }
+        replaced
+    }
+
+    #[doc(hidden)]
+    pub fn input_for_test(&self) -> Entity<TextInput> {
+        self.input.clone()
+    }
+
+    /// The text of the field changed: finished filters become pills.
+    fn on_text(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
+        let pasted = std::mem::take(&mut self.pasted);
+        let composing = input.read(cx).is_composing();
+        let committed = std::mem::replace(&mut self.composing, composing) && !composing;
+        if input.read(cx).text() == self.text && !committed {
+            return;
+        }
+        self.pill_selection = None;
+        let mut tokens = Vec::new();
+        while !input.read(cx).is_composing() {
+            let field = input.read(cx);
+            let caret = Some(field.selection().head);
+            let Some((token, range)) =
+                next_pill(field.text(), pasted, caret).map(|(t, r)| (t.to_string(), r))
+            else {
+                break;
+            };
+            tokens.push(token);
+            input.update(cx, |i, cx| i.extract(range, cx));
+        }
+        for token in tokens.iter().rev() {
+            self.add_pill(token);
+        }
+        self.text = input.read(cx).text().to_string();
+        if !tokens.is_empty() {
+            self.reveal_pill();
+        }
+        self.compose(cx);
+    }
+
+    /// The query that the pills and the text make.
+    fn composed(&self) -> String {
+        let mut query = self
+            .pills
+            .iter()
+            .map(|p| p.token.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !query.is_empty() && !self.text.is_empty() {
+            query.push(' ');
+        }
+        query.push_str(&self.text);
+        query
+    }
+
+    /// Rebuilds the query from the pills and the text, and searches.
+    fn compose(&mut self, cx: &mut Context<Self>) {
+        let query = self.composed();
+        if query != self.query {
+            self.query = query;
+            self.schedule(cx);
+        }
+        cx.notify();
+    }
+
+    /// The selected pill, unless the caret or selection was set since: one
+    /// rule for every way of moving it.
+    fn selected_pill(&self, cx: &App) -> Option<usize> {
+        let (ix, at) = self.pill_selection?;
+        (at == self.input.read(cx).selection_generation()).then_some(ix)
+    }
+
+    fn pill_text(&self, ix: usize, cx: &App) -> Rc<PillText> {
+        let pill = &self.pills[ix];
+        let l = i18n::gpui::localizer(cx);
+        let mut built = pill.text.borrow_mut();
+        if let Some(text) = built.as_ref().filter(|t| Arc::ptr_eq(&t.locale, &l)) {
+            return text.clone();
+        }
+        let (filter, value) = (pill.prefix.as_str(), pill.value());
+        let text = Rc::new(PillText {
+            label: [filter, value].join(" ").into(),
+            name: t!(l, "search-pill", filter = filter, value = value)
+                .into_owned()
+                .into(),
+            remove: t!(l, "search-pill-remove", filter = filter, value = value)
+                .into_owned()
+                .into(),
+            locale: l,
+        });
+        *built = Some(text.clone());
+        text
+    }
+
+    /// Scrolls the pills to the selected one, or to the caret after the last.
+    fn reveal_pill(&self) {
+        let selected = self.pill_selection.map(|(ix, _)| ix);
+        self.pill_scroll
+            .scroll_to_item(selected.unwrap_or(self.pills.len()));
+    }
+
+    fn remove_pill(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.pills.len() {
+            self.pills.remove(ix);
+            self.pill_selection = None;
+            self.compose(cx);
+        }
+    }
+
+    fn select_pill(&mut self, pill: Option<usize>, cx: &mut Context<Self>) {
+        let at = self.input.read(cx).selection_generation();
+        self.pill_selection = pill.map(|ix| (ix, at));
+        self.reveal_pill();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The caret is at the start of the text and there is a pill before it.
+    fn at_pills(&self, cx: &App) -> bool {
+        !self.pills.is_empty()
+            && !self.input.read(cx).is_composing()
+            && self.input.read(cx).caret() == Some(0)
+    }
+
+    fn pill_left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        match self.selected_pill(cx) {
+            Some(i) => self.select_pill(Some(i.saturating_sub(1)), cx),
+            None if self.at_pills(cx) => self.select_pill(Some(self.pills.len() - 1), cx),
+            None => {}
+        }
+    }
+
+    fn pill_right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected_pill(cx) {
+            self.select_pill(Some(i + 1).filter(|&n| n < self.pills.len()), cx);
+        }
+    }
+
+    fn pill_backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        match self.selected_pill(cx) {
+            Some(i) => {
+                self.remove_pill(i, cx);
+                cx.stop_propagation();
+            }
+            None if self.at_pills(cx) => self.select_pill(Some(self.pills.len() - 1), cx),
+            None => {}
+        }
+    }
+
+    fn pill_delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected_pill(cx) {
+            self.remove_pill(i, cx);
+            self.select_pill(Some(i).filter(|&n| n < self.pills.len()), cx);
+        }
+    }
+
+    /// Copying all the text copies the whole query, pills included.
+    fn copy_query(&mut self, _: &CopyText, _: &mut Window, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        if !self.pills.is_empty() && input.selection().range() == (0..input.text().len()) {
+            crate::text_input::copy_in_place_of_selection(self.query.clone(), cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn note_paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        self.pasted = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .is_some_and(|t| !t.is_empty());
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -1124,7 +1351,17 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 }
             }
         }
-        self.menu = Some(FilterMenu { prefix, choices });
+        let today = crate::now(cx)
+            .to_zoned_datetime(crate::time_zone(cx))
+            .date();
+        let current = filter_values(&self.query, prefix).first().copied();
+        let month = crate::datetime_picker::view_month(current.unwrap_or_default(), today);
+        self.menu = Some(FilterMenu {
+            prefix,
+            today,
+            month,
+            choices,
+        });
         self.refresh_date_choices(cx);
         self.focus_menu_field(window, cx);
         cx.notify();
@@ -1138,13 +1375,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if !single_valued(prefix) {
             return;
         }
-        let today = crate::now(cx)
-            .to_zoned_datetime(crate::time_zone(cx))
-            .date();
         let typed = self.menu_input.read(cx).text().to_string();
-        let choices = date_choices(prefix, today, &typed, &i18n::gpui::localizer(cx));
+        let l = i18n::gpui::localizer(cx);
         if let Some(menu) = self.menu.as_mut() {
-            menu.choices = choices;
+            menu.choices = date_choices(prefix, menu.today, &typed, &l);
+            if let Some(day) = crate::datetime_picker::parse_date(&typed) {
+                menu.month = (day.year(), day.month());
+            }
         }
     }
 
@@ -1161,6 +1398,115 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let q = toggle_value(&self.query, prefix, value);
         self.set_query(q, cx);
         self.focus_menu_field(window, cx);
+    }
+
+    /// A day of the calendar: sets the filter and closes the select.
+    fn pick_day(&mut self, day: Date, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prefix) = self.menu.take().map(|m| m.prefix) else {
+            return;
+        };
+        let day = day.to_string();
+        if !filter_values(&self.query, prefix).contains(&day.as_str()) {
+            let q = toggle_value(&self.query, prefix, &day);
+            self.set_query(q, cx);
+        }
+        let field = self.input.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+        cx.notify();
+    }
+
+    fn shift_calendar(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.as_mut() {
+            let (y, m) = menu.month;
+            menu.month = crate::datetime_picker::shift_month(y, m, delta);
+            cx.notify();
+        }
+    }
+
+    /// The month under the date presets, with its arrows.
+    fn render_calendar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use themes::metrics as m;
+        let menu = self.menu.as_ref().filter(|x| single_valued(x.prefix))?;
+        let (today, (year, month)) = (menu.today, menu.month);
+        let selected = filter_values(&self.query, menu.prefix)
+            .first()
+            .and_then(|v| crate::datetime_picker::parse_date(v));
+        let theme = cx.theme().clone();
+        let colors = theme.colors();
+        let tokens = parla_tokens(&theme);
+        let l = i18n::gpui::localizer(cx);
+        let heading = t!(
+            l,
+            "send-later-month",
+            month = crate::datetime_picker::month_name(month, &l),
+            year = year.to_string()
+        )
+        .into_owned();
+        let nav = |id: &'static str, icon, label: String, delta: i8| {
+            let this = cx.entity();
+            crate::controls::icon_button_sized(
+                id,
+                icon,
+                label,
+                crate::controls::IconButtonSize::Small,
+                colors,
+                move |_, cx| this.update(cx, |p, cx| p.shift_calendar(delta, cx)),
+            )
+            .debug_selector(move || id.to_string())
+        };
+        let prev = nav(
+            "search-date-prev",
+            IconName::ChevLeft,
+            t!(l, "send-later-prev-month").into_owned(),
+            -1,
+        );
+        let next = nav(
+            "search-date-next",
+            IconName::ChevRight,
+            t!(l, "send-later-next-month").into_owned(),
+            1,
+        );
+        let head = crate::datetime_picker::weekday_head("search-date", &tokens, &l);
+        let days = crate::datetime_picker::calendar_days(
+            "search-date",
+            (year, month),
+            selected,
+            today,
+            None,
+            colors,
+            &tokens,
+            cx,
+            |this: &mut Self, day, window, cx| this.pick_day(day, window, cx),
+        );
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .w(m::LAYOUT_DAY_TILE * 8.0)
+                .border_t_1()
+                .border_color(tokens.border_subtle)
+                .pt(SPACE_2)
+                .mt(SPACE_2)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(SPACE_4)
+                        .child(prev)
+                        .child(
+                            div()
+                                .text_size(FONT_SIZE_SM)
+                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                .child(heading),
+                        )
+                        .child(next),
+                )
+                .child(head)
+                .child(days)
+                .into_any_element(),
+        )
     }
 
     /// The choices of the open select matching its field: a date typed there
@@ -1279,10 +1625,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 })
                 .collect()
         });
+        let calendar = open
+            .then(|| self.render_calendar(cx))
+            .flatten()
+            .map(|c| (self.calendar_focus.clone(), c));
         let this = cx.entity();
         let first = matches.first().map(|c| {
             let (this, value) = (this.clone(), c.value.clone());
-            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+            Rc::new(move |window: &mut Window, cx: &mut App| {
                 this.update(cx, |p, cx| p.pick(&value, window, cx))
             }) as crate::settings_controls::PickFn
         });
@@ -1292,6 +1642,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             m::LAYOUT_FILTER_BUTTON,
             rows,
             &self.menu_input,
+            calendar,
             first,
             t!(l, "select-no-matches").into_owned().into(),
             &colors,
@@ -1370,8 +1721,16 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use themes::metrics as m;
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
-        let placeholder = t!(cx, "search-placeholder").into_owned();
-        self.input.update(cx, |i, _| i.set_placeholder(placeholder));
+        let name = t!(cx, "search-placeholder").into_owned();
+        let placeholder = if self.pills.is_empty() {
+            name.clone()
+        } else {
+            String::new()
+        };
+        self.input.update(cx, |i, _| {
+            i.set_aria_label(name);
+            i.set_placeholder(placeholder);
+        });
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
@@ -1743,13 +2102,47 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             ))
             .debug_selector(|| "search-clear".into())
         });
+        let pills: Vec<_> = (0..self.pills.len())
+            .map(|ix| self.render_pill(ix, cx))
+            .collect();
+        let words = div()
+            .id("search-pills")
+            .flex()
+            .flex_1()
+            .flex_wrap()
+            .items_center()
+            .gap(SPACE_2)
+            .min_w_0()
+            .max_h(m::LAYOUT_SEARCH_FIELD * 3.0)
+            .py(SPACE_2)
+            .track_scroll(&self.pill_scroll)
+            .overflow_y_scroll()
+            .children(pills)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(m::LAYOUT_SEARCH_FIELD * 3.0)
+                    .child(self.input.clone()),
+            );
         let field = div()
             .id("search-field")
+            .debug_selector(|| "search-field".into())
+            .capture_action(cx.listener(Self::pill_left))
+            .capture_action(cx.listener(Self::pill_right))
+            .capture_action(cx.listener(Self::pill_backspace))
+            .capture_action(cx.listener(Self::pill_delete))
+            .capture_action(cx.listener(Self::copy_query))
+            .capture_action(cx.listener(Self::note_paste))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if this.pill_selection.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .flex()
             .flex_none()
             .items_center()
             .gap(SPACE_4)
-            .h(m::LAYOUT_SEARCH_FIELD)
+            .min_h(m::LAYOUT_SEARCH_FIELD)
             .mx(SPACE_6)
             .mt(SPACE_4)
             .pl(SPACE_5)
@@ -1768,7 +2161,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .size(m::ICON_SIZE_LG)
                     .color(colors.text_muted),
             )
-            .child(div().flex_1().min_w_0().child(self.input.clone()))
+            .child(words)
             .children(clear);
         // The filter row: one select per filter; a filter the query holds
         // shows its values on the accent ground.
@@ -1875,6 +2268,59 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
 }
 
 impl<S: SearchSource + 'static> SearchPanel<S> {
+    /// One filter in the field, with its remove button.
+    fn render_pill(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        use themes::metrics as m;
+        let theme = cx.theme().clone();
+        let colors = theme.colors();
+        let tokens = parla_tokens(&theme);
+        let text = self.pill_text(ix, cx);
+        let selected = self.selected_pill(cx) == Some(ix);
+        let this = cx.entity();
+        let remove = crate::controls::icon_button_sized(
+            ("search-pill-remove", ix),
+            IconName::X,
+            text.remove.clone(),
+            crate::controls::IconButtonSize::Small,
+            colors,
+            move |window, cx| {
+                this.update(cx, |p, cx| {
+                    p.remove_pill(ix, cx);
+                    let f = p.input.read(cx).focus_handle(cx);
+                    window.focus(&f, cx);
+                })
+            },
+        );
+        div()
+            .id(("search-pill", ix))
+            .debug_selector(move || format!("search-pill-{ix}"))
+            .role(gpui::Role::Group)
+            .aria_label(text.name.clone())
+            .aria_selected(selected)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(SPACE_1)
+            .max_w_full()
+            .pl(SPACE_3)
+            .rounded(m::RADIUS_MD)
+            .border_1()
+            .border_color(if selected {
+                colors.text_accent
+            } else {
+                gpui::transparent_black()
+            })
+            .bg(colors.accent_soft)
+            .text_color(tokens.accent_soft_text)
+            .text_size(FONT_SIZE_SM)
+            .font_weight(FONT_WEIGHT_MEDIUM)
+            .child(div().min_w_0().truncate().child(text.label.clone()))
+            .child(
+                crate::controls::no_focus_on_click(remove)
+                    .debug_selector(move || format!("search-pill-remove-{ix}")),
+            )
+    }
+
     /// The sort button and, while open, its menu of orders.
     fn render_sort(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         use themes::metrics as m;
