@@ -3,8 +3,9 @@ use std::sync::Arc;
 use domain::sync::CatchUpResult;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
-    Bootstrap, ConversationCounts, Input, Mention, ProviderEvent, WorkspaceRef, WorkspaceState,
-    all_mentions, all_scheduled, all_unreads, held_unread, reduce, unread_previews,
+    Bootstrap, ClientMsgId, ConversationCounts, HistoryPage, Input, Mention, Message, MessageTs,
+    ProviderEvent, WorkspaceRef, WorkspaceState, all_mentions, all_scheduled, all_unreads,
+    held_unread, reduce, unread_previews,
 };
 use settings::WorkspaceKey;
 
@@ -272,6 +273,7 @@ fn held_unread_counts_others_delivered_messages_after_last_read() {
     c.last_read = Some(ts("1.000001"));
     let (_, mut s) = ws("a", vec![c, unread("C2", "y", "1.000001", 0, false)]);
     reduce(&mut s, Input::Open(cid("C1")));
+    history(&mut s, &[], false);
     for (t, author) in [
         ("1.000001", "other"),
         ("2.000001", "other"),
@@ -302,6 +304,7 @@ fn reconnected() -> WorkspaceState {
     c.last_read = Some(ts("1.000001"));
     let (_, mut s) = ws("a", vec![c]);
     reduce(&mut s, Input::Open(cid("C1")));
+    history(&mut s, &[], false);
     post(&mut s, "2.000001");
     if let Some(c) = s.conversations.get_mut(&cid("C1")) {
         c.last_read = Some(ts("1.000001"));
@@ -312,6 +315,26 @@ fn reconnected() -> WorkspaceState {
         Input::Provider(ProviderEvent::Connected { reconnect: true }),
     );
     s
+}
+/// A history page of C1 with posts by someone else at `times`.
+fn history(s: &mut WorkspaceState, times: &[&str], has_more: bool) {
+    let page = HistoryPage {
+        messages: times.iter().map(|t| theirs(t)).collect(),
+        has_more,
+        thread_read: None,
+    };
+    reduce(
+        s,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page,
+        },
+    );
+}
+fn theirs(t: &str) -> Message {
+    let mut m = msg("C1", t, "x");
+    m.author = Some(uid("other"));
+    m
 }
 fn post(s: &mut WorkspaceState, t: &str) {
     let mut m = msg("C1", t, "x");
@@ -419,4 +442,134 @@ fn outdated_answers_keep_held_unread_partial() {
         }),
     );
     assert_eq!(held(&s), (1, true));
+}
+
+/// C1 known to be read at 1 with its latest message at 2, nothing held.
+fn untouched() -> WorkspaceState {
+    let mut c = unread("C1", "x", "2.000001", 0, false);
+    c.last_read = Some(ts("1.000001"));
+    ws("a", vec![c]).1
+}
+/// The read marker back at 1: opening and loading mark the conversation read.
+fn read_at_one(s: &mut WorkspaceState) {
+    if let Some(c) = s.conversations.get_mut(&cid("C1")) {
+        c.last_read = Some(ts("1.000001"));
+    }
+}
+/// Opened, with the page holding 2 and nothing older.
+fn loaded(times: &[&str], has_more: bool) -> WorkspaceState {
+    let mut s = untouched();
+    reduce(&mut s, Input::Open(cid("C1")));
+    history(&mut s, times, has_more);
+    read_at_one(&mut s);
+    s
+}
+/// Painted from the store (rows 1 and 2), no history page yet.
+fn cached() -> WorkspaceState {
+    let mut s = untouched();
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("C1")),
+            messages: vec![theirs("1.000001"), theirs("2.000001")],
+        },
+    );
+    s
+}
+
+/// A send makes a window for a conversation whose history was never fetched.
+#[test]
+fn held_unread_is_partial_after_a_send_to_a_conversation_never_opened() {
+    let mut s = untouched();
+    let now: MessageTs = ts("3.000001");
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("C1"),
+            text: Arc::from("hi"),
+            thread: None,
+            id: ClientMsgId(Arc::from("a")),
+            now: now.clone(),
+            now_ms: 3000,
+        },
+    );
+    let mut mine = msg("C1", "3.000001", "hi");
+    mine.author = Some(uid("me"));
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("C1"),
+            id: ClientMsgId(Arc::from("a")),
+            result: Ok(mine),
+        },
+    );
+    read_at_one(&mut s);
+    post(&mut s, "4.000001");
+    assert_eq!(held(&s), (1, true));
+}
+
+#[test]
+fn held_unread_is_exact_only_when_every_condition_is_proven() {
+    assert_eq!(held(&loaded(&["2.000001"], false)), (1, false), "loaded");
+    assert_eq!(
+        held(&loaded(&["1.000001", "2.000001"], true)),
+        (1, false),
+        "older history exists, held from the read marker"
+    );
+
+    let mut never = untouched();
+    post(&mut never, "2.000001");
+    let older_unread = loaded(&["2.000001"], true);
+    let mut detached = loaded(&["2.000001"], false);
+    detached
+        .windows
+        .get_mut(&cid("C1"))
+        .unwrap()
+        .set_has_more_after(true);
+    let mut painted = cached();
+    reduce(&mut painted, Input::KeptPainted(cid("C1")));
+    counts(&mut painted, "2.000001");
+    let mut missed = loaded(&["2.000001"], false);
+    reduce(&mut missed, Input::Provider(ProviderEvent::Disconnected));
+    reduce(
+        &mut missed,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    let mut behind = loaded(&["2.000001"], false);
+    counts(&mut behind, "3.000001");
+    let mut latest_unknown = loaded(&["2.000001"], false);
+    if let Some(c) = latest_unknown.conversations.get_mut(&cid("C1")) {
+        c.latest = None;
+    }
+    for (name, s) in [
+        ("history never loaded", never),
+        ("older unread rows not held", older_unread),
+        ("detached from the newest end", detached),
+        ("painted and not reconciled", painted),
+        ("may have missed a message", missed),
+        ("latest not held", behind),
+        ("latest unknown", latest_unknown),
+    ] {
+        assert!(held(&s).1, "{name}");
+    }
+}
+
+/// The store's rows may stop short of what was posted since: a live post
+/// would otherwise look like the only message after them.
+#[test]
+fn held_unread_is_partial_on_stored_rows_until_counts_say_nothing_is_newer() {
+    let mut s = cached();
+    assert_eq!(held(&s), (1, true));
+    counts(&mut s, "2.000001");
+    assert_eq!(held(&s), (1, false));
+}
+
+#[test]
+fn held_unread_is_exact_for_an_opened_conversation_with_new_live_posts() {
+    let mut s = loaded(&["2.000001"], false);
+    post(&mut s, "3.000001");
+    post(&mut s, "4.000001");
+    assert_eq!(held(&s), (3, false));
 }
