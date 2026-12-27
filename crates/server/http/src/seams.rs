@@ -621,11 +621,16 @@ fn validate_redirect_sign_ins(
     let mut names = std::collections::BTreeSet::new();
     for m in methods {
         let n = m.name();
-        let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
-        if n.len() > 26 || !n.split('_').all(word) {
+        let word = |w: &str| {
+            !w.is_empty()
+                && w.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        };
+        let letter = n.starts_with(|c: char| c.is_ascii_lowercase());
+        if n.len() > 26 || !letter || !n.split('_').all(word) {
             return Err(format!(
-                "sign-in method name `{n}` must be lower-case words joined by `_`, at most 26 \
-                 characters"
+                "sign-in method name `{n}` must be words of lower-case letters and digits joined \
+                 by `_`, starting with a letter, at most 26 characters"
             ));
         }
         if RESERVED_METHODS.contains(&n) || form_methods.iter().any(|f| f == n) {

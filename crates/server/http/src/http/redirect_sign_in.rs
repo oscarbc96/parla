@@ -80,10 +80,7 @@ pub async fn start(
         return throttled(l);
     }
     let state = random_token(32);
-    let start = RedirectStart {
-        state: state.clone(),
-        lang: crate::lang::current().code(),
-    };
+    let start = RedirectStart::new(state.clone(), crate::lang::current().code());
     let to = method
         .start(&org, start)
         .await

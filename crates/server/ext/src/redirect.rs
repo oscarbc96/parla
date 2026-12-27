@@ -24,7 +24,8 @@ use protocol::Id;
 use crate::{BoxFuture, OrgContext};
 
 /// What a method gets when a person presses its button.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
+#[non_exhaustive]
 pub struct RedirectStart {
     /// The one-time value the callback must bring back. Made by the server and
     /// bound to this browser.
@@ -33,8 +34,26 @@ pub struct RedirectStart {
     pub lang: &'static str,
 }
 
+impl RedirectStart {
+    pub fn new(state: impl Into<String>, lang: &'static str) -> Self {
+        Self {
+            state: state.into(),
+            lang,
+        }
+    }
+}
+
+impl std::fmt::Debug for RedirectStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RedirectStart")
+            .field("lang", &self.lang)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Where a method sends the browser.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RedirectTo {
     /// An `https` address, or an `http` one on a loopback host.
     pub url: String,
@@ -42,6 +61,15 @@ pub struct RedirectTo {
     /// as [`PendingSignIn::data`]. It never reaches the browser, so it can hold
     /// a nonce or a verifier. At most 4096 bytes.
     pub data: String,
+}
+
+impl RedirectTo {
+    pub fn new(url: impl Into<String>, data: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            data: data.into(),
+        }
+    }
 }
 
 impl std::fmt::Debug for RedirectTo {
@@ -52,16 +80,24 @@ impl std::fmt::Debug for RedirectTo {
 
 /// The method cannot be used right now. The person sees the sign-in page with
 /// a general message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, thiserror::Error)]
 #[error("the sign-in method is unavailable")]
+#[non_exhaustive]
 pub struct StartFailed;
+
+impl StartFailed {
+    pub fn new() -> Self {
+        Self
+    }
+}
 
 /// A sign-in method that redirects the browser. Installed next to the
 /// `Authenticator`, which keeps judging the form.
 pub trait RedirectSignIn<S: ?Sized>: Send + Sync + 'static {
     /// The method's name in addresses, records and `auth.methods`: 1 to 26
-    /// characters, lower-case words joined by `_`. The names of the built-in
-    /// methods are refused at start.
+    /// characters, words of lower-case letters and digits joined by `_`,
+    /// starting with a letter. The names of the built-in methods are refused at
+    /// start.
     fn name(&self) -> &str;
 
     /// The text of the button, in `lang` when the method has it.
@@ -100,7 +136,11 @@ pub trait RedirectSignIn<S: ?Sized>: Send + Sync + 'static {
 }
 
 /// An account to make at a first sign-in.
+///
+/// The server makes it whatever the sign-up setting and the list of sign-up
+/// domains say: who may have an account is the method's decision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NewAccount {
     /// 1 to 32 letters, digits, `.`, `_` and `-`, starting with a letter or a
     /// digit. Made lower case.
@@ -113,10 +153,42 @@ pub struct NewAccount {
     pub workspace: Option<Id>,
 }
 
+impl NewAccount {
+    /// An account with no address, in the organisation's first workspace.
+    pub fn new(handle: impl Into<String>, display_name: impl Into<String>) -> Self {
+        Self {
+            handle: handle.into(),
+            display_name: display_name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// With this address; `verified` says whether it is proven to be the
+    /// person's.
+    pub fn with_email(mut self, email: impl Into<String>, verified: bool) -> Self {
+        self.email = Some(email.into());
+        self.email_verified = verified;
+        self
+    }
+
+    pub fn with_workspace(mut self, workspace: impl Into<Id>) -> Self {
+        self.workspace = Some(workspace.into());
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum AccountError {
-    /// The handle or the address belongs to an account already. The server
-    /// never links the two: whether they are one person is the method's call.
+    /// The handle or the address belongs to an account already.
+    ///
+    /// This does not say that the account is the same person's. Its address may
+    /// never have been verified, and the server cannot tell: somebody else may
+    /// have typed it. So never sign the person in to an account found by its
+    /// address or handle alone. Keep the other site's own stable id for a
+    /// person with the user id, and make that link only after the person has
+    /// signed in to the account in another way, or when an administrator does
+    /// it. Until then, refuse with [`fail`](PendingSignIn::fail).
     #[error("the handle or the email address is taken")]
     Taken,
     /// This field is not valid (`handle`, `email` or `workspace`).
@@ -136,14 +208,18 @@ pub trait SignInServer<S: ?Sized>: Send + Sync + 'static {
     /// request, with its extensions (axum hands a handler `Parts`).
     ///
     /// Fails when the state is unknown, used, expired or another browser's; the
-    /// error is the page to answer with.
+    /// error is the page to answer with. The server records that and charges it
+    /// to the client's address, like any failed sign-in.
     fn take<'a>(
         &'a self,
         parts: &'a Parts,
         state: &'a str,
     ) -> BoxFuture<'a, Result<Box<dyn PendingSignIn>, Response>>;
 
-    /// Makes a member account with no password.
+    /// Makes a member account with no password. Neither the sign-up setting nor
+    /// the list of sign-up domains is applied: check first that the person may
+    /// have an account. See [`AccountError::Taken`] before linking to one that
+    /// exists.
     fn create_account<'a>(
         &'a self,
         org_id: &'a str,
@@ -172,10 +248,7 @@ mod tests {
 
     #[test]
     fn the_state_is_not_printed() {
-        let start = RedirectStart {
-            state: "one-time-value".into(),
-            lang: "en",
-        };
+        let start = RedirectStart::new("one-time-value", "en");
         let shown = format!("{start:?}");
         assert!(!shown.contains("one-time-value"), "{shown}");
         assert!(shown.contains("en"), "{shown}");

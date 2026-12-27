@@ -85,13 +85,10 @@ impl Door {
             return pending.complete(&of("user")).await;
         }
         let org = parts.extensions.get::<ExtRequest>().unwrap().org_id.clone();
-        let account = NewAccount {
-            handle: of("new"),
-            display_name: "New Person".into(),
-            email: q.get("email").cloned(),
-            email_verified: q.contains_key("verified"),
-            workspace: None,
-        };
+        let mut account = NewAccount::new(of("new"), "New Person");
+        if let Some(email) = q.get("email") {
+            account = account.with_email(email, q.contains_key("verified"));
+        }
         let made = server.create_account(&org, account).await;
         self.made.lock().unwrap().push(made.clone());
         match made {
@@ -123,10 +120,10 @@ impl RedirectSignIn<dyn Storage> for Door {
         start: RedirectStart,
     ) -> BoxFuture<'a, Result<RedirectTo, StartFailed>> {
         Box::pin(async move {
-            Ok(RedirectTo {
-                url: format!("{}?state={}&lang={}", self.url, start.state, start.lang),
-                data: format!("nonce of {}", self.name),
-            })
+            Ok(RedirectTo::new(
+                format!("{}?state={}&lang={}", self.url, start.state, start.lang),
+                format!("nonce of {}", self.name),
+            ))
         })
     }
     fn password_allowed<'a>(
