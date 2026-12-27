@@ -487,7 +487,7 @@ pub fn start(
             }
         };
         run(
-            weak, session, picked, me, ai, model, lang, client, provider, task_io, cx,
+            weak, session, workspace, picked, me, ai, model, lang, client, provider, task_io, cx,
         )
         .await;
     });
@@ -512,6 +512,33 @@ pub(crate) fn opted_in(ai: &AiSettings, workspace: &WorkspaceKey) -> Result<(), 
     } else {
         Err(AiProblem::NotOptedIn)
     }
+}
+
+/// The settings as they are now, for a run started under `started` that
+/// reads `workspace`: asked before every fetch and request, so a change
+/// reaches a run in flight.
+pub(crate) fn current(
+    started: &AiSettings,
+    workspace: &WorkspaceKey,
+    cx: &mut AsyncApp,
+) -> Result<AiSettings, Option<AiProblem>> {
+    let now = cx.update(|cx| cx.global::<SettingsStore>().current().ai.clone());
+    crate::ai_backend::still_allowed(started, &now)?;
+    opted_in(&now, workspace).map_err(Some)?;
+    Ok(now)
+}
+
+/// Ends the run: what is not summarised yet is skipped.
+fn stop(view: &WeakEntity<CatchUpView>, problem: Option<AiProblem>, cx: &mut AsyncApp) {
+    set(view, cx, |d| {
+        for ch in &mut d.channels {
+            if ch.state != SummaryState::Done {
+                ch.state = SummaryState::Skipped;
+            }
+        }
+        d.topics = CatchUpTopics::Omitted;
+        d.status = problem.map_or(CatchUpStatus::Ready, CatchUpStatus::Problem);
+    });
 }
 
 /// Where the key saved for this very endpoint is read from, if its server
@@ -655,6 +682,7 @@ fn fill(
 async fn run(
     view: WeakEntity<CatchUpView>,
     session: WeakEntity<WorkspaceSession>,
+    workspace: WorkspaceKey,
     picked: Vec<Pick>,
     me: Option<UserId>,
     ai: AiSettings,
@@ -670,10 +698,13 @@ async fn run(
         .map(|p| (p.conversation.clone(), p.label.clone(), p.kind))
         .collect();
     let mut lines: HashMap<ConversationId, Vec<Line>> = HashMap::new();
-    let mut summaries: Vec<(String, u32, Vec<SharedString>)> = Vec::new();
+    let mut summaries: Vec<(ConversationKind, String, u32, Vec<SharedString>)> = Vec::new();
     let system = prompt(SUMMARY_PROMPT, &lang);
     for p in picked {
         let c = p.conversation.clone();
+        if let Err(problem) = current(&ai, &workspace, cx) {
+            return stop(&view, problem, cx);
+        }
         // The unread messages: held ones, else one page from the provider.
         let ls = match p.held {
             Some(h) => h,
@@ -707,7 +738,11 @@ async fn run(
         if count == 0 {
             continue;
         }
-        if !crate::ai_backend::may_send(&ai, p.kind) {
+        let now = match current(&ai, &workspace, cx) {
+            Ok(now) => now,
+            Err(problem) => return stop(&view, problem, cx),
+        };
+        if !crate::ai_backend::may_send(&now, p.kind) {
             set(&view, cx, |d| {
                 if let Some(i) = channel(d, &c) {
                     d.channels[i].state = SummaryState::Skipped;
@@ -730,20 +765,11 @@ async fn run(
             Err(e) => {
                 let problem =
                     cx.update(|cx| crate::ai_backend::problem(&e, &ai, &i18n::gpui::localizer(cx)));
-                set(&view, cx, |d| {
-                    for ch in &mut d.channels {
-                        if ch.state != SummaryState::Done {
-                            ch.state = SummaryState::Skipped;
-                        }
-                    }
-                    d.topics = CatchUpTopics::Omitted;
-                    d.status = CatchUpStatus::Problem(problem);
-                });
-                return;
+                return stop(&view, Some(problem), cx);
             }
         };
         let bullets = parse_bullets(&answer);
-        summaries.push((p.label.clone(), count, bullets.clone()));
+        summaries.push((p.kind, p.label.clone(), count, bullets.clone()));
         set(&view, cx, |d| {
             if let Some(i) = channel(d, &c) {
                 d.channels[i].bullets = bullets;
@@ -752,13 +778,20 @@ async fn run(
         });
     }
     // One more request over the summaries, for the "Top topics" row.
-    let summarised: Vec<_> = summaries.iter().filter(|s| !s.2.is_empty()).collect();
+    let now = match current(&ai, &workspace, cx) {
+        Ok(now) => now,
+        Err(problem) => return stop(&view, problem, cx),
+    };
+    let summarised: Vec<_> = summaries
+        .iter()
+        .filter(|s| !s.3.is_empty() && crate::ai_backend::may_send(&now, s.0))
+        .collect();
     if summarised.len() >= 2 {
         set(&view, cx, |d| d.topics = CatchUpTopics::Pending);
-        let total: u32 = summarised.iter().map(|s| s.1).sum();
+        let total: u32 = summarised.iter().map(|s| s.2).sum();
         let text = summarised
             .iter()
-            .map(|(label, n, bullets)| {
+            .map(|(_, label, n, bullets)| {
                 let joined = bullets
                     .iter()
                     .map(|b| b.as_ref())

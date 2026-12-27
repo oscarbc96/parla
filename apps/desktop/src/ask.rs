@@ -458,6 +458,9 @@ impl Drop for AbortOnDrop {
 }
 
 struct Running {
+    /// What it was started under: a change that takes any of it away stops it.
+    settings: AiSettings,
+    scope: ReadScope,
     conversation: u64,
     turn: usize,
     started: Instant,
@@ -480,7 +483,10 @@ impl AskRoot {
             cx.subscribe_in(&view, window, |this, _, ev: &AskEvent, window, cx| {
                 this.on_event(ev, window, cx)
             }),
-            cx.observe_global::<SettingsStore>(|this, cx| this.refresh(cx)),
+            cx.observe_global::<SettingsStore>(|this, cx| {
+                this.stop_if_withdrawn(cx);
+                this.refresh(cx)
+            }),
             cx.observe_global::<crate::semantic_index::SemanticIndexer>(|this, cx| {
                 this.refresh(cx)
             }),
@@ -548,9 +554,7 @@ impl AskRoot {
         if question.is_empty() || self.running.is_some() {
             return;
         }
-        let s = cx.global::<SettingsStore>().current().ai.clone();
-        if !s.enabled || s.opted_in.is_empty() || s.model.is_none() {
-            self.refresh(cx);
+        if !self.may_ask(cx) {
             return;
         }
         let now = components::now(cx);
@@ -568,10 +572,32 @@ impl AskRoot {
         self.start(id, turn, cx);
     }
 
+    /// Whether a question may be sent now; shows why not otherwise.
+    fn may_ask(&mut self, cx: &mut Context<Self>) -> bool {
+        let s = &cx.global::<SettingsStore>().current().ai;
+        let may = s.enabled && !s.opted_in.is_empty() && s.model.is_some();
+        if !may {
+            self.refresh(cx);
+        }
+        may
+    }
+
+    /// Stops the question in flight once the settings no longer allow what
+    /// it may read or where it sends it.
+    fn stop_if_withdrawn(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = &self.running else { return };
+        let now = &cx.global::<SettingsStore>().current().ai;
+        if ai_backend::still_allowed(&r.settings, now).is_err()
+            || !covers(&read_scope(now), &r.scope)
+        {
+            self.cancel(cx);
+        }
+    }
+
     /// Asks the last question of the conversation shown again.
     fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.current else { return };
-        if self.running.is_some() {
+        if self.running.is_some() || !self.may_ask(cx) {
             return;
         }
         let Some(c) = cx.global_mut::<AskHistory>().get_mut(id) else {
@@ -650,6 +676,7 @@ impl AskRoot {
         let semantic = crate::semantic_index::search_scope(cx);
         let handle = crate::runtime::handle(cx);
         let started = Instant::now();
+        let (settings, reach) = (s.clone(), scope.clone());
         let task = cx.spawn(async move |this, cx| {
             let key = match lookup {
                 Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
@@ -707,6 +734,8 @@ impl AskRoot {
             let _ = this.update(cx, |v, cx| v.finish_with(Phase::Done, cx));
         });
         self.running = Some(Running {
+            settings,
+            scope: reach,
             conversation: id,
             turn,
             started,

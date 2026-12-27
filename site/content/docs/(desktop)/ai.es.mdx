@@ -96,6 +96,16 @@ y de la búsqueda semántica: ninguno de sus mensajes se envía a un modelo ni s
 indexa. Si te pones al día en él, Parla dice **La IA está desactivada en este
 espacio de trabajo**, con **Ajustes de IA**.
 
+Desactivar la IA, desactivar un espacio de trabajo, activar el interruptor de
+mensajes directos de abajo o cambiar el proveedor o la dirección del servidor
+también afecta a lo que ya está en marcha: no se envía nada más con los ajustes
+anteriores, y una pregunta en Preguntar se detiene.
+
+Desactivar un espacio de trabajo conserva en este equipo el índice de búsqueda
+ya guardado hasta que lo quites con **Eliminar índice**. Eliminar el espacio de
+trabajo también lo desactiva, así que empieza desactivado si lo vuelves a
+añadir.
+
 ## No enviar nunca mensajes directos a proveedores remotos
 
 **No enviar nunca mensajes directos a proveedores remotos**, en **Privacidad**,
@@ -298,8 +308,10 @@ funciona cuando la IA está activada, hay un espacio de trabajo activado y un
 - **Eliminarlo**: **Eliminar índice** en cada espacio de trabajo, **Eliminar
   espacio de trabajo** (su almacén se borra, índice incluido) o **Borrar todos
   los datos** (se borran todos los índices y se desactiva la búsqueda
-  semántica). Desactivar el interruptor detiene la indexación y conserva el
-  índice hasta que lo elimines.
+  semántica). Desactivar el interruptor, o desactivar un espacio de trabajo,
+  detiene la indexación y conserva el índice en este equipo hasta que lo
+  elimines; un espacio de trabajo desactivado sigue en la tabla, con
+  **Eliminar índice**, mientras tenga uno.
 
 Con un proveedor en la nube (OpenAI o Google), construir el índice envía el
 texto de **cada mensaje indexado** (los directos y de grupo solo si desactivas

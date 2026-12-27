@@ -19,6 +19,7 @@ use domain::{ConversationKind, Message, PersistOp, SecretText};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
+use gpui::BorrowAppContext as _;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use i18n::LocalePref;
 use mcp::test_support::FakeBackend;
@@ -560,4 +561,32 @@ fn the_index_never_sends_dm_text_to_a_remote_endpoint(cx: &mut TestAppContext) {
     let sent = t.model.embedded.lock().unwrap().clone();
     assert!(sent.iter().any(|s| s.contains("rollback")), "{sent:?}");
     assert!(sent.iter().all(|s| !s.contains("secret")), "{sent:?}");
+}
+
+#[gpui::test]
+fn an_opted_out_workspace_keeps_remove_index_while_it_has_vectors(cx: &mut TestAppContext) {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    let settings = LOCAL.replace("[\"fake/W1\"]", "[]");
+    std::fs::write(&ConfigPaths::at(t._dir.path()).settings, settings).unwrap();
+    t.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    t.settle("the stored rows", |t| {
+        t.indexer(|g| g.table_rows().iter().any(|r| r.stats.bytes > 0))
+    });
+    assert!(t.indexer(|g| g.rows().is_empty()), "not indexed");
+
+    t.vcx.update(|_, cx| semantic_index::remove_index(&w(), cx));
+    t.settle("the removal", |t| t.indexer(|g| g.table_rows().is_empty()));
+    let st = futures::executor::block_on(
+        t.store
+            .vectors_stats(&w(), &VectorScope::new("nomic-embed-text")),
+    )
+    .unwrap();
+    assert_eq!(st.indexed, 0);
+    assert!(
+        !t.indexer(|g| g.is_paused(&w())),
+        "opting back in indexes it"
+    );
 }

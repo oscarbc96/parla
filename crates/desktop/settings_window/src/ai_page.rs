@@ -1338,6 +1338,7 @@ impl SettingsView {
                     done,
                     cx,
                 ));
+            let opted_in = s.opted_in.contains(&r.workspace.to_string());
             let ws = r.workspace.clone();
             let pause_id = format!("settings-ai-index-pause-{i}");
             let pause = compact(button(
@@ -1392,7 +1393,7 @@ impl SettingsView {
                             .flex_none()
                             .flex()
                             .gap(metrics::SPACE_2)
-                            .child(pause)
+                            .children(opted_in.then_some(pause))
                             .child(remove),
                     ),
             );

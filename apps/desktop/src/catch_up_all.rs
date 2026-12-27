@@ -26,8 +26,8 @@ use gpui::{App, AsyncApp, Entity, SharedString, WeakEntity};
 use settings::{AiSettings, SettingsStore, WorkspaceKey};
 
 use crate::catch_up::{
-    CatchUpRun, Io, Line, MAX_MESSAGES, ask, conversation_text, fetch_unread, key_lookup, line,
-    make_client, parse_list, prompt, ready_model, request, secs,
+    CatchUpRun, Io, Line, MAX_MESSAGES, ask, conversation_text, current, fetch_unread, key_lookup,
+    line, make_client, parse_list, prompt, ready_model, request, secs,
 };
 use crate::session::WorkspaceSession;
 use crate::workspaces::Workspaces;
@@ -418,8 +418,8 @@ async fn run(
     cx: &mut AsyncApp,
 ) {
     let system = prompt(SUMMARY_PROMPT, &lang);
-    // "workspace: bullet" lines for the action items.
-    let mut digest: Vec<String> = Vec::new();
+    // "workspace: bullet" lines for the action items, with where each is from.
+    let mut digest: Vec<(WorkspaceKey, ConversationKind, String)> = Vec::new();
     let mut replies: Vec<NeedsReply> = Vec::new();
     for plan in plans {
         let key = plan.tag.key.clone();
@@ -437,6 +437,7 @@ async fn run(
         }
         let mut done: Vec<CatchUpBullet> = Vec::new();
         let (mut messages, mut decision, mut asked) = (0u32, false, 0u32);
+        let mut withdrawn = false;
         for p in &plan.picks {
             let lines = match &p.held {
                 Some(h) => h.clone(),
@@ -476,7 +477,12 @@ async fn run(
             let Some((model, client)) = summariser else {
                 continue;
             };
-            if lines.is_empty() || !crate::ai_backend::may_send(&ai, p.kind) {
+            // Read again: the settings may have changed since the run began.
+            let Ok(now) = current(&ai, &key, cx) else {
+                withdrawn = true;
+                continue;
+            };
+            if lines.is_empty() || !crate::ai_backend::may_send(&now, p.kind) {
                 continue;
             }
             let req = request(model, system.clone(), conversation_text(&p.label, &lines));
@@ -512,7 +518,8 @@ async fn run(
             let (bullets, decided) = bullets_of(&answer, p);
             decision |= decided;
             for b in &bullets {
-                digest.push([plan.tag.name.as_ref(), ": ", b.text.as_ref()].concat());
+                let line = [plan.tag.name.as_ref(), ": ", b.text.as_ref()].concat();
+                digest.push((key.clone(), p.kind, line));
             }
             done.extend(bullets);
         }
@@ -523,7 +530,9 @@ async fn run(
         set(&view, cx, |d| {
             if let Some(w) = card(d, &key) {
                 w.bullets = done;
-                if summariser.is_some() {
+                if withdrawn {
+                    w.state = SummaryState::Skipped;
+                } else if summariser.is_some() {
                     w.state = SummaryState::Done;
                 }
                 w.chip = chip(asked, decision, messages);
@@ -536,7 +545,18 @@ async fn run(
         return;
     };
     // One more request over the summaries, for "Your action items".
-    if !digest.is_empty() {
+    let digest: Vec<String> = digest
+        .into_iter()
+        .filter(|(ws, kind, _)| {
+            current(&ai, ws, cx).is_ok_and(|now| crate::ai_backend::may_send(&now, *kind))
+        })
+        .map(|(_, _, line)| line)
+        .collect();
+    let now = cx.update(|cx| cx.global::<SettingsStore>().current().ai.clone());
+    let problem = crate::ai_backend::still_allowed(&ai, &now).err().flatten();
+    if digest.is_empty() {
+        set(&view, cx, |d| d.actions = ActionItems::Omitted);
+    } else {
         set(&view, cx, |d| d.actions = ActionItems::Pending);
         let req = request(model, prompt(ACTIONS_PROMPT, &lang), digest.join("\n"));
         let items = ask(&io, client.clone(), req, cx, |_, _| {})
@@ -551,7 +571,9 @@ async fn run(
             }
         });
     }
-    set(&view, cx, |d| d.status = CatchUpStatus::Ready);
+    set(&view, cx, |d| {
+        d.status = problem.map_or(CatchUpStatus::Ready, CatchUpStatus::Problem)
+    });
 }
 
 #[cfg(test)]

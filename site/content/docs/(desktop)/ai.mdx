@@ -90,6 +90,14 @@ A workspace that is not opted in is left out of catch-up, Ask and semantic
 search: none of its messages is sent to a model or indexed. When you catch up
 on it, Parla says **AI is off for this workspace**, with **AI settings**.
 
+Turning AI off, opting a workspace out, turning on the DM switch below or
+changing the provider or endpoint also reaches work already running: nothing
+more is sent for it under the old settings, and a question in Ask stops.
+
+Opting a workspace out keeps the search index already stored for it on this
+computer until you remove it with **Remove index**. Removing the workspace also
+opts it out, so it starts off if you add it again.
+
 ## Never send DMs to remote providers
 
 **Never send DMs to remote providers**, under **Privacy**, is on by default.
@@ -273,8 +281,10 @@ an **Embeddings model** is chosen (Anthropic has no embeddings API, so it cannot
   that is paused or failed is left out of the search; the others still work.
 - **Removing it**: **Remove index** per workspace, **Remove workspace** (its
   store goes, index included) or **Delete all data** (every index goes, and
-  semantic search is turned off). Turning the switch off stops indexing and
-  keeps the index until you remove it.
+  semantic search is turned off). Turning the switch off, or opting a
+  workspace out, stops indexing and keeps the index on this computer until you
+  remove it; an opted-out workspace stays in the table, with **Remove index**,
+  while it has one.
 
 With a cloud provider (OpenAI or Google), building the index sends the text of
 **every indexed message** (direct and group messages only if you turn

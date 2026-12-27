@@ -13,7 +13,7 @@ use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, m
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
-use gpui::TestAppContext;
+use gpui::{BorrowAppContext as _, TestAppContext};
 use parla::ai_backend::AiClients;
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -43,6 +43,8 @@ struct Fake {
     clients: Arc<AtomicUsize>,
     /// The API key each client was made with.
     keys: Arc<Mutex<Vec<Option<String>>>>,
+    /// Holds the next answer until the sender fires.
+    hold: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>>,
 }
 
 impl Fake {
@@ -53,6 +55,7 @@ impl Fake {
             dropped: Arc::new(AtomicUsize::new(0)),
             clients: Arc::new(AtomicUsize::new(0)),
             keys: Arc::new(Mutex::new(Vec::new())),
+            hold: Arc::default(),
         }
     }
     fn requests(&self) -> Vec<ChatRequest> {
@@ -86,7 +89,11 @@ impl AiClient for Fake {
         self.requests.lock().unwrap().push(request);
         let mode = *self.mode.lock().unwrap();
         let dropped = self.dropped.clone();
+        let hold = self.hold.lock().unwrap().take();
         async move {
+            if let Some(h) = hold {
+                let _ = h.await;
+            }
             match mode {
                 Mode::Fail(e) => Err(e()),
                 Mode::Hang => {
@@ -610,4 +617,105 @@ async fn a_workspace_that_did_not_opt_in_sends_nothing(cx: &mut TestAppContext) 
     );
     assert_eq!(fake.clients.load(Ordering::SeqCst), 0);
     assert!(fake.requests().is_empty());
+}
+
+/// Rewrites `settings.json` and reloads it, as the Settings window does.
+fn change(dir: &tempfile::TempDir, cx: &mut gpui::VisualTestContext, settings: &str) {
+    std::fs::write(&ConfigPaths::at(dir.path()).settings, settings).unwrap();
+    cx.update(|_, cx| cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload()));
+    cx.run_until_parked();
+}
+
+/// Opens the catch-up, changes the settings while the first request is in
+/// flight and lets it answer.
+fn change_mid_run(
+    cx: &mut TestAppContext,
+    p: Arc<FakeProvider>,
+    before: &str,
+    after: &str,
+    then: impl FnOnce(&Fake, gpui::Entity<RootView>, &mut gpui::VisualTestContext),
+) {
+    let fake = Fake::new(Mode::Answer);
+    let dir = init(cx, before, &fake);
+    let (release, hold) = futures::channel::oneshot::channel();
+    *fake.hold.lock().unwrap() = Some(hold);
+    let (view, cx) = window(cx, p);
+    open(&view, cx);
+    assert_eq!(fake.requests().len(), 1);
+    change(&dir, cx, after);
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    then(&fake, view, cx);
+}
+
+fn fetched(p: &FakeProvider) -> usize {
+    p.calls()
+        .iter()
+        .filter(|c| matches!(c, Call::HistoryBetween { .. }))
+        .count()
+}
+
+#[gpui::test]
+async fn turning_ai_off_mid_run_sends_and_fetches_nothing_more(cx: &mut TestAppContext) {
+    let p = provider();
+    let calls = p.clone();
+    let off = AI_ON.replace("\"enabled\": true", "\"enabled\": false");
+    change_mid_run(cx, p, AI_ON, &off, |fake, view, cx| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(fetched(&calls), 1);
+        assert_eq!(status(&view, cx), CatchUpStatus::Problem(AiProblem::Off));
+    });
+}
+
+#[gpui::test]
+async fn opting_out_mid_run_sends_and_fetches_nothing_more(cx: &mut TestAppContext) {
+    let p = provider();
+    let calls = p.clone();
+    let out = AI_ON.replace("[\"fake/w1\"]", "[]");
+    change_mid_run(cx, p, AI_ON, &out, |fake, view, cx| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(fetched(&calls), 1);
+        assert_eq!(
+            status(&view, cx),
+            CatchUpStatus::Problem(AiProblem::NotOptedIn)
+        );
+    });
+}
+
+#[gpui::test]
+async fn moving_to_a_remote_server_mid_run_sends_and_fetches_nothing_more(cx: &mut TestAppContext) {
+    let p = provider();
+    let calls = p.clone();
+    let remote = AI_ON.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\"",
+    );
+    change_mid_run(cx, p, AI_ON, &remote, |fake, view, cx| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(fetched(&calls), 1);
+        assert_eq!(status(&view, cx), CatchUpStatus::Ready);
+    });
+}
+
+#[gpui::test]
+async fn the_dm_switch_turned_on_mid_run_keeps_the_dm_back(cx: &mut TestAppContext) {
+    let p = provider();
+    let mut dm = conv("D1", "bob");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.unread = true;
+    dm.last_read = Some(ts("1700000000.000000"));
+    dm.latest = Some(ts("1700000050.000000"));
+    p.add_conversation(dm);
+    p.add_message(msg("D1", "1700000050.000000", "dm secret"));
+    let open_dms = AI_ON.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\", \"never_send_dms\": false",
+    );
+    let withheld = open_dms.replace("\"never_send_dms\": false", "\"never_send_dms\": true");
+    change_mid_run(cx, p, &open_dms, &withheld, |fake, view, cx| {
+        let sent: Vec<String> = fake.requests().iter().map(user_text).collect();
+        assert!(sent.iter().all(|t| !t.contains("dm secret")), "{sent:?}");
+        assert!(sent.iter().any(|t| t.contains("lunch at noon")), "{sent:?}");
+        assert_eq!(status(&view, cx), CatchUpStatus::Ready);
+    });
 }

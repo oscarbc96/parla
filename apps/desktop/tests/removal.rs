@@ -282,3 +282,20 @@ async fn delete_all_turns_semantic_search_off(cx: &mut TestAppContext) {
         "a local model stays: {text}"
     );
 }
+
+#[gpui::test]
+async fn removing_a_workspace_opts_it_out(cx: &mut TestAppContext) {
+    let e = env(cx, r#"{ "ai": { "opted_in": ["fake/w1", "fake/w2"] } }"#);
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    task.await.unwrap();
+    settle(cx);
+    let left = cx.update(|cx| {
+        cx.global::<settings::SettingsStore>()
+            .current()
+            .ai
+            .opted_in
+            .clone()
+    });
+    assert_eq!(left, ["fake/w2"]);
+}

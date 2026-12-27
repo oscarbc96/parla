@@ -18,7 +18,7 @@ use domain::{Capabilities, ConversationKind, InboxThread};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
-use gpui::TestAppContext;
+use gpui::{BorrowAppContext as _, TestAppContext};
 use parla::ai_backend::AiClients;
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
@@ -38,8 +38,12 @@ enum Mode {
     Hang,
 }
 
+type Hold = (usize, futures::channel::oneshot::Receiver<()>);
+
 #[derive(Clone)]
 struct Fake {
+    /// Holds the answer to the nth request (from 0) until the sender fires.
+    hold: Arc<Mutex<Option<Hold>>>,
     mode: Arc<Mutex<Mode>>,
     requests: Arc<Mutex<Vec<ChatRequest>>>,
     dropped: Arc<AtomicUsize>,
@@ -49,6 +53,7 @@ struct Fake {
 impl Fake {
     fn new(mode: Mode) -> Self {
         Self {
+            hold: Arc::default(),
             mode: Arc::new(Mutex::new(mode)),
             requests: Arc::new(Mutex::new(Vec::new())),
             dropped: Arc::new(AtomicUsize::new(0)),
@@ -90,10 +95,21 @@ impl AiClient for Fake {
     }
     fn chat(&self, request: ChatRequest) -> BoxFuture<'_, Result<Tokens, AiError>> {
         let text = user_text(&request);
-        self.requests.lock().unwrap().push(request);
+        let nth = {
+            let mut r = self.requests.lock().unwrap();
+            r.push(request);
+            r.len() - 1
+        };
+        let hold = {
+            let mut h = self.hold.lock().unwrap();
+            h.take_if(|(n, _)| *n == nth).map(|(_, rx)| rx)
+        };
         let mode = *self.mode.lock().unwrap();
         let dropped = self.dropped.clone();
         async move {
+            if let Some(h) = hold {
+                let _ = h.await;
+            }
             match mode {
                 Mode::Fail(e) => Err(e()),
                 Mode::Hang => {
@@ -475,4 +491,72 @@ async fn a_workspace_that_did_not_opt_in_is_not_summarised(cx: &mut TestAppConte
     assert_eq!(d.workspaces[1].state, SummaryState::Skipped);
     assert!(d.workspaces[1].bullets.is_empty());
     assert!(!d.workspaces[0].bullets.is_empty());
+}
+
+/// Opens the catch-up, changes the settings while request `nth` is in
+/// flight, lets it answer and waits for the run to end.
+fn change_mid_run(
+    cx: &mut TestAppContext,
+    nth: usize,
+    after: &str,
+    then: impl FnOnce(&Fake, CatchUpAllData),
+) {
+    let fake = Fake::new(Mode::Answer);
+    let e = setup(cx, AI_ON, &fake, providers());
+    let (release, hold) = futures::channel::oneshot::channel();
+    *fake.hold.lock().unwrap() = Some((nth, hold));
+    let (view, cx) = window(cx, &e);
+    let f = fake.clone();
+    cx.dispatch_action(CatchUpAll);
+    settle_visual_until(cx, |_| f.requests().len() == nth + 1);
+    std::fs::write(e.config.join("settings.json"), after).unwrap();
+    cx.update(|_, cx| cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload()));
+    cx.run_until_parked();
+    release.send(()).unwrap();
+    let d = wait(&view, cx, |d| d.status != CatchUpStatus::Generating);
+    for _ in 0..10 {
+        cx.run_until_parked();
+    }
+    then(&fake, d);
+}
+
+#[gpui::test]
+async fn turning_ai_off_mid_run_sends_nothing_more(cx: &mut TestAppContext) {
+    let off = AI_ON.replace("\"enabled\": true", "\"enabled\": false");
+    change_mid_run(cx, 0, &off, |fake, d| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(d.status, CatchUpStatus::Problem(AiProblem::Off));
+        assert_eq!(d.actions, ActionItems::Omitted);
+    });
+}
+
+#[gpui::test]
+async fn a_workspace_opted_out_mid_run_sends_nothing_more_of_it(cx: &mut TestAppContext) {
+    let w2_only = AI_ON.replace("\"fake/w1\",", "");
+    assert_ne!(w2_only, AI_ON);
+    change_mid_run(cx, 0, &w2_only, |fake, d| {
+        let later: Vec<String> = fake.requests()[1..].iter().map(user_text).collect();
+        assert!(!later.is_empty(), "the other workspace goes on");
+        assert!(
+            later
+                .iter()
+                .all(|t| !t.contains("general") && !t.contains("random")),
+            "{later:?}"
+        );
+        assert_eq!(d.status, CatchUpStatus::Ready);
+    });
+}
+
+#[gpui::test]
+async fn the_dm_switch_turned_on_mid_run_keeps_the_dm_out(cx: &mut TestAppContext) {
+    // The switch is on by default: moving to a remote server withholds DMs,
+    // and stops a run whose client is for the old server.
+    let remote = AI_ON.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\"",
+    );
+    change_mid_run(cx, 0, &remote, |fake, d| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(d.status, CatchUpStatus::Ready);
+    });
 }

@@ -94,6 +94,15 @@ de la cerca semàntica: cap dels seus missatges no s'envia a un model ni
 s'indexa. Si t'hi poses al dia, Parla diu **La IA està desactivada en aquest
 espai de treball**, amb **Paràmetres d'IA**.
 
+Desactivar la IA, desactivar un espai de treball, activar l'interruptor de
+missatges directes de sota o canviar el proveïdor o l'adreça del servidor també
+afecta el que ja està en marxa: no s'envia res més amb els paràmetres
+anteriors, i una pregunta a Preguntar s'atura.
+
+Desactivar un espai de treball conserva en aquest ordinador l'índex de cerca ja
+desat fins que l'eliminis amb **Elimina l'índex**. Eliminar l'espai de treball
+també el desactiva, així que comença desactivat si el tornes a afegir.
+
 ## No enviïs mai missatges directes a proveïdors remots
 
 **No enviïs mai missatges directes a proveïdors remots**, a **Privadesa**, està
@@ -299,8 +308,10 @@ funciona quan la IA està activada, hi ha un espai de treball activat i un
 - **Eliminar-lo**: **Elimina l'índex** a cada espai de treball, **Elimina
   l'espai de treball** (el seu magatzem s'esborra, índex inclòs) o **Esborra
   totes les dades** (s'esborren tots els índexs i es desactiva la cerca
-  semàntica). Desactivar l'interruptor atura la indexació i conserva l'índex
-  fins que l'eliminis.
+  semàntica). Desactivar l'interruptor, o desactivar un espai de treball,
+  atura la indexació i conserva l'índex en aquest ordinador fins que
+  l'eliminis; un espai de treball desactivat continua a la taula, amb
+  **Elimina l'índex**, mentre en tingui un.
 
 Amb un proveïdor al núvol (OpenAI o Google), construir l'índex envia el text de
 **cada missatge indexat** (els directes i de grup només si desactives **No

@@ -15,7 +15,7 @@ use ai::{
     TurnMessage,
 };
 use components::ai_problem::AiProblem;
-use components::ask::{AskPhase, AskState, AskWrite};
+use components::ask::{AskEvent, AskPhase, AskState, AskWrite};
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
 use domain::{Message, MessageId};
 use futures::FutureExt as _;
@@ -40,6 +40,8 @@ enum Step {
     /// A turn that never ends.
     Hang,
     Fail(AiError),
+    /// A turn held until the sender fires.
+    Held(futures::channel::oneshot::Receiver<()>, Vec<ChatEvent>),
 }
 
 /// A model whose turns are scripted, shared by every client the app makes.
@@ -82,6 +84,10 @@ impl AiClient for Script {
                 Step::Say(events) => Ok(futures::stream::iter(events.into_iter().map(Ok)).boxed()),
                 Step::Hang => Ok(futures::stream::pending().boxed()),
                 Step::Fail(e) => Err(e),
+                Step::Held(hold, events) => {
+                    let _ = hold.await;
+                    Ok(futures::stream::iter(events.into_iter().map(Ok)).boxed())
+                }
             }
         }
         .boxed()
@@ -768,4 +774,90 @@ fn ask_drops_earlier_answers_read_from_dms_once_the_provider_is_remote(cx: &mut 
 fn ask_is_blocked_until_a_workspace_opts_in(cx: &mut TestAppContext) {
     let mut a = open(cx, r#"{ "ai": { "enabled": true, "model": "llama3.1" } }"#);
     assert_eq!(a.state().blocked, Some(AiProblem::NotOptedIn));
+}
+
+/// Asks under `before`, changes the settings to `after` while the model's
+/// first turn is in flight, then lets it call a tool.
+fn change_mid_question(cx: &mut TestAppContext, before: &str, after: &str) {
+    let mut a = open(cx, before);
+    let (release, hold) = futures::channel::oneshot::channel();
+    a.script.push(Step::Held(
+        hold,
+        vec![call(
+            "read_channel",
+            json!({ "workspace": "fake/W1", "conversation": "D1" }),
+        )],
+    ));
+    a.root
+        .update(&mut a.vcx, |r, cx| r.ask("What did Alice say?".into(), cx));
+    let script = a.script.clone();
+    a.settle(|_| !script.seen().is_empty());
+    std::fs::write(&ConfigPaths::at(a.dir.path()).settings, after).unwrap();
+    a.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    a.vcx.run_until_parked();
+    // The run may be gone, and with it the turn's receiver.
+    let _ = release.send(());
+    a.settle(|s| !s.running);
+    for _ in 0..50 {
+        a.vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(a.script.seen().len(), 1, "nothing more goes to the model");
+    assert_eq!(a.state().turns[0].phase, AskPhase::Stopped);
+}
+
+#[gpui::test]
+fn turning_ai_off_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(
+        cx,
+        ON,
+        &ON.replace("\"enabled\": true", "\"enabled\": false"),
+    );
+}
+
+#[gpui::test]
+fn opting_out_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(cx, ON, &ON.replace("[\"fake/W1\"]", "[]"));
+}
+
+#[gpui::test]
+fn the_dm_switch_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    let dms = REMOTE.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"never_send_dms\": false",
+    );
+    change_mid_question(cx, &dms, REMOTE);
+}
+
+#[gpui::test]
+fn a_remote_provider_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(cx, ON, REMOTE);
+}
+
+#[gpui::test]
+fn retry_is_blocked_like_a_new_question(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    a.ask("pin?");
+    for off in [
+        ON.replace("\"enabled\": true", "\"enabled\": false"),
+        ON.replace("[\"fake/W1\"]", "[]"),
+    ] {
+        std::fs::write(&ConfigPaths::at(a.dir.path()).settings, off).unwrap();
+        a.vcx.update(|_, cx| {
+            cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+        });
+        let before = (a.script.seen().len(), *a.script.clients.lock().unwrap());
+        a.root.update(&mut a.vcx, |r, cx| {
+            r.view().update(cx, |_, cx| cx.emit(AskEvent::Retry))
+        });
+        a.vcx.run_until_parked();
+        assert!(!a.state().running);
+        assert_eq!(
+            (a.script.seen().len(), *a.script.clients.lock().unwrap()),
+            before
+        );
+        assert_eq!(a.state().turns[0].phase, AskPhase::Done, "the answer stays");
+    }
 }

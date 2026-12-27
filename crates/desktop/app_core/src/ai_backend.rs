@@ -65,6 +65,21 @@ pub fn may_send(s: &AiSettings, kind: domain::ConversationKind) -> bool {
     !(matches!(kind, Direct | Group) && withholds_dms(s))
 }
 
+/// Whether a run started under `started` may still send under `now`. `Err`
+/// once AI is off or the server it was made for is no longer the one set,
+/// with the problem to show, if there is one.
+pub fn still_allowed(started: &AiSettings, now: &AiSettings) -> Result<(), Option<AiProblem>> {
+    if !now.enabled {
+        return Err(Some(AiProblem::Off));
+    }
+    let same_server = now.provider == started.provider && endpoint(now) == endpoint(started);
+    if same_server && now.has_consent(now.provider) {
+        Ok(())
+    } else {
+        Err(None)
+    }
+}
+
 /// The client configuration of the settings, without a key.
 pub fn config(s: &AiSettings) -> ClientConfig {
     ClientConfig::new(backend(s.provider), endpoint(s))

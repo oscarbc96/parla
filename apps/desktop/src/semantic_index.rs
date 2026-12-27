@@ -483,6 +483,8 @@ pub struct SemanticIndexer {
     /// The signed-in workspaces that opted in: the ones indexed and shown.
     workspaces: Vec<(WorkspaceKey, String)>,
     progress: HashMap<WorkspaceKey, (VectorStats, IndexState)>,
+    /// What is still stored for workspaces that are not opted in.
+    opted_out: HashMap<WorkspaceKey, VectorStats>,
     /// Paused this session (Pause, Remove index).
     paused: HashSet<WorkspaceKey>,
     running: Option<Running>,
@@ -537,6 +539,26 @@ impl SemanticIndexer {
                 }
             })
             .collect()
+    }
+
+    /// The rows of the Settings table: [`rows`](Self::rows), then the
+    /// workspaces not opted in that still have vectors to remove.
+    pub fn table_rows(&self) -> Vec<WorkspaceIndex> {
+        let mut rows = self.rows();
+        rows.extend(
+            self.signed_in
+                .iter()
+                .filter(|(ws, _)| !self.opted_in.contains(&ws.to_string()))
+                .filter_map(|(ws, name)| {
+                    Some(WorkspaceIndex {
+                        workspace: ws.clone(),
+                        name: name.clone(),
+                        stats: *self.opted_out.get(ws)?,
+                        state: IndexState::Waiting,
+                    })
+                }),
+        );
+        rows
     }
 
     /// Indexing runs, no workspace is still waiting or indexing (each is
@@ -622,9 +644,12 @@ pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
     }
     g.paused.retain(|k| list.iter().any(|(w, _)| w == k));
     g.signed_in = list;
-    if !g.narrow() {
+    let changed = g.narrow();
+    refresh_opted_out(cx);
+    if !changed {
         return;
     }
+    let g = cx.default_global::<SemanticIndexer>();
     let keys: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
     cx.default_global::<SemanticWake>()
         .0
@@ -657,6 +682,9 @@ pub fn sync(cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
     g.opted_in = s.opted_in.clone();
     let changed = g.narrow();
+    if changed {
+        refresh_opted_out(cx);
+    }
     let store = cx.try_global::<SemanticStore>().cloned();
     let current = cx
         .try_global::<SemanticIndexer>()
@@ -767,6 +795,7 @@ impl SemanticIndexer {
 /// Reads every workspace's index size while the indexer is not running, so
 /// the settings table shows what is stored.
 pub fn refresh_stats(cx: &mut App) {
+    refresh_opted_out(cx);
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
@@ -799,6 +828,47 @@ pub fn refresh_stats(cx: &mut App) {
                     };
                     g.progress.insert(ws, (stats, state));
                 }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Reads what is stored for the workspaces not opted in, running or not, so
+/// the settings table offers to remove it.
+fn refresh_opted_out(cx: &mut App) {
+    let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
+        return;
+    };
+    let Some(model) = cx
+        .try_global::<SettingsStore>()
+        .and_then(|s| s.current().ai.embeddings_model.clone())
+    else {
+        return;
+    };
+    let Some(g) = cx.try_global::<SemanticIndexer>() else {
+        return;
+    };
+    let workspaces: Vec<WorkspaceKey> = g
+        .signed_in
+        .iter()
+        .filter(|(k, _)| !g.opted_in.contains(&k.to_string()))
+        .map(|(k, _)| k.clone())
+        .collect();
+    let scope = VectorScope::new(model);
+    cx.spawn(async move |cx| {
+        for ws in workspaces {
+            let Ok(stats) = store.index.vectors_stats(&ws, &scope).await else {
+                continue;
+            };
+            cx.update(|cx| {
+                let g = cx.global_mut::<SemanticIndexer>();
+                if stats.bytes > 0 {
+                    g.opted_out.insert(ws, stats);
+                } else {
+                    g.opted_out.remove(&ws);
+                }
+                cx.refresh_windows();
             });
         }
     })
@@ -853,6 +923,11 @@ pub fn ask_anyway(cx: &mut App) {
 /// Remove index: pauses the workspace (so it is not rebuilt at once) and
 /// deletes its vectors. Resume builds it again.
 pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
+    let g = cx.default_global::<SemanticIndexer>();
+    if !g.opted_in.contains(&ws.to_string()) {
+        // Nothing indexes it, so nothing to pause.
+        return clear_opted_out(ws.clone(), cx);
+    }
     let running = cx.default_global::<SemanticIndexer>().is_running();
     if running {
         // The indexer clears in its own task, after any batch in flight.
@@ -878,6 +953,24 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
                 stats.indexed = 0;
                 stats.bytes = 0;
             }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Deletes the vectors left of a workspace that is not opted in.
+fn clear_opted_out(ws: WorkspaceKey, cx: &mut App) {
+    let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        if store.index.vectors_clear(&ws).await.is_err() {
+            crate::log::warn("semantic index removal failed");
+            return;
+        }
+        cx.update(|cx| {
+            cx.global_mut::<SemanticIndexer>().opted_out.remove(&ws);
             cx.refresh_windows();
         });
     })
