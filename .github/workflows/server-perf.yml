@@ -1,0 +1,53 @@
+# Parla Server's speed budgets (server spec section 12): `mise run server:perf`
+# on a Linux runner, weekly on main and by hand on any branch. Not on pull
+# requests: it takes minutes and a shared runner is noisy. The report is kept
+# as an artifact, also when a row is over budget and the job fails.
+name: Server performance
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+  # Temporary, to run it before it is on main.
+  push:
+    branches: [fix/par-401-server-perf]
+
+env:
+  MISE_AUTO_INSTALL: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-perf-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  perf:
+    name: perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Restores the server job's Cargo entry (main's) and never saves it.
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust"
+          rust-cache-key: server-${{ runner.os }}
+          rust-cache: "false"
+          rust-cache-server: "true"
+          rust-cache-save: "false"
+      - name: Measure
+        run: mise run server:perf
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-perf
+          path: apps/server/target/perf-summary.md
+          if-no-files-found: error
