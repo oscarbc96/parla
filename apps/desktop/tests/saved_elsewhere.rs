@@ -85,7 +85,8 @@ fn a_save_removed_elsewhere_leaves_the_timeline(cx: &mut TestAppContext) {
     p.push_event(ProviderEvent::SavedChanged);
     cx.run_until_parked();
     assert!(!shown_saved(&view, cx));
-    assert_eq!(p.request_count() - before, 1);
+    // Not in the list, nor in the archive.
+    assert_eq!(p.request_count() - before, 2);
 }
 
 #[gpui::test]
@@ -116,4 +117,16 @@ fn a_burst_of_events_reads_the_list_once_and_once_after(cx: &mut TestAppContext)
     p.release();
     cx.run_until_parked();
     assert_eq!(p.request_count() - before, 2);
+}
+
+#[gpui::test]
+fn a_save_archived_elsewhere_stays_marked(cx: &mut TestAppContext) {
+    let (view, p, cx, _dir) = window(cx, true);
+    p.set_saved_items(vec![SavedItem {
+        archived: true,
+        ..item(mid())
+    }]);
+    p.push_event(ProviderEvent::SavedChanged);
+    cx.run_until_parked();
+    assert!(shown_saved(&view, cx));
 }
