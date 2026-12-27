@@ -372,10 +372,10 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
     // ---- pages: continue and consent
     ("p.continue.title", "Continue", "Continuar", "Continua"),
     (
-        "p.continue.text",
-        "Signed in as {who}. Continue to the Parla app?",
-        "Has iniciado sesión como {who}. ¿Continuar a la aplicación Parla?",
-        "Has iniciat la sessió com a {who}. Continuar a l'aplicació Parla?",
+        "p.continue.ask",
+        "Continue to the Parla app?",
+        "¿Continuar a la aplicación Parla?",
+        "Continuar a l'aplicació Parla?",
     ),
     ("p.continue.button", "Continue", "Continuar", "Continua"),
     ("p.cancel", "Cancel", "Cancelar", "Cancel·la"),
@@ -390,6 +390,26 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Add an integration",
         "Añadir una integración",
         "Afegeix una integració",
+    ),
+    ("p.sensitive", "Sensitive", "Sensible", "Sensible"),
+    ("p.optional", "(optional)", "(opcional)", "(opcional)"),
+    (
+        "p.guest.title",
+        "Guest links",
+        "Enlaces para invitados",
+        "Enllaços per a convidats",
+    ),
+    (
+        "p.guest.off",
+        "Guest links are not available on this server.",
+        "Los enlaces para invitados no están disponibles en este servidor.",
+        "Els enllaços per a convidats no estan disponibles en aquest servidor.",
+    ),
+    (
+        "p.guest.bad",
+        "This link does not work. Ask the person who invited you for a new one.",
+        "Este enlace no funciona. Pide uno nuevo a quien te invitó.",
+        "Aquest enllaç no funciona. Demana'n un de nou a qui t'ha convidat.",
     ),
     (
         "p.consent.signed_in",
@@ -943,6 +963,30 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "You will not get notification emails any more.",
         "Ya no recibirás notificaciones por correo.",
         "Ja no rebràs notificacions per correu.",
+    ),
+    (
+        "p.unsub.bad.title",
+        "This link does not work",
+        "Este enlace no funciona",
+        "Aquest enllaç no funciona",
+    ),
+    (
+        "p.unsub.bad.text",
+        "It may be incomplete or out of date. You can change email notifications in the app.",
+        "Puede que esté incompleto o caducado. Puedes cambiar las notificaciones por correo en la aplicación.",
+        "Pot ser que sigui incomplet o caducat. Pots canviar les notificacions per correu a l'aplicació.",
+    ),
+    (
+        "p.unsub.failed.title",
+        "Something went wrong",
+        "Algo ha fallado",
+        "Alguna cosa ha fallat",
+    ),
+    (
+        "p.unsub.failed.text",
+        "Your settings did not change. Try the link again in a moment.",
+        "Tus ajustes no han cambiado. Vuelve a probar el enlace en un momento.",
+        "La configuració no ha canviat. Torna a provar l'enllaç d'aquí a una estona.",
     ),
     // ---- mail
     (

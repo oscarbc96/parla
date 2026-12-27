@@ -50,12 +50,12 @@ description: "Historial, el objeto mensaje, escritura, hilos, estado de lectura,
 }
 ```
 
-Un mensaje que reenvía otro tiene `forwarded` ([§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)), resuelto para cada espectador.
+Un mensaje que reenvía otro tiene `forwarded` ([§9.8](/es/docs/protocol/drafts-sidebar-sharing/#sharing)), resuelto para cada espectador.
 
-- `content` es texto enriquecido ([§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text)). `text` es la forma de texto plano
+- `content` es texto enriquecido ([§8.7](/es/docs/protocol/conversations-and-messages/#rich-text)). `text` es la forma de texto plano
   producida por el servidor, siempre presente, usada para la búsqueda, las
   notificaciones y los clientes que no renderizan un tipo de bloque.
-- `files` contiene objetos File completos ([§9.2](/parla/es/docs/protocol/files-and-search/#files)); una petición de publicación los nombra por id.
+- `files` contiene objetos File completos ([§9.2](/es/docs/protocol/files-and-search/#files)); una petición de publicación los nombra por id.
 - `uuid` es un id estable para enlaces permanentes y referencias externas. Las
   lápidas PUEDEN omitirlo. Nunca se usa para
   dirigirse a un mensaje.
@@ -71,14 +71,14 @@ Un mensaje que reenvía otro tiene `forwarded` ([§9.8](/parla/es/docs/protocol/
 
 ## 8.3 Escritura [#writing]
 
-| Llamada                                                     | Cuerpo                                                                                                                                                                                                                                     | Resultado                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /conversations/{c}/messages`                          | `content` o `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/parla/es/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` con el mensaje                                                                                                                                                                                                                                                                                       |
-| `PATCH /conversations/{c}/messages/{ts}`                    | `content` o `text`                                                                                                                                                                                                                         | el mensaje; `403 forbidden` fuera de `edit_window_s` o cuando no es el autor                                                                                                                                                                                                                               |
-| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                                          | `204`; los autores pueden cuando `delete_own` es true, los demás cuando `can.delete_any` lo es                                                                                                                                                                                                             |
-| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `204`, idempotente. `{emoji}` es el nombre con sus dos puntos (`:+1:`) o la secuencia Unicode, codificada en porcentaje                                                                                                                                                                                    |
-| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                                          | `204`, idempotente                                                                                                                                                                                                                                                                                         |
-| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `200` `{ items: [{ user, at }], next_cursor }`, la reacción más antigua primero (`limit` por defecto 50, como máximo 200, `cursor` opaco). Necesita acceso de lectura a la conversación y un mensaje vivo (`404` en caso contrario); un emoji que nadie usó da una lista vacía. Capacidad `reaction_users` |
+| Llamada                                                     | Cuerpo                                                                                                                                                                                                                         | Resultado                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /conversations/{c}/messages`                          | `content` o `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/es/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/es/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` con el mensaje                                                                                                                                                                                                                                                                                       |
+| `PATCH /conversations/{c}/messages/{ts}`                    | `content` o `text`                                                                                                                                                                                                             | el mensaje; `403 forbidden` fuera de `edit_window_s` o cuando no es el autor                                                                                                                                                                                                                               |
+| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                              | `204`; los autores pueden cuando `delete_own` es true, los demás cuando `can.delete_any` lo es                                                                                                                                                                                                             |
+| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                              | `204`, idempotente. `{emoji}` es el nombre con sus dos puntos (`:+1:`) o la secuencia Unicode, codificada en porcentaje                                                                                                                                                                                    |
+| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                              | `204`, idempotente                                                                                                                                                                                                                                                                                         |
+| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                              | `200` `{ items: [{ user, at }], next_cursor }`, la reacción más antigua primero (`limit` por defecto 50, como máximo 200, `cursor` opaco). Necesita acceso de lectura a la conversación y un mensaje vivo (`404` en caso contrario); un emoji que nadie usó da una lista vacía. Capacidad `reaction_users` |
 
 Reglas de las reacciones. Un nombre es `:name:` con `name` de 1 a 64 caracteres
 de `[a-z0-9_+-]`; en caso contrario `{emoji}` debe ser una secuencia de emoji
@@ -173,7 +173,7 @@ Reglas de los hilos.
   sockets del usuario. Las menciones se recuentan y el feed `activity` no se
   toca.
 - `GET /counts` devuelve `[{ conversation, latest, last_read, unread, mentions }]`
-  para cada conversación del usuario. Se llama tras un `reset` ([§10.3](/parla/es/docs/protocol/realtime/#reset)),
+  para cada conversación del usuario. Se llama tras un `reset` ([§10.3](/es/docs/protocol/realtime/#reset)),
   no con un temporizador.
 
 ## 8.6 Gestión de conversaciones [#managing-conversations]
@@ -274,10 +274,10 @@ Reglas de las conversaciones.
 - **Retención.** `PATCH {"retention_days": n}` fija cuánto tiempo se conservan
   los mensajes de esta conversación (de 1 a 36500; `null` significa el valor por
   defecto del espacio de trabajo). Necesita el permiso
-  `set_conversation_retention` ([§11](/parla/es/docs/protocol/administration/); `admins` por
+  `set_conversation_retention` ([§11](/es/docs/protocol/administration/); `admins` por
   defecto, `403` con `detail.policy` `set_conversation_retention` en caso
   contrario, y en `policies.can`). `conversation_updated` lleva el valor en el
-  `policies.retention_days` de la conversación; la purga ([§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)) ya lo
+  `policies.retention_days` de la conversación; la purga ([§9.4.1](/es/docs/protocol/kept-lists/#kept-list-rules)) ya lo
   respeta.
 - **Eliminar.** `DELETE /conversations/{c}` (propietario o administrador, `204`)
   elimina la conversación y sus mensajes; todos los miembros (para un canal
@@ -367,8 +367,8 @@ Reglas de las conversaciones.
 | `table`       | `rows` (filas de celdas, cada una una lista de inlines), `header` (booleano: la primera fila es una cabecera)                                    |
 | `card`        | `title`, `url`, `description`, `image_url`, `site` (vistas previas de enlaces, las fija el servidor)                                             |
 | `call`        | `call_id`, `kind` (tarjetas de llamada, las fija el servidor)                                                                                    |
-| `checklist`   | `items` (cada uno `{ inlines, checked, indent }`; documentos, [§9.10](/parla/es/docs/protocol/documents/))                                       |
-| `actions`     | `elements` (botones y menús; solo bots y webhooks, [§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages))                           |
+| `checklist`   | `items` (cada uno `{ inlines, checked, indent }`; documentos, [§9.10](/es/docs/protocol/documents/))                                             |
+| `actions`     | `elements` (botones y menús; solo bots y webhooks, [§9.9.4](/es/docs/protocol/automation/#interactive-messages))                                 |
 
 | Inline `type`  | Campos                                                         |
 | -------------- | -------------------------------------------------------------- |
@@ -386,7 +386,7 @@ Reglas de las menciones. Un mensaje menciona a las personas que nombran sus
 inlines `user`, a los miembros de los inlines `user_group` que contiene, y para
 un inline `broadcast`: `channel` a todos los miembros de la conversación, `here`
 a los miembros que están activos cuando se confirma el mensaje: un socket de
-eventos vivo, no inactivo (diez minutos sin una trama `active`, [§9.1](/parla/es/docs/protocol/people/) Presencia) y no
+eventos vivo, no inactivo (diez minutos sin una trama `active`, [§9.1](/es/docs/protocol/people/) Presencia) y no
 ausente por su propio ajuste (una edición que mantiene `here` mantiene a quién
 llegó y no añade a personas que se activaron después); `channel` y `everyone` no
 cambian por la presencia, `everyone` a todos los miembros de la conversación, y
@@ -401,7 +401,7 @@ publicaciones, las ediciones que añaden o quitan una mención, las eliminacione
 y los marcadores de lectura; `mentions_changed` va solo al usuario cuyo recuento
 cambió, con el `ts` del mensaje que lo causó. Una respuesta de hilo cuenta como
 cualquier mensaje y, para las menciones `user` y `user_group`, además hace al
-usuario seguidor ([§8.4](/parla/es/docs/protocol/conversations-and-messages/#threads)).
+usuario seguidor ([§8.4](/es/docs/protocol/conversations-and-messages/#threads)).
 
 **Vistas previas de enlaces** (capacidad `link_previews`). Después de publicar o
 editar un mensaje con enlaces, el servidor PUEDE obtener hasta unos pocos de sus
@@ -424,7 +424,7 @@ una edición no recupera una tarjeta eliminada. Un administrador activa o
 desactiva las vistas previas para un espacio de trabajo con
 `GET`/`PUT /v1/workspaces/{w}/admin/link-previews` (`{ "enabled": bool }`). Un
 servidor que no obtiene, o cuyo operador desactivó las vistas previas, omite la
-capacidad. Las reglas de obtención están en [§15](/parla/es/docs/protocol/security/#security-considerations).
+capacidad. Las reglas de obtención están en [§15](/es/docs/protocol/security/#security-considerations).
 
 Reglas: un renderizador que se encuentra con un tipo de bloque o inline
 desconocido DEBE mostrar el `text` de ese mensaje en lugar de descartar
@@ -434,6 +434,6 @@ valores de `link.url` cuyo esquema no sea `http`, `https` o `mailto`. Las
 menciones son los inlines `user`, `user_group` y `broadcast`; el servidor deriva
 las notificaciones de ellos y de nada más (sin analizar `@` en el texto). Los
 controles interactivos son el bloque `actions` de
-[§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages); `checklist` es para documentos ([§9.10](/parla/es/docs/protocol/documents/)).
+[§9.9.4](/es/docs/protocol/automation/#interactive-messages); `checklist` es para documentos ([§9.10](/es/docs/protocol/documents/)).
 Los servidores DEBEN también rechazar los bloques `actions` de cualquiera que no
 sea un bot o un webhook.

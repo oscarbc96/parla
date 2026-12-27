@@ -493,13 +493,6 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
         self.scroll.scroll_to_item(row, gpui::ScrollStrategy::Top);
     }
 
-    /// Asks again for the cards on screen to be watched (the directory is
-    /// back on screen after the profile it opened closed).
-    pub fn rewatch(&mut self, cx: &mut Context<Self>) {
-        self.watched.clear();
-        cx.notify();
-    }
-
     pub fn set_query(&mut self, q: &str, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| i.set_text(q, cx));
         self.query = q.to_string();

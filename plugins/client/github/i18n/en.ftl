@@ -124,7 +124,6 @@ kind-run = Workflow run
 kind-file = File
 kind-gist = Gist
 preview = Preview
-open-panel = Open PR panel
 open-in-browser = Open in browser
 retry = Retry
 state-open = Open

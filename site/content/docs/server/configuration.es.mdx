@@ -82,6 +82,8 @@ Por ejemplo `encryption.master_key_file` o
 
 | Clave                         | Variable de entorno                        | Tipo       | Por defecto | Significado                                                                                                                                |
 | ----------------------------- | ------------------------------------------ | ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `actions.source_address`      | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`      | true/false | `true`      | Guardar la dirección de origen en los registros de acciones.                                                                               |
+| `actions.retention_days`      | `PARLA_SERVER_ACTIONS_RETENTION_DAYS`      | entero     | `90`        | Días que se conservan los registros de acciones, al menos 1. Leer desde un cursor recortado es un error.                                   |
 | `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`      | Obtener vistas previas de enlaces. Desactivado: no se descarga nada y los clientes saben que no se ofrecen.                                |
 | `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | entero     | `3`         | Enlaces de un mensaje que reciben tarjeta.                                                                                                 |
 | `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | entero     | `2`         | Trabajadores de descarga (un número fijo).                                                                                                 |

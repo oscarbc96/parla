@@ -38,7 +38,7 @@ RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 970
 ```
 
 El servidor DEBE aceptar cualquier puerto de loopback para el cliente registrado
-(RFC 8252 [§7.3](/parla/es/docs/protocol/workspace/)) y DEBE rechazar las URI de redirección que no sean de loopback para él.
+(RFC 8252 [§7.3](/es/docs/protocol/workspace/)) y DEBE rechazar las URI de redirección que no sean de loopback para él.
 
 ### 5.1.1 Cliente de navegador (`parla-web`) [#browser-client]
 
@@ -57,12 +57,12 @@ solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
   que diga el cliente, y el ámbito por defecto es `chat`. Una concesión web
   nunca lleva más que `chat`.
 - **Renovación.** Un token de renovación web solo vale para el cliente web y
-  uno nativo solo para el nativo, con rotación como en [§5.2](/parla/es/docs/protocol/authentication/#tokens). Su
+  uno nativo solo para el nativo, con rotación como en [§5.2](/es/docs/protocol/authentication/#tokens). Su
   duración es `auth.web_refresh_token_ttl_seconds` del operador (por defecto,
   la de renovación nativa); la duración de sesión de la organización sigue
   acotándola.
 - **Socket de eventos.** El navegador no puede poner `Authorization` en un
-  WebSocket, así que se autentica con una primera trama ([§10.1](/parla/es/docs/protocol/realtime/#connection)).
+  WebSocket, así que se autentica con una primera trama ([§10.1](/es/docs/protocol/realtime/#connection)).
 
 ## 5.2 Tokens [#tokens]
 
@@ -71,7 +71,7 @@ solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
 - El token de acceso se envía como `Authorization: Bearer ...` en cada petición
   HTTP y en la petición de actualización de WebSocket, o, donde el cliente no
   puede poner cabeceras (un navegador), en la primera trama del socket de
-  eventos ([§10.1](/parla/es/docs/protocol/realtime/#connection)). Nunca se pone en una URL.
+  eventos ([§10.1](/es/docs/protocol/realtime/#connection)). Nunca se pone en una URL.
 - Renovación: `grant_type=refresh_token`. Los tokens de actualización rotan en cada uso;
   la reutilización de uno antiguo revoca el dispositivo (RFC 9700).
 - El `revocation_endpoint` del emisor (RFC 7009) cierra la sesión del dispositivo.
@@ -82,7 +82,7 @@ solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
   o son de vida suficientemente corta como para que el operador acepte la brecha;
   el servidor de referencia los comprueba.
 - Los endpoints de OAuth siguen RFC 6749 para sus propios formatos de petición y error
-  (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/parla/es/docs/protocol/conventions/#errors)
+  (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/es/docs/protocol/conventions/#errors)
   no se les aplica. Un inicio de sesión que el servidor rechaza por motivos de política
   (por ejemplo, "use el inicio de sesión de su empresa") es un `invalid_grant` o
   `access_denied` con una descripción que el cliente muestra.
@@ -91,12 +91,12 @@ solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
 
 ## 5.3 Ámbitos [#scopes]
 
-| Ámbito             | Concede                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `chat`             | Todo lo que un miembro puede hacer en el cliente                                                                   |
-| `admin`            | Endpoints de administración ([§11](/parla/es/docs/protocol/administration/)), aún limitados por el rol del usuario |
-| `read`             | Solo lectura: lo que `chat` puede leer, sin cambios (`chat` lo incluye)                                            |
-| ámbitos con nombre | Tokens de bot y clientes de integración ([§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes))           |
+| Ámbito             | Concede                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `chat`             | Todo lo que un miembro puede hacer en el cliente                                                             |
+| `admin`            | Endpoints de administración ([§11](/es/docs/protocol/administration/)), aún limitados por el rol del usuario |
+| `read`             | Solo lectura: lo que `chat` puede leer, sin cambios (`chat` lo incluye)                                      |
+| ámbitos con nombre | Tokens de bot y clientes de integración ([§5.3.1](/es/docs/protocol/authentication/#named-scopes))           |
 
 El cliente de escritorio solicita `chat admin`; el servidor concede lo que permite
 el rol del usuario y devuelve el ámbito concedido.
@@ -110,34 +110,34 @@ para la identidad y el estado del propio llamante), desde una única tabla en el
 Una llamada fuera de los ámbitos del token es `403 forbidden` con `detail.scope` nombrando
 el ámbito que falta y el mensaje `This token lacks the `\<scope>` scope.`; `admin` cubre todos los ámbitos.
 
-| Ámbito                                | Permite                                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `history_read`                        | Mensajes e hilos de las conversaciones en las que está el bot, y buscarlos                                                                                   |
-| `channels_read`                       | La lista de conversaciones y los metadatos de conversación, miembros, marcadores, llamadas, flujos de trabajo                                                |
-| `channels_manage`                     | Crear, renombrar, archivar, establecer el tema, añadir y quitar miembros, marcadores, donde lo permitan los derechos del bot                                 |
-| `chat_write`                          | Publicar, editar y borrar sus propios mensajes, mensajes efímeros, encuestas, envíos programados, llamadas, actuar sobre su propia cuenta y bots             |
-| `reactions_read`, `reactions_write`   | Ver reacciones; añadir y quitar las propias                                                                                                                  |
-| `pins_read`, `pins_write`             | Ver elementos fijados; fijar y dejar de fijar                                                                                                                |
-| `users_read`                          | El directorio de miembros y los perfiles, sin direcciones de correo                                                                                          |
-| `users_email_read`                    | Direcciones de correo en las cargas de perfil (necesita `users_read` para leer perfiles)                                                                     |
-| `usergroups_read`, `usergroups_write` | Ver grupos de usuarios; crearlos y cambiarlos a ellos y a sus miembros                                                                                       |
-| `files_read`, `files_write`           | Ver y descargar archivos y documentos; subir, cambiar y borrar archivos                                                                                      |
-| `documents_write`                     | Crear y cambiar documentos y fragmentos                                                                                                                      |
-| `emoji_write`                         | Añadir y quitar emoji personalizado                                                                                                                          |
-| `profile_write`                       | Cambiar el propio perfil del llamante, estado, presencia, preferencias y ajustes de la cuenta                                                                |
-| `reminders_write`                     | Recordatorios                                                                                                                                                |
-| `emoji_read`                          | La lista de emoji personalizado                                                                                                                              |
-| `dnd_read`                            | Estado de no molestar de los miembros                                                                                                                        |
-| `commands`                            | Registrar y quitar comandos y atajos, responder mediante identificadores de respuesta                                                                        |
-| `subscriptions`                       | Gestionar suscripciones a eventos (y cada evento necesita su ámbito de lectura, [§9.9.6](/parla/es/docs/protocol/automation/#more-events-for-subscriptions)) |
-| `views_write`                         | Abrir formularios y vistas, establecer el inicio de la app                                                                                                   |
-| `workflow_steps`                      | Registrar pasos de flujo de trabajo, completar o fallar ejecuciones, gestionar flujos de trabajo                                                             |
-| `lists_read`, `lists_write`           | Ver listas y filas; cambiarlas                                                                                                                               |
+| Ámbito                                | Permite                                                                                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `history_read`                        | Mensajes e hilos de las conversaciones en las que está el bot, y buscarlos                                                                             |
+| `channels_read`                       | La lista de conversaciones y los metadatos de conversación, miembros, marcadores, llamadas, flujos de trabajo                                          |
+| `channels_manage`                     | Crear, renombrar, archivar, establecer el tema, añadir y quitar miembros, marcadores, donde lo permitan los derechos del bot                           |
+| `chat_write`                          | Publicar, editar y borrar sus propios mensajes, mensajes efímeros, encuestas, envíos programados, llamadas, actuar sobre su propia cuenta y bots       |
+| `reactions_read`, `reactions_write`   | Ver reacciones; añadir y quitar las propias                                                                                                            |
+| `pins_read`, `pins_write`             | Ver elementos fijados; fijar y dejar de fijar                                                                                                          |
+| `users_read`                          | El directorio de miembros y los perfiles, sin direcciones de correo                                                                                    |
+| `users_email_read`                    | Direcciones de correo en las cargas de perfil (necesita `users_read` para leer perfiles)                                                               |
+| `usergroups_read`, `usergroups_write` | Ver grupos de usuarios; crearlos y cambiarlos a ellos y a sus miembros                                                                                 |
+| `files_read`, `files_write`           | Ver y descargar archivos y documentos; subir, cambiar y borrar archivos                                                                                |
+| `documents_write`                     | Crear y cambiar documentos y fragmentos                                                                                                                |
+| `emoji_write`                         | Añadir y quitar emoji personalizado                                                                                                                    |
+| `profile_write`                       | Cambiar el propio perfil del llamante, estado, presencia, preferencias y ajustes de la cuenta                                                          |
+| `reminders_write`                     | Recordatorios                                                                                                                                          |
+| `emoji_read`                          | La lista de emoji personalizado                                                                                                                        |
+| `dnd_read`                            | Estado de no molestar de los miembros                                                                                                                  |
+| `commands`                            | Registrar y quitar comandos y atajos, responder mediante identificadores de respuesta                                                                  |
+| `subscriptions`                       | Gestionar suscripciones a eventos (y cada evento necesita su ámbito de lectura, [§9.9.6](/es/docs/protocol/automation/#more-events-for-subscriptions)) |
+| `views_write`                         | Abrir formularios y vistas, establecer el inicio de la app                                                                                             |
+| `workflow_steps`                      | Registrar pasos de flujo de trabajo, completar o fallar ejecuciones, gestionar flujos de trabajo                                                       |
+| `lists_read`, `lists_write`           | Ver listas y filas; cambiarlas                                                                                                                         |
 
 **Nombres.** Un token o un cliente se crea con los nombres de esta tabla y,
 donde se permite, `admin`, que además trae todos los ámbitos `*_read` excepto
 `users_email_read`. Cualquier otro nombre, incluidos los ámbitos de inicio de sesión `chat` y
-`read` de [§5.3](/parla/es/docs/protocol/authentication/#scopes), es `400`. Cada tipo de evento se suscribe con su propio ámbito
+`read` de [§5.3](/es/docs/protocol/authentication/#scopes), es `400`. Cada tipo de evento se suscribe con su propio ámbito
 (`file_shared` necesita `files_write`, `link_shared` necesita `chat_write`).
 
 **Correos.** `email` aparece en las cargas de perfil a un token solo con
@@ -173,7 +173,7 @@ secciones, ajustes de barra lateral y notificaciones, preferencias, timbres de l
 llega a todos los tokens. Las tramas efímeras (escritura, presencia, estado de llamada)
 no se filtran.
 
-Los tokens de usuario de app (`parla_ut_`, [§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)) tienen su propio conjunto de ámbitos.
+Los tokens de usuario de app (`parla_ut_`, [§9.13a](/es/docs/protocol/apps/#apps-acting-for-a-member)) tienen su propio conjunto de ámbitos.
 Instalar una app en varios espacios de trabajo de la organización no se hace por
 ahora.
 
@@ -221,7 +221,7 @@ los dispositivos del usuario como `{ id, name, kind, created, last_seen, current
 ### 5.5.1 Tokens de acceso personal [#personal-access-tokens]
 
 - **Ámbitos.** Un token de acceso personal lleva uno o más ámbitos con nombre
-  ([§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes)) y puede llevar `admin` (las llamadas de administración de [§11](/parla/es/docs/protocol/administration/), y
+  ([§5.3.1](/es/docs/protocol/authentication/#named-scopes)) y puede llevar `admin` (las llamadas de administración de [§11](/es/docs/protocol/administration/), y
   todo lo demás; trae todos los ámbitos `*_read` excepto
   `users_email_read`). Un nombre desconocido es `400`. Una llamada fuera de los ámbitos del token es
   `403 forbidden` con `detail.scope` nombrando el ámbito que necesitaba.
@@ -234,7 +234,7 @@ token }`. `token` (`parla_pat_` y 43 caracteres aleatorios) se muestra una vez y
   `DELETE /v1/me/tokens/{id}` revoca (`204`; el token de otro usuario es
   `404`) y cierra los sockets abiertos del token con `4003`. Un token no puede
   crear ni revocar tokens. Como máximo 50 tokens vivos por usuario (`409`). Mientras la
-  organización establece `session_lifetime_hours` ([§11](/parla/es/docs/protocol/administration/)), un token necesita un
+  organización establece `session_lifetime_hours` ([§11](/es/docs/protocol/administration/)), un token necesita un
   `expires_in_s` no mayor que esa vida (`400` en caso contrario) y la
   contraseña del llamante en `password` (o, para una cuenta sin contraseña, un
   `code` de segundo factor; `403` si es incorrecto). Una cuenta sin ninguno de los dos (inicia sesión
@@ -311,7 +311,7 @@ last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) se muestra una vez
   interviene ningún token de usuario. Un secreto desconocido, incorrecto o revocado es `404
 not_found` (los casos no se distinguen); un cuerpo por encima del límite del servidor
   (64 KiB por defecto) es `413 too_large`; una conversación archivada es `409
-conflict`; un webhook por encima de su propio límite de frecuencia es `429` ([§6.7](/parla/es/docs/protocol/conventions/#rate-limits)). El resultado
+conflict`; un webhook por encima de su propio límite de frecuencia es `429` ([§6.7](/es/docs/protocol/conventions/#rate-limits)). El resultado
   es `201` con `{ conversation, ts, uuid }`. Sin `can_broadcast`, un
   `broadcast` en línea se publica como texto plano `@channel` y no menciona
   a nadie. Un webhook publica como su creador: un canal cuya regla de publicación es
@@ -320,9 +320,9 @@ conflict`; un webhook por encima de su propio límite de frecuencia es `429` ([�
   (el `ts` de un mensaje de la misma conversación; el `ts` de una respuesta nombra la raíz de su
   hilo; uno desconocido es `404` y no se publica nada), lo que convierte
   la publicación en una respuesta de ese hilo, y el nombre y el icono de esta publicación
-  (`display_name`, `icon_emoji`, [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps)). Ambos necesitan `app_message_blocks`.
+  (`display_name`, `icon_emoji`, [§9.9.8](/es/docs/protocol/automation/#messages-of-apps)). Ambos necesitan `app_message_blocks`.
   La publicación de un webhook es de una app: también puede llevar `metadata { event_type,
-payload }` con las reglas, el almacenamiento y la visibilidad de [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
+payload }` con las reglas, el almacenamiento y la visibilidad de [§9.9.8](/es/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
   en caso contrario), y una publicación con metadatos genera `message_metadata_posted`.
 
 ## 5.6 Fallo [#failure]
@@ -402,17 +402,17 @@ Todas estas llamadas necesitan un token de portador; los tokens de solo `read` n
 
 | Llamada                                      | Notas                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` se redondea hacia abajo a cinco minutos. `GET /v1/devices` es la misma lista con `last_seen` ([§5.4](/parla/es/docs/protocol/authentication/#session))                                                                                       |
+| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` se redondea hacia abajo a cinco minutos. `GET /v1/devices` es la misma lista con `last_seen` ([§5.4](/es/docs/protocol/authentication/#session))                                                                                             |
 | `DELETE /v1/me/sessions/{id}`                | Cierra una sesión (`204`) y termina los inicios de sesión del usuario en el navegador; la sesión de otro usuario es `404`. Necesita un ámbito de escritura. `DELETE /v1/devices/{id}` es la misma llamada                                                                                                                  |
 | `DELETE /v1/me/sessions[?keep_current=true]` | Cierra la sesión del usuario en todas partes (`204`): termina cada sesión, inicio de sesión en el navegador y token de acceso personal, y sus sockets se cierran con `4003`. Necesita un ámbito de escritura                                                                                                               |
 | `POST /v1/me/password`                       | `{ current_password, new_password }` (`204`); el mínimo es 10 caracteres, las contraseñas muy comunes se rechazan (`400`, `detail.field`), una contraseña actual incorrecta es `403`, y se cierran las demás sesiones, inicios de sesión en el navegador y tokens de acceso personales (sus sockets se cierran con `4003`) |
-| `POST /v1/me/email`                          | `{ email, password?, code? }` pide cambiar la propia dirección del llamante (`204`, [§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                      |
+| `POST /v1/me/email`                          | `{ email, password?, code? }` pide cambiar la propia dirección del llamante (`204`, [§9.60.7](/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                            |
 | `GET /v1/me/totp`                            | `{ enabled, recovery_codes_left }`                                                                                                                                                                                                                                                                                         |
 | `POST /v1/me/totp`                           | `{ password }` inicia la inscripción: `{ secret, otpauth_uri }` (RFC 6238: SHA-1, seis dígitos, 30 s)                                                                                                                                                                                                                      |
 | `POST /v1/me/totp/confirm`                   | `{ code }` lo activa y devuelve `{ recovery_codes }` (diez, mostrados una vez). Un código se acepta dentro de un paso a cada lado y un paso se acepta una vez                                                                                                                                                              |
 | `DELETE /v1/me/totp`                         | `{ password, code }` (un código o un código de recuperación) lo desactiva                                                                                                                                                                                                                                                  |
 
-Las invitaciones pertenecen a las llamadas de administración de [§11](/parla/es/docs/protocol/administration/), bajo un espacio de trabajo:
+Las invitaciones pertenecen a las llamadas de administración de [§11](/es/docs/protocol/administration/), bajo un espacio de trabajo:
 `POST /v1/workspaces/{w}/admin/invites` toma `{ role?: member | admin |
 guest, email?, expires_in_s?, max_uses?, conversations?: [ids],
 guest_kind?: multi | single, message?, guest_expires? }` y devuelve `201` con la
@@ -443,7 +443,7 @@ lista de como máximo 20 ids de canal o canal privado (`400` por encima de eso o
 conversación directa; los ids repetidos se fusionan). El invitador debe poder
 añadir personas a cada una: ser miembro de ella (un administrador también puede nombrar un canal público
 en el que no está; un canal privado que el invitador no puede ver es `404`), el
-permiso `invite` ([§11](/parla/es/docs/protocol/administration/)) para un canal privado (`403` con `detail.policy`),
+permiso `invite` ([§11](/es/docs/protocol/administration/)) para un canal privado (`403` con `detail.policy`),
 y no estar archivada (`409`). Aceptar añade al nuevo miembro a esas
 conversaciones, además de los canales por defecto; para una invitación de **invitado** que
 nombra conversaciones, el invitado se une solo a esas y no a las predeterminadas. Un invitado
@@ -469,7 +469,7 @@ sin ninguna restante es `410`.
 **Desactivar tu propia cuenta.** `POST /v1/me/deactivate` con `{ password,
 code? }` (la contraseña de nuevo, y un código o código de recuperación cuando la cuenta tiene
 un autenticador; un valor incorrecto es `403`; un token de acceso personal es `403`)
-desactiva al llamante (`204`) con los efectos de [§9.1](/parla/es/docs/protocol/people/): las sesiones, los inicios de sesión en el navegador
+desactiva al llamante (`204`) con los efectos de [§9.1](/es/docs/protocol/people/): las sesiones, los inicios de sesión en el navegador
 y los tokens terminan y los sockets se cierran con `4003`. Es `409` para el
 último propietario o el propietario principal de un espacio de trabajo y para el último propietario de la organización:
 transfiere la propiedad primero. Un administrador puede reactivar la cuenta.
@@ -486,7 +486,7 @@ minutos y funciona una vez, e inicia sesión a quien lo introduzca. El código s
 solo como hash; se permiten como máximo cinco entradas incorrectas por código, y las peticiones
 se limitan por dirección y por cliente como los códigos de registro. La página
 responde lo mismo para una dirección que no tiene cuenta (no se envía ningún correo), así que
-no revela quién tiene una. Una cuenta con un segundo factor ([§5.8](/parla/es/docs/protocol/authentication/#sessions-and-account-security)) todavía tiene que
+no revela quién tiene una. Una cuenta con un segundo factor ([§5.8](/es/docs/protocol/authentication/#sessions-and-account-security)) todavía tiene que
 superarlo. `auth.methods` lista `email_code` solo cuando el método está
 disponible; el servidor puede añadir otros valores para métodos que aporta una extensión. El restablecimiento de contraseña mediante enlace enviado por correo
 (`{issuer}/reset`) existe solo cuando el servidor puede enviar correo; un restablecimiento

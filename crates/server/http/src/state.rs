@@ -93,6 +93,7 @@ impl AppState {
                         history_default: 50,
                         history_max: config.limits.history_page,
                         reactions_per_message: config.limits.reactions_per_message,
+                        record_source_address: config.actions.source_address,
                     },
                     clock: clock.clone(),
                     migrate: config.migrate,
@@ -259,6 +260,7 @@ impl AppState {
         let fanout = Fanout::new(config.socket_queue);
         let observers = Arc::new(parts.observers.clone());
         let bus = crate::seams::ObservingBus::wrap(bus, &observers);
+        crate::actions::attach(&parts, &resolver, &observers, config.actions.source_address);
         bus.attach(fanout.clone());
         let presence: Arc<dyn parla_server_ext::PresenceSource> = parts
             .presence
@@ -286,7 +288,7 @@ impl AppState {
         };
         let previews = crate::previews::Previews::new(&config, own_hosts.clone());
         let ops = Arc::new(crate::ops::Ops::new(&config.ops));
-        crate::ops::attach_security_log_observed(&ops, &auth, observers);
+        crate::ops::attach_security_log_observed(&ops, &auth, observers.clone());
         let org_id = resolver.resolve(None, "/").map(|o| o.org_id);
         let schedule: Arc<dyn parla_server_ext::JobSchedule> =
             parts.job_schedule.clone().unwrap_or_else(|| {
@@ -533,6 +535,7 @@ impl AppState {
         let e2ee = self.e2ee.clone();
         let webinars = self.webinars.clone();
         let gate = self.post_gate(&org_id);
+        let observers = self.seams.observers.clone();
         store::blocking(&storage, move |s| {
             let c = f(s)?;
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
@@ -550,6 +553,7 @@ impl AppState {
             e2ee.sync(&org_id, s, &rows);
             e2ee.sync_audience(&org_id, s, &c.audience);
             publish_rows(&*bus, &org_id, &rows);
+            crate::actions::deliver(&observers, &c.actions);
             // Automatic replies and subscription queues follow a commit.
             let (extra, later_armed) = store::sql(s).after_commit(&rows, &gate);
             if !extra.is_empty() {

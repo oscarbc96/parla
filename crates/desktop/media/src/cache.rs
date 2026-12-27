@@ -16,7 +16,7 @@ use gpui::{App, AsyncApp, Global, Pixels, RenderImage, Size};
 use lru::LruCache;
 
 use super::anim::Animation;
-use super::decode::decode;
+use super::decode::decode_top;
 use super::{MAX_IMAGE_BYTES, MediaError, MediaFetcher};
 
 /// Disk cache cap, enforced at startup by [`prune_disk_cache`] and as files are added by [`DiskBudget`].
@@ -213,6 +213,9 @@ struct Key {
     src: u128,
     w: u32,
     h: u32,
+    /// Least source width of a preview that fills `w` (`decode::top_rows`);
+    /// `0` for a picture fit whole into the box.
+    min_w: u32,
 }
 
 type Download = futures::future::Shared<BoxFuture<'static, Result<Arc<Vec<u8>>, MediaError>>>;
@@ -304,11 +307,16 @@ impl ImageCache {
         self
     }
 
-    fn key(src: &ImageRef, size: Size<Pixels>, scale: f32) -> Key {
+    fn key(src: &ImageRef, size: Size<Pixels>, scale: f32, fill: bool) -> Key {
         Key {
             src: hash128(src_key(src)),
             w: device_px(size.width, scale),
             h: device_px(size.height, scale),
+            min_w: if fill {
+                size.width.as_f32().round() as u32
+            } else {
+                0
+            },
         }
     }
 
@@ -322,7 +330,23 @@ impl ImageCache {
         scale: f32,
         cx: &mut App,
     ) -> ImageState {
-        let key = Self::key(src, size, scale);
+        self.load(Self::key(src, size, scale, false), src, cx)
+    }
+
+    /// [`ImageCache::get`] for a preview that fills the width of `size`: a
+    /// source at least that many pixels wide keeps only its top, at the box's
+    /// aspect, so it decodes as wide as the box within `size` at `scale`.
+    pub(crate) fn get_fill(
+        &mut self,
+        src: &ImageRef,
+        size: Size<Pixels>,
+        scale: f32,
+        cx: &mut App,
+    ) -> ImageState {
+        self.load(Self::key(src, size, scale, true), src, cx)
+    }
+
+    fn load(&mut self, key: Key, src: &ImageRef, cx: &mut App) -> ImageState {
         if let Some(e) = self.lru.get(&key) {
             let stale = e
                 .failed_at
@@ -368,7 +392,7 @@ impl ImageCache {
                         (got, false)
                     }
                 };
-                let (w, h) = (k.w, k.h);
+                let (w, h, min_w) = (k.w, k.h, k.min_w);
                 let result = match raw {
                     Err(e) => Err(e),
                     Ok(bytes) => {
@@ -385,7 +409,7 @@ impl ImageCache {
                                     disk_budget.record(bytes.len() as u64);
                                 }
                             }
-                            let decoded = decode(&bytes, w, h);
+                            let decoded = decode_top(&bytes, w, h, min_w);
                             if decoded.is_err()
                                 && from_disk
                                 && let Some(path) = &path
@@ -555,11 +579,24 @@ impl ImageCache {
         size: Size<Pixels>,
         scale: f32,
     ) -> Option<Rc<RefCell<Animation>>> {
-        let key = Self::key(src, size, scale);
+        self.animate(Self::key(src, size, scale, false))
+    }
+
+    /// The animation of a GIF loaded with [`ImageCache::get_fill`].
+    pub(crate) fn animation_fill(
+        &mut self,
+        src: &ImageRef,
+        size: Size<Pixels>,
+        scale: f32,
+    ) -> Option<Rc<RefCell<Animation>>> {
+        self.animate(Self::key(src, size, scale, true))
+    }
+
+    fn animate(&mut self, key: Key) -> Option<Rc<RefCell<Animation>>> {
         let e = self.lru.get_mut(&key)?;
         if e.anim.is_none() {
             let bytes = e.gif.as_ref()?;
-            e.anim = Animation::new(bytes.clone(), key.w, key.h)
+            e.anim = Animation::new_top(bytes.clone(), key.w, key.h, key.min_w)
                 .ok()
                 .map(|a| Rc::new(RefCell::new(a)));
         }

@@ -3,32 +3,33 @@ title: Install and first start
 description: Build parla-server, create the configuration and the first owner, and the command line reference.
 ---
 
-Releases of the server are not published yet. Build it from source. From the
-first release, each server release (tag `server-vX.Y.Z`, notes in
-`server/CHANGELOG.md`) carries Linux x86_64 and aarch64 binaries with the
-join page built in, their SBOMs, `SHA256SUMS` and build attestations.
+Only beta releases of the server are published so far, as GitHub pre-releases.
+Each server release (tag `server-vX.Y.Z`, betas `server-vX.Y.Z-beta.N`, notes in
+`apps/server/CHANGELOG.md`) carries Linux x86_64 and aarch64 binaries with the
+join page built in, their SBOMs, `SHA256SUMS` and build attestations. On any
+other system, macOS included, build it from source.
 
 ## Build from source
 
-The server lives in the `server/` directory of the repository, as its own
+The server lives in the `apps/server/` directory of the repository, as its own
 cargo workspace. With [mise](https://mise.jdx.dev) installed (it provides the
 Rust toolchain):
 
 ```sh
 git clone https://github.com/oscarbc96/parla.git
-cd parla/server
+cd parla/apps/server
 cargo build --release -p parla_server
 ```
 
-The binary is `server/target/release/parla-server`. Copy it wherever you keep
+The binary is `apps/server/target/release/parla-server`. Copy it wherever you keep
 programs, for example `/usr/local/bin/parla-server`.
 
 Call guest links need the join page built into the binary; see
-[Calls](/parla/docs/server/calls/#guest-links-and-the-join-page).
+[Calls](/docs/server/calls/#guest-links-and-the-join-page).
 
 To try the server without any setup, `mise run server:run` starts it on
 `127.0.0.1:8085` with a demo organisation and the development tokens
-`alice=tok1` and `bob=tok2` (data in `server/target/dev-data`). Never use
+`alice=tok1` and `bob=tok2` (data in `apps/server/target/dev-data`). Never use
 development tokens in production.
 
 ## First start
@@ -59,7 +60,7 @@ prints a new one. Set `auth.setup_token` to choose the token yourself (it then
 does not expire).
 
 Then sign in from the desktop app with the public URL (see the
-[overview](/parla/docs/server/)), and invite people with an invite link, for
+[overview](/docs/server/)), and invite people with an invite link, for
 example one from `parla-server admin create-invite`.
 
 ## Command line
@@ -86,8 +87,8 @@ version
 | `init`              | Writes a commented `parla-server.toml` and creates the data directory.                                                                                                                         |
 | `serve`             | Runs the server; also what runs with no command. Migrations run at start unless `--no-migrate`, which refuses to start while migrations are pending. `SIGTERM` and `SIGINT` drain and stop it. |
 | `migrate`           | Applies pending migrations. `--check` only reports.                                                                                                                                            |
-| `backup`, `restore` | Snapshot and restore the data directory; see [Backup and upgrades](/parla/docs/server/backup/).                                                                                                |
-| `export`, `import`  | Portable archives and the channel-json import; see [Import and export](/parla/docs/server/import-export/).                                                                                     |
+| `backup`, `restore` | Snapshot and restore the data directory; see [Backup and upgrades](/docs/server/backup/).                                                                                                      |
+| `export`, `import`  | Portable archives and the channel-json import; see [Import and export](/docs/server/import-export/).                                                                                           |
 | `doctor`            | Checks the configuration, permissions, database integrity, migrations, encryption at rest, the blob store, mail settings, the clock and the public URL.                                        |
 | `config check`      | Parses the file and the environment and reports problems.                                                                                                                                      |
 | `version`           | Prints the server, protocol and schema versions.                                                                                                                                               |
@@ -106,7 +107,7 @@ they take the data directory's lock and refuse while a server holds it
 | `admin create-invite`                     | Prints an invite link. Options `--workspace` (default the first), `--role` (default `member`), `--email`, `--days` (default 7), `--max-uses` (default 1). |
 | `admin delete-workspace ID`               | Deletes a workspace: it is refused at once and purged after seven days. Never the last workspace.                                                         |
 | `admin restore-workspace ID`              | Brings a deleted workspace back within those seven days.                                                                                                  |
-| `admin rotate-key [--new-data-key]`       | Encryption at rest; see [Storage](/parla/docs/server/storage/#encryption-at-rest).                                                                        |
+| `admin rotate-key [--new-data-key]`       | Encryption at rest; see [Storage](/docs/server/storage/#encryption-at-rest).                                                                              |
 | `admin test-mail ADDRESS`                 | Sends one message now through the configured mail server and prints the error if it fails.                                                                |
 
 `LOGIN` is a handle or an email address. The account commands end the

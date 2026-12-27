@@ -1,4 +1,5 @@
 ---
+import Rss from "@lucide/astro/icons/rss";
 import Layout from "@/layouts/Layout.astro";
 import SiteFooter from "@/components/SiteFooter.astro";
 import SiteHeader from "@/components/SiteHeader.astro";
@@ -55,6 +56,9 @@ const url = (n: number) => localePath(locale, pagePath(n));
       <header>
         <h1 class="text-[clamp(32px,4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.03em]">{t.heading}</h1>
         <p class="mt-2.5 text-base text-parla-muted">{t.notesNote}</p>
+        <a class="btn btn-sm mt-4" href={localePath(locale, "/changelog/atom.xml")} type="application/atom+xml">
+          <Rss size={14} aria-hidden="true" />{t.feed}
+        </a>
       </header>
       {
         unreleased && (

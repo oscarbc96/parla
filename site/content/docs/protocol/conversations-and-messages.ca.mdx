@@ -50,12 +50,12 @@ description: "Historial, l'objecte de missatge, escriptura, fils, estat de lectu
 }
 ```
 
-Un missatge que reenvia un altre missatge té `forwarded` ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), resolt segons qui el consulta.
+Un missatge que reenvia un altre missatge té `forwarded` ([§9.8](/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), resolt segons qui el consulta.
 
-- `content` és text enriquit ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)). `text` és la forma de text pla
+- `content` és text enriquit ([§8.7](/ca/docs/protocol/conversations-and-messages/#rich-text)). `text` és la forma de text pla
   produïda pel servidor, sempre present, que s'usa per a la cerca, les notificacions i els clients que
   no renderitzen un tipus de bloc.
-- `files` conté objectes File complets ([§9.2](/parla/ca/docs/protocol/files-and-search/#files)); una petició de publicació els anomena per id.
+- `files` conté objectes File complets ([§9.2](/ca/docs/protocol/files-and-search/#files)); una petició de publicació els anomena per id.
 - `uuid` és un id estable per als enllaços permanents i les referències externes. Una làpida
   POT ometre'l. No s'usa mai per
   adreçar un missatge.
@@ -71,14 +71,14 @@ icon_url? }`, el nom i la icona del webhook (es conserven després que el webhoo
 
 ## 8.3 Escriptura [#writing]
 
-| Crida                                                       | Cos                                                                                                                                                                                                                                        | Resultat                                                                                                                                                                                                                                                                                                |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /conversations/{c}/messages`                          | `content` o `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/parla/ca/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` amb el missatge                                                                                                                                                                                                                                                                                   |
-| `PATCH /conversations/{c}/messages/{ts}`                    | `content` o `text`                                                                                                                                                                                                                         | el missatge; `403 forbidden` fora de `edit_window_s` o quan no se n'és l'autor                                                                                                                                                                                                                          |
-| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                                          | `204`; els autors poden fer-ho quan `delete_own` és cert; els altres, quan `can.delete_any` ho és                                                                                                                                                                                                       |
-| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `204`, idempotent. `{emoji}` és el nom amb els dos punts (`:+1:`) o la seqüència Unicode, codificada en percentatge                                                                                                                                                                                     |
-| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                                          | `204`, idempotent                                                                                                                                                                                                                                                                                       |
-| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `200` `{ items: [{ user, at }], next_cursor }`, la reacció més antiga primer (`limit` per defecte 50, com a màxim 200, `cursor` opac). Requereix accés de lectura a la conversa i un missatge viu (`404` en cas contrari); un emoji que ningú ha usat dona una llista buida. Capacitat `reaction_users` |
+| Crida                                                       | Cos                                                                                                                                                                                                                            | Resultat                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /conversations/{c}/messages`                          | `content` o `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/ca/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` amb el missatge                                                                                                                                                                                                                                                                                   |
+| `PATCH /conversations/{c}/messages/{ts}`                    | `content` o `text`                                                                                                                                                                                                             | el missatge; `403 forbidden` fora de `edit_window_s` o quan no se n'és l'autor                                                                                                                                                                                                                          |
+| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                              | `204`; els autors poden fer-ho quan `delete_own` és cert; els altres, quan `can.delete_any` ho és                                                                                                                                                                                                       |
+| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                              | `204`, idempotent. `{emoji}` és el nom amb els dos punts (`:+1:`) o la seqüència Unicode, codificada en percentatge                                                                                                                                                                                     |
+| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                              | `204`, idempotent                                                                                                                                                                                                                                                                                       |
+| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                              | `200` `{ items: [{ user, at }], next_cursor }`, la reacció més antiga primer (`limit` per defecte 50, com a màxim 200, `cursor` opac). Requereix accés de lectura a la conversa i un missatge viu (`404` en cas contrari); un emoji que ningú ha usat dona una llista buida. Capacitat `reaction_users` |
 
 Regles de les reaccions. Un nom és `:name:` amb `name` d'1 a 64 caràcters de
 `[a-z0-9_+-]`; altrament, `{emoji}` ha de ser una seqüència d'emoji Unicode
@@ -166,7 +166,7 @@ Regles dels fils.
   sòcols de l'usuari. Les mencions es tornen a comptar i el feed `activity` no es
   toca.
 - `GET /counts` retorna `[{ conversation, latest, last_read, unread, mentions }]`
-  per a cada conversa de l'usuari. Es crida després d'un `reset` ([§10.3](/parla/ca/docs/protocol/realtime/#reset)),
+  per a cada conversa de l'usuari. Es crida després d'un `reset` ([§10.3](/ca/docs/protocol/realtime/#reset)),
   no amb un temporitzador.
 
 ## 8.6 Gestió de converses [#managing-conversations]
@@ -258,10 +258,10 @@ Regles de les converses.
   manté); els clients haurien d'avisar-ne quan es converteix un grup.
 - **Retenció.** `PATCH {"retention_days": n}` estableix quant de temps es conserven
   els missatges d'aquesta conversa (d'1 a 36500; `null` vol dir el valor per defecte de l'espai de treball). Requereix
-  el permís `set_conversation_retention` ([§11](/parla/ca/docs/protocol/administration/); `admins` per
+  el permís `set_conversation_retention` ([§11](/ca/docs/protocol/administration/); `admins` per
   defecte, `403` amb `detail.policy` `set_conversation_retention`
   en cas contrari, i a `policies.can`). `conversation_updated` porta el valor
-  a `policies.retention_days` de la conversa; la purga ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)) ja
+  a `policies.retention_days` de la conversa; la purga ([§9.4.1](/ca/docs/protocol/kept-lists/#kept-list-rules)) ja
   el respecta.
 - **Eliminació.** `DELETE /conversations/{c}` (propietari o administrador, `204`) elimina la
   conversa i els seus missatges; cada membre (en un canal públic, cada
@@ -342,8 +342,8 @@ Regles de les converses.
 | `table`     | `rows` (files de cel·les, cada cel·la una llista d'inlines), `header` (booleà: la primera fila és una capçalera)                         |
 | `card`      | `title`, `url`, `description`, `image_url`, `site` (previsualitzacions d'enllaços, definides pel servidor)                               |
 | `call`      | `call_id`, `kind` (targetes de trucada, definides pel servidor)                                                                          |
-| `checklist` | `items` (cada un `{ inlines, checked, indent }`; documents, [§9.10](/parla/ca/docs/protocol/documents/))                                 |
-| `actions`   | `elements` (botons i menús; només bots i webhooks, [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages))                   |
+| `checklist` | `items` (cada un `{ inlines, checked, indent }`; documents, [§9.10](/ca/docs/protocol/documents/))                                       |
+| `actions`   | `elements` (botons i menús; només bots i webhooks, [§9.9.4](/ca/docs/protocol/automation/#interactive-messages))                         |
 
 | Inline `type`  | Camps                                                         |
 | -------------- | ------------------------------------------------------------- |
@@ -361,7 +361,7 @@ Regles de les mencions. Un missatge menciona les persones que nomenen els seus i
 membres dels inlines `user_group` que conté i, per a un inline `broadcast`:
 `channel`, tots els membres de la conversa; `here`, els membres que estan
 actius quan es confirma el missatge: un sòcol d'esdeveniments viu, no inactiu (deu
-minuts sense cap trama `active`, [§9.1](/parla/ca/docs/protocol/people/) Presència) i no absent per la seva pròpia
+minuts sense cap trama `active`, [§9.1](/ca/docs/protocol/people/) Presència) i no absent per la seva pròpia
 configuració (una edició que manté `here` manté qui va arribar i no hi afegeix
 persones que s'han activat des de llavors); la presència no canvia `channel` ni
 `everyone`; `everyone`, tots els
@@ -375,7 +375,7 @@ després del seu marcador de lectura, de manera que segueix les publicacions, le
 menció, les eliminacions i els marcadors de lectura; `mentions_changed` va només a l'usuari
 el recompte del qual ha canviat, amb el `ts` del missatge que l'ha causat. Una resposta de fil
 compta com qualsevol missatge i, per a les mencions `user` i `user_group`, també
-fa que l'usuari sigui seguidor ([§8.4](/parla/ca/docs/protocol/conversations-and-messages/#threads)).
+fa que l'usuari sigui seguidor ([§8.4](/ca/docs/protocol/conversations-and-messages/#threads)).
 
 **Previsualitzacions d'enllaços** (capacitat `link_previews`). Després que es publiqui o s'editi un missatge amb enllaços,
 el servidor POT obtenir fins a uns quants dels seus enllaços `http`/`https`
@@ -394,7 +394,7 @@ conversa com a `#name`); els lectors que no poden veure l'objectiu no reben cap 
 no recupera una targeta eliminada. Un administrador activa o desactiva les previsualitzacions d'un
 espai de treball amb `GET`/`PUT /v1/workspaces/{w}/admin/link-previews`
 (`{ "enabled": bool }`). Un servidor que no obté enllaços, o que té l'operador amb les previsualitzacions
-desactivades, omet la capacitat. Les regles d'obtenció són a [§15](/parla/ca/docs/protocol/security/#security-considerations).
+desactivades, omet la capacitat. Les regles d'obtenció són a [§15](/ca/docs/protocol/security/#security-considerations).
 
 Regles: un renderitzador que es troba amb un tipus de bloc o d'inline desconegut HA DE mostrar
 el `text` d'aquell missatge en lloc de descartar-ne el contingut. Un servidor HA DE
@@ -402,5 +402,5 @@ rebutjar els blocs `card` i `call` dels clients, HA DE rebutjar les imatges que
 no siguin fitxers pujats i HA DE rebutjar els valors de `link.url` l'esquema dels quals no sigui
 `http`, `https` o `mailto`. Les mencions són els inlines `user`,
 `user_group` i `broadcast`; el servidor en deriva les notificacions i de res
-més (no analitza el `@` del text). Els controls interactius són el bloc `actions` de [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages); `checklist` és per als documents ([§9.10](/parla/ca/docs/protocol/documents/)).
+més (no analitza el `@` del text). Els controls interactius són el bloc `actions` de [§9.9.4](/ca/docs/protocol/automation/#interactive-messages); `checklist` és per als documents ([§9.10](/ca/docs/protocol/documents/)).
 Un servidor HA DE rebutjar també els blocs `actions` de qualsevol que no sigui un bot o un webhook.

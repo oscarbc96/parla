@@ -76,6 +76,42 @@ async fn removed_transport_key_is_dropped_from_the_file_without_a_banner(cx: &mu
     assert!(r.to_string().contains("fake/w1"), "stdio is used: {r}");
 }
 
+#[gpui::test]
+async fn workspaces_that_did_not_start_are_listed_with_their_state(cx: &mut TestAppContext) {
+    let settings = r#"{ "mcp": { "enabled": true, "workspaces": {
+        "fake/w1": { "enabled": true }, "fake/w2": { "enabled": true },
+        "fake/w3": { "enabled": false } } } }"#;
+    let mut e = env(cx, settings);
+    let mut factory = domain::test_support::FakeFactory::default();
+    for p in &e.providers {
+        factory = factory.with_provider(p.clone());
+    }
+    let expired = |id| (support::key(id), domain::ProviderError::SessionExpired);
+    let (w2, w3) = (expired("w2"), expired("w3"));
+    e.registry = parla::providers::ProviderRegistry::new();
+    e.registry.add(
+        factory
+            .with_start_error(w2.0, w2.1)
+            .with_start_error(w3.0, w3.1),
+    );
+    let m = start_with(cx, e);
+    let r = m.call("list_workspaces", json!({})).await;
+    let list: Vec<_> = r["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| (w["workspace"].clone(), w["state"].clone()))
+        .collect();
+    assert_eq!(
+        list,
+        [
+            (json!("fake/w1"), json!("ready")),
+            (json!("fake/w2"), json!("signed_out")),
+        ],
+        "an unshared workspace stays hidden: {r}"
+    );
+}
+
 /// The audit drain runs on the runtime; give it real time.
 async fn audit_rows(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) -> Vec<store::AuditRow> {
     let app = m.env.sqlite.app();

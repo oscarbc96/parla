@@ -61,7 +61,7 @@ created, updated }`. `state`
   treball (`413 too_large`).
 - **Qui.** Els propietaris i administradors de l'espai de treball creen fluxos de
   treball; un membre normal pot fer-ho quan el permís d'espai de treball
-  `create_workflows` ([§11](/parla/ca/docs/protocol/administration/)) és `members`
+  `create_workflows` ([§11](/ca/docs/protocol/administration/)) és `members`
   (per defecte `admins`; `403 forbidden`, `detail.policy` `create_workflows` en
   cas contrari; també a `policies.can`). Els convidats i els bots no poden. El
   propietari i els administradors de l'espai de treball llisten, llegeixen,
@@ -89,9 +89,9 @@ created, by, trigger, steps }`, les més recents primer. `POST
 description }] }`, els fluxos de treball manuals publicats que qui crida pot
     iniciar en aquella conversa, per al menú de dreceres d'un client.
   - `schedule`: `{ kind, at }` (una execució, a una hora en microsegons) o `{
-kind, recurrence }` amb `recurrence` un de `daily`, `weekly`, `monthly`, `yearly` o `weekdays` (com a [§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)); les hores recurrents
-    es llegeixen en el **fus horari del propietari** ([§9.1](/parla/ca/docs/protocol/people/), o el valor
-    per defecte de l'espai de treball). El planificador ([§5.6](/parla/ca/docs/protocol/authentication/#failure)) les executa; una
+kind, recurrence }` amb `recurrence` un de `daily`, `weekly`, `monthly`, `yearly` o `weekdays` (com a [§9.4.1](/ca/docs/protocol/kept-lists/#kept-list-rules)); les hores recurrents
+    es llegeixen en el **fus horari del propietari** ([§9.1](/ca/docs/protocol/people/), o el valor
+    per defecte de l'espai de treball). El planificador ([§5.6](/ca/docs/protocol/authentication/#failure)) les executa; una
     execució perduda durant una aturada s'executa un cop quan el servidor torna.
   - `member_joined`: `{ kind, conversation }`; s'activa quan una persona que no
     és un bot es converteix en membre d'aquella conversa.
@@ -99,7 +99,7 @@ kind, recurrence }` amb `recurrence` un de `daily`, `weekly`, `monthly`, `yearly
     afegeix una reacció (qualsevol, o la indicada) a un missatge d'allà.
   - `message_posted`: `{ kind, conversation, phrase }`; s'activa quan un
     missatge conté la frase com a frase sencera, ignorant les majúscules i
-    minúscules (la regla de [§9.9.5](/parla/ca/docs/protocol/automation/#automatic-replies)).
+    minúscules (la regla de [§9.9.5](/ca/docs/protocol/automation/#automatic-replies)).
   - `channel_created` (capacitat `workflow_actions`): `{ kind }`; s'activa quan
     una persona crea un canal **públic** a l'espai de treball (mai per a canals
     privats, converses directes o de grup); el propietari ha de poder llegir el
@@ -116,7 +116,7 @@ kind, recurrence }` amb `recurrence` un de `daily`, `weekly`, `monthly`, `yearly
 /v1/workflow-hooks/{secret}` no necessita cap altra
     credencial, accepta un objecte JSON de les variables declarades (cadenes de
     com a màxim 1000 caràcters; els noms no declarats s'ignoren) i respon `202 { run }`, o `404` per a un secret desconegut o no publicat. Les crides de
-    webhook estan limitades per secret ([§6.7](/parla/ca/docs/protocol/conventions/#rate-limits)).
+    webhook estan limitades per secret ([§6.7](/ca/docs/protocol/conventions/#rate-limits)).
 - **Variables.** El text dels passos pot fer servir `{{name}}`. Integrades:
   `trigger.kind`, `trigger.user` i `trigger.user_handle` (la persona que va
   causar l'execució, si n'hi ha), `input.{name}` (variables d'una execució
@@ -146,7 +146,7 @@ kind, recurrence }` amb `recurrence` un de `daily`, `weekly`, `monthly`, `yearly
     quan s'executa el pas), `add_list_row` es registra `failed` amb l'error
     `feature_unavailable` i l'execució continua.
   - `webhook`: `{ url, body?, map? }` publica JSON (`body` és una cadena de
-    plantilla) a través de l'obtenidor protegit de [§15](/parla/ca/docs/protocol/security/#security-considerations) amb les mateixes regles
+    plantilla) a través de l'obtenidor protegit de [§15](/ca/docs/protocol/security/#security-considerations) amb les mateixes regles
     d'adreça que les subscripcions (només `https`, sense adreces privades, sense
     redireccions, resposta llegida fins a 64 KiB). `map` és `{ variable: "/json/pointer" }`; cada valor mapejat s'emmagatzema com a text de com a màxim
     2000 caràcters, la resta de la resposta es descarta. Una crida fallida fa
@@ -178,7 +178,7 @@ conversation?, message_ts? }` publica `text` com el bot de flux de treball sota
   - `create_channel`: `{ name, private?, topic? }` crea un canal públic (o, amb
     `private`, privat) com ho faria el propietari a mà: el propietari n'és el
     creador i membre, s'aplica el permís de creació de canals del propietari
-    (`forbidden`) i les regles de nom de [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, també per a un nom
+    (`forbidden`) i les regles de nom de [§8.6](/ca/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, també per a un nom
     ja pres). Una definició conté com a màxim 3 passos `create_channel`, comptant
     tots dos braços d'un `if` (`400`), i els fluxos de treball d'una persona
     creen com a màxim 20 canals per hora (aleshores el pas falla amb `invalid`).
@@ -187,11 +187,11 @@ conversation?, message_ts? }` publica `text` com el bot de flux de treball sota
   - `set_topic`: `{ topic, conversation? }` (`conversation` pren per defecte
     `{{trigger.conversation}}`; `topic` com a màxim 250 caràcters després de la
     renderització, si no `invalid`; un tema buit l'esborra) amb els drets del
-    propietari sobre la conversa, com `PATCH /conversations/{c}` ([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)).
+    propietari sobre la conversa, com `PATCH /conversations/{c}` ([§8.6](/ca/docs/protocol/conversations-and-messages/#managing-conversations)).
   - `add_reaction`: `{ emoji, conversation?, message_ts? }` (valors per defecte
     com per a `reply_in_thread`) afegeix la reacció com el bot de flux de
     treball. El propietari ha de ser membre de la conversa (`forbidden`); les
-    regles d'emoji de [§8.3](/parla/ca/docs/protocol/conversations-and-messages/#writing)
+    regles d'emoji de [§8.3](/ca/docs/protocol/conversations-and-messages/#writing)
     s'apliquen (`invalid`). Una reacció que ja hi és no és un error.
   - `update_list_row`: `{ list, row, values }` fusiona `values` (id de columna a
     text; el text pot fer servir variables) en una fila d'una llista que el
@@ -222,7 +222,7 @@ label }` (etiquetes com a màxim 75, valors com a màxim 100). Amb
   blanc), `file` (l'id d'un fitxer que el qui envia pot fer servir: la seva
   pròpia pujada, o un fitxer d'un missatge que pot llegir, comprovat quan
   s'envia el formulari, si no el camp es refusa; sense `initial`) i `rich_text`
-  (un `{ blocks }` de text enriquit, [§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text): paràgrafs, títols,
+  (un `{ blocks }` de text enriquit, [§8.7](/ca/docs/protocol/conversations-and-messages/#rich-text): paràgrafs, títols,
   cites, llistes, codi i divisors, com a màxim 4000 caràcters de text i 16 KiB;
   els blocs de targeta i de trucada es refusen). `min`, `max` i `decimal` són
   `400` en qualsevol altre tipus, `min` per sobre de `max` és `400`. Un camp pot
@@ -240,7 +240,7 @@ workflow, name }` i `expires` 24 hores després. El handle està
   amb `detail.fields` `{ field: message }` i el formulari continua obert; un èxit
   és `200 { ok: true }` i gasta el handle (`410 gone` després, o després de
   `expires`). `DELETE /forms/{handle}` el cancel·la (`204`; l'execució acaba
-  `stopped`). La mateixa crida i esdeveniment porten modals ([§9.12](/parla/ca/docs/protocol/apps/#bot-surfaces)):
+  `stopped`). La mateixa crida i esdeveniment porten modals ([§9.12](/ca/docs/protocol/apps/#bot-surfaces)):
   `source.kind` és aleshores `bot`.
 - **Execucions.** `GET /workflows/{id}/runs` (més recents primer, `{ items, next_cursor }`) i `GET /workflows/{id}/runs/{run}` mostren `{ id, workflow, version, status,
 trigger, depth, steps: [{ index, type, status, error?, at, path?, branch? }], started,
@@ -286,7 +286,7 @@ finished? }` al propietari i als administradors.
   `trigger.user`. Un canvi fet per la pròpia execució d'un flux de treball
   (`update_list_row`, `add_list_row`) no inicia mai aquell flux de treball;
   n'inicia d'altres només quan permeten inicis automatitzats, un nivell més avall
-  (s'aplica el límit de profunditat de [§9.11](/parla/ca/docs/protocol/workflows/#workflows)).
+  (s'aplica el límit de profunditat de [§9.11](/ca/docs/protocol/workflows/#workflows)).
 - **Passos proporcionats per aplicacions.** Un bot registra un pas propi amb
   `POST
 /workflow-steps` `{ name, description?, inputs, outputs }` (una persona
@@ -301,14 +301,14 @@ finished? }` al propietari i als administradors.
 template } }`. En crear, editar o publicar un flux de treball es refusa (`400`)
   un pas que no està registrat, una entrada que no accepta o una entrada
   obligatòria que falta. Els passos per definició i les taxes d'execució són els
-  de [§9.11](/parla/ca/docs/protocol/workflows/#workflows).
+  de [§9.11](/ca/docs/protocol/workflows/#workflows).
 - **Execució.** Quan l'execució arriba al pas, les entrades es renderitzen i es
   comproven contra els seus tipus (`number` i `boolean` a partir del seu text; un
   `user` ha de ser un membre, un `channel` un que el propietari pot llegir); una
   discrepància fa fallar el pas amb `invalid`, un registre que ha desaparegut amb
   `broken`. L'execució es desa `waiting` i no manté cap fil ni temporitzador,
   només una tasca prevista 15 minuts després. El bot rep una `interaction`
-  ([§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)) la `data` de la qual és `{ kind: "step_executed", run, step, name, inputs,
+  ([§9.9.4](/ca/docs/protocol/automation/#interactive-messages)) la `data` de la qual és `{ kind: "step_executed", run, step, name, inputs,
 workflow, user, deadline }` (`inputs` amb tipus). Un bot que no escolta fa
   fallar el pas amb `unavailable`. Les interaccions de passos diferents no estan
   ordenades.
@@ -330,7 +330,7 @@ workflow, user, deadline }` (`inputs` amb tipus). Un bot que no escolta fa
 - **Botons.** `send_message` accepta `buttons: [{ id, label }]` (d'1 a 5, ids
   d'1 a 64 lletres, dígits, `_ - .`, diferents, etiquetes d'1 a 30). El missatge
   rep un bloc `actions` de botons i l'execució espera. Un clic a través de `POST
-/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)) fet per qualsevol membre que pugui
+/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/ca/docs/protocol/automation/#interactive-messages)) fet per qualsevol membre que pugui
   veure el missatge continua l'execució (`202 { run }`) amb les variables
   `button.action`, `button.label`, `button.value` i `button.user`.
   `button.value` és el valor que porta el botó del missatge (el seu id); un

@@ -945,7 +945,8 @@ fn the_purge_knows_every_table_that_carries_a_workspace() {
             .query_map([], |r| r.get::<_, String>(0))
             .unwrap()
             .any(|n| n.unwrap() == "workspace");
-        if has && !known.contains(t.as_str()) && t != "workspaces" {
+        // `actions` is kept on purpose: the record of a purge outlives it.
+        if has && !known.contains(t.as_str()) && t != "workspaces" && t != "actions" {
             missing.push(t);
         }
     }

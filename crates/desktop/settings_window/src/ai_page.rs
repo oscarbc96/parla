@@ -264,11 +264,6 @@ impl SettingsView {
         }
     }
 
-    /// Test connection, as its button does (also the visual scenarios).
-    pub fn test_ai_connection(&mut self, cx: &mut Context<Self>) {
-        self.ask_ai(true, cx);
-    }
-
     /// The server changed: forget what the old one said, and ask the new one
     /// on the next draw.
     fn ai_server_changed(&mut self, cx: &mut Context<Self>) {

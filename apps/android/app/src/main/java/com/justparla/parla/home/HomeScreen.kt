@@ -86,7 +86,7 @@ private fun lines(sections: List<SidebarSectionView>): List<Line> = buildList {
 }
 
 /**
- * Home (boards AndroidHome, AndroidList): the workspace header and the core's
+ * Home (board AndroidHome): the workspace header and the core's
  * sidebar exactly as given. State is told by shape and text as well as colour.
  */
 @Composable

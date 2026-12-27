@@ -15,14 +15,15 @@ discreta a la cronología, como "Alice inició una llamada", sin nombre ni foto
 encima.
 
 Unirse desde Parla inicia su propio audio: la barra de llamada muestra
-**Conectando...**, luego el número de personas, con **Silenciar**, **Salir** y
-**Dispositivos** para el micrófono y el altavoz. **Dispositivos** sigue el valor
+**Conectando...**, luego el número de personas, con **Silenciar** y **Salir**.
+La flecha junto a **Silenciar** muestra los micrófonos y altavoces, y la que
+está junto al botón de la cámara muestra las cámaras. Cada uno sigue el valor
 predeterminado del sistema salvo que elijas un dispositivo; el cambio se aplica
 a la llamada en curso al instante. Si el micrófono no está disponible, puedes
 seguir escuchando. Si el audio nativo no puede conectar, Parla prueba la
 ventana de llamada en macOS, después el navegador y después la app del servicio.
 El tono de llamada y el resto de la barra están en
-[Uso diario](/parla/es/docs/messaging/#llamadas).
+[Uso diario](/es/docs/messaging/#llamadas).
 
 La barra de llamada lleva el nombre de la conversación (**Llamada en #general**,
 o **Llamada con** una persona). Cuando la llamada está en directo, su estado
@@ -37,7 +38,7 @@ conversación de la llamada desde cualquier espacio.
 
 La cámara se envía desde macOS y Windows. La pantalla se comparte desde macOS,
 Windows y Linux, y todos reciben vídeo; en Linux ambos necesitan el OpenH264 de
-Cisco (ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
+Cisco o una tarjeta gráfica que maneje H.264 (ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
 Parla se une igualmente a la llamada.
 
 Una llamada con vídeo muestra a todos los participantes en una cuadrícula bajo
@@ -136,22 +137,36 @@ principal primero, con su tamaño), su pestaña **Ventana** muestra las
 ventanas abiertas de otras apps por app y título, y su pestaña **Región**
 comparte una parte de una pantalla. Elige una y pulsa
 **Compartir**; **Cancelar**, Escape o un clic fuera cierran el selector sin
-compartir. Dos opciones se aplican a lo compartido:
+compartir. En macOS 14 o posterior cada tarjeta muestra una imagen de su
+pantalla o ventana, actualizada cada par de segundos solo mientras el selector
+está abierto (necesita el permiso de Grabación de pantalla); en los demás
+casos, o sin ese permiso, la tarjeta muestra un icono. Solo las primeras 24 ventanas de la pestaña
+**Ventana** tienen imagen; las demás muestran un icono. Dos opciones se aplican
+a lo compartido:
 
 - **Ocultar las ventanas de Parla al compartir** (activada por defecto, solo
-  pantallas): tus mensajes y notificaciones quedan fuera al compartir una
-  pantalla. Parla nunca muestra sus propias ventanas en la pestaña **Ventana**.
+  pantallas): en macOS tus mensajes y notificaciones quedan fuera al compartir
+  una pantalla o una región. En Windows la opción no tiene efecto al compartir
+  una pantalla o una región, así que las ventanas de Parla se ven. Parla nunca
+  muestra sus propias ventanas en la pestaña **Ventana**.
 - **Mostrar el cursor** (activada por defecto): los demás ven tu puntero.
 
 Mientras compartes, una píldora arriba en la ventana de la llamada dice qué
 compartes, "Estás compartiendo Pantalla 1", con **Detener**. **Detener**, o
-**Compartir pantalla** en la barra de llamada, termina lo compartido.
+**Compartir pantalla** en la barra de llamada, termina lo compartido. Mientras
+nadie más comparte, la vista grande de la ventana de la llamada muestra además
+una vista previa pequeña y de baja frecuencia de lo que compartes, sacada de
+la misma captura. La vista previa se pausa cuando la pantalla o región
+compartida contiene la ventana de la llamada (en Windows, siempre que compartes
+una pantalla o región; en macOS, con **Ocultar las ventanas de Parla al
+compartir** desactivada), para que la ventana no se vea dentro de sí misma, y
+en Linux, donde el diálogo del sistema no dice qué elegiste.
 
 #### Compartir una región
 
 En la pestaña **Región**, elige la pantalla y pulsa **Seleccionar región**. El
 selector se cierra y esa pantalla se oscurece. Arrastra para dibujar un
-rectángulo; el hueco muestra lo que compartirás y su tamaño en puntos. Arrastra
+rectángulo; un marco de esquinas redondeadas muestra lo que compartirás y su tamaño en puntos. Arrastra
 dentro del rectángulo para moverlo y arrastra un tirador de sus bordes o
 esquinas para cambiar su tamaño. El puntero muestra una mano sobre el
 rectángulo y una flecha de cambio de tamaño sobre cada tirador. Con el teclado, las flechas mueven el
@@ -173,7 +188,7 @@ un píxel por punto (los bordes se cortan si es más grande que la vista). En la
 ventana de la llamada, **Pantalla completa** hace que la ventana de la llamada
 ocupe toda la pantalla; elígelo otra vez para salir.
 
-El selector muestra nombres, no vistas previas. No hay audio del sistema ni se
+No hay audio del sistema ni se
 puede elegir entre texto y movimiento: Parla comparte una pantalla, una región
 de una pantalla o una ventana, hasta 720p y 5 imágenes por segundo.
 
@@ -183,8 +198,10 @@ llamada real. Enviar tu cámara aún no se ha comprobado en una.
 ### Elegir y probar tus dispositivos
 
 Ajustes > Llamadas elige la cámara que envían tus llamadas (la predeterminada
-del sistema si no eliges una); una cámara nueva se aplica la próxima vez que se
-enciende. La misma página prueba tus dispositivos antes de una llamada:
+del sistema si no eliges una). Durante una llamada, la flecha junto al botón de la cámara
+muestra las cámaras conectadas, incluidas las que conectes con la lista abierta
+(macOS); al elegir una, tu vídeo cambia al instante y se recuerda para las
+siguientes llamadas. La misma página prueba tus dispositivos antes de una llamada:
 **Activar vista previa** muestra la cámara en la página, y **Probar
 micrófono** muestra el nivel de entrada del micrófono sin grabar nada. Ninguna
 de las dos empieza sola, y ambas se detienen al pulsar Detener, salir de la
@@ -211,9 +228,20 @@ compartir del propio sistema, donde eliges una pantalla o una ventana; Parla no
 tiene un selector propio allí, y compartir una región solo está disponible en
 macOS y Windows. Enviar tu cámara aún no está disponible en Linux. Mientras
 la biblioteca no llega, y si desactivas **Usar OpenH264 para el vídeo** en
-Ajustes > Llamadas, las llamadas son solo de audio en este equipo. Desactivarlo
-vale para la siguiente llamada a la que te unas, así que una llamada en curso no
-se corta; la biblioteca se borra la próxima vez que arranque Parla.
+Ajustes > Llamadas, Parla no descarga ni usa OpenH264, y el vídeo solo funciona
+si la tarjeta gráfica maneja H.264 mediante VA-API (más abajo); si no, las
+llamadas son solo de audio en este equipo. Desactivarlo vale para la siguiente
+llamada a la que te unas, así que una llamada en curso no se corta; la
+biblioteca se borra la próxima vez que arranque Parla.
+
+Cuando el controlador de la tarjeta gráfica admite H.264 mediante VA-API, Parla
+codifica en la tarjeta gráfica el vídeo que envías y decodifica el que recibes,
+lo que usa menos procesador. Codificar y decodificar se comprueban por separado,
+así que un controlador que solo hace una de las dos ayuda con esa, pero solo si
+OpenH264 aporta la otra (con OpenH264 desactivado, el vídeo necesita un
+controlador que haga las dos). Si la tarjeta
+gráfica no puede con una de ellas, o falla durante una llamada, Parla usa
+OpenH264 para esa tarea cuando está disponible.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 

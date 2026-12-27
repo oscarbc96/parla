@@ -9,22 +9,22 @@ Solo para bots; cada capacidad es independiente. Una persona nunca llama al
 lado de bot de estas rutas (`403`/`404`).
 
 - **Modales (`bot_modals`).** Un bot responde a un comando o a un handle de interacción
-  ([§9.9.2](/parla/es/docs/protocol/automation/#slash-commands), [§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)) con `POST /responses/{handle}` `{ mode: "modal", modal }`
+  ([§9.9.2](/es/docs/protocol/automation/#slash-commands), [§9.9.4](/es/docs/protocol/automation/#interactive-messages)) con `POST /responses/{handle}` `{ mode: "modal", modal }`
   donde `modal` es `{ title, fields, submit_label?, callback?,
 private_metadata? }`: `title` de 1 a 80 caracteres, `fields` como en los formularios
-  de [§9.11](/parla/es/docs/protocol/workflows/#workflows), `submit_label` como máximo 25, `callback` como máximo 100 y
+  de [§9.11](/es/docs/protocol/workflows/#workflows), `submit_label` como máximo 25, `callback` como máximo 100 y
   `private_metadata` como máximo 2000 caracteres (se devuelve al bot sin cambios).
   Una descripción inválida es `400` con `detail.field`. El servidor envía a la
-  persona que invoca el evento efímero `form_opened` ([§9.11](/parla/es/docs/protocol/workflows/#workflows)) con `source: {
+  persona que invoca el evento efímero `form_opened` ([§9.11](/es/docs/protocol/workflows/#workflows)) con `source: {
 kind: "bot", bot }` y un handle de un solo uso que caduca a los 10 minutos.
   Abrir un modal consume una respuesta del handle. `POST /forms/{handle}`
   valida `values` según las reglas de los campos y, si todo va bien, entrega al bot un
   evento `interaction` `{ interaction, kind: "modal_submit", user, form:
 { callback, private_metadata }, values, response, deadline }`, donde
-  `response` es un handle como en [§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages) (30 minutos, 5 respuestas), y responde `202`.
+  `response` es un handle como en [§9.9.4](/es/docs/protocol/automation/#interactive-messages) (30 minutos, 5 respuestas), y responde `202`.
 - **Bloques y controles en una vista (`app_view_actions`).** La descripción de un modal
   también puede llevar `blocks`: como máximo 50 de `section`, `context`, `divider`, una
-  imagen por dirección y `actions` ([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages), [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps)), con ids de control únicos en
+  imagen por dirección y `actions` ([§9.9.4](/es/docs/protocol/automation/#interactive-messages), [§9.9.8](/es/docs/protocol/automation/#messages-of-apps)), con ids de control únicos en
   la vista y como máximo 25 controles y 10 imágenes por dirección. Una vista solo de bloques
   puede dejar `fields` vacío. Los bloques están en los eventos `form_opened`,
   `form_updated` y `form_errors` (`blocks`), y una actualización los reemplaza.
@@ -32,14 +32,14 @@ kind: "bot", bot }` y un handle de un solo uso que caduca a los 10 minutos.
 min_length? }` (de 1 a 10, por defecto 1) en lugar de una lista de opciones (una lista,
   si se da, es una primera página); esto vale en una vista y en un mensaje (más abajo). Las imágenes de una vista se sirven con `GET
 /forms/{handle}/images/{n}` (para la persona a la que se abrió la vista; las
-  reglas de [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps): se obtienen cuando se piden, mediante el descargador de vistas previas, nunca al
+  reglas de [§9.9.8](/es/docs/protocol/automation/#messages-of-apps): se obtienen cuando se piden, mediante el descargador de vistas previas, nunca al
   abrir la vista).
 - **`view_action`.** `POST /forms/{handle}/actions/{action}` con `{ hash,
 value?, values? }`: la persona a la que se abrió la vista usó un control (cualquier
   otro llamante es `404`; una vista caducada o cerrada, `410`). `hash` debe ser el
   hash actual de la vista; si no, `409 conflict` y no se entrega nada; una
   vista que está bajo otra de su pila no acepta acciones (`409`). El valor se
-  comprueba como en un clic ([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)); un select con `options_query` acepta cualquier
+  comprueba como en un clic ([§9.9.4](/es/docs/protocol/automation/#interactive-messages)); un select con `options_query` acepta cualquier
   valor de 1 a 200 caracteres, un multiselect, valores distintos. Los clics se
   limitan a 10 en ráfaga y 1 por segundo por persona (`429`). La llamada
   responde `202 { interaction }` y entrega al bot `interaction` `{
@@ -53,7 +53,7 @@ query, hash }` para un select con `options_query`: `query` tiene al menos
   `min_length` y como máximo 200 caracteres (`400`), `action` nombra un select de
   ese tipo (`400`, desconocido `404`), `hash` es obligatorio (`400` cuando falta) y
   debe ser el actual (`409`). El
-  servidor envía a la primera suscripción activa del bot para `interaction` ([§9.9.3](/parla/es/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions),
+  servidor envía a la primera suscripción activa del bot para `interaction` ([§9.9.3](/es/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions),
   las mismas reglas de dirección y firma, un intento y sin reintentos) el cuerpo
   `{ id, type: "interaction", workspace, time, data: { type: "interaction",
 interaction, kind: "options_query", user, query, conversation?, form: {
@@ -66,7 +66,7 @@ value, label, description? }] }`: como máximo 100 opciones (las demás se corta
   `200`, con `options: []` y `error`: `timeout`, `unavailable` o
   `invalid_response`. Limitado a 10 en ráfaga y 5 por segundo por persona (`429`).
   `DELETE /forms/{handle}` entrega `{ kind: "modal_cancel", ... }` sin
-  `values`. Los errores de entrega son como en [§9.9.2](/parla/es/docs/protocol/automation/#slash-commands) (`503` cuando el bot no está
+  `values`. Los errores de entrega son como en [§9.9.2](/es/docs/protocol/automation/#slash-commands) (`503` cuando el bot no está
   escuchando; el formulario sigue abierto). El bot puede responder al handle de envío con
   `{ mode: "modal_errors", errors: { field: message } }`: el formulario se reabre para esa persona con el evento efímero `form_errors { form, errors, title, fields, submit_label, expires }`, donde `form` es un handle **nuevo** de un solo uso (el antiguo queda gastado), o con cualquier otro modo como antes. El handle solo responde al envío del que salió: después de que un `modal_update` reemplace esa vista, el mismo handle es `400` para `modal_errors`, así que una vista nunca tiene dos copias vivas.
 - **Opciones en un mensaje.** `POST /conversations/{c}/messages/{ts}/options`
@@ -117,7 +117,7 @@ modal }`, donde `view` puede omitirse cuando el handle responde a un
     y una vista que ya se envió cuenta en su pila hasta entonces.
 - **Vista de inicio (`bot_home`).** `PUT /bots/{id}/home` (una vista por defecto) y `PUT
 /bots/{id}/home/{user}` (la vista de una persona) con `{ content }` (contenido
-  enriquecido con `actions`, [§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text), [§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages); como máximo 64 KiB) por el propio bot o
+  enriquecido con `actions`, [§8.7](/es/docs/protocol/conversations-and-messages/#rich-text), [§9.9.4](/es/docs/protocol/automation/#interactive-messages); como máximo 64 KiB) por el propio bot o
   su propietario (ámbito `write`); `204`. `GET /bots/{id}/home` devuelve `{ bot,
 content, updated }` para quien llama (su propia vista, si no la por defecto, si no
   `404`) y envía al bot el evento efímero `home_opened { user }`
@@ -139,8 +139,8 @@ kind, name, description }] }`). El evento `shortcuts_changed` (al
   y `message_ts` y quien lo invoca debe poder leer ese mensaje (`404`
   en caso contrario); el evento lleva entonces el mensaje tal como el bot puede verlo solo
   cuando el bot es miembro de la conversación; si no, solo `{ ts }`.
-  Las invocaciones se limitan como los clics ([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)).
-- Eliminar un bot ([§9.9.1](/parla/es/docs/protocol/automation/#bots)) elimina sus atajos, sus vistas de inicio y sus modales abiertos.
+  Las invocaciones se limitan como los clics ([§9.9.4](/es/docs/protocol/automation/#interactive-messages)).
+- Eliminar un bot ([§9.9.1](/es/docs/protocol/automation/#bots)) elimina sus atajos, sus vistas de inicio y sus modales abiertos.
 
 ## 9.13 Integraciones instalables (`integrations`) [#installable-integrations]
 
@@ -157,7 +157,7 @@ solicitud que muestra (cliente, redirección, ámbitos, state, challenge): `allo
 responden `400`.
 
 Un programa de terceros que actúa como un bot en un espacio de trabajo, instalado mediante
-un consentimiento OAuth. El flujo del cliente propio ([§5.3](/parla/es/docs/protocol/authentication/#scopes)) no cambia.
+un consentimiento OAuth. El flujo del cliente propio ([§5.3](/es/docs/protocol/authentication/#scopes)) no cambia.
 
 - **Registro.** `POST /integrations/clients` `{ name, description?,
 redirect_uris, scopes }` (administradores del espacio de trabajo; `201`) devuelve `{ id,
@@ -169,19 +169,19 @@ name, description, redirect_uris, scopes, created, client_secret }`; `id`
   servidor lo permite) y cada una se compara **exactamente**. `scopes` salen de la
   lista de abajo. `GET /integrations/clients`, `DELETE /integrations/clients/{id}`
   (la desinstala primero, `204`). Como máximo 20 clientes por espacio de trabajo.
-- **Ámbitos.** Los ámbitos con nombre de [§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes) solamente (cualquier otro nombre es `400`);
+- **Ámbitos.** Los ámbitos con nombre de [§5.3.1](/es/docs/protocol/authentication/#named-scopes) solamente (cualquier otro nombre es `400`);
   `admin` nunca se ofrece. La
   página de consentimiento y la lista de clientes (`scope_descriptions`: `{ scope: { en, es,
 ca } }`) dan a cada ámbito una descripción llana de una línea en los tres idiomas
-  del servidor. `PATCH /integrations/clients/{id}` los reduce ([§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes)).
-- **Consentimiento.** El endpoint de autorización `GET /oauth/authorize` ([§5.3](/parla/es/docs/protocol/authentication/#scopes)) toma
+  del servidor. `PATCH /integrations/clients/{id}` los reduce ([§5.3.1](/es/docs/protocol/authentication/#named-scopes)).
+- **Consentimiento.** El endpoint de autorización `GET /oauth/authorize` ([§5.3](/es/docs/protocol/authentication/#scopes)) toma
   `client_id` de una integración, un `redirect_uri` registrado exactamente,
   `state` (obligatorio), PKCE `S256` (obligatorio) y `scope` (un subconjunto de los
   ámbitos del cliente; vacío significa todos). Tras iniciar sesión, la persona ve una
   página de consentimiento que nombra la integración, el espacio de trabajo y cada ámbito con
   palabras, con un formulario protegido por el token CSRF de la sesión (un POST sin él
   se rechaza). La aprueba un administrador del espacio de trabajo, o cualquier miembro cuando
-  el permiso `install_integrations` ([§11](/parla/es/docs/protocol/administration/), por defecto `admins`) es `members`;
+  el permiso `install_integrations` ([§11](/es/docs/protocol/administration/), por defecto `admins`) es `members`;
   quien no puede ve la negativa y la redirección lleva `error=access_denied`.
   La aprobación redirige con `code`, `state` e `iss`; la denegación, con
   `error=access_denied`.
@@ -198,9 +198,9 @@ access_token, token_type: "Bearer", scope, workspace, bot, installation }`
 - **Gestión.** `GET /integrations` lista `{ items: [{ id, client, name, bot,
 scopes, installed_by, created }] }` para los administradores (un miembro ve
   las que instaló); `DELETE /integrations/{id}` (`204`, administradores y
-  el instalador) revoca el token y elimina el bot como en [§9.9.1](/parla/es/docs/protocol/automation/#bots) con sus
+  el instalador) revoca el token y elimina el bot como en [§9.9.1](/es/docs/protocol/automation/#bots) con sus
   comandos, atajos y suscripciones. Un bot instalado así no tiene otros
-  tokens; si el propietario del bot se marcha, se revoca como en [§9.9.1](/parla/es/docs/protocol/automation/#bots).
+  tokens; si el propietario del bot se marcha, se revoca como en [§9.9.1](/es/docs/protocol/automation/#bots).
 - **Solicitudes de app.** Cuando `install_integrations` no es `members`, un miembro (no
   un invitado) que no puede instalar puede pedirlo: `POST /integrations/requests` con
   `{ client, scopes?, reason? }` (`scopes` dentro de los del cliente, por defecto todos
@@ -213,23 +213,23 @@ client_name, reason, scopes, state: "pending", created }`; `409` cuando
   `POST /integrations/requests/{id}/approve` (`{ scopes? }`, un subconjunto de los
   solicitados: "o menos") instala la integración para quien la pidió con
   esos ámbitos (el bot es propiedad de quien la pidió) y responde a la solicitud con
-  `installation`; quien la pidió completa entonces la página de consentimiento de la app ([§9.13](/parla/es/docs/protocol/apps/#installable-integrations)
+  `installation`; quien la pidió completa entonces la página de consentimiento de la app ([§9.13](/es/docs/protocol/apps/#installable-integrations)
   Consentimiento), que está abierta para él porque tiene la instalación, y
   no puede ampliar los ámbitos. `POST /integrations/requests/{id}/deny` toma `{
 note? }`. Decidir es cosa de los administradores (`403` en caso contrario, `409` cuando ya se
   decidió). Los administradores reciben `integration_request_added { id }` y quien la pidió y
   los administradores reciben `integration_request_decided { id, state }` (duradero, para esos
   usuarios).
-- **Apps que actúan en nombre de un miembro (`app_user_tokens`, [§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)).** Ver abajo.
-- **Límites de una integración.** Es un bot ([§9.9.1](/parla/es/docs/protocol/automation/#bots)): lee solo
+- **Apps que actúan en nombre de un miembro (`app_user_tokens`, [§9.13a](/es/docs/protocol/apps/#apps-acting-for-a-member)).** Ver abajo.
+- **Límites de una integración.** Es un bot ([§9.9.1](/es/docs/protocol/automation/#bots)): lee solo
   las conversaciones de las que es miembro, su token lleva solo los ámbitos concedidos
   y nunca `admin`, y una llamada fuera de ellos es `403` con `detail.scope`.
 
 ## 9.13a Apps que actúan en nombre de un miembro (`app_user_tokens`) [#apps-acting-for-a-member]
 
-Una app (un cliente de integración, [§9.13](/parla/es/docs/protocol/apps/#installable-integrations)) puede pedir a un miembro un token con ámbito de usuario
+Una app (un cliente de integración, [§9.13](/es/docs/protocol/apps/#installable-integrations)) puede pedir a un miembro un token con ámbito de usuario
 que le permita actuar en su nombre, mediante el mismo flujo de código que el inicio de sesión
-([§5.1](/parla/es/docs/protocol/authentication/#flow)) y que la instalación en [§9.13](/parla/es/docs/protocol/apps/#installable-integrations).
+([§5.1](/es/docs/protocol/authentication/#flow)) y que la instalación en [§9.13](/es/docs/protocol/apps/#installable-integrations).
 
 - **Ámbitos.** Un cliente registra `user_scopes` (con `POST
 /integrations/clients`; `scopes` puede entonces quedar vacío, pero no ambos) de este
@@ -242,10 +242,10 @@ que le permita actuar en su nombre, mediante el mismo flujo de código que el in
   del cliente, separados por espacios) en lugar de `scope`; ambos a la vez, un ámbito desconocido o
   no registrado, o una petición del cliente de escritorio redirigen con
   `error=invalid_scope`. La dirección de redirección se compara exactamente con una
-  registrada; state y PKCE `S256` son obligatorios como en [§9.13](/parla/es/docs/protocol/apps/#installable-integrations). Tras iniciar sesión, el
+  registrada; state y PKCE `S256` son obligatorios como en [§9.13](/es/docs/protocol/apps/#installable-integrations). Tras iniciar sesión, el
   miembro ve una página que nombra la app, el espacio de trabajo y cada ámbito con palabras
   (el espacio de trabajo debe ser uno en el que esté), y `allow` o `deny`, con las
-  protecciones de CSRF y de resumen de la solicitud de [§9.13](/parla/es/docs/protocol/apps/#installable-integrations). Un miembro de otro espacio de trabajo, un
+  protecciones de CSRF y de resumen de la solicitud de [§9.13](/es/docs/protocol/apps/#installable-integrations). Un miembro de otro espacio de trabajo, un
   espacio de trabajo que desactivó las concesiones o una app que no está aprobada cuando
   la aprobación es obligatoria reciben `error=access_denied`.
 - **Intercambio.** `POST /oauth/token` con `grant_type=authorization_code`,
@@ -293,7 +293,7 @@ workspace, client, app, scopes, created, last_used }`; `DELETE
 client=&user=&limit=&cursor=` y `DELETE /workspaces/{w}/app-grants/{id}` son
   para los administradores del espacio de trabajo (`404` para una concesión de otro espacio de trabajo). El miembro
   recibe el evento duradero `app_grant_revoked { id, client, user, by }`.
-  Las concesiones y las revocaciones están en el registro de integraciones ([§9.62](/parla/es/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)).
+  Las concesiones y las revocaciones están en el registro de integraciones ([§9.62](/es/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)).
 - **Ajuste y aprobación.** El ajuste del espacio de trabajo `app_user_tokens` es
   `members` (por defecto: cualquier miembro puede conceder), `approved` (solo apps que un administrador
   aprobó) u `off`. `PUT /integrations/clients/{id}/approval` `{ approved }`

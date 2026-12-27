@@ -1,12 +1,4 @@
-import {
-  copyFile,
-  cp,
-  glob,
-  mkdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { copyFile, glob, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +8,7 @@ import fumadocs from "@fumadocs/astro";
 import tailwindcss from "@tailwindcss/vite";
 import i18nConfig from "./src/i18n/config.json" with { type: "json" };
 import { allCollections, loadVersions } from "./src/lib/docs-versions.ts";
+import { legacyBaseLinks } from "./src/lib/legacy-base-links.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 /** One Fumadocs collection for the working docs and one per frozen snapshot of a section. */
@@ -64,18 +57,6 @@ async function copyActionsSnapshot() {
   await writeFile(actionsTarget, "[]\n", "utf8");
 }
 
-/** Gives the link checker a view where the /parla base path maps to the build output. */
-async function prepareLinkinator({ dir: built }) {
-  // Test builds write elsewhere (for example dist-tests/); only the real one is link-checked.
-  if (fileURLToPath(built).replace(/\/$/, "") !== resolve(root, "dist")) return;
-  const dir = resolve(root, ".linkinator");
-  const output = resolve(root, "dist");
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
-  await cp(output, resolve(dir, "dist"), { recursive: true });
-  await cp(output, resolve(dir, "parla"), { recursive: true });
-}
-
 /**
  * The Fumadocs integration injects a view-transition script on every page, even
  * those with no island and no client router. Drop it from pages that hydrate
@@ -116,15 +97,14 @@ function settingsSchema() {
         await copySettingsSchema();
         await copyActionsSnapshot();
       },
-      "astro:build:done": prepareLinkinator,
     },
   };
 }
 
 export default defineConfig({
   output: "static",
-  site: "https://oscarbc96.github.io",
-  base: "/parla",
+  site: "https://justparla.com",
+  base: "/",
   trailingSlash: "always",
   build: { inlineStylesheets: "auto" },
   i18n: {
@@ -138,6 +118,7 @@ export default defineConfig({
       collections: docsCollections,
       components: "./src/components/mdx.tsx",
       includeProcessedMarkdown: true,
+      mdastPlugins: [legacyBaseLinks],
     }),
     settingsSchema(),
     stripIdlePageScript(),

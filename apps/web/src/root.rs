@@ -188,6 +188,7 @@ impl WebRoot {
             name: components::sign_in::SignIn::provider_name(&*sign_in),
             description: components::sign_in::SignIn::provider_description(&*sign_in),
             capabilities: &[Capability::Messages],
+            logo: components::sign_in::SignIn::provider_logo(&*sign_in),
         };
         let onboarding = cx.new(|cx| Onboarding::new(vec![provider], screen, cx));
         Self {

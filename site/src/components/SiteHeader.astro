@@ -65,7 +65,6 @@ const groups = [
     >
     <nav class="site-desktop-only flex flex-wrap items-center gap-0.5" aria-label={ui.nav.main}>
       <a class={link} href={localePath(locale, "/docs/")} aria-current={section === "docs" ? "page" : undefined}>{ui.nav.docs}</a>
-      <a class={link} href={downloads} aria-current={section === "downloads" ? "page" : undefined}>{ui.nav.download}</a>
       <a class={link} href={localePath(locale, "/changelog/")} aria-current={section === "changelog" ? "page" : undefined}>{ui.nav.changelog}</a>
     </nav>
     <div class="ml-auto flex items-center gap-1.5">
@@ -78,6 +77,9 @@ const groups = [
       </a>
       <LanguagePicker locale={locale} path={path} class="site-desktop-only" />
       <ThemeSwitch locale={locale} class="site-desktop-only" />
+      <a class="site-desktop-only btn btn-primary btn-sm" href={downloads} aria-current={section === "downloads" ? "page" : undefined}>
+        <Download size={14} aria-hidden="true" />{ui.nav.downloadButton}
+      </a>
       <a class="site-mobile-only site-get btn btn-primary btn-sm" href={downloads} data-get-parla {...platformHrefs}>
         <Download size={14} aria-hidden="true" />{ui.nav.getParla}
       </a>

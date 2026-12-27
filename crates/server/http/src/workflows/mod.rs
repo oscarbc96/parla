@@ -365,14 +365,7 @@ async fn exec(st: &Arc<AppState>, org: &Org, c: &mut RunCtx, step: &Value, ty: &
                 .commit(org, move |s| {
                     let (_, content) = sql(s).document_template(&w, &o, &tpl)?;
                     let d = sql(s).create_document(&w, &o, &title, Some(content), None)?;
-                    Ok(store::Committed {
-                        value: (),
-                        events: d.events,
-                        replayed: d.replayed,
-                        job_armed: d.job_armed,
-                        ended_access: d.ended_access,
-                        audience: d.audience,
-                    })
+                    Ok(d.map(|_| ()))
                 })
                 .await;
             match r {
@@ -406,14 +399,7 @@ async fn exec(st: &Arc<AppState>, org: &Org, c: &mut RunCtx, step: &Value, ty: &
                 .commit(org, move |s| {
                     let r =
                         sql(s).create_list_row_by(&w, &o, &list, &cells, Some((&wfid, depth)))?;
-                    Ok(store::Committed {
-                        value: (),
-                        events: r.events,
-                        replayed: r.replayed,
-                        job_armed: r.job_armed,
-                        ended_access: r.ended_access,
-                        audience: r.audience,
-                    })
+                    Ok(r.map(|_| ()))
                 })
                 .await;
             match r {

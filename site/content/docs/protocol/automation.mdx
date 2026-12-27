@@ -12,14 +12,14 @@ person.
 ## 9.9.1 Bots (`bots`) [#bots]
 
 - **Bot.** `{ id, handle, display_name, description, avatar_url?, owner,
-created, deactivated }`. The bot is also a member ([§7.1](/parla/docs/protocol/workspace/#objects)) with `is_bot`
+created, deactivated }`. The bot is also a member ([§7.1](/docs/protocol/workspace/#objects)) with `is_bot`
   true, so every place that shows people shows it. `handle` follows the user
   handle rules; `description` is at most 300 characters; `avatar_file` is the
   id of an uploaded image the creator owns.
 - **Creating.** `POST /bots` with `{ handle, display_name, description?,
 avatar_file? }` returns `201` with the bot. Workspace owners and admins may
   create bots; a plain member may when the workspace permission
-  `create_bots` ([§11](/parla/docs/protocol/administration/)) is `members` (default `admins`; `403 forbidden`,
+  `create_bots` ([§11](/docs/protocol/administration/)) is `members` (default `admins`; `403 forbidden`,
   `detail.policy` `create_bots` otherwise; also in `policies.can`). Guests and bots may
   not. A taken handle is `409 conflict`. At most 100 live bots per workspace
   (`413 too_large`).
@@ -33,9 +33,9 @@ avatar_file? }` returns `201` with the bot. Workspace owners and admins may
   and the member becomes deactivated (`member_updated`). Its old messages
   keep its name.
 - **Tokens.** A bot authenticates with its own tokens, which are personal
-  access tokens ([§5.5.1](/parla/docs/protocol/authentication/#personal-access-tokens)) owned by the bot: `POST /bots/{id}/tokens` with `{
+  access tokens ([§5.5.1](/docs/protocol/authentication/#personal-access-tokens)) owned by the bot: `POST /bots/{id}/tokens` with `{
 name, scopes?, expires_in_s? }` (without `scopes`: every named scope of
-  [§5.3.1](/parla/docs/protocol/authentication/#named-scopes) except `users_email_read`, `files_write`, `usergroups_write`,
+  [§5.3.1](/docs/protocol/authentication/#named-scopes) except `users_email_read`, `files_write`, `usergroups_write`,
   `commands` and `subscriptions`) returns `201`
   with the token, shown once and stored only as a hash. `GET
 /bots/{id}/tokens` lists them without secrets, `DELETE
@@ -63,14 +63,14 @@ true`). An admin can `POST /bots/{id}/takeover` (`200`, the bot): the admin
   webhooks or tokens through `/me`, and never counts as the recipient of
   `@channel`, `@here` and `@everyone` mentions: it gets no mention counts
   from them (a `user` inline naming it still counts). A person adds a bot to a
-  conversation with the normal member calls ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)); a bot may join a public
+  conversation with the normal member calls ([§8.6](/docs/protocol/conversations-and-messages/#managing-conversations)); a bot may join a public
   channel itself.
-- **Scopes.** The named scopes of [§5.3.1](/parla/docs/protocol/authentication/#named-scopes); omitted, a token gets the default
+- **Scopes.** The named scopes of [§5.3.1](/docs/protocol/authentication/#named-scopes); omitted, a token gets the default
   set above (Tokens). `commands` (register and remove commands, answer
   invocations through a response handle) and `subscriptions` (manage event
   subscriptions) are never in the default; they are asked for by name, and
   `admin` covers them. A call outside the
-  token's scopes is `403` with `detail.scope`. Rate limits ([§6.7](/parla/docs/protocol/conventions/#rate-limits)) apply per
+  token's scopes is `403` with `detail.scope`. Rate limits ([§6.7](/docs/protocol/conventions/#rate-limits)) apply per
   principal, so each bot has its own bucket.
 
 ## 9.9.2 Slash commands (`commands`) [#slash-commands]
@@ -111,7 +111,7 @@ built-in whose rule is broken answers `400` with the usage; a built-in the
 caller lacks the right for answers `403` as the underlying call would.
 
 - **Commands of a bot.** The server creates an invocation and delivers
-  `command_invoked` to the bot ([§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)): `{ invocation, command, text,
+  `command_invoked` to the bot ([§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)): `{ invocation, command, text,
 conversation, thread_ts?, user, response, deadline }`. `response` is a
   short-lived response handle (an unguessable string) and `deadline` the time
   it expires, 30 minutes after the call. The call answers `202 { invocation,
@@ -124,7 +124,7 @@ deadline }`. When the bot has neither a connected socket nor an active
   it: the ephemeral event `ephemeral_message`, never stored, replayed or
   searchable), `in_channel` (a normal message from the bot in the
   invocation's conversation or thread) or `update` (interaction handles only,
-  [§9.9.4](/parla/docs/protocol/automation/#interactive-messages)). `in_channel` works where the person who invoked the command is, even
+  [§9.9.4](/docs/protocol/automation/#interactive-messages)). `in_channel` works where the person who invoked the command is, even
   when the bot is not a member of the conversation (the invoker's presence is
   the authority; the bot does not become a member): it is refused (`403` or
   `404` as for the invoker) once the invoker has lost access to the
@@ -138,7 +138,7 @@ thread_ts?, bot, text, content? }`.
 
 A bot learns what happens in two ways, which it may combine.
 
-1. **Its own socket.** The bot opens the normal event socket ([§10](/parla/docs/protocol/realtime/)) with its
+1. **Its own socket.** The bot opens the normal event socket ([§10](/docs/protocol/realtime/)) with its
    token. It receives the durable events of the conversations it is a member
    of (as any member), and the ephemeral events `command_invoked` and
    `interaction` addressed to it. Ephemeral events have no `seq`, are not
@@ -151,13 +151,13 @@ A bot learns what happens in two ways, which it may combine.
      cannot loop on each other by default. `events` is a non-empty set
      of `message_posted`, `message_updated`, `message_deleted`,
      `reaction_changed`, `command_invoked`, `interaction` and the events of
-     [§9.9.6](/parla/docs/protocol/automation/#more-events-for-subscriptions); the first four are
+     [§9.9.6](/docs/protocol/automation/#more-events-for-subscriptions); the first four are
      delivered only for conversations the bot is a member of, and never for
      the bot's own actions. At most 5 subscriptions per bot. `url` is an
      absolute `http` or `https` URL of at most 2048 characters without
      credentials.
    - **Address rules.** Every connection goes through the guarded fetcher of
-     [§15](/parla/docs/protocol/security/#security-considerations): names are resolved by the server, private, loopback, link-local and
+     [§15](/docs/protocol/security/#security-considerations): names are resolved by the server, private, loopback, link-local and
      the server's own addresses are refused (deliveries have their own
      allow list, empty by default, separate from the one of link previews),
      only `https` is used, redirects are never followed (a `3xx` answer is a failure),
@@ -209,7 +209,7 @@ application/json` and the body `{ "id": "<delivery id>", "type":
 
 ## 9.9.4 Interactive messages (`interactive`) [#interactive-messages]
 
-- **Blocks.** Rich text ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)) gains the block `actions`: `{ "type":
+- **Blocks.** Rich text ([§8.7](/docs/protocol/conversations-and-messages/#rich-text)) gains the block `actions`: `{ "type":
 "actions", "elements": [Element] }`, where an element is a `button` `{ id,
 label, value?, style?, confirm? }` (`style` `primary` or `danger`) or a
   `select` `{ id, placeholder?, options: [{ value, label }], confirm? }`
@@ -241,7 +241,7 @@ options (1 to 10), initial? (one offered value) }`; `overflow` (the "more"
     mainstream team chat product allows (an overflow menu holds 2 to 5 options,
     radio buttons and checkboxes at most 10); a date has no time zone and a time
     has no date, the client shows them in the person's own settings.
-- **Who may post them.** Only bots, and incoming webhooks ([§5.5.2](/parla/docs/protocol/authentication/#webhook-administration)), may post a
+- **Who may post them.** Only bots, and incoming webhooks ([§5.5.2](/docs/protocol/authentication/#webhook-administration)), may post a
   message with an `actions` block, or edit one in. For anyone else it is `403
 forbidden`. A bot may only edit its own messages. A message with actions
   also carries a plain `text`, shown by clients that do not render controls.
@@ -266,7 +266,7 @@ forbidden`. A bot may only edit its own messages. A message with actions
 action: { id, kind, value, values? }, response, deadline }` (`kind` is the
   control's `type`; `values` is set for the multiple-choice kinds and then
   `value` is empty); `response` is a handle
-  as in [§9.9.2](/parla/docs/protocol/automation/#slash-commands), valid 30 minutes and for at most 5 responses. A message from a
+  as in [§9.9.2](/docs/protocol/automation/#slash-commands), valid 30 minutes and for at most 5 responses. A message from a
   webhook has no bot to answer: `422 unsupported`. A bot with no socket and
   no subscription for `interaction` is `503 unavailable`.
 - **Answering.** Through `POST /responses/{handle}`: `ephemeral` (to the user
@@ -302,12 +302,12 @@ created_by, created }`. `phrase` is 1 to 100 characters, case-insensitive
 
 ## 9.9.6 More events for subscriptions (`event_subscriptions`) [#more-events-for-subscriptions]
 
-Besides the events of [§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions) a subscription may ask for the events below.
+Besides the events of [§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions) a subscription may ask for the events below.
 Each is delivered as `{ id, type, workspace, time, data }` with `data.type`
 the event type; `data` holds ids and short names only (read the rest through
-the API). Subscribing needs the read scope in the second column ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes);
+the API). Subscribing needs the read scope in the second column ([§5.3.1](/docs/protocol/authentication/#named-scopes);
 `admin` covers every scope), else `403 forbidden` with `detail.scope`; the
-events of [§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions) need `history_read` (`message_posted`, `message_updated`,
+events of [§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions) need `history_read` (`message_posted`, `message_updated`,
 `message_deleted`) and `reactions_read` (`reaction_changed`), the command
 events `commands`. `file_shared` needs `files_write` and `link_shared`
 `chat_write`.
@@ -334,7 +334,7 @@ stops receiving those events. The app's own lifecycle events
 | `home_opened`                                      | subscriptions   | `user` (someone opened the app's home view)                                                                                                                           |
 | `app_uninstalled`                                  | subscriptions   | `app` (the bot id; delivered to that app only)                                                                                                                        |
 | `tokens_revoked`                                   | subscriptions   | `tokens` (ids; delivered to that app only)                                                                                                                            |
-| `link_shared`                                      | chat_write      | `conversation`, `message_ts`, `user`, `links` ([§9.9.7](/parla/docs/protocol/automation/#link-unfurling)); `edited: true` when an edit added the link                 |
+| `link_shared`                                      | chat_write      | `conversation`, `message_ts`, `user`, `links` ([§9.9.7](/docs/protocol/automation/#link-unfurling)); `edited: true` when an edit added the link                       |
 
 An event reaches a subscription only when the app's bot user could see what
 it is about. What happens inside a conversation (members and their changes,
@@ -358,7 +358,7 @@ announced or carried, so an edit that takes a link away and puts it back
 announces nothing again.
 `app_uninstalled` is the last delivery of an uninstalled integration: its
 subscription stays until it is sent or its attempts run out, then goes. All
-deliveries use the queue, retries, signing and budgets of [§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+deliveries use the queue, retries, signing and budgets of [§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
 
 ## 9.9.7 Link unfurling (`bots`) [#link-unfurling]
 
@@ -385,22 +385,22 @@ text?, image_url?, image_file? }] }` (1 to 5; scope `write`; rate limited)
   otherwise). The fields are plain text and nothing else: `title` up to 120
   characters, `text` up to 500, with at least one of them; no HTML or markup
   is read and the card's `site` is the app's name. An image is named by
-  `image_url` (fetched by the server through the guarded fetcher of [§15](/parla/docs/protocol/security/#security-considerations) under
+  `image_url` (fetched by the server through the guarded fetcher of [§15](/docs/protocol/security/#security-considerations) under
   the link-preview rules and allow list) or by `image_file` (an image the app
   uploaded, PNG, JPEG, GIF or WebP up to the preview image size); either is
   stored by the server and served from its own origin like preview images.
   The card replaces the server-made one for that link, a later server fetch
   does not bring it back, and it is removed with the link when the message is
   edited. The message author and admins remove cards as for any preview
-  ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)); once removed the app cannot put a card back (`409 conflict`), and
+  ([§8.7](/docs/protocol/conversations-and-messages/#rich-text)); once removed the app cannot put a card back (`409 conflict`), and
   another app's card is not replaced (`409`). Observers get `message_updated`.
 
 ## 9.9.8 Messages of apps (`app_message_blocks`) [#messages-of-apps]
 
-What a bot or an incoming webhook ([§5.5.2](/parla/docs/protocol/authentication/#webhook-administration)) may put in a message beyond text.
+What a bot or an incoming webhook ([§5.5.2](/docs/protocol/authentication/#webhook-administration)) may put in a message beyond text.
 Everything here is for apps only: a person gets `403 forbidden`, and the same
 rules hold for a bot post, a webhook post, an edit a bot makes of its own
-message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol/workflows/#workflows)).
+message and the `send_message` step of a workflow ([§9.11](/docs/protocol/workflows/#workflows)).
 
 - **Name and icon of one message.** The post body (`POST .../messages`, or a
   webhook post) may carry `display_name` (1 to 100 characters without control
@@ -411,7 +411,7 @@ message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol
   wire carries `app_override: { app: true, display_name?, icon_emoji? }`: `app`
   is always `true`, and a client must show such a message as coming from an app
   (for example with an app badge), whatever name it carries. A workspace may
-  forbid it with the setting `app_name_override` (default true; [§11](/parla/docs/protocol/administration/)): while
+  forbid it with the setting `app_name_override` (default true; [§11](/docs/protocol/administration/)): while
   false a post that names either field is `403`, `detail.policy`
   `app_name_override`. A message without either has no `app_override`. A
   `display_name` may not equal (case and white space folded) the display or
@@ -420,7 +420,7 @@ message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol
 - **`section`.** `{ type: "section", text?, fields?, accessory? }` with
   `text` 1 to 3000 characters, `fields` 1 to 10 of `{ text }` (1 to 200
   characters) and at least one of the two. `accessory` is one element: an
-  image by address (below) or a control of [§9.9.4](/parla/docs/protocol/automation/#interactive-messages) (a button, a select ...)
+  image by address (below) or a control of [§9.9.4](/docs/protocol/automation/#interactive-messages) (a button, a select ...)
   with an `id` that is unique within the message; a click on it is delivered
   exactly like a click on a control of an `actions` block.
 - **`context`.** `{ type: "context", elements }` with 1 to 10 elements, each
@@ -428,7 +428,7 @@ message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol
 - **Image by address.** `{ type: "image", url, alt? }` (also as a section
   accessory and as a context element): `url` is an `http` or `https` address
   of at most 2000 characters without credentials, `alt` at most 200. An image
-  that names a file (`file`) is the existing block of [§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text). The server never
+  that names a file (`file`) is the existing block of [§8.7](/docs/protocol/conversations-and-messages/#rich-text). The server never
   fetches the address when the message is posted. A client asks for the `n`th
   image of a message (counting image blocks, section accessories and context
   images in document order, from 0) with `GET
@@ -450,16 +450,16 @@ message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol
   is saved. Search and notifications use the text of sections and contexts.
 - **Formatted text.** The `text` of a `section`, of a section field and of a
   `context` text element is a plain string as before, or a list of inlines
-  ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text): `text` with styles, `link`, `user`, `conversation`, `user_group`,
+  ([§8.7](/docs/protocol/conversations-and-messages/#rich-text): `text` with styles, `link`, `user`, `conversation`, `user_group`,
   `broadcast`, `emoji`, `date`, `line_break`) checked like the text of a
   message (at most 100 inlines; links `http`, `https` or `mailto`; the plain
   form obeys the character limit of the element; unknown inlines are `400`).
   Mentions in such text count like mentions in a paragraph: people, groups and
   the broadcasts `@here`, `@channel` and `@everyone` notify under the rules of
-  [§8.8](/parla/docs/protocol/conversations-and-messages/) and the policy `use_broadcast`, including the channel setting
+  [§8.8](/docs/protocol/conversations-and-messages/) and the policy `use_broadcast`, including the channel setting
   `broadcast` (`403` when the app may not use them there).
 - **Metadata.** The post body of an app (`POST .../messages`) or of an
-  incoming webhook ([§5.5.2](/parla/docs/protocol/authentication/#webhook-administration)) may carry `metadata: { event_type, payload }`:
+  incoming webhook ([§5.5.2](/docs/protocol/authentication/#webhook-administration)) may carry `metadata: { event_type, payload }`:
   `event_type` is 1 to 64 characters of
   `a-z`, `0-9`, `_`, `.` and `-`, `payload` a JSON object of at most 8 KiB
   (`400` otherwise; `403` for a person). It is stored with the message. The
@@ -468,7 +468,7 @@ message and the `send_message` step of a workflow ([§9.11](/parla/docs/protocol
   the message, history, threads and in the `message` of the events delivered
   to its subscriptions. A person's client never gets the field, whether a bot
   or a webhook wrote the message. The
-  subscription event `message_metadata_posted` (scope `history_read`, [§9.9.6](/parla/docs/protocol/automation/#more-events-for-subscriptions)
+  subscription event `message_metadata_posted` (scope `history_read`, [§9.9.6](/docs/protocol/automation/#more-events-for-subscriptions)
   rules: the app's bot must be in the conversation, bot-written messages need
   `include_bots`) is delivered when a message with metadata is posted:
   `{ type, conversation, ts, user, thread_root, event_type, payload }`.

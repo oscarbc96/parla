@@ -120,7 +120,6 @@ kind-run = Ejecución de workflow
 kind-file = Archivo
 kind-gist = Gist
 preview = Vista previa
-open-panel = Abrir el panel de la PR
 open-in-browser = Abrir en el navegador
 retry = Reintentar
 state-open = Abierta

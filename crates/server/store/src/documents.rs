@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::clock::new_id;
 use super::content::validate_document;
+use super::cursor;
 use super::document_merge as merge;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -601,17 +602,6 @@ fn access_json(conn: &Connection, d: &DocRow) -> Result<Value> {
 /// Most named editors of one channel document.
 pub const MAX_EDITORS: usize = 100;
 
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    let b: Option<Vec<u8>> = (0..s.len() / 2)
-        .map(|k| u8::from_str_radix(s.get(2 * k..2 * k + 2)?, 16).ok())
-        .collect();
-    String::from_utf8(b?).ok()
-}
-
 /// A page of document ids and the cursor of the next page.
 fn page_of(
     conn: &Connection,
@@ -624,7 +614,7 @@ fn page_of(
     let mut args = args;
     let mut sql = format!("SELECT {COLS} FROM documents d WHERE {sql_where}");
     if let Some(c) = cursor {
-        let raw = unhex(c).ok_or_else(|| bad("cursor is not valid"))?;
+        let raw = cursor::decode(c).ok_or_else(|| bad("cursor is not valid"))?;
         let (upd, id) = raw
             .split_once('|')
             .ok_or_else(|| bad("cursor is not valid"))?;
@@ -644,7 +634,8 @@ fn page_of(
         .collect::<std::result::Result<_, _>>()?;
     let next = if rows.len() > n {
         rows.truncate(n);
-        rows.last().map(|d| hex(&format!("{}|{}", d.updated, d.id)))
+        rows.last()
+            .map(|d| cursor::encode(&format!("{}|{}", d.updated, d.id)))
     } else {
         None
     };

@@ -244,6 +244,8 @@ fn doctor_warns_when_migrations_are_pending_and_fails_on_a_newer_database() {
     let db = data.join("org.db");
     let c = rusqlite::Connection::open(&db).unwrap();
     c.execute("UPDATE schema_meta SET version = 0", []).unwrap();
+    // Versions are tracked one by one, so forget them.
+    c.execute("DELETE FROM schema_applied", []).unwrap();
     drop(c);
     let r = run_env(d.path(), &["doctor"], &env);
     assert_eq!(r.code, 0);
@@ -285,7 +287,7 @@ fn migrate_check_reports_and_migrate_applies() {
     // Pretend an older schema: pending, and `serve --no-migrate` refuses.
     let c = rusqlite::Connection::open(data.join("org.db")).unwrap();
     c.execute("UPDATE schema_meta SET version = 0", []).unwrap();
-    // Versions are tracked one by one: forget them as well.
+    // Versions are tracked one by one, so forget them.
     c.execute("DELETE FROM schema_applied", []).unwrap();
     drop(c);
     assert_eq!(run_env(d.path(), &["migrate", "--check"], &env).code, 4);
@@ -299,6 +301,24 @@ fn migrate_check_reports_and_migrate_applies() {
     drop(c);
     assert_eq!(run_env(d.path(), &["migrate", "--check"], &env).code, 1);
     assert_eq!(run_env(d.path(), &["serve"], &env).code, 1);
+}
+
+#[test]
+fn a_missing_lower_migration_is_pending_for_check_and_doctor() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let env = [("PARLA_SERVER_DATA_DIR", data.to_str().unwrap())];
+    assert_eq!(run_env(d.path(), &["migrate"], &env).code, 0);
+    // Two branches each added a migration; this database ran only the higher.
+    let c = rusqlite::Connection::open(data.join("org.db")).unwrap();
+    c.execute("DELETE FROM schema_applied WHERE version = 1", [])
+        .unwrap();
+    drop(c);
+    let r = run_env(d.path(), &["migrate", "--check"], &env);
+    assert_eq!(r.code, 4, "{}{}", r.out, r.err);
+    assert!(r.out.contains("1 pending"), "{}", r.out);
+    let r = run_env(d.path(), &["doctor"], &env);
+    assert!(r.out.contains("1 pending"), "{}", r.out);
 }
 
 // ---------------------------------------------------------------- the lock

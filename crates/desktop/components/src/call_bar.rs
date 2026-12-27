@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, IntoElement,
-    KeyDownEvent, Render, SharedString, Stateful, Task, Window, div, prelude::*,
+    KeyDownEvent, Render, SharedString, Stateful, Task, Window, div, prelude::*, px,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -245,15 +245,26 @@ struct PendingRow {
     label: SharedString,
 }
 
+/// Which of the two device lists is open: the one under the microphone's
+/// chevron or the one under the camera's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DevicePanel {
+    /// Microphones and speakers.
+    Audio,
+    Camera,
+}
+
 /// The device picker's state: the connected devices (listed when it opens)
 /// and the choices; `None` is the system default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceMenu {
-    pub open: bool,
+    pub open: Option<DevicePanel>,
     pub inputs: Vec<SharedString>,
     pub outputs: Vec<SharedString>,
     pub input: Option<SharedString>,
     pub output: Option<SharedString>,
+    pub cameras: Vec<SharedString>,
+    pub camera: Option<SharedString>,
 }
 
 /// One avatar as painted.
@@ -280,9 +291,10 @@ pub struct DeviceRow {
 /// The device picker as painted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceMenuView {
-    pub open: bool,
+    pub open: Option<DevicePanel>,
     pub inputs: Vec<DeviceRow>,
     pub outputs: Vec<DeviceRow>,
+    pub cameras: Vec<DeviceRow>,
 }
 
 /// The guest link action a host adds to the bar (a webinar's host), with its
@@ -314,12 +326,14 @@ pub enum CallBarEvent {
     Leave,
     ShowWindow,
     OpenInBrowser,
-    /// Opens or closes the device picker.
-    ToggleDevices,
+    /// Opens or closes a device list.
+    ToggleDevices(DevicePanel),
     /// A microphone was picked; `None` is the system default.
     PickInput(Option<SharedString>),
     /// A speaker was picked; `None` is the system default.
     PickOutput(Option<SharedString>),
+    /// A camera was picked; `None` is the system default.
+    PickCamera(Option<SharedString>),
     /// Closes the device picker (Escape, or a click outside it).
     CloseDevices,
     /// Turns the camera on or off.
@@ -428,11 +442,15 @@ pub struct CallBarLayout {
 
 pub struct CallBar {
     model: CallBarModel,
-    /// The picker was open when the mouse went down on Devices: that press
-    /// already closed it (a click outside), so its click must not reopen it.
-    open_at_down: bool,
+    /// The list that was open when the mouse went down on a chevron: that
+    /// press already closed it (a click outside), so its click must not
+    /// reopen it.
+    open_at_down: Option<DevicePanel>,
     /// The picker's first row, focused when the picker opens.
     first_row: FocusHandle,
+    /// The chevrons (microphone, camera): a pick or Escape hands the focus
+    /// back to the one that opened the list.
+    chevrons: [FocusHandle; 2],
     /// Move the focus into the picker on the next paint.
     focus_picker: bool,
     /// The one-shot that repaints the elapsed time at the next whole second.
@@ -690,6 +708,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
                 open: d.open,
                 inputs: rows(&d.inputs, &d.input),
                 outputs: rows(&d.outputs, &d.output),
+                cameras: rows(&d.cameras, &d.camera),
             }
         }),
     }
@@ -701,8 +720,12 @@ impl CallBar {
     pub fn new(model: CallBarModel, cx: &mut Context<Self>) -> Self {
         Self {
             model,
-            open_at_down: false,
+            open_at_down: None,
             first_row: cx.focus_handle().tab_stop(true),
+            chevrons: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
             focus_picker: false,
             tick: None,
             tabular: FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]),
@@ -825,23 +848,24 @@ impl CallBar {
 
     pub fn set_model(&mut self, model: CallBarModel, cx: &mut Context<Self>) {
         if self.model != model {
-            let was_open = self.picker_open();
+            let was_open = self.open_panel();
             self.model = model;
-            self.focus_picker |= !was_open && self.picker_open();
+            let open = self.open_panel();
+            self.focus_picker |= open.is_some() && open != was_open;
             cx.notify();
         }
     }
 
-    fn picker_open(&self) -> bool {
-        self.model.devices.as_ref().is_some_and(|d| d.open)
+    fn open_panel(&self) -> Option<DevicePanel> {
+        self.model.devices.as_ref().and_then(|d| d.open)
     }
 
     pub fn layout(&self, cx: &App) -> CallBarLayout {
         call_bar_layout(&self.model, cx)
     }
 
-    pub fn toggle_devices(&mut self, cx: &mut Context<Self>) {
-        cx.emit(CallBarEvent::ToggleDevices);
+    pub fn toggle_devices(&mut self, panel: DevicePanel, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::ToggleDevices(panel));
     }
 
     pub fn close_devices(&mut self, cx: &mut Context<Self>) {
@@ -854,6 +878,10 @@ impl CallBar {
 
     pub fn pick_output(&mut self, device: Option<SharedString>, cx: &mut Context<Self>) {
         cx.emit(CallBarEvent::PickOutput(device));
+    }
+
+    pub fn pick_camera(&mut self, device: Option<SharedString>, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::PickCamera(device));
     }
 
     pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
@@ -969,10 +997,16 @@ impl CallBar {
 }
 
 impl CallBar {
-    /// The open device picker, under its button: microphones, then speakers.
+    /// The open device list, under its chevron: microphones then speakers, or
+    /// the cameras.
     /// Every row is a tab stop with the focus ring and picks on click, Enter
     /// or Space; Escape or a press outside closes it.
-    fn device_menu(&self, menu: &DeviceMenuView, cx: &mut Context<Self>) -> impl IntoElement {
+    fn device_menu(
+        &self,
+        panel: DevicePanel,
+        menu: &DeviceMenuView,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let l = i18n::Translate::localizer(&**cx);
         let heading = |text: String| {
@@ -989,6 +1023,7 @@ impl CallBar {
         // above its button there.
         let above = self.model.in_window;
         let first = self.first_row.clone();
+        let chevron = self.chevrons[panel as usize].clone();
         let row = |id: (&'static str, usize), r: &DeviceRow| {
             let el = div()
                 .id(id)
@@ -1005,6 +1040,13 @@ impl CallBar {
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
                 .focus_visible(focus_style(&colors))
+                .role(gpui::Role::MenuItemRadio)
+                .aria_label(r.label.clone())
+                .aria_toggled(if r.selected {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
                 .when(r.selected, |d| d.bg(colors.element_selected))
                 .child(div().min_w_0().truncate().child(r.label.clone()))
                 // A fixed slot, so labels line up whether checked or not.
@@ -1020,7 +1062,7 @@ impl CallBar {
                             )
                         }),
                 );
-            if id == ("call-bar-input", 0) {
+            if id.1 == 0 && id.0 != "call-bar-output" {
                 el.track_focus(&first)
             } else {
                 el.tab_stop(true).focusable()
@@ -1029,6 +1071,11 @@ impl CallBar {
         let mut list = div()
             .id("call-bar-device-menu")
             .debug_selector(|| "call-bar-device-menu".to_string())
+            .role(gpui::Role::Menu)
+            .aria_label(match panel {
+                DevicePanel::Audio => t!(l, "call-bar-mic-devices").into_owned(),
+                DevicePanel::Camera => t!(l, "call-bar-camera-devices").into_owned(),
+            })
             .flex()
             .flex_col()
             .w(metrics::LAYOUT_POPOVER_SM)
@@ -1040,37 +1087,63 @@ impl CallBar {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_devices(cx)))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    this.close_devices(cx);
-                    cx.stop_propagation();
+            .on_key_down(cx.listener({
+                let chevron = chevron.clone();
+                move |this, e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" {
+                        window.focus(&chevron, cx);
+                        this.close_devices(cx);
+                        cx.stop_propagation();
+                    }
                 }
-            }))
-            .child(heading(t!(l, "call-bar-device-input").into_owned()));
-        for (i, r) in menu.inputs.iter().enumerate() {
-            let device = r.device.clone();
-            list = list.child(on_activate(
-                row(("call-bar-input", i), r),
-                cx,
-                move |this, _, cx| this.pick_input(device.clone(), cx),
-            ));
+            }));
+        match panel {
+            DevicePanel::Audio => {
+                list = list.child(heading(t!(l, "call-bar-device-input").into_owned()));
+                for (i, r) in menu.inputs.iter().enumerate() {
+                    let device = r.device.clone();
+                    list = list.child(on_activate(row(("call-bar-input", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_input(device.clone(), cx)
+                        }
+                    }));
+                }
+                list = list.child(heading(t!(l, "call-bar-device-output").into_owned()));
+                for (i, r) in menu.outputs.iter().enumerate() {
+                    let device = r.device.clone();
+                    list = list.child(on_activate(row(("call-bar-output", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_output(device.clone(), cx)
+                        }
+                    }));
+                }
+            }
+            DevicePanel::Camera => {
+                list = list.child(heading(t!(l, "call-bar-device-camera").into_owned()));
+                for (i, r) in menu.cameras.iter().enumerate() {
+                    let device = r.device.clone();
+                    list = list.child(on_activate(row(("call-bar-video-input", i), r), cx, {
+                        let chevron = chevron.clone();
+                        move |this, window, cx| {
+                            window.focus(&chevron, cx);
+                            this.pick_camera(device.clone(), cx)
+                        }
+                    }));
+                }
+            }
         }
-        list = list.child(heading(t!(l, "call-bar-device-output").into_owned()));
-        for (i, r) in menu.outputs.iter().enumerate() {
-            let device = r.device.clone();
-            list = list.child(on_activate(
-                row(("call-bar-output", i), r),
-                cx,
-                move |this, _, cx| this.pick_output(device.clone(), cx),
-            ));
-        }
-        // Under the Devices button (above it in the call window), right-aligned
-        // with it, painted above the views around the bar.
-        let anchor = div().absolute().right_0();
+        // Under its split button, painted above the views around the bar:
+        // right-aligned in the bar (its controls sit at the right edge), and
+        // above and left-aligned in the call window (controls centred).
+        let anchor = div().absolute();
         let anchor = if above {
-            anchor.bottom_full()
+            anchor.bottom_full().left_0()
         } else {
-            anchor.top_full()
+            anchor.top_full().right_0()
         };
         gpui::deferred(anchor.child(list))
     }
@@ -1162,22 +1235,39 @@ enum Look {
     Soft,
 }
 
+/// A control and its chevron side by side, the open list anchored to both.
+fn split_button(
+    main: Stateful<gpui::Div>,
+    chevron: Stateful<gpui::Div>,
+    menu: Option<(DevicePanel, gpui::AnyElement)>,
+) -> gpui::AnyElement {
+    div()
+        .relative()
+        .flex_none()
+        .flex()
+        .gap(metrics::SPACE_1)
+        // The main part squares the side that joins the chevron.
+        .child(main.rounded_r(px(0.)))
+        .child(chevron)
+        .children(menu.map(|m| m.1))
+        .into_any_element()
+}
+
 impl Render for CallBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         self.sync_tick(cx);
         let v = self.layout(cx);
-        if std::mem::take(&mut self.focus_picker) && self.picker_open() {
+        if std::mem::take(&mut self.focus_picker) && self.open_panel().is_some() {
             window.focus(&self.first_row, cx);
         }
         if std::mem::take(&mut self.focus_reaction) && self.react_open {
             window.focus(&self.first_reaction, cx);
         }
-        let mut device_menu = v
-            .devices
-            .as_ref()
-            .filter(|m| m.open)
-            .map(|m| self.device_menu(m, cx).into_any_element());
+        let mut device_menu = v.devices.as_ref().and_then(|m| {
+            m.open
+                .map(|p| (p, self.device_menu(p, m, cx).into_any_element()))
+        });
         // Built before the localizer borrows `cx`.
         let reaction_menu = self
             .react_open
@@ -1283,6 +1373,69 @@ impl Render for CallBar {
                         Look::Neutral => s.bg(tokens.sidebar_active),
                     })
                     .child(Icon::new(icon).size(icon_size).color(fg))
+            };
+        // The narrow second segment of a split button: opens the device list
+        // of the control beside it.
+        let open_panel = self.open_panel();
+        let chevrons = self.chevrons.clone();
+        let chevron_control =
+            |id: &'static str, label: String, panel: DevicePanel, cx: &Context<Self>| {
+                let colors = theme_colors;
+                let open = open_panel == Some(panel);
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(metrics::SPACE_7)
+                    .h(control)
+                    .rounded_r(radius)
+                    .cursor_pointer()
+                    .track_focus(&chevrons[panel as usize])
+                    .focus_visible(focus_style(&colors))
+                    .tooltip(tooltip_shared(label.clone().into()))
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .aria_expanded(open)
+                    .bg(if open {
+                        tokens.sidebar_active
+                    } else {
+                        tokens.sidebar_hover
+                    })
+                    .hover(move |s| s.bg(tokens.sidebar_active))
+                    .child(
+                        Icon::new(IconName::ChevDown)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(tokens.sidebar_text_strong),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.open_at_down = this.open_panel()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if std::mem::take(&mut this.open_at_down) != Some(panel) {
+                            this.toggle_devices(panel, cx);
+                        }
+                    }))
+                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                        let k = &e.keystroke;
+                        if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                            return;
+                        }
+                        match k.key.as_str() {
+                            "enter" | "space" => {
+                                this.toggle_devices(panel, cx);
+                                cx.stop_propagation();
+                            }
+                            "escape" if this.open_panel().is_some() => {
+                                this.close_devices(cx);
+                                cx.stop_propagation();
+                            }
+                            _ => {}
+                        }
+                    }))
             };
         // The status line: the time and who speaks, or a refused video's
         // reason (in the error colour, so the bar keeps its width).
@@ -1468,20 +1621,32 @@ impl Render for CallBar {
         if v.controls {
             match v.mute.clone() {
                 MuteControl::Button { label, muted } => {
-                    controls = controls.child(
-                        icon_control(
-                            "call-bar-mute",
-                            if muted {
-                                IconName::MicOff
-                            } else {
-                                IconName::Mic
-                            },
-                            label,
-                            None,
-                            if muted { Look::Soft } else { Look::Neutral },
-                        )
-                        .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx)),
+                    let mute = icon_control(
+                        "call-bar-mute",
+                        if muted {
+                            IconName::MicOff
+                        } else {
+                            IconName::Mic
+                        },
+                        label,
+                        None,
+                        if muted { Look::Soft } else { Look::Neutral },
                     )
+                    .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx));
+                    controls = controls.child(if v.devices.is_some() {
+                        split_button(
+                            mute,
+                            chevron_control(
+                                "call-bar-mic-devices",
+                                t!(l, "call-bar-mic-devices").into_owned(),
+                                DevicePanel::Audio,
+                                cx,
+                            ),
+                            device_menu.take_if(|m| m.0 == DevicePanel::Audio),
+                        )
+                    } else {
+                        mute.into_any_element()
+                    })
                 }
                 MuteControl::InCallWindow(text) => {
                     has_hints = true;
@@ -1518,50 +1683,21 @@ impl Render for CallBar {
                                 this.toggle_screen(cx)
                             }
                         });
-                    controls = controls.child(el);
+                    controls = controls.child(if camera && v.devices.is_some() {
+                        split_button(
+                            el,
+                            chevron_control(
+                                "call-bar-camera-devices",
+                                t!(l, "call-bar-camera-devices").into_owned(),
+                                DevicePanel::Camera,
+                                cx,
+                            ),
+                            device_menu.take_if(|m| m.0 == DevicePanel::Camera),
+                        )
+                    } else {
+                        el.into_any_element()
+                    });
                 }
-            }
-            if v.devices.is_some() {
-                // A press while the picker is open already closed it (a press
-                // outside the picker): its click must not open it again.
-                let toggle = icon_control(
-                    "call-bar-devices",
-                    IconName::Sliders,
-                    t!(l, "call-bar-devices").into_owned(),
-                    None,
-                    Look::Neutral,
-                )
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, _| this.open_at_down = this.picker_open()),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if !std::mem::take(&mut this.open_at_down) {
-                        this.toggle_devices(cx);
-                    }
-                }))
-                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                    let k = &e.keystroke;
-                    if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
-                        return;
-                    }
-                    match k.key.as_str() {
-                        "enter" | "space" => {
-                            this.toggle_devices(cx);
-                            cx.stop_propagation();
-                        }
-                        "escape" if this.picker_open() => {
-                            this.close_devices(cx);
-                            cx.stop_propagation();
-                        }
-                        _ => {}
-                    }
-                }));
-                let mut wrap = div().relative().flex_none().child(toggle);
-                if let Some(menu) = device_menu.take() {
-                    wrap = wrap.child(menu);
-                }
-                controls = controls.child(wrap);
             }
             if v.show_window {
                 controls = controls.child(

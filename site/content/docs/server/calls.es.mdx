@@ -64,7 +64,7 @@ rechaza una nueva cámara o pantalla compartida. Los demás límites son
 `media.max_people`, `media.max_video_senders`, `media.max_screen_shares`,
 `media.max_sessions_per_person`, `media.max_bitrate_kbps` y
 `media.max_packet_bytes`; consulta
-[Configuración](/parla/es/docs/server/configuration/#media). Un receptor que no
+[Configuración](/es/docs/server/configuration/#media). Un receptor que no
 da abasto pierde paquetes, nunca memoria del servidor.
 
 ### Seminarios web
@@ -117,10 +117,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 El primer comando compila la app de navegador y su módulo de llamadas en
 `apps/web/dist` (la página de la llamada ocupa unos 3 MB), comprobando cada
-dependencia con `cargo deny`; el segundo los integra. La antigua feature
-`guest-page` es un alias obsoleto de `web-client` y desaparecerá en la próxima
-versión; falla la compilación si `PARLA_GUEST_PAGE_DIST` está definida (ya no
-se lee) o si la compilación no tiene módulo de llamadas.
+dependencia con `cargo deny`; el segundo los integra.
 
 Qué debes saber al servirla:
 

@@ -14,7 +14,7 @@ ella, totes les rutes següents responen `422 unsupported`. Els camins són sota
 porten `email_posting`: `off`, `admins` o `members` (per defecte `members`).
 Decideix qui pot crear una adreça; posat a `off`, el correu a adreces existents
 es descarta i les adreces es conserven. La regla de publicació del canal
-([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)) s'aplica al propietari
+([§8.6](/ca/docs/protocol/conversations-and-messages/#managing-conversations)) s'aplica al propietari
 d'una adreça com a qualsevol publicació: una adreça es rebutja (`403`,
 `detail.policy` `post`) allà on la persona no pot publicar, i el correu a una
 adreça que ja no pot es descarta i l'adreça es desactiva.
@@ -117,7 +117,7 @@ d'auditoria, ni té exportació: no formen part de l'exportació d'una
 organització, així que cap adreça no surt del servidor per cap d'ells.
 
 - **Registres d'inici de sessió.** Cada inici de sessió que es completa
-  (l'intercanvi de codi de [§5.1](/parla/ca/docs/protocol/authentication/#flow), sigui quin sigui el mètode)
+  (l'intercanvi de codi de [§5.1](/ca/docs/protocol/authentication/#flow), sigui quin sigui el mètode)
   escriu `{ id, at, address, device, method, outcome }`: l'adreça del client, el
   nom del dispositiu que l'aplicació ha donat, el `method`
   (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
@@ -131,9 +131,9 @@ organització, així que cap adreça no surt del servidor per cap d'ells.
 /workspaces/{w}/members/{u}/sign-ins` fa el mateix per a un altre membre,
   permès al membre, als propietaris de l'organització i a un administrador de
   `w` que té més rang que el membre a tots els espais de treball on és (la regla
-  de compte de [§11](/parla/ca/docs/protocol/administration/)); `403` si no,
+  de compte de [§11](/ca/docs/protocol/administration/)); `403` si no,
   `404` per a algú que no és a `w`. Un testimoni d'usuari
-  ([§9.13a](/parla/ca/docs/protocol/apps/#apps-acting-for-a-member)) tampoc no pot llegir
+  ([§9.13a](/ca/docs/protocol/apps/#apps-acting-for-a-member)) tampoc no pot llegir
   cap dels dos, i un testimoni personal o de bot només llegeix els d'un altre
   membre amb l'àmbit `admin`.
 - **Registre d'integracions.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`

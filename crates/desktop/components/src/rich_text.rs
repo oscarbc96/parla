@@ -1195,7 +1195,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             let open_url = cx.on_open_url.clone();
             render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
                 CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
-                CallAction::JoinLiveCall(conv) => {
+                // Joining a call this device is in raises its window.
+                CallAction::JoinLiveCall(conv) | CallAction::OpenLiveCall(conv) => {
                     if let Some(j) = &join {
                         j(conv, w, app);
                     }

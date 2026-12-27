@@ -44,7 +44,7 @@ looks and costs exactly what it does today.
 | `Chat` | same file; the pop-out builds the same parts through `root_view/chat_pane.rs` (`ChatPane::new`) | timeline, composer, bookmarks bar, live call bar, Files and Canvas tabs |
 | `RightPanel` | same file | one of Search, Profile, Group, Details, Thread (`ThreadPanel`), Plugin; opening one replaces the other |
 | focus cycle | `RootView::focus_cycle`, `Pane` enum (Rail, Sidebar, Timeline, Composer, RightPanel), F6 / ⇧F6 | one timeline, one composer |
-| what is open | `WorkspaceSession::selected` and `open`, domain `WorkspaceState::opened` and `open_marker` (one slot) | one open conversation per workspace |
+| what is open | `WorkspaceSession::selected` and `open`, domain `WorkspaceState::opened`, `main_marker` and `popout_markers` | one open conversation in the main view per workspace |
 | read state | timeline reports `session.focus(conversation, at_bottom, window_active)` (`components/src/timeline.rs`), domain `unread::focus` | one focused conversation per workspace |
 | pop-outs | `apps/desktop/src/popout.rs`, `session.open_unfocused` | already show a second conversation of a workspace without moving its selection |
 | workspace per window | `Workspaces::shown_in(window_id)`, `RootView::window_for(ws)` forwards navigation to the window that shows `ws` | one workspace per main window |
@@ -85,7 +85,7 @@ impl Tree {
     pub fn split(&mut self, axis: Axis) -> Result<PaneId, Full>;   // splits `focused`, focuses the new pane
     pub fn close(&mut self, id: PaneId) -> Closed;                 // sibling takes the space; LastPane when one is left
     pub fn neighbour(&self, from: PaneId, dir: Dir, rects: &Rects) -> Option<PaneId>;
-    pub fn resize(&mut self, divider: DividerId, ratio: f32, min: Size); // clamps to the minimum sizes
+    pub fn resize(&mut self, divider: DividerId, ratio: f32, area: Size, min: Size) -> Option<f32>; // clamps to the minimum sizes
     pub fn equalize(&mut self);
     pub fn leaves(&self) -> impl Iterator<Item = PaneId>;          // reading order: left to right, top to bottom
 }
@@ -203,7 +203,7 @@ from. The cases:
 pane of the same window, focus moves to that pane instead of opening a second
 copy. Two copies of one conversation would mean two composers writing the
 same draft (`DraftKey` is per conversation) and two read markers fighting
-over one `open_marker`. The pop-out keeps its own rule (it may show a
+over the main view's one marker. The pop-out keeps its own rule (it may show a
 conversation the main window also shows), unchanged.
 
 **Empty pane.** ⌘D and ⌘⇧D create an `Empty` pane and open the ⌘K
@@ -270,10 +270,11 @@ The domain keeps **one focused conversation per workspace**
   keeps the conversation bold. Focusing the pane at the bottom marks it read,
   the same rule as switching windows today. This is the conservative choice:
   a split showing a busy channel must not silently clear it.
-- `open_marker` is one slot per workspace ("opening another conversation
-  replaces it"). Two panes of one workspace need one marker each. Change: key
-  it by conversation, bounded by the number of open panes plus pop-outs
-  (domain ticket T1 below). Test first in `crates/core/domain/tests/open_marker.rs`.
+- The new-messages marker is kept per holder (domain ticket T1 below, done):
+  `main_marker` for the main view, taken afresh when it arrives from another
+  conversation, and `popout_markers`, one per conversation held unfocused
+  until `CloseUnfocused`. `opened_marker` answers with the main view's, else
+  the unfocused one; a pop-out reads `popout_marker`.
 - Escape (`workspace::MarkConversationRead`) acts on the focused pane.
 - The pane header shows an unread dot (shape, not colour alone: a filled
   circle plus the count) when its conversation has unread messages and it is
@@ -543,7 +544,7 @@ refactor and deserves a reviewer before anything builds on it.
 | Risk | Why | Mitigation |
 |---|---|---|
 | `root_view.rs` refactor (T3) | 8,200 lines with `ready.chat` / `ready.right` read in many places (`mark_shown_read`, `focus_cycle`, `pane_focus_handle`, `sync_plugin_web`, header actions) | a pure move first with no behaviour change, behind the existing tests and visual baselines; one accessor `focused_pane()` replaces direct reads, so the later tickets touch one place |
-| Single-slot assumptions in the session | `selected`, `opened`, `open_marker`, `focus`, the last-open record, the reconnect refetch (`opened` only) | T1 fixes the marker; `opened` stays the focused one (refetch after reconnect for unfocused panes uses the existing per-window live path, verify in T5); audit `selected()` callers in T5 |
+| Single-slot assumptions in the session | `selected`, `opened`, `main_marker`, `focus`, the last-open record, the reconnect refetch (`opened` only) | T1 fixes the marker; `opened` stays the focused one (refetch after reconnect for unfocused panes uses the existing per-window live path, verify in T5); audit `selected()` callers in T5 |
 | Keymap change | ⌘⇧D was Pause notifications on macOS | decision 1: it moves to ⌘⌥⇧D in T4, noted in the keymap docs and release note |
 | Memory budget | each pane costs a pop-out's worth | cap of 4, lazy creation, `mem.split` budget measured in T10 |
 | Focus bugs | many focus handles per pane; overlays (switcher, palette, dialogs) return focus to "previous focus" | overlays stay window-level and already store `previous_focus`; add a test per overlay that focus returns to the pane it came from |

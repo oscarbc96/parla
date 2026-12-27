@@ -59,7 +59,7 @@ created, updated }`. `state` es `draft`, `published` o `inactive`;
   desconocidos son `400`, y el mensaje nombra la ruta (`steps[2].to`).
   Como máximo 100 flujos de trabajo por espacio de trabajo (`413 too_large`).
 - **Quién.** Los propietarios y administradores del espacio de trabajo crean flujos de trabajo; un miembro normal puede
-  cuando el permiso del espacio de trabajo `create_workflows` ([§11](/parla/es/docs/protocol/administration/)) es `members`
+  cuando el permiso del espacio de trabajo `create_workflows` ([§11](/es/docs/protocol/administration/)) es `members`
   (por defecto `admins`; `403 forbidden`, `detail.policy` `create_workflows`
   en caso contrario; también en `policies.can`). Los invitados y los bots no pueden. El propietario y
   los administradores del espacio de trabajo listan, leen, cambian, publican, despublican, ejecutan y eliminan un
@@ -84,16 +84,16 @@ created, by, trigger, steps }`, de la más reciente a la más antigua. `POST
 description }] }`, los flujos de trabajo manuales publicados que quien llama puede iniciar en
     esa conversación, para el menú de atajos de un cliente.
   - `schedule`: `{ kind, at }` (una ejecución, en un instante en microsegundos) o `{
-kind, recurrence }` con `recurrence` uno de `daily`, `weekly`, `monthly`, `yearly` o `weekdays` (como en [§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)); las horas recurrentes
-    se leen en la **zona horaria del propietario** ([§9.1](/parla/es/docs/protocol/people/), o la
-    predeterminada del espacio de trabajo). Las ejecuta el planificador ([§5.6](/parla/es/docs/protocol/authentication/#failure)); una ejecución perdida durante una caída se
+kind, recurrence }` con `recurrence` uno de `daily`, `weekly`, `monthly`, `yearly` o `weekdays` (como en [§9.4.1](/es/docs/protocol/kept-lists/#kept-list-rules)); las horas recurrentes
+    se leen en la **zona horaria del propietario** ([§9.1](/es/docs/protocol/people/), o la
+    predeterminada del espacio de trabajo). Las ejecuta el planificador ([§5.6](/es/docs/protocol/authentication/#failure)); una ejecución perdida durante una caída se
     ejecuta una vez cuando el servidor vuelve.
   - `member_joined`: `{ kind, conversation }`; se dispara cuando una persona que no es un
     bot pasa a ser miembro de esa conversación.
   - `reaction_added`: `{ kind, conversation, emoji? }`; se dispara cuando alguien añade
     una reacción (cualquiera, o la indicada) a un mensaje de allí.
   - `message_posted`: `{ kind, conversation, phrase }`; se dispara cuando un mensaje
-    contiene la frase como frase completa, sin distinguir mayúsculas (la regla de [§9.9.5](/parla/es/docs/protocol/automation/#automatic-replies)).
+    contiene la frase como frase completa, sin distinguir mayúsculas (la regla de [§9.9.5](/es/docs/protocol/automation/#automatic-replies)).
   - `channel_created` (capacidad `workflow_actions`): `{ kind }`; se dispara cuando
     se crea un canal **público** en el espacio de trabajo (nunca para canales
     privados, conversaciones directas o de grupo) por una persona; el propietario debe poder
@@ -110,7 +110,7 @@ kind, recurrence }` con `recurrence` uno de `daily`, `weekly`, `monthly`, `yearl
 /v1/workflow-hooks/{secret}` no necesita ninguna otra credencial, acepta un objeto JSON
     con las variables declaradas (cadenas de como máximo 1000 caracteres; los nombres
     no declarados se ignoran) y responde `202 { run }`, o `404` para un secreto desconocido o
-    no publicado. Las llamadas de webhook tienen un límite por secreto ([§6.7](/parla/es/docs/protocol/conventions/#rate-limits)).
+    no publicado. Las llamadas de webhook tienen un límite por secreto ([§6.7](/es/docs/protocol/conventions/#rate-limits)).
 - **Variables.** El texto de los pasos puede usar `{{name}}`. Integradas: `trigger.kind`,
   `trigger.user` y `trigger.user_handle` (la persona que provocó la ejecución, si la hay), `input.{name}` (variables de una ejecución manual), `trigger.conversation`,
   `trigger.message` (el texto que coincidió), `trigger.message_ts` (la marca de tiempo
@@ -132,7 +132,7 @@ kind, recurrence }` con `recurrence` uno de `daily`, `weekly`, `monthly`, `yearl
   - `create_document`: `{ template, title }`; `add_list_row`: `{ list, values }`.
     Actúan con los derechos del propietario; una plantilla o lista desconocida hace fallar el paso con `not_found`. Cuando el servidor no tiene listas (se comprueba al ejecutar el paso), `add_list_row` se registra `failed` con el error `feature_unavailable` y la ejecución continúa.
   - `webhook`: `{ url, body?, map? }` publica JSON (`body` es una cadena de plantilla)
-    mediante el obtenedor protegido de [§15](/parla/es/docs/protocol/security/#security-considerations) con las mismas reglas de direcciones que las
+    mediante el obtenedor protegido de [§15](/es/docs/protocol/security/#security-considerations) con las mismas reglas de direcciones que las
     suscripciones (solo `https`, sin direcciones privadas, sin redirecciones, respuesta
     leída hasta 64 KiB). `map` es `{ variable: "/json/pointer" }`; cada valor asignado
     se almacena como texto de como máximo 2000 caracteres y el resto de la respuesta
@@ -162,7 +162,7 @@ conversation?, message_ts? }` publica `text` como el bot de flujo de trabajo baj
   - `create_channel`: `{ name, private?, topic? }` crea un canal público (o, con
     `private`, privado) como lo haría el propietario a mano: el propietario es su
     creador y miembro, se aplica el permiso de creación de canales del propietario
-    (`forbidden`) y las reglas de nombres de [§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, también para un nombre
+    (`forbidden`) y las reglas de nombres de [§8.6](/es/docs/protocol/conversations-and-messages/#managing-conversations) (`invalid`, también para un nombre
     ya ocupado). Una definición contiene como máximo 3 pasos `create_channel`, contando ambas ramas
     de un `if` (`400`), y los flujos de trabajo de una persona crean como máximo 20
     canales por hora (el paso entonces falla `invalid`). El paso establece las variables `channel.id` y `channel.name`
@@ -171,10 +171,10 @@ conversation?, message_ts? }` publica `text` como el bot de flujo de trabajo baj
   - `set_topic`: `{ topic, conversation? }` (`conversation` toma por defecto
     `{{trigger.conversation}}`; `topic` como máximo 250 caracteres después del
     renderizado; si no, `invalid`; un tema vacío lo borra) con los derechos del
-    propietario sobre la conversación, como `PATCH /conversations/{c}` ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)).
+    propietario sobre la conversación, como `PATCH /conversations/{c}` ([§8.6](/es/docs/protocol/conversations-and-messages/#managing-conversations)).
   - `add_reaction`: `{ emoji, conversation?, message_ts? }` (valores por defecto como en
     `reply_in_thread`) añade la reacción como el bot de flujo de trabajo. El propietario debe ser
-    miembro de la conversación (`forbidden`); se aplican las reglas de emoji de [§8.3](/parla/es/docs/protocol/conversations-and-messages/#writing)
+    miembro de la conversación (`forbidden`); se aplican las reglas de emoji de [§8.3](/es/docs/protocol/conversations-and-messages/#writing)
     (`invalid`). Una reacción que ya existe no es un error.
   - `update_list_row`: `{ list, row, values }` fusiona `values` (id de columna a
     texto; el texto puede usar variables) en una fila de una lista que el propietario puede editar, como
@@ -204,7 +204,7 @@ label }` (etiquetas como máximo 75, valores como máximo 100). Con `interactive
   caracteres sin credenciales ni espacios en blanco), `file` (el id de un archivo que
   quien envía puede usar: su propia subida, o un archivo de un mensaje que puede leer,
   comprobado al enviar el formulario; si no, el campo se rechaza; sin `initial`)
-  y `rich_text` (un `{ blocks }` de texto enriquecido, [§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text): párrafos, encabezados,
+  y `rich_text` (un `{ blocks }` de texto enriquecido, [§8.7](/es/docs/protocol/conversations-and-messages/#rich-text): párrafos, encabezados,
   citas, listas, código y separadores, como máximo 4000 caracteres de texto y 16 KiB;
   los bloques de tarjeta y de llamada se rechazan). `min`, `max` y `decimal` son `400` en cualquier
   otro tipo, y `min` mayor que `max` es `400`. Un campo puede llevar `initial` (un
@@ -222,7 +222,7 @@ workflow, name }` y `expires` 24 horas después. El identificador está vinculad
   con `detail.fields` `{ field: message }` y el formulario sigue abierto; un
   éxito es `200 { ok: true }` y consume el identificador (`410 gone` después, o
   tras `expires`). `DELETE /forms/{handle}` lo cancela (`204`; la ejecución termina
-  `stopped`). La misma llamada y el mismo evento transportan modales ([§9.12](/parla/es/docs/protocol/apps/#bot-surfaces)): entonces
+  `stopped`). La misma llamada y el mismo evento transportan modales ([§9.12](/es/docs/protocol/apps/#bot-surfaces)): entonces
   `source.kind` es `bot`.
 - **Ejecuciones.** `GET /workflows/{id}/runs` (de la más reciente a la más antigua, `{ items, next_cursor }`)
   y `GET /workflows/{id}/runs/{run}` muestran `{ id, workflow, version, status,
@@ -260,7 +260,7 @@ finished? }` al propietario y a los administradores. `status` es `queued`, `runn
   `updated`, `deleted`) y `trigger.user`. Un cambio hecho por la propia ejecución
   de un flujo de trabajo (`update_list_row`, `add_list_row`) nunca inicia ese flujo de trabajo; inicia
   otros solo cuando permiten inicios automatizados, un nivel más (se aplica el límite
-  de profundidad de [§9.11](/parla/es/docs/protocol/workflows/#workflows)).
+  de profundidad de [§9.11](/es/docs/protocol/workflows/#workflows)).
 - **Pasos proporcionados por apps.** Un bot registra un paso propio con `POST
 /workflow-steps` `{ name, description?, inputs, outputs }` (una persona que
   gestiona el bot añade `bot`): `201` cuando es nuevo, `200` cuando reemplaza uno.
@@ -274,13 +274,13 @@ finished? }` al propietario y a los administradores. `status` es `queued`, `runn
 - **Uso.** Un paso de flujo de trabajo `{ type: "app", bot, step, as?, inputs: { name:
 template } }`. Crear, editar o publicar un flujo de trabajo rechaza (`400`) un
   paso que no está registrado, una entrada que no acepta o una entrada obligatoria
-  que falta. Los pasos por definición y los ritmos de ejecución son los de [§9.11](/parla/es/docs/protocol/workflows/#workflows).
+  que falta. Los pasos por definición y los ritmos de ejecución son los de [§9.11](/es/docs/protocol/workflows/#workflows).
 - **Ejecución.** Cuando la ejecución llega al paso, las entradas se renderizan y se comprueban
   con sus tipos (`number` y `boolean` a partir de su texto; un `user` debe ser
   miembro, un `channel`, uno que el propietario pueda leer); una discrepancia hace fallar el paso con
   `invalid`, y un registro que ya no existe, con `broken`. La ejecución se guarda
   `waiting` y no mantiene ningún hilo de ejecución ni temporizador, solo un trabajo previsto 15 minutos después. El bot recibe una `interaction`
-  ([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)) cuya `data` es `{ kind: "step_executed", run, step, name, inputs,
+  ([§9.9.4](/es/docs/protocol/automation/#interactive-messages)) cuya `data` es `{ kind: "step_executed", run, step, name, inputs,
 workflow, user, deadline }` (`inputs` con tipos). Un bot que no
   escucha hace fallar el paso con `unavailable`. Las interacciones de pasos distintos
   no están ordenadas.
@@ -302,7 +302,7 @@ workflow, user, deadline }` (`inputs` con tipos). Un bot que no
 - **Botones.** `send_message` acepta `buttons: [{ id, label }]` (de 1 a 5, ids
   de 1 a 64 letras, dígitos, `_ - .`, distintos, etiquetas de 1 a 30). El mensaje
   recibe un bloque `actions` de botones y la ejecución espera. Un clic mediante `POST
-/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)) de cualquier miembro que pueda
+/conversations/{c}/messages/{ts}/actions/{id}` ([§9.9.4](/es/docs/protocol/automation/#interactive-messages)) de cualquier miembro que pueda
   ver el mensaje continúa la ejecución (`202 { run }`) con las variables
   `button.action`, `button.label`, `button.value` y `button.user`.
   `button.value` es el valor que lleva el botón del mensaje (su id); un `value`

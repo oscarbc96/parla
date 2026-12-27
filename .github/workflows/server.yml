@@ -56,6 +56,25 @@ jobs:
     needs: cargo-cache-reset
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # A throwaway database for the PostgreSQL tests; the password lives as long
+    # as this run. 15 is the oldest version the server supports. The data stays
+    # in memory: every test creates a database, which is slow on a disk.
+    services:
+      postgres:
+        image: postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+        env:
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # Without it the PostgreSQL tests fail here (CI is set) and skip locally.
+      PARLA_TEST_POSTGRES_URL: postgresql://postgres:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,4 +92,9 @@ jobs:
       - name: Lint
         run: mise run server:lint
       - name: Test
+        run: mise run server:test
+      # The same suite with every server on its own PostgreSQL database.
+      - name: Test on PostgreSQL
+        env:
+          PARLA_TEST_BACKEND: postgres
         run: mise run server:test

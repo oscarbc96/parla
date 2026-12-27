@@ -281,6 +281,67 @@ async fn show_window_opens_it_and_a_second_press_raises_it(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+async fn join_or_start_while_in_the_call_opens_its_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+    // The call card's Open, and the same press again.
+    for _ in 0..2 {
+        r.session.update(cx, |s, cx| {
+            components::TimelineSource::join_live_call(s, cid("C1"), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| windows(cx)), 1, "one call window");
+    }
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+
+    r.session.update(cx, |s, cx| {
+        s.start_live_call(&cid("C1"), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "Start opens it too");
+    assert_eq!(cx.read(crate::support::newest_toast), None);
+    assert_eq!(r.engine.0.joins.load(Ordering::SeqCst), 1, "one join");
+}
+
+#[gpui::test]
+async fn a_reopened_call_window_asks_for_my_still_screen_again(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let r = setup(cx);
+    join(&r, cx);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    r.engine.frames().on_repaint(
+        TileKey::own_screen(),
+        Box::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::share_picker_event(components::SharePickerEvent::Share, cx));
+    cx.run_until_parked();
+    r.engine.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let first = asked.load(Ordering::SeqCst);
+    assert!(first > 0, "the stage asks when the tile appears");
+
+    for _ in 0..2 {
+        cx.update(CallManager::toggle_video_window);
+        cx.run_until_parked();
+    }
+    assert!(
+        asked.load(Ordering::SeqCst) > first,
+        "and again when the window opens again"
+    );
+}
+
+#[gpui::test]
 async fn closing_from_the_call_windows_own_dispatch_removes_it(cx: &mut TestAppContext) {
     let r = setup(cx);
     join(&r, cx);
@@ -680,6 +741,44 @@ async fn the_viewer_switches_a_shared_screen_between_fit_and_actual_size(cx: &mu
     assert_eq!(
         video.read_with(vcx, |v, _| v.fit()),
         components::ScreenFit::Fit
+    );
+}
+
+#[gpui::test]
+async fn a_shared_screen_leaves_the_controls_inside_the_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let screen = TileKey::new("a-ada", VideoKind::Screen);
+    r.engine.say(CallEvent::VideoStreams(vec![RemoteVideo {
+        key: screen.clone(),
+        external_user_id: "u2".into(),
+    }]));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert!(r.engine.frames().put(
+        &screen,
+        VideoFrame {
+            width: 1600,
+            height: 900,
+            bgra: vec![0; 1600 * 900 * 4],
+        }
+    ));
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("video-screen-image").is_some(),
+        "the picture is drawn"
+    );
+    let window = vcx.update(|w, _| w.viewport_size());
+    let button = vcx
+        .debug_bounds("call-bar-screen-toggle")
+        .expect("the controls are drawn");
+    assert!(
+        button.bottom() <= window.height,
+        "the controls end at {:?} in a window {:?} high",
+        button.bottom(),
+        window.height
     );
 }
 

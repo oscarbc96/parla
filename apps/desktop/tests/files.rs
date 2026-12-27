@@ -4,7 +4,7 @@ use crate::support;
 
 use std::sync::Arc;
 
-use components::{FileNotice, StagedState};
+use components::StagedState;
 use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, uid};
 use domain::{FileId, FileKind, FileRef, ProviderError, ProviderEvent, ProviderExt, RemoteUrl};
 use gpui::{Entity, TestAppContext};
@@ -71,7 +71,7 @@ async fn download_unique_name_never_opens(cx: &mut TestAppContext) {
         .count();
     assert_eq!(downloads, 2);
     // Never opened: the session only reports where the file went, in a toast.
-    session.read_with(cx, |s, _| assert_eq!(s.file_notice(), None));
+    assert_eq!(cx.read(crate::support::newest_toast), None);
     let titles: Vec<String> = cx.update(|cx| {
         let stack = components::Toasts::target(cx).expect("a toast");
         stack
@@ -117,13 +117,11 @@ async fn offline_send_errors_and_keeps_files_staged(cx: &mut TestAppContext) {
         s.send_staged(cid("C1"), None, Some("see".into()), cx)
     });
     cx.run_until_parked();
+    assert_eq!(
+        cx.read(crate::support::newest_toast).as_deref(),
+        Some("file-error-needs-connection")
+    );
     session.read_with(cx, |s, _| {
-        match s.file_notice() {
-            Some(FileNotice::Error(e)) => {
-                assert_eq!((&*e.ns, &*e.id), ("parla", "file-error-needs-connection"))
-            }
-            other => panic!("{other:?}"),
-        }
         assert!(s.state().outbox().is_empty());
         let staged = s.staged_files(&cid("C1"), None);
         assert_eq!(staged.len(), 1);
@@ -310,8 +308,8 @@ async fn oversized_files_are_refused_with_a_notice(cx: &mut TestAppContext) {
     session.update(cx, |s, cx| s.stage_files(cid("C1"), None, vec![big], cx));
     session.read_with(cx, |s, _| {
         assert!(s.staged_files(&cid("C1"), None).is_empty());
-        assert!(matches!(s.file_notice(), Some(FileNotice::Error(_))));
     });
+    assert!(cx.read(crate::support::newest_toast).is_some());
 }
 
 #[gpui::test]

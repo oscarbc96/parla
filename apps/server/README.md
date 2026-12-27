@@ -2,13 +2,16 @@
 
 The in-house chat server for Parla. Design: `docs/specs/2026-11-20-server-design.md`.
 Wire protocol: `docs/providers/native/protocol.md`.
-Self-hosting guide: the Server section of the site docs, https://oscarbc96.github.io/parla/docs/server/ (source `site/content/docs/server/`).
+Self-hosting guide: the Server section of the site docs, https://justparla.com/docs/server/ (source `site/content/docs/server/`).
 
 This directory is its own cargo workspace, separate from the client, with its
 own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
 
-- `core/` (`parla_server`): the HTTP and event-socket layer over the
-  storage layer (`server_store`), and the `parla-server` binary.
+The binary crate `parla_server` is this directory (`src/`); its libraries live
+in `crates/server/`:
+
+- `http/` (`server_http`): the HTTP and event-socket layer over the storage
+  layer (`server_store`).
 - `base/` (`server_base`): leaf pieces below the store (tokens and scopes,
   blob stores, the language catalogue, workflow element checks).
 - `store/` (`server_store`): the storage layer (SQLite and PostgreSQL back
@@ -88,6 +91,8 @@ are rejected with their line number; secrets can be read from files
 | `rate_limits.search_per_second` | `PARLA_SERVER_RATE_LIMITS_SEARCH_PER_SECOND` | `50` | Refill of searches, per second. |
 | `rate_limits.auth_burst` | `PARLA_SERVER_RATE_LIMITS_AUTH_BURST` | `300` | Burst of sign-in and token requests (the bucket's size). |
 | `rate_limits.auth_per_second` | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND` | `30` | Refill of sign-in and token requests, per second. |
+| `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | `true` | Keep the caller's address in action records. |
+| `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | `90` | Days an action record is kept before it is trimmed. |
 | `rate_limits.webhook_burst` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST` | `120` | Burst of posts to one incoming webhook (the bucket's size). |
 | `rate_limits.webhook_per_second` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND` | `20` | Refill of posts to one incoming webhook, per second. |
 | `rate_limits.socket_burst` | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST` | `200` | Burst of frames a client sends on one event socket (the bucket's size). |
@@ -191,10 +196,7 @@ The `web-client` feature embeds the browser client (`apps/web/dist`; without a b
 
 Guest links need the join page, the call module of the browser client
 bundle (`apps/web/dist/call`): `mise run web:build`, then build with
-`--features web-client`. Without it the server has no guest links (the
-`guest-page` feature is a deprecated alias of `web-client` and goes away next
-release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set or the build has
-no call module). See
+`--features web-client`. Without it the server has no guest links. See
 [docs/operations.md](docs/operations.md#guest-links-and-the-join-page).
 
 ## Passkeys
@@ -223,17 +225,34 @@ with `protocol` types. The reusable client is `crates/server/test_support/src/ht
 (`TestServer`, `Client`, `Events`). Each crate keeps its tests in its own
 `tests/it.rs`.
 
+The tests use SQLite, and those about PostgreSQL skip with a message unless
+`PARLA_TEST_POSTGRES_URL` names a PostgreSQL 15 or newer whose user may create
+databases (each test creates its own and drops it). With
+`PARLA_TEST_BACKEND=postgres` as well, the black-box tests run every server on
+PostgreSQL, and the tests that need the SQLite file skip:
+
+```sh
+docker run --rm -d --name parla-test-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:15
+export PARLA_TEST_POSTGRES_URL=postgresql://postgres:test@127.0.0.1:5432/postgres
+mise run server:test
+PARLA_TEST_BACKEND=postgres mise run server:test
+```
+
+The `Server` workflow runs both against a throwaway PostgreSQL. In CI (`CI` is
+set) a missing URL or an unreachable database fails the tests instead of
+skipping them.
+
 Beyond the per-feature tests:
 
-- `core/tests/conformance.rs` runs the conformance suite against the real
+- `crates/server/http/tests/conformance.rs` runs the conformance suite against the real
   server and asserts zero MUST and SHOULD failures.
-- `core/tests/resilience.rs` holds the ordering property tests (`proptest`:
+- `crates/server/http/tests/resilience.rs` holds the ordering property tests (`proptest`:
   random interleavings of posts, edits, deletes, reactions, joins, leaves and
   socket connects, disconnects and resumes; concurrent writers) and the fault
   tests (a socket cut mid-frame, a slow consumer, a restart on the same data
   directory, a write that fails midway, a missing blob, corrupt uploads, a
   clock that steps backwards, a busy database).
-- `core/tests/statements.rs` proves bootstrap and history run a bounded number
+- `crates/server/store/tests/statements.rs` proves bootstrap and history run a bounded number
   of SQL statements however much data sits behind pins, saved items, files,
   link cards, forwards, drafts, stars, sections and bookmarks.
 
@@ -264,7 +283,7 @@ people sending synthetic media, and one webinar speaker to 500 attendee
 sessions; reported, not judged). It builds only the `parla-server` binary with the `perf` cargo profile
 (release without debug info, `lto = false`, 16 codegen units), seeds a
 database in process, starts the binary on it and drives it over HTTP and
-WebSocket from `core/tests/perf.rs` (an `#[ignore]` test, so `server:test`
+WebSocket from `apps/server/tests/perf.rs` (an `#[ignore]` test, so `server:test`
 skips it). The report is printed and kept as `apps/server/target/perf-summary.md`;
 `apps/server/target/perf` is deleted afterwards unless `PARLA_PERF_KEEP=1`. The
 load generator is a debug build on the same machine, so latencies include its
@@ -272,13 +291,13 @@ overhead; run it on a quiet machine.
 
 ## Licence
 
-Elastic License 2.0 (`server/LICENSE`). It is source available, not open
+Elastic License 2.0 (`apps/server/LICENSE`). It is source available, not open
 source: anyone may run, change and self-host the server, but not offer it
 to others as a hosted or managed service. The wire types in
-`protocol/` are Apache-2.0 OR MIT, so anyone may
+`crates/core/protocol/` are Apache-2.0 OR MIT, so anyone may
 write clients and servers for the protocol, as is `call_crypto`. The guest page the
 server embeds also builds in `native_call_guest` (MPL-2.0, in the root workspace), so
 the server binary carries that MPL-2.0 code. The client is MPL-2.0.
 
 Dependency direction: server code may depend on `protocol`; client code
-never depends on anything under `server/`.
+never depends on anything under `apps/server/` or `crates/server/`.

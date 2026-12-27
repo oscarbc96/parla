@@ -14,7 +14,12 @@
  * apps/desktop/tests/perf_budget.toml limit. A side whose median comes only
  * from noisy runs is "noisy, not judged": no REGRESSION, and no OVER BUDGET
  * when it is the after side. Lower is better for every metric.
- * Pure parts are tested by scripts/perf-ab.test.ts; the run is not.
+ * Each side's suite.json is removed before its run and must exist after it, so
+ * a side that fails to build or run exits 1 (perf-suite's own exit code is also
+ * 1 when a metric is over budget, so it cannot tell the two apart). With
+ * CARGO_TARGET_DIR set, the base side builds in its perf-ab-base subdirectory.
+ * Pure parts are tested by scripts/perf-ab.test.ts, the run (with a fake
+ * perf-suite) by scripts/perf-ab-run.test.ts.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -162,18 +167,27 @@ function main(): number {
     Bun.spawnSync(["git", "worktree", "remove", "--force", wt]);
     rmSync(wt, { recursive: true, force: true });
   }
-  const suite = (cwd: string) =>
-    Bun.spawnSync(["bun", "scripts/perf-suite.ts", ...pass], { cwd, stdout: "inherit", stderr: "inherit" });
+  // The two sides must not share a target dir: cargo would reuse one side's builds for the other.
+  const targetDir = process.env.CARGO_TARGET_DIR;
+  const baseEnv = targetDir ? { CARGO_TARGET_DIR: join(resolve(root, targetDir), "perf-ab-base") } : {};
+  const suite = (side: string, cwd: string, env: Record<string, string> = {}) => {
+    const json = join(cwd, "target/perf/suite.json");
+    rmSync(json, { force: true });
+    Bun.spawnSync(["bun", "scripts/perf-suite.ts", ...pass], {
+      cwd,
+      env: { ...process.env, ...env },
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    if (!existsSync(json)) throw new Error(`${side} run produced no suite.json`);
+    return medians(readSummary(json));
+  };
   try {
     sh(["git", "worktree", "add", "--detach", wt, baseSha]);
     console.log(`perf:ab: measuring base ${baseSha.slice(0, 12)}`);
-    suite(wt);
-    const baseJson = join(wt, "target/perf/suite.json");
-    if (!existsSync(baseJson)) throw new Error("base run produced no suite.json");
-    const before = medians(readSummary(baseJson));
+    const before = suite("base", wt, baseEnv);
     console.log(`perf:ab: measuring HEAD ${headSha.slice(0, 12)}`);
-    suite(root);
-    const after = medians(readSummary(join(root, "target/perf/suite.json")));
+    const after = suite("HEAD", root);
     const limits = (Bun.TOML.parse(readFileSync(join(root, "apps/desktop/tests/perf_budget.toml"), "utf8")) as {
       limits: Record<string, number>;
     }).limits;

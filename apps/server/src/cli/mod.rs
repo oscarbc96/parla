@@ -13,7 +13,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::store::{BINARY_LEVEL, OpenOptions, SqliteStorage, Storage, latest_version};
+use crate::store::{
+    BINARY_LEVEL, OpenOptions, SqliteStorage, Storage, latest_version, pending_versions,
+};
 use crate::{AppState, Config};
 use lock::{DataLock, make_private_dir};
 
@@ -412,15 +414,20 @@ fn migrate(data: &Path, check: bool) -> ExitCode {
             )
             .ok();
         let (v, min) = meta.unwrap_or((0, 0));
+        let pending = match pending_versions(&conn) {
+            Ok(p) => p.len(),
+            Err(e) => return fail(format!("{}: {e}", db.display())),
+        };
         println!(
-            "schema {v}, latest {latest}, compatibility level {min} (this binary: {BINARY_LEVEL})"
+            "schema {v}, latest {latest}, {pending} pending, compatibility level {min} \
+             (this binary: {BINARY_LEVEL})"
         );
         if min > BINARY_LEVEL || v > latest {
             return fail(
                 "the database is newer than this binary; restore a backup or use a newer binary",
             );
         }
-        return if v == latest {
+        return if pending == 0 {
             ExitCode::SUCCESS
         } else {
             ExitCode::from(4)

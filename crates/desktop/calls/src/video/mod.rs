@@ -9,7 +9,9 @@
 //! - [`codec`](self#reexports): the encoder and decoder traits, and a
 //!   deterministic stand-in for tests. The system codecs are VideoToolbox
 //!   (`vt`, macOS), Media Foundation (`mf`, Windows) and, on Linux, Cisco's
-//!   OpenH264 (`openh264`, downloaded at runtime and opt-out); elsewhere there
+//!   OpenH264 (`openh264`, downloaded at runtime and opt-out) with a VA-API
+//!   encoder on the graphics card when the driver has one (`vaapi`, chosen in
+//!   `composite`); elsewhere there
 //!   are none and video is not offered.
 //! - [`capture`]: camera (AVFoundation) and screen (ScreenCaptureKit)
 //!   sources on macOS; every entry point is unsupported elsewhere.
@@ -22,14 +24,18 @@ pub mod h264;
 pub mod openh264_fetch;
 
 mod codec;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod composite;
 mod recv;
 mod send;
-mod source;
+pub(crate) mod source;
 
 #[cfg(target_os = "windows")]
 mod mf;
 #[cfg(target_os = "linux")]
 mod openh264;
+#[cfg(target_os = "linux")]
+mod vaapi;
 #[cfg(target_os = "macos")]
 mod vt;
 
@@ -74,6 +80,9 @@ pub enum VideoError {
     PermissionDenied(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The graphics card's codec failed (a driver or libva call), as opposed to the stream.
+    #[error("gpu codec: {0}")]
+    Gpu(String),
     /// The person dismissed the system's share dialog: not a failure.
     #[error("cancelled")]
     Cancelled,

@@ -3,34 +3,35 @@ title: Instalación y primer inicio
 description: Compila parla-server, crea la configuración y el primer propietario, y la referencia de la línea de comandos.
 ---
 
-Todavía no se han publicado versiones del servidor. Compílalo desde el código
-fuente. Desde la primera, cada versión del servidor (etiqueta `server-vX.Y.Z`,
-notas en `server/CHANGELOG.md`) trae binarios para Linux x86_64 y aarch64 con
-la página de unión incluida, sus SBOM, `SHA256SUMS` y atestaciones de
-compilación.
+Por ahora solo se publican versiones beta del servidor, como versiones
+preliminares en GitHub. Cada versión del servidor (etiqueta `server-vX.Y.Z`,
+betas `server-vX.Y.Z-beta.N`, notas en `apps/server/CHANGELOG.md`) trae binarios
+para Linux x86_64 y aarch64 con la página de unión incluida, sus SBOM,
+`SHA256SUMS` y atestaciones de compilación. En cualquier otro sistema, incluido
+macOS, compílalo desde el código fuente.
 
 ## Compilar desde el código fuente
 
-El servidor está en el directorio `server/` del repositorio, como un workspace
+El servidor está en el directorio `apps/server/` del repositorio, como un workspace
 de cargo propio. Con [mise](https://mise.jdx.dev) instalado (proporciona la
 cadena de herramientas de Rust):
 
 ```sh
 git clone https://github.com/oscarbc96/parla.git
-cd parla/server
+cd parla/apps/server
 cargo build --release -p parla_server
 ```
 
-El binario es `server/target/release/parla-server`. Cópialo donde guardes tus
+El binario es `apps/server/target/release/parla-server`. Cópialo donde guardes tus
 programas, por ejemplo `/usr/local/bin/parla-server`.
 
 Los enlaces de invitado de las llamadas necesitan la página de unión integrada
 en el binario; consulta
-[Llamadas](/parla/es/docs/server/calls/#enlaces-de-invitado-y-la-página-de-unión).
+[Llamadas](/es/docs/server/calls/#enlaces-de-invitado-y-la-página-de-unión).
 
 Para probar el servidor sin ninguna configuración, `mise run server:run` lo
 inicia en `127.0.0.1:8085` con una organización de demostración y los tokens de
-desarrollo `alice=tok1` y `bob=tok2` (datos en `server/target/dev-data`). No
+desarrollo `alice=tok1` y `bob=tok2` (datos en `apps/server/target/dev-data`). No
 uses nunca tokens de desarrollo en producción.
 
 ## Primer inicio
@@ -61,7 +62,7 @@ sin propietario y sin un token válido muestra uno nuevo. Define
 `auth.setup_token` para elegir tú el token (entonces no caduca).
 
 Después inicia sesión desde la aplicación de escritorio con la URL pública
-(consulta la [introducción](/parla/es/docs/server/)) e invita a otras personas
+(consulta la [introducción](/es/docs/server/)) e invita a otras personas
 con un enlace de invitación, por ejemplo uno de
 `parla-server admin create-invite`.
 
@@ -89,8 +90,8 @@ version
 | `init`              | Escribe un `parla-server.toml` comentado y crea el directorio de datos.                                                                                                                                                                    |
 | `serve`             | Ejecuta el servidor; también es lo que se ejecuta sin comando. Las migraciones se ejecutan al iniciar salvo con `--no-migrate`, que se niega a iniciar mientras haya migraciones pendientes. `SIGTERM` y `SIGINT` lo vacían y lo detienen. |
 | `migrate`           | Aplica las migraciones pendientes. `--check` solo informa.                                                                                                                                                                                 |
-| `backup`, `restore` | Hacen una instantánea del directorio de datos y lo restauran; consulta [Copias de seguridad y actualizaciones](/parla/es/docs/server/backup/).                                                                                             |
-| `export`, `import`  | Archivos portables y la importación channel-json; consulta [Importación y exportación](/parla/es/docs/server/import-export/).                                                                                                              |
+| `backup`, `restore` | Hacen una instantánea del directorio de datos y lo restauran; consulta [Copias de seguridad y actualizaciones](/es/docs/server/backup/).                                                                                                   |
+| `export`, `import`  | Archivos portables y la importación channel-json; consulta [Importación y exportación](/es/docs/server/import-export/).                                                                                                                    |
 | `doctor`            | Comprueba la configuración, los permisos, la integridad de la base de datos, las migraciones, el cifrado en reposo, el almacén de blobs, los ajustes de correo, el reloj y la URL pública.                                                 |
 | `config check`      | Analiza el archivo y el entorno e informa de los problemas.                                                                                                                                                                                |
 | `version`           | Muestra las versiones del servidor, del protocolo y del esquema.                                                                                                                                                                           |
@@ -110,7 +111,7 @@ envía correo).
 | `admin create-invite`                     | Muestra un enlace de invitación. Opciones `--workspace` (por defecto el primero), `--role` (por defecto `member`), `--email`, `--days` (por defecto 7), `--max-uses` (por defecto 1). |
 | `admin delete-workspace ID`               | Elimina un espacio de trabajo: se rechaza el acceso de inmediato y se purga al cabo de siete días. Nunca el último espacio de trabajo.                                                |
 | `admin restore-workspace ID`              | Recupera un espacio de trabajo eliminado dentro de esos siete días.                                                                                                                   |
-| `admin rotate-key [--new-data-key]`       | Cifrado en reposo; consulta [Almacenamiento](/parla/es/docs/server/storage/#cifrado-en-reposo).                                                                                       |
+| `admin rotate-key [--new-data-key]`       | Cifrado en reposo; consulta [Almacenamiento](/es/docs/server/storage/#cifrado-en-reposo).                                                                                             |
 | `admin test-mail ADDRESS`                 | Envía ahora un mensaje a través del servidor de correo configurado y muestra el error si falla.                                                                                       |
 
 `LOGIN` es un handle o una dirección de correo electrónico. Los comandos de
