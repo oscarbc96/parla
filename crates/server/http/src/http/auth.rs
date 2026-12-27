@@ -339,13 +339,19 @@ pub async fn passed(st: &AppState, org: &Org, held: Vec<ThrottleHold>, clear: &[
     st.auth.in_org(org).throttle_settle(held, clear).await;
 }
 
-/// A request that counted against `addr` and sent a secret out: the secret's
-/// hash, for [`secret_used`].
-pub async fn secret_sent(st: &AppState, org: &Org, hash: &str, addr: &str, expires: u64) {
-    st.auth
-        .in_org(org)
-        .throttle_keep_failure(hash, format!("addr:{addr}"), expires)
-        .await;
+/// The attempt `held` was counted as a failure and sent a secret out: the
+/// secret's hash, for [`secret_used`]. Only the address's count is kept.
+pub async fn secret_sent(
+    st: &AppState,
+    org: &Org,
+    hash: &str,
+    held: Vec<ThrottleHold>,
+    expires: u64,
+) {
+    for hold in held.into_iter().filter(ThrottleHold::of_address) {
+        let auth = st.auth.in_org(org);
+        auth.throttle_keep_failure(hash, hold, expires).await;
+    }
 }
 
 /// The secret came back, so the request that sent it out was no failure. Its

@@ -1671,9 +1671,10 @@ pub async fn reset_post(
     }
     let email = field(&f, "email").to_lowercase();
     let key = format!("acct:reset:{email}");
-    if let Err(s) = locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     // Every request counts, so mail cannot be used to flood an inbox.
     fail_account(&st, &org, &key).await;
     fail_address(&st, &org, &addr).await;
@@ -1696,7 +1697,7 @@ pub async fn reset_post(
             })
             .await;
         if put.is_ok() {
-            secret_sent(&st, &org, &hash, &addr, expires).await;
+            secret_sent(&st, &org, &hash, held, expires).await;
             let url = format!("{}/reset/{token}", st.public_url(&org.org_id));
             let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
             let _ = mailer.send_in(
@@ -1954,9 +1955,6 @@ pub async fn signup_post(
             }
             return show(StatusCode::UNAUTHORIZED, crate::lang::t("p.code.bad"));
         }
-        // Without a code nothing was proven: like a request for one, the
-        // attempt then counts for its two minutes.
-        passed(&st, &org, held, &[]).await;
     }
     let Ok(phc) = st.auth.hash_password(&org.org_id, pw).await else {
         return server_error();
@@ -1985,7 +1983,11 @@ pub async fn signup_post(
     match made {
         Ok(c) => {
             st.auth.in_org(&org).throttle_succeed(&key).await;
-            if !with_code {
+            if with_code {
+                // Only now: a form that is refused says whether a handle is
+                // taken, however right its code is.
+                passed(&st, &org, held, &[]).await;
+            } else {
                 // The address was typed, not proven: it never satisfies an
                 // invitation that is bound to an address.
                 let uid = c.value.id.clone();
@@ -2070,7 +2072,7 @@ pub async fn signin_email(
                     .await
                     .is_ok();
                 if stored {
-                    secret_sent(&st, &org, &hash, &addr, expires).await;
+                    secret_sent(&st, &org, &hash, held, expires).await;
                     let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
                     let _ = st.auth.mailer().send_in(
                         &org.org_id,

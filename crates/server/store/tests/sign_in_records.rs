@@ -219,8 +219,14 @@ const LATE: u64 = 1 << 60;
 
 /// A request from `key` that failed and sent out the secret `id`.
 fn sent(s: &SqliteStorage, id: &str, key: &str, now: u64) {
+    sent_until(s, id, key, now, LATE);
+}
+
+fn sent_until(s: &SqliteStorage, id: &str, key: &str, now: u64, expires: u64) {
+    let c = s.throttle_reserve(&LIMITS, &[(key.to_owned(), 2)], now);
+    let held = c.unwrap().value.unwrap();
     s.throttle_fail(&LIMITS, key, now, 2).unwrap();
-    s.throttle_keep_failure(id, key, now, LATE).unwrap();
+    s.throttle_keep_failure(id, &held[0], now, expires).unwrap();
 }
 
 #[test]
@@ -243,10 +249,9 @@ fn a_used_secret_takes_back_one_failure_of_its_own_address_once() {
         assert_eq!(s.throttle_fails(ADDR).unwrap(), 0);
         assert_eq!(s.throttle_len().unwrap(), 1);
         // An expired one takes nothing back.
-        s.throttle_keep_failure("late", OTHER, now, now + SEC)
-            .unwrap();
+        sent_until(&s, "late", OTHER, now, now + SEC);
         s.throttle_take_back("late", now + SEC).unwrap();
-        assert_eq!(s.throttle_fails(OTHER).unwrap(), 1);
+        assert_eq!(s.throttle_fails(OTHER).unwrap(), 2);
     }
 }
 
@@ -265,8 +270,9 @@ fn a_used_secret_lifts_no_lock_out_and_no_attempt() {
 
         // The failure of `id` is forgotten; what counts now is an attempt.
         s.throttle_succeed(ADDR).unwrap();
-        let _checked = attempt(&s, now);
-        s.throttle_keep_failure("four", ADDR, now, LATE).unwrap();
+        let checked = attempt(&s, now);
+        s.throttle_keep_failure("four", &checked[0], now, LATE)
+            .unwrap();
         for id in ["two", "three", "four"] {
             s.throttle_take_back(id, now).unwrap();
         }

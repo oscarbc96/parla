@@ -1174,12 +1174,18 @@ at zero.
   emailed codes do not lock each other out, and the limit on asking for mail is
   the same as without this. The server keeps what to take back for 4,096
   requests of an organisation at most; past that a request simply stays counted.
-- What ends without a sign-in and without a wrong guess counts for two minutes
-  after the last such attempt: starting a sign-in on another site (taken back
-  when the browser returns and is signed in), the first step of the sign-up
-  form, an account made without an emailed code, an invite or setup form that is
-  refused, opening an invite link that is valid or has ended (for the invite
-  counter only), and revoking a token that was revoked before.
+- What ends without a sign-in and without a wrong guess counts until two minutes
+  pass at that address without another attempt that did not succeed: starting a
+  sign-in on another site (taken back when the browser returns and is signed
+  in), the first step of the sign-up form, a sign-up form that is refused
+  although its emailed code is right (the handle is taken, for example), an
+  account made without an emailed code, an invite or setup form that is refused,
+  opening an invite link that is valid or has ended (for the invite counter
+  only), and revoking a token that was revoked before. Attempts that succeed do
+  not make this longer. Where the server cannot tell, it counts for longer, never
+  for less: while attempts at an address overlap without a gap, or while more
+  than 4,096 attempts of an organisation were answered out of order in the last
+  two minutes.
 - `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
   browser sent from another site, before anything is counted. The check reads
   the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and

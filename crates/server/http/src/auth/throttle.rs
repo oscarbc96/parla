@@ -115,10 +115,17 @@ impl Throttle {
         let _ = sql(s).throttle_settle(held, clear, now);
     }
 
-    /// Ties the failure a request left on `key` to `id`, the hash of the secret
-    /// it sent out (see [`take_back`](Self::take_back)).
-    pub fn keep_failure(&self, s: &dyn Storage, id: &str, key: &str, now: u64, expires: u64) {
-        let _ = sql(s).throttle_keep_failure(id, key, now, expires);
+    /// Ties the failure a request's attempt `hold` became to `id`, the hash of
+    /// the secret it sent out (see [`take_back`](Self::take_back)).
+    pub fn keep_failure(
+        &self,
+        s: &dyn Storage,
+        id: &str,
+        hold: &ThrottleHold,
+        now: u64,
+        expires: u64,
+    ) {
+        let _ = sql(s).throttle_keep_failure(id, hold, now, expires);
     }
 
     /// Ties a reserved attempt to `id` in the same way.

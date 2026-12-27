@@ -681,10 +681,15 @@ impl OrgAuth<'_> {
     }
 
     /// See [`Throttle::keep_failure`].
-    pub async fn throttle_keep_failure(&self, id: &str, key: String, expires: u64) {
+    pub async fn throttle_keep_failure(
+        &self,
+        id: &str,
+        hold: crate::store::ThrottleHold,
+        expires: u64,
+    ) {
         let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
         let id = id.to_owned();
-        self.off((), move |s| t.keep_failure(s, &id, &key, now, expires))
+        self.off((), move |s| t.keep_failure(s, &id, &hold, now, expires))
             .await;
     }
 
