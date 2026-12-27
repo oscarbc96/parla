@@ -143,7 +143,7 @@ fn a_saved_copy_keeps_the_motion_keys(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let settings = load(cx, SET);
         apply(cx, &settings);
-        let saved = to_family_json("Copy", cx.theme(), &[]);
+        let saved = to_family_json(cx.theme(), "Copy", &[]);
         for line in [
             r#""motion.duration.fast": 40"#,
             r#""motion.duration.typing-pulse": 2000"#,
