@@ -53,6 +53,7 @@ mod list_comments;
 mod lists;
 mod logs;
 mod mail;
+mod media_recheck;
 mod members_admin;
 mod mentions;
 mod multi_org;
