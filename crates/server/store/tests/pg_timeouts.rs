@@ -1,19 +1,16 @@
 //! Limits on PostgreSQL connections (`PARLA_TEST_POSTGRES_URL`): a database
 //! that stops answering cannot hang a call for ever. A small TCP proxy stands
-//! between the store and the server, and can go silent: it then keeps every
-//! socket open, reads what arrives and passes nothing on, as a dead network
-//! does.
+//! between the store and the server (`test_support::pg::through_proxy`) and can
+//! go silent, as a dead network does.
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use pg::TempDb;
 use server_store::*;
-use test_support::pg;
+use test_support::pg::{self, through_proxy};
 
 /// The longest any call may take here: far above the limits the tests set.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -21,94 +18,6 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// Short limits an operator writes in the connection string.
 const SHORT: &str = "connect_timeout=2&options=-c%20statement_timeout%3D2000\
 %20-c%20idle_in_transaction_session_timeout%3D2000";
-
-#[derive(Default)]
-struct Net {
-    /// Connections accepted so far.
-    accepted: AtomicUsize,
-    /// Connections numbered below this are silent.
-    silent_below: AtomicUsize,
-    /// Every new connection is silent too.
-    down: AtomicBool,
-}
-
-impl Net {
-    fn silent(&self, id: usize) -> bool {
-        self.down.load(Ordering::SeqCst) || id < self.silent_below.load(Ordering::SeqCst)
-    }
-
-    /// The open connections die without a reset; new ones work.
-    fn cut(&self) {
-        self.silent_below
-            .store(self.accepted.load(Ordering::SeqCst), Ordering::SeqCst);
-    }
-}
-
-fn pump(net: Arc<Net>, id: usize, mut from: TcpStream, mut to: TcpStream) {
-    let mut buf = [0u8; 16 * 1024];
-    loop {
-        match from.read(&mut buf) {
-            Ok(n) if n > 0 => {
-                if !net.silent(id) && to.write_all(&buf[..n]).is_err() {
-                    break;
-                }
-            }
-            _ => break,
-        }
-    }
-    // A dead network does not tell the other side.
-    if net.silent(id) {
-        std::mem::forget(to);
-    } else {
-        let _ = to.shutdown(std::net::Shutdown::Both);
-    }
-}
-
-fn proxy(server: String) -> (SocketAddr, Arc<Net>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let net = Arc::new(Net::default());
-    let shared = net.clone();
-    std::thread::spawn(move || {
-        for client in listener.incoming().flatten() {
-            let id = shared.accepted.fetch_add(1, Ordering::SeqCst);
-            let upstream = TcpStream::connect(&server).expect("the test PostgreSQL answers");
-            let (a, b) = (client.try_clone().unwrap(), upstream.try_clone().unwrap());
-            let (up, down) = (shared.clone(), shared.clone());
-            std::thread::spawn(move || pump(up, id, client, upstream));
-            std::thread::spawn(move || pump(down, id, b, a));
-        }
-    });
-    (addr, net)
-}
-
-/// The throwaway database of `db`, reached through a proxy, with `params` in
-/// the connection string.
-fn through_proxy(db: &TempDb, params: &str) -> (PostgresConfig, Arc<Net>) {
-    let url = std::env::var("PARLA_TEST_POSTGRES_URL").unwrap();
-    let target = db.cfg.describe();
-    let server = target.split('/').next().unwrap().to_owned();
-    let (addr, net) = proxy(server.clone());
-    assert!(
-        url.contains(&server),
-        "the test URL names its host and port"
-    );
-    let base = url.replacen(&server, &addr.to_string(), 1);
-    let (head, _) = base
-        .rsplit_once('/')
-        .expect("the test URL names a database");
-    (with_params(&format!("{head}/{}", db.name), params), net)
-}
-
-fn with_params(url: &str, params: &str) -> PostgresConfig {
-    let sep = if url.contains('?') { '&' } else { '?' };
-    let url = if params.is_empty() {
-        url.to_owned()
-    } else {
-        format!("{url}{sep}{params}")
-    };
-    PostgresConfig::new(&url, 4, false).unwrap()
-}
 
 /// Runs `f` on its own thread and fails, instead of hanging, when it does not return.
 fn returns<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {

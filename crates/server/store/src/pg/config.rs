@@ -237,6 +237,19 @@ mod tests {
     }
 
     #[test]
+    fn a_value_written_with_spaces_around_the_sign_is_kept() {
+        let url = "host=db user=parla keepalives_idle = 5 keepalives_interval = 6 \
+                   keepalives_retries = 7";
+        let c = PostgresConfig::new(url, 1, false)
+            .unwrap()
+            .settings()
+            .unwrap();
+        assert_eq!(c.get_keepalives_idle(), Duration::from_secs(5));
+        assert_eq!(c.get_keepalives_interval(), Some(Duration::from_secs(6)));
+        assert_eq!(c.get_keepalives_retries(), Some(7));
+    }
+
+    #[test]
     fn rejects_garbage_without_echoing_it() {
         let e = PostgresConfig::new("not a url with s3cret", 4, true).unwrap_err();
         assert!(!e.contains("s3cret"));

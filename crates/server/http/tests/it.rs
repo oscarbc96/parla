@@ -67,6 +67,8 @@ mod passwords;
 mod pats;
 mod people;
 mod permalinks;
+mod pg_archive_idle;
+mod pg_token_lookup;
 mod pins;
 mod policies;
 mod presence;
