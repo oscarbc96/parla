@@ -186,7 +186,7 @@ impl RenderOnce for SlideIn {
         let moves = window.use_keyed_state("ring-slide", cx, |window, cx| !quiet(window, cx));
         let row = div().flex().justify_center().w_full().child(self.0);
         if *moves.read(cx) {
-            slide_down(row, 0)
+            slide_down(row, true)
         } else {
             row.into_any_element()
         }

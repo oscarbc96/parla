@@ -67,7 +67,7 @@ Distances come from the spacing scale (`SPACE_2` 4 px, `SPACE_4` 8 px).
 | `components/src/load_state.rs` | skeleton blocks | **still on purpose**: a shimmer would repaint every frame while waiting | nothing to do |
 | `components/src/call_pill.rs` | you join: the call pill fades in (`base`) | `with_animation` (`motion::enter`), once | appears at once |
 | `components/src/live_call_bar.rs`, `call_bar.rs` | you join: the bar above the timeline and the browser's call bar slide down 8 px with a fade, and your own tile in the bar above the timeline fades in (the call window's controls do not slide) | `with_animation` (`motion::enter`), once | appears at once |
-| `components/src/call_motion.rs` (both call bars and the call pill) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
+| `components/src/call_motion.rs` (both call bars and the call pill) | someone else joins or leaves (told apart by their id, not their name): their avatar pops in, or fades out (the pill never draws more faces than it has places, so one from behind "+N" waits for the one leaving) | `motion::pop` in a fixed slot, `motion::exit`; one timer to drop the mark | at once |
 | `components/src/call_bar.rs`, `call_mini.rs`, `call_pill.rs` | mute and camera toggles crossfade their icons (`fast`: the new one with the standard curve, the old one with the exit curve) | `with_animation`, one timer | swaps |
 | `components/src/ring_banner.rs` | the banner slides in (`base`); the two rings pulse while it rings, and the loop goes with the banner | `with_animation`, and `.repeat()` with 12 steps over `typing-pulse` in a view of its own | still rings |
 

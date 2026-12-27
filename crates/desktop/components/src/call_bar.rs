@@ -511,6 +511,8 @@ pub struct CallBar {
     /// The bar has been painted: only its first paint slides it in.
     shown: bool,
     entrance: Marks<()>,
+    /// The bar slid in: it keeps the sliding wrapper.
+    slides: bool,
     roster: Roster<CallAvatar>,
     icons: IconFades,
 }
@@ -857,6 +859,7 @@ impl CallBar {
             focus_reaction: false,
             shown: false,
             entrance: Marks::default(),
+            slides: false,
             roster: Roster::default(),
             icons: IconFades::default(),
         }
@@ -868,6 +871,7 @@ impl CallBar {
         let quiet = quiet(window, cx);
         // The call window's row is part of its window, which just opened.
         if !std::mem::replace(&mut self.shown, true) && !self.model.in_window && !quiet {
+            self.slides = true;
             self.entrance.start(
                 (),
                 (),
@@ -2220,9 +2224,10 @@ impl Render for CallBar {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_3)
             .child(bar);
-        match self.entrance.get(&()) {
-            Some((epoch, ())) => slide_down(root, epoch),
-            None => root.into_any_element(),
+        if self.slides {
+            slide_down(root, !self.entrance.is_empty())
+        } else {
+            root.into_any_element()
         }
     }
 }

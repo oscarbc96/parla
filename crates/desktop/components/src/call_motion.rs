@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
+    Animation, AnimationExt as _, AnyElement, App, Context, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
 };
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
@@ -230,12 +230,37 @@ pub(crate) fn leave(face: gpui::Stateful<gpui::Div>, epoch: usize, ml: Pixels) -
         .into_any_element()
 }
 
+/// `el` moving in once. It keeps this wrapper, under this one `id`, after the
+/// motion is over (`running` is false), so the ids of what is in it do not
+/// change and no press or focus is lost. A finished one asks for no frame.
+pub(crate) fn once<E: IntoElement + 'static>(
+    el: E,
+    id: &'static str,
+    running: bool,
+    animation: Animation,
+    apply: impl Fn(E, f32) -> E + 'static,
+) -> AnyElement {
+    // Over before it starts, should it be mounted again.
+    let animation = if running {
+        animation
+    } else {
+        Animation::new(Duration::from_nanos(1))
+    };
+    el.with_animation(
+        id,
+        animation,
+        move |el, t| {
+            if running { apply(el, t) } else { el }
+        },
+    )
+    .into_any_element()
+}
+
 /// Something that slides down 8 px into its place as it fades in.
-pub(crate) fn slide_down(el: gpui::Div, epoch: usize) -> AnyElement {
-    el.with_animation(("call-slide", epoch), motion::enter(), |el, t| {
+pub(crate) fn slide_down(el: gpui::Div, running: bool) -> AnyElement {
+    once(el, "call-slide", running, motion::enter(), |el, t| {
         el.relative().top(-metrics::SPACE_4 * (1.0 - t)).opacity(t)
     })
-    .into_any_element()
 }
 
 /// Which toggle a crossfade belongs to.

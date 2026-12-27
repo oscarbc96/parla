@@ -16,9 +16,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontFeatureTag,
-    FontFeatures, Global, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, ScrollHandle,
-    SharedString, Task, WeakEntity, Window, WindowId, div, prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures,
+    Global, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, ScrollHandle, SharedString,
+    Task, WeakEntity, Window, WindowId, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -30,7 +30,7 @@ use crate::call_bar::{
 };
 use crate::call_card::live_pill;
 use crate::call_motion::{
-    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, quiet, resize,
+    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, once, quiet, resize,
 };
 use crate::controls::{floating, focus_style, on_activate};
 use crate::icon::{Icon, IconName};
@@ -244,6 +244,8 @@ pub struct CallPill {
     /// The pill has been painted: only its first paint fades it in.
     shown: bool,
     entrance: Marks<()>,
+    /// The pill faded in: it keeps the fading wrapper.
+    fades: bool,
     roster: Roster<CallPerson>,
     icons: IconFades,
 }
@@ -274,6 +276,7 @@ impl CallPill {
             renders: 0,
             shown: false,
             entrance: Marks::default(),
+            fades: false,
             roster: Roster::default(),
             icons: IconFades::default(),
         }
@@ -489,6 +492,7 @@ impl CallPill {
     fn sync_motion(&mut self, v: &CallBarLayout, window: &Window, cx: &mut Context<Self>) {
         let quiet = quiet(window, cx);
         if !std::mem::replace(&mut self.shown, true) && !quiet {
+            self.fades = true;
             self.entrance.start(
                 (),
                 (),
@@ -1099,7 +1103,16 @@ impl Render for CallPill {
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
         let leaving = !self.roster.gone.is_empty();
         let avatars = ((total > 0 || leaving) && faces > 0).then(|| {
-            let shown = self.model.people.iter().take(others).chain(&self.me);
+            // Never more avatars than places, so the pill keeps its width: one
+            // coming in from the "+N" waits for the one leaving.
+            let places = faces
+                .saturating_sub(self.roster.gone.iter().count() + usize::from(self.me.is_some()));
+            let shown = self
+                .model
+                .people
+                .iter()
+                .take(others.min(places))
+                .chain(&self.me);
             let more = total.saturating_sub(faces);
             let size = metrics::LAYOUT_AVATAR_2XS;
             // The frame of one avatar, and how it is drawn in it at any size.
@@ -1140,7 +1153,13 @@ impl Render for CallPill {
                     drawn(p),
                 ));
             }
-            for (j, (epoch, p)) in self.roster.gone.iter().enumerate() {
+            for (j, (epoch, p)) in self
+                .roster
+                .gone
+                .iter()
+                .take(faces.saturating_sub(n))
+                .enumerate()
+            {
                 let el = drawn(p)(face(format!("call-pill-avatar-leaving-{j}"), n + j), size);
                 row = row.child(leave(el, epoch, metrics::SPACE_0));
             }
@@ -1364,19 +1383,21 @@ impl Render for CallPill {
             .children(mute)
             .children(leave)
             .children(panel);
-        match self.entrance.get(&()) {
-            Some((epoch, ())) => root
-                .child(
-                    div()
-                        .debug_selector(|| "call-pill-fading".to_string())
-                        .absolute()
-                        .size_0(),
-                )
-                .with_animation(("call-pill-in", epoch), motion::enter(), |el, t| {
-                    el.opacity(t)
-                })
-                .into_any_element(),
-            None => root.into_any_element(),
+        let fading = !self.entrance.is_empty();
+        let root = root.when(fading, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "call-pill-fading".to_string())
+                    .absolute()
+                    .size_0(),
+            )
+        });
+        if self.fades {
+            once(root, "call-pill-in", fading, motion::enter(), |el, t| {
+                el.opacity(t)
+            })
+        } else {
+            root.into_any_element()
         }
     }
 }

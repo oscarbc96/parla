@@ -99,6 +99,8 @@ pub struct LiveCallBar<S: LiveCallSource + 'static> {
     /// only one that starts while you look slides in.
     was_live: Option<bool>,
     entrance: Marks<()>,
+    /// The bar drawn now slid in: it keeps the sliding wrapper.
+    slides: bool,
     roster: Roster<Avatar>,
     _sub: Subscription,
 }
@@ -132,6 +134,7 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
             tick: None,
             was_live: None,
             entrance: Marks::default(),
+            slides: false,
             roster: Roster::default(),
             _sub: sub,
         }
@@ -144,6 +147,7 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
             self.tick = None;
             self.was_live = None;
             self.entrance.clear();
+            self.slides = false;
             self.roster.reset();
             cx.notify();
         }
@@ -247,10 +251,12 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
         let was = self.was_live.replace(v.is_some());
         let Some(v) = v else {
             self.entrance.clear();
+            self.slides = false;
             self.roster.reset();
             return;
         };
         if was == Some(false) && !quiet {
+            self.slides = true;
             self.entrance.start(
                 (),
                 (),
@@ -415,9 +421,10 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_3)
             .child(bar);
-        match self.entrance.get(&()) {
-            Some((epoch, ())) => slide_down(root, epoch),
-            None => root.into_any_element(),
+        if self.slides {
+            slide_down(root, !self.entrance.is_empty())
+        } else {
+            root.into_any_element()
         }
     }
 }
