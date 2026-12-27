@@ -2760,7 +2760,6 @@ mod reaction_plan_tests {
             let plan = st
                 .raw_query()
                 .mapped(|r| r.get::<_, String>(3))
-                .unwrap()
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap()
                 .join("\n");
