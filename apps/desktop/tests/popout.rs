@@ -1644,10 +1644,7 @@ async fn a_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppC
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
 
-    cx.update(|cx| parla::popout::open(target.clone(), cx));
-    settle_until(cx, |cx| {
-        cx.update(|cx| parla::popout::find(&target, cx).is_some())
-    });
+    open_popout(cx, &target);
     e.providers[0].release();
     settle(cx);
     let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
