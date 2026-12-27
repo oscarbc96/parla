@@ -962,8 +962,8 @@ pub(crate) trait FileHost: Sized + 'static {
         if multi {
             cards = cards.child(self.attachments_header(
                 ix,
-                &id_for_pills,
-                &msg_files,
+                id_for_pills,
+                msg_files,
                 folded,
                 colors,
                 &l,
@@ -977,7 +977,7 @@ pub(crate) trait FileHost: Sized + 'static {
             if !folded && !tiles.is_empty() {
                 cards = cards.child(self.attachment_strip(
                     &tiles,
-                    &id_for_pills,
+                    id_for_pills,
                     row_key,
                     &theme,
                     &l,

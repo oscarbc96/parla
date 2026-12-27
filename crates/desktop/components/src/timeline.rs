@@ -1322,15 +1322,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         cx.notify();
     }
 
-    /// How images preview now: a collapsed conversation always asks for a click.
-    fn effective_inline(&self) -> InlineImages {
-        if self.collapsed {
-            InlineImages::OnClick
-        } else {
-            self.inline_images
-        }
-    }
-
     /// Whether the conversation's previews are collapsed.
     #[doc(hidden)]
     pub fn previews_collapsed(&self) -> bool {
