@@ -1409,8 +1409,7 @@ fn opening_clears_a_cached_unread_whose_latest_was_deleted() {
     );
     boot(&mut s, vec![read_to_five()]);
     assert!(s.conversations[&cid("c1")].unread);
-    reduce(&mut s, Input::Open(cid("c1")));
-    let fx = focus(&mut s, Some("c1"), true, true);
+    let fx = reduce(&mut s, Input::Open(cid("c1")));
     assert_eq!(mark_reads(&fx), ["9.000000"]);
     assert!(!s.conversations[&cid("c1")].unread);
 }
