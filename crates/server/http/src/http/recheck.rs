@@ -518,13 +518,14 @@ mod tests {
             .map(|_| {
                 let (storage, hang) = (storage.clone(), hang.clone());
                 std::thread::spawn(move || {
-                    let hold = |_: &_| {
-                        while hang.load(Ordering::SeqCst) {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                        Ok(())
-                    };
-                    sql(&*storage).read(hold).unwrap();
+                    sql(&*storage)
+                        .read(|_| {
+                            while hang.load(Ordering::SeqCst) {
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            Ok(())
+                        })
+                        .unwrap();
                 })
             })
             .collect();

@@ -523,13 +523,14 @@ async fn a_store_that_hangs_signs_nobody_out_and_the_checks_recover() {
         .map(|_| {
             let (storage, hang) = (srv.storage(), hang.clone());
             std::thread::spawn(move || {
-                let hold = |_: &_| {
-                    while hang.load(Ordering::SeqCst) {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    Ok(())
-                };
-                sql(&*storage).read(hold).unwrap();
+                sql(&*storage)
+                    .read(|_| {
+                        while hang.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Ok(())
+                    })
+                    .unwrap();
             })
         })
         .collect();
