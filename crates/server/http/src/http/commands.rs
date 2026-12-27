@@ -137,6 +137,7 @@ pub async fn register(
     P(w): P<String>,
     Body(req): Body<NewCommand>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
@@ -145,6 +146,7 @@ pub async fn register(
             sql(s).register_command(
                 &w,
                 &u,
+                admin,
                 req.bot.as_deref(),
                 &req.name,
                 &req.description,
@@ -160,11 +162,14 @@ pub async fn unregister(
     auth: Authed,
     P((w, name)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let admin = auth.has_scope("admin");
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).delete_command(&w, &u, &name))
-        .await?;
+    st.commit(&auth.org, move |s| {
+        sql(s).delete_command(&w, &u, admin, &name)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

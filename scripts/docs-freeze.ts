@@ -257,7 +257,7 @@ ${na("no hot path changes, a docs snapshot")}
 - [x] No tokens, cookies, real IDs, real names or unredacted captures
 - [x] Core stays provider-agnostic (no provider names or types outside \`crates/providers/\` and the \`parla\` registry)
 - [x] No employer, its products or internal tools named anywhere (code, docs, commits, this PR)
-- [x] No Slack branding, logos, colours, icons, fonts, sounds or screenshots
+- [x] No Slack branding, colours, icons, fonts, sounds or screenshots; a provider logo only inside its own crate, to identify it
 
 ## Breaking changes and migrations
 

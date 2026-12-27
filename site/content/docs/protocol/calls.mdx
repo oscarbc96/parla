@@ -5,7 +5,7 @@ description: "Starting and joining calls, the media relay, guests from a link an
 
 Capability `calls`. The server coordinates the call (signalling). Audio and
 video go either to a separate media server the operator configures, or, with
-capability `calls_relay`, through the server's own media relay ([§9.5.1](/parla/docs/protocol/calls/#the-media-relay)). There
+capability `calls_relay`, through the server's own media relay ([§9.5.1](/docs/protocol/calls/#the-media-relay)). There
 is no recording and no transcription. A server without a media server or a
 relay does not advertise `calls`, and every call route answers `422
 unsupported`.
@@ -17,7 +17,7 @@ unsupported`.
   returns a fresh `join`. The caller must be a member and the conversation
   not archived. `ring` (default `true`) rings the other members of a
   `direct` or `group` conversation; channels never ring.
-- **Turning calls off ([§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).** With the workspace setting `calls_enabled`
+- **Turning calls off ([§9.60.7](/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).** With the workspace setting `calls_enabled`
   off, or the channel's `calls_allowed` off, starting and joining answer `403
 forbidden` with `detail.policy` `calls_enabled` or `calls_allowed`. Turning
   either off ends the calls it covers (outcome `ended`).
@@ -64,12 +64,12 @@ conflict`; turning one off is always accepted. A client asks here before it
   `429` with `retry_after_s`.
 - `DELETE /calls/{id}/participants/{user}`: `204`. The person who started
   the call, or a conversation manager (a conversation `manager`, or an admin,
-  under the workspace setting `manage_channels`; [§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)), removes a
+  under the workspace setting `manage_channels`; [§9.60.7](/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)), removes a
   participant. Anyone else is `403 forbidden`. An unknown or ended call, or a
   person not in the call, is `404`. The removed person leaves with the
   effects of `POST /calls/{id}/leave` (a `call_updated` to the conversation,
   the call ending when they were its last participant) and their media
-  sessions close at once ([§9.5.1](/parla/docs/protocol/calls/#the-media-relay), close code `4023`). The conversation also
+  sessions close at once ([§9.5.1](/docs/protocol/calls/#the-media-relay), close code `4023`). The conversation also
   gets `call_participant_removed` (`conversation`, `call_id`, `user`, `by`).
   They may be rung or join again afterwards, like anyone else.
 - `GET /calls` lists active calls in conversations the user is in.
@@ -108,7 +108,7 @@ Rules.
   and they get `call_ring_cancelled`. A ring that ends without an answer is a
   **missed call**: the user's mention count for the conversation goes up by
   one (the call message counts as a mention of them, with the usual
-  `mentions_changed`) until they read it. A user in do-not-disturb ([§9.1](/parla/docs/protocol/people/)) is not
+  `mentions_changed`) until they read it. A user in do-not-disturb ([§9.1](/docs/protocol/people/)) is not
   rung (no `call_ring`) but the miss is still recorded.
 - **Ending.** A call ends when its last participant leaves, when a direct call
   is declined, when everyone rung has answered or missed it and the caller is
@@ -132,7 +132,7 @@ Rules.
   and `grants` `{ room_join: true, room: <same name>, can_publish,
 can_subscribe: true }`. The token names no other room.
 
-A webinar (capability `call_webinars`, [§9.5.5](/parla/docs/protocol/calls/#webinars)) adds `kind`, `webinar` and `Join.role`, a `webinar` start body, and covers only the stage in `participants`, `ringing` and `states`.
+A webinar (capability `call_webinars`, [§9.5.5](/docs/protocol/calls/#webinars)) adds `kind`, `webinar` and `Join.role`, a `webinar` start body, and covers only the stage in `participants`, `ringing` and `states`.
 
 ## 9.5.1 The media relay (`calls_relay`) [#the-media-relay]
 
@@ -141,7 +141,7 @@ of one call between its participants, in the wire format of the open source
 project videocall-rs (`videocall-types`, protocol buffers: a `PacketWrapper`
 holding `MediaPacket`, `MeetingPacket` and the other packet types). The
 server reads media unless the call runs **end-to-end encryption**
-([§9.5.3](/parla/docs/protocol/calls/#end-to-end-encryption-of-call-media)), and media is encrypted in transit (TLS 1.3 on both transports).
+([§9.5.3](/docs/protocol/calls/#end-to-end-encryption-of-call-media)), and media is encrypted in transit (TLS 1.3 on both transports).
 No media is stored.
 
 - **Tickets.** Each entry of `join.transports` carries a ticket: opaque,
@@ -222,14 +222,14 @@ No media is stored.
   8.0.0 has no reaction or emoji packet (the packet types are media, key
   exchange, connection, diagnostics, health, meeting, session assignment and
   congestion), so the relay adds none: a reaction reaches the participants as
-  the ephemeral `call_reaction` frame of [§9.5](/parla/docs/protocol/calls/) and nowhere else.
-- **Guest links.** They are [§9.5.2](/parla/docs/protocol/calls/#guests-from-a-link), served by this relay.
+  the ephemeral `call_reaction` frame of [§9.5](/docs/protocol/calls/) and nowhere else.
+- **Guest links.** They are [§9.5.2](/docs/protocol/calls/#guests-from-a-link), served by this relay.
 
 Close codes of the media socket: `4003` access ended, `4010` server going
 away, `4020` ticket refused, `4021` limit reached, `4022` packet too large,
 `4023` left or removed or call ended.
 
-In a webinar ([§9.5.5](/parla/docs/protocol/calls/#webinars)) a session carries its person's role: attendees send no media, are never announced in `MEETING` packets and never cause `CONGESTION`, and have their own limit, `media.webinar_attendees`.
+In a webinar ([§9.5.5](/docs/protocol/calls/#webinars)) a session carries its person's role: attendees send no media, are never announced in `MEETING` packets and never cause `CONGESTION`, and have their own limit, `media.webinar_attendees`.
 
 ## 9.5.2 Guests from a link (`call_guests`) [#guests-from-a-link]
 
@@ -272,7 +272,7 @@ share a screen.
   frame within ten seconds. The server then pushes text frames:
   `{ "type": "waiting", call, guest, display_name }`,
   `{ "type": "admitted", call, guest, transports, limits, expires }` where
-  `transports` and `limits` are as in [§9.5.1](/parla/docs/protocol/calls/#the-media-relay) and the tickets belong to the
+  `transports` and `limits` are as in [§9.5.1](/docs/protocol/calls/#the-media-relay) and the tickets belong to the
   identity `guest:<guest_id>`, `{ "type": "denied", call, guest }`,
   `{ "type": "removed", call, guest }`, `{ "type": "ended", call, guest }`
   and `{ "type": "participants", call, participants }` with
@@ -296,7 +296,7 @@ share a screen.
   with `4023`. Guests never keep a call alive: when its last member leaves
   the call ends, every guest socket gets `ended` and closes with `4023`, and
   its media ends. A guest whose media is gone for the twenty seconds of
-  [§9.5.1](/parla/docs/protocol/calls/#the-media-relay) has left: `call_guest_left`, and its socket is closed.
+  [§9.5.1](/docs/protocol/calls/#the-media-relay) has left: `call_guest_left`, and its socket is closed.
 - **What a guest sees.** The names in `participants`, and the audio, video
   and (with `call_guest_screen`) screen of the call. No messages, files,
   call chat, notes, directory, other calls or event socket: the guest secret
@@ -320,11 +320,11 @@ share a screen.
   the call, its conversation or its workspace, like the call's other rows.
   Nothing about a guest's media is stored.
 
-In a webinar ([§9.5.5](/parla/docs/protocol/calls/#webinars)) links are the hosts', may skip the lobby, count toward the audience instead of the 25 guests, and `admitted` carries `role` and `qa`.
+In a webinar ([§9.5.5](/docs/protocol/calls/#webinars)) links are the hosts', may skip the lobby, count toward the audience instead of the 25 guests, and `admitted` carries `role` and `qa`.
 
 ## 9.5.3 End-to-end encryption of call media (`call_e2ee`) [#end-to-end-encryption-of-call-media]
 
-Capability `call_e2ee`, advertised with `calls_relay`. The relay of [§9.5.1](/parla/docs/protocol/calls/#the-media-relay)
+Capability `call_e2ee`, advertised with `calls_relay`. The relay of [§9.5.1](/docs/protocol/calls/#the-media-relay)
 carries the media, but its audio, video, screen and heartbeat payloads are
 encrypted on the sender's device and decrypted on the receivers' devices
 with keys the server never sees (design D). The server is the MLS delivery
@@ -398,7 +398,7 @@ replaces }`, where `replaces` is the group id the caller holds and
   `mls_key_package` (`5`), serialised and base64url; a bare KeyPackage is
   refused) is `202`.
   The caller must be a current participant of the call and a device in its
-  group. The server parses the KeyPackage ([§9.5.3.1](/parla/docs/protocol/calls/#what-the-server-parses)): its basic credential's identity must be `<user id>/<device
+  group. The server parses the KeyPackage ([§9.5.3.1](/docs/protocol/calls/#what-the-server-parses)): its basic credential's identity must be `<user id>/<device
 id>` and its signature key the device's call identity key; another
   credential or a malformed package is `400 invalid_request` with
   `detail.field` `key_package`. The server passes it to the group's other
@@ -462,7 +462,7 @@ commits: [{ epoch, commit }] }` from memory: the accepted commits made in
   only when a member admits the guest
   (`call_e2ee_key_package` with `user` and `device` `guest:<guest id>`), and
   the guest then joins the roster; a denied guest never reaches them. The
-  guest's `admitted` frame gains the `e2ee` object of [§9.5.3](/parla/docs/protocol/calls/#end-to-end-encryption-of-call-media). Commits reach
+  guest's `admitted` frame gains the `e2ee` object of [§9.5.3](/docs/protocol/calls/#end-to-end-encryption-of-call-media). Commits reach
   an admitted guest's socket as `{ "type": "e2ee_commit", call, epoch,
 commit }` and welcomes as `{ "type": "e2ee_welcome", call, epoch,
 welcome }`. A guest never commits and never sees other key packages.
@@ -489,7 +489,7 @@ unsupported` otherwise), a workspace member and a current participant of
   a call that has not ended (`404` for a call the caller cannot see, `403`
   for a conversation member who is not in it). `409 conflict` is also used
   when the call has no encrypted group yet.
-- **The relay.** With a group on the call, the relay of [§9.5.1](/parla/docs/protocol/calls/#the-media-relay) drops an
+- **The relay.** With a group on the call, the relay of [§9.5.1](/docs/protocol/calls/#the-media-relay) drops an
   `AUDIO`, `VIDEO`, `SCREEN` or `HEARTBEAT` packet whose `MediaPacket.data`
   does not start with a well-formed SFrame header and carry at least a
   tag's worth of ciphertext: an old or broken client cannot send readable
@@ -499,7 +499,7 @@ unsupported` otherwise), a workspace member and a current participant of
   makes the next join create a new group, with a new id and epoch 0; devices
   get the new group in the join answer.
 
-In a webinar ([§9.5.5](/parla/docs/protocol/calls/#webinars)) attendees are passive members, their key packages go to the stage with `identity_key`, the roster on the call is the stage's, and a Welcome may be 1 MiB.
+In a webinar ([§9.5.5](/docs/protocol/calls/#webinars)) attendees are passive members, their key packages go to the stage with `identity_key`, the roster on the call is the stage's, and a Welcome may be 1 MiB.
 
 ## 9.5.3.1 What the server parses [#what-the-server-parses]
 
@@ -536,21 +536,21 @@ Capability `call_control`, advertised with `calls_relay` and `call_e2ee`.
 While someone shares their screen in a relay call, the members watching it
 can point at it, and one of them can control the sharer's computer once the
 sharer allows it. Every event travels as a sealed packet over the relay of
-[§9.5.1](/parla/docs/protocol/calls/#the-media-relay). The server reads none
+[§9.5.1](/docs/protocol/calls/#the-media-relay). The server reads none
 of it.
 
 - **The packet.** A `MEDIA` packet whose `MediaPacket.media_type` is the raw
   value **64** (control), outside the enum of `videocall-types` 9.0.0, whose
   clients drop it as an unknown type. `MediaPacket.data` is an SFrame frame
   sealed like media
-  ([§9.5.3](/parla/docs/protocol/calls/#end-to-end-encryption-of-call-media))
+  ([§9.5.3](/docs/protocol/calls/#end-to-end-encryption-of-call-media))
   under the stream context **4** (control) in its KID:
   `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`, where
   contexts 0 to 3 are audio, video, screen and heartbeat. The plaintext is
   one event, at most 512 bytes; the sealed `data` is at most 600 bytes.
 - **Sealed only.** The relay drops a control packet whose `data` is not a
   well-formed SFrame frame
-  ([§9.5.3.1](/parla/docs/protocol/calls/#what-the-server-parses)) in every
+  ([§9.5.3.1](/docs/protocol/calls/#what-the-server-parses)) in every
   call, encrypted or not: there is no plain control.
 - **Members only.** A control packet from a guest is dropped, and none is
   ever delivered to a guest's session.
@@ -624,8 +624,8 @@ body and every route below answer `422 unsupported`.
   hands, reacts, asks and votes; the stage answers and dismisses questions and
   sees the attendee list; hosts change roles, remove people, make guest links
   and admit guests. Only the stage sends pointers and remote control
-  ([§9.5.4](/parla/docs/protocol/calls/#pointers-and-remote-control)) and
-  commits ([§9.5.3](/parla/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
+  ([§9.5.4](/docs/protocol/calls/#pointers-and-remote-control)) and
+  commits ([§9.5.3](/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
 - **Starting.** `POST /conversations/{c}/calls` takes `webinar: { panelists?,
 hosts?, qa? }`: at most 49 panelists and 9 hosts (user ids, members of the
   conversation), `qa` default `true`; otherwise, or for a conversation that is
@@ -692,7 +692,7 @@ ts, votes, voted, state, mine }` (`state` `open`, `answered` or
 max_uses?, lobby? }` (`max_uses` 1 to `media.webinar_attendees`, default
   100; `lobby` default `false`). Without a lobby a guest is admitted at once
   as an attendee. Guests count toward the audience, not toward the 25 guests
-  of [§9.5.2](/parla/docs/protocol/calls/#guests-from-a-link). The guest's
+  of [§9.5.2](/docs/protocol/calls/#guests-from-a-link). The guest's
   `admitted` frame carries `role` (`attendee` or `panelist`) and `qa`, so the
   page starts no capture before it knows its role. The socket adds `role`,
   `audience` (`attendees`), `question`, `question_votes` and `reactions`

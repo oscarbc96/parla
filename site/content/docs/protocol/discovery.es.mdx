@@ -62,16 +62,16 @@ de al menos 300) y tiene este aspecto:
   metadatos del propio emisor (RFC 8414) y toma de ahí los endpoints de
   autorización, token y revocación, nunca de este documento, de modo que un
   servidor no puede emparejar la página de inicio de sesión de otra persona con
-  su propio endpoint de token ([§5.1](/parla/es/docs/protocol/authentication/#flow)).
+  su propio endpoint de token ([§5.1](/es/docs/protocol/authentication/#flow)).
 - `web_url` y `permalink` permiten al cliente construir y reconocer enlaces a
-  mensajes. `{uuid}` es el `uuid` del mensaje ([§8.2](/parla/es/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  mensajes. `{uuid}` es el `uuid` del mensaje ([§8.2](/es/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
   resuelve uno a `{ workspace, conversation, ts, thread_root }`. Ambos
   campos son opcionales; un servidor sin páginas web los omite. Un servidor que
-  sirve el cliente de navegador ([§5.1.1](/parla/es/docs/protocol/authentication/#browser-client)) pone en `web_url` su dirección
+  sirve el cliente de navegador ([§5.1.1](/es/docs/protocol/authentication/#browser-client)) pone en `web_url` su dirección
   (`{public_url}/app/`) y puede añadir `web: { "version" }`, la versión de ese
   cliente (solo diagnóstico).
 - `auth.web_client_id` nombra el cliente público que usa un navegador
-  ([§5.1.1](/parla/es/docs/protocol/authentication/#browser-client)). Está presente sirva o no este servidor el cliente de
+  ([§5.1.1](/es/docs/protocol/authentication/#browser-client)). Está presente sirva o no este servidor el cliente de
   navegador, para que un cliente alojado en otro sitio pueda iniciar sesión;
   falta solo en servidores que no admiten el inicio de sesión desde navegador.
 - `auth.methods` es informativo, solo para el texto de la pantalla de inicio de
@@ -79,13 +79,13 @@ de al menos 300) y tiene este aspecto:
   El cliente NO DEBE cambiar su flujo por ello. Valores conocidos:
   `password`, `passkey`, `sso`, `token`. Los valores desconocidos se muestran de forma genérica.
 - `auth.dev_tokens: true` significa que el servidor acepta tokens de portador estáticos para
-  desarrollo ([§5.5](/parla/es/docs/protocol/authentication/#other-credentials)). Los servidores de producción DEBEN enviar `false`.
+  desarrollo ([§5.5](/es/docs/protocol/authentication/#other-credentials)). Los servidores de producción DEBEN enviar `false`.
 - `capabilities` aquí son de todo el servidor. El arranque devuelve el conjunto efectivo
-  para el usuario y el espacio de trabajo con sesión iniciada ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)), que puede ser más pequeño.
+  para el usuario y el espacio de trabajo con sesión iniciada ([§7.2](/es/docs/protocol/workspace/#bootstrap)), que puede ser más pequeño.
 - `server.version` es para diagnósticos. El cliente NO DEBE inferir comportamiento
   a partir de él.
 - `extensions` es una lista de `{ "name": "...", "version": 1, "url": "..." }`
-  ([§13](/parla/es/docs/protocol/extensions/)).
+  ([§13](/es/docs/protocol/extensions/)).
 
 Si la dirección no sirve ningún documento de descubrimiento, la pantalla de
 inicio de sesión lo indica y no ofrece nada más. No hay conjetura de reserva.

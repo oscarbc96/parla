@@ -10,6 +10,8 @@ use settings::Clock;
 
 use media::MAX_IMAGE_BYTES;
 
+use crate::icon::IconName;
+
 /// Zoom steps (`1.0` is actual size: one image pixel per logical pixel).
 pub const ZOOM_STEPS: [f32; 10] = [0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0];
 
@@ -18,6 +20,10 @@ pub const ZOOM_MIN: f32 = ZOOM_STEPS[0];
 pub const ZOOM_MAX: f32 = ZOOM_STEPS[ZOOM_STEPS.len() - 1];
 
 const EPS: f32 = 0.001;
+
+/// Glyphs of the zoom group's buttons.
+pub const ZOOM_OUT_ICON: IconName = IconName::Minus;
+pub const ZOOM_IN_ICON: IconName = IconName::Plus;
 
 /// Image types the viewer decodes from the original file.
 fn decodable(mime: &str) -> bool {

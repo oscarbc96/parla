@@ -1,6 +1,8 @@
 //! Other credentials: personal access tokens and incoming
 //! webhooks. Secrets arrive here already hashed (SHA-256 hex).
 
+use std::net::IpAddr;
+
 use crate::db::{Connection, OptionalExtension, params};
 use protocol::{Content, Message};
 use serde_json::{Value, json};
@@ -11,6 +13,7 @@ use super::content::normalize;
 use super::error::{Result, StoreError};
 use super::mentions;
 use super::ops::{self, Tx, i, u};
+use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, Perms};
 
@@ -30,6 +33,19 @@ pub struct PatRow {
     pub expires: Option<u64>,
     pub created: u64,
     pub last_used: Option<u64>,
+}
+
+/// A personal access token to store.
+pub struct NewPat<'a> {
+    pub user: &'a str,
+    pub name: &'a str,
+    /// The start of the token, to tell tokens apart in a list.
+    pub prefix: &'a str,
+    pub hash: &'a str,
+    pub scopes: &'a [String],
+    pub expires: Option<u64>,
+    /// Where it was made, for the action record.
+    pub source_ip: Option<IpAddr>,
 }
 
 /// What a token hash stands for, for the validator.
@@ -147,12 +163,20 @@ fn drop_broadcasts(v: &mut Value) {
     }
 }
 
-fn require_hook_owner(conn: &Connection, ws: &str, actor: &str, h: &WebhookRow) -> Result<()> {
+/// The webhook's creator, or an administrator whose token carries the `admin`
+/// scope (`admin`).
+fn require_hook_owner(
+    conn: &Connection,
+    ws: &str,
+    actor: &str,
+    admin: bool,
+    h: &WebhookRow,
+) -> Result<()> {
     let role = ops::require_ws_member(conn, ws, actor)?;
     if h.workspace != ws {
         return Err(StoreError::NotFound("webhook".into()));
     }
-    if h.created_by.as_deref() == Some(actor) || matches!(role.as_str(), "owner" | "admin") {
+    if h.created_by.as_deref() == Some(actor) || super::automation::administers(&role, admin) {
         Ok(())
     } else {
         // Another member's webhook is not visible.
@@ -163,19 +187,12 @@ fn require_hook_owner(conn: &Connection, ws: &str, actor: &str, h: &WebhookRow) 
 impl SqliteStorage {
     // ---- personal access tokens ----
 
-    pub fn create_pat(
-        &self,
-        user: &str,
-        name: &str,
-        prefix: &str,
-        hash: &str,
-        scopes: &[String],
-        expires: Option<u64>,
-    ) -> Result<PatRow> {
+    /// Stores a personal access token, with its record.
+    pub fn create_pat(&self, p: &NewPat<'_>) -> Result<Committed<PatRow>> {
         self.write(|t| {
             let live: i64 = t.conn.query_row(
                 "SELECT COUNT(*) FROM pats WHERE user = ?1 AND revoked = 0",
-                [user],
+                [p.user],
                 |r| r.get(0),
             )?;
             if live >= PAT_CAP {
@@ -189,22 +206,24 @@ impl SqliteStorage {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
-                    user,
-                    name,
-                    prefix,
-                    hash,
-                    scopes.join(" "),
-                    expires.map(i),
+                    p.user,
+                    p.name,
+                    p.prefix,
+                    p.hash,
+                    p.scopes.join(" "),
+                    p.expires.map(i),
                     i(t.now)
                 ],
             )?;
+            // Its expiry is recorded even when no check has run yet.
+            sign_in_records::start_expiry_check(t)?;
+            t.record(sign_in_records::token_created(p.user, &id, p.source_ip))?;
             Ok(t.conn.query_row(
                 &format!("SELECT {PAT_COLS} FROM pats WHERE id = ?1"),
                 [&id],
                 pat_row,
             )?)
         })
-        .map(|c| c.value)
     }
 
     pub fn list_pats(&self, user: &str) -> Result<Vec<PatRow>> {
@@ -221,7 +240,8 @@ impl SqliteStorage {
     /// Revokes every live token of the user except `keep`, and every app
     /// grant of the member (an app acts for the member through the sessions
     /// and credentials that ended); returns their ids. `actor` is who did it.
-    /// The commit's events (`app_grant_revoked`) are the caller's to publish.
+    /// The commit's events (`app_grant_revoked`) and its records (one per
+    /// token) are the caller's to publish.
     pub fn revoke_pats_of(
         &self,
         user: &str,
@@ -240,14 +260,21 @@ impl SqliteStorage {
                 t.conn
                     .execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [id])?;
             }
+            sign_in_records::record_revoked(t, user, &ids, actor)?;
             let mut ids = ids;
             ids.extend(super::app_grants::revoke_user_tx(t, user, actor)?);
             Ok(ids)
         })
     }
 
-    /// Revokes the user's own token; `not_found` for another's or a gone one.
-    pub fn revoke_pat(&self, user: &str, id: &str) -> Result<()> {
+    /// Revokes the user's own token, with its record; `not_found` for
+    /// another's or a gone one.
+    pub fn revoke_pat(
+        &self,
+        user: &str,
+        id: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let n = t.conn.execute(
                 "UPDATE pats SET revoked = 1 WHERE id = ?1 AND user = ?2 AND revoked = 0",
@@ -256,9 +283,9 @@ impl SqliteStorage {
             if n == 0 {
                 return Err(StoreError::NotFound("token".into()));
             }
+            t.record(sign_in_records::token_revoked(user, id, user, source_ip))?;
             Ok(())
         })
-        .map(|_| ())
     }
 
     pub fn pat_info(&self, hash: &str) -> Result<Option<PatInfo>> {
@@ -299,11 +326,14 @@ impl SqliteStorage {
 
     // ---- incoming webhooks ----
 
+    /// `admin` says whether the caller's token carries the `admin` scope:
+    /// without it an administrator counts as a member.
     #[allow(clippy::too_many_arguments)]
     pub fn create_webhook(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         conv: &str,
         name: &str,
         avatar_file: Option<&str>,
@@ -311,7 +341,7 @@ impl SqliteStorage {
         secret_hash: &str,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
-            let role = admin::require_policy(t.conn, ws, actor, "create_webhooks")?;
+            let role = admin::require_policy_scoped(t.conn, ws, actor, admin, "create_webhooks")?;
             let name = name.trim();
             if name.is_empty() || name.chars().count() > 80 {
                 return Err(StoreError::InvalidRequest(
@@ -386,11 +416,12 @@ impl SqliteStorage {
         })
     }
 
-    /// An admin sees every webhook of the workspace, a member their own.
-    pub fn list_webhooks(&self, ws: &str, actor: &str) -> Result<Vec<WebhookRow>> {
+    /// An admin with the `admin` scope sees every webhook of the workspace,
+    /// everyone else their own.
+    pub fn list_webhooks(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<WebhookRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
-            let admin = matches!(role.as_str(), "owner" | "admin");
+            let admin = super::automation::administers(&role, admin);
             let ids: Vec<String> = {
                 let mut st = c.prepare(
                     "SELECT h.id FROM webhooks h JOIN conversations cv ON cv.id = h.conversation
@@ -404,10 +435,16 @@ impl SqliteStorage {
         })
     }
 
-    pub fn revoke_webhook(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
+    pub fn revoke_webhook(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             t.conn.execute(
                 "UPDATE webhooks SET revoked = 1, secret_hash = '' WHERE id = ?1",
                 [id],
@@ -420,12 +457,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         secret_hash: &str,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             t.conn.execute(
                 "UPDATE webhooks SET secret_hash = ?2 WHERE id = ?1",
                 [id, secret_hash],
@@ -439,12 +477,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         name: Option<&str>,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             if let Some(n) = name {
                 let n = n.trim();
                 if n.is_empty() || n.chars().count() > 80 {

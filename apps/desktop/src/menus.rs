@@ -24,8 +24,8 @@ pub struct WindowMenuWorkspace {
 
 /// The product name; macOS replaces the app menu title with the bundle name.
 pub const APP_NAME: &str = "Parla";
-pub const DOCS_URL: &str = "https://oscarbc96.github.io/parla/docs/";
-pub const KEYMAP_DOCS_URL: &str = "https://oscarbc96.github.io/parla/docs/keymap/";
+pub const DOCS_URL: &str = "https://justparla.com/docs/";
+pub const KEYMAP_DOCS_URL: &str = "https://justparla.com/docs/keymap/";
 pub const ISSUES_URL: &str = "https://github.com/oscarbc96/parla/issues";
 
 /// The menus in menu-bar order. `mac` adds the items only macOS has (Hide,

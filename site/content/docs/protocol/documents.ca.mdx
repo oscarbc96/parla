@@ -11,21 +11,21 @@ bé és independent i es comparteix explícitament. Els camins són sota
 
 - **Objecte.** `{ id, title, conversation?, author, created, updated,
 updated_by, revision, size, can_edit }`; `GET /documents/{id}` afegeix
-  `content` i `block_meta` ([§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` comença a 1 i creix d'un
+  `content` i `block_meta` ([§9.10.1](/ca/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` comença a 1 i creix d'un
   en cada canvi del contingut. `size` és la mida desada del contingut en bytes. `can_edit` és
   per a qui crida.
-- **Contingut.** El text enriquit de [§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) amb un bloc més:
+- **Contingut.** El text enriquit de [§8.7](/ca/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) amb un bloc més:
   `checklist` `{ items: [{ inlines, checked, indent? }] }`. Els títols, les llistes,
   les taules, les citacions, el codi, els separadors i les imatges són els blocs existents. `card`,
   `call` i `actions` es refusen (`400`). Com a màxim 5000 blocs i
   262144 bytes de JSON (un límit fix del servidor de referència, no un paràmetre de configuració; `413 too_large`). `title`
   fa d'1 a 200 caràcters. Un espai de treball conté com a màxim 5000 documents.
 - **Qui el pot llegir.** L'autor. Per a un document de canal, qui pot llegir la
-  conversa ([§8.1](/parla/ca/docs/protocol/conversations-and-messages/#history); els bots només com a membres). Per a un document independent,
+  conversa ([§8.1](/ca/docs/protocol/conversations-and-messages/#history); els bots només com a membres). Per a un document independent,
   els usuaris amb qui es comparteix i els membres de les converses amb qui es
   comparteix. Qualsevol altre rep `404`, que no revela que existeixi. **Qui el
   pot editar:** l'autor i els titulars d'una compartició `edit`; per a un document de canal,
-  els membres de la conversa (no arxivada, [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)). Els propietaris
+  els membres de la conversa (no arxivada, [§8.6](/ca/docs/protocol/conversations-and-messages/#managing-conversations)). Els propietaris
   i els administradors de l'espai de treball poden eliminar qualsevol document, però només llegeixen allò que podrien
   llegir d'altra manera.
 - **Crides.**
@@ -78,7 +78,7 @@ edit?, editors? }`; `PUT /documents/{id}/access` amb qualsevol de `share_by`
   estan protegides per la revisió: cada canvi nomena la `revision` des de la qual
   ha editat el client, i el servidor només l'accepta quan aquesta és la revisió
   actual; altrament respon `409 conflict` amb `detail.revision` (l'actual).
-  Els clients que volen edició concurrent fan servir les operacions de blocs de [§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)
+  Els clients que volen edició concurrent fan servir les operacions de blocs de [§9.10.1](/ca/docs/protocol/documents/#concurrent-edits-block-operations)
   (`POST /documents/{id}/ops`), que fusionen en lloc de substituir.
   - `PUT /documents/{id}/content` amb `{ revision, content, title? }`
     substitueix tot el cos.
@@ -107,12 +107,12 @@ revision, author, created, size }], next_cursor }` de la més recent a la més a
     sobre un bloc que no sigui una edició seu. Anuncien `document_updated`, no
     `document_ops`.
 - **Cerca.** `GET /search/documents?q=&limit=&cursor=` troba documents pel
-  títol i el text entre els que qui crida pot llegir ([§9.3](/parla/ca/docs/protocol/files-and-search/#search): les mateixes regles de consulta,
+  títol i el text entre els que qui crida pot llegir ([§9.3](/ca/docs/protocol/files-and-search/#search): les mateixes regles de consulta,
   la mateixa paginació i cap fuita); els elements són `{ document, snippet }`.
 - **Esdeveniments.** `document_updated { document }` (el resum, sense contingut) va
   a tothom qui pot llegir el document en aquell moment després d'una creació, una
   substitució del contingut, un canvi de nom o un canvi de compartició; un client amb una
-  `revision` més antiga el torna a obtenir. `document_ops` ([§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)) va a les mateixes persones
+  `revision` més antiga el torna a obtenir. `document_ops` ([§9.10.1](/ca/docs/protocol/documents/#concurrent-edits-block-operations)) va a les mateixes persones
   després d'un lot d'operacions de blocs. `document_removed { document }` (id) va a qui el podia llegir
   abans i ara no (eliminat, deixat de compartir, conversa deixada o eliminada).
   Tots dos són duradors.
@@ -123,7 +123,7 @@ revision, author, created, size }], next_cursor }` de la més recent a la més a
   `document_presence { document, user, state, block? }` als altres lectors. No es desa; un client
   tracta un estat de fa més de 30 segons com a `left`.
 - **Retenció i eliminació.** Un document de canal s'elimina amb la seva
-  conversa. Amb un període de retenció de l'espai de treball ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)), les revisions antigues d'un
+  conversa. Amb un període de retenció de l'espai de treball ([§9.4.1](/ca/docs/protocol/kept-lists/#kept-list-rules)), les revisions antigues d'un
   document de canal més antigues que el període s'eliminen amb els missatges de la
   conversa; el contingut actual es manté. Les escriptures tenen un límit de freqüència per usuari com les
   publicacions de missatges.
@@ -147,12 +147,12 @@ next_cursor }` del més antic al més nou (per defecte 50, com a màxim 200); `r
   - `DELETE /documents/{id}/comments/{cid}`: només l'autor; `204`. Eliminar
     el document elimina els seus comentaris.
   - **Notificacions.** Un `user` en línia dins del cos d'un document, i un nom a les
-    `mentions` d'un comentari, generen un element d'activitat ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity)) de tipus
+    `mentions` d'un comentari, generen un element d'activitat ([§9.60.1](/ca/docs/protocol/activity-and-settings/#activity)) de tipus
     `document_mention` per a aquella persona si pot llegir el document; un comentari nou
     genera un element `document_comment` per a l'autor del document i per a
     les persones que han comentat abans (una persona a qui ja s'ha avisat d'una menció del
     comentari només rep aquest avís). Cada element també fa un push i s'afegeix al resum
-    per correu segons les preferències de notificació de la persona ([§9.60.2](/parla/ca/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/parla/ca/docs/protocol/activity-and-settings/#push), [§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)).
+    per correu segons les preferències de notificació de la persona ([§9.60.2](/ca/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/ca/docs/protocol/activity-and-settings/#push), [§9.8](/ca/docs/protocol/drafts-sidebar-sharing/#sharing)).
     L'accés es comprova de nou quan s'envia el push i quan es construeix el resum:
     qui ha estat tret del canal o de la compartició des que es va crear l'element no rep
     ni el títol ni cap línia del resum.
@@ -200,7 +200,7 @@ operacions aplicades en ordre, en una sola transacció:
 **Fusió.** Les operacions sobre blocs diferents sempre es fusionen. Un `update` el
 `base` del qual és la revisió actual del bloc el substitueix. Si no, el servidor llegeix
 el bloc tal com era a la revisió `base` de l'historial conservat (les últimes 50
-revisions, [§9.10](/parla/ca/docs/protocol/documents/)) i fusiona les dues edicions amb una fusió
+revisions, [§9.10](/ca/docs/protocol/documents/)) i fusiona les dues edicions amb una fusió
 a tres bandes a nivell de paraula del JSON del bloc: les edicions que toquen paraules diferents, fins i tot
 dins d'un mateix text, es mantenen totes dues; les edicions que se superposen o toquen el mateix tram no es fusionen. La fusió
 té límits, perquè s'executa mentre s'escriu el document: un bloc de

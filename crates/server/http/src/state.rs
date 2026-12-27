@@ -44,6 +44,8 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
+    /// The records of refused administrative requests being written.
+    pub refused: crate::http::refused::Writes,
     started: std::sync::Once,
 }
 
@@ -93,6 +95,7 @@ impl AppState {
                         history_default: 50,
                         history_max: config.limits.history_page,
                         reactions_per_message: config.limits.reactions_per_message,
+                        record_source_address: config.actions.source_address,
                     },
                     clock: clock.clone(),
                     migrate: config.migrate,
@@ -259,6 +262,7 @@ impl AppState {
         let fanout = Fanout::new(config.socket_queue);
         let observers = Arc::new(parts.observers.clone());
         let bus = crate::seams::ObservingBus::wrap(bus, &observers);
+        crate::actions::attach(&parts, &resolver, &observers, config.actions.source_address);
         bus.attach(fanout.clone());
         let presence: Arc<dyn parla_server_ext::PresenceSource> = parts
             .presence
@@ -271,6 +275,7 @@ impl AppState {
         let people = People::new(presence);
         let auth = Arc::new(crate::auth::Auth::new(config.auth.clone(), clock.clone()));
         auth.set_resolver(resolver.clone());
+        auth.set_observers(observers.clone());
         let smtp = config.mail.clone().map(|m| {
             let mailer = Arc::new(crate::auth::smtp::SmtpMailer::new(m, clock.clone()));
             auth.set_mailer(mailer.clone());
@@ -286,7 +291,7 @@ impl AppState {
         };
         let previews = crate::previews::Previews::new(&config, own_hosts.clone());
         let ops = Arc::new(crate::ops::Ops::new(&config.ops));
-        crate::ops::attach_security_log_observed(&ops, &auth, observers);
+        crate::ops::attach_security_log_observed(&ops, &auth, observers.clone());
         let org_id = resolver.resolve(None, "/").map(|o| o.org_id);
         let schedule: Arc<dyn parla_server_ext::JobSchedule> =
             parts.job_schedule.clone().unwrap_or_else(|| {
@@ -326,6 +331,7 @@ impl AppState {
             guests: Arc::new(crate::guests::GuestHub::default()),
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
+            refused: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());
@@ -533,6 +539,7 @@ impl AppState {
         let e2ee = self.e2ee.clone();
         let webinars = self.webinars.clone();
         let gate = self.post_gate(&org_id);
+        let observers = self.seams.observers.clone();
         store::blocking(&storage, move |s| {
             let c = f(s)?;
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
@@ -550,6 +557,7 @@ impl AppState {
             e2ee.sync(&org_id, s, &rows);
             e2ee.sync_audience(&org_id, s, &c.audience);
             publish_rows(&*bus, &org_id, &rows);
+            crate::actions::deliver(&observers, &c.actions);
             // Automatic replies and subscription queues follow a commit.
             let (extra, later_armed) = store::sql(s).after_commit(&rows, &gate);
             if !extra.is_empty() {

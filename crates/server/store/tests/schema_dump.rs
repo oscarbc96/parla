@@ -149,7 +149,7 @@ fn sqlite_schema_matches_the_fixture() {
         })
         .unwrap();
     check("sqlite", &sqlite_dump(&c));
-    assert_eq!((version, min), (1, 1), "a fresh database records schema 1");
+    assert_eq!((version, min), (3, 1), "a fresh database records schema 3");
 }
 
 fn pg_lines(c: &mut postgres::Client, label: &str, sql: &str) -> Vec<String> {
@@ -170,18 +170,20 @@ fn pg_lines(c: &mut postgres::Client, label: &str, sql: &str) -> Vec<String> {
         .collect()
 }
 
+/// Sorted by bytes (`name` columns, or `COLLATE "C"`), so the dump does not
+/// depend on the locale of the test database.
 fn pg_dump(c: &mut postgres::Client) -> String {
     let mut lines = vec![];
     lines.extend(pg_lines(
         c,
         "extension",
-        "SELECT extname::text FROM pg_extension ORDER BY 1",
+        "SELECT extname::text FROM pg_extension ORDER BY extname",
     ));
     lines.extend(pg_lines(
         c,
         "relation",
         "SELECT relname::text, relkind::text FROM pg_class
-         WHERE relnamespace = 'public'::regnamespace ORDER BY 1",
+         WHERE relnamespace = 'public'::regnamespace ORDER BY relname",
     ));
     // Columns in table order, by rank: a dropped column leaves no gap.
     lines.extend(pg_lines(
@@ -198,43 +200,45 @@ fn pg_dump(c: &mut postgres::Client) -> String {
          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p')
            AND a.attnum > 0 AND NOT a.attisdropped
-         ORDER BY 1, a.attnum",
+         ORDER BY c.relname, a.attnum",
     ));
     lines.extend(pg_lines(
         c,
         "constraint",
         "SELECT conrelid::regclass::text, conname::text, contype::text, pg_get_constraintdef(oid)
-         FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2",
+         FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+         ORDER BY conrelid::regclass::text COLLATE \"C\", conname",
     ));
     lines.extend(pg_lines(
         c,
         "index",
         "SELECT tablename::text, indexname::text, indexdef FROM pg_indexes
-         WHERE schemaname = 'public' ORDER BY 1, 2",
+         WHERE schemaname = 'public' ORDER BY tablename, indexname",
     ));
     lines.extend(pg_lines(
         c,
         "trigger",
         "SELECT tgrelid::regclass::text, tgname::text, pg_get_triggerdef(oid)
-         FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2",
+         FROM pg_trigger WHERE NOT tgisinternal
+         ORDER BY tgrelid::regclass::text COLLATE \"C\", tgname",
     ));
     lines.extend(pg_lines(
         c,
         "function",
         "SELECT proname::text, pg_get_functiondef(oid) FROM pg_proc
-         WHERE pronamespace = 'public'::regnamespace ORDER BY 1",
+         WHERE pronamespace = 'public'::regnamespace ORDER BY proname",
     ));
     lines.extend(pg_lines(
         c,
         "sequence",
         "SELECT sequencename::text, data_type::text, start_value::text, increment_by::text,
                 min_value::text, max_value::text, cycle::text
-         FROM pg_sequences WHERE schemaname = 'public' ORDER BY 1",
+         FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename",
     ));
     let tables: Vec<String> = c
         .query(
             "SELECT relname::text FROM pg_class
-             WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1",
+             WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname",
             &[],
         )
         .unwrap()
@@ -248,7 +252,10 @@ fn pg_dump(c: &mut postgres::Client) -> String {
         lines.extend(pg_lines(
             c,
             &format!("row {t}:"),
-            &format!("SELECT row_to_json(x)::text FROM \"{t}\" x ORDER BY 1"),
+            &format!(
+                "SELECT row_to_json(x)::text FROM \"{t}\" x
+                 ORDER BY row_to_json(x)::text COLLATE \"C\""
+            ),
         ));
     }
     let mut out = lines.join("\n");
@@ -275,5 +282,5 @@ fn postgres_schema_matches_the_fixture() {
         .unwrap()
     });
     check("postgres", &dump.0);
-    assert_eq!(dump.1, (1, 1), "a fresh database records schema 1");
+    assert_eq!(dump.1, (3, 1), "a fresh database records schema 3");
 }

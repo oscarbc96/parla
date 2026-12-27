@@ -8,6 +8,7 @@ pub mod app_contract;
 pub mod contract;
 mod memory;
 pub mod rows;
+pub mod search;
 pub mod vectors;
 
 use std::collections::HashMap;

@@ -231,7 +231,7 @@ impl CatchUpView {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -349,6 +349,7 @@ impl CatchUpView {
             .children(chip)
             .child(regenerate)
             .child(mark_all)
+            .children(crate::header_call_pill(window, cx))
             .child(close)
     }
 
@@ -735,7 +736,7 @@ impl Focusable for CatchUpView {
 }
 
 impl Render for CatchUpView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let l = i18n::gpui::localizer(cx);
         let problem = match &self.data.status {
@@ -787,7 +788,7 @@ impl Render for CatchUpView {
                 .child(t!(l, "catch-up-empty").into_owned())
         });
         let people = self.people(cx);
-        let header = self.header(cx);
+        let header = self.header(window, cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)

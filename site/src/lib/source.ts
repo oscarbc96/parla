@@ -7,6 +7,7 @@ import {
 } from "@fumadocs/astro/source";
 import { defaultLocale, i18n, localePath } from "@/i18n";
 import { docsIcon } from "@/lib/docs-icon";
+import { stripLegacyBase } from "@/lib/legacy-base-links";
 import {
   allCollections,
   docsParts,
@@ -274,7 +275,7 @@ function createLlms(view: DocsView) {
     },
     renderPage: async (page) => `# ${page.data.title} (${page.url})
 
-${page.data.description ? `${page.data.description}\n\n` : ""}${await page.data.getText("processed")}`,
+${page.data.description ? `${page.data.description}\n\n` : ""}${stripLegacyBase(await page.data.getText("processed"))}`,
   });
 }
 

@@ -6,8 +6,8 @@
 //!   system font has (the bell and lock tofu); UI strings must not use it;
 //! - key symbols (modifiers, return, backspace, tab, arrows, check marks and
 //!   the single angle quotes) are drawn as icons through `keycap`, never as
-//!   text. Only `keycap.rs` and `parla/src/shortcuts.rs` (which maps keymap
-//!   keys to caps that `keycap::glyph_row` draws) may write them; catalog
+//!   text. Only `keycap.rs` (constants and `key_caps`, which maps keymap
+//!   keys to caps) and `parla/src/shortcuts.rs` may write them; catalog
 //!   strings may hold them only under the keys that the UI draws through
 //!   `glyph_row`.
 

@@ -10,21 +10,21 @@ is shared explicitly. Paths are under `/v1/workspaces/{w}`.
 
 - **Object.** `{ id, title, conversation?, author, created, updated,
 updated_by, revision, size, can_edit }`; `GET /documents/{id}` adds
-  `content` and `block_meta` ([§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` starts at 1 and grows by one
+  `content` and `block_meta` ([§9.10.1](/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` starts at 1 and grows by one
   on each change of the content. `size` is the stored size of the content in bytes. `can_edit` is
   for the caller.
-- **Content.** The rich text of [§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) with one more block:
+- **Content.** The rich text of [§8.7](/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) with one more block:
   `checklist` `{ items: [{ inlines, checked, indent? }] }`. Headings, lists,
   tables, quotes, code, dividers and images are the existing blocks. `card`,
   `call` and `actions` are refused (`400`). At most 5000 blocks and
   262144 bytes of JSON (a fixed limit of the reference server, not a setting; `413 too_large`). `title`
   is 1 to 200 characters. A workspace holds at most 5000 documents.
 - **Who may read.** The author. For a channel document, whoever can read the
-  conversation ([§8.1](/parla/docs/protocol/conversations-and-messages/#history); bots only as members). For a standalone document, the
+  conversation ([§8.1](/docs/protocol/conversations-and-messages/#history); bots only as members). For a standalone document, the
   users it is shared with and the members of the conversations it is shared
   with. Anyone else gets `404`, which does not reveal that it exists. **Who
   may edit:** the author, and holders of an `edit` share; for a channel
-  document, the members of the conversation (not archived, [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)). Workspace
+  document, the members of the conversation (not archived, [§8.6](/docs/protocol/conversations-and-messages/#managing-conversations)). Workspace
   owners and admins may delete any document but read only what they can
   otherwise read.
 - **Calls.**
@@ -78,7 +78,7 @@ edit?, editors? }`; `PUT /documents/{id}/access` with any of `share_by`
   guarded by the revision: every change names the `revision` the client edited
   from, and the server accepts it only when that is the current revision;
   otherwise it answers `409 conflict` with `detail.revision` (the current one).
-  Clients that want concurrent editing use the block operations of [§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)
+  Clients that want concurrent editing use the block operations of [§9.10.1](/docs/protocol/documents/#concurrent-edits-block-operations)
   (`POST /documents/{id}/ops`), which merge instead.
   - `PUT /documents/{id}/content` with `{ revision, content, title? }`
     replaces the whole body.
@@ -107,12 +107,12 @@ revision, author, created, size }], next_cursor }` newest first.
     on a block that is not an edit of it. They announce `document_updated`, not
     `document_ops`.
 - **Search.** `GET /search/documents?q=&limit=&cursor=` finds documents by
-  title and text among those the caller can read ([§9.3](/parla/docs/protocol/files-and-search/#search): the same query rules,
+  title and text among those the caller can read ([§9.3](/docs/protocol/files-and-search/#search): the same query rules,
   paging and no leakage); items are `{ document, snippet }`.
 - **Events.** `document_updated { document }` (the summary, no content) goes
   to everyone who can read the document at that moment after a create, a
   replacement of content, a rename or a change of sharing; a client with an
-  older `revision` refetches. `document_ops` ([§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)) goes to the same people
+  older `revision` refetches. `document_ops` ([§9.10.1](/docs/protocol/documents/#concurrent-edits-block-operations)) goes to the same people
   after a batch of block operations. `document_removed { document }` (id) goes to anyone who could read
   it before and cannot now (deleted, unshared, conversation left or deleted).
   Both are durable.
@@ -123,7 +123,7 @@ revision, author, created, size }], next_cursor }` newest first.
   `document_presence { document, user, state, block? }` to the other readers. It is not stored; a client
   treats a state older than 30 seconds as `left`.
 - **Retention and removal.** A channel document is deleted with its
-  conversation. Under a workspace retention period ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)), old revisions of a
+  conversation. Under a workspace retention period ([§9.4.1](/docs/protocol/kept-lists/#kept-list-rules)), old revisions of a
   channel document older than the period are removed with the conversation's
   messages; the current content stays. Writes are rate limited per user like
   message posts.
@@ -147,12 +147,12 @@ next_cursor }` oldest first (default 50, at most 200); `resolved=true` or
   - `DELETE /documents/{id}/comments/{cid}`: the author only; `204`. Deleting
     the document deletes its comments.
   - **Notifications.** A `user` inline in a document body, and a name in a
-    comment's `mentions`, make an activity item ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)) of type
+    comment's `mentions`, make an activity item ([§9.60.1](/docs/protocol/activity-and-settings/#activity)) of type
     `document_mention` for that person if they can read the document; a new
     comment makes a `document_comment` item for the document's author and for
     people who commented earlier (a person already told of a mention in the
     comment gets only that). Each item also pushes and joins the email
-    digest under the person's notification preferences ([§9.60.2](/parla/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/parla/docs/protocol/activity-and-settings/#push), [§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)).
+    digest under the person's notification preferences ([§9.60.2](/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/docs/protocol/activity-and-settings/#push), [§9.8](/docs/protocol/drafts-sidebar-sharing/#sharing)).
     Access is checked again when the push is sent and when the digest is built:
     someone removed from the channel or the share since the item was made gets
     neither the title nor a digest line.
@@ -200,7 +200,7 @@ operations applied in order, in one transaction:
 **Merging.** Operations on different blocks always merge. An `update` whose
 `base` is the block's current revision replaces it. Otherwise the server reads
 the block as it was at revision `base` from the kept history (the last 50
-revisions, [§9.10](/parla/docs/protocol/documents/)) and merges the two edits with a word-level three-way merge of
+revisions, [§9.10](/docs/protocol/documents/)) and merges the two edits with a word-level three-way merge of
 the block's JSON: edits that touch different words, even inside one text, both
 stay; edits that overlap or touch the same stretch do not merge. The merge
 is bounded, because it runs while the document is being written: a block of

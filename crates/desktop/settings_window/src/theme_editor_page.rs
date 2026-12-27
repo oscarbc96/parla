@@ -941,7 +941,7 @@ impl SettingsView {
     }
 }
 
-/// The Appearance page's "Customize theme" button.
+/// The Appearance page's "Customise theme" button.
 pub(super) fn edit_button(
     view: &SettingsView,
     l: &i18n::Localizer,

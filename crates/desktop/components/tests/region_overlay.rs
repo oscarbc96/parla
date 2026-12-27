@@ -504,3 +504,27 @@ fn a_drag_holds_its_cursor_wherever_the_pointer_goes() {
     s.apply(I::Down(10.0, 10.0));
     assert_eq!(s.cursor_at(300.0, 250.0), RegionCursor::Crosshair);
 }
+
+#[gpui::test]
+fn the_handle_dots_sit_on_the_rounded_outline(cx: &mut TestAppContext) {
+    let (_, vcx, _) = open(cx, Some(r(100, 100, 200, 100)));
+    // Where the 45 degree point of a corner's arc is, in from each edge.
+    let i = f32::from(themes::metrics::RADIUS_LG) * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+    for (dot, x, y) in [
+        ("region-dot-NorthWest", 100.0 + i, 100.0 + i),
+        ("region-dot-NorthEast", 300.0 - i, 100.0 + i),
+        ("region-dot-SouthEast", 300.0 - i, 200.0 - i),
+        ("region-dot-SouthWest", 100.0 + i, 200.0 - i),
+        ("region-dot-North", 200.0, 100.0),
+        ("region-dot-East", 300.0, 150.0),
+        ("region-dot-South", 200.0, 200.0),
+        ("region-dot-West", 100.0, 150.0),
+    ] {
+        let c = vcx.debug_bounds(dot).expect(dot).center();
+        let (px, cy) = (f32::from(c.x), f32::from(c.y));
+        assert!(
+            (px - x).abs() < 0.6 && (cy - y).abs() < 0.6,
+            "{dot}: centre {px},{cy}, want {x},{y}"
+        );
+    }
+}

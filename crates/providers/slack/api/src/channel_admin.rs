@@ -49,18 +49,6 @@ impl WebClient {
         Ok(r.channel)
     }
 
-    /// `conversations.validateName`: whether `name` could be used now.
-    pub async fn validate_channel_name(&self, name: &str) -> Result<(), ApiError> {
-        let _: Done = self
-            .call(
-                method::CONVERSATIONS_VALIDATE_NAME,
-                &[("name", name)],
-                Priority::User,
-            )
-            .await?;
-        Ok(())
-    }
-
     /// `conversations.join` as the web client sends it.
     pub async fn join_channel(&self, channel: &str) -> Result<Conversation, ApiError> {
         let r: ChannelResp = self

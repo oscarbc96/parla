@@ -1249,6 +1249,7 @@ fn build_view(
                     },
                     components::ChannelIntroActions::default(),
                 );
+                pane.timeline.update(cx, |t, _| t.set_popout());
                 PopoutKind::Conversation {
                     conversation: pane.conversation,
                     bookmarks: pane.bookmarks,

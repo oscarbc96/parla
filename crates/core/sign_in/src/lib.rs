@@ -346,6 +346,34 @@ pub enum SignInResult {
     /// Workspaces to restart or open immediately, with no picker step.
     Restart(Vec<Candidate>),
     Pick(WorkspacePickerSession),
+    /// The page that signs the person in is on another host than the address
+    /// they typed: nothing was opened yet, and nothing is until they agree.
+    ConfirmHost(HostConfirm),
+}
+
+/// What a confirmed sign-in runs.
+pub type Proceed = Box<dyn FnOnce() -> HostTask<Result<SignInResult, SignInError>>>;
+
+/// A sign-in that stopped before it opened a page on a host the person did not
+/// type. Dropping it ends the sign-in.
+pub struct HostConfirm {
+    /// The host of the typed address, in ASCII (punycode) form.
+    pub typed: String,
+    /// The host that signs the person in, in the same form, so a look-alike
+    /// name shows.
+    pub host: String,
+    /// Opens the page and finishes the sign-in.
+    pub proceed: Proceed,
+}
+
+/// The mark a provider's picker card shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderLogo {
+    /// Parla's own mark, drawn in the theme's colours.
+    Parla,
+    /// The provider's official logo as SVG, shipped in the provider's crate.
+    /// It identifies that provider and nothing else.
+    Svg(&'static [u8]),
 }
 
 /// What a provider offers on the sign-in screen.
@@ -354,6 +382,10 @@ pub trait SignIn: 'static {
     /// One line about the provider, under its name on the picker (catalog
     /// text, so it follows the interface language). `None` shows the name only.
     fn provider_description(&self) -> Option<SignInText> {
+        None
+    }
+    /// The mark on its picker card. `None` shows the name's initials.
+    fn provider_logo(&self) -> Option<ProviderLogo> {
         None
     }
     /// What the provider can do, shown as chips on its picker card.

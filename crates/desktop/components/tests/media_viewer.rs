@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ::media::{MediaError, MediaFetcher, VIEWER_KEEP, ViewerCache, ViewerState};
-use components::media_viewer::{Gallery, ViewState, Zoom, source};
-use components::{Timeline, TimelineSource};
+use components::media_viewer::{Gallery, ViewState, ZOOM_IN_ICON, ZOOM_OUT_ICON, Zoom, source};
+use components::{IconName, Timeline, TimelineSource};
 use domain::test_support::{cid, member, msg, uid};
 use domain::{
     Capabilities, ConversationId, FileId, FileKind, FileRef, HistoryPage, ImageRef, Input, Member,
@@ -227,6 +227,12 @@ fn the_viewer_plays_a_gif_and_not_a_still(cx: &mut TestAppContext) {
 
 const IMG: (f32, f32) = (2000.0, 1000.0);
 const STAGE: (f32, f32) = (1000.0, 600.0);
+
+#[test]
+fn zoom_buttons_are_a_minus_and_a_plus() {
+    assert_eq!(ZOOM_OUT_ICON, IconName::Minus);
+    assert_eq!(ZOOM_IN_ICON, IconName::Plus);
+}
 
 #[test]
 fn zoom_steps_actual_size_fit_and_pan() {

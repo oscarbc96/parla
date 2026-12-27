@@ -9,7 +9,10 @@ use components::{
     video_strip,
 };
 use gpui::px;
-use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, RenderImage, SharedString, Styled as _,
+    TestAppContext, Window,
+};
 use themes::metrics;
 
 fn tile(id: &str, speaking: bool) -> VideoTileModel {
@@ -580,4 +583,223 @@ fn a_raised_hand_and_a_reaction_show_on_their_tile_and_in_its_label(cx: &mut Tes
         reaction.left() > tile.left() + tile.size.width / 2.0,
         "right"
     );
+}
+
+#[gpui::test]
+fn a_filled_stage_centres_the_grid_vertically_for_any_count(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    for count in [1usize, 2, 5] {
+        let mut cameras: Vec<VideoTileModel> =
+            (1..count).map(|i| tile(&i.to_string(), false)).collect();
+        cameras.push(own());
+        let model = VideoStageModel {
+            cameras,
+            screen: None,
+            fill: true,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+        vcx.run_until_parked();
+        let stage = vcx.debug_bounds("video-stage").expect("the stage");
+        let grid = vcx.debug_bounds("video-grid").expect("the grid");
+        let above = grid.top() - stage.top();
+        // The stage's bottom padding is not free space.
+        let below = stage.bottom() - grid.bottom() - metrics::SPACE_3;
+        assert!(
+            (above - below).abs() <= gpui::px(1.0),
+            "{count} tiles: {above:?} above, {below:?} below"
+        );
+    }
+}
+
+/// A filled stage told it has more room than it gets, as when the chat panel
+/// takes part of the call window.
+struct Narrowed {
+    model: VideoStageModel,
+    told: gpui::Size<gpui::Pixels>,
+    real_width: gpui::Pixels,
+}
+
+impl Render for Narrowed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.model.content(cx);
+        gpui::div()
+            .h_full()
+            .w(self.real_width)
+            .flex()
+            .flex_col()
+            .child(video_stage(content, |_| None, self.told, cx))
+    }
+}
+
+/// A grid taller than its stage starts at the top (no tile above the stage)
+/// and scrolls to its last item.
+fn assert_top_aligned_and_scrolls(
+    cx: &mut TestAppContext,
+    count: usize,
+    window: gpui::Size<gpui::Pixels>,
+    real_width: gpui::Pixels,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut cameras: Vec<VideoTileModel> =
+        (1..count).map(|i| tile(&i.to_string(), false)).collect();
+    cameras.push(own());
+    let model = VideoStageModel {
+        cameras,
+        screen: None,
+        fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Narrowed {
+        model,
+        told: gpui::size(window.width, window.height),
+        real_width,
+    });
+    vcx.simulate_resize(window);
+    vcx.run_until_parked();
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    assert!(
+        grid.size.height > stage.size.height,
+        "the case overflows: grid {grid:?}, stage {stage:?}"
+    );
+    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert!(
+        first.top() >= stage.top(),
+        "the first tile is cut: {first:?}"
+    );
+    assert_eq!(first.size.width, metrics::LAYOUT_VIDEO_STRIP_WIDTH);
+
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: stage.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-5000.0))),
+        source: gpui::ScrollSource::Pointer,
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    assert!(
+        grid.bottom() <= stage.bottom(),
+        "the end is out of reach: grid {grid:?}, stage {stage:?}"
+    );
+}
+
+/// Every tile and the "+N more" item sit whole inside the stage, which is
+/// narrower than the host said (the chat panel), and the grid is centred.
+fn assert_fits_and_centres(cx: &mut TestAppContext, count: usize, chat: gpui::Pixels) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut cameras: Vec<VideoTileModel> =
+        (1..count).map(|i| tile(&i.to_string(), false)).collect();
+    cameras.push(own());
+    let model = VideoStageModel {
+        cameras,
+        screen: None,
+        fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
+    };
+    let window = gpui::size(px(1280.0), px(700.0));
+    let (_v, vcx) = cx.add_window_view(move |_, _| Narrowed {
+        model,
+        told: window,
+        real_width: window.width - chat,
+    });
+    vcx.simulate_resize(window);
+    vcx.run_until_parked();
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    let grid = vcx.debug_bounds("video-grid").expect("the grid");
+    let shown = count.min(MAX_VIDEO_TILES);
+    let mut items: Vec<String> = (0..shown).map(|i| format!("video-tile-{i}")).collect();
+    if count > shown {
+        items.push("video-more".to_string());
+    }
+    for name in items {
+        let b = vcx
+            .debug_bounds(Box::leak(name.clone().into_boxed_str()))
+            .expect("an item");
+        assert!(
+            b.left() >= stage.left()
+                && b.right() <= stage.right()
+                && b.top() >= stage.top()
+                && b.bottom() <= stage.bottom(),
+            "{count} people: {name} is cut: {b:?} in {stage:?}"
+        );
+    }
+    let above = grid.top() - stage.top();
+    let below = stage.bottom() - grid.bottom() - metrics::SPACE_3;
+    assert!(
+        (above - below).abs() <= px(1.0),
+        "{count} people: {above:?} above, {below:?} below"
+    );
+}
+
+#[gpui::test]
+fn a_grid_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, 4, metrics::LAYOUT_DETAIL_PANEL);
+}
+
+#[gpui::test]
+fn a_grid_with_ten_or_more_people_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, px(0.0));
+}
+
+#[gpui::test]
+fn a_grid_with_ten_or_more_people_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
+    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, metrics::LAYOUT_DETAIL_PANEL);
+}
+
+#[gpui::test]
+fn a_grid_of_minimum_tiles_that_overflows_starts_at_the_top_and_scrolls(cx: &mut TestAppContext) {
+    let window = gpui::size(px(480.0), px(200.0));
+    assert_top_aligned_and_scrolls(cx, MAX_VIDEO_TILES + 3, window, window.width);
+}
+
+#[gpui::test]
+fn my_own_shared_screen_has_no_viewer_controls_and_says_when_paused(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let share = |camera: bool| VideoTileModel {
+        own: true,
+        camera,
+        name: "Display 1".into(),
+        ..tile("own-screen", false)
+    };
+    for camera in [true, false] {
+        let model = VideoStageModel {
+            cameras: vec![own()],
+            screen: Some(share(camera)),
+            fill: true,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        assert_eq!(
+            model
+                .visible_ids()
+                .contains(&SharedString::from("own-screen")),
+            camera
+        );
+        let content = cx.update(|cx| model.content(cx));
+        assert_eq!(
+            content.screen.as_ref().unwrap().label.as_ref(),
+            "You are sharing Display 1"
+        );
+        let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("video-screen").is_some());
+        assert!(vcx.debug_bounds("video-screen-controls").is_none());
+        assert_eq!(vcx.debug_bounds("video-screen-paused").is_some(), !camera);
+    }
 }

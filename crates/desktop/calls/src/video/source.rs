@@ -137,3 +137,42 @@ impl Drop for SyntheticSource {
         }
     }
 }
+
+/// A screen region nobody touches: one frame on start, then silence, the way
+/// ScreenCaptureKit delivers a still picture.
+#[cfg(test)]
+pub(crate) struct StillSource {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) out: Option<FrameTx>,
+}
+
+#[cfg(test)]
+impl StillSource {
+    pub(crate) fn input(width: u32, height: u32) -> super::VideoInput {
+        super::VideoInput {
+            open: Box::new(move |_| {
+                Ok((
+                    Box::new(Self {
+                        width,
+                        height,
+                        out: None,
+                    }),
+                    width,
+                    height,
+                ))
+            }),
+            fps: super::SCREEN_FPS,
+            kbps: super::SCREEN_KBPS,
+        }
+    }
+}
+
+#[cfg(test)]
+impl VideoSource for StillSource {
+    fn start(&mut self, out: FrameTx) -> Result<(), VideoError> {
+        out.send(test_pattern(self.width, self.height, 0));
+        self.out = Some(out);
+        Ok(())
+    }
+}

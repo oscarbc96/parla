@@ -22,6 +22,10 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The expired strip of a workspace that shows no cached messages.
+    SessionExpiredUncached,
+    /// The error strip of a failed start, with Retry.
+    StartFailed,
     /// The "session ends soon" strip (states-045).
     SessionExpiring,
     /// The offline strip with Retry now.
@@ -415,6 +419,9 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: the provider's page is open, under the browser bar.
     pub sign_in_waiting: bool,
+    /// With `sign_in`: the sign-in page is on another host than the typed
+    /// address, so the screen names it and asks.
+    pub sign_in_other_host: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -431,6 +438,9 @@ pub struct Scenario {
     pub replies: LoadStage,
     /// Message selected in the timeline (as after a click on it).
     pub selected: Option<MessageTs>,
+    /// The timeline has the keyboard focus (the selected row shows the Enter
+    /// hint).
+    pub focus_timeline: bool,
     /// Message under the pointer in the timeline.
     pub hovered: Option<MessageTs>,
     pub draft: Option<Draft>,
@@ -502,14 +512,25 @@ pub struct Scenario {
     pub typing: Vec<domain::UserId>,
     /// Live live_calls (the provider has live_calls: bar, sidebar marks, call cards).
     pub live_calls: Vec<domain::LiveCall>,
-    /// The call bar for the running call (the open conversation's live_call).
+    /// The running call (the open conversation's live_call): the pill in the
+    /// main window, the call bar in the call window.
     pub call: Option<components::CallBarModel>,
+    /// This user in the pill's people (with `call`).
+    pub call_me: Option<components::CallPerson>,
+    /// The pill's panel is open (with `call`).
+    pub call_open: bool,
+    /// The window is wide enough for the pill's avatars (with `call`); the
+    /// default stage is narrow and hides them.
+    pub call_wide: bool,
+    /// The window at this width and its minimum height, the header with every
+    /// button a channel has in the app (with `call`).
+    pub call_short: Option<gpui::Pixels>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
     /// call window's row (with `call`).
     pub call_pending: Vec<components::CallPending>,
-    /// The call's video stage under the bar (tiles get a test pattern).
+    /// The call window's video stage (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
@@ -682,6 +703,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_waiting: false,
+        sign_in_other_host: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -691,6 +713,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         history: LoadStage::Loaded,
         replies: LoadStage::Loaded,
         selected: None,
+        focus_timeline: false,
         hovered: None,
         draft: None,
         uploads: Vec::new(),
@@ -727,6 +750,10 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         typing: Vec::new(),
         live_calls: Vec::new(),
         call: None,
+        call_me: None,
+        call_open: false,
+        call_wide: false,
+        call_short: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -755,8 +782,17 @@ pub type FieldErrors = Vec<(Arc<str>, Arc<str>)>;
 
 /// A workspace with `#general` open and the given messages in it.
 fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
+    general_as(name, conv("C1", "general"), messages)
+}
+
+/// [`general`] with its channel as given (`C1`).
+fn general_as(
+    name: &'static str,
+    channel: domain::Conversation,
+    messages: Vec<Message>,
+) -> Scenario {
     let p = base();
-    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(channel);
     p.add_messages(&cid("C1"), messages);
     let mut s = scenario(name, p);
     s.open = Some(cid("C1"));
@@ -1014,56 +1050,75 @@ fn live_call_awareness(name: &'static str, self_in: bool) -> Scenario {
     s
 }
 
-/// The call bar over a live call the user is in: connecting (with the slow
-/// load offer and no mute control) or live (mute and camera state).
-fn call_bar(name: &'static str, live: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, MediaState};
-    let mut s = general(name, Vec::new());
-    s.provider.add_member(member("u2", "Bob Reyes"));
-    s.live_calls = vec![live_call("C1", &["u1", "u2"], 4)];
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: if live {
-            CallBarPhase::Live
-        } else {
-            CallBarPhase::Loading
-        },
-        mic: if live {
-            MediaState::Muted
-        } else {
-            MediaState::Unsupported
-        },
-        camera: if live {
-            MediaState::Active
-        } else {
-            MediaState::Unsupported
-        },
-        participants: 2,
-        load_slow: !live,
-        screen_share_unavailable: false,
-        show_window: true,
-        people: Vec::new(),
-        devices: None,
-        video: None,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
+/// What a `call_pill` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PillShot {
+    /// The pill alone: nothing else of the call is over the conversation.
+    Closed,
+    /// The panel under the pill: the people and the controls.
+    Open,
+    /// The panel while the call connects slowly (no mute control yet).
+    Connecting,
+    /// The panel with the device picker, a refused share and a share Parla
+    /// cannot show (Open in browser).
+    Devices,
+}
+
+/// The live call's card while you are in that call: "In call" and Open.
+fn live_call_card_in_call() -> Scenario {
+    let mut s = live_call_awareness("live_call_card_in_call", true);
+    // The pill counts the same three people as the card.
+    s.call = call_pill("live_call_card_in_call", PillShot::Closed)
+        .call
+        .map(|mut c| {
+            c.participants = 3;
+            c.people.truncate(2);
+            c
+        });
     s
 }
 
-/// A live native call: the people as avatars with the speaker ringed and
-/// named, a share Parla cannot show (Open in browser) and the device picker,
-/// closed or `open`.
-fn call_bar_native(name: &'static str, open: bool) -> Scenario {
-    use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
-    let mut s = general(name, Vec::new());
+/// The main window during a video call: the pill in the window's top row and
+/// the conversation, its own call card included, at full height.
+fn call_pill(name: &'static str, shot: PillShot) -> Scenario {
+    call_pill_in(name, conv("C1", "general"), shot)
+}
+
+/// [`call_pill`] in the channel as given.
+fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillShot) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    };
+    let who = ["u1", "u2", "u3", "u4"];
+    let msgs = vec![
+        from(
+            "C1",
+            &at(T0 + 60, 1),
+            "u2",
+            "Can we look at the agenda now?",
+        ),
+        call_message(
+            &at(T0 + 120, 1),
+            "u2",
+            "Call",
+            domain::CallCard {
+                kind: domain::CallKind::Live,
+                title: None,
+                join_url: None,
+                started: Some(NOW_SECS as i64 - 372),
+                ended: None,
+                participants: who.iter().map(|u| uid(u)).collect::<Vec<_>>().into(),
+                created_by: Some(uid("u2")),
+            },
+        ),
+        from(
+            "C1",
+            &at(T0 + 180, 1),
+            "u3",
+            "I added the design doc to the list.",
+        ),
+    ];
+    let mut s = general_as(name, channel, msgs);
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -1071,11 +1126,15 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
-    let person = |name: &str, speaking: bool| CallPerson {
+    s.live_calls = vec![live_call("C1", &who, 6)];
+    let connecting = shot == PillShot::Connecting;
+    let devices = shot == PillShot::Devices;
+    // As on the board: this user is muted, so Mute is red.
+    let muted = matches!(shot, PillShot::Closed | PillShot::Open);
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
-        muted: name == "Dev Patel",
+        muted,
     };
     s.call = Some(CallBarModel {
         // Started 6 min 12 s before the fixed clock: "06:12".
@@ -1083,110 +1142,54 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
         channel: true,
         in_window: false,
         title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
+        phase: if connecting {
+            CallBarPhase::Loading
+        } else {
+            CallBarPhase::Live
+        },
+        mic: if connecting {
+            MediaState::Unsupported
+        } else if muted {
+            MediaState::Muted
+        } else {
+            MediaState::Active
+        },
         camera: MediaState::Unsupported,
-        participants: 4,
-        load_slow: false,
-        screen_share_unavailable: !open,
-        show_window: false,
-        people: vec![
-            person("Bob Reyes", true),
-            person("Cleo Diaz", false),
-            person("Dev Patel", false),
-        ],
-        devices: Some(DeviceMenu {
-            open,
+        participants: if connecting { 0 } else { 4 },
+        load_slow: connecting,
+        screen_share_unavailable: devices,
+        show_window: true,
+        people: if connecting {
+            Vec::new()
+        } else {
+            vec![
+                person("Bob Reyes", true, false),
+                person("Cleo Diaz", false, false),
+                person("Dev Patel", false, true),
+            ]
+        },
+        devices: (!connecting).then(|| DeviceMenu {
+            open: devices.then_some(components::DevicePanel::Audio),
+            cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+            camera: Some("Logi 4K Stream Edition".into()),
             inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
             outputs: vec!["Built-in Speakers".into(), "Headphones".into()],
             input: Some("USB Mic".into()),
             output: None,
         }),
-        video: None,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
-    s
-}
-
-/// A call with video: remote cameras in a grid (the speaker ringed, one
-/// without a frame yet shows initials), the self view, and the camera and
-/// screen buttons; `screen` adds a shared screen in the large view and a
-/// refused screen share with its reason.
-fn call_video(name: &'static str, screen: bool) -> Scenario {
-    use components::{
-        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
-        VideoStageModel, VideoTileModel,
-    };
-    let mut s = general(name, Vec::new());
-    for (id, n) in [
-        ("u2", "Bob Reyes"),
-        ("u3", "Cleo Diaz"),
-        ("u4", "Dev Patel"),
-    ] {
-        s.provider.add_member(member(id, n));
-    }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
-    let person = |name: &str, speaking: bool| CallPerson {
-        name: name.to_string().into(),
-        speaking,
-        muted: false,
-    };
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
-        camera: MediaState::Unsupported,
-        participants: 4,
-        load_slow: false,
-        screen_share_unavailable: false,
-        show_window: false,
-        people: vec![
-            person("Bob Reyes", true),
-            person("Cleo Diaz", false),
-            person("Dev Patel", false),
-        ],
-        devices: None,
-        video: Some(VideoControls {
+        video: (!connecting).then(|| VideoControls {
             camera: VideoControl::On,
-            screen: if screen {
+            screen: if devices {
                 VideoControl::Refused("The call has as many screen shares as it takes".into())
             } else {
                 VideoControl::Off
             },
-            latest: Some(components::VideoSide::Screen),
+            latest: devices.then_some(components::VideoSide::Screen),
         }),
     });
-    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
-        id: id.to_string().into(),
-        name: name.to_string().into(),
-        speaking,
-        own,
-        muted: false,
-        camera: true,
-        avatar: None,
-        face_name: own.then(|| "Ana Ruiz".into()),
-    };
-    s.video = Some(VideoStageModel {
-        cameras: vec![
-            tile("camera:u2", "Bob Reyes", true, false),
-            tile("camera:u3", "Cleo Diaz", false, false),
-            // No frame yet: the initials.
-            tile("pending:u4", "Dev Patel", false, false),
-            tile("own", "You", false, true),
-        ],
-        screen: screen.then(|| tile("screen:u3", "Cleo Diaz", false, false)),
-        fill: false,
-        focus: None,
-        mode: components::StageLayout::Grid,
-    });
+    s.call_me = (!connecting).then(|| person("Ana Ruiz", false, muted));
+    s.call_open = shot != PillShot::Closed;
+    s.call_wide = matches!(shot, PillShot::Closed | PillShot::Open);
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -1195,72 +1198,25 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
     s
 }
 
-/// A live call in the main window: the stage under the call bar with two
-/// remote cameras that have no frame yet (their initials), the self view and a
-/// speaking ring.
-fn call_video_live() -> Scenario {
-    use components::{
-        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
-        VideoStageModel, VideoTileModel,
-    };
-    let mut s = general("call_video_live", Vec::new());
-    for (id, n) in [("u2", "Bob Reyes"), ("u3", "Cleo Diaz")] {
-        s.provider.add_member(member(id, n));
+/// The title bar alone (with `StageOptions::title_bars`): the search field in
+/// the middle of the window with and without the pill.
+fn titlebar_call(name: &'static str) -> Scenario {
+    call_pill(name, PillShot::Closed)
+}
+
+/// The pill in a window `width` wide and at its minimum height, in the header
+/// of a channel with people, pins and every button.
+fn call_pill_short(name: &'static str, width: gpui::Pixels, shot: PillShot) -> Scenario {
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let mut s = call_pill_in(name, channel, shot);
+    s.call_wide = false;
+    s.call_short = Some(width);
+    if let Some(devices) = s.call.as_mut().and_then(|c| c.devices.as_mut()) {
+        devices.inputs.push("Headset Microphone".into());
+        devices.outputs.push("Studio Display Speakers".into());
+        devices.cameras.push("Studio Display Camera".into());
     }
-    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3"], 3)];
-    let person = |name: &str, speaking: bool| CallPerson {
-        name: name.to_string().into(),
-        speaking,
-        muted: false,
-    };
-    s.call = Some(CallBarModel {
-        // Started 6 min 12 s before the fixed clock: "06:12".
-        started: Some(NOW_SECS as i64 - 372),
-        channel: true,
-        in_window: false,
-        title: "general".into(),
-        phase: CallBarPhase::Live,
-        mic: MediaState::Active,
-        camera: MediaState::Active,
-        participants: 3,
-        load_slow: false,
-        screen_share_unavailable: false,
-        show_window: true,
-        people: vec![person("Bob Reyes", true), person("Cleo Diaz", false)],
-        devices: None,
-        video: Some(VideoControls {
-            camera: VideoControl::On,
-            screen: VideoControl::Off,
-            latest: None,
-        }),
-    });
-    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
-        id: id.to_string().into(),
-        name: name.to_string().into(),
-        speaking,
-        own,
-        muted: false,
-        camera: true,
-        avatar: None,
-        face_name: own.then(|| "Ana Ruiz".into()),
-    };
-    s.video = Some(VideoStageModel {
-        cameras: vec![
-            // No frame yet: the initials.
-            tile("pending:u2", "Bob Reyes", true, false),
-            tile("pending:u3", "Cleo Diaz", false, false),
-            tile("own", "You", false, true),
-        ],
-        screen: None,
-        fill: false,
-        focus: None,
-        mode: components::StageLayout::Grid,
-    });
-    s.chrome = Some(Chrome {
-        me: false,
-        icon: None,
-        rail: None,
-    });
     s
 }
 
@@ -1345,6 +1301,7 @@ fn call_share_picker() -> Scenario {
             title: "theme.rs".into(),
         }],
     );
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1382,6 +1339,7 @@ fn call_share_picker_window() -> Scenario {
         ],
     );
     picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    share_stills(&mut picker);
     s.share = Some(ShareStage {
         picker: Some(picker),
         sharing: None,
@@ -1468,6 +1426,12 @@ fn call_share_presenting() -> Scenario {
     {
         v.screen = components::VideoControl::On;
     }
+    // What you share, as your own stage shows it.
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.id = "own-screen".into();
+        screen.name = "Display 1".into();
+        screen.own = true;
+    }
     s.share = Some(ShareStage {
         picker: None,
         sharing: Some("Display 1"),
@@ -1487,6 +1451,46 @@ fn call_share_presenting_region() -> Scenario {
         sh.region = true;
     }
     s
+}
+
+/// [`call_share_presenting`] sharing a display that holds the call window:
+/// the preview is paused.
+fn call_share_presenting_paused() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_paused";
+    if let Some(screen) = s.video.as_mut().and_then(|v| v.screen.as_mut()) {
+        screen.camera = false;
+    }
+    s
+}
+
+/// Synthetic stills for the share picker's cards: a title bar over two
+/// panes, tinted per source.
+fn share_stills(picker: &mut components::SharePickerModel) {
+    let (w, h) = (96u32, 60u32);
+    let stills = picker
+        .tab_sources()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let tint = 60 + 50 * (i as u8 % 3);
+            let bgra = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if y < h / 8 {
+                        tint
+                    } else if x < w / 3 {
+                        tint + 40
+                    } else {
+                        220
+                    };
+                    [v, v, tint, 255]
+                })
+                .collect();
+            components::frame_image(w, h, bgra).map(|image| (source, image))
+        })
+        .collect();
+    picker.set_thumbnails(stills);
 }
 
 /// The call window: a shared screen with no frame yet (its name in the large
@@ -1764,6 +1768,19 @@ fn call_window_avatars() -> Scenario {
     s
 }
 
+/// The call window's grid with `count` cameras, this user's last, for a tall
+/// window (the grid sits in the middle of the stage).
+fn call_window_tall(name: &'static str, count: usize) -> Scenario {
+    let mut s = call_window_avatars();
+    s.name = name;
+    if let Some(video) = &mut s.video {
+        let own = video.cameras.pop();
+        video.cameras.truncate(count - 1);
+        video.cameras.extend(own);
+    }
+    s
+}
+
 /// The call window in the speaker view: Dev (speaking, no camera) large, and
 /// Bob (camera), Cleo (muted, avatar) and this user in the strip below.
 fn call_window_speaker() -> Scenario {
@@ -1887,6 +1904,25 @@ fn sign_in_waiting() -> Scenario {
     let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_waiting = true;
+    s
+}
+
+fn sign_in_other_host() -> Scenario {
+    let mut s = scenario("sign_in_other_host", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s
+}
+
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
     s
 }
 
@@ -2233,11 +2269,21 @@ fn vdiff_line(kind: DiffLineKind, text: &str) -> DiffLine {
 /// and the actions a read-only preview offers.
 fn preview_pull_request() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
-    t.add(
+    // The body is one selectable list row: clicking it opens the panel.
+    let list = t.id(
         0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(
+        body,
         vheading("feat(themes): Parla Light and Parla Dark brand themes as defaults"),
     );
-    let state = t.add(0, ViewNodeKind::Row);
+    let state = t.add(body, ViewNodeKind::Row);
     t.id(state, "state", vbadge("Open", Tone::Success));
     t.add(
         state,
@@ -2250,8 +2296,8 @@ fn preview_pull_request() -> Arc<ViewTree> {
             vcode_span("main"),
         ]),
     );
-    t.add(0, ViewNodeKind::Divider);
-    let checks = t.add(0, ViewNodeKind::Row);
+    t.add(body, ViewNodeKind::Divider);
+    let checks = t.add(body, ViewNodeKind::Row);
     t.add(checks, vicon("check-circle", Tone::Success));
     t.add(checks, vtext("12 passed"));
     t.add(checks, vicon("alert", Tone::Danger));
@@ -2260,17 +2306,12 @@ fn preview_pull_request() -> Arc<ViewTree> {
     t.add(checks, vicon("eye", Tone::Warning));
     t.add(checks, vtext("Review required"));
     t.add(checks, vcaption("+142 −37 · 14 files"));
-    let labels = t.add(0, ViewNodeKind::Row);
+    let labels = t.add(body, ViewNodeKind::Row);
     t.add(labels, vchip("themes"));
     t.add(labels, vchip("design"));
     t.add(labels, vchip("needs-docs"));
     t.add(0, ViewNodeKind::Divider);
     let actions = t.add(0, ViewNodeKind::Row);
-    t.id(
-        actions,
-        "open-panel",
-        vbutton("Open PR panel", ButtonLook::Primary),
-    );
     t.id(
         actions,
         "checkout",
@@ -2590,6 +2631,52 @@ fn plugin_link_previews() -> Scenario {
             PluginPreviewState::Ready(preview_pull_request()),
         ),
     ];
+    s
+}
+
+/// A pull request card alone, with the buttons the GitHub plugin draws, for
+/// the shots with the pointer resting on it.
+fn plugin_link_preview_hover() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_preview_hover",
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Review please github.com/northwind/parla/pull/385",
+        )],
+    );
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let list = t.id(
+        0,
+        "open-panel",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    let body = t.add(list, ViewNodeKind::Column);
+    t.add(body, vcaption("northwind/parla · #385"));
+    t.add(body, vheading("Parla Light and Parla Dark brand themes"));
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "checkout",
+        vbutton("gh pr checkout 385", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "browser",
+        vbutton("Open in browser", ButtonLook::Ghost),
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "pull-request",
+        url: "https://github.com/northwind/parla/pull/385",
+        plugin: "GitHub",
+        state: PluginPreviewState::Ready(t.arc()),
+    }];
     s
 }
 
@@ -4807,6 +4894,23 @@ fn timeline_selected() -> Scenario {
     s
 }
 
+/// The keyboard on the last message, a grouped one-line follow-up above the
+/// composer: the Enter hint sits centred on its row.
+fn timeline_enter_hint() -> Scenario {
+    let picked = at(T0 + 60, 1);
+    let mut s = general(
+        "timeline_enter_hint",
+        vec![
+            from("C1", &at(T0, 1), "u2", "Is the release branch cut yet?"),
+            from("C1", &at(T0 + 30, 1), "u3", "Yes, cut this morning."),
+            from("C1", &picked, "u3", "It is already in the database."),
+        ],
+    );
+    s.selected = Some(ts(&picked));
+    s.focus_timeline = true;
+    s
+}
+
 /// The pointer on a grouped follow-up: its time shows in the avatar gutter.
 fn timeline_hover_grouped() -> Scenario {
     let pointed = at(T0 + 120, 1);
@@ -4862,6 +4966,30 @@ fn thread_open() -> Scenario {
     // The provider can follow threads, so the bell is drawn (board Thread);
     // this one is not followed.
     s.followed = Some(false);
+    s
+}
+
+/// A thread open beside the channel, whose root carries a wide picture: the
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
+fn thread_file_preview() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The header alone.");
+    let mut picture = file("F1", "header.png", "image/png", 52_000, FileKind::Image);
+    picture.thumbs = Arc::from([domain::Rendition {
+        url: domain::RemoteUrl(Arc::from("https://avatars.example.test/page-720x200")),
+        width: 720,
+        height: 200,
+    }]);
+    root.files = Arc::from([picture]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_file_preview", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s.images_inline = true;
     s
 }
 
@@ -6899,6 +7027,43 @@ fn files(name: &'static str, uploads: Vec<(String, UploadState)>) -> Scenario {
     s
 }
 
+/// An image and a PDF whose previews fill their cards' width; the PDF is last
+/// so the top of its page is in view.
+fn timeline_file_previews() -> Scenario {
+    let preview = |id: &str, name: &str, mime: &str, kind, w: u32, h: u32| {
+        let mut f = file(id, name, mime, 52_000, kind);
+        f.thumbs = Arc::from([domain::Rendition {
+            url: domain::RemoteUrl(Arc::from(format!(
+                "https://avatars.example.test/page-{w}x{h}"
+            ))),
+            width: w,
+            height: h,
+        }]);
+        f
+    };
+    let mut image = from("C1", &at(T0, 1), "u2", "The header alone.");
+    image.files = Arc::from([preview(
+        "F2",
+        "header.png",
+        "image/png",
+        FileKind::Image,
+        720,
+        200,
+    )]);
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u3", "And the signed form.");
+    pdf.files = Arc::from([preview(
+        "F1",
+        "registration-form.pdf",
+        "application/pdf",
+        FileKind::Pdf,
+        400,
+        560,
+    )]);
+    let mut s = general("timeline_file_previews", vec![image, pdf]);
+    s.images_inline = true;
+    s
+}
+
 /// A message with several attachments: the header and one row of tiles that
 /// overflows, with images, a PDF and a binary export.
 fn timeline_attachment_strip() -> Scenario {
@@ -8049,6 +8214,8 @@ pub fn all() -> Vec<Scenario> {
         sign_in_form(),
         sign_in_error(),
         sign_in_waiting(),
+        sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8072,9 +8239,11 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        timeline_enter_hint(),
         timeline_hover_grouped(),
         plugin_link_previews(),
         plugin_link_preview_loading(),
+        plugin_link_preview_hover(),
         plugin_linear_previews(),
         plugin_linear_panel(),
         plugin_linear_panel_confirm(),
@@ -8092,6 +8261,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_file_preview(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
@@ -8277,18 +8447,36 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
-        call_bar("call_bar_live", true),
-        call_bar("call_bar_connecting", false),
-        call_bar_native("call_bar_people", false),
-        call_bar_native("call_bar_devices", true),
-        call_video("call_video_grid", false),
-        call_video("call_video_screen", true),
-        call_video_live(),
+        live_call_card_in_call(),
+        call_pill("call_pill", PillShot::Closed),
+        call_pill("call_pill_open", PillShot::Open),
+        call_pill("call_pill_connecting", PillShot::Connecting),
+        call_pill("call_pill_devices", PillShot::Devices),
+        call_pill_short(
+            "call_pill_devices_short",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Devices,
+        ),
+        call_pill_short(
+            "call_pill_narrow",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Closed,
+        ),
+        call_pill_short(
+            "call_pill_narrow_960",
+            gpui::px(crate::harness::LOGICAL_W),
+            PillShot::Closed,
+        ),
+        titlebar_call("titlebar_call_wide"),
+        titlebar_call("titlebar_call_narrow"),
         call_window_screen(),
         call_window_live_call(),
         call_window_ringing(),
         call_window_gestures(),
         call_window_avatars(),
+        call_window_tall("call_window_tall_1", 1),
+        call_window_tall("call_window_tall_2", 2),
+        call_window_tall("call_window_tall_3", 3),
         call_window_speaker(),
         call_window_on_top(),
         call_window_chat(),
@@ -8300,6 +8488,7 @@ pub fn all() -> Vec<Scenario> {
         region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_paused(),
         call_share_presenting_region(),
         live_call_start(),
         channel_admin(
@@ -8454,6 +8643,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_diff(),
         code_file_card(),
         timeline_attachment_strip(),
+        timeline_file_previews(),
         clip_controls(),
         clip_speed_menu(),
         audio_clip(),
@@ -8477,6 +8667,11 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner(
+            "banner_session_expired_uncached",
+            Banner::SessionExpiredUncached,
+        ),
+        banner("banner_start_failed", Banner::StartFailed),
         banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),

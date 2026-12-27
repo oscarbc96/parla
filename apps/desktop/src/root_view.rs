@@ -131,6 +131,51 @@ pub enum Phase {
     Failed(i18n::LocalizedText),
 }
 
+/// What a window shows for a workspace whose start ended with `e`.
+fn start_error_phase(e: &ProviderError) -> Phase {
+    match e {
+        ProviderError::SessionExpired => Phase::Expired,
+        e => Phase::Failed(crate::error_text::provider_error(e)),
+    }
+}
+
+/// An action that failed: an error toast, one per `key`.
+pub(crate) fn say_failed(key: &'static str, said: String, cx: &mut gpui::App) {
+    components::Toasts::upsert(
+        cx,
+        components::Toast::new(components::ToastKind::Error, said).key(key),
+    );
+}
+
+/// What the failed start's Retry button does.
+pub type OnRetry = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// The error strip of a workspace that could not start, with a Retry button
+/// when `on_retry` can start it again.
+pub fn start_failed_strip(
+    cx: &App,
+    text: &str,
+    on_retry: Option<OnRetry>,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = cx.theme().colors();
+    let strip = error_strip(colors, parla_tokens(cx.theme()).danger_soft, text);
+    let Some(on_retry) = on_retry else {
+        return strip;
+    };
+    strip.child(components::controls::on_activate_app(
+        components::controls::compact(components::controls::button(
+            "retry-start",
+            t!(cx, "shell-retry").to_string(),
+            components::controls::ButtonKind::Secondary,
+            true,
+            colors,
+        ))
+        .flex_none()
+        .debug_selector(|| "retry-start".into()),
+        on_retry,
+    ))
+}
+
 /// A visible one-line error strip: danger-soft ground, a bold title then plain
 /// text (split at the first colon), room for an action after it.
 pub fn error_strip(
@@ -220,14 +265,11 @@ pub(crate) fn thread_key(root: &MessageId) -> DraftKey {
     }
 }
 
-/// The call bar and what it listens to.
-struct CallBarHost {
-    bar: Entity<components::CallBar>,
-    /// The running call's video, under the bar while the call window is closed.
-    video: Entity<crate::call_video::CallVideoView>,
-    /// Whether the call window had the stage at the last check.
-    window_open: bool,
-    _sub: Subscription,
+/// The running call's pill and what it listens to. It is all the main window
+/// draws of a call: the video lives in the call window and the mini window.
+struct CallPillHost {
+    pill: Entity<components::CallPill>,
+    _subs: [Subscription; 2],
 }
 
 /// A major pane focus can move to.
@@ -697,8 +739,6 @@ pub struct RootView {
     /// Focus handle for the workspace rail pane.
     rail_focus: gpui::FocusHandle,
     registry: ProviderRegistry,
-    /// A removal that failed, shown above the columns until the next change.
-    notice: Option<String>,
     /// New message picked a person without a direct message: waiting for the
     /// provider to open one (workspace, person, name for a failure notice).
     pending_dm: Option<(WorkspaceKey, domain::UserId, String)>,
@@ -752,7 +792,7 @@ pub struct RootView {
         std::collections::HashMap<WorkspaceKey, Option<gpui::Hsla>>,
     )>,
     /// The call bar while a call runs.
-    call_bar: Option<CallBarHost>,
+    call_pill: Option<CallPillHost>,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
     _plugin_ui_sub: Option<Subscription>,
@@ -871,7 +911,6 @@ impl RootView {
             focus: cx.focus_handle(),
             rail_focus: cx.focus_handle(),
             registry: registry.clone(),
-            notice: None,
             pending_dm: None,
             pending_group: false,
             account: None,
@@ -893,7 +932,7 @@ impl RootView {
             rail_probe: None,
             rail_subs: Vec::new(),
             rail_marks: Default::default(),
-            call_bar: None,
+            call_pill: None,
             rail_accents: None,
             lock_focus: None,
             _plugin_ui_sub: None,
@@ -918,9 +957,9 @@ impl RootView {
         if let Some(r) = cx.try_global::<crate::ringer::Ringer>() {
             cx.observe(&r.state(), |_, _, cx| cx.notify()).detach();
         }
-        // The call bar appears and goes with the call (no timer: the manager
+        // The call pill appears and goes with the call (no timer: the manager
         // notifies on each change). A change inside a running call (speaking,
-        // mute, people) repaints the bar alone, not this whole view.
+        // mute, people) repaints the pill alone, not this whole view.
         if let Some(m) = cx.try_global::<crate::call_manager::CallManagerHandle>() {
             cx.observe(&m.0.clone(), |this, _, cx| this.call_changed(cx))
                 .detach();
@@ -984,8 +1023,17 @@ impl RootView {
             workspaces.update(cx, |w, cx| w.start_all(cx));
         }
         this.account = workspaces.read(cx).shown_in(this.window_id).cloned();
-        // Sessions that started before this window existed are shown now.
-        if workspaces.read(cx).sessions().next().is_some() {
+        // Sessions that started, or failed to, before this window existed are
+        // shown now.
+        let settled = {
+            let w = workspaces.read(cx);
+            w.sessions().next().is_some()
+                || this
+                    .account
+                    .as_ref()
+                    .is_some_and(|k| w.start_error(k).is_some())
+        };
+        if settled {
             this.sync_active(window, cx);
         }
         this
@@ -1031,7 +1079,6 @@ impl RootView {
         };
         let covered = covered
             || self.tour.is_some()
-            || self.notice.is_some()
             || self.switcher.is_some()
             || self.status.is_some()
             || self.delete_confirm.is_some()
@@ -1230,14 +1277,17 @@ impl RootView {
                 match e {
                     ProviderError::SessionExpired => {
                         crate::log::info("session expired at start");
-                        self.phase = Phase::Expired;
                     }
-                    e => {
-                        crate::log::error(&format!("start failed: {e}"));
-                        self.phase = Phase::Failed(crate::error_text::provider_error(e));
-                    }
+                    e => crate::log::error(&format!("start failed: {e}")),
                 }
+                self.phase = start_error_phase(e);
                 cx.notify();
+            }
+            WorkspacesEvent::Retrying(key) => {
+                if self.account.as_ref() == Some(key) {
+                    self.phase = Phase::Starting;
+                    cx.notify();
+                }
             }
             WorkspacesEvent::OpenLink(url) => {
                 self.open_link_url(url.clone(), window, cx);
@@ -1273,8 +1323,16 @@ impl RootView {
                 }
             }
             (Some(key), None) => {
+                let failed = self.workspaces.read(cx).start_error(&key);
+                let failed = failed.map(start_error_phase);
+                let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
-                if self.ready.take().is_some() {
+                let left = self.ready.take().is_some();
+                if let Some(phase) = failed {
+                    // Its start ended before this window showed it: nothing
+                    // else will say so.
+                    self.phase = phase;
+                } else if left || switched {
                     self.phase = Phase::Starting;
                 }
             }
@@ -1684,6 +1742,7 @@ impl RootView {
                     name: s.provider_name(),
                     description: s.provider_description(),
                     capabilities: s.provider_capabilities(),
+                    logo: s.provider_logo(),
                 })
                 .collect();
             let ob = cx.new(|cx| Onboarding::new(providers, screen, cx));
@@ -2063,6 +2122,7 @@ impl RootView {
                 name: s.provider_name(),
                 description: s.provider_description(),
                 capabilities: s.provider_capabilities(),
+                logo: s.provider_logo(),
             })
             .collect();
         self.sign_in_window_opening = true;
@@ -2297,14 +2357,14 @@ impl RootView {
         quit: bool,
         cx: &mut Context<Self>,
     ) {
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-removal-failed");
         cx.spawn(async move |this, cx| {
             let result = task.await;
             if quit && result.is_ok() {
                 cx.update(crate::removal::quit);
                 return;
             }
-            this.update(cx, |this, cx| {
+            this.update(cx, |_, cx| {
                 if let Err(e) = result {
                     let text = match &e {
                         crate::providers::RemoveError::Running => {
@@ -2317,7 +2377,8 @@ impl RootView {
                     crate::log::error("removal failed");
                     let l = i18n::gpui::localizer(cx);
                     let why = l.text(&text).into_owned();
-                    this.notice = Some(t!(l, "shell-removal-failed", reason = why).into_owned());
+                    let said = t!(l, "shell-removal-failed", reason = why).into_owned();
+                    say_failed("shell-removal-failed", said, cx);
                 }
                 cx.notify();
             })
@@ -2931,7 +2992,7 @@ impl RootView {
         }
         // The composer runs `composer::Cancel` first and only propagates when it
         // has nothing to close. The timeline's own Escape handlers (actions menu,
-        // "Remind me" presets, inline edit) are key-down listeners that run after
+        // "Remind me" presets) are key-down listeners that run after
         // key bindings: leave the key to them while one is open, and act only
         // when the timeline root itself holds the focus.
         let timeline = chat.timeline.read(cx);
@@ -3588,11 +3649,11 @@ impl RootView {
     ) {
         if !session.read(cx).state().caps.open_direct {
             let l = i18n::gpui::localizer(cx);
-            self.notice = Some(t!(l, "shell-dm-unsupported", person = name).into_owned());
-            cx.notify();
+            let said = t!(l, "shell-dm-unsupported", person = name).into_owned();
+            say_failed("shell-dm-failed", said, cx);
             return;
         }
-        self.notice = None;
+        components::Toasts::remove(cx, "shell-dm-failed");
         self.pending_dm = Some((ws, u.clone(), name));
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
@@ -3742,13 +3803,8 @@ impl RootView {
         };
         let l = i18n::gpui::localizer(cx);
         let reason = why.to_string();
-        self.notice = Some(t!(l, "shell-dm-failed", person = name, reason = reason).into_owned());
-        cx.notify();
-    }
-
-    /// The window's notice line (an action that failed), if any.
-    pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
+        let said = t!(l, "shell-dm-failed", person = name, reason = reason).into_owned();
+        say_failed("shell-dm-failed", said, cx);
     }
 
     /// The open centre view (Threads, Later, Scheduled, ...), if any.
@@ -4780,6 +4836,21 @@ impl RootView {
             panel.set(w);
         }
         panel.shown(viewport, themes::metrics::LAYOUT_RAIL + sidebar)
+    }
+
+    /// The centre pane's width on screen: the window's without the rail, the
+    /// sidebar and an open side panel.
+    fn pane_width(&self, window: &Window, cx: &App) -> gpui::Pixels {
+        let viewport = window.viewport_size().width;
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport, self.sidebar_reserved());
+        let panel = if self.has_sized_panel() {
+            self.panel_shown(viewport, sidebar, cx)
+        } else {
+            themes::metrics::SPACE_0
+        };
+        viewport - themes::metrics::LAYOUT_RAIL - sidebar - panel
     }
 
     /// Changes the shared panel width and saves it once.
@@ -6761,22 +6832,40 @@ impl RootView {
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(expiry_banner(cx, &self.expired_workspace_name(cx), {
-                    let this = cx.entity();
-                    move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
-                }))
-                .into_any_element(),
-            (Phase::Failed(msg), _) => div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .child(error_strip(
-                    &colors,
-                    parla_tokens(cx.theme()).danger_soft,
-                    &i18n::gpui::localizer(cx).text(msg),
+                // No session ever ran, so there is nothing cached to read.
+                .child(expiry_banner(
+                    cx,
+                    &self.expired_workspace_name(cx),
+                    false,
+                    {
+                        let this = cx.entity();
+                        move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
+                    },
                 ))
-                .child(message(&t!(cx, "shell-start-failed")))
                 .into_any_element(),
+            (Phase::Failed(msg), _) => {
+                // Only a failed start can be started again (not an unknown
+                // provider or a failed removal).
+                let retry = self
+                    .account
+                    .clone()
+                    .filter(|k| self.workspaces.read(cx).start_error(k).is_some())
+                    .map(|key| {
+                        let workspaces = self.workspaces.clone();
+                        Box::new(move |_: &mut Window, cx: &mut App| {
+                            workspaces.update(cx, |w, cx| w.retry(&key, cx));
+                        }) as OnRetry
+                    });
+                let l = i18n::gpui::localizer(cx);
+                let text = l.text(msg);
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .child(start_failed_strip(cx, &text, retry))
+                    .child(message(&t!(cx, "shell-start-failed")))
+                    .into_any_element()
+            }
             (Phase::Ready, Some(r)) => {
                 let pins = motion::linger(
                     "pins-motion",
@@ -6828,7 +6917,14 @@ impl RootView {
                     } else {
                         name
                     };
-                    col = col.child(expiry_banner(cx, &name, {
+                    let cached = r
+                        .session
+                        .read(cx)
+                        .state()
+                        .windows
+                        .values()
+                        .any(|w| !w.is_empty());
+                    col = col.child(expiry_banner(cx, &name, cached, {
                         let this = cx.entity();
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));
@@ -6923,6 +7019,8 @@ impl RootView {
                                 self.menu_opened_by(MenuButton::Title),
                                 cx,
                             );
+                            actions.call = components::header_call_pill(window, cx);
+                            actions.width = Some(self.pane_width(window, cx));
                             actions.canvas = chat.canvas.is_some();
                             actions.tab = if chat.files.is_some() {
                                 components::ConversationTab::Files
@@ -7030,69 +7128,85 @@ impl RootView {
 }
 
 impl RootView {
-    /// The call manager changed: an existing bar takes the new model itself
-    /// (it repaints only when the model differs); only a bar that appears or
-    /// goes repaints this view.
-    fn call_changed(&mut self, cx: &mut Context<Self>) {
-        use crate::call_manager::CallManagerHandle;
-        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
-            Some(h) => {
-                let m = h.0.read(cx);
-                (
-                    m.bar_model(cx),
-                    m.video_place() != crate::call_manager::VideoPlace::Inline,
-                )
-            }
-            None => (None, false),
-        };
-        if let Some(h) = self.call_bar.as_mut()
-            && h.window_open != window_open
-        {
-            h.window_open = window_open;
-            cx.notify();
+    /// The running call's pill, while there is a call.
+    pub fn call_pill(&self) -> Option<&Entity<components::CallPill>> {
+        self.call_pill.as_ref().map(|h| &h.pill)
+    }
+
+    /// The centre pane shows a header row, which ends with the call's pill
+    /// where the pill sits there.
+    fn has_header_row(&self, cx: &App) -> bool {
+        if self.aggregate.is_some() {
+            return true;
         }
-        match (model, self.call_bar.as_ref()) {
-            (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
-            _ => cx.notify(),
+        let (Phase::Ready, Some(r)) = (&self.phase, &self.ready) else {
+            return false;
+        };
+        r.collection.is_some()
+            || r.chat.as_ref().is_some_and(|c| {
+                r.session
+                    .read(cx)
+                    .state()
+                    .conversations
+                    .contains_key(&c.conversation)
+            })
+    }
+
+    /// The call manager changed: the pill takes the new model itself (it
+    /// repaints only when the model differs); only a pill that appears or goes
+    /// repaints the window, once, with the cached header rows in it.
+    fn call_changed(&mut self, cx: &mut Context<Self>) {
+        if self.sync_call_pill(None, cx) {
+            if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
+                cx.refresh_windows();
+            }
+            cx.notify();
         }
     }
 
-    /// Creates, updates or drops the call bar from the call manager's model.
-    fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
+    /// Creates, updates or drops the pill from the call manager's model. True
+    /// when it appeared or went. `row` is the width of the header row it sits
+    /// in, known at render.
+    fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
-        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
-            Some(h) => {
-                let m = h.0.read(cx);
-                (
-                    m.bar_model(cx),
-                    m.video_place() != crate::call_manager::VideoPlace::Inline,
-                )
-            }
-            None => (None, false),
-        };
-        if let Some(h) = self.call_bar.as_mut()
-            && h.window_open != window_open
-        {
-            h.window_open = window_open;
-            cx.notify();
-        }
-        match (model, self.call_bar.as_ref()) {
-            (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
-            (Some(m), None) => {
-                let bar = cx.new(|cx| components::CallBar::new(m, cx));
-                let video = cx.new(crate::call_video::CallVideoView::new);
-                let sub = cx.subscribe(&bar, |_, _, e: &components::CallBarEvent, cx| {
-                    CallManager::bar_event(e.clone(), cx)
+        let call = cx.try_global::<CallManagerHandle>().and_then(|h| {
+            let m = h.0.read(cx);
+            m.bar_model(cx).map(|model| (model, m.own_person(cx)))
+        });
+        match (call, &self.call_pill) {
+            (Some((model, me)), Some(h)) => {
+                h.pill.update(cx, |p, cx| {
+                    p.set_call(model, me, cx);
+                    if let Some(row) = row {
+                        p.set_row(row, cx);
+                    }
                 });
-                self.call_bar = Some(CallBarHost {
-                    bar,
-                    video,
-                    window_open,
-                    _sub: sub,
-                });
+                return false;
             }
-            (None, _) => self.call_bar = None,
+            (None, None) => return false,
+            (Some((model, me)), None) => {
+                let pill = cx.new(|cx| {
+                    let mut pill = components::CallPill::new(model, me, cx);
+                    if let Some(row) = row {
+                        pill.set_row(row, cx);
+                    }
+                    pill
+                });
+                let subs = [
+                    cx.subscribe(&pill, |_, _, e: &components::CallBarEvent, cx| {
+                        CallManager::bar_event(e.clone(), cx)
+                    }),
+                    // The open panel hides a plugin's native web view.
+                    cx.subscribe(&pill, |_, _, _: &components::CallPillEvent, cx| cx.notify()),
+                ];
+                self.call_pill = Some(CallPillHost { pill, _subs: subs });
+            }
+            (None, Some(_)) => self.call_pill = None,
         }
+        if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
+            components::set_header_call_pill(self.window_id, self.call_pill(), cx);
+        }
+        true
     }
 }
 
@@ -7168,8 +7282,10 @@ impl Render for RootView {
                 .child(titlebar::column(screen.clone()))
                 .into_any_element();
         }
-        let banner_line = cx.global::<ConfigBanner>().line();
-        self.sync_call_bar(cx);
+        // The header row's width, where the pill sits in one.
+        let row = (components::CALL_PILL_PLACE == components::CallPillPlace::Header)
+            .then(|| self.pane_width(window, cx));
+        self.sync_call_pill(row, cx);
 
         let items = self.rail_items(cx);
         let rail_me = self.rail_self(cx);
@@ -7329,6 +7445,20 @@ impl Render for RootView {
                     .into_any_element(),
                 None => self.center(window, cx),
             }))
+            // A pane without a header row still shows the pill, so Leave is
+            // always at hand.
+            .children(
+                (!self.has_header_row(cx))
+                    .then(|| components::header_call_pill(window, cx))
+                    .flatten()
+                    .map(|pill| {
+                        div()
+                            .absolute()
+                            .top(themes::metrics::SPACE_5)
+                            .right(themes::metrics::SPACE_6)
+                            .child(pill)
+                    }),
+            )
             // Toasts: bottom right of the pane; above a composer they dock in
             // its column instead (`center`).
             .when(!self.composer_shown(), |d| {
@@ -7349,14 +7479,7 @@ impl Render for RootView {
             );
         if let Some(panel) = self.search_panel() {
             // The context pane takes only what the hits can spare.
-            let beside = if self.has_sized_panel() {
-                self.panel_shown(window.viewport_size().width, sidebar_w, cx)
-            } else {
-                themes::metrics::SPACE_0
-            };
-            let avail =
-                window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w - beside;
-            let width = components::search_context_width(avail);
+            let width = components::search_context_width(self.pane_width(window, cx));
             panel.update(cx, |p, _| p.set_context_width(width));
         }
         let side: Option<AnyElement> = if self.aggregate.is_some() {
@@ -7401,8 +7524,18 @@ impl Render for RootView {
                 .child(titlebar::body(div().size_full().child(p)))
         });
 
-        let titlebar_bar =
-            cfg!(target_os = "macos").then(|| titlebar::bar(self.titlebar_actions(cx), cx));
+        let titlebar_bar = cfg!(target_os = "macos").then(|| {
+            let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)
+                .then(|| self.call_pill().cloned())
+                .flatten();
+            titlebar::bar(
+                self.titlebar_actions(cx),
+                call,
+                titlebar::WindowControls::MAC,
+                window.viewport_size().width,
+                cx,
+            )
+        });
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let menu = motion::linger(
             "notify-menu-motion",
@@ -7465,7 +7598,12 @@ impl Render for RootView {
         });
         // A native web view floats above everything GPUI draws, so it is
         // hidden while the panel is not the one shown or any overlay is up.
-        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), window, cx);
+        let call_panel = self.call_pill().is_some_and(|p| p.read(cx).is_open());
+        self.sync_plugin_web(
+            crash_dialog.is_some() || plugin_off.is_some() || call_panel,
+            window,
+            cx,
+        );
         let mut banner_el = None;
         let bar = || {
             div()
@@ -7522,11 +7660,7 @@ impl Render for RootView {
                 )
                 .priority(1),
             );
-        } else if let Some(update) = update_notice {
-            banner_el = Some(crate::update_banner::update_banner(cx, &update).into_any_element());
         } else if let Some(line) = message_line {
-            banner_el = Some(dismissable(line));
-        } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
         }
         if update_card.is_none() {
@@ -7726,17 +7860,6 @@ impl Render for RootView {
                 cx.listener(|this, _: &PopOutThread, window, cx| this.pop_out_thread(window, cx)),
             )
             .children(titlebar_bar)
-            .children(
-                self.notice
-                    .as_deref()
-                    .map(|n| error_strip(colors, tokens.danger_soft, n)),
-            )
-            .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
-            .children(
-                self.call_bar
-                    .as_ref()
-                    .and_then(|h| (!h.window_open).then(|| h.video.clone())),
-            )
             .child(
                 div()
                     .flex()
@@ -8175,6 +8298,8 @@ fn header_actions(
                 .ok();
         })),
         live_call: Some(header_live_call(&session)),
+        call: None,
+        width: None,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {

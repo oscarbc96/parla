@@ -13,7 +13,7 @@ use settings::WorkspaceKey;
 
 use crate::{
     audit::{AuditSpan, target_conversation, target_message},
-    backend::{BackendError, Fetched},
+    backend::{BackendError, Fetched, WorkspaceState},
     dto::{ConversationOut, MessageOut, PageOut, UnreadOut, WorkspaceOut},
     errors::ToolFailure,
     ids::{Cursor, parse_timestamp, parse_workspace},
@@ -343,14 +343,36 @@ impl Shared {
     ) -> Result<CallToolResult, ToolFailure> {
         let policy = Policy::from_source(&*self.settings);
         let mut workspaces = Vec::new();
-        for w in self.workspaces().await {
-            let Ok(s) = policy.workspace(&w.key) else {
+        // Stopped ones first: one that starts in between is then in both
+        // lists, never in none.
+        let backend = self.backend.clone();
+        let stopped = tokio::task::spawn_blocking(move || backend.stopped_workspaces())
+            .await
+            .unwrap_or_default();
+        let running = self.workspaces().await.into_iter().map(|w| {
+            let state = if w.signed_out {
+                WorkspaceState::SignedOut
+            } else {
+                WorkspaceState::Ready
+            };
+            (w.key, w.name, w.provider_display, state)
+        });
+        let stopped = stopped
+            .into_iter()
+            .map(|w| (w.key, w.name, w.provider_display, w.state));
+        for (key, name, provider, state) in running.chain(stopped) {
+            let Ok(s) = policy.workspace(&key) else {
                 continue;
             };
+            let key = key.to_string();
+            if workspaces.iter().any(|w: &WorkspaceOut| w.workspace == key) {
+                continue;
+            }
             workspaces.push(WorkspaceOut {
-                workspace: w.key.to_string(),
-                untrusted_name: w.name.to_string(),
-                provider: w.provider_display.to_string(),
+                workspace: key,
+                untrusted_name: name.to_string(),
+                provider: provider.to_string(),
+                state,
                 allow_writes: s.allow_writes,
                 confirm_writes: s.confirm_writes,
             });

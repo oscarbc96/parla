@@ -6,7 +6,7 @@ description: "Iniciar y unirse a llamadas, el relé de medios, invitados desde u
 Capacidad `calls`. El servidor coordina la llamada (señalización). El audio y el
 vídeo van a un servidor de medios aparte que configura el operador o, con la
 capacidad `calls_relay`, a través del relé de medios propio del servidor
-([§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay)). No hay grabación ni
+([§9.5.1](/es/docs/protocol/calls/#the-media-relay)). No hay grabación ni
 transcripción. Un servidor sin servidor de medios o sin relé no anuncia `calls`,
 y todas las rutas de llamadas responden `422 unsupported`.
 
@@ -18,7 +18,7 @@ y todas las rutas de llamadas responden `422 unsupported`.
   miembro y la conversación no debe estar archivada. `ring` (por defecto `true`)
   hace sonar a los demás miembros de una conversación `direct` o `group`; los
   canales nunca suenan.
-- **Desactivar las llamadas ([§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).** Con el ajuste del espacio de trabajo `calls_enabled`
+- **Desactivar las llamadas ([§9.60.7](/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).** Con el ajuste del espacio de trabajo `calls_enabled`
   desactivado, o el `calls_allowed` del canal desactivado, iniciar y unirse
   responden `403 forbidden` con `detail.policy` `calls_enabled` o `calls_allowed`.
   Desactivar cualquiera de los dos termina las llamadas que cubre (resultado
@@ -69,12 +69,12 @@ conflict`; desactivar una siempre se acepta. Un cliente pregunta aquí antes de
 - `DELETE /calls/{id}/participants/{user}`: `204`. Quien inició la llamada, o un
   gestor de la conversación (un `manager` de la conversación, o un
   administrador, con el ajuste del espacio de trabajo `manage_channels`;
-  [§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)), elimina a un participante. Cualquier otra persona es
+  [§9.60.7](/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)), elimina a un participante. Cualquier otra persona es
   `403 forbidden`. Una llamada desconocida o terminada, o una persona que no
   está en la llamada, es `404`. La persona eliminada sale con los efectos de
   `POST /calls/{id}/leave` (un `call_updated` a la conversación, y la llamada
   termina cuando era su último participante) y sus sesiones de medios se cierran
-  de inmediato ([§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay), código de cierre `4023`). La conversación
+  de inmediato ([§9.5.1](/es/docs/protocol/calls/#the-media-relay), código de cierre `4023`). La conversación
   también recibe `call_participant_removed` (`conversation`, `call_id`, `user`,
   `by`). Después puede volver a sonar o unirse, como cualquiera.
 - `GET /calls` lista las llamadas activas en las conversaciones en las que está
@@ -116,7 +116,7 @@ Reglas.
   respuesta es una **llamada perdida**: el recuento de menciones del usuario
   para la conversación sube en uno (el mensaje de la llamada cuenta como una
   mención a él, con el habitual `mentions_changed`) hasta que lo lee. Un usuario
-  en no molestar ([§9.1](/parla/es/docs/protocol/people/)) no suena (sin
+  en no molestar ([§9.1](/es/docs/protocol/people/)) no suena (sin
   `call_ring`), pero la pérdida se registra igualmente.
 - **Finalización.** Una llamada termina cuando se va su último participante,
   cuando se rechaza una llamada directa, cuando todos a los que se llamó han
@@ -142,7 +142,7 @@ Reglas.
   `{ room_join: true, room: <same name>, can_publish,
 can_subscribe: true }`. El token no nombra ninguna otra sala.
 
-Un seminario web (capacidad `call_webinars`, [§9.5.5](/parla/es/docs/protocol/calls/#webinars)) añade `kind`, `webinar` y `Join.role`, un cuerpo `webinar` al iniciar, y en `participants`, `ringing` y `states` cubre solo el escenario.
+Un seminario web (capacidad `call_webinars`, [§9.5.5](/es/docs/protocol/calls/#webinars)) añade `kind`, `webinar` y `Join.role`, un cuerpo `webinar` al iniciar, y en `participants`, `ringing` y `states` cubre solo el escenario.
 
 ## 9.5.1 El relé de medios (`calls_relay`) [#the-media-relay]
 
@@ -152,7 +152,7 @@ código abierto videocall-rs (`videocall-types`, protocol buffers: un
 `PacketWrapper` que contiene `MediaPacket`, `MeetingPacket` y los demás tipos de
 paquete). El servidor lee los medios a menos que la llamada use **cifrado de
 extremo a extremo**
-([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)), y los medios van cifrados en tránsito (TLS 1.3 en ambos transportes).
+([§9.5.3](/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)), y los medios van cifrados en tránsito (TLS 1.3 en ambos transportes).
 No se almacena ningún medio.
 
 - **Tickets.** Cada entrada de `join.transports` lleva un ticket: opaco,
@@ -240,14 +240,14 @@ No se almacena ningún medio.
   paquete son medios, intercambio de claves, conexión, diagnósticos, salud,
   reunión, asignación de sesión y congestión), así que el relé no añade ninguno:
   una reacción llega a los participantes como la trama efímera `call_reaction`
-  de [§9.5](/parla/es/docs/protocol/calls/) y a ningún otro sitio.
-- **Enlaces de invitado.** Son [§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link), servidos por este relé.
+  de [§9.5](/es/docs/protocol/calls/) y a ningún otro sitio.
+- **Enlaces de invitado.** Son [§9.5.2](/es/docs/protocol/calls/#guests-from-a-link), servidos por este relé.
 
 Códigos de cierre del socket de medios: `4003` acceso terminado, `4010` el
 servidor se va, `4020` ticket rechazado, `4021` límite alcanzado, `4022`
 paquete demasiado grande, `4023` salida, eliminación o llamada terminada.
 
-En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) cada sesión lleva el rol de su persona: los asistentes no envían medios, nunca se anuncian en paquetes `MEETING` ni provocan `CONGESTION`, y tienen su propio límite, `media.webinar_attendees`.
+En un seminario web ([§9.5.5](/es/docs/protocol/calls/#webinars)) cada sesión lleva el rol de su persona: los asistentes no envían medios, nunca se anuncian en paquetes `MEETING` ni provocan `CONGESTION`, y tienen su propio límite, `media.webinar_attendees`.
 
 ## 9.5.2 Invitados desde un enlace (`call_guests`) [#guests-from-a-link]
 
@@ -292,7 +292,7 @@ un invitado admitido puede compartir pantalla.
   trama de texto en diez segundos. Después, el servidor envía tramas de texto:
   `{ "type": "waiting", call, guest, display_name }`,
   `{ "type": "admitted", call, guest, transports, limits, expires }` donde
-  `transports` y `limits` son como en [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) y los tickets pertenecen a la
+  `transports` y `limits` son como en [§9.5.1](/es/docs/protocol/calls/#the-media-relay) y los tickets pertenecen a la
   identidad `guest:<guest_id>`, `{ "type": "denied", call, guest }`,
   `{ "type": "removed", call, guest }`, `{ "type": "ended", call, guest }`
   y `{ "type": "participants", call, participants }` con
@@ -318,7 +318,7 @@ un invitado admitido puede compartir pantalla.
   su último miembro sale, la llamada termina, cada socket de invitado recibe
   `ended` y se cierra con `4023`, y sus medios terminan. Un invitado cuyos medios
   siguen ausentes durante los veinte segundos de
-  [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) ha salido: `call_guest_left`, y su socket se cierra.
+  [§9.5.1](/es/docs/protocol/calls/#the-media-relay) ha salido: `call_guest_left`, y su socket se cierra.
 - **Qué ve un invitado.** Los nombres de `participants`, y el audio, el vídeo y
   (con `call_guest_screen`) la pantalla de la llamada. No mensajes, archivos,
   chat de la llamada, notas, directorio, otras llamadas ni socket de eventos: el
@@ -343,11 +343,11 @@ un invitado admitido puede compartir pantalla.
   la llamada, su conversación o su espacio de trabajo, como las demás filas de
   la llamada. No se almacena nada sobre los medios de un invitado.
 
-En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) los enlaces son de los anfitriones, pueden saltarse la sala de espera, cuentan para el público en lugar de para los 25 invitados, y `admitted` lleva `role` y `qa`.
+En un seminario web ([§9.5.5](/es/docs/protocol/calls/#webinars)) los enlaces son de los anfitriones, pueden saltarse la sala de espera, cuentan para el público en lugar de para los 25 invitados, y `admitted` lleva `role` y `qa`.
 
 ## 9.5.3 Cifrado de extremo a extremo de los medios de la llamada (`call_e2ee`) [#end-to-end-encryption-of-call-media]
 
-Capacidad `call_e2ee`, anunciada con `calls_relay`. El relé de [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay)
+Capacidad `call_e2ee`, anunciada con `calls_relay`. El relé de [§9.5.1](/es/docs/protocol/calls/#the-media-relay)
 transporta los medios, pero sus cargas de audio, vídeo, pantalla y latido se
 cifran en el dispositivo del emisor y se descifran en los dispositivos de los
 receptores con claves que el servidor nunca ve (diseño D). El servidor es el
@@ -423,7 +423,7 @@ servidor.
   cable `mls_key_package` (`5`), serializado y en base64url; un KeyPackage
   desnudo se rechaza) es `202`. Quien realiza la petición debe ser un
   participante actual de la llamada y un dispositivo de su grupo. El servidor
-  analiza el KeyPackage ([§9.5.3.1](/parla/es/docs/protocol/calls/#what-the-server-parses)): la identidad de su credencial básica
+  analiza el KeyPackage ([§9.5.3.1](/es/docs/protocol/calls/#what-the-server-parses)): la identidad de su credencial básica
   debe ser `<user id>/<device id>` y su clave de firma la clave de identidad de
   llamada del dispositivo; otra credencial o un paquete malformado es `400
 invalid_request` con `detail.field` `key_package`. El servidor lo pasa a los
@@ -490,7 +490,7 @@ commits: [{ epoch, commit }] }` desde memoria: los commits aceptados hechos en
   invitado (`call_e2ee_key_package` con `user` y `device` `guest:<guest id>`), y
   el invitado entonces entra en la lista de miembros; un invitado denegado nunca
   les llega. La trama `admitted` del invitado incluye el objeto `e2ee` de
-  [§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media). Los commits llegan al socket de un invitado admitido como
+  [§9.5.3](/es/docs/protocol/calls/#end-to-end-encryption-of-call-media). Los commits llegan al socket de un invitado admitido como
   `{ "type": "e2ee_commit", call, epoch, commit }` y las de bienvenida como
   `{ "type": "e2ee_welcome", call, epoch, welcome }`. Un invitado nunca hace
   commits ni ve otros paquetes de claves.
@@ -520,7 +520,7 @@ rate_limited` con `retry_after_s`; como máximo 5 paquetes de claves por
   realiza la petición no puede ver, `403` para un miembro de la conversación que
   no está en ella). `409 conflict` también se usa cuando la llamada aún no tiene
   grupo cifrado.
-- **El relé.** Con un grupo en la llamada, el relé de [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) descarta un
+- **El relé.** Con un grupo en la llamada, el relé de [§9.5.1](/es/docs/protocol/calls/#the-media-relay) descarta un
   `AUDIO`, `VIDEO`, `SCREEN` o `HEARTBEAT` cuyo `MediaPacket.data` no empiece con
   una cabecera SFrame bien formada y no lleve al menos el tamaño de una etiqueta
   de texto cifrado: un cliente antiguo o roto no puede enviar medios legibles. El
@@ -531,7 +531,7 @@ rate_limited` con `retry_after_s`; como máximo 5 paquetes de claves por
   nuevo, con un id nuevo y época 0; los dispositivos reciben el grupo nuevo en
   la respuesta de la unión.
 
-En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) los asistentes son miembros pasivos, sus paquetes de claves van al escenario con `identity_key`, el roster de la llamada es el del escenario y un Welcome puede ocupar 1 MiB.
+En un seminario web ([§9.5.5](/es/docs/protocol/calls/#webinars)) los asistentes son miembros pasivos, sus paquetes de claves van al escenario con `identity_key`, el roster de la llamada es el del escenario y un Welcome puede ocupar 1 MiB.
 
 ## 9.5.3.1 Qué analiza el servidor [#what-the-server-parses]
 
@@ -570,14 +570,14 @@ alguien comparte su pantalla en una llamada por el relé, los miembros que la
 miran pueden señalar en ella, y uno de ellos puede controlar el ordenador de
 quien comparte una vez que esa persona lo permite. Cada evento viaja como un
 paquete sellado por el relé de
-[§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay). El servidor no lee
+[§9.5.1](/es/docs/protocol/calls/#the-media-relay). El servidor no lee
 nada de ello.
 
 - **El paquete.** Un paquete `MEDIA` cuyo `MediaPacket.media_type` es el valor
   en bruto **64** (control), fuera del enum de `videocall-types` 9.0.0, cuyos
   clientes lo descartan como tipo desconocido. `MediaPacket.data` es una trama
   SFrame sellada como los medios
-  ([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media))
+  ([§9.5.3](/es/docs/protocol/calls/#end-to-end-encryption-of-call-media))
   con el contexto de flujo **4** (control) en su KID:
   `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`, donde
   los contextos 0 a 3 son audio, vídeo, pantalla y latido. El texto en claro
@@ -585,7 +585,7 @@ nada de ello.
   máximo.
 - **Solo sellado.** El relé descarta un paquete de control cuyo `data` no sea
   una trama SFrame bien formada
-  ([§9.5.3.1](/parla/es/docs/protocol/calls/#what-the-server-parses)) en
+  ([§9.5.3.1](/es/docs/protocol/calls/#what-the-server-parses)) en
   cualquier llamada, cifrada o no: no existe el control en claro.
 - **Solo miembros.** Un paquete de control de un invitado se descarta, y nunca
   se entrega ninguno a la sesión de un invitado.
@@ -667,9 +667,9 @@ unsupported`.
   de asistentes; los anfitriones cambian roles, retiran a personas, crean
   enlaces de invitado y admiten invitados. Solo el escenario envía punteros y
   control remoto
-  ([§9.5.4](/parla/es/docs/protocol/calls/#pointers-and-remote-control)) y
+  ([§9.5.4](/es/docs/protocol/calls/#pointers-and-remote-control)) y
   confirmaciones (commits,
-  [§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
+  [§9.5.3](/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
 - **Inicio.** `POST /conversations/{c}/calls` acepta `webinar: { panelists?,
 hosts?, qa? }`: como mucho 49 ponentes y 9 anfitriones (ids de usuario,
   miembros de la conversación), `qa` por defecto `true`; si no, o en una
@@ -743,7 +743,7 @@ true`; una descartada solo al escenario y a su autor) y
   a `media.webinar_attendees`, 100 por defecto; `lobby` por defecto `false`).
   Sin sala de espera, el invitado se admite al instante como asistente. Los
   invitados cuentan para el público, no para los 25 invitados de
-  [§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link). La trama
+  [§9.5.2](/es/docs/protocol/calls/#guests-from-a-link). La trama
   `admitted` del invitado lleva `role` (`attendee` o `panelist`) y `qa`, para
   que la página no capture nada antes de conocer su rol. El socket añade las
   tramas `role`, `audience` (`attendees`), `question`, `question_votes` y

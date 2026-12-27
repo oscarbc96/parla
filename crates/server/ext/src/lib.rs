@@ -19,6 +19,12 @@ pub mod presence;
 pub mod push;
 pub mod router;
 
+mod actions;
+
+pub use actions::{
+    ActionCursor, ActionError, ActionLog, ActionPage, ActionRecord, Actor, NewAction, Outcome,
+    Target,
+};
 pub use auth::{Authenticator, SignIn};
 pub use blob::{ArchiveWriter, BlobBody, BlobError, BlobPut, BlobRead, BlobStore, HEAD_BYTES};
 pub use bus::{Bus, BusSink};

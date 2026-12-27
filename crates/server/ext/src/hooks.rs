@@ -2,7 +2,9 @@
 
 use protocol::{EditMessage, Id, Message, PostMessage};
 
-use crate::BoxFuture;
+use std::sync::Arc;
+
+use crate::{ActionLog, ActionRecord, BoxFuture};
 
 /// Where a hook is called: ids only.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,4 +106,12 @@ pub trait EventObserver: Send + Sync + 'static {
     /// A security-log entry: a name (`web_sign_in`, `sign_in_failed`, ...)
     /// and identifier pairs.
     fn security(&self, _name: &str, _fields: &[(&str, &str)]) {}
+
+    /// An action record committed. A hint only: it is lost if the process
+    /// stops first, and threads may call out of order. Read
+    /// [`ActionLog::read`] from your cursor for every record in commit order.
+    fn action(&self, _record: &ActionRecord) {}
+
+    /// Called once when the server is built, with the record log.
+    fn attach_actions(&self, _log: Arc<dyn ActionLog>) {}
 }

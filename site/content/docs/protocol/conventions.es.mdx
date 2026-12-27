@@ -26,7 +26,7 @@ analizarlos. (El servidor de referencia usa un prefijo de tipo y un UUIDv7.)
   publicados a través de este protocolo aumenta estrictamente en el orden de
   confirmación: el servidor asigna `ts = max(now, last_ts + 1)` mientras
   mantiene el bloqueo de escritura del espacio de trabajo
-  ([§10.2](/parla/es/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` es la identidad de un mensaje y la
+  ([§10.2](/es/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` es la identidad de un mensaje y la
   única forma de dirigirse a él. Un hilo se direcciona por el `ts` de su raíz.
 - Se usan microsegundos para que el historial importado conserve sus marcas de
   tiempo originales y para que el valor se corresponda sin pérdida con la clave
@@ -92,7 +92,7 @@ idioma de `Accept-Language` cuando el servidor lo tiene. Códigos principales:
 | HTTP | Código                                              | Significado                                                                     |
 | ---- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 400  | `invalid_request`                                   | Malformada o no supera la validación; `detail.field` la identifica              |
-| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/es/docs/protocol/authentication/#failure)                         |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/es/docs/protocol/authentication/#failure)                               |
 | 403  | `forbidden`                                         | El rol o la política lo prohíben; `detail.policy` PUEDE nombrar la política     |
 | 403  | `not_member`                                        | No está en la conversación ni en el espacio de trabajo                          |
 | 404  | `not_found`                                         | También se devuelve en lugar de 403 cuando la existencia es en sí misma privada |
@@ -104,7 +104,7 @@ idioma de `Accept-Language` cuando el servidor lo tiene. Códigos principales:
 | 429  | `rate_limited`                                      | Con `Retry-After` en segundos                                                   |
 | 5xx  | `server_error`, `unavailable`                       | Reintentar con retroceso exponencial                                            |
 
-Las extensiones usan sus propios códigos con el prefijo de su nombre ([§13](/parla/es/docs/protocol/extensions/)).
+Las extensiones usan sus propios códigos con el prefijo de su nombre ([§13](/es/docs/protocol/extensions/)).
 
 ## 6.5 Idempotencia [#idempotency]
 
@@ -122,7 +122,7 @@ reciente antes de volver a enviarlo.
 
 Los endpoints de lista aceptan `limit` y un `cursor` opaco, y devuelven
 `{ "items": [...], "next_cursor": "..." | null }`. El historial de mensajes es la
-excepción: pagina por `ts` ([§8.1](/parla/es/docs/protocol/conversations-and-messages/#history)) porque el cliente rellena los huecos por tiempo.
+excepción: pagina por `ts` ([§8.1](/es/docs/protocol/conversations-and-messages/#history)) porque el cliente rellena los huecos por tiempo.
 
 ## 6.7 Límites de frecuencia [#rate-limits]
 
