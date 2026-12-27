@@ -128,11 +128,21 @@ pub struct Config {
     pub claim_group: bool,
     /// How often to re-key this device's own leaf; `None` never.
     pub rekey_every: Option<Duration>,
-    /// True for a webinar call: a key package of a device that is not on the roster is
-    /// added when the server vouches for its key (an attendee, design doc 7.2). Off for a
-    /// plain meeting, where such a package is refused. Webinars are not covered yet: with
-    /// this on, the added leaf has no roster entry and is removed after the grace period.
-    pub webinar: bool,
+    /// This device's seat in a webinar, `None` in a meeting. In a webinar the roster is the
+    /// stage only: a key package of a device that is not on it is added when the server
+    /// vouches for its key (an attendee, design doc 7.2), and refused in a meeting.
+    pub webinar: Option<Seat>,
+}
+
+/// Where a device sits in a webinar (protocol section 9.5.5). It follows the person's role
+/// ([`Input::Seat`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// A host or panelist: sends, commits, and keeps the audience's leaves.
+    Stage,
+    /// An attendee: a passive member. It follows the commits and opens frames, is handed no
+    /// sending key, and never commits, re-keys or resets the group.
+    Audience,
 }
 
 /// One device of the call's roster.
@@ -247,6 +257,15 @@ pub enum Input {
     Retry,
     /// The device left the call.
     Leave,
+    /// The person's role changed in a webinar.
+    Seat(Seat),
+    /// The audience of the webinar changed (`call_audience`): the stage asks for it again.
+    AudienceChanged,
+    /// The answer to [`Effect::FetchAudience`]: every attendee's user id (`guest:<id>` for a
+    /// guest).
+    Audience(Vec<String>),
+    /// The audience could not be fetched, and why.
+    AudienceFailed(RequestFailure),
     /// `call_e2ee_group`: another device replaced the call's orphaned group with a new one.
     GroupReset {
         group_id: Vec<u8>,
@@ -299,6 +318,12 @@ pub enum Effect {
     FetchCommits {
         after: u64,
     },
+    /// `GET /calls/{id}/attendees`, every page; answer with [`Input::Audience`] or
+    /// [`Input::AudienceFailed`].
+    FetchAudience,
+    /// This device moved to the audience: drop the sending keys of the current epoch
+    /// (`FrameKeys::stop_sending`). The next epoch's keys carry none while it sits there.
+    StopSending,
     /// The SFrame keys of the epoch this device just entered: install them.
     Keys(Box<EpochKeys>),
     /// The leaves with no roster entry now, shown with a warning (7.2). Sent when the set
@@ -452,7 +477,7 @@ pub struct MemberState {
     group_id: Vec<u8>,
     claim_group: bool,
     rekey_every: Option<Duration>,
-    webinar: bool,
+    webinar: Option<Seat>,
     phase: Phase,
     group: Option<Box<CallGroup>>,
     /// The key packages out, newest last (at most [`MAX_JOINS`]); a Welcome may name any.
@@ -555,6 +580,11 @@ impl MemberState {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// This device's seat in a webinar, `None` in a meeting.
+    pub fn seat(&self) -> Option<Seat> {
+        self.webinar
     }
 
     /// The current epoch, while in the group.
@@ -873,6 +903,8 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::Wake => s.armed = None,
         Input::GroupReset { group_id } => group_reset(s, now, group_id, &mut fx),
+        Input::Seat(_) | Input::AudienceChanged | Input::Audience(_) | Input::AudienceFailed(_) => {
+        }
     }
     settle(s, now, &mut fx);
     if s.keys_live && s.phase != Phase::Active {
@@ -1474,7 +1506,7 @@ fn authorised(s: &MemberState, p: &PendingKp) -> bool {
         .find(|d| d.device == p.device && d.user == p.user)
     {
         Some(d) => d.identity_key.as_deref() == Some(p.key.as_slice()),
-        None => s.webinar && p.vouched.as_deref() == Some(p.key.as_slice()),
+        None => s.webinar.is_some() && p.vouched.as_deref() == Some(p.key.as_slice()),
     }
 }
 
