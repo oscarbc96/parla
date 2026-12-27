@@ -272,6 +272,7 @@ call-bar-person-muted = { $name }, silenciado
 call-pill-devices = Dispositivos
 call-pill-group = Llamada actual
 call-pill-label = { $title }, { $status }. Mostrar los controles de la llamada
+call-pill-muted-lost = { $label }. { $why }
 call-pill-speaking = Hablando
 call-pill-muted = Silenciado
 call-pill-you = Tú

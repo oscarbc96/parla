@@ -739,7 +739,7 @@ impl CallPill {
             .flex_none()
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
-            let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref());
+            let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
             row = row.child(control(
                 "call-pill-panel-mute",
                 if muted {
@@ -989,9 +989,13 @@ impl CallPill {
 
 /// The mute control of a lost microphone looks muted, whatever the mute
 /// state, and its name ends with why.
-fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>) -> (String, bool) {
+fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>, cx: &App) -> (String, bool) {
     match lost {
-        Some(why) => ([label, why.as_ref()].join(". "), true),
+        Some(why) => {
+            let l = i18n::Translate::localizer(cx);
+            let name = t!(l, "call-pill-muted-lost", label = label, why = why.as_ref());
+            (name.into_owned(), true)
+        }
         None => (label.to_string(), muted),
     }
 }
@@ -1170,7 +1174,7 @@ impl Render for CallPill {
         };
         let mute = match &v.mute {
             MuteControl::Button { label, muted } if v.controls => {
-                let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref());
+                let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
                 let (icon, bg, fg, over, edge) = if muted {
                     (
                         IconName::MicOff,
