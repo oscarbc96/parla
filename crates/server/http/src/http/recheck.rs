@@ -766,8 +766,8 @@ mod tests {
 
     /// The event socket of a device asks first, and the media still ends
     /// within the minute.
-    #[tokio::test(start_paused = true)]
-    async fn call_media_leaves_the_check_to_the_event_socket() {
+    #[test]
+    fn call_media_leaves_the_check_to_the_event_socket() {
         let every = crate::config::Config::new("http://x", ".").events_recheck;
         for late in 0..60 {
             let now = Instant::now() + Duration::from_millis(late * 97);
@@ -779,9 +779,9 @@ mod tests {
             let cut = LIMIT + Duration::from_secs(1);
             assert!(media.at() + cut <= now + Duration::from_secs(60));
         }
-        let mut media = Schedule::in_call(every, Instant::now());
-        tokio::time::advance(every * 2).await;
-        assert!(!media.put_off(Instant::now() - every * 2));
+        let long_ago = Instant::now() - every * 2;
+        let mut media = Schedule::in_call(every, long_ago);
+        assert!(!media.put_off(long_ago));
         assert!(media.is_due());
         assert!(media.put_off(Instant::now() - every / 2));
         assert!(!media.is_due());
