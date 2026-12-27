@@ -1896,6 +1896,8 @@ impl WorkspaceSession {
 
     /// Fills an empty window of `c` from the store, so a conversation can be
     /// shown (and scrolled to a search hit) without reaching the provider.
+    /// Rows below a recorded gap are left out: they do not lead up to the
+    /// newest ones, and painting both would hide the gap.
     /// Does nothing when the window already holds messages.
     pub fn seed_from_store(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.state.windows.get(&c).is_some_and(|w| !w.is_empty()) {
@@ -1906,14 +1908,7 @@ impl WorkspaceSession {
         let conv = c.clone();
         self.run(
             cx,
-            async move {
-                let mut v = st
-                    .messages_before(&ws, &conv, None, window)
-                    .await
-                    .unwrap_or_default();
-                v.reverse();
-                v
-            },
+            async move { ::effects::cache::newest(st.as_ref(), &ws, &conv, window).await },
             move |s, messages, cx| {
                 if !messages.is_empty() {
                     s.apply(
