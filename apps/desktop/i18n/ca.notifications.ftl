@@ -2,6 +2,7 @@
 notification-action-reply = Respon
 notification-action-mark-read = Marca com a llegit
 notification-title-channel = { $author } a #{ $channel }
+notification-title-neutral = Missatge nou
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
 notification-reminder-title = Recordatori
@@ -72,6 +73,7 @@ ring-body = Trucada entrant
 ring-join = Uneix-te
 ring-decline = Rebutja
 ring-missed-title = Trucada perduda de { $caller }
+ring-missed-title-neutral = Trucada perduda
 
 ## Icona de la barra de menús
 tray-open = Obre Parla

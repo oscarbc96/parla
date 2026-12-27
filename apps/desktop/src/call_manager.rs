@@ -602,6 +602,12 @@ struct Native {
     region: Option<(u32, ShareRect)>,
     /// The picker's cursor and own-windows options, kept for the region.
     region_opts: (bool, bool),
+    /// The share (or the one being started) is a display or a region with
+    /// "hide Parla" on, or one the system's dialog picks without saying what:
+    /// notifications must not show in it.
+    share_private: bool,
+    /// Such a share was asked to stop and the engine has not said it did.
+    share_stopping: bool,
     /// Lists the picker's sources off the main thread.
     _share_list: Option<Task<()>>,
     /// Takes the stills of the picker's current tab while it is open.
@@ -778,6 +784,9 @@ pub struct CallManager {
     /// Which opening of each region window is the wanted one: one that
     /// finishes opening for an older request is removed, not adopted.
     region_epochs: RegionEpochs,
+    /// Engines still leaving while they may film a share that hides
+    /// notifications.
+    leaving_shares: usize,
     _sub: Subscription,
     _settings: Option<Subscription>,
     /// `calls.openh264` as last seen: a change fetches or removes the codec.
@@ -995,6 +1004,7 @@ impl CallManager {
                 border_window: None,
                 border_shown: None,
                 region_epochs: RegionEpochs::default(),
+                leaving_shares: 0,
                 _sub: sub,
                 openh264: cx
                     .try_global::<SettingsStore>()
@@ -1361,19 +1371,13 @@ impl CallManager {
                 if !dropped {
                     return;
                 }
-                let Ok(Some(old)) = this.update(cx, |m, _| m.take_rejoin(id)) else {
+                let Ok(Some(old)) = this.update(cx, |m, cx| m.take_rejoin(id, cx)) else {
                     return;
                 };
                 // The old media and tasks are fully stopped before the new
                 // call starts. Leaving may block, so it runs off the main
                 // thread; it also finishes if this task is cancelled meanwhile.
-                if let Some(h) = old {
-                    let (done, stopped) = futures::channel::oneshot::channel::<()>();
-                    cx.background_spawn(async move {
-                        h.leave();
-                        let _ = done.send(());
-                    })
-                    .detach();
+                if let Some(stopped) = old {
                     let _ = stopped.await;
                 }
                 let Ok(Some(mut fetch)) = this.update(cx, |m, cx| m.rejoin_fetch(id, cx)) else {
@@ -1444,6 +1448,8 @@ impl CallManager {
             selecting: None,
             region: None,
             region_opts: (true, true),
+            share_private: false,
+            share_stopping: false,
             _share_list: None,
             _thumbnails: None,
             preview_off: false,
@@ -1530,9 +1536,14 @@ impl CallManager {
         Some(events)
     }
 
-    /// The engine reported a lost connection: the old handle to stop. `None`
-    /// when no rejoin is waiting for it (the call is gone or ended).
-    fn take_rejoin(&mut self, id: u64) -> Option<Option<Box<dyn NativeHandle>>> {
+    /// The engine reported a lost connection: stops the old handle and says
+    /// when it has left. `None` when no rejoin is waiting for it (the call is
+    /// gone or ended).
+    fn take_rejoin(
+        &mut self,
+        id: u64,
+        cx: &mut Context<Self>,
+    ) -> Option<Option<futures::channel::oneshot::Receiver<()>>> {
         let n = self
             .native
             .as_mut()
@@ -1540,7 +1551,13 @@ impl CallManager {
         if let Some(f) = n.frames.take() {
             f.clear();
         }
-        Some(n.handle.take())
+        // `begin_rejoin` left the share as stopping; the old engine's leave
+        // is what stops it.
+        let private = std::mem::take(&mut n.share_stopping);
+        let old = n.handle.take();
+        let stopped = old.map(|h| self.leave_off_thread(h, private, cx));
+        self.sync_private(cx);
+        Some(stopped)
     }
 
     /// Whether a drop that last heard from the server at `last_rx` may still
@@ -1646,6 +1663,7 @@ impl CallManager {
         n.sharing = false;
         n.streams.clear();
         n.video_ok = false;
+        n.share_stopping = n.films_private();
         n.camera = Video::Off;
         n.screen = Video::Off;
         n.camera_start_pending = false;
@@ -1731,16 +1749,32 @@ impl CallManager {
                 n.streams = list
             }
             CallEvent::LocalVideo { kind, state } => {
+                if kind == VideoKind::Screen
+                    && !matches!(state, LocalVideoState::On | LocalVideoState::Off)
+                {
+                    n.share_stopping = false;
+                }
                 match state {
                     // What the engine says is live is authoritative.
                     LocalVideoState::On => {
                         crate::log::info(&format!("call {kind:?} is on"));
+                        // The answer to a later start: the stop before it
+                        // is over.
+                        if kind == VideoKind::Screen && n.screen_start_pending {
+                            n.share_stopping = false;
+                        }
                         n.set_video_pending(kind, false);
                         *n.video_mut(kind) = Video::On;
                     }
                     LocalVideoState::Off => {
                         // An Off while a later start is pending answers the
-                        // stop before it, not the start.
+                        // stop before it, not the start. With no stop to
+                        // answer, the person dismissed the system's dialog.
+                        let screen = kind == VideoKind::Screen;
+                        let stopped = screen && std::mem::take(&mut n.share_stopping);
+                        if screen && n.system_dialog && !stopped {
+                            n.set_video_pending(kind, false);
+                        }
                         if !n.video_pending(kind) {
                             *n.video_mut(kind) = Video::Off;
                         }
@@ -1975,6 +2009,7 @@ impl CallManager {
             return;
         };
         n.close_picker(cx);
+        self.leave_native(&mut n, cx);
         self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
@@ -1982,9 +2017,6 @@ impl CallManager {
         // Whatever rung is next, this device left the native call.
         cx.notify();
         crate::log::warn(&format!("native call ({why}); taking the next rung"));
-        if let Some(h) = n.handle {
-            Self::leave_off_thread(h, cx);
-        }
         let Native {
             key,
             provider,
@@ -2041,12 +2073,10 @@ impl CallManager {
             return;
         };
         n.close_picker(cx);
+        self.leave_native(&mut n, cx);
         self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
-        }
-        if let Some(h) = n.handle {
-            Self::leave_off_thread(h, cx);
         }
         let (p, conv) = (n.provider, n.key.conversation);
         let rt = self.rt.clone();
@@ -2075,16 +2105,66 @@ impl CallManager {
             if let Some(f) = &n.frames {
                 f.clear();
             }
-            if let Some(h) = n.handle {
-                Self::leave_off_thread(h, cx);
-            }
+            self.leave_native(&mut n, cx);
             cx.notify();
         }
         self.sync_region(cx);
     }
 
-    fn leave_off_thread(h: Box<dyn NativeHandle>, cx: &mut Context<Self>) {
-        cx.background_spawn(async move { h.leave() }).detach();
+    /// Stops the engine of a call that is over, off the main thread. Before
+    /// [`Self::sync_region`], so a share it may still film stays private.
+    fn leave_native(&mut self, n: &mut Native, cx: &mut Context<Self>) {
+        if let Some(h) = n.handle.take() {
+            let private = n.films_private();
+            drop(self.leave_off_thread(h, private, cx));
+        }
+    }
+
+    /// Leaves off the main thread; the receiver answers once it has left.
+    /// With `private`, notifications stay neutral until then.
+    fn leave_off_thread(
+        &mut self,
+        h: Box<dyn NativeHandle>,
+        private: bool,
+        cx: &mut Context<Self>,
+    ) -> futures::channel::oneshot::Receiver<()> {
+        let (done, stopped) = futures::channel::oneshot::channel();
+        if !private {
+            cx.background_spawn(async move {
+                h.leave();
+                let _ = done.send(());
+            })
+            .detach();
+            return stopped;
+        }
+        self.leaving_shares += 1;
+        let (left, has_left) = futures::channel::oneshot::channel::<()>();
+        cx.background_spawn(async move {
+            h.leave();
+            let _ = left.send(());
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            // An error means the leave panicked: it is over all the same.
+            let _ = has_left.await;
+            this.update(cx, |m, cx| {
+                m.leaving_shares -= 1;
+                m.sync_private(cx);
+            })
+            .ok();
+            let _ = done.send(());
+        })
+        .detach();
+        stopped
+    }
+
+    /// Tells the notifications whether a share may film them now.
+    fn sync_private(&self, cx: &mut Context<Self>) {
+        let private =
+            self.leaving_shares > 0 || self.native.as_ref().is_some_and(Native::films_private);
+        if let Some(hub) = cx.try_global::<Notifications>().cloned() {
+            hub.set_private(private, cx);
+        }
     }
 
     fn begin(&mut self, ctx: Ctx, cx: &mut Context<Self>) {
@@ -2829,6 +2909,14 @@ impl CallManager {
             self.open_share_picker(cx);
             return;
         }
+        if kind == VideoKind::Screen {
+            if on {
+                // The system's dialog does not say what was picked.
+                n.share_private = true;
+            } else {
+                n.share_stopping = n.handle.is_some() && n.films_private();
+            }
+        }
         n.set_video_pending(kind, on);
         *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
         if kind == VideoKind::Screen {
@@ -3031,6 +3119,9 @@ impl CallManager {
                 if !n.video_ok || !n.content_cap.can_send() {
                     return;
                 }
+                n.replace_share(
+                    choice.hide_own && !matches!(choice.source, ShareSource::Window(_)),
+                );
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.share_name = Some(name);
@@ -3110,6 +3201,7 @@ impl CallManager {
                     show_cursor: n.region_opts.0,
                     hide_own: n.region_opts.1,
                 };
+                n.replace_share(choice.hide_own);
                 n.set_video_pending(VideoKind::Screen, true);
                 n.screen = Video::Starting;
                 n.region = Some((display, rect));
@@ -3121,10 +3213,12 @@ impl CallManager {
         }
     }
 
-    /// Brings the region windows in line with the call: the overlay exists
-    /// while a region is selected, the border while one is shared. Runs after
-    /// every change; opens and closes only when the wanted state differs.
+    /// Brings the region windows and the notifications in line with the call:
+    /// the overlay exists while a region is selected, the border while one is
+    /// shared, and notifications are neutral while a share may film them. Runs
+    /// after every change; opens and closes only when the wanted state differs.
     fn sync_region(&mut self, cx: &mut Context<Self>) {
+        self.sync_private(cx);
         let (overlay, border) = match self.native.as_mut() {
             Some(n) => {
                 if !matches!(n.screen, Video::Starting | Video::On) {
@@ -4172,6 +4266,20 @@ impl Native {
             VideoKind::Camera => &mut self.camera,
             VideoKind::Screen => &mut self.screen,
         }
+    }
+
+    /// A share that hides Parla may be filming the display now: starting,
+    /// running, or told to stop and not stopped yet.
+    fn films_private(&self) -> bool {
+        self.share_stopping
+            || (self.share_private && matches!(self.screen, Video::Starting | Video::On))
+    }
+
+    /// A share starts, in place of the running one if there is one: the old
+    /// one may film until the new one is on.
+    fn replace_share(&mut self, private: bool) {
+        self.share_stopping = self.films_private();
+        self.share_private = private;
     }
 
     /// Whether a start asked for after the last stop is still unanswered.

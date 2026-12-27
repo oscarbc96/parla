@@ -6,7 +6,7 @@
 //! mentions over workspaces for the badge, which turns into the paused badge
 //! (a grey disc with a moon) while every workspace has notifications paused.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -184,6 +184,31 @@ pub fn body(n: &Notification, l: &i18n::Localizer) -> String {
         (0, _) => String::new(),
         (1, Some(name)) => t!(l, "notification-body-file", name = name).into_owned(),
         (count, _) => t!(l, "notification-body-files", count = count).into_owned(),
+    }
+}
+
+/// `n` without what it is about: no sender, channel, text or file, for a
+/// system notification that others may see. It keeps its ids, so its tag, a
+/// click and the buttons stay the same.
+fn neutral(n: &Notification, l: &i18n::Localizer) -> Notification {
+    let title = if n
+        .conversation
+        .0
+        .starts_with(crate::reminders::REMINDER_PREFIX)
+    {
+        t!(l, "notification-reminder-title")
+    } else if n.message.ts.0.starts_with(MISSED_TS_PREFIX) {
+        t!(l, "ring-missed-title-neutral")
+    } else {
+        t!(l, "notification-title-neutral")
+    };
+    Notification {
+        author: Arc::from(title.as_ref()),
+        channel: None,
+        text: Arc::from(""),
+        file_count: 0,
+        file_name: None,
+        ..n.clone()
     }
 }
 
@@ -425,6 +450,10 @@ struct Inner {
     /// a signed-in event, so a later expiry can notify again.
     expired: RefCell<HashSet<WorkspaceKey>>,
     sign_in_opener: RefCell<Option<SignInOpener>>,
+    /// Others may see the screen: notifications go out neutral.
+    private: Cell<bool>,
+    /// The incoming call showing now, to show it again without its caller.
+    ringing: RefCell<Option<(WorkspaceKey, Ring)>>,
 }
 
 /// Shared handle; cheap to clone out of the global.
@@ -446,6 +475,8 @@ impl Notifications {
             sessions: RefCell::default(),
             expired: RefCell::default(),
             sign_in_opener: RefCell::default(),
+            private: Cell::default(),
+            ringing: RefCell::default(),
         }))
     }
 
@@ -490,19 +521,59 @@ impl Notifications {
         self.0.sessions.borrow().get(ws).and_then(|s| s.upgrade())
     }
 
+    /// While `on`, others may see the screen (a display or region share that
+    /// hides Parla): notifications name no sender, channel, message or caller.
+    /// Turning it on removes the message notifications already on screen,
+    /// where the system can, and shows a ring again without its caller, so
+    /// Join and Decline stay. A removed one is still remembered: where the
+    /// system keeps it (Linux), a click still works.
+    pub(crate) fn set_private(&self, on: bool, cx: &mut App) {
+        if self.0.private.replace(on) == on || !on {
+            return;
+        }
+        let shown: Vec<ConvKey> = self.0.delivered.borrow().keys().cloned().collect();
+        for (ws, c) in shown {
+            self.0.notifier.dismiss_conversation(&ws, &c, cx);
+        }
+        let ringing = self.0.ringing.borrow().clone();
+        if let Some((ws, r)) = ringing {
+            self.ring_neutral(&ws, &r, cx);
+        }
+    }
+
+    fn ring_neutral(&self, ws: &WorkspaceKey, r: &Ring, cx: &mut App) {
+        let l = i18n::gpui::localizer(cx);
+        let someone = t!(l, "call-person-unknown");
+        self.0.notifier.ring(ws, r, &someone, cx);
+    }
+
     /// Shows the incoming-live_call notification.
     pub fn ring(&self, ws: &WorkspaceKey, r: &Ring, caller: &str, cx: &mut App) {
-        self.0.notifier.ring(ws, r, caller, cx);
+        *self.0.ringing.borrow_mut() = Some((ws.clone(), r.clone()));
+        if self.0.private.get() {
+            self.ring_neutral(ws, r, cx);
+        } else {
+            self.0.notifier.ring(ws, r, caller, cx);
+        }
     }
 
     /// Removes the incoming-live_call notification.
     pub fn stop_ring(&self, ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) {
+        self.0
+            .ringing
+            .borrow_mut()
+            .take_if(|(w, r)| *w == *ws && r.conversation == *c);
         self.0.notifier.stop_ring(ws, c, cx);
     }
 
     /// Shows `n`, replacing the conversation's previous notification.
     pub fn show(&self, n: Notification, cx: &mut App) {
-        self.0.notifier.show(&n, cx);
+        if self.0.private.get() {
+            let shown = neutral(&n, &i18n::gpui::localizer(cx));
+            self.0.notifier.show(&shown, cx);
+        } else {
+            self.0.notifier.show(&n, cx);
+        }
         if let Some(id) = &n.sound {
             let sound = self.0.sound.borrow().clone();
             sound.play(id);
