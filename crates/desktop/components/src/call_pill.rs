@@ -152,7 +152,11 @@ const PILL_GIVES_FIRST: f32 = 1000.0;
 
 /// The pill's place in a conversation's header row. It gives way first, down
 /// to its mark, chevron (unless the row is bare), Mute and Leave.
-pub(crate) fn header_row_slot(pill: gpui::Entity<CallPill>, chevron: bool) -> gpui::Div {
+pub(crate) fn header_row_slot(
+    pill: gpui::Entity<CallPill>,
+    chevron: bool,
+    two_marks: bool,
+) -> gpui::Div {
     // The pill's hairlines and padding, then the main button's.
     let mut least = metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
         + metrics::SPACE_1 * 3.0
@@ -161,6 +165,9 @@ pub(crate) fn header_row_slot(pill: gpui::Entity<CallPill>, chevron: bool) -> gp
         + metrics::SPACE_3
         + metrics::ICON_SIZE_SM;
     if chevron {
+        least += metrics::SPACE_4 + metrics::ICON_SIZE_SM;
+    }
+    if two_marks {
         least += metrics::SPACE_4 + metrics::ICON_SIZE_SM;
     }
     let mut slot = div().flex().min_w(least).child(pill);
@@ -377,6 +384,11 @@ impl CallPill {
             format!("{status}, {}", why.trim_end_matches('.'))
         });
         t!(l, "call-pill-label", title = v.title, status = status).into_owned()
+    }
+
+    /// A lost device while the call still connects: the pill shows both marks.
+    pub fn two_marks(&self) -> bool {
+        self.model.phase != CallBarPhase::Live && self.lost().next().is_some()
     }
 
     /// Why the microphone and the speaker are lost, for those that are.
@@ -1121,7 +1133,7 @@ impl Render for CallPill {
             // A lost device takes the live dot's place: no width to spare in a
             // narrow title bar. Connecting is a shape of its own, so colour is
             // not all that says it when the words do not fit.
-            .child(if lost {
+            .children(lost.then(|| {
                 div()
                     .debug_selector(|| "call-pill-lost".to_string())
                     .flex_none()
@@ -1130,13 +1142,15 @@ impl Render for CallPill {
                             .size(metrics::ICON_SIZE_SM)
                             .color(error),
                     )
-            } else if live {
+            }))
+            .children((live && !lost).then(|| {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
                     .bg(mark)
-            } else {
+            }))
+            .children((!live).then(|| {
                 div()
                     .debug_selector(|| "call-pill-connecting".to_string())
                     .flex_none()
@@ -1145,7 +1159,7 @@ impl Render for CallPill {
                             .size(metrics::ICON_SIZE_SM)
                             .color(mark),
                     )
-            })
+            }))
             // Whole words or none, never a cut one: beside the empty first
             // item, what does not fit wraps below the one line that shows.
             // The accessible name and the tooltip still say it.

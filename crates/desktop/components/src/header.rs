@@ -233,6 +233,9 @@ pub struct HeaderActions {
     /// The running call's pill, at the row's right end where the pill sits in
     /// the header (see [`crate::CALL_PILL_PLACE`]).
     pub call: Option<gpui::Entity<crate::CallPill>>,
+    /// The pill shows two marks (see [`crate::CallPill::two_marks`]), so it
+    /// needs more of a narrow row.
+    pub call_two_marks: bool,
     /// The row's width, from a host that knows it: with the pill in a narrow
     /// row the rest makes room, so its Mute and Leave never clip.
     pub width: Option<gpui::Pixels>,
@@ -1120,7 +1123,7 @@ pub fn conversation_header(
         actions
             .call
             .clone()
-            .map(|pill| crate::call_pill::header_row_slot(pill, chevron)),
+            .map(|pill| crate::call_pill::header_row_slot(pill, chevron, actions.call_two_marks)),
     );
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {
         let on = actions.tab == which;

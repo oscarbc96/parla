@@ -7187,6 +7187,10 @@ impl RootView {
                                 cx,
                             );
                             actions.call = components::header_call_pill(window, cx);
+                            actions.call_two_marks = actions
+                                .call
+                                .as_ref()
+                                .is_some_and(|p| p.read_untracked(cx).two_marks());
                             actions.width = Some(self.pane_width(window, cx));
                             actions.in_call = self.call_pill.is_some();
                             actions.canvas = chat.canvas.is_some();
@@ -8457,6 +8461,7 @@ fn header_actions(
         })),
         live_call: Some(header_live_call(&session)),
         call: None,
+        call_two_marks: false,
         width: None,
         in_call: false,
         webinar: None,
