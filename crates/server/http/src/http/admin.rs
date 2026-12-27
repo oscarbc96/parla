@@ -800,7 +800,7 @@ pub async fn deactivate_self(
 async fn end_account_access(st: &Arc<AppState>, auth: &Authed, target: &str) -> ApiResult<()> {
     let (t, actor) = (target.to_owned(), auth.user().to_owned());
     let mut ids = st
-        .commit_by(&auth, move |s| {
+        .commit_by(auth, move |s| {
             sql(s).web_sessions_delete_user(&t, None)?;
             let ids = sql(s).revoke_devices_of(&t, None)?;
             super::auth::with_revoked(s, &t, None, &actor, ids)
@@ -931,7 +931,7 @@ async fn account_deactivation(
     auth.require_write()?;
     admin_scope(auth)?;
     let (actor, t) = (auth.user().to_owned(), target.clone());
-    st.commit_by(&auth, move |s| {
+    st.commit_by(auth, move |s| {
         sql(s).set_account_deactivated(&actor, &t, deactivated)
     })
     .await?;
