@@ -13,9 +13,8 @@ use i18n::Localizer;
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_MD, LAYOUT_AVATAR_XS, SPACE_3, SPACE_4, SPACE_5, SPACE_7,
-    SPACE_9,
+    ICON_SIZE_MD, LAYOUT_AVATAR_XS, SPACE_3, SPACE_4, SPACE_5, SPACE_7, SPACE_9, font_size_2xs,
+    font_size_md, font_size_xs, font_weight_bold, font_weight_medium, font_weight_semibold,
 };
 
 use crate::emoji_picker::fuzzy_score;
@@ -475,7 +474,7 @@ pub fn label_highlights(
     tokens: &themes::ParlaTokens,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     let style = HighlightStyle {
-        font_weight: Some(FONT_WEIGHT_BOLD),
+        font_weight: Some(font_weight_bold()),
         color: Some(tokens.signal_text),
         background_color: Some(tokens.signal_soft),
         ..Default::default()
@@ -838,13 +837,13 @@ impl PickerDelegate for SwitchDelegate {
                 .pt(SPACE_5)
                 .px(SPACE_7)
                 .pb(SPACE_3)
-                .text_size(FONT_SIZE_2XS)
-                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_2xs())
+                .font_weight(font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(label)
                 .child(
                     div()
-                        .font_weight(FONT_WEIGHT_MEDIUM)
+                        .font_weight(font_weight_medium())
                         .child(count.to_string()),
                 )
                 .into_any_element(),
@@ -863,7 +862,7 @@ impl PickerDelegate for SwitchDelegate {
             .items_center()
             .gap(SPACE_4)
             .min_w_0()
-            .text_size(FONT_SIZE_MD)
+            .text_size(font_size_md())
             .when(selected, |d| d.text_color(tokens.accent_soft_text))
             .child(self.leading(it, selected, i, &theme, &colors, &tokens))
             .child(
@@ -874,7 +873,7 @@ impl PickerDelegate for SwitchDelegate {
             );
         let mut side = div()
             .flex_none()
-            .text_size(FONT_SIZE_XS)
+            .text_size(font_size_xs())
             .text_color(tokens.text_subtle);
         if !it.joined {
             side = side.debug_selector(move || format!("switcher-not-joined-{i}"));
@@ -903,7 +902,10 @@ impl PickerDelegate for SwitchDelegate {
             .items_center()
             .justify_between()
             .gap(SPACE_5)
-            .h(SPACE_9)
+            .h(themes::metrics::text_rows(
+                SPACE_9,
+                &[themes::metrics::font_size_md()],
+            ))
             .child(name)
             .child(side)
             .into_any_element()

@@ -680,6 +680,52 @@ async fn a_passkey_signs_in_and_yields_an_authorisation_code() {
 }
 
 #[tokio::test]
+async fn a_passkey_sign_in_is_recorded_when_it_passes_and_when_it_fails() {
+    use crate::sign_in_records::{id_of, one, records};
+    use parla_server_ext::{Actor, Outcome};
+
+    let srv = start().await;
+    let mut a = alice_with_passkey(&srv).await;
+    let alice = user_id(&srv, "alice");
+    let before = records(&srv, "sign_in.completed").len();
+
+    // A credential nobody registered, then alice's own with a stale counter.
+    let mut stranger = Authn::new();
+    let st = Tab::open(&srv).await.passkey(&srv, &mut stranger).await.0;
+    assert_eq!(st, 401);
+    let r = one(&srv, "sign_in.failed");
+    assert_eq!(r.actor, Actor::System);
+    assert_eq!((&*r.target.kind, &*r.target.id), ("account", "unknown"));
+    assert_eq!(r.outcome, Outcome::Denied);
+    assert_eq!(id_of(&r, "method"), "passkey");
+    assert_eq!(id_of(&r, "reason"), "unknown_credential");
+    assert!(r.source_ip.is_some());
+
+    let mut clone = Authn {
+        key: a.key.clone(),
+        id: a.id.clone(),
+        count: 0,
+        uv: true,
+    };
+    let (st, j) = Tab::open(&srv).await.passkey(&srv, &mut a).await;
+    assert_eq!(st, 200, "{j}");
+    let ok = records(&srv, "sign_in.completed");
+    assert_eq!(ok.len(), before + 1, "{ok:?}");
+    let ok = ok.last().unwrap();
+    assert_eq!(ok.actor, Actor::User(alice.clone()));
+    assert_eq!(ok.target.id, alice);
+    assert_eq!(id_of(ok, "method"), "passkey");
+    assert!(ok.source_ip.is_some());
+
+    let st = Tab::open(&srv).await.passkey(&srv, &mut clone).await.0;
+    assert_eq!(st, 401);
+    let failed = records(&srv, "sign_in.failed");
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert_eq!(failed[1].target.id, alice);
+    assert_eq!(id_of(&failed[1], "reason"), "rejected");
+}
+
+#[tokio::test]
 async fn replays_and_cloned_authenticators_are_refused() {
     let srv = start().await;
     let mut a = alice_with_passkey(&srv).await;
@@ -1191,4 +1237,69 @@ async fn a_passkey_only_account_must_pass_a_second_step_after_an_emailed_code() 
         .await;
     assert_eq!(ok.status, 200, "a second step is required: {}", ok.body);
     assert!(ok.body.contains("name=\"code\""));
+}
+
+#[tokio::test]
+async fn adding_and_removing_a_passkey_is_recorded() {
+    use crate::account_records::{done_by, nothing_typed, proxied};
+    use crate::sign_in_records::{CLIENT, behind_proxy, records};
+
+    let srv = start_with(behind_proxy).await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let c = proxied(s.raw(&srv));
+    let who = &*s.user_id;
+    let (a, b) = (Authn::new(), Authn::new());
+    register(&srv, &c, &a, "Typed name").await.expect(201);
+    c.delete(&format!("/v1/me/passkeys/{}", B64.encode(&a.id)))
+        .await
+        .expect(204);
+    register(&srv, &c, &b, "Typed name").await.expect(201);
+    // The page in the browser has no device of its own.
+    let (mut t, _) = manage(&srv, &c).await;
+    t.b.with_headers(&[("x-forwarded-for", CLIENT)]);
+    let id = B64.encode(&b.id);
+    for _ in 0..2 {
+        t.b.post(
+            "/security/passkeys/delete",
+            &[("csrf", &t.csrf), ("id", &id)],
+        )
+        .await;
+    }
+    let device = Some(&*s.device_id);
+    let added = records(&srv, "passkey.added");
+    let removed = records(&srv, "passkey.removed");
+    assert_eq!(
+        (added.len(), removed.len()),
+        (2, 2),
+        "{added:?} {removed:?}"
+    );
+    for (r, device) in [
+        (&added[0], device),
+        (&added[1], device),
+        (&removed[0], device),
+        (&removed[1], None),
+    ] {
+        done_by(r, who, ("account", who), device);
+    }
+    nothing_typed(&srv, &["Typed", &id, &B64.encode(&a.id)]);
+}
+
+#[tokio::test]
+async fn a_passkey_that_needs_a_new_password_first_is_recorded() {
+    let srv = start().await;
+    give_password(&srv, "bob", GOOD_PASSWORD);
+    let s = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let mut a = Authn::new();
+    register(&srv, &s.raw(&srv), &a, "k").await.expect(201);
+    let admin = srv.client("alice").await;
+    let path = format!("/admin/members/{}/force-password-reset", s.user_id);
+    admin
+        .post_json(&admin.wpath(&path), &json!({}))
+        .await
+        .expect(204);
+    let (st, j) = Tab::open(&srv).await.passkey(&srv, &mut a).await;
+    assert_eq!(st, 200, "{j}");
+    assert!(j["redirect"].as_str().unwrap().contains("/reset/"), "{j}");
+    crate::account_records::stopped_for_a_reset(&srv, &s.user_id, "passkey");
 }

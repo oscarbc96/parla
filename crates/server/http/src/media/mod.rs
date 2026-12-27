@@ -12,10 +12,10 @@ pub mod ws;
 
 use std::sync::Weak;
 
-use parla_server_ext::{BoxFuture, MediaSink};
+use parla_server_ext::{BoxFuture, MediaRights, MediaSink};
 
 use crate::state::AppState;
-use crate::store::sql;
+use crate::store::{Result, Storage, blocking, sql};
 
 /// Where the relay reports back: the one entry point of the server for
 /// `media_left` and `media_empty` (spec 8.6.3).
@@ -101,9 +101,36 @@ impl MediaSink for Reports {
                 return false;
             };
             let (call, u) = (room.to_owned(), user.to_owned());
-            crate::store::blocking(&ctx.storage, move |s| sql(s).is_call_participant(&u, &call))
+            blocking(&ctx.storage, move |s| sql(s).is_call_participant(&u, &call))
                 .await
                 .unwrap_or(false)
+        })
+    }
+
+    fn rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        held: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        Box::pin(async move {
+            let st = self.0.upgrade()?;
+            let ctx = st.org_by_id(org)?;
+            let (call, u) = (room.to_owned(), user.to_owned());
+            // A read that fails gives no rights: the ticket is refused.
+            let read = move |s: &(dyn Storage + 'static)| -> Result<Option<MediaRights>> {
+                let s = sql(s);
+                if !s.is_call_participant(&u, &call)? {
+                    return Ok(None);
+                }
+                let Some((role, ws)) = s.call_webinar_role(&call, &u)? else {
+                    return Ok(Some(held));
+                };
+                let screen = !u.starts_with("guest:") || s.call_guest_policy(&ws)?.screen;
+                Ok(Some(crate::http::webinars::rights(&role, screen)))
+            };
+            blocking(&ctx.storage, read).await.unwrap_or_default()
         })
     }
 }
@@ -117,7 +144,7 @@ pub fn sync_calls(
     relay: &Relay,
     guests: &crate::guests::GuestHub,
     org: &str,
-    s: &dyn crate::store::Storage,
+    s: &dyn Storage,
     events: &[crate::store::EventRow],
 ) {
     use parla_server_ext::MediaServer;

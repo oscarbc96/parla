@@ -355,6 +355,24 @@ fn confirm_lists_the_checklist_rows(cx: &mut TestAppContext) {
     let _ = ok;
 }
 
+/// A long row label wraps inside the list instead of running out of it.
+#[gpui::test]
+fn confirm_wraps_a_long_checklist_row(cx: &mut TestAppContext) {
+    init(cx);
+    let (_d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), String::new(), "Remove".into(), cx)
+            .checklist(vec!["Caches".into(), "word ".repeat(200)])
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let short = vcx.debug_bounds("confirm-checklist-0").expect("first row");
+    let long = vcx.debug_bounds("confirm-checklist-1").expect("second row");
+    assert!(
+        long.size.height > short.size.height,
+        "{long:?} should be taller than {short:?}"
+    );
+}
+
 /// An optional checklist row starts unticked and toggles on a click; a fixed
 /// row stays ticked.
 #[gpui::test]

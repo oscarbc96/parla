@@ -130,7 +130,7 @@ fn search_field(query: &str, l: &Localizer, cx: &App) -> AnyElement {
         .border_2()
         .border_color(colors.border_focused)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .child(
             crate::icon::Icon::new(crate::icon::IconName::Search)
                 .size(metrics::ICON_SIZE_SM)
@@ -179,7 +179,7 @@ pub(super) fn code_label(
             .border_1()
             .border_color(gpui::transparent_black())
             .bg(tokens.bg_sunken)
-            .text_size(metrics::FONT_SIZE_2XS)
+            .text_size(metrics::font_size_2xs())
             .text_color(tokens.text_subtle)
             .cursor_pointer()
             .hover(move |d| d.text_color(colors.text))
@@ -224,10 +224,13 @@ pub(super) fn code_label(
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
+                .h(metrics::text_rows(
+                    metrics::LAYOUT_MENU_ROW,
+                    &[metrics::font_size_xs()],
+                ))
                 .px(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_MD)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text)
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
@@ -235,7 +238,7 @@ pub(super) fn code_label(
                 .focus_visible(crate::controls::focus_style(&colors))
                 .child(div().flex_1().child(choice))
                 .when(current, |d| {
-                    d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
+                    d.font_weight(metrics::font_weight_semibold()).child(
                         crate::icon::Icon::new(crate::icon::IconName::Check)
                             .size(metrics::ICON_SIZE_SM)
                             .color(tokens.accent_soft_text),
@@ -271,7 +274,7 @@ pub(super) fn code_label(
             .role(gpui::Role::Status)
             .aria_label(text.clone())
             .px(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(colors.text_muted)
             .child(text)
     });

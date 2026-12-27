@@ -8,7 +8,9 @@ d'error sense canviar aquest document. És com les funcions desenvolupades fora
 del servidor de referència arriben als clients.
 
 - **Nom.** Estil DNS invers, propietat de qui controla el domini, per exemple
-  `com.example.wiki`. Els noms sense punt estan reservats per al nucli.
+  `com.example.wiki`. Els noms sense punt estan reservats per al nucli. Cada
+  etiqueta té d'1 a 63 lletres minúscules, xifres i `-`, sense `-` al principi
+  ni al final; el nom sencer té com a màxim 96 caràcters.
 - **Descobriment.** Es llista a `extensions` com a `{ name, version, url }`.
   `url` és la base dels punts finals HTTP de l'extensió i POT ser en un altre
   amfitrió. Convencionalment és `{api_url}/v1/ext/{name}`.

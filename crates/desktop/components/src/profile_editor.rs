@@ -339,8 +339,8 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                 .gap(themes::metrics::SPACE_2)
                 .child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_xs())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(colors.text_muted)
                         .child(label),
                 )
@@ -351,7 +351,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                 )
                 .children(hint.filter(|h| !h.is_empty()).map(|h| {
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(h)
                 }))
@@ -416,7 +416,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                     .id(id)
                     .debug_selector(move || id.to_string())
                     .role(gpui::Role::Status)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(text.clone()),
             );
@@ -465,8 +465,8 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_size(themes::metrics::FONT_SIZE_2XL)
+                            .font_weight(themes::metrics::font_weight_semibold())
+                            .text_size(themes::metrics::font_size_2xl())
                             .child(self.texts.title.clone()),
                     )
                     .child(
@@ -499,7 +499,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                     .flex_none()
                     .px(themes::metrics::SPACE_7)
                     .pb(themes::metrics::SPACE_4)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(theme.status().error)
                     .child(self.texts.save_failed.clone())
             }))

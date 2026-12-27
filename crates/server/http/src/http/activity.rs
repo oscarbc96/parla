@@ -8,6 +8,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::auth::{ClientIp, account_caller};
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as Body, P, Q};
 use crate::state::AppState;
@@ -217,6 +218,7 @@ async fn change_email_inner(
 pub async fn confirm_email(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     Body(b): Body<CodeBody>,
 ) -> ApiResult<axum::http::StatusCode> {
     use crate::auth::tokens::sha256_hex;
@@ -242,16 +244,11 @@ pub async fn confirm_email(
         .await?;
     // A new address ends what the old one could still do: outstanding reset
     // links and sign-in codes go, and every other session is signed out.
-    let (u3, dev) = (u.clone(), auth.principal.device_id.clone());
+    // Personal access tokens and the apps acting for the member lose their
+    // access with the old address; the current device stays.
+    let by = account_caller(&auth, ip);
     let ended = st
-        .commit(&auth.org, move |s| {
-            sql(s).auth_tokens_delete_user(&u3, "reset")?;
-            sql(s).auth_tokens_delete_user(&u3, "signin_code")?;
-            let ids = sql(s).revoke_devices_of(&u3, Some(&dev))?;
-            // Personal access tokens and the apps acting for the member lose
-            // their access with the old address; the current device stays.
-            super::auth::with_revoked(s, &u3, Some(&dev), &u3, ids)
-        })
+        .commit(&auth.org, move |s| sql(s).sign_out_after_email_change(&by))
         .await?
         .value;
     super::auth::close_devices(&st, &auth.org.org_id, &ended);

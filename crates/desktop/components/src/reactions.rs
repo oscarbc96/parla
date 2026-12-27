@@ -36,7 +36,7 @@ impl Render for TextTooltip {
             .px_2()
             .py_1()
             .rounded_md()
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .border_1()
@@ -112,7 +112,7 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
 fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
     div()
         .flex_none()
-        .h(metrics::SPACE_8 * scale)
+        .h(metrics::ruled_rows(metrics::SPACE_8, &[metrics::font_size_xs()], 2) * scale)
         .px(metrics::SPACE_4 * scale)
         .flex()
         .items_center()
@@ -121,8 +121,8 @@ fn pill_frame(scale: f32, (bg, edge, text): (Hsla, Hsla, Option<Hsla>)) -> Div {
         .border_color(edge)
         .bg(bg)
         .when_some(text, |d, c| d.text_color(c))
-        .text_size(metrics::FONT_SIZE_XS * scale)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_xs() * scale)
+        .font_weight(metrics::font_weight_semibold())
 }
 
 /// Emoji and count. While the count changes the old one fades out over the new
@@ -197,7 +197,7 @@ fn ghost_pill(g: &GhostFrame, cx: &App) -> Div {
     pill_frame(1.0, pill_colors(cx, r.me))
         .debug_selector(move || format!("reaction-out-{shortcode}"))
         .px(metrics::SPACE_4 * left)
-        .text_size(metrics::FONT_SIZE_XS * left)
+        .text_size(metrics::font_size_xs() * left)
         // Also takes back the row's gap, so the neighbours do not jump.
         .ml(-metrics::SPACE_2 * (1.0 - left))
         .overflow_hidden()

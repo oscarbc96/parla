@@ -184,7 +184,9 @@ barra d'espais i `cmd-1` a `cmd-9` només canvien la finestra on ets.
 **Finestra > Finestra nova** (`cmd-shift-n`) obre una altra finestra principal
 amb un espai que encara no mostra cap finestra, i **Finestra > Obre l'espai de
 treball en una finestra nova** obre el que triïs; una marca assenyala els espais
-que ja mostra una finestra. El menú del clic dret d'un espai a la barra també
+que ja mostra una finestra. Cada finestra principal porta com a títol el nom del
+seu espai de treball, així que a macOS el menú **Finestra** llista les finestres
+obertes pel nom, amb una marca a la que és al davant. El menú del clic dret d'un espai a la barra també
 té **Obre en una finestra nova**.
 
 Amb més d'una finestra principal oberta, la barra fixa una petita insígnia a
@@ -624,7 +626,13 @@ carrega la pàgina següent, el botó diu **Carregant més resultats** i conserv
 el focus del teclat; després de la darrera pàgina, el focus torna al camp de
 cerca.
 
-Els filtres funcionen com a paraules al camp:
+Els filtres funcionen com a paraules al camp. Un filtre complet es converteix
+en una píndola quan escrius un espai després, el tries amb un botó o l'enganxes.
+Un filtre incomplet o erroni, el text entre cometes i `-paraula` continuen sent
+text. Cada píndola té un botó per treure-la; amb el cursor al començament del
+text, Retrocés selecciona l'última píndola i un altre cop la treu, Esquerra i
+Dreta es mouen entre píndoles i text, i Suprimir treu la seleccionada. Copiar
+tot el text copia la consulta sencera.
 
 - `in:#canal` i `from:@nom`.
 - `to:@nom` troba els missatges enviats a aquesta persona en una conversa
@@ -644,8 +652,10 @@ acotar-la, mou-te amb les fletxes i prem Retorn o fes-hi clic per marcar un
 valor; Retorn al camp marca la primera coincidència, i Escape la tanca. `in:`,
 `from:` i `has:` admeten diversos valors. Les llistes de dates ofereixen avui,
 els darrers 7 o 30 dies i aquest any, o qualsevol data que escriguis com
-`2026-11-01`. Un filtre en ús mostra els seus valors al botó. La **x** del camp
-el buida. El recompte sobre els resultats indica quants vénen del servidor i
+`2026-11-01`. A sota, un calendari mostra un mes: les fletxes canvien de mes, i
+un clic en un dia posa el filtre i tanca la llista (amb Tab s'hi entra des de
+la llista). Un filtre en ús mostra els seus valors al botó. La **x** del camp
+treu les píndoles i el text. El recompte sobre els resultats indica quants vénen del servidor i
 quants d'aquest dispositiu.
 
 **Ordena**, al final d'aquesta fila, ordena els resultats de missatges i fitxers
@@ -866,20 +876,19 @@ té finestra, i per tant no hi ha botó); quan acaba, indica quant ha durat i
 quantes persones s'hi han unit. On no hi ha cap trucada, el botó **Trucada** de
 la capçalera n'inicia una; una finestra separada també el té a la seva capçalera.
 
-Per defecte, Parla s'uneix amb el seu propi àudio: la barra de trucada mostra
-**Connectant...**, després el nombre de persones, amb **Silencia** i **Surt**. Si
-el micròfon no està disponible, pots seguir escoltant. Si l'àudio natiu no pot
-connectar, Parla prova la finestra de trucada a macOS, després el navegador i
-després l'app del mateix servei.
+Per defecte, Parla s'uneix amb el seu propi àudio: una petita píndola de trucada
+a dalt a la dreta de la finestra mostra el temps que fa que dura la trucada i
+qui hi és, amb **Silencia** i **Surt**. Prem la píndola per veure la llista
+completa de persones i els altres controls. Si el micròfon no està disponible,
+pots seguir escoltant. Si l'àudio natiu no pot connectar, Parla prova la
+finestra de trucada a macOS, després el navegador i després l'app del mateix
+servei.
 
-La fletxa petita al costat de **Silencia** a la barra de trucada tria el
-micròfon i l'altaveu, i la del costat del botó de la càmera tria la càmera;
-cada llista inclou també el valor predeterminat del sistema. El canvi s'aplica
-a la trucada en curs a l'instant.
-Parla també pot mostrar càmeres i una pantalla compartida sota la barra de
-trucada o en una finestra pròpia; consulta
-[Trucades](/ca/docs/calls/) per al vídeo, la compartició i els
-permisos.
+**Dispositius** al panell de la píndola de trucada tria el micròfon, l'altaveu
+i la càmera, o el valor predeterminat del sistema per a cada un. El canvi s'aplica a la trucada en curs a
+l'instant. Parla també pot mostrar càmeres i una pantalla compartida en una
+finestra pròpia; consulta [Trucades](/ca/docs/calls/) per al vídeo, la
+compartició i els permisos.
 
 Quan algú et fa una trucada en un missatge directe, Parla mostra una notificació
 amb **Uneix-te** i **Refusa**, un avís amb els mateixos botons i un so. La trucada

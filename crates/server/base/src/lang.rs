@@ -330,6 +330,31 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Iniciar sesión con una clave de acceso",
         "Inicia la sessió amb una clau d'accés",
     ),
+    (
+        "p.signin.method_refused",
+        "The sign-in was not accepted. Try again, or sign in another way.",
+        "El inicio de sesión no se ha aceptado. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "L'inici de sessió no s'ha acceptat. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.signin.method_unavailable",
+        "This way to sign in is not available right now. Try again, or sign in another way.",
+        "Esta forma de iniciar sesión no está disponible ahora. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "Aquesta manera d'iniciar la sessió no està disponible ara. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.leaving.title",
+        "Continue to sign in",
+        "Continúa para iniciar sesión",
+        "Continua per iniciar la sessió",
+    ),
+    (
+        "p.leaving.text",
+        "Your browser is being sent to the page where you sign in. If nothing happens, use the link.",
+        "Tu navegador va a la página donde inicias sesión. Si no pasa nada, usa el enlace.",
+        "El navegador va a la pàgina on inicies la sessió. Si no passa res, fes servir l'enllaç.",
+    ),
+    ("p.leaving.link", "Continue", "Continuar", "Continua"),
     // ---- pages: email code and second factor
     (
         "p.email_code.title",
@@ -422,6 +447,18 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "{client} asks to be added to the workspace {workspace} as a bot with this access:",
         "{client} pide que se le añada al espacio de trabajo {workspace} como bot con este acceso:",
         "{client} demana que se l'afegeixi a l'espai de treball {workspace} com a bot amb aquest accés:",
+    ),
+    (
+        "p.installed.text",
+        "{client} is already installed in the workspace {workspace}, by someone else. You cannot install it again from this page.",
+        "{client} ya está instalada en el espacio de trabajo {workspace}, por otra persona. No puedes volver a instalarla desde esta página.",
+        "{client} ja està instal·lada a l'espai de treball {workspace}, per una altra persona. No la pots tornar a instal·lar des d'aquesta pàgina.",
+    ),
+    (
+        "p.installed.next",
+        "Ask the person who installed it to install it again. Or an administrator can uninstall it first, in a session with the admin scope (a browser session does not have it), and then install it: the app gets a new bot.",
+        "Pide a quien la instaló que vuelva a instalarla. O bien un administrador puede desinstalarla antes, en una sesión con el ámbito admin (una sesión del navegador no lo tiene), y después instalarla: la aplicación recibe un bot nuevo.",
+        "Demana a qui la va instal·lar que la torni a instal·lar. O bé un administrador la pot desinstal·lar abans, en una sessió amb l'àmbit admin (una sessió del navegador no el té), i després instal·lar-la: l'aplicació rep un bot nou.",
     ),
     ("p.allow", "Allow", "Permitir", "Permet"),
     ("p.deny", "Deny", "Denegar", "Denega"),

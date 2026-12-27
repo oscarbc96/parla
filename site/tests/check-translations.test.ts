@@ -74,6 +74,14 @@ describe("change sync", () => {
       [],
     );
   });
+  test("marketing tables need every locale", () => {
+    const table = "src/i18n/marketing/en.ts";
+    expect(checkChangeSync(".", [table])).toEqual([
+      `${table} changed but src/i18n/marketing/es.ts did not`,
+      `${table} changed but src/i18n/marketing/ca.ts did not`,
+    ]);
+  });
+
   test("escape hatch with a reason skips the rule", () => {
     const msg = "fix typo\n\nTranslations-Unchanged: typo fix only";
     expect(checkChangeSync(pass, [en], msg)).toEqual([]);

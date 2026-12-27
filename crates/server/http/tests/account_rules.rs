@@ -1414,18 +1414,19 @@ async fn owners_setup(srv: &TestServer) -> (Client, Client, Client, Client, Stri
         .expect(200);
     let token = format!("{}{}", server_http::auth::pat::TOKEN_PREFIX, "d".repeat(32));
     sql(&*srv.storage())
-        .create_pat(
-            &dave.id,
-            "dave",
-            &token[..14],
-            &server_http::auth::tokens::sha256_hex(&token),
-            &test_support::sc::owned(&[
+        .create_pat(&server_http::store::NewPat {
+            user: &dave.id,
+            name: "dave",
+            prefix: &token[..14],
+            hash: &server_http::auth::tokens::sha256_hex(&token),
+            scopes: &test_support::sc::owned(&[
                 test_support::sc::READS,
                 test_support::sc::WRITES,
                 &["admin"],
             ]),
-            None,
-        )
+            expires: None,
+            source_ip: None,
+        })
         .unwrap();
     let (b, c) = (srv.client("bob").await, srv.client("carol").await);
     let d = Client::new(&srv.base, &token).await;
@@ -1747,18 +1748,19 @@ async fn owners() -> (TestServer, Client, Client, String, String, String) {
         .unwrap();
     let token = format!("{}{}", server_http::auth::pat::TOKEN_PREFIX, "o".repeat(32));
     sql(&*srv.storage())
-        .create_pat(
-            &olga,
-            "olga",
-            &token[..14],
-            &server_http::auth::tokens::sha256_hex(&token),
-            &test_support::sc::owned(&[
+        .create_pat(&server_http::store::NewPat {
+            user: &olga,
+            name: "olga",
+            prefix: &token[..14],
+            hash: &server_http::auth::tokens::sha256_hex(&token),
+            scopes: &test_support::sc::owned(&[
                 test_support::sc::READS,
                 test_support::sc::WRITES,
                 &["admin"],
             ]),
-            None,
-        )
+            expires: None,
+            source_ip: None,
+        })
         .unwrap();
     let o = Client::new(&srv.base, &token).await;
     (srv, a, o, olga, orin, pam)
@@ -1956,7 +1958,7 @@ async fn nobody_removes_an_organisation_owner_from_their_last_workspace() {
     remove(&a, &pam).await.expect(204);
     // With a second workspace the removal from the first is fine.
     let ws2 = sql(&*srv.storage())
-        .create_workspace_as(&a.user_id, "Second")
+        .create_workspace_as(&a.user_id, true, "Second")
         .unwrap()
         .value
         .0
