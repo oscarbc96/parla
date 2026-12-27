@@ -453,7 +453,9 @@ turning it on.
   media, so the relay's cost is the stage's traffic plus one outgoing copy
   per attendee. The stage keeps `media.max_people`; the audience is held to
   `media.webinar_attendees` (default 500, at most 900). The relay's
-  `no_right` count rises when an attendee's client sends media anyway. Who
+  `no_right` count rises when an attendee's client sends media anyway. A role
+  change applies at once to open media connections, and to one that is still
+  connecting: the role counts, not the ticket's age. Who
   may start one is the workspace setting `call_webinars`; questions are
   stored with the call and deleted with it.
 

@@ -73,18 +73,20 @@ pub async fn serve<W: Wire>(
     let data = ticket
         .and_then(|t| relay.redeem(t.trim()))
         .filter(|d| d.room == call && org.is_none_or(|o| d.org == o));
-    let Some(data) = data else {
+    let Some(mut data) = data else {
         wire.close(CLOSE_MEDIA_TICKET).await;
         return;
     };
-    // The person may have left the call since the ticket was issued.
-    if !relay
-        .still_participant(&data.org, &data.room, &data.user)
+    // The person may have left the call, or changed roles in it, since the
+    // ticket was issued.
+    let Some(rights) = relay
+        .current_rights(&data.org, &data.room, &data.user, data.rights)
         .await
-    {
+    else {
         wire.close(CLOSE_MEDIA_TICKET).await;
         return;
-    }
+    };
+    data.rights = rights;
     let Attached {
         session,
         mut packets,
@@ -96,13 +98,26 @@ pub async fn serve<W: Wire>(
             return;
         }
     };
-    // A removal that landed between the check above and the session found
-    // nothing to cut: ask again now that the session is there to be cut.
-    if !relay
-        .still_participant(&data.org, &data.room, &data.user)
-        .await
-    {
-        relay.cut(&data.org, &data.room, &data.user);
+    // A removal or a role change that landed between the check above and the
+    // session found nothing to cut or to change: ask again now that the
+    // session is there. From here a role change reaches the session itself,
+    // after its commit, so the loop ends on an answer that is still true: an
+    // older answer that overwrote a newer role is read again and corrected.
+    // No packet of the client is read before this is settled.
+    while let Some(held) = relay.live_rights(&data.org, &data.room, &data.user) {
+        match relay
+            .current_rights(&data.org, &data.room, &data.user, held)
+            .await
+        {
+            None => {
+                relay.cut(&data.org, &data.room, &data.user);
+                break;
+            }
+            Some(now) if now == held => break,
+            Some(now) => {
+                relay.set_rights(&data.org, &data.room, &data.user, now);
+            }
+        }
     }
     wire.admitted();
     let ended: Option<u16> = loop {
