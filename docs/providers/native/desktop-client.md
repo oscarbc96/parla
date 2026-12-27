@@ -132,7 +132,18 @@ nothing below that names them is built. What is built, and where:
   `StopSending`. This is what a well behaved client does. What an attendee may
   not do is refused by the server (relay rights per role, `403` for a commit):
   `crates/server/http/tests/calls_webinar_members.rs` tries it with a tampered
-  attendee. The desktop app does not drive this yet.
+  attendee. One gap is left on the server: a media ticket issued before a role
+  change still opens a session with the old rights. The desktop app does not
+  drive this yet.
+- `call_role` is sent once and is not replayed, so the provider's signal stream
+  (`provider/src/signals.rs`) reads the role from `GET /calls/{id}`
+  (`webinar.roles`; who is not in it is an attendee) after the event socket came
+  back or a role frame was dropped, and hands it on as a role signal with no
+  `by`. One read per gap, no polling. A read has 10 s; a failed one is tried
+  again with the socket's backoff (1 s, doubling to 60 s) until it is answered
+  or a live `call_role` says the role. After three failures, or at once when the
+  server refuses the read, the person counts as an attendee, so the microphone
+  and camera are off while the role is unknown.
 - The member driver seam. `native_call_member::port` is the IO-free adapter a
   host puts around the engine: `Host` is what the host tells it (the HTTP
   answers as `status` and body, event socket frames, wake, retry, leave) and

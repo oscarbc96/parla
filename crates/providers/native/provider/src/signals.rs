@@ -118,8 +118,14 @@ pub fn signals_of(who: Follower, queue: SignalRx) -> BoxStream<'static, CallSign
 impl Following {
     async fn next(&mut self) -> Option<CallSignal> {
         loop {
-            if self.queue.role_missed.swap(false, Ordering::AcqRel) {
-                log::debug!("native calls: a webinar role change may be missed");
+            // Only once the queue is empty: what waits in it is older than
+            // the answer, and must not be applied after it.
+            if self.reading.is_none()
+                && self.queue.rx.is_empty()
+                && self.queue.role_missed.swap(false, Ordering::AcqRel)
+            {
+                self.failed = 0;
+                self.reading = Some(self.read());
             }
             let answer = tokio::select! {
                 biased;
