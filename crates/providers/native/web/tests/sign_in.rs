@@ -619,9 +619,9 @@ async fn run_typed(
     tokio::time::timeout(Duration::from_secs(2), run).await.ok()
 }
 
-/// The mock server's issuer is on `127.0.0.1`; the person typed `localhost`.
+/// The mock server's sign-in page is on `127.0.0.1`; the person typed `localhost`.
 #[tokio::test]
-async fn another_issuer_host_is_named_before_the_page_is_left() {
+async fn another_sign_in_host_is_named_before_the_page_is_left() {
     let s = server().await;
     let (kv, nav) = (
         Arc::new(MemoryKeyValue::default()),

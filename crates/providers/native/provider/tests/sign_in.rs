@@ -304,9 +304,9 @@ async fn run_typed(
     tokio::time::timeout(Duration::from_secs(2), run).await.ok()
 }
 
-/// The mock server's issuer is on `127.0.0.1`; the person typed `localhost`.
+/// The mock server's sign-in page is on `127.0.0.1`; the person typed `localhost`.
 #[tokio::test]
-async fn another_issuer_host_is_named_before_the_browser_opens() {
+async fn another_sign_in_host_is_named_before_the_browser_opens() {
     let s = server().await;
     let dir = tempfile::tempdir().unwrap();
     let host = Host::default();
@@ -418,7 +418,7 @@ async fn the_typed_host_opens_the_browser_at_once() {
 
 #[test]
 fn hosts_are_compared_without_case_scheme_port_or_path() {
-    let other = |typed: &str, issuer: &str| native::auth::other_host(typed, issuer).unwrap();
+    let other = |typed: &str, page: &str| native::auth::other_host(typed, page).unwrap();
     for typed in [
         "chat.example.org",
         "Chat.Example.ORG",
@@ -434,7 +434,7 @@ fn hosts_are_compared_without_case_scheme_port_or_path() {
     );
     let found = other("chat.example.org:8443", "https://id.example.org/a").unwrap();
     assert_eq!(
-        (found.typed.as_str(), found.issuer.as_str()),
+        (found.typed.as_str(), found.page.as_str()),
         ("chat.example.org", "id.example.org")
     );
 }
@@ -446,5 +446,5 @@ fn a_look_alike_host_is_named_in_punycode() {
         .unwrap()
         .expect("another host");
     assert_eq!(found.typed, "apple.example");
-    assert!(found.issuer.starts_with("xn--"), "{}", found.issuer);
+    assert!(found.page.starts_with("xn--"), "{}", found.page);
 }

@@ -340,13 +340,19 @@ pub fn parse_callback(b: &Begin, target: &str) -> Result<Callback, ProviderError
 
 /// Starts a sign-in at `address` (what the user typed): reads discovery and
 /// the issuer's metadata, and builds the authorisation request whose browser
-/// returns to `http://127.0.0.1:{port}/callback`. The sign-in screen shows
-/// [`Begin::other_host`] first when it differs from the address typed.
+/// returns to `http://127.0.0.1:{port}/callback`. A sign-in screen asks first
+/// when that page is on another host than the address typed: it calls
+/// [`find_issuer`], [`Issuer::other_host`] and then [`begin`].
 pub async fn start_sign_in(address: &str, port: u16) -> Result<Begin, ProviderError> {
+    begin(&find_issuer(address).await?, port)
+}
+
+/// The issuer of the server at `address` (what the user typed): its discovery,
+/// then the issuer's metadata.
+pub async fn find_issuer(address: &str) -> Result<Issuer, ProviderError> {
     let http = crate::factory::http_client()?;
     let d = crate::api::discover(&http, address).await?;
-    let issuer = issuer(&http, &d).await?;
-    begin(&issuer, port)
+    issuer(&http, &d).await
 }
 
 /// Starts a sign-in whose browser returns to `redirect_uri` as `client_id`
@@ -396,13 +402,14 @@ pub async fn complete(b: &Begin, code: &str, device_name: &str) -> Result<Tokens
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OtherHost {
     pub typed: String,
-    pub issuer: String,
+    /// The host of the sign-in page, the one the browser opens.
+    pub page: String,
 }
 
-/// The hosts of the typed `address` and of `issuer` when they are not the same
-/// one. The URL parser lowercases them and turns international names into
+/// The hosts of the typed `address` and of the sign-in `page` when they are
+/// not the same one. The URL parser lowercases them and turns international names into
 /// punycode; scheme, port and path do not count.
-pub fn other_host(address: &str, issuer: &str) -> Result<Option<OtherHost>, ProviderError> {
+pub fn other_host(address: &str, page: &str) -> Result<Option<OtherHost>, ProviderError> {
     let host = |url: &str| {
         Url::parse(url)
             .ok()
@@ -410,15 +417,26 @@ pub fn other_host(address: &str, issuer: &str) -> Result<Option<OtherHost>, Prov
             .ok_or_else(|| ProviderError::Other("an address without a host".into()))
     };
     let typed = host(&crate::api::normalise_address(address)?)?;
-    let issuer = host(issuer)?;
-    Ok((typed != issuer).then_some(OtherHost { typed, issuer }))
+    let page = host(page)?;
+    Ok((typed != page).then_some(OtherHost { typed, page }))
+}
+
+impl Issuer {
+    /// The host of the sign-in page when it is not the one of the typed
+    /// `address`: the sign-in screen names it before the browser opens
+    /// (section 5.1). [`begin_with`] builds [`Begin::url`] from the same
+    /// endpoint and adds only query parameters. The issuer's own host does not
+    /// count: a server may keep its sign-in page elsewhere.
+    pub fn other_host(&self, address: &str) -> Result<Option<OtherHost>, ProviderError> {
+        other_host(address, &self.authorization_endpoint)
+    }
 }
 
 impl Begin {
-    /// The issuer's host when it is not the one of the typed `address`: the
-    /// sign-in screen names it before the browser opens (section 5.1).
+    /// The host of [`Begin::url`] when it is not the one of the typed
+    /// `address` (see [`Issuer::other_host`]).
     pub fn other_host(&self, address: &str) -> Result<Option<OtherHost>, ProviderError> {
-        other_host(address, &self.issuer.issuer)
+        other_host(address, &self.url)
     }
 }
 

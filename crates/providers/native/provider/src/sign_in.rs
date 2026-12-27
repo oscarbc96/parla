@@ -26,7 +26,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::accounts::{self, Account};
 use crate::api::{self, Api};
-use crate::auth::{self, Begin, Callback, Credentials};
+use crate::auth::{self, Begin, Callback, Credentials, Issuer};
 use crate::factory::http_client;
 use crate::secrets::{self, SecretStore};
 
@@ -168,12 +168,11 @@ async fn wait_for_code(
     }
 }
 
-/// A sign-in ready to open the browser: the server answered and the loopback
-/// listener is up. Dropping it ends the sign-in.
+/// A sign-in whose server answered. It holds no socket, so it can wait for the
+/// person as long as they like; [`finish`] opens the loopback listener.
 struct Prepared {
     address: String,
-    listener: TcpListener,
-    begin: Begin,
+    issuer: Issuer,
 }
 
 /// The first half of a sign-in: everything before the browser opens.
@@ -182,24 +181,16 @@ async fn prepare(address: &str) -> Result<Prepared, FlowError> {
     if address.is_empty() {
         return Err(FlowError::Address);
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|e| FlowError::Other(e.to_string()))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| FlowError::Other(e.to_string()))?
-        .port();
-    let begin = auth::start_sign_in(address, port).await?;
+    let issuer = auth::find_issuer(address).await?;
     Ok(Prepared {
         address: address.to_owned(),
-        listener,
-        begin,
+        issuer,
     })
 }
 
 /// The whole sign-in, without the question [`NativeSignIn`] asks when the
-/// issuer is on another host. `open` is handed the authorisation URL to show in
-/// the browser (a test plays the browser). On success the tokens are in
+/// sign-in page is on another host. `open` is handed the authorisation URL to
+/// show in the browser (a test plays the browser). On success the tokens are in
 /// `secrets` and the account in `accounts_path`.
 pub async fn browser_flow(
     address: &str,
@@ -213,8 +204,8 @@ pub async fn browser_flow(
     finish(prepared, accounts_path, secrets, done_page, wait, open).await
 }
 
-/// The second half: opens the browser, waits for the code and keeps the
-/// account.
+/// The second half: listens on the loopback address, opens the browser, waits
+/// for the code (at most `wait`) and keeps the account.
 async fn finish(
     prepared: Prepared,
     accounts_path: &Path,
@@ -223,11 +214,15 @@ async fn finish(
     wait: Duration,
     open: impl FnOnce(String),
 ) -> Result<Candidate, FlowError> {
-    let Prepared {
-        address,
-        listener,
-        begin,
-    } = prepared;
+    let Prepared { address, issuer } = prepared;
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| FlowError::Other(e.to_string()))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| FlowError::Other(e.to_string()))?
+        .port();
+    let begin = auth::begin(&issuer, port)?;
     open(begin.url.clone());
     let code = tokio::time::timeout(wait, wait_for_code(&listener, &begin, done_page))
         .await
@@ -399,7 +394,7 @@ impl SignIn for NativeSignIn {
         };
         let mut task = AbortOnDrop(self.rt.spawn(async move {
             let prepared = prepare(&address).await?;
-            let other = prepared.begin.other_host(&address)?;
+            let other = prepared.issuer.other_host(&address)?;
             Ok::<_, FlowError>((prepared, other))
         }));
         Box::pin(async move {
@@ -408,7 +403,7 @@ impl SignIn for NativeSignIn {
                 None => next.run(prepared).await,
                 Some(hosts) => Ok(SignInResult::ConfirmHost(HostConfirm {
                     typed: hosts.typed,
-                    host: hosts.issuer,
+                    host: hosts.page,
                     proceed: Box::new(move || Box::pin(next.run(prepared))),
                 })),
             }

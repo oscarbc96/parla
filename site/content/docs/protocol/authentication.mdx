@@ -8,9 +8,10 @@ description: "OAuth with PKCE in the system browser, tokens, scopes, sessions an
 OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
 RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 
-0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
-   differs from the server address the user typed, the sign-in screen shows
-   that host before the browser opens.
+0. The client fetches the issuer's metadata (RFC 8414). If the host of its
+   `authorization_endpoint`, the page the browser opens, differs from the
+   server address the user typed, the sign-in screen shows that host before the
+   browser opens. The issuer's own host does not count.
 1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
    the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,

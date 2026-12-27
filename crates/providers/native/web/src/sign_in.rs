@@ -193,7 +193,7 @@ impl WebSignIn {
                 Ok(Begun::OtherHost { hosts, pending }) => {
                     Ok(SignInResult::ConfirmHost(HostConfirm {
                         typed: hosts.typed,
-                        host: hosts.issuer,
+                        host: hosts.page,
                         proceed: Box::new(move || match this.leave(&pending) {
                             Ok(()) => Box::pin(std::future::pending()),
                             Err(e) => sign_in::host::ready(Err(SignInError::Failed(e.text()))),
