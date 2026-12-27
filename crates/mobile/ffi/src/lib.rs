@@ -26,6 +26,7 @@ mod session;
 mod sidebar;
 mod signin;
 mod taps;
+mod themes;
 mod thread;
 mod timeline;
 mod web;
@@ -61,6 +62,7 @@ pub use signin::{
     SignInListener, SignInService, SignInSession,
 };
 pub use taps::TapAction;
+pub use themes::{ThemeChoice, ThemeChoices, ThemeImport};
 pub use thread::{ThreadRequest, ThreadView};
 pub use timeline::{
     BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
