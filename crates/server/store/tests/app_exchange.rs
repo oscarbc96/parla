@@ -2,6 +2,7 @@
 //! redeemed and before the app is let in, on SQLite and on PostgreSQL (when
 //! `PARLA_TEST_POSTGRES_URL` is set). The write itself has to refuse it.
 
+use server_store::app_grants::Granted;
 use server_store::*;
 use test_support::new_user;
 
@@ -134,11 +135,14 @@ impl World {
 
 #[test]
 fn access_that_ends_after_the_code_was_redeemed_refuses_the_app() {
+    // Collected, so that one run shows every database and case that fails.
+    let mut let_in = vec![];
     for installed_before in [false, true] {
         for (removed, restored) in [(false, false), (true, false), (false, true), (true, true)] {
-            for db in backends() {
+            for (n, db) in backends().iter().enumerate() {
                 let case = format!(
-                    "installed before: {installed_before}, removed: {removed}, restored: {restored}"
+                    "{}, installed before: {installed_before}, removed: {removed}, restored: {restored}",
+                    ["SQLite", "PostgreSQL"][n]
                 );
                 let w = World::new(db.open(true));
                 if installed_before {
@@ -150,14 +154,19 @@ fn access_that_ends_after_the_code_was_redeemed_refuses_the_app() {
                 let (bot, user) = w.redeemed(1);
                 w.end_access(removed, restored);
                 let before = w.live();
-                let refused = w.install(&bot);
-                assert!(refused.is_err(), "{case}: {refused:?}");
-                let refused = w.grant(&user);
-                assert!(refused.is_err(), "{case}: {refused:?}");
-                assert_eq!(w.live(), before, "{case}: nothing is left behind");
+                if w.install(&bot).is_ok() {
+                    let_in.push(format!("bot: {case}"));
+                }
+                if w.grant(&user).is_ok() {
+                    let_in.push(format!("user token: {case}"));
+                }
+                if w.live() != before {
+                    let_in.push(format!("left behind: {case}"));
+                }
             }
         }
     }
+    assert!(let_in.is_empty(), "{let_in:#?}");
 }
 
 #[test]
