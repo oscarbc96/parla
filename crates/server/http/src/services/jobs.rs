@@ -730,10 +730,16 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
         store::KIND_SUB_DELIVERY | crate::store::KIND_PUSH
     ) && !st.seams.parts.contains(crate::seams::Part::Delivery)
     {
-        let (id, due) = (job.id.clone(), st.clock.now_us() + HOUR_US);
-        return store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due))
-            .await
-            .is_ok();
+        let (id, claim, due) = (
+            job.id.clone(),
+            job.claim.clone(),
+            st.clock.now_us() + HOUR_US,
+        );
+        return store::blocking(&org.storage, move |s| {
+            sql(s).reschedule_job(&id, &claim, due)
+        })
+        .await
+        .is_ok();
     }
     // A job of a deleted workspace waits (an hour at a time) until the
     // workspace is restored, or purged along with what the job was about.
@@ -743,10 +749,16 @@ async fn run_one(st: &Arc<AppState>, org: &Org, job: store::Job) -> bool {
     })
     .await;
     if held.unwrap_or(false) {
-        let (id, due) = (job.id.clone(), st.clock.now_us() + HOUR_US);
-        return store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due))
-            .await
-            .is_ok();
+        let (id, claim, due) = (
+            job.id.clone(),
+            job.claim.clone(),
+            st.clock.now_us() + HOUR_US,
+        );
+        return store::blocking(&org.storage, move |s| {
+            sql(s).reschedule_job(&id, &claim, due)
+        })
+        .await
+        .is_ok();
     }
     if let Some(p) = st.jobs.probe() {
         p(&job.kind).await;
@@ -814,7 +826,7 @@ async fn handle(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Resul
             let _: Delivery = r.value;
         }
         crate::store::KIND_PUSH => {
-            crate::push::run(st, org, &job.id, &job.payload).await?;
+            crate::push::run(st, org, job).await?;
         }
         store::KIND_GUEST_EXPIRE => {
             // The end date of a guest account: the person leaves the workspace.
@@ -911,13 +923,16 @@ async fn handle(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Resul
             // ran, the next run is already due and sees the new time.
             let began = st.clock.now_us();
             housekeeping(st, org, kind).await?;
-            let id = job.id.clone();
+            let (id, claim) = (job.id.clone(), job.claim.clone());
             let due = began
                 + HOUSEKEEPING
                     .iter()
                     .find(|(k, _)| *k == kind)
                     .map_or(HOUR_US, |(_, every)| *every);
-            store::blocking(&org.storage, move |s| sql(s).reschedule_job(&id, due)).await?;
+            store::blocking(&org.storage, move |s| {
+                sql(s).reschedule_job(&id, &claim, due)
+            })
+            .await?;
         }
     }
     Ok(())

@@ -952,7 +952,8 @@ impl SqliteStorage {
         })
     }
 
-    pub fn hold_push(&self, id: &str, until: u64, since: u64) -> Result<()> {
+    pub fn hold_push(&self, id: &str, claim: &str, until: u64, since: u64) -> Result<bool> {
+        let _ = claim;
         self.write(|t| {
             let payload: Option<String> = t
                 .conn
@@ -976,7 +977,7 @@ impl SqliteStorage {
             )?;
             Ok(())
         })?;
-        Ok(())
+        Ok(true)
     }
 
     #[allow(clippy::too_many_arguments)]

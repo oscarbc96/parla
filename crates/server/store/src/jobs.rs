@@ -1401,7 +1401,8 @@ impl SqliteStorage {
         })
     }
 
-    pub fn reschedule_job(&self, id: &str, due: Micros) -> Result<()> {
+    pub fn reschedule_job(&self, id: &str, claim: &str, due: Micros) -> Result<bool> {
+        let _ = claim;
         self.write(|t| {
             t.conn.execute(
                 "UPDATE jobs SET due = ?2, attempts = 0, lease_owner = NULL, lease_until = NULL, last_error = NULL WHERE id = ?1",
@@ -1409,7 +1410,7 @@ impl SqliteStorage {
             )?;
             Ok(())
         })?;
-        Ok(())
+        Ok(true)
     }
 
     // ---- scheduled messages ----
