@@ -1598,6 +1598,7 @@ fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Works
     let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
+    p.add_message(msg("C2", "1.000000", "hi"));
     p.hold(Op::Conversation);
     let settings = r#"{"composer":{"external_editor":"zed --wait"}}"#;
     let e = env_with(cx, settings, vec![p]);
@@ -2006,6 +2007,7 @@ async fn leaving_or_archiving_a_channel_keeps_its_popout(cx: &mut TestAppContext
 #[gpui::test]
 async fn a_popout_with_the_forward_dialog_open_keeps_the_channel(cx: &mut TestAppContext) {
     let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        settle(cx);
         cx.update(|cx| {
             h.update(cx, |v, window, cx| {
                 let id = domain::MessageId {
