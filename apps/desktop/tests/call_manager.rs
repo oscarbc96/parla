@@ -3720,3 +3720,470 @@ async fn a_hot_plugged_camera_appears_in_the_open_list(cx: &mut TestAppContext) 
     assert_eq!(bar(cx).unwrap().devices.unwrap().cameras, ["iPhone Camera"]);
     assert!(e.reopens().is_empty());
 }
+
+/// What a system notification may say while a display or a region is shared
+/// with "hide Parla" on: whoever watches the share must not read it.
+mod notifications_while_sharing {
+    use std::cell::RefCell;
+
+    use super::*;
+    use components::{SharePickerEvent as P, ShareTab};
+    use domain::ConversationId;
+    use domain::Ring;
+    use domain::notify::Notification;
+    use domain::test_support::msg;
+    use gpui::{App, SystemNotificationResponse};
+    use parla::notifications::{
+        DockBadge, NotificationSound, Notifier, RING_JOIN, actions, body, ring_tag, tag, title,
+    };
+    use settings::WorkspaceKey;
+
+    /// One thing the notifier was asked for, as the system would show it.
+    #[derive(Clone, Debug, PartialEq)]
+    enum Told {
+        Show {
+            tag: String,
+            title: String,
+            body: String,
+            buttons: usize,
+        },
+        Dismiss(String),
+        Ring(String),
+        StopRing,
+        Badge(DockBadge),
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeNotifier(Rc<RefCell<Vec<Told>>>);
+
+    impl Notifier for FakeNotifier {
+        fn show(&self, n: &Notification, cx: &mut App) {
+            let l = i18n::gpui::localizer(cx);
+            self.0.borrow_mut().push(Told::Show {
+                tag: tag(n),
+                title: title(n, &l),
+                body: body(n, &l),
+                buttons: actions(n, &l).len(),
+            });
+        }
+        fn dismiss_conversation(&self, _: &WorkspaceKey, c: &ConversationId, _: &mut App) {
+            self.0.borrow_mut().push(Told::Dismiss(c.0.to_string()));
+        }
+        fn set_badge(&self, _: Option<u32>, _: &mut App) {}
+        fn show_badge(&self, badge: DockBadge, _: &mut App) {
+            self.0.borrow_mut().push(Told::Badge(badge));
+        }
+        fn ring(&self, _: &WorkspaceKey, _: &Ring, caller: &str, _: &mut App) {
+            self.0.borrow_mut().push(Told::Ring(caller.into()));
+        }
+        fn stop_ring(&self, _: &WorkspaceKey, _: &ConversationId, _: &mut App) {
+            self.0.borrow_mut().push(Told::StopRing);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeSound(Rc<RefCell<Vec<String>>>);
+
+    impl NotificationSound for FakeSound {
+        fn play(&self, id: &str) {
+            self.0.borrow_mut().push(id.into());
+        }
+    }
+
+    struct Fixture {
+        r: Rig,
+        e: FakeEngine,
+        told: FakeNotifier,
+        sound: FakeSound,
+        next: usize,
+    }
+
+    /// A native call ready to join, with the recording notifier installed.
+    fn fixture(cx: &mut TestAppContext) -> Fixture {
+        let (dir, fake) = init(cx, "native", true);
+        let (told, sound) = (FakeNotifier::default(), FakeSound::default());
+        cx.update(|cx| {
+            Notifications::new(Rc::new(told.clone()))
+                .with_sound(Rc::new(sound.clone()))
+                .install(cx)
+        });
+        let e = FakeEngine::default();
+        e.0.video.store(true, Ordering::SeqCst);
+        let engine = e.clone();
+        manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(engine))));
+        let (provider, session) = session(cx, "w1", native_caps());
+        provider.push(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        live_call(&provider, "C1", false);
+        cx.run_until_parked();
+        Fixture {
+            r: Rig {
+                _dir: dir,
+                fake,
+                provider,
+                session,
+            },
+            e,
+            told,
+            sound,
+            next: 1,
+        }
+    }
+
+    /// The same, in the live call.
+    fn in_call(cx: &mut TestAppContext) -> Fixture {
+        let f = fixture(cx);
+        join(&f.r.session, "C1", cx);
+        f.e.say(CallEvent::Live);
+        cx.run_until_parked();
+        f
+    }
+
+    fn screen(f: &Fixture, state: LocalVideoState, cx: &mut TestAppContext) {
+        f.e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state,
+        });
+        cx.run_until_parked();
+    }
+
+    fn pick(events: &[P], cx: &mut TestAppContext) {
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        for ev in events {
+            let ev = *ev;
+            cx.update(|cx| CallManager::share_picker_event(ev, cx));
+            cx.run_until_parked();
+        }
+    }
+
+    /// Posts a direct message; returns the title and body the system got.
+    fn post(f: &mut Fixture, cx: &mut TestAppContext) -> (String, String) {
+        f.next += 1;
+        let ts = format!("{}.000000", f.next);
+        let before = f.told.0.borrow().len();
+        f.r.provider
+            .push(ProviderEvent::MessagePosted(msg("D1", &ts, "the secret")));
+        cx.run_until_parked();
+        let told = f.told.0.borrow();
+        told[before..]
+            .iter()
+            .find_map(|t| match t {
+                Told::Show { title, body, .. } => Some((title.clone(), body.clone())),
+                _ => None,
+            })
+            .expect("a notification was shown")
+    }
+
+    fn full() -> (String, String) {
+        ("Ada".into(), "the secret".into())
+    }
+
+    fn neutral() -> (String, String) {
+        ("New message".into(), String::new())
+    }
+
+    #[gpui::test]
+    async fn a_display_share_hides_who_wrote_and_what_until_it_stops(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        assert_eq!(post(&mut f, cx), full(), "in a call, nothing shared");
+
+        share_first(cx);
+        assert_eq!(post(&mut f, cx), neutral(), "while the share starts");
+        screen(&f, LocalVideoState::On, cx);
+        assert_eq!(post(&mut f, cx), neutral(), "while it is shared");
+
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        assert_eq!(post(&mut f, cx), neutral(), "until the engine stopped it");
+        screen(&f, LocalVideoState::Off, cx);
+        assert_eq!(post(&mut f, cx), full(), "the share is over");
+    }
+
+    #[gpui::test]
+    async fn a_region_share_hides_the_text_until_its_capture_breaks(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        let _log = region::hook(cx);
+        region::select(cx);
+        assert_eq!(post(&mut f, cx), full(), "a region being chosen");
+        region::confirm(region::RECT, cx);
+        assert_eq!(post(&mut f, cx), neutral());
+        screen(&f, LocalVideoState::On, cx);
+        assert_eq!(post(&mut f, cx), neutral());
+        screen(&f, LocalVideoState::Failed("display gone".into()), cx);
+        assert_eq!(post(&mut f, cx), full());
+    }
+
+    #[gpui::test]
+    async fn a_share_that_does_not_start_gives_the_text_back(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        for state in [
+            LocalVideoState::Failed("no capture".into()),
+            LocalVideoState::Denied,
+            LocalVideoState::OwnWindows,
+        ] {
+            share_first(cx);
+            assert_eq!(post(&mut f, cx), neutral());
+            screen(&f, state, cx);
+            assert_eq!(post(&mut f, cx), full());
+        }
+    }
+
+    #[gpui::test]
+    async fn the_end_of_the_call_gives_the_text_back(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        assert_eq!(post(&mut f, cx), neutral());
+        cx.update(CallManager::leave);
+        cx.run_until_parked();
+        assert_eq!(post(&mut f, cx), full(), "this person left");
+
+        join(&f.r.session, "C1", cx);
+        f.e.say(CallEvent::Live);
+        cx.run_until_parked();
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        assert_eq!(post(&mut f, cx), neutral());
+        f.e.say(CallEvent::Left);
+        cx.run_until_parked();
+        assert_eq!(post(&mut f, cx), full(), "the call ended");
+    }
+
+    /// The new connection starts with the share off.
+    #[gpui::test]
+    async fn a_lost_connection_gives_the_text_back(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        assert_eq!(post(&mut f, cx), neutral());
+        f.e.drop_connection();
+        cx.run_until_parked();
+        assert_eq!((f.e.joins(), f.e.leaves()), (2, 1), "it rejoined");
+        assert_eq!(post(&mut f, cx), full());
+    }
+
+    /// Leaving takes the engine a moment, and it may still be filming then.
+    #[gpui::test]
+    async fn the_text_stays_hidden_until_the_engine_has_left(cx: &mut TestAppContext) {
+        let f = in_call(cx);
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        f.told.0.borrow_mut().clear();
+        cx.update(|cx| {
+            CallManager::leave(cx);
+            let hub = cx.global::<Notifications>().clone();
+            hub.show(sample("9.000000"), cx);
+        });
+        assert_eq!(f.e.0.leaves.load(Ordering::SeqCst), 0, "still leaving");
+        assert!(
+            matches!(&f.told.0.borrow()[..], [.., Told::Show { title, body, .. }]
+                if title == "New message" && body.is_empty()),
+            "{:?}",
+            f.told.0.borrow()
+        );
+        cx.run_until_parked();
+        assert_eq!(f.e.0.leaves.load(Ordering::SeqCst), 1);
+        f.told.0.borrow_mut().clear();
+        cx.update(|cx| {
+            let hub = cx.global::<Notifications>().clone();
+            hub.show(sample("10.000000"), cx);
+        });
+        assert!(
+            matches!(&f.told.0.borrow()[..], [Told::Show { title, .. }] if title == "Ada"),
+            "{:?}",
+            f.told.0.borrow()
+        );
+    }
+
+    fn sample(t: &str) -> Notification {
+        Notification {
+            workspace: WorkspaceKey::new("fake", "w1"),
+            conversation: cid("D1"),
+            message: domain::test_support::mid("D1", t),
+            thread: None,
+            author: "Ada".into(),
+            channel: None,
+            text: "the secret".into(),
+            file_count: 0,
+            file_name: None,
+            sound: None,
+        }
+    }
+
+    #[gpui::test]
+    async fn a_window_share_and_the_option_off_change_nothing(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        for events in [
+            &[P::Tab(ShareTab::Window), P::Share][..],
+            &[P::ToggleHideOwn, P::Share][..],
+        ] {
+            pick(events, cx);
+            assert_eq!(post(&mut f, cx), full(), "{events:?}");
+            screen(&f, LocalVideoState::On, cx);
+            assert_eq!(post(&mut f, cx), full(), "{events:?}");
+            cx.update(CallManager::toggle_screen);
+            cx.run_until_parked();
+            assert_eq!(post(&mut f, cx), full(), "{events:?}");
+            screen(&f, LocalVideoState::Off, cx);
+        }
+        assert!(
+            !f.told
+                .0
+                .borrow()
+                .iter()
+                .any(|t| matches!(t, Told::Dismiss(_))),
+            "nothing on screen is removed"
+        );
+    }
+
+    /// The system's dialog does not say what was picked, so the text is
+    /// neutral; dismissing the dialog shares nothing.
+    #[gpui::test]
+    async fn the_system_share_dialog_hides_the_text_until_dismissed(cx: &mut TestAppContext) {
+        let mut f = fixture(cx);
+        f.e.0.system_dialog.store(true, Ordering::SeqCst);
+        join(&f.r.session, "C1", cx);
+        f.e.say(CallEvent::Live);
+        cx.run_until_parked();
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        assert_eq!(post(&mut f, cx), neutral());
+        screen(&f, LocalVideoState::Off, cx);
+        assert_eq!(video_controls(cx).screen, VideoControl::Off);
+        assert_eq!(post(&mut f, cx), full());
+    }
+
+    #[gpui::test]
+    async fn a_share_removes_the_notifications_already_on_screen(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        assert_eq!(post(&mut f, cx), full());
+        f.told.0.borrow_mut().clear();
+        share_first(cx);
+        assert_eq!(*f.told.0.borrow(), [Told::Dismiss("D1".into())]);
+    }
+
+    #[gpui::test]
+    async fn the_sound_the_badge_and_the_buttons_do_not_change(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        post(&mut f, cx);
+        let before = f.sound.0.borrow().clone();
+        assert_eq!(before.len(), 1);
+        share_first(cx);
+        f.told.0.borrow_mut().clear();
+        post(&mut f, cx);
+        cx.update(|cx| {
+            let hub = cx.global::<Notifications>().clone();
+            hub.set_mentions(&WorkspaceKey::new("fake", "w1"), 7, cx);
+        });
+        assert_eq!(*f.sound.0.borrow(), [before.clone(), before].concat());
+        let told = f.told.0.borrow();
+        assert!(
+            told.iter()
+                .any(|t| matches!(t, Told::Show { tag, buttons: 2, .. }
+                    if tag == "fake/w1/D1/3.000000")),
+            "{told:?}"
+        );
+        assert!(told.contains(&Told::Badge(DockBadge::Count(7))), "{told:?}");
+    }
+
+    #[gpui::test]
+    async fn a_click_on_the_neutral_notification_opens_its_conversation(cx: &mut TestAppContext) {
+        let (r, e) = video_setup(cx);
+        join(&r.session, "C1", cx);
+        e.say(CallEvent::Live);
+        cx.run_until_parked();
+        share_first(cx);
+        r.provider.push(ProviderEvent::MessagePosted(msg(
+            "D1",
+            "2.000000",
+            "the secret",
+        )));
+        cx.run_until_parked();
+        let shown = cx.delivered_system_notifications();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].title.as_ref(), "New message");
+        assert_eq!(shown[0].body.as_ref(), "");
+        assert_ne!(
+            r.session.read_with(cx, |s, _| s.selected().cloned()),
+            Some(cid("D1"))
+        );
+        cx.simulate_system_notification_response(SystemNotificationResponse {
+            tag: shown[0].tag.clone(),
+            action_id: None,
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            r.session.read_with(cx, |s, _| s.selected().cloned()),
+            Some(cid("D1"))
+        );
+    }
+
+    fn ring_in(f: &Fixture, id: &str, cx: &mut TestAppContext) {
+        f.r.provider.push(ProviderEvent::LiveCallRing {
+            conversation: cid("D1"),
+            live_call: LiveCallId(Arc::from(id)),
+            from: uid("u2"),
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    async fn a_missed_call_does_not_say_who_called(cx: &mut TestAppContext) {
+        let f = in_call(cx);
+        share_first(cx);
+        f.told.0.borrow_mut().clear();
+        ring_in(&f, "H9", cx);
+        let told = f.told.0.borrow();
+        assert!(
+            told.iter()
+                .any(|t| matches!(t, Told::Show { title, body, buttons: 0, .. }
+                    if title == "Missed call" && body.is_empty())),
+            "{told:?}"
+        );
+    }
+
+    /// A ring that began before the share is shown again without the caller,
+    /// so Join and Decline stay.
+    #[gpui::test]
+    async fn a_ring_already_showing_loses_its_caller(cx: &mut TestAppContext) {
+        let f = fixture(cx);
+        ring_in(&f, "H9", cx);
+        assert!(f.told.0.borrow().contains(&Told::Ring("Ada".into())));
+        join(&f.r.session, "C1", cx);
+        f.e.say(CallEvent::Live);
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.global::<Ringer>().active().is_some()));
+        f.told.0.borrow_mut().clear();
+        share_first(cx);
+        assert_eq!(*f.told.0.borrow(), [Told::Ring("Someone".into())]);
+
+        // Its Join button is still the ring's.
+        let ws = WorkspaceKey::new("fake", "w1");
+        cx.simulate_system_notification_response(SystemNotificationResponse {
+            tag: ring_tag(&ws, &cid("D1")).into(),
+            action_id: Some(RING_JOIN.into()),
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.global::<Ringer>().active().is_none()));
+    }
+
+    #[gpui::test]
+    async fn a_reminder_does_not_show_its_text(cx: &mut TestAppContext) {
+        let f = in_call(cx);
+        share_first(cx);
+        f.told.0.borrow_mut().clear();
+        cx.update(|cx| {
+            let mut n = sample("1.000000");
+            n.conversation = ConversationId(Arc::from("reminder:1"));
+            n.author = "Reminder".into();
+            cx.global::<Notifications>().clone().show(n, cx);
+        });
+        assert!(
+            matches!(&f.told.0.borrow()[..], [Told::Show { title, body, buttons: 0, .. }]
+                if title == "Reminder" && body.is_empty()),
+            "{:?}",
+            f.told.0.borrow()
+        );
+    }
+}
