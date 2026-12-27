@@ -150,14 +150,18 @@ pub fn key_cap(key: SharedString, colors: &themes::ThemeColors, cx: &gpui::App) 
         .items_center()
         .justify_center()
         .min_w(metrics::SPACE_7)
-        .h(metrics::SPACE_7)
+        .h(metrics::keycap_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_xs()],
+            2,
+        ))
         .px(metrics::SPACE_2)
         .rounded(metrics::RADIUS_XS)
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .text_color(colors.text)
         .child(crate::keycap::glyph_row(
             &key,
@@ -203,7 +207,7 @@ impl Render for ShortcutsSheet {
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(ring(&colors))
@@ -230,8 +234,8 @@ impl Render for ShortcutsSheet {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_LG)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_lg())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(cx, "shortcuts-title").into_owned()),
             )
             .child(
@@ -239,7 +243,7 @@ impl Render for ShortcutsSheet {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(cx, "shortcuts-open-hint").into_owned())
                     .child(key_caps(&self.open_keys, &colors, cx)),
@@ -253,7 +257,7 @@ impl Render for ShortcutsSheet {
             div()
                 .debug_selector(|| "shortcuts-empty".into())
                 .p(metrics::SPACE_8)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(cx, "shortcuts-empty").into_owned())
         } else {
@@ -274,8 +278,8 @@ impl Render for ShortcutsSheet {
                         .child(
                             div()
                                 .pb(metrics::SPACE_4)
-                                .text_size(metrics::FONT_SIZE_2XS)
-                                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                .text_size(metrics::font_size_2xs())
+                                .font_weight(metrics::font_weight_bold())
                                 .text_color(tokens.text_subtle)
                                 .child(g.title.to_uppercase()),
                         )
@@ -290,7 +294,7 @@ impl Render for ShortcutsSheet {
                                 .justify_between()
                                 .gap_x(metrics::SPACE_5)
                                 .min_h(metrics::LAYOUT_ROW_COMPACT)
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 // No `min_w_0`: the label never shrinks
                                 // below its longest word, so it wraps between
                                 // words, never inside one.
@@ -335,7 +339,7 @@ impl Render for ShortcutsSheet {
             .child(
                 div()
                     .flex_1()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(t!(cx, "shortcuts-footer").into_owned()),
             )

@@ -19,9 +19,10 @@ use common::http::{Client, TestServer};
 
 fn all(srv: &TestServer) -> Vec<ActionRecord> {
     let mut records = srv.storage().read_actions(None, 1000).unwrap().records;
-    // The users a test server signs in join, which is recorded too
-    // (`admin_records` checks that).
-    records.retain(|r| r.action.action != "member.joined");
+    // The users a test server signs in join, and it makes channels: both are
+    // recorded too (`admin_records` and `structural_records` check that).
+    let setup = ["member.joined", "conversation.created"];
+    records.retain(|r| !setup.contains(&r.action.action.as_str()));
     records
 }
 

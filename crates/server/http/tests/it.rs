@@ -101,6 +101,7 @@ mod setup;
 mod sidebar;
 mod sign_in_records;
 mod socket_recheck;
+mod structural_records;
 mod subscriptions;
 mod threads;
 mod totp;

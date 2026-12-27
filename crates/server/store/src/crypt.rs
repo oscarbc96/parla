@@ -214,6 +214,28 @@ impl MasterKeyProvider {
         Ok(p)
     }
 
+    /// Opens the key table of the configured database: the one in PostgreSQL,
+    /// or else `org.db` in `data_dir`. Whatever needs the keys of an
+    /// organisation calls this, so that all of it uses the same ones.
+    pub fn open_configured(
+        storage: &crate::StorageConfig,
+        data_dir: &std::path::Path,
+        master: SecretKey,
+        previous: Vec<SecretKey>,
+    ) -> Result<Self, String> {
+        match (&storage.backend, &storage.postgres) {
+            (crate::StorageBackend::Postgres, Some(pg)) => {
+                Self::open_pg(pg.clone(), master, previous)
+            }
+            (crate::StorageBackend::Postgres, None) => {
+                Err("storage.postgres_url is not set".to_owned())
+            }
+            (crate::StorageBackend::Sqlite, _) => {
+                Self::open(data_dir.join("org.db"), master, previous)
+            }
+        }
+    }
+
     /// Runs `f` on a PostgreSQL connection off any async runtime.
     fn with_pg<T: Send>(
         cfg: &crate::PostgresConfig,

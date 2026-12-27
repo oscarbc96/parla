@@ -7,6 +7,7 @@ use gpui::{App, Global, Hsla, SharedString};
 
 use crate::parla_tokens::ParlaTokens;
 use crate::syntax::Syntax;
+use crate::typography::Typography;
 
 /// Whether a theme is light or dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +167,7 @@ pub struct Theme {
     /// Chat tokens resolved once when the theme is built.
     tokens: ParlaTokens,
     parla: ParlaOverrides,
+    typography: Typography,
 }
 
 impl Theme {
@@ -185,6 +187,7 @@ impl Theme {
             status,
             tokens,
             parla,
+            typography: Typography::default(),
         }
     }
 
@@ -196,6 +199,16 @@ impl Theme {
     pub(crate) fn with_kind(mut self, kind: ThemeKind) -> Self {
         self.kind = kind;
         self
+    }
+
+    pub(crate) fn with_typography(mut self, typography: Typography) -> Self {
+        self.typography = typography;
+        self
+    }
+
+    /// The fonts, text sizes, weights and line heights the theme file sets.
+    pub fn typography(&self) -> &Typography {
+        &self.typography
     }
 
     /// Interface colours.

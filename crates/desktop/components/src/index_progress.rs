@@ -120,12 +120,12 @@ pub fn index_progress_card(
                     .flex()
                     .justify_between()
                     .gap(metrics::SPACE_4)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(r.name.clone()),
                     )
@@ -202,14 +202,14 @@ pub fn index_progress_card(
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text)
                                 .child(t!(l, "index-card-title").into_owned()),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(body.into_owned()),
                         ),

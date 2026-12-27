@@ -114,13 +114,34 @@ internal class HomeCoordinator(
     }
 
     /**
+     * A sign-in refreshed the stored credentials of [keys]: the open one, if among them,
+     * opens again so its session uses them. The list is read first, off the main thread
+     * and after a launch already queued. The composers are left, so drafts are kept.
+     */
+    fun refreshed(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val mine = epoch
+        submit {
+            val list = try { port.list() } catch (_: Throwable) { null }
+            post(Runnable {
+                if (mine != epoch) return@Runnable
+                if (list != null) entries = list
+                val open = current?.takeIf { it.key in keys } ?: return@Runnable
+                val fresh = entries.firstOrNull { it.key == open.key } ?: open
+                // The sign-in was just verified, so an expiry the core remembers is over.
+                enter(fresh.copy(status = WorkspaceStatus.READY), pending)
+            })
+        }
+    }
+
+    /**
      * Ends the open session and opens [key]'s; the one already open stays. A [launch]
-     * still running is dropped, so it cannot override the choice.
+     * still running is dropped, so it cannot override the choice; a [reload] is not.
      */
     fun switchTo(key: String) {
         if (current?.key == key && controller != null) return
         val target = entries.firstOrNull { it.key == key } ?: return
-        epoch++
+        if (loading) epoch++
         loading = false
         enter(target)
     }

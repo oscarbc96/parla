@@ -1410,3 +1410,120 @@ fn the_remote_content_warning_fits_a_narrow_window(cx: &mut TestAppContext) {
     assert!(warning.bottom() <= height, "{warning:?}");
     assert!(cancel.right() <= width, "{cancel:?}");
 }
+
+/// The viewer on a two-line file, started from `dir` with the default dark
+/// theme and a theme whose `style` holds `style` waiting to be chosen.
+fn open_themed(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    open_themed_text(cx, dir, style, "let a = 1;\nlet b = 2;\n".into())
+}
+
+fn open_themed_text(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+    text: String,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    let f = code_file(Some(&text), text.len() as u64);
+    open_themed_file(cx, dir, style, f)
+}
+
+fn open_themed_file(
+    cx: &mut TestAppContext,
+    dir: &std::path::Path,
+    style: &str,
+    f: FileRef,
+) -> (settings::ConfigPaths, WindowHandle<CodeViewer>) {
+    let paths = settings::ConfigPaths::at(dir);
+    std::fs::create_dir_all(&paths.themes_dir).unwrap();
+    let theme = format!(
+        r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(paths.themes_dir.join("sized.json"), theme).unwrap();
+    std::fs::write(&paths.settings, r#"{ "theme": { "mode": "dark" } }"#).unwrap();
+    cx.update(|cx| parla::init_without_watcher(cx, paths.clone()));
+    let w = cx.add_window(move |window, cx| {
+        let host: Rc<dyn CodeHost> = Rc::new(Host::default());
+        CodeViewer::new(gallery(f), None, host, window, cx)
+    });
+    cx.run_until_parked();
+    (paths, w)
+}
+
+fn choose_sized(cx: &mut TestAppContext, paths: &settings::ConfigPaths) {
+    std::fs::write(
+        &paths.settings,
+        r#"{ "theme": { "mode": "dark", "dark": "Sized" } }"#,
+    )
+    .unwrap();
+    cx.update(|cx| parla::handle_change(cx, settings::ChangedFile::Settings));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_theme_that_changes_only_a_text_size_remeasures_the_rows(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 18"#);
+    click(draw(cx, w), "code-viewer-wrap");
+    let before = w.read_with(cx, |v, _| v.remeasured()).unwrap();
+    choose_sized(cx, &paths);
+    assert_eq!(w.read_with(cx, |v, _| v.remeasured()).unwrap(), before + 1);
+}
+
+#[gpui::test]
+fn code_rows_keep_their_height_at_the_smallest_text_size(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 10"#);
+    choose_sized(cx, &paths);
+    let row = draw(cx, w).debug_bounds("code-line-1").expect("row");
+    assert_eq!(row.size.height, gpui::px(21.0));
+}
+
+#[gpui::test]
+fn code_rows_grow_with_the_largest_text_size(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (paths, w) = open_themed(cx, dir.path(), r#""font.size.sm": 20"#);
+    choose_sized(cx, &paths);
+    let row = draw(cx, w).debug_bounds("code-line-1").expect("row");
+    // 20 px times the code line height of 1.6.
+    assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+/// Without wrapping, a theme that changes the row height keeps the same line
+/// at the top.
+#[gpui::test]
+fn a_size_change_keeps_the_top_line_without_wrapping(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let text: String = (1..=500).map(|i| format!("let x{i} = {i};\n")).collect();
+    let (paths, w) = open_themed_text(cx, dir.path(), r#""font.size.sm": 20"#, text);
+    draw(cx, w);
+    w.update(cx, |v, _, cx| v.scroll_to_line_for_tests(100, cx))
+        .unwrap();
+    draw(cx, w);
+    assert_eq!(w.read_with(cx, |v, _| v.top_line_for_tests()).unwrap(), 100);
+    choose_sized(cx, &paths);
+    draw(cx, w);
+    assert_eq!(w.read_with(cx, |v, _| v.top_line_for_tests()).unwrap(), 100);
+}
+
+/// The status bar holds the remote content button and its own top border.
+#[gpui::test]
+fn the_status_bar_holds_the_remote_button_at_the_largest_small_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let _pages = fake_previews(cx);
+    let (paths, w) = open_themed_file(cx, dir.path(), r#""font.size.2xs": 17"#, html_file());
+    choose_sized(cx, &paths);
+    let vcx = draw(cx, w);
+    let bar = vcx.debug_bounds("code-viewer-status").expect("bar");
+    let button = vcx.debug_bounds("code-viewer-remote").expect("button");
+    assert_eq!(button.size.height, gpui::px(30.0));
+    assert_eq!(bar.size.height, gpui::px(31.0));
+    assert!(
+        button.top() >= bar.top() + gpui::px(1.0),
+        "{button:?} {bar:?}"
+    );
+}

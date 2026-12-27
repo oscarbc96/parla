@@ -605,7 +605,7 @@ impl Render for RegionOverlay {
                             .border_1()
                             .border_color(colors.border)
                             .bg(colors.elevated_surface_background)
-                            .text_size(metrics::FONT_SIZE_MD)
+                            .text_size(metrics::font_size_md())
                             .child(hint),
                     ),
             );
@@ -702,8 +702,8 @@ impl Render for RegionOverlay {
                         .rounded(metrics::RADIUS_SM)
                         .bg(colors.elevated_surface_background)
                         .text_color(colors.text)
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_medium())
                         .child(size),
                 ),
         );

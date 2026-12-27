@@ -561,15 +561,27 @@ render and forward input: no URL building, token parsing, validation or retry.
 - `SignInSession.run(values, listener)` returns at once. The `SignInListener`
   gets `on_progress` lines, then exactly one of `on_done(candidates)`,
   `on_switch(option_id, reason)`, `on_failed(text)` or `on_pick(picker)` (see
-  "Workspace picker" below). `run` on a session
+  "Workspace picker" below). `on_confirm_host` may come before that (next
+  item). `run` on a session
   silences its live run (the old listener hears nothing more) and starts a new
   one.
+- `on_confirm_host(HostConfirmView(typed, host))`: the sign-in page is on another
+  host than the typed address. The provider compares them; the app decides
+  nothing. No browser has opened and the run waits. The app names `host` whole
+  and offers Continue and Cancel. Continue calls `accept_host(host)`, which goes
+  on only when the run waits on exactly that host (a late or repeated tap does
+  nothing), and only then does `open_url` fire. Cancel, leaving the screen, a new
+  `run` or dropping the service ends the run with nothing opened. The texts are
+  the ids `mobile-signin-other-host`, `-label` (one spoken line) and `-hint`,
+  `mobile-continue` and `sign-in-cancel`. On both apps the question replaces the
+  form until it is answered, and Cancel brings the form back with the typed
+  values (iOS phase `confirming`, Android phase `CONFIRMING`).
 - `cancel()` is a guarantee: once it returns, no callback of that run is
   running or will start. It takes the run's lock, so it waits for a callback in
   flight, except when called from inside a callback on the bridge thread, where
   it only sets the flag. Cancel after the run ended is a no-op.
 - Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
-  `form`, `field_status`, `run` and `cancel`. Calls made on the bridge thread
+  `form`, `field_status`, `run`, `accept_host` and `cancel`. Calls made on the bridge thread
   are handled inline, so they never wait on their own thread.
 - Panics are contained. A panicking run ends with exactly one
   `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking

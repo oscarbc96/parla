@@ -391,8 +391,139 @@ the new key and rewrites no file. Then remove the old key from the
 configuration. `--new-data-key` also starts a new data key generation: new
 files and secrets use it, old ones are still read with theirs.
 
+The command works on the configured database. With `storage.backend = postgres`
+the data keys are the rows of `enc_keys` in PostgreSQL, and an `org.db` in the
+data directory is neither read nor created. PostgreSQL is not vacuumed: after
+sealing secrets that were in the clear, run `VACUUM FULL credentials;` to drop
+their old row versions.
+With `blobs.backend = s3`, `rotate-key` encrypts only the files in the local
+`files` directory; plain objects in the bucket stay as they are.
+
 A wrong or missing key stops the server at start with an error that names
 the setting and never prints a key.
+
+### After a rotation with an older version on PostgreSQL
+
+Server versions before 0.0.11, and the 0.0.11 betas without this fix, ran
+`admin rotate-key` with the data keys of `org.db` in the data directory even
+with PostgreSQL storage. SQLite installs are not affected.
+
+**Keep the old master key, whatever the command printed.** Most of these
+versions said "you can now remove the previous master keys" while the data keys
+in PostgreSQL were still wrapped by the old one. Without the old master key
+those data keys, and everything encrypted with them, are lost. Do this first:
+
+1. Leave the old master key in `encryption.previous_master_keys`, or put it
+   back. A server that stops at start with `no configured master key opens the
+   data keys of this database` needs it.
+2. Keep `org.db`, its backups and every master key it was used with. They are
+   the only way to read what the old command encrypted.
+3. Stop the server, install a version with the fix and run
+   `parla-server admin rotate-key` again, without `--new-data-key`. This one
+   re-wraps the keys in PostgreSQL. If you do not know which version ran the old
+   rotation, find out first (below).
+
+Remove the old master key only after that run, a start of the server without the
+old key, and the recovery below if you need it.
+
+**What the old command did.** It was wrong in two ways, by version:
+
+| | Every version up to 0.0.11-beta.15 | 0.0.11-beta.16 |
+| --- | --- | --- |
+| Data keys in PostgreSQL | not touched: still under the old master key | re-wrapped under the new master key |
+| Data keys in `org.db` | re-wrapped under the new master key | not touched: still under the old master key |
+| Key of `--new-data-key` | only in `org.db` | only in PostgreSQL |
+| Server without the old master key | does not start | starts |
+| Files that were in the clear | encrypted, the server cannot read them | the same |
+| Authenticator-app secrets that were in the clear | sealed, the server cannot open them | the same, but fine with `--new-data-key` |
+
+What was encrypted before the rotation is fine in both. If you do not know which
+version ran, compare the two before you rotate again. Run
+`SELECT id, master_id FROM enc_keys ORDER BY id` in PostgreSQL and in a copy of
+`org.db` (`master_id` identifies a master key, it is not the key). In the earlier
+form the generation that `--new-data-key` printed is a row of `org.db` only, in
+0.0.11-beta.16 a row of PostgreSQL only. After a change of the master key, a
+server that does not start without the old one is the earlier form.
+
+With no `org.db` in the data directory, all of them stopped with `no such table:
+enc_keys` before changing anything, and left an empty `org.db`. Delete that file
+(0 bytes) and rotate again with the fixed version; there is nothing to recover.
+
+**Check.** You have something to recover only if the old command printed more
+than 0 for `secrets sealed` or `blobs encrypted`; otherwise the three steps above
+are all there is to do. Those files then answer as
+missing, `parla-server export` counts them as `missing_blobs` in the `scope` of
+its manifest, and the people whose secrets were sealed cannot sign in with their
+code.
+
+**Recover.**
+
+1. Do the three steps above. Then stop the server and back up the PostgreSQL
+   database (`pg_dump`), the data directory with `org.db`, and all master keys,
+   old and new.
+2. Make a scratch copy: restore the dump into a new, empty database, copy the
+   data directory, and write a configuration that names both copies, with the
+   new master key in `encryption.master_key` and the old one in
+   `encryption.previous_master_keys`. Never change the keys of the real database
+   by hand.
+3. In the scratch database, put in all the keys of `org.db`: they replace those
+   with the same id, and a generation that only `org.db` has is added. This
+   prints the statements (the keys in them are still wrapped by a master key);
+   run them with `psql` on the scratch database:
+
+   ```sh
+   sqlite3 scratch/org.db "SELECT 'INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES ('
+     || id || ', decode(''' || hex(wrapped) || ''', ''hex''), ''' || master_id || ''', '
+     || created || ') ON CONFLICT (id) DO UPDATE SET wrapped = excluded.wrapped,
+     master_id = excluded.master_id, created = excluded.created;' FROM enc_keys"
+   ```
+
+   The new generation of an earlier version must be among them: its files can be
+   read with that key alone. Only for a run of 0.0.11-beta.16 with
+   `--new-data-key`, keep the row that PostgreSQL has for the generation it
+   printed: add `WHERE id <> <that number>` at the end of the query.
+4. Still in the scratch database, list the pictures made from files, which an
+   export leaves out:
+
+   ```sql
+   INSERT INTO files (id, name, state, created, sha256)
+   SELECT 'recover-' || k, k, 'attached', 0, k
+   FROM (SELECT thumb_key AS k FROM file_thumbs
+         UNION SELECT blob_key FROM file_previews
+         UNION SELECT sha256 FROM preview_images) AS derived;
+   ```
+
+5. Run `parla-server export recovered` with the scratch configuration.
+   `recovered/blobs/` now holds the affected files in the clear, each named by
+   its SHA-256. `missing_blobs` counts the others. Those should be the files that
+   the real server reads. If `recovered/blobs/` has far fewer files than the old
+   command printed as `blobs encrypted`, a key of `org.db` may be missing in the
+   scratch database: go back to step 3 and delete nothing.
+6. Copy each of them to `files/blobs/<first two characters>/<name>` in the real
+   data directory, owned by the user of the server. Set `DATA_DIR` to the
+   `data_dir` of the real configuration first:
+
+   ```sh
+   DATA_DIR=/path/to/the/real/data_dir
+   for f in recovered/blobs/*; do
+     n=$(basename "$f"); d="$DATA_DIR/files/blobs/$(printf %.2s "$n")"
+     install -d -m 700 "$d" && install -m 600 "$f" "$d/$n"
+   done
+   ```
+
+7. With the real configuration, the old master key still in
+   `encryption.previous_master_keys`, run `parla-server admin rotate-key`. It
+   encrypts the files with the keys in PostgreSQL. Then take the old master key
+   out of the configuration, start the server and open a few of the files.
+8. Authenticator-app secrets are not in an export. Run
+   `parla-server admin reset-second-factor <login>` for each person whose code
+   is refused; it also ends their sessions, and they set the app up again.
+9. When the server runs without the old master key and the files open, delete
+   `recovered`, the scratch database and the scratch directory: they hold files
+   in the clear. Move `org.db` to a backup, and keep the old master key with it
+   and with every database backup from before step 1: they cannot be read
+   without it. What the old command wrote stays in `files/blobs` as files that
+   nothing reads.
 
 ## Calls
 
@@ -1256,10 +1387,22 @@ administrative changes, the actor is the person, or the app when it was a bot.
 | `member.role_changed` | A role in the workspace changes | `member` | `old_role`, `new_role` |
 | `workspace.ownership_transferred` | Another person becomes the primary owner | `member`, the new owner | |
 | `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
+| `member.guest_expiry_changed` | The end date of a guest is set, moved or removed | `member` | |
+| `member.guest_kind_changed` | A guest is limited to one conversation, or no longer | `member` | `old_kind`, `new_kind` (`single`, `multi`) |
+| `workspace.created` | A workspace is created | `workspace` | |
+| `workspace.deleted`, `workspace.restored` | It is deleted, or brought back within its grace period | `workspace` | |
+| `workspace.purged` | Its grace period is over and its data is gone (actor: the system) | `workspace` | |
+| `conversation.created` | A channel is created, public or private | `conversation` | `kind` (`channel`, `private`) |
+| `conversation.renamed` | Its name changes | `conversation` | |
+| `conversation.archived`, `conversation.unarchived` | It is archived or opened again | `conversation` | |
+| `conversation.converted` | A channel becomes private or public, or a group conversation a private channel | `conversation` | `old_kind`, `new_kind` |
+| `conversation.deleted` | It is deleted | `conversation` | `kind` |
+| `invite.created` | An invite link is made or an invite is mailed | `invite` | `role` |
+| `invite.resent`, `invite.revoked` | It is sent again with a new link, or withdrawn | `invite` | |
+| `invite.accepted` | A person joins with it | `invite` | |
+| `invite_request.approved`, `invite_request.denied` | A member's request to invite someone is decided | `invite_request` | `invite`, the one an approval made |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
-| `workspace.deleted`, `workspace.restored` | The command line deletes a workspace or brings it back | `workspace` | |
-| `invite.created` | The command line makes an invite | `invite` | `role` |
 | `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
 | `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
 
@@ -1269,14 +1412,36 @@ administrative changes, the actor is the person, or the app when it was a bot.
   change gives one record, stored with it. `list-users`, `test-mail` and a
   command that changes nothing give none, but each `rotate-key` gives one. An
   invite's link, token and address, and the keys, are never in a record.
+  `create-owner` also gives the `member.joined` of the new owner and, on a new
+  server, the `conversation.created` of the first channel; the actor of both is
+  that owner.
+- `encryption.key_rotated` is stored with the new keys, before the command seals
+  old secrets and encrypts old files. It says nothing about a later failure of
+  that step: check the exit status of the command, and run it again.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
-- These records carry no source address and no device.
+- The person who creates a channel becomes its first manager. That has no record
+  of its own: the actor of `conversation.created` is that manager. Starting a
+  direct or group conversation gives no record.
+- A channel a workflow creates has the owner of the workflow as its actor, and
+  neither an address nor a device: the workflow runs later, without a request.
+- The built-in commands `rename` and `archive` give the same records as the
+  settings of the channel, also when they are refused.
+- The first workspace of a server has no `workspace.created`: `setup.completed`
+  names it.
+- No record holds a name, an invite link, the email address of an invite or the
+  end date of a guest.
+- A record has the caller's device or token id and their full source address,
+  unless `actions.source_address` is off. A page opened without a token, such as
+  an invite link, gives no device; housekeeping gives neither. The address is
+  personal data: what is said of it [below](#sign-in-and-token-records) holds here
+  too.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: imports, and workspaces deleted or restored and invites made
-  through the API.
+- Not recorded yet: apps (creation, approval, installation, scopes, secrets,
+  requests for one and the access members grant them), bots and their tokens,
+  webhooks and event subscriptions; and imports.
 
 ### Retention runs
 
@@ -1306,7 +1471,8 @@ owner).
   said of it [below](#sign-in-and-token-records) holds here too.
 - The target and the conversation are named only when they exist in a workspace
   the caller is in, and their ids have the server's form. Otherwise the target
-  id is `unknown`; a workspace the caller is not in is left out too.
+  id is `unknown`; a workspace the caller is not in is left out too. What the
+  request would have created has no id yet, so its target is `unknown` as well.
 - A refused settings request gives one record. It names the setting when it asked
   to change one, and has the count `settings` when it asked for more. A request
   with more than 128 settings gives a record with neither.
@@ -1353,7 +1519,8 @@ owner).
 - `devices` counts the signed-in devices that ended, not browser sessions or
   tokens.
 - `account.created` has the `method` the person signs in with. By a method an
-  extension adds, it has no address; the `sign_in.completed` that follows does.
+  extension adds, neither it nor its `member.joined` has an address; the
+  `sign_in.completed` that follows does.
 - A passkey is never named: neither its id nor the name the person gave it.
 - A request that changed nothing gives none, such as signing out a device that
   was signed out already. A wrong current password or code gives none either;

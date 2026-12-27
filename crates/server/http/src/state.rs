@@ -136,16 +136,12 @@ impl AppState {
             && let Some(master) = config.encryption.master_key.clone()
         {
             let previous = config.encryption.previous_master_keys.clone();
-            let provider = match (&config.storage.backend, &config.storage.postgres) {
-                (store::StorageBackend::Postgres, Some(pg)) => {
-                    crate::crypt::MasterKeyProvider::open_pg(pg.clone(), master, previous)?
-                }
-                _ => crate::crypt::MasterKeyProvider::open(
-                    config.data_dir.join("org.db"),
-                    master,
-                    previous,
-                )?,
-            };
+            let provider = crate::crypt::MasterKeyProvider::open_configured(
+                &config.storage,
+                &config.data_dir,
+                master,
+                previous,
+            )?;
             parts.keys = Some(Arc::new(provider));
         }
         let crypto = parts
@@ -500,6 +496,35 @@ impl AppState {
         F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
     {
         self.commit_from(org, None, f).await
+    }
+
+    /// [`commit`](Self::commit) of an administrative change by `auth`: its
+    /// records say where the request came from.
+    pub async fn commit_by<T, F>(
+        &self,
+        auth: &crate::http::extract::Authed,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit_as(&auth.org, auth.source(), f).await
+    }
+
+    /// [`commit_by`](Self::commit_by) for a request with no bearer token.
+    pub async fn commit_as<T, F>(
+        &self,
+        org: &OrgContext<dyn Storage>,
+        source: store::RecordSource,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit(org, move |s| store::with_source(source, || f(s)))
+            .await
     }
 
     /// [`commit`](Self::commit) against a storage handle other than the

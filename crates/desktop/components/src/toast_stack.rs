@@ -559,7 +559,7 @@ impl Render for ToastStack {
             let icon = s.toast.icon.unwrap_or(icon);
             let mut body = div().flex().flex_col().flex_1().min_w_0().child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .font_weight(metrics::font_weight_bold())
                     .child(s.title.clone()),
             );
             if let Some(d) = &s.detail {
@@ -631,7 +631,7 @@ impl Render for ToastStack {
                             .rounded(metrics::RADIUS_SM)
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text_accent)
                             .child(label)
                     };
@@ -689,7 +689,7 @@ impl Render for ToastStack {
                     .border_1()
                     .border_color(tokens.border_subtle)
                     .shadow_lg()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(
                         div()

@@ -19,13 +19,15 @@ use axum::middleware::Next;
 use axum::response::Response;
 use futures_util::StreamExt;
 use futures_util::stream::poll_fn;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::extract::Caller;
 use crate::ops::log::Level;
 use crate::state::AppState;
-use crate::store::{AdminRequest, AskedSettings, RefusedCaller, known, sql};
+use crate::store::{
+    AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing, known, sql,
+};
 
 /// How long to wait for the rest of a body the handler did not read.
 const BODY_WAIT: Duration = Duration::from_secs(5);
@@ -121,6 +123,16 @@ enum Kind {
     OrgSettings,
     /// A change to the security of someone's account: the action it records.
     Account(&'static str),
+    NewConversation,
+    Conversation,
+    ConversationDeletion,
+    /// A built-in command; only `rename` and `archive` record something.
+    Command,
+    NewInvite,
+    /// The action it records and the kind of the thing it makes.
+    New(&'static str, &'static str),
+    /// The same for what it does to a thing that is there.
+    Thing(&'static str, &'static str),
 }
 
 impl Kind {
@@ -148,6 +160,39 @@ impl Kind {
                 "/v1/workspaces/{w}/admin/members/{u}/reset-second-factor"
                 | "/v1/admin/accounts/{u}/reset-second-factor",
             ) => Self::Account("second_factor.reset"),
+            _ => return Self::of_thing(method, route),
+        })
+    }
+
+    /// [`of`](Self::of) for what a workspace has, and the workspace itself.
+    fn of_thing(method: &str, route: &str) -> Option<Self> {
+        let path = match route {
+            "/v1/admin/invites/{id}/resend" => "/admin/invites/{id}/resend",
+            "/v1/admin/workspaces" if method == "POST" => {
+                return Some(Self::New("workspace.created", "workspace"));
+            }
+            "/v1/admin/workspaces/{w}" if method == "DELETE" => {
+                return Some(Self::Thing("workspace.deleted", "workspace"));
+            }
+            "/v1/admin/workspaces/{w}/restore" => {
+                return Some(Self::Thing("workspace.restored", "workspace"));
+            }
+            _ => route.strip_prefix("/v1/workspaces/{w}")?,
+        };
+        Some(match (method, path) {
+            ("POST", "/conversations") => Self::NewConversation,
+            ("PATCH", "/conversations/{c}") => Self::Conversation,
+            ("DELETE", "/conversations/{c}") => Self::ConversationDeletion,
+            ("POST", "/commands/{name}/invoke") => Self::Command,
+            ("POST", "/admin/invites") => Self::NewInvite,
+            ("DELETE", "/admin/invites/{id}") => Self::Thing("invite.revoked", "invite"),
+            ("POST", "/admin/invites/{id}/resend") => Self::Thing("invite.resent", "invite"),
+            ("POST", "/invite-requests/{id}/approve") => {
+                Self::Thing("invite_request.approved", "invite_request")
+            }
+            ("POST", "/invite-requests/{id}/deny") => {
+                Self::Thing("invite_request.denied", "invite_request")
+            }
             _ => return None,
         })
     }
@@ -160,16 +205,40 @@ impl Kind {
                 | Self::Transfer
                 | Self::WorkspaceSettings
                 | Self::OrgSettings
+                | Self::NewConversation
+                | Self::Conversation
+                | Self::Command
+                | Self::NewInvite
         )
     }
 
     /// What was asked for; nothing when the body does not say. It keeps ids,
     /// role names, setting names and digests, nothing else the caller sent.
     fn requests(self, param: impl Fn(&str) -> String, body: &Value) -> Vec<AdminRequest> {
+        let command = param("name").to_lowercase();
         let param = |key: &str| known(&param(key));
         let text = |key: &str| body[key].as_str().map(known);
         let asked = || AskedSettings::of(body);
         let (ws, user) = (param("w"), param("u"));
+        let thing = |action: &'static str, kind: &'static str| Thing {
+            action,
+            kind,
+            // These say no workspace, or one the caller has just left.
+            ws: (!matches!(action, "workspace.created" | "workspace.restored"))
+                .then(|| param("w"))
+                .filter(|w| w != "unknown"),
+            id: Some(param(if kind == "workspace" { "w" } else { "id" })),
+            word: None,
+        };
+        let new = |action, kind, word| Thing {
+            id: None,
+            word,
+            ..thing(action, kind)
+        };
+        let word = |key: &str, or: &str, all: &[&str]| {
+            let word = text(key).unwrap_or_else(|| or.to_owned());
+            all.contains(&word.as_str()).then_some(word)
+        };
         match self {
             Self::Member => {
                 let role = text("role").map(|role| AdminRequest::Role {
@@ -185,7 +254,17 @@ impl Kind {
                             user,
                             deactivated,
                         });
-                role.into_iter().chain(active).collect()
+                let guest = AdminRequest::Guest {
+                    ws: param("w"),
+                    user: param("u"),
+                    expires: body.get("guest_expires").map(Value::as_u64),
+                    kind: text("guest_kind"),
+                };
+                let guest = body
+                    .get("guest_expires")
+                    .or(body.get("guest_kind"))
+                    .map(|_| guest);
+                role.into_iter().chain(active).chain(guest).collect()
             }
             Self::ConversationRole => text("role")
                 .map(|role| AdminRequest::ConversationRole {
@@ -210,7 +289,42 @@ impl Kind {
             Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, asked: asked() }],
             Self::OrgSettings => vec![AdminRequest::OrgSettings { asked: asked() }],
             Self::Account(action) => vec![AdminRequest::Account { action, ws, user }],
+            Self::Conversation | Self::ConversationDeletion => vec![AdminRequest::Conversation {
+                ws,
+                conversation: param("c"),
+                asked: matches!(self, Self::Conversation).then(|| AskedConversation::of(body)),
+            }],
+            Self::Command => asked_by_command(&command, body["text"].as_str().unwrap_or_default())
+                .map(|change| AdminRequest::Conversation {
+                    ws,
+                    conversation: text("conversation").unwrap_or_else(|| known("")),
+                    asked: Some(AskedConversation::of(&change)),
+                })
+                .into_iter()
+                .collect(),
+            Self::NewConversation => word("kind", "channel", &["channel", "private"])
+                .map(|k| new("conversation.created", "conversation", Some(("kind", k))))
+                .map(AdminRequest::Thing)
+                .into_iter()
+                .collect(),
+            Self::NewInvite => word("role", "member", &["member", "admin", "guest"])
+                .map(|r| new("invite.created", "invite", Some(("role", r))))
+                .map(AdminRequest::Thing)
+                .into_iter()
+                .collect(),
+            Self::New(action, kind) => vec![AdminRequest::Thing(new(action, kind, None))],
+            Self::Thing(action, kind) => vec![AdminRequest::Thing(thing(action, kind))],
         }
+    }
+}
+
+/// The change of a conversation the built-in command `name` asks for, as the
+/// body of the request for it; `None` for one that records nothing.
+fn asked_by_command(name: &str, text: &str) -> Option<Value> {
+    match name {
+        "rename" => Some(json!({ "name": text.trim().trim_start_matches('#') })),
+        "archive" => Some(json!({ "is_archived": true })),
+        _ => None,
     }
 }
 
