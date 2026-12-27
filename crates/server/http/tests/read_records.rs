@@ -447,9 +447,7 @@ async fn a_bot_is_an_app_in_the_records() {
     b.content_resp(&f.id, "", &[]).await.expect(200);
     let list = new_list(&b, "L", json!([{ "name": "Title", "type": "text" }])).await;
     let list = list["id"].as_str().unwrap().to_owned();
-    b.wget(&format!("/lists/{list}/rows.csv"))
-        .await
-        .expect(200);
+    b.wget(&format!("/lists/{list}/rows.csv")).await.expect(200);
     let app = Actor::App(bot);
     for name in ["file.downloaded", "token.used", "list.csv_downloaded"] {
         let got = wait_for(&srv, name, 1).await;
@@ -473,13 +471,7 @@ async fn a_refused_download_of_no_file_holds_none_of_the_typed_text() {
     .await;
     // Written in order: this one comes after any the request above made.
     a.content_resp("another_word", "", &[]).await.expect(404);
-    for _ in 0..400 {
-        let got = named(&srv, "file.downloaded");
-        if got.last().is_some_and(|r| r.action.workspace.is_some()) && got.len() > 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    wait_for(&srv, "file.downloaded", 3).await;
     let got = format!("{:?}", named(&srv, "file.downloaded"));
     for typed in ["hunter_two", "open_sesame", "another_word"] {
         assert!(!got.contains(typed), "{got}");

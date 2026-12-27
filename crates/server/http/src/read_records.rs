@@ -412,5 +412,4 @@ mod tests {
         assert!(lock(&log.tokens.0).is_empty());
         drop(release);
     }
-
 }
