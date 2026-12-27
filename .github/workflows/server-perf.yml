@@ -8,9 +8,6 @@ on:
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:
-  # Temporary, to run it before it is on main.
-  push:
-    branches: [fix/par-401-server-perf]
 
 env:
   MISE_AUTO_INSTALL: "false"
