@@ -1591,6 +1591,8 @@ fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Works
     let caps = domain::Capabilities {
         conversation_lookup: true,
         files: true,
+        forward: true,
+        bookmarks: true,
         ..Default::default()
     };
     let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
@@ -1999,4 +2001,57 @@ async fn leaving_or_archiving_a_channel_keeps_its_popout(cx: &mut TestAppContext
     for target in [&left, &archived] {
         assert!(cx.update(|cx| parla::popout::find(target, cx).is_some()));
     }
+}
+
+#[gpui::test]
+async fn a_popout_with_the_forward_dialog_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        cx.update(|cx| {
+            h.update(cx, |v, window, cx| {
+                let id = domain::MessageId {
+                    conversation: cid("C2"),
+                    ts: domain::MessageTs("1.000000".into()),
+                };
+                v.timeline().unwrap().update(cx, |t, cx| {
+                    t.run_action(components::MessageAction::Forward, id, window, cx)
+                });
+            })
+        })
+        .unwrap();
+        settle(cx);
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let dialog = v.forward_dialog().expect("the dialog opens").clone();
+                dialog.update(cx, |d, cx| d.set_note("fyi", cx));
+            })
+        })
+        .unwrap();
+    });
+    let open = cx.update(|cx| handle.update(cx, |v, _, _| v.forward_dialog().is_some()));
+    assert!(open.unwrap());
+}
+
+#[gpui::test]
+async fn a_popout_with_the_link_editor_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        with_composer(cx, h, |c, _, cx| {
+            c.apply_format(components::format_toolbar::Format::Link, cx)
+        });
+        settle(cx);
+        assert!(with_composer(cx, h, |c, _, _| c.link_prompt_open()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c.link_prompt_open()));
+}
+
+#[gpui::test]
+async fn a_popout_with_the_bookmark_form_open_keeps_the_channel(cx: &mut TestAppContext) {
+    let (_handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let bar = v.bookmarks().expect("the bar");
+                bar.update(cx, |b, cx| b.toggle_add(cx));
+            })
+        })
+        .unwrap();
+    });
 }

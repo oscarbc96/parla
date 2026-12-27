@@ -986,6 +986,48 @@ mod tests {
         s.stage_files(cid("C1"), None, vec![p], cx);
     }
 
+    fn snippet() -> components::NewSnippet {
+        components::NewSnippet {
+            name: "a.txt".into(),
+            language: "text".into(),
+            text: "one\ntwo\n".into(),
+            as_file: false,
+        }
+    }
+
+    /// The composer let go of the text before the temp file exists.
+    #[gpui::test]
+    async fn a_snippet_being_written_counts_as_staged(cx: &mut TestAppContext) {
+        let (_p, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        session.update(cx, |s, cx| {
+            s.set_upload_dir(dir.path().into());
+            s.stage_snippet(cid("C1"), None, snippet(), cx);
+            assert!(s.has_staged_for(&cid("C1")));
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            assert_eq!(s.files.staged.len(), 1);
+            let id = s.files.staged[0].id;
+            s.cancel_staged_file(id, cx);
+            assert!(!s.has_staged_for(&cid("C1")), "the write is over");
+        });
+    }
+
+    #[gpui::test]
+    async fn a_snippet_that_cannot_be_written_stops_counting(cx: &mut TestAppContext) {
+        let (_p, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let not_a_dir = dir.path().join("file");
+        std::fs::write(&not_a_dir, b"x").unwrap();
+        session.update(cx, |s, cx| {
+            s.set_upload_dir(not_a_dir);
+            s.stage_snippet(cid("C1"), None, snippet(), cx);
+        });
+        cx.run_until_parked();
+        session.read_with(cx, |s, _| assert!(!s.has_staged_for(&cid("C1"))));
+    }
+
     /// A result of an attempt that was replaced (cancel, then Retry) says nothing about the
     /// attempt in flight: it must not flip the chips to failed.
     #[gpui::test]

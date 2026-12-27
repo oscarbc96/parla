@@ -277,6 +277,14 @@ impl PopoutView {
         self.delete_confirm.as_ref()
     }
 
+    #[doc(hidden)]
+    pub fn bookmarks(&self) -> Option<Entity<BookmarksBar<WorkspaceSession>>> {
+        match &self.kind {
+            PopoutKind::Conversation { bookmarks, .. } => bookmarks.clone(),
+            PopoutKind::Thread { .. } => None,
+        }
+    }
+
     pub fn timeline(&self) -> Option<Entity<Timeline<WorkspaceSession>>> {
         match &self.kind {
             PopoutKind::Conversation { timeline, .. } => Some(timeline.clone()),
