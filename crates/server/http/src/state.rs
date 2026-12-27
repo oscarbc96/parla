@@ -276,6 +276,7 @@ impl AppState {
         let people = People::new(presence);
         let auth = Arc::new(crate::auth::Auth::new(config.auth.clone(), clock.clone()));
         auth.set_resolver(resolver.clone());
+        auth.set_observers(observers.clone());
         let smtp = config.mail.clone().map(|m| {
             let mailer = Arc::new(crate::auth::smtp::SmtpMailer::new(m, clock.clone()));
             auth.set_mailer(mailer.clone());

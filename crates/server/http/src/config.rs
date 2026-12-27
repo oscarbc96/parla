@@ -208,8 +208,9 @@ impl Config {
             .map_or_else(|| "unknown".to_owned(), client_key)
     }
 
-    /// The address a request came from, as [`client_addr`](Self::client_addr)
-    /// finds it but not folded to a network: what a record keeps.
+    /// The full address [`client_addr`](Self::client_addr) makes its key
+    /// from, IPv4-mapped IPv6 as IPv4: what a record keeps. `None` when the
+    /// peer is not known.
     pub fn client_ip(
         &self,
         peer: Option<std::net::IpAddr>,
@@ -233,7 +234,7 @@ impl Config {
                 }
             }
         }
-        Some(ip)
+        Some(ip.to_canonical())
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.
@@ -359,5 +360,20 @@ mod cidr_tests {
             "9.9.9.9"
         );
         assert_eq!(cfg.client_addr(peer, None), "10.0.0.5");
+    }
+
+    #[test]
+    fn the_full_address_and_the_throttle_key_come_from_the_same_hop() {
+        let mut cfg = Config::new("http://x", "/tmp");
+        cfg.trusted_proxies = vec![Cidr::parse("10.0.0.0/8").unwrap()];
+        let peer = Some("10.0.0.5".parse().unwrap());
+        let hops = Some("1.1.1.1, 2001:db8:1:2::9, 10.1.1.1");
+        let ip = "2001:db8:1:2::9".parse().unwrap();
+        assert_eq!(cfg.client_ip(peer, hops), Some(ip));
+        assert_eq!(cfg.client_addr(peer, hops), client_key(ip));
+        let direct = Some("9.9.9.9".parse().unwrap());
+        assert_eq!(cfg.client_ip(direct, hops), direct);
+        assert_eq!(cfg.client_ip(None, hops), None);
+        assert_eq!(cfg.client_addr(None, hops), "unknown");
     }
 }

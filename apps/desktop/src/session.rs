@@ -2440,11 +2440,26 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Open, cx);
+    }
+
+    /// `open` for the conversation shown when Parla last quit: not the user's
+    /// doing, so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Reopen, cx);
+    }
+
+    fn open_with(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
         self.persist_opened(&c, cx);
-        self.apply(Input::Open(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 

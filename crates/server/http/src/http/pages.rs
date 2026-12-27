@@ -14,8 +14,8 @@ use protocol::{ConversationKind, CreateConversation};
 use serde::{Deserialize, Serialize};
 
 use super::auth::{
-    Addr, Form, FormMap, check_second_factor, close_devices, fail_account, fail_address, locked,
-    may_admin, valid_email,
+    Addr, ClientIp, Form, FormMap, check_second_factor, close_devices, fail_account, fail_address,
+    fail_sign_in, locked, may_admin, valid_email,
 };
 use super::extract::{Org, OrgOnly, P, Q};
 use super::pages_ui::{self as ui, AccountValues, Ctx, SetupValues};
@@ -23,7 +23,10 @@ use crate::auth::oauth::{challenge_wellformed, grant_scope, redirect_allowed, wi
 use crate::auth::password;
 use crate::auth::tokens::{ct_eq_str, random_digits, random_token, sha256_hex};
 use crate::state::AppState;
-use crate::store::{NewCode, NewUser, StoreError, WebSession, sql};
+use crate::store::{
+    NewCode, NewUser, NewWebSession, StoreError, WebSession, first_factor_passed,
+    sign_in_completed, sign_in_failed, sql,
+};
 
 const COOKIE: &str = "parla_sid";
 const SEC: u64 = 1_000_000;
@@ -293,6 +296,16 @@ pub(super) async fn guard(
     }
 }
 
+/// How a browser session came to be.
+pub(super) enum Entry<'a> {
+    /// A sign-in with this method from this address: it is recorded.
+    SignIn(&'a str, Option<std::net::IpAddr>),
+    /// A one-use link of a signed-in session.
+    Link,
+    /// Nobody is signed in.
+    Anonymous,
+}
+
 /// Replaces the session by a new one (a new cookie value) after a change of
 /// who is signed in, so an old cookie never gains rights.
 pub(super) async fn rotate(
@@ -302,7 +315,7 @@ pub(super) async fn rotate(
     user: Option<&str>,
     stage: &str,
     authz: Option<&str>,
-    method: Option<&str>,
+    entry: Entry<'_>,
 ) -> Result<(HeaderValue, String), Response> {
     let (value, csrf) = (random_token(32), random_token(24));
     let hash = sha256_hex(&value);
@@ -324,16 +337,35 @@ pub(super) async fn rotate(
     };
     let expires = st.auth.now_us() + ttl * SEC;
     let (o, h, c) = (old.to_owned(), hash, csrf.clone());
-    let m = method.map(str::to_owned);
+    let (m, record) = match (entry, user) {
+        (Entry::SignIn(m, ip), Some(u)) => {
+            let record = if stage == "mfa" {
+                first_factor_passed(u, m, ip)
+            } else {
+                sign_in_completed(u, m, ip)
+            };
+            (Some(m.to_owned()), Some(record))
+        }
+        (Entry::SignIn(m, _), None) => (Some(m.to_owned()), None),
+        (Entry::Link, _) => (Some("link".to_owned()), None),
+        (Entry::Anonymous, _) => (None, None),
+    };
     let (u, stg, a) = (
         user.map(str::to_owned),
         stage.to_owned(),
         authz.map(str::to_owned),
     );
-    st.read(org, move |s| {
-        sql(s).web_session_delete(&o)?;
-        sql(s).web_session_new(&h, &c, a.as_deref(), expires, None)?;
-        sql(s).web_session_update(&h, u.as_deref(), &stg, a.as_deref(), m.as_deref(), expires)
+    st.commit(org, move |s| {
+        let new = NewWebSession {
+            id_hash: &h,
+            csrf: &c,
+            user: u.as_deref(),
+            stage: &stg,
+            authz: a.as_deref(),
+            extra: m.as_deref(),
+            expires,
+        };
+        sql(s).web_session_replace(&o, &new, record)
     })
     .await
     .map_err(|_| server_error())?;
@@ -844,7 +876,7 @@ pub async fn signin(
                 Some(&user_id),
                 stage,
                 Some(&authz),
-                Some("password"),
+                Entry::SignIn("password", addr.ip),
             )
             .await
             {
@@ -866,18 +898,15 @@ pub async fn signin(
             }
         }
         parla_server_ext::SignIn::Rejected { user_id } => {
-            let (free_acct, free_addr) = (
-                st.auth.cfg.throttle.free_account,
-                st.auth.cfg.throttle.free_address,
-            );
-            st.auth
-                .in_org(&org)
-                .throttle_fail_many(&[
-                    (key.clone(), free_acct),
-                    (format!("addr:{addr}"), free_addr),
-                    (uid_key.clone(), free_acct),
-                ])
-                .await;
+            let record =
+                sign_in_failed(user_id.as_deref(), "password", "wrong_credentials", addr.ip);
+            fail_sign_in(
+                &st,
+                &org,
+                vec![key, format!("addr:{addr}"), uid_key],
+                Some(record),
+            )
+            .await;
             st.auth.log(
                 "sign_in_failed",
                 &[("user", user_id.as_deref().unwrap_or("-"))],
@@ -924,9 +953,14 @@ pub async fn signin_code(
         .read(&org, move |s| check_second_factor(s, &u, &code, now))
         .await
         .unwrap_or(false);
+    let method = format!(
+        "{}+second_factor",
+        sess.s.extra.as_deref().unwrap_or("password")
+    );
     if !ok {
-        fail_account(&st, &org, &key).await;
-        fail_address(&st, &org, &addr).await;
+        let record = sign_in_failed(Some(&user), &method, "wrong_code", addr.ip);
+        let keys = vec![key.clone(), format!("addr:{addr}")];
+        fail_sign_in(&st, &org, keys, Some(record)).await;
         st.auth.log("second_factor_failed", &[("user", &user)]);
         if st.auth.in_org(&org).throttle_fails(&key).await >= 5 {
             // Too many guesses: the half-signed-in session is burnt and the
@@ -957,10 +991,7 @@ pub async fn signin_code(
         Some(&user),
         "full",
         Some(&authz),
-        Some(&format!(
-            "{}+second_factor",
-            sess.s.extra.as_deref().unwrap_or("password")
-        )),
+        Entry::SignIn(&method, addr.ip),
     )
     .await
     {
@@ -997,6 +1028,7 @@ pub async fn continue_get(
 pub async fn continue_post(
     State(st): State<Arc<AppState>>,
     OrgOnly(org): OrgOnly,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Form(f): Form<FormMap>,
 ) -> Response {
@@ -1107,7 +1139,7 @@ pub async fn continue_post(
             );
             let method = sess.s.extra.clone().unwrap_or_default();
             let put = st
-                .read(&org, move |s| {
+                .commit(&org, move |s| {
                     sql(s).put_code(&NewCode {
                         hash: &h,
                         user: &u,
@@ -1118,6 +1150,7 @@ pub async fn continue_post(
                         expires,
                         method: &method,
                         user_scopes: &a2.user_scopes,
+                        source_ip: ip,
                     })
                 })
                 .await;
@@ -1166,7 +1199,17 @@ pub async fn continue_post(
         }
         "switch" => {
             let a = serde_json::to_string(&authz).expect("serialisable");
-            match rotate(&st, &org, &sess.hash, None, "anon", Some(&a), None).await {
+            match rotate(
+                &st,
+                &org,
+                &sess.hash,
+                None,
+                "anon",
+                Some(&a),
+                Entry::Anonymous,
+            )
+            .await
+            {
                 Ok((cookie, csrf)) => respond(
                     StatusCode::OK,
                     ui::sign_in(&fl.ctx(), &csrf, None, ""),
@@ -1952,8 +1995,18 @@ pub async fn signin_email(
         .read(&org, move |s| sql(s).auth_token_take(&h, "signin_code"))
         .await;
     let Ok(Some((Some(user_id), _))) = taken else {
-        fail_account(&st, &org, &guess_key).await;
-        fail_address(&st, &org, &addr).await;
+        // Looked up for every address typed, so a known and an unknown one
+        // cost the same.
+        let e = email.clone();
+        let user = st
+            .read(&org, move |s| sql(s).find_signin_user(&e))
+            .await
+            .ok()
+            .flatten()
+            .map(|u| u.id);
+        let record = sign_in_failed(user.as_deref(), "email_code", "wrong_code", addr.ip);
+        let keys = vec![guess_key.clone(), format!("addr:{addr}")];
+        fail_sign_in(&st, &org, keys, Some(record)).await;
         if st.auth.in_org(&org).throttle_fails(&guess_key).await >= EMAIL_CODE_GUESSES {
             let e = email.clone();
             let _ = st
@@ -1997,7 +2050,7 @@ pub async fn signin_email(
         Some(&user_id),
         stage,
         Some(&authz),
-        Some("email_code"),
+        Entry::SignIn("email_code", addr.ip),
     )
     .await
     {

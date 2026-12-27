@@ -3,13 +3,18 @@
 //! throttle counters. Every row has an expiry; the hourly housekeeping job
 //! calls [`SqliteStorage::auth_state_purge`]. Tables are bounded: challenges
 //! by a cap per kind, throttle rows by the configured cap (and twice that
-//! while entries are locked).
+//! while entries are locked), the counts of refused attempts by the same cap
+//! (see [`sign_in_records`](super::sign_in_records)).
+
+use parla_server_ext::NewAction;
 
 use crate::db::{OptionalExtension, params};
 
 use super::error::Result;
 use super::ops::{i, u};
+use super::sign_in_records;
 use super::sqlite::SqliteStorage;
+use super::types::Committed;
 
 const SEC: u64 = 1_000_000;
 /// A reserved attempt that never reports a failure stops counting after this.
@@ -285,12 +290,15 @@ impl SqliteStorage {
     /// Checks every `(key, free)` and, when none is locked, charges a
     /// provisional attempt to each, in one transaction. `Some(seconds)` is
     /// the longest lock-out (nothing is charged then).
+    ///
+    /// A refusal is counted against its address (the `addr:` keys), and an
+    /// attempt let through records what was refused from there before it.
     pub fn throttle_reserve(
         &self,
         lim: &ThrottleLimits,
         keys: &[(String, u32)],
         now: u64,
-    ) -> Result<Option<u64>> {
+    ) -> Result<Committed<Option<u64>>> {
         self.write(|t| {
             let mut worst: Option<u64> = None;
             for (k, _) in keys {
@@ -298,15 +306,21 @@ impl SqliteStorage {
                     worst = Some(worst.map_or(s, |w| w.max(s)));
                 }
             }
+            let addresses = keys.iter().filter(|(k, _)| k.starts_with("addr:"));
             if worst.is_some() {
+                for (k, _) in addresses {
+                    sign_in_records::count_refused(t, k, lim.cap)?;
+                }
                 return Ok(worst);
+            }
+            for (k, _) in addresses {
+                sign_in_records::summarise_refused(t, k)?;
             }
             for (k, free) in keys {
                 charge(t.conn, lim, k, now, *free, true)?;
             }
             Ok(None)
         })
-        .map(|c| c.value)
     }
 
     /// Records a failure; after `free` of them the delay starts and doubles.
@@ -322,20 +336,24 @@ impl SqliteStorage {
     }
 
     /// [`throttle_fail`](Self::throttle_fail) for several keys in one
-    /// transaction (so a request costs one write however many keys it has).
+    /// transaction (so a request costs one write however many keys it has),
+    /// with the record of the failure.
     pub fn throttle_fail_many(
         &self,
         lim: &ThrottleLimits,
         keys: &[(String, u32)],
         now: u64,
-    ) -> Result<()> {
+        record: Option<NewAction>,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             for (k, free) in keys {
                 charge(t.conn, lim, k, now, *free, false)?;
             }
+            if let Some(a) = record {
+                t.record(a)?;
+            }
             Ok(())
         })
-        .map(|c| c.value)
     }
 
     /// Failures held against `key` right now.
