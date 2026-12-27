@@ -393,10 +393,8 @@ fn a_light_and_a_dark_theme_of_one_name_are_removed_apart() {
     assert!(core.remove_theme(false, "Two".into()).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_removal_that_cannot_be_written_changes_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let (dir, core) = core();
     import(
         &core,
@@ -407,12 +405,11 @@ fn a_removal_that_cannot_be_written_changes_nothing() {
     );
     core.select_theme(false, "Sea".into()).unwrap();
     let before = (core.theme_choices(), core.theme_colors(false));
-    let themes = dir.path().join("themes");
-    let mode = |m| std::fs::set_permissions(&themes, std::fs::Permissions::from_mode(m)).unwrap();
-    mode(0o500);
-    let removed = core.remove_theme(false, "Sea".into());
-    mode(0o700);
-    assert!(removed.is_err());
+    // A directory where the rewrite puts its temporary file.
+    for entry in std::fs::read_dir(dir.path().join("themes")).unwrap() {
+        std::fs::create_dir(entry.unwrap().path().with_extension("part")).unwrap();
+    }
+    assert!(core.remove_theme(false, "Sea".into()).is_err());
     assert_eq!((core.theme_choices(), core.theme_colors(false)), before);
 }
 
