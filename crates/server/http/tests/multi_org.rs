@@ -107,8 +107,10 @@ struct World {
     a: Site,
     b: Site,
     state: Arc<AppState>,
+    watcher: Arc<crate::actions::Watcher>,
     smtp: FakeSmtp,
-    console: Arc<Mutex<Vec<String>>>,
+    /// The lines printed for the operator so far.
+    console: tokio::sync::watch::Sender<Vec<String>>,
     _dirs: Vec<tempfile::TempDir>,
     _pg: Vec<TempDb>,
 }
@@ -192,13 +194,15 @@ impl World {
         if let Some(s) = schedule {
             b = b.job_schedule(s);
         }
+        let watcher = Arc::new(crate::actions::Watcher::default());
+        b = b.event_observer(watcher.clone());
         let server = b.build().expect("build the server");
         let state = server.state().clone();
-        let console = Arc::new(Mutex::new(Vec::<String>::new()));
+        let console = tokio::sync::watch::Sender::new(Vec::<String>::new());
         let c = console.clone();
         state
             .auth
-            .set_console(move |l| c.lock().unwrap().push(l.to_owned()));
+            .set_console(move |l| c.send_modify(|v| v.push(l.to_owned())));
         let router = server.router();
         tokio::spawn(async move {
             let _ = axum::serve(
@@ -233,6 +237,7 @@ impl World {
             a,
             b,
             state,
+            watcher,
             smtp,
             console,
             _dirs: dirs,
@@ -240,14 +245,21 @@ impl World {
         }
     }
 
-    /// The setup token printed for `site`'s organisation.
-    fn setup_token(&self, site: &Site) -> String {
-        let lines = self.console.lock().unwrap().clone();
-        let line = lines
-            .iter()
-            .rev()
-            .find(|l| l.contains(&site.org_id))
-            .unwrap_or_else(|| panic!("no setup token printed for {}: {lines:?}", site.name));
+    /// The setup token printed for `site`'s organisation, once it is printed:
+    /// the setup page may answer first.
+    async fn setup_token(&self, site: &Site) -> String {
+        let mut console = self.console.subscribe();
+        let names = |l: &String| l.contains(&site.org_id);
+        let printed = console.wait_for(|lines| lines.iter().any(names));
+        let lines = match tokio::time::timeout(Duration::from_secs(10), printed).await {
+            Ok(lines) => lines.expect("the console is open").clone(),
+            Err(_) => panic!(
+                "no setup token printed for {}: {:?}",
+                site.name,
+                self.console.borrow()
+            ),
+        };
+        let line = lines.iter().rev().find(|l| names(l)).expect("just seen");
         line.rsplit(": ").next().unwrap().trim().to_owned()
     }
 }
@@ -353,7 +365,7 @@ async fn set_up(world: &World, site: &Site, email: &str, pw: &str) {
     // The page itself opens setup for an organisation that has no owner.
     let p = site.browser().get("/setup").await;
     assert_eq!(p.status, 200, "{}", p.body);
-    let token = world.setup_token(site);
+    let token = world.setup_token(site).await;
     assert_eq!(setup(world, site, email, pw, &token).await, 200);
 }
 
@@ -464,7 +476,7 @@ async fn setup_is_per_organisation(backend: Backend) {
     // Each organisation has its own token; A's is not B's.
     let _ = w.a.browser().get("/setup").await;
     let _ = w.b.browser().get("/setup").await;
-    let (ta, tb) = (w.setup_token(&w.a), w.setup_token(&w.b));
+    let (ta, tb) = (w.setup_token(&w.a).await, w.setup_token(&w.b).await);
     assert_ne!(ta, tb, "one token per organisation");
     assert_eq!(
         w.a.snapshot().setup_token.as_deref(),
@@ -1005,8 +1017,7 @@ macro_rules! on_both {
             }
             #[tokio::test]
             async fn postgres() {
-                if std::env::var("PARLA_TEST_POSTGRES_URL").is_err() {
-                    eprintln!("skipped: PARLA_TEST_POSTGRES_URL is not set");
+                if !common::pg::available() {
                     return;
                 }
                 super::$name(Backend::Postgres).await;
@@ -1026,11 +1037,52 @@ async fn the_configured_setup_token_claims_no_other_organisation(backend: Backen
         cfg.auth.setup_token = Some(c2);
     })
     .await;
-    assert!(until(|| w.console.lock().unwrap().len() >= 2).await);
-    let (ta, tb) = (w.setup_token(&w.a), w.setup_token(&w.b));
+    let (ta, tb) = (w.setup_token(&w.a).await, w.setup_token(&w.b).await);
     assert_ne!(ta, configured);
     assert_ne!(tb, configured);
     assert_ne!(ta, tb);
+}
+
+/// At start the server stores an organisation's token and then prints it. The
+/// setup page can answer in between: it shows as soon as the token is stored.
+async fn the_setup_page_can_answer_before_the_token_is_printed(backend: Backend) {
+    let w = World::start(backend, false, None).await;
+    let stored = Arc::new(Notify::new());
+    // Held until `hold` is dropped, by a failing test too.
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    let (console, at, held) = (w.console.clone(), stored.clone(), Mutex::new(held));
+    w.state.auth.set_console(move |l| {
+        // The start-up task stops here, with the token stored.
+        at.notify_one();
+        tokio::task::block_in_place(|| {
+            let _ = held.lock().unwrap().recv();
+        });
+        console.send_modify(|v| v.push(l.to_owned()));
+    });
+    w.state.start_background();
+    stored.notified().await;
+    let p = w.a.browser().get("/setup").await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    assert_eq!(*w.console.borrow(), Vec::<String>::new());
+    // The printing goes on only once the test looks for the token.
+    let (token, ()) = tokio::join!(w.setup_token(&w.a), async move { drop(hold) });
+    assert_eq!(w.a.snapshot().setup_token, Some(token));
+}
+
+mod the_setup_page_can_answer_before_the_token_is_printed {
+    use super::*;
+    // The held line blocks a worker thread, so there is more than one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn sqlite() {
+        super::the_setup_page_can_answer_before_the_token_is_printed(Backend::Sqlite).await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn postgres() {
+        if !common::pg::available() {
+            return;
+        }
+        super::the_setup_page_can_answer_before_the_token_is_printed(Backend::Postgres).await;
+    }
 }
 
 /// Ready organisations take turns, and a notice for one kind of job wakes
@@ -1267,6 +1319,7 @@ fn nothing() -> server_http::store::Committed<()> {
         job_armed: false,
         ended_access: vec![],
         audience: vec![],
+        actions: vec![],
     }
 }
 
@@ -1450,6 +1503,28 @@ async fn organisations_on_one_host_with_nested_paths_are_refused() {
             (Ok(_), false) => panic!("{urls:?} were accepted"),
             (Err(e), true) => panic!("{urls:?} were refused: {e}"),
         }
+    }
+}
+
+#[tokio::test]
+async fn an_action_record_names_the_organisation_it_belongs_to() {
+    use parla_server_ext::{Actor, NewAction};
+    let w = World::start(Backend::Sqlite, false, None).await;
+    let log = w.watcher.log();
+    for site in [&w.a, &w.b] {
+        let a = NewAction::new(
+            "ext.demo.done",
+            Actor::Operator,
+            "thing",
+            site.org_id.clone(),
+        );
+        log.record(&site.org_id, a).await.unwrap();
+    }
+    for site in [&w.a, &w.b] {
+        let page = log.read(&site.org_id, None, 10).await.unwrap();
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0].org, site.org_id);
+        assert_eq!(page.records[0].action.target.id, site.org_id);
     }
 }
 

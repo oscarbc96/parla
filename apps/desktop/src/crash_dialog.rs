@@ -42,10 +42,7 @@ pub fn render(
     let colors = *theme.colors();
     let tokens = parla_tokens(theme);
     let l = i18n::gpui::localizer(cx);
-    let code_font = cx
-        .try_global::<settings::SettingsStore>()
-        .map(|s| SharedString::from(s.current().buffer_font_family.clone()))
-        .unwrap_or_else(|| components::rich_text::DEFAULT_CODE_FONT.into());
+    let code_font = components::live_settings::code_font(cx);
     let CrashActions {
         open_folder,
         delete,
@@ -104,13 +101,13 @@ pub fn render(
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XL)
-                                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                .text_size(metrics::font_size_xl())
+                                .font_weight(metrics::font_weight_bold())
                                 .child(t!(l, "crash-title").into_owned()),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_size(metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(t!(l, "crash-detail").into_owned()),
                         ),
@@ -128,7 +125,7 @@ pub fn render(
                 .border_color(tokens.code_border)
                 .bg(tokens.bg_sunken)
                 .font_family(code_font)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .children(p.lines().map(|line| {
                     div()
@@ -141,7 +138,7 @@ pub fn render(
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(
                     Icon::new(IconName::Shield)

@@ -6,80 +6,9 @@ use domain::{Has, SearchQuery, SearchSort};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 use store::StoreError;
+use store::search::{Term, parse, tokens};
 
 use crate::err::other as db;
-
-struct Term {
-    text: String,
-    prefix: bool,
-    phrase: bool,
-    /// A leading `-` (before an alphanumeric or a quote): exclude.
-    negated: bool,
-}
-
-fn parse(user: &str) -> Vec<Term> {
-    let mut out = Vec::new();
-    let mut chars = user.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        if c.is_whitespace() {
-            chars.next();
-            continue;
-        }
-        let mut negated = false;
-        if c == '-' {
-            let mut ahead = chars.clone();
-            ahead.next();
-            if ahead
-                .peek()
-                .is_some_and(|n| n.is_alphanumeric() || *n == '"')
-            {
-                chars.next();
-                negated = true;
-            }
-        }
-        let c = chars.peek().copied().unwrap_or(' ');
-        if c == '"' {
-            chars.next();
-            let mut s = String::new();
-            for c in chars.by_ref() {
-                if c == '"' {
-                    break;
-                }
-                s.push(c);
-            }
-            if !s.trim().is_empty() {
-                out.push(Term {
-                    text: s,
-                    prefix: false,
-                    phrase: true,
-                    negated,
-                });
-            }
-        } else {
-            let mut s = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_whitespace() {
-                    break;
-                }
-                s.push(c);
-                chars.next();
-            }
-            let prefix = s.ends_with('*');
-            if prefix {
-                s.pop();
-            }
-            if !s.is_empty() {
-                out.push(Term {
-                    text: s,
-                    prefix,
-                    phrase: false,
-                    negated,
-                });
-            }
-        }
-    }
-    out
-}
 
 fn quoted(t: &Term) -> String {
     let q = t.text.replace('"', "\"\"");
@@ -116,14 +45,6 @@ pub fn fts_query(user: &str) -> Option<String> {
         Some(n) => format!("{pos} NOT ({n})"),
         None => pos,
     })
-}
-
-/// Lowercased, accent-folded alphanumeric runs of `s`: the same split the FTS index
-/// (unicode61) makes, so `well-known` is `well` + `known`.
-fn tokens(s: &str) -> impl Iterator<Item = String> + '_ {
-    s.split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .map(|t| domain::fold_diacritics(t).to_lowercase())
 }
 
 /// A token a snippet looks for; `prefix` matches any token starting with it.

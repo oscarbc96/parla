@@ -432,6 +432,10 @@ fn main() {
                 parla::perf::driver::spawn(opts, window, provider, cx);
             }));
         }
+        #[cfg(feature = "fixture")]
+        if std::env::var("PARLA_FIXTURE").is_ok_and(|k| k == "demo") {
+            *first_window.borrow_mut() = Some(Box::new(parla::demo::open));
+        }
         show(cx);
         cx.defer(|cx| {
             parla::popout::restore_default(cx);

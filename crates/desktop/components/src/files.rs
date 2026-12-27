@@ -275,7 +275,7 @@ pub(crate) fn shell(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<g
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(colors.text)
 }
 
@@ -369,8 +369,8 @@ pub fn render_video_row(
                 .absolute()
                 .right(SPACE_1)
                 .bottom(SPACE_1)
-                .text_size(FONT_SIZE_3XS)
-                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_3xs())
+                .font_weight(font_weight_semibold())
                 .text_color(tokens.viewer_text)
                 .child(crate::clip::format_time(d))
         }));
@@ -390,14 +390,14 @@ pub fn render_video_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(FONT_SIZE_SM)
-                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                        .text_size(font_size_sm())
+                        .font_weight(font_weight_semibold())
                         .child(row.name.clone()),
                 )
                 .child(
                     div()
                         .truncate()
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(video_row_meta(row, l)),
                 ),
@@ -436,6 +436,24 @@ pub fn render_video_row(
         )
 }
 
+/// The tile, name and control row of a card: the media width, less in a narrow
+/// card, so the name shortens there and the control stays inside. The negative
+/// margin lets it reach the two hairlines into the right padding, which gives
+/// the full media width in the widest card.
+fn name_row() -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_5)
+        .max_w(themes::metrics::LAYOUT_MEDIA_WIDTH)
+        .mr(-themes::metrics::SPACE_1)
+}
+
+/// A card's picture: the card's width, at most the media height, top kept.
+fn preview(src: &ImageRef, name: &str) -> MediaImage {
+    MediaImage::new(src.clone(), name).fill_width(themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32())
+}
+
 /// Draws a card. The caller adds the click handler.
 pub fn render_card(
     c: &Card,
@@ -462,11 +480,7 @@ pub fn render_card(
             Some(k) => format!("{} \u{b7} {k}", format_size(size, l)),
             None => format_size(size, l),
         };
-        div()
-            .flex()
-            .items_center()
-            .gap(themes::metrics::SPACE_5)
-            .w(themes::metrics::LAYOUT_MEDIA_WIDTH)
+        name_row()
             .child(
                 div()
                     .flex()
@@ -478,8 +492,8 @@ pub fn render_card(
                     .rounded(themes::metrics::RADIUS_SM)
                     .bg(tokens.signal_soft)
                     .text_color(tokens.signal_text)
-                    .text_size(themes::metrics::FONT_SIZE_3XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .text_size(themes::metrics::font_size_3xs())
+                    .font_weight(themes::metrics::font_weight_bold())
                     .child(match kind {
                         Some(k) => div().child(k).into_any_element(),
                         None => crate::icon::Icon::new(crate::icon::IconName::File)
@@ -497,14 +511,14 @@ pub fn render_card(
                     .child(
                         div()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_sm())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(name.to_string()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(meta),
                     ),
@@ -530,22 +544,14 @@ pub fn render_card(
         Card::Tombstone => shell
             .text_color(colors.text_muted)
             .child(t!(l, "file-deleted").into_owned()),
-        Card::Image { src, name, .. } => shell.child(
-            MediaImage::new(src.clone(), name.clone())
-                .max_size(PREVIEW_W as f32, 240.0)
-                .into_any_element(),
-        ),
+        Card::Image { src, name, .. } => shell.child(preview(src, name)),
         Card::ImagePlaceholder { name, size } => shell.child(download_row(name, *size)).child(
             div()
                 .text_color(colors.text_accent)
                 .child(t!(l, "file-click-to-show").into_owned()),
         ),
         Card::Pdf { thumb, name, size } => shell
-            .children(thumb.as_ref().map(|t| {
-                MediaImage::new(t.clone(), name.clone())
-                    .max_size(PREVIEW_W as f32, 240.0)
-                    .into_any_element()
-            }))
+            .children(thumb.as_ref().map(|t| preview(t, name)))
             .child(download_row(name, *size)),
         // Drawn by `snippet::render_snippet`, which needs the timeline's callbacks.
         Card::Snippet(s) => shell.child(div().text_color(colors.text_muted).child(s.name.clone())),
@@ -565,12 +571,8 @@ pub fn render_card(
                 )
             };
             shell.child(
-                div()
+                name_row()
                     .debug_selector(move || doc_selector.into())
-                    .flex()
-                    .items_center()
-                    .gap(themes::metrics::SPACE_5)
-                    .w(themes::metrics::LAYOUT_MEDIA_WIDTH)
                     .child(
                         div()
                             .flex()
@@ -596,14 +598,14 @@ pub fn render_card(
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(themes::metrics::FONT_SIZE_SM)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_sm())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .child(name.to_string()),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_size(themes::metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(doc_label.into_owned()),
                             ),

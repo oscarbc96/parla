@@ -3,11 +3,13 @@
 use gpui::{App, IntoElement, Window, div, prelude::*};
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
-/// Renders the banner, naming `workspace`. `on_sign_in` runs when the button is clicked, or
-/// activated with Enter or Space.
+/// Renders the banner, naming `workspace`. `cached` adds that cached messages can
+/// still be read: pass it only when the window shows some. `on_sign_in` runs when the
+/// button is clicked, or activated with Enter or Space.
 pub fn expiry_banner(
     cx: &App,
     workspace: &str,
+    cached: bool,
     on_sign_in: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let colors = cx.theme().colors();
@@ -23,7 +25,7 @@ pub fn expiry_banner(
         .py(metrics::SPACE_5)
         .bg(soft)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         // The key in the danger colour leads the line (both boards).
         .child(
             components::icon::Icon::new(components::icon::IconName::Key)
@@ -38,11 +40,17 @@ pub fn expiry_banner(
                 .flex_wrap()
                 .gap_x(metrics::SPACE_2)
                 .child(
-                    div().font_weight(metrics::FONT_WEIGHT_BOLD).child(
+                    div().font_weight(metrics::font_weight_bold()).child(
                         t!(cx, "expiry-message", workspace = workspace.to_string()).to_string(),
                     ),
                 )
-                .child(t!(cx, "expiry-detail").to_string()),
+                .when(cached, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "expiry-detail".into())
+                            .child(t!(cx, "expiry-detail").to_string()),
+                    )
+                }),
         )
         .child(components::controls::on_activate_app(
             components::controls::compact(components::controls::button(

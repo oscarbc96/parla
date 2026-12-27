@@ -116,7 +116,7 @@ fields, which Parla leaves out. All answered `ok: true`.
 
 | Method | Params the web client sends | Answer | Parla |
 |---|---|---|---|
-| `conversations.validateName` | `name`, `team_id` | `{ok}`; an error for a taken or invalid name | `validate_channel_name` (not called yet: `create` validates too) |
+| `conversations.validateName` | `name`, `team_id` | `{ok}`; an error for a taken or invalid name | not called: `create` validates too |
 | `conversations.create` | `name`, `validate_name=true`, `team_id`; `is_private=true` for a private channel (verified in a live capture) | `{ok, channel}`: `id`, `created`, `creator`, `name`, `name_normalized`, `is_channel`, `is_group`, `is_mpim`, `is_private`, `is_org_shared`, `context_team_id`, `updated`, ... | `create_channel`; Parla sends no `team_id` (single-team sessions) |
 | `conversations.join` | `channel`, `request_in_background=true` | `{ok, channel, ...}` | `join_channel` |
 | `conversations.leave` | `channel` | `{ok}` | `leave_channel` |

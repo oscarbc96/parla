@@ -12,6 +12,8 @@ through the host's `secrets` API.
   decision, change counts, labels and buttons for the checkout command and
   browser. A click on the card, or Enter while it has focus, opens the panel.
 - Issues: title, state, who opened it and when, comment count and assignees.
+  A click on the card, or Enter while it has focus, opens the issue in the
+  browser.
 - Commits: the first line of the message, author, when and change counts.
 - Workflow runs: workflow and run number, state, branch, jobs and their
   durations. A running workflow asks for a refresh every 15 seconds.

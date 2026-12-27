@@ -9,13 +9,12 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
-use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, IntoElement, ObjectFit, Pixels, RenderImage, SharedString, Size, Styled as _, div, img,
-    prelude::*, px,
+    App, IntoElement, ObjectFit, Pixels, RenderImage, SharedString, Size, Styled as _, canvas, div,
+    img, prelude::*, px,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -345,16 +344,20 @@ impl VideoStageModel {
                 id: s.id.clone(),
                 name: s.name.clone(),
                 speaking: false,
-                own: false,
+                own: s.own,
                 muted: false,
                 hand: false,
                 reaction: None,
-                camera: true,
+                camera: s.camera,
                 avatar: None,
                 initials: SharedString::default(),
-                label: t!(l, "call-video-screen-of", name = s.name.to_string())
-                    .into_owned()
-                    .into(),
+                label: if s.own {
+                    t!(l, "share-pill", name = s.name.to_string())
+                } else {
+                    t!(l, "call-video-screen-of", name = s.name.to_string())
+                }
+                .into_owned()
+                .into(),
             }),
             focus: layout.focus.as_ref().map(tile),
             tiles: layout.tiles.iter().map(tile).collect(),
@@ -442,10 +445,10 @@ pub struct ScreenViewer {
 
 /// Paints the prepared stage; `image` gives a tile's newest frame (none yet:
 /// the person's initials). `available` is the space the stage has, used to fit
-/// the camera grid in a call window.
+/// the speaker view and the strip; a call window's grid measures its own room.
 pub fn video_stage(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     cx: &App,
 ) -> impl IntoElement {
@@ -455,12 +458,196 @@ pub fn video_stage(
 /// [`video_stage`] with the [`ScreenViewer`] controls over a shared screen.
 pub fn video_stage_with(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     cx: &App,
 ) -> impl IntoElement {
     video_stage_full(content, image, available, viewer, None, cx)
+}
+
+/// The name in a tile's bottom left corner.
+fn name_tag(text: SharedString, speaking: bool, selector: Option<String>, cx: &App) -> gpui::Div {
+    let tokens = parla_tokens(cx.theme());
+    let colors = *cx.theme().colors();
+    div()
+        .absolute()
+        .left(metrics::SPACE_3)
+        .bottom(metrics::SPACE_3)
+        .max_w_full()
+        .px(metrics::SPACE_3)
+        .py(metrics::SPACE_1)
+        .rounded(metrics::RADIUS_SM)
+        .bg(colors.elevated_surface_background)
+        .text_color(colors.text)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_1)
+        // A speaking tile says it with the ring and this mark, never the
+        // colour alone; the accessible label says it too.
+        .when(speaking, |d| {
+            let selector = selector.clone();
+            d.child(
+                div()
+                    .debug_selector(move || selector.clone().unwrap_or_default())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::Volume)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(tokens.signal),
+                    ),
+            )
+        })
+        .child(div().min_w_0().truncate().child(text))
+}
+
+/// One camera tile of `width` by `height`, with its `frame` if it has one.
+fn tile_element(
+    i: usize,
+    t: &VideoTileContent,
+    frame: Option<VideoPicture>,
+    width: Pixels,
+    height: Pixels,
+    selector: Option<String>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let tokens = parla_tokens(theme);
+    let colors = *theme.colors();
+    let danger = theme.status().error;
+    let warning = theme.status().warning;
+    let face = match frame {
+        Some(frame) => div()
+            .debug_selector(move || format!("video-tile-{i}-image"))
+            .size_full()
+            .child(frame.element(ObjectFit::Cover))
+            .into_any_element(),
+        None => {
+            // A strip tile is too short for the large avatar: a small one
+            // sits above the name tag instead of under it.
+            let small = height < metrics::LAYOUT_VIDEO_TILE;
+            let avatar = div()
+                .debug_selector(move || format!("video-tile-{i}-initials"))
+                .flex_none()
+                .child(avatar_sized_with(
+                    t.name.clone(),
+                    t.initials.clone(),
+                    theme,
+                    if small {
+                        metrics::LAYOUT_AVATAR_SM
+                    } else {
+                        metrics::LAYOUT_AVATAR_LG
+                    },
+                    t.avatar.as_ref(),
+                ));
+            if small {
+                div()
+                    .size_full()
+                    .flex()
+                    .justify_center()
+                    .items_start()
+                    .pt(metrics::SPACE_1)
+                    .child(avatar)
+                    .into_any_element()
+            } else {
+                avatar.into_any_element()
+            }
+        }
+    };
+    let ring = t.speaking.then(|| {
+        div()
+            .debug_selector(move || format!("video-tile-{i}-speaking"))
+            .absolute()
+            .inset_0()
+            .rounded(metrics::RADIUS_LG)
+            .border_2()
+            .border_color(tokens.signal)
+    });
+    // Muted (board LiveCall `.mute`): a mic-off badge in the top right
+    // corner, on the danger colour; the tile's label says it in words.
+    let muted = t.muted.then(|| {
+        div()
+            .debug_selector(move || format!("video-tile-{i}-muted"))
+            .absolute()
+            .top(metrics::SPACE_4)
+            .right(metrics::SPACE_4)
+            .size(metrics::SPACE_8)
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(danger)
+            .child(
+                Icon::new(IconName::MicOff)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(tokens.danger_text),
+            )
+    });
+    // A raised hand (top left, opposite the mute badge): a hand icon in
+    // the warning colour on the raised ground; the tile's label says it
+    // in words.
+    let hand = t.hand.then(|| {
+        div()
+            .debug_selector(move || format!("video-tile-{i}-hand"))
+            .absolute()
+            .top(metrics::SPACE_4)
+            .left(metrics::SPACE_4)
+            .size(metrics::SPACE_8)
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colors.elevated_surface_background)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                Icon::new(IconName::Hand)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(warning),
+            )
+    });
+    // A reaction someone just sent: its emoji on a round raised ground at
+    // the tile's bottom right, for a few seconds (the host removes it).
+    let reaction = t.reaction.clone().map(|glyph| {
+        div()
+            .debug_selector(move || format!("video-tile-{i}-reaction"))
+            .absolute()
+            .right(metrics::SPACE_4)
+            .bottom(metrics::SPACE_4)
+            .px(metrics::SPACE_3)
+            .py(metrics::SPACE_1)
+            .rounded_full()
+            .bg(colors.elevated_surface_background)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .text_size(metrics::font_size_3xl())
+            .child(glyph)
+    });
+    div()
+        .id(("video-tile", i))
+        .debug_selector(move || format!("video-tile-{i}"))
+        .role(gpui::Role::Image)
+        .aria_label(t.label.clone())
+        .relative()
+        .flex_none()
+        .w(width)
+        .h(height)
+        .rounded(metrics::RADIUS_LG)
+        .overflow_hidden()
+        .border_1()
+        .border_color(tokens.border_subtle)
+        .bg(tokens.bg_sunken)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(face)
+        .child(name_tag(t.name.clone(), t.speaking, selector, cx))
+        .children(muted)
+        .children(hand)
+        .children(reaction)
+        .children(ring)
 }
 
 /// Runs the [`LayoutToggle`].
@@ -478,7 +665,7 @@ pub struct LayoutToggle {
 /// [`video_stage_with`] with the [`LayoutToggle`] too.
 pub fn video_stage_full(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     toggle: Option<LayoutToggle>,
@@ -487,177 +674,13 @@ pub fn video_stage_full(
     let theme = cx.theme();
     let tokens = parla_tokens(theme);
     let colors = *theme.colors();
-    let danger = theme.status().error;
-    let warning = theme.status().warning;
-    let name_tag = |text: SharedString, speaking: bool, selector: Option<String>| {
-        div()
-            .absolute()
-            .left(metrics::SPACE_3)
-            .bottom(metrics::SPACE_3)
-            .max_w_full()
-            .px(metrics::SPACE_3)
-            .py(metrics::SPACE_1)
-            .rounded(metrics::RADIUS_SM)
-            .bg(colors.elevated_surface_background)
-            .text_color(colors.text)
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-            .flex()
-            .items_center()
-            .gap(metrics::SPACE_1)
-            // A speaking tile says it with the ring and this mark, never the
-            // colour alone; the accessible label says it too.
-            .when(speaking, |d| {
-                let selector = selector.clone();
-                d.child(
-                    div()
-                        .debug_selector(move || selector.clone().unwrap_or_default())
-                        .flex_none()
-                        .child(
-                            Icon::new(IconName::Volume)
-                                .size(metrics::ICON_SIZE_SM)
-                                .color(tokens.signal),
-                        ),
-                )
-            })
-            .child(div().min_w_0().truncate().child(text))
-    };
     let tile = |i: usize,
                 t: &VideoTileContent,
                 width: Pixels,
                 height: Pixels,
                 selector: Option<String>| {
         let frame = if t.camera { image(&t.id) } else { None };
-        let face = match frame {
-            Some(frame) => div()
-                .debug_selector(move || format!("video-tile-{i}-image"))
-                .size_full()
-                .child(img(frame).size_full().object_fit(ObjectFit::Cover))
-                .into_any_element(),
-            None => {
-                // A strip tile is too short for the large avatar: a small one
-                // sits above the name tag instead of under it.
-                let small = height < metrics::LAYOUT_VIDEO_TILE;
-                let avatar = div()
-                    .debug_selector(move || format!("video-tile-{i}-initials"))
-                    .flex_none()
-                    .child(avatar_sized_with(
-                        t.name.clone(),
-                        t.initials.clone(),
-                        theme,
-                        if small {
-                            metrics::LAYOUT_AVATAR_SM
-                        } else {
-                            metrics::LAYOUT_AVATAR_LG
-                        },
-                        t.avatar.as_ref(),
-                    ));
-                if small {
-                    div()
-                        .size_full()
-                        .flex()
-                        .justify_center()
-                        .items_start()
-                        .pt(metrics::SPACE_1)
-                        .child(avatar)
-                        .into_any_element()
-                } else {
-                    avatar.into_any_element()
-                }
-            }
-        };
-        let ring = t.speaking.then(|| {
-            div()
-                .debug_selector(move || format!("video-tile-{i}-speaking"))
-                .absolute()
-                .inset_0()
-                .rounded(metrics::RADIUS_LG)
-                .border_2()
-                .border_color(tokens.signal)
-        });
-        // Muted (board LiveCall `.mute`): a mic-off badge in the top right
-        // corner, on the danger colour; the tile's label says it in words.
-        let muted = t.muted.then(|| {
-            div()
-                .debug_selector(move || format!("video-tile-{i}-muted"))
-                .absolute()
-                .top(metrics::SPACE_4)
-                .right(metrics::SPACE_4)
-                .size(metrics::SPACE_8)
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(danger)
-                .child(
-                    Icon::new(IconName::MicOff)
-                        .size(metrics::ICON_SIZE_SM)
-                        .color(tokens.danger_text),
-                )
-        });
-        // A raised hand (top left, opposite the mute badge): a hand icon in
-        // the warning colour on the raised ground; the tile's label says it
-        // in words.
-        let hand = t.hand.then(|| {
-            div()
-                .debug_selector(move || format!("video-tile-{i}-hand"))
-                .absolute()
-                .top(metrics::SPACE_4)
-                .left(metrics::SPACE_4)
-                .size(metrics::SPACE_8)
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(colors.elevated_surface_background)
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .child(
-                    Icon::new(IconName::Hand)
-                        .size(metrics::ICON_SIZE_SM)
-                        .color(warning),
-                )
-        });
-        // A reaction someone just sent: its emoji on a round raised ground at
-        // the tile's bottom right, for a few seconds (the host removes it).
-        let reaction = t.reaction.clone().map(|glyph| {
-            div()
-                .debug_selector(move || format!("video-tile-{i}-reaction"))
-                .absolute()
-                .right(metrics::SPACE_4)
-                .bottom(metrics::SPACE_4)
-                .px(metrics::SPACE_3)
-                .py(metrics::SPACE_1)
-                .rounded_full()
-                .bg(colors.elevated_surface_background)
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .text_size(metrics::FONT_SIZE_3XL)
-                .child(glyph)
-        });
-        div()
-            .id(("video-tile", i))
-            .debug_selector(move || format!("video-tile-{i}"))
-            .role(gpui::Role::Image)
-            .aria_label(t.label.clone())
-            .relative()
-            .flex_none()
-            .w(width)
-            .h(height)
-            .rounded(metrics::RADIUS_LG)
-            .overflow_hidden()
-            .border_1()
-            .border_color(tokens.border_subtle)
-            .bg(tokens.bg_sunken)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(face)
-            .child(name_tag(t.name.clone(), t.speaking, selector))
-            .children(muted)
-            .children(hand)
-            .children(reaction)
-            .children(ring)
+        tile_element(i, t, frame, width, height, selector, cx)
     };
     let mut stage = div()
         .debug_selector(|| "video-stage".to_string())
@@ -702,21 +725,39 @@ pub fn video_stage_full(
             // A screen is shown whole by default: text must not be cut.
             _ => ObjectFit::Contain,
         };
-        let controls = viewer.map(|v| screen_controls(v, cx));
+        // Your own share has no viewer controls; its preview is off when it
+        // would show the call window inside itself.
+        let controls = viewer.filter(|_| !s.own).map(|v| screen_controls(v, cx));
+        let paused = (s.own && !s.camera).then(|| {
+            let l = i18n::Translate::localizer(cx);
+            t!(l, "call-share-preview-paused").into_owned()
+        });
         stage = stage.child(
             view.child(match image(&s.id) {
-                Some(i) => img(i)
+                // An image goes straight into the view: inside the wrapper of
+                // `VideoPicture::element` it is laid out larger and cut.
+                Some(VideoPicture::Image(i)) => img(i)
                     .debug_selector(|| "video-screen-image".to_string())
                     .size_full()
                     .object_fit(fit)
                     .into_any_element(),
+                #[cfg(target_os = "macos")]
+                Some(surface) => surface
+                    .element(fit)
+                    .debug_selector(|| "video-screen-image".to_string())
+                    .into_any_element(),
                 None => div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .when(paused.is_some(), |d| {
+                        d.debug_selector(|| "video-screen-paused".to_string())
+                            .px(metrics::SPACE_8)
+                            .text_center()
+                    })
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
-                    .child(s.name.clone())
+                    .child(paused.map_or_else(|| s.name.clone(), SharedString::from))
                     .into_any_element(),
             })
-            .child(name_tag(s.name.clone(), false, None))
+            .child(name_tag(s.name.clone(), false, None, cx))
             .children(controls),
         );
     }
@@ -757,7 +798,7 @@ pub fn video_stage_full(
                     .h(metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
                     .rounded(metrics::RADIUS_LG)
                     .bg(tokens.bg_sunken)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(content.more_label.clone()),
             );
@@ -805,41 +846,24 @@ pub fn video_stage_full(
         return stage.children(layout_toggle);
     }
     stage = stage.when(layout_toggle.is_some(), |d| d.relative());
-    // No screen: a grid. A call window fits every tile in its space; inline,
-    // the tiles keep their token size and the grid scrolls vertically.
-    let (_columns, width, height) = if content.fill {
-        let grid = video_grid(
-            content.tiles.len(),
-            available.width - metrics::SPACE_5 - metrics::SPACE_5,
-            available.height - metrics::SPACE_5,
-        );
-        (grid.columns, grid.tile_width, grid.tile_height)
-    } else {
-        (
-            ((f32::from(available.width) - f32::from(metrics::SPACE_5) * 2.0
-                + f32::from(metrics::SPACE_3))
-                / (f32::from(metrics::LAYOUT_VIDEO_TILE_WIDTH) + f32::from(metrics::SPACE_3)))
-            .floor()
-            .max(1.0) as usize,
-            metrics::LAYOUT_VIDEO_TILE_WIDTH,
-            metrics::LAYOUT_VIDEO_TILE,
-        )
-    };
-    let mut grid = div()
-        .id("video-grid")
-        .debug_selector(|| "video-grid".to_string())
-        .flex()
-        .flex_wrap()
-        .gap(metrics::SPACE_3)
-        .max_w_full();
+    // No screen: a grid. A call window fits every tile in the room the layout
+    // gives it; inline, the tiles keep their token size and the grid scrolls
+    // vertically.
     if content.fill {
-        grid = grid.justify_center();
-    } else {
-        // The rows that do not fit in the capped stage scroll.
-        grid = grid
-            .overflow_y_scroll()
-            .max_h(metrics::LAYOUT_VIDEO_STAGE_MAX - metrics::SPACE_5);
+        let frames: Vec<Option<VideoPicture>> = content
+            .tiles
+            .iter()
+            .map(|t| if t.camera { image(&t.id) } else { None })
+            .collect();
+        stage = stage.min_h_0().child(fitted_grid(content, frames));
+        return stage.children(layout_toggle);
     }
+    let width = metrics::LAYOUT_VIDEO_TILE_WIDTH;
+    let height = metrics::LAYOUT_VIDEO_TILE;
+    // The rows that do not fit in the capped stage scroll.
+    let mut grid = grid_base()
+        .overflow_y_scroll()
+        .max_h(metrics::LAYOUT_VIDEO_STAGE_MAX - metrics::SPACE_5);
     for (i, t) in content.tiles.iter().enumerate() {
         grid = grid.child(tile(
             i,
@@ -850,19 +874,99 @@ pub fn video_stage_full(
         ));
     }
     if content.more > 0 {
-        grid = grid.child(
-            div()
-                .debug_selector(|| "video-more".to_string())
-                .flex()
-                .items_center()
-                .h(height)
-                .px(metrics::SPACE_4)
-                .text_size(metrics::FONT_SIZE_SM)
-                .text_color(colors.text_muted)
-                .child(content.more_label.clone()),
-        );
+        grid = grid.child(more_item(content.more_label.clone(), height, cx));
     }
     stage.child(grid).children(layout_toggle)
+}
+
+fn grid_base() -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("video-grid")
+        .debug_selector(|| "video-grid".to_string())
+        .flex()
+        .flex_wrap()
+        .gap(metrics::SPACE_3)
+        .max_w_full()
+}
+
+/// The grid's "+3 more".
+fn more_item(label: SharedString, height: Pixels, cx: &App) -> gpui::Div {
+    div()
+        .debug_selector(|| "video-more".to_string())
+        .flex()
+        .items_center()
+        .h(height)
+        .px(metrics::SPACE_4)
+        .text_size(metrics::font_size_sm())
+        .text_color(cx.theme().colors().text_muted)
+        .child(label)
+}
+
+/// The columns and tile size of a call window's grid: [`video_grid`], but never
+/// under the strip's tile size. A grid at that size may be taller than the room.
+fn call_grid(count: usize, width: Pixels, height: Pixels) -> VideoGrid {
+    // A pixel spare and whole tiles: rounding never wraps a row early.
+    let mut grid = video_grid(count, width - px(1.0), height);
+    let min = metrics::LAYOUT_VIDEO_STRIP_WIDTH;
+    grid.tile_width = grid.tile_width.floor();
+    if grid.tile_width < min {
+        let gap = f32::from(metrics::SPACE_3);
+        let fit = (f32::from(width) + gap) / (f32::from(min) + gap);
+        grid.columns = (fit.floor() as usize).clamp(1, count.max(1));
+        grid.tile_width = min;
+    }
+    grid.tile_height = grid.tile_width / VIDEO_ASPECT;
+    grid
+}
+
+/// The call window's grid, sized at layout time to the room it really has
+/// (the chat panel and the window's chrome take some of the window). It is
+/// centred when it fits; a taller one starts at the top and scrolls.
+fn fitted_grid(content: VideoStageContent, frames: Vec<Option<VideoPicture>>) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            // "+3 more" takes a cell of its own.
+            let more = content.more > 0;
+            let count = content.tiles.len() + usize::from(more);
+            let size = call_grid(count, bounds.size.width, bounds.size.height);
+            // Auto margins centre a grid that fits and collapse for a taller
+            // one.
+            let mut grid = grid_base().justify_center().flex_none().my_auto();
+            for (i, (t, frame)) in content.tiles.iter().zip(frames).enumerate() {
+                grid = grid.child(tile_element(
+                    i,
+                    t,
+                    frame,
+                    size.tile_width,
+                    size.tile_height,
+                    Some(format!("video-tile-{i}-speaking-icon")),
+                    cx,
+                ));
+            }
+            if more {
+                grid = grid.child(
+                    more_item(content.more_label, size.tile_height, cx)
+                        .w(size.tile_width)
+                        .justify_center(),
+                );
+            }
+            let mut area = div()
+                .id("video-grid-scroll")
+                .flex()
+                .flex_col()
+                .w(bounds.size.width)
+                .h(bounds.size.height)
+                .overflow_y_scroll()
+                .child(grid)
+                .into_any_element();
+            area.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+            area
+        },
+        |_, mut area, window, cx| area.paint(window, cx),
+    )
+    .flex_1()
+    .min_h_0()
+    .w_full()
 }
 
 /// The Speaker / Grid button: it names the layout it switches to (Grid view
@@ -956,44 +1060,91 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
         .children(full)
 }
 
-/// A decoded frame (BGRA, as GPUI paints) as a tile's image, taking the
-/// buffer as it is: no copy. `None` when the size does not match it.
+/// Packed BGRA as an image, taking the buffer as it is: no copy. `None` when
+/// the size does not match it.
 pub fn frame_image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-/// The newest frame of a live video as an image, with whether a paint has used
-/// it. Only a painted image has an atlas texture to drop. A window that is
-/// covered or minimised never paints while frames keep coming, so a view that
-/// kept every replaced image for the next paint would grow without limit.
-pub struct FrameImage {
-    image: Arc<RenderImage>,
+/// A video frame as an element paints it.
+#[derive(Clone, Debug)]
+pub enum VideoPicture {
+    /// BGRA, uploaded to the sprite atlas. The host drops it from there
+    /// ([`Self::into_image`]) once another frame replaced it.
+    Image(Arc<RenderImage>),
+    /// A YUV pixel buffer the GPU samples where it is and converts while it
+    /// paints: no upload, nothing to drop.
+    #[cfg(target_os = "macos")]
+    Surface(objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>),
+}
+
+impl VideoPicture {
+    /// A BGRA frame, taking the buffer as it is: no copy. `None` when the
+    /// size does not match it.
+    pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
+        frame_image(width, height, bgra).map(Self::Image)
+    }
+
+    /// What the host has to drop from the atlas when this picture goes.
+    pub fn into_image(self) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Image(image) => Some(image),
+            #[cfg(target_os = "macos")]
+            Self::Surface(_) => None,
+        }
+    }
+
+    /// Fills its parent with the picture, cut at the parent's edges.
+    pub fn element(self, fit: ObjectFit) -> gpui::Div {
+        let picture = match self {
+            Self::Image(image) => img(image).size_full().object_fit(fit).into_any_element(),
+            #[cfg(target_os = "macos")]
+            Self::Surface(buffer) => gpui::surface(buffer)
+                .size_full()
+                .object_fit(fit)
+                .into_any_element(),
+        };
+        div().size_full().overflow_hidden().child(picture)
+    }
+}
+
+/// The newest picture of a live video, with whether a paint has used it. Only
+/// a painted image has an atlas texture to drop. A window that is covered or
+/// minimised never paints while frames keep coming, so a view that kept every
+/// replaced image for the next paint would grow without limit.
+pub struct LivePicture {
+    picture: VideoPicture,
     painted: Cell<bool>,
 }
 
-impl FrameImage {
-    /// See [`frame_image`].
-    pub fn new(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
-        Some(Self {
-            image: frame_image(width, height, bgra)?,
+impl From<VideoPicture> for LivePicture {
+    fn from(picture: VideoPicture) -> Self {
+        Self {
+            picture,
             painted: Cell::new(false),
-        })
+        }
+    }
+}
+
+impl LivePicture {
+    pub fn picture(&self) -> &VideoPicture {
+        &self.picture
     }
 
-    pub fn image(&self) -> &Arc<RenderImage> {
-        &self.image
+    /// Whether a paint has used it.
+    pub fn painted(&self) -> bool {
+        self.painted.get()
     }
 
-    /// The image for a paint: from now on it may have an atlas texture.
-    pub fn paint(&self) -> &Arc<RenderImage> {
+    /// The picture for a paint: from now on it may have an atlas texture.
+    pub fn paint(&self) -> VideoPicture {
         self.painted.set(true);
-        &self.image
+        self.picture.clone()
     }
 
-    /// The image to drop from the atlas; `None`, freeing it here, when no
-    /// paint has used it.
+    /// The image to drop from the atlas, when it may be there.
     pub fn retire(self) -> Option<Arc<RenderImage>> {
-        self.painted.get().then_some(self.image)
+        self.picture.into_image()
     }
 }

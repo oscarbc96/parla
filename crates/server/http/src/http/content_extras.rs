@@ -10,7 +10,8 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post, put};
-use protocol::{ErrorCode, File, Message};
+use parla_server_ext::{Actor, HookContext, MessageChange, NewAction, Outcome};
+use protocol::{ErrorCode, File, Message, PostMessage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -288,8 +289,8 @@ pub async fn public_file(
     );
     take(&st, &org.org_id, "public_file", &addr, 120, 10.0)?;
     let t = token.clone();
-    let blob: Option<FileBlob> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
-    let Some(blob) = blob else {
+    let found: Option<(String, FileBlob)> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
+    let Some((ws, blob)) = found else {
         return Err(ApiError::not_found("file"));
     };
     let blobs = st.read(&org, |s| files_of(s)?.blobs()).await?;
@@ -340,7 +341,22 @@ pub async fn public_file(
             return Ok(r);
         }
     };
-    let read = blobs.get(&blob.sha256, range).await.map_err(blob_err)?;
+    let read = blobs.get(&blob.sha256, range).await;
+    if method != Method::HEAD {
+        let mut a = NewAction::new("file.downloaded", Actor::System, "file", &blob.id);
+        a.workspace = Some(ws);
+        a.ids.insert("via".into(), "public_link".into());
+        a.source_ip = st.config.client_ip(
+            peer,
+            req.get("x-forwarded-for").and_then(|h| h.to_str().ok()),
+        );
+        if read.is_err() {
+            a.outcome = Outcome::Failed;
+        }
+        st.reads
+            .file(&org.org_id, a, status == StatusCode::PARTIAL_CONTENT);
+    }
+    let read = read.map_err(blob_err)?;
     headers.insert(
         header::CONTENT_LENGTH,
         HeaderValue::from(read.end - read.start),
@@ -387,11 +403,21 @@ pub async fn poll_create(
     let role = workspace_role(&st, &auth, &w).await?;
     st.policy_check(&auth.org.org_id, &w, auth.user(), &role, "post")?;
     limit(&st, "poll", &auth)?;
+    // Hooks see each string of the poll as a post of its own. Too many
+    // options are left to the store to refuse.
+    let hctx = st.hook_ctx(&auth.org.org_id, &w, &c, auth.user());
+    let (mut question, mut options) = (req.question, req.options);
+    if st.has_hooks() && options.len() <= 10 {
+        question = hook_poll_text(&st, &hctx, question).await?;
+        for o in &mut options {
+            *o = hook_poll_text(&st, &hctx, std::mem::take(o)).await?;
+        }
+    }
     let perms = policy::perms_for(&role);
     let u = auth.user().to_owned();
     let poll = NewPoll {
-        question: req.question,
-        options: req.options,
+        question,
+        options,
         multiple: req.multiple,
         anonymous: req.anonymous,
         closes_at: req.closes_at,
@@ -401,7 +427,21 @@ pub async fn poll_create(
             sql(s).create_poll(&w, &u, &c, &poll, &perms)
         })
         .await?;
+    st.hooks_after(hctx, MessageChange::Posted(m.value.clone()));
     Ok((StatusCode::CREATED, Json(m.value)))
+}
+
+/// The message hooks over one string of a poll. A poll holds plain text, so
+/// a rewrite into rich content is refused.
+async fn hook_poll_text(st: &AppState, ctx: &HookContext, text: String) -> ApiResult<String> {
+    let post = st.hook_post(ctx, PostMessage::text(&text)).await?;
+    match (post.content, post.text) {
+        (None, Some(text)) => Ok(text),
+        _ => Err(ApiError::field(
+            "text",
+            "A message rule changed this poll into something a poll cannot hold.",
+        )),
+    }
 }
 
 #[derive(Deserialize)]

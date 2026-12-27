@@ -20,6 +20,7 @@ use super::files;
 use super::kept;
 use super::mentions;
 use super::ops::{self, Tx, i, u};
+use super::retention_records::count_removed;
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, Perms};
 
@@ -511,23 +512,10 @@ pub(crate) fn deliver_scheduled(
         Some(_) if off => Err("the author's account is deactivated".into()),
         Some(role) => {
             let perms = perms_for(&role);
-            tx.conn.execute_batch("SAVEPOINT scheduled_send")?;
-            let before = tx.events.len();
-            match post_scheduled(tx, &row, &perms) {
-                Ok(m) => {
-                    tx.conn.execute_batch("RELEASE scheduled_send")?;
-                    Ok(m)
-                }
-                Err(e) => {
-                    tx.conn
-                        .execute_batch("ROLLBACK TO scheduled_send; RELEASE scheduled_send")?;
-                    tx.events.truncate(before);
-                    if permanent(&e) {
-                        Err(e.to_string())
-                    } else {
-                        return Err(e);
-                    }
-                }
+            match tx.savepoint("scheduled_send", |tx| post_scheduled(tx, &row, &perms))? {
+                Ok(m) => Ok(m),
+                Err(e) if permanent(&e) => Err(e.to_string()),
+                Err(e) => return Err(e),
             }
         }
     };
@@ -1131,9 +1119,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
         }
         left = left.saturating_sub(old.len());
         let mut roots = std::collections::BTreeSet::new();
-        for (ts, root, _deleted, replies) in &old {
+        let mut files = 0;
+        for (ts, root, _, replies) in &old {
             let ts = u(*ts);
-            files::drop_message_files(tx.conn, &conv, ts)?;
+            files += files::drop_message_files(tx.conn, &conv, ts)?;
             kept::on_message_deleting(tx, &ws, &conv, ts, false)?;
             ops::purge_side_rows(tx.conn, &conv, ts)?;
             let newer_replies: bool = *replies > 0
@@ -1176,6 +1165,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
                 params![conv, root],
             )?;
         }
+        // A message its author deleted had nothing left to remove.
+        let messages = old.iter().filter(|(_, _, deleted, _)| !deleted).count();
+        count_removed(tx, &ws, &conv, "messages", messages)?;
+        count_removed(tx, &ws, &ws, "files", files)?;
         let members = ops::conversation_audience(tx.conn, &conv)?;
         mentions::recount_all(tx, &ws, &conv, 0, &members)?;
         let audience = if kind == "channel" {
@@ -1493,6 +1486,38 @@ impl SqliteStorage {
                     };
                     (r.workspace, r.user, r.conversation, post)
                 }))
+        })
+    }
+
+    /// The caller's own scheduled message as (conversation, post), due or
+    /// not, for the message hooks of a send now.
+    pub fn own_scheduled_post(
+        &self,
+        ws: &str,
+        user: &str,
+        id: &str,
+    ) -> Result<Option<(String, protocol::PostMessage)>> {
+        self.read(|c| {
+            let row: Option<SchedRow> = c
+                .query_row(
+                    &format!(
+                        "SELECT {SCHED_COLS} FROM scheduled WHERE id = ?1 AND workspace = ?2 AND user = ?3"
+                    ),
+                    [id, ws, user],
+                    sched_row,
+                )
+                .optional()?;
+            Ok(row.map(|r| {
+                let post = protocol::PostMessage {
+                    content: r.content,
+                    text: Some(r.text),
+                    thread_root: r.thread_root,
+                    broadcast: r.broadcast,
+                    files: r.files,
+                    client_msg_id: None,
+                };
+                (r.conversation, post)
+            }))
         })
     }
 

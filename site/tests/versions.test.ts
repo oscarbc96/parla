@@ -29,14 +29,14 @@ function switcherHrefs(html: string): string[] {
 }
 
 const prefixes = ["", "es/", "ca/"];
-const base = "/parla";
+const base = "";
 
 describe("each section serves its newest line at its usual URL", () => {
   test("Desktop /docs/ is its newest line, Server and Protocol theirs", async () => {
     const html = await read("docs/index.html");
     expect(html).toContain("version zero point two landing page");
     expect(html).toContain(
-      '<link rel="canonical" href="https://oscarbc96.github.io/parla/docs/"',
+      '<link rel="canonical" href="https://justparla.com/docs/"',
     );
     expect(await read("docs/server/index.html")).toContain(
       "server version zero point one root",
@@ -134,9 +134,9 @@ describe("non-default versions live under their section", () => {
 
   test("the sitemap lists only the default pages", async () => {
     const xml = await read("sitemap.xml");
-    expect(xml).toContain("/parla/docs/");
-    expect(xml).toContain("/parla/docs/server/");
-    expect(xml).toContain("/parla/docs/protocol/versions/");
+    expect(xml).toContain("/docs/");
+    expect(xml).toContain("/docs/server/");
+    expect(xml).toContain("/docs/protocol/versions/");
     expect(xml).not.toContain("/docs/next/");
     expect(xml).not.toContain("/docs/v0.1/");
     expect(xml).not.toContain("/docs/server/next/");
@@ -399,8 +399,8 @@ describe("llms.txt, search and links", () => {
 
   test("search has one index per non-default composite, keyed section-segment", async () => {
     const def = await read("api/search.json");
-    expect(def).toContain("/parla/docs/install");
-    expect(def).toContain("/parla/docs/server");
+    expect(def).toContain("/docs/install");
+    expect(def).toContain("/docs/server");
     expect(def).not.toContain("old-only");
     expect(def).not.toContain("/docs/next/");
     expect(def).not.toContain("/docs/server/next");
@@ -408,27 +408,27 @@ describe("llms.txt, search and links", () => {
     expect(def).not.toContain("/docs/server/backup");
 
     const desktopNext = await read("api/search/desktop-next.json");
-    expect(desktopNext).toContain("/parla/docs/next/install");
+    expect(desktopNext).toContain("/docs/next/install");
     // The other sections keep their default pages and URLs.
-    expect(desktopNext).toContain("/parla/docs/server");
+    expect(desktopNext).toContain("/docs/server");
     expect(desktopNext).not.toContain("/docs/server/next");
     expect(desktopNext).not.toContain("old-only");
-    expect(desktopNext).not.toContain('"/parla/docs/install"');
+    expect(desktopNext).not.toContain('"/docs/install"');
 
     const desktopOld = await read("api/search/desktop-v0.1.json");
-    expect(desktopOld).toContain("/parla/docs/v0.1/old-only");
-    expect(desktopOld).not.toContain("/parla/docs/install");
+    expect(desktopOld).toContain("/docs/v0.1/old-only");
+    expect(desktopOld).not.toContain("/docs/install");
     expect(desktopOld).not.toContain("/docs/next/");
 
     const serverNext = await read("api/search/server-next.json");
-    expect(serverNext).toContain("/parla/docs/server/next/backup");
-    expect(serverNext).toContain("/parla/docs/install");
-    expect(serverNext).not.toContain("/parla/docs/server/backup");
+    expect(serverNext).toContain("/docs/server/next/backup");
+    expect(serverNext).toContain("/docs/install");
+    expect(serverNext).not.toContain("/docs/server/backup");
     expect(serverNext).not.toContain("/docs/next/");
 
     const protocolNext = await read("api/search/protocol-next.json");
-    expect(protocolNext).toContain("/parla/docs/protocol/next/realtime");
-    expect(protocolNext).toContain("/parla/docs/install");
+    expect(protocolNext).toContain("/docs/protocol/next/realtime");
+    expect(protocolNext).toContain("/docs/install");
 
     // The default lines have no index of their own.
     for (const key of ["desktop-v0.2", "server-v0.1", "protocol-v1"]) {

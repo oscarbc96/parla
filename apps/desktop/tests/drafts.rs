@@ -118,7 +118,7 @@ async fn the_drafts_view_lists_what_the_store_kept(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     assert_eq!(session.read_with(cx, |s, _| s.drafts_entry()), Some(2));
     open_drafts(&view, cx);
-    let drafts = view.read_with(cx, |v, _| v.drafts_view().cloned().expect("drafts open"));
+    let drafts = view.read_with(cx, |v, cx| v.drafts_view(cx).cloned().expect("drafts open"));
     let rows = cx.update(|_, cx| drafts.read(cx).rows(cx));
     let places: Vec<_> = rows.iter().map(|r| r.place.clone()).collect();
     assert_eq!(places, ["Thread in #random", "#random"]);
@@ -130,28 +130,30 @@ async fn opening_a_draft_puts_it_in_its_composer(cx: &mut TestAppContext) {
     let (view, cx) = start(cx, seeded_store().await).await;
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     open_drafts(&view, cx);
-    let drafts = view.read_with(cx, |v, _| v.drafts_view().cloned().unwrap());
+    let drafts = view.read_with(cx, |v, cx| v.drafts_view(cx).cloned().unwrap());
     drafts.update(cx, |_, cx| cx.emit(DraftsEvent::Open(key("C2", None))));
     cx.run_until_parked();
     assert_eq!(
         session.read_with(cx, |s, _| s.selected().cloned()),
         Some(cid("C2"))
     );
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     assert_eq!(
         composer.read_with(cx, |c, cx| c.text(cx).to_string()),
         "hello"
     );
-    assert!(view.read_with(cx, |v, _| v.drafts_view().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.drafts_view(cx).is_none()));
 
     // A thread draft opens the thread with the draft in the thread composer.
     open_drafts(&view, cx);
-    let drafts = view.read_with(cx, |v, _| v.drafts_view().cloned().unwrap());
+    let drafts = view.read_with(cx, |v, cx| v.drafts_view(cx).cloned().unwrap());
     drafts.update(cx, |_, cx| {
         cx.emit(DraftsEvent::Open(key("C2", Some("1.000000"))))
     });
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().expect("thread open"));
+    let panel = view.read_with(cx, |v, cx| {
+        v.thread_panel(cx).cloned().expect("thread open")
+    });
     let text = cx.update(|_, cx| panel.read(cx).composer().read(cx).text(cx).to_string());
     assert_eq!(text, "in the thread");
 }
@@ -178,7 +180,7 @@ async fn deleting_the_open_conversations_draft_empties_its_composer(cx: &mut Tes
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C2"), cx));
     cx.run_until_parked();
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     assert_eq!(
         composer.read_with(cx, |c, cx| c.text(cx).to_string()),
         "hello"
@@ -309,7 +311,7 @@ async fn picking_from_new_message_focuses_that_composer(cx: &mut TestAppContext)
         session.read_with(cx, |s, _| s.selected().cloned()),
         Some(cid("C2"))
     );
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     let focused = cx.update(|window, cx| {
         gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window)
     });
@@ -359,7 +361,7 @@ fn pick_bo(view: &Entity<RootView>, cx: &mut VisualTestContext) {
 }
 
 fn composer_focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> bool {
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     cx.update(|window, cx| gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window))
 }
 
@@ -387,7 +389,7 @@ async fn new_message_to_someone_new_waits_for_the_dm_then_focuses_it(cx: &mut Te
         composer_focused(&view, cx),
         "the new DM's composer has the keyboard"
     );
-    assert!(view.read_with(cx, |v, _| v.notice().is_none()));
+    assert!(cx.update(|_, cx| crate::support::toast_keys(cx).is_empty()));
 }
 
 #[gpui::test]
@@ -401,7 +403,7 @@ async fn new_message_shows_why_a_dm_could_not_open(cx: &mut TestAppContext) {
     let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p).await;
     pick_bo(&view, cx);
     cx.run_until_parked();
-    let notice = view.read_with(cx, |v, _| v.notice().map(str::to_string));
+    let notice = cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed"));
     assert!(
         notice.is_some_and(|n| n.contains("Bo")),
         "a notice names the person"
@@ -414,7 +416,7 @@ async fn new_message_says_when_the_provider_cannot_start_a_dm(cx: &mut TestAppCo
     let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), provider_with(false)).await;
     pick_bo(&view, cx);
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.notice().is_some()));
+    assert!(cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed").is_some()));
 }
 
 #[gpui::test]
@@ -435,10 +437,10 @@ async fn the_drafts_view_shows_what_the_open_composer_held_on_opening(cx: &mut T
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.run_until_parked();
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cx, |c, cx| c.set_text("first".into(), cx));
     open_drafts(&view, cx);
-    let drafts = view.read_with(cx, |v, _| v.drafts_view().cloned().unwrap());
+    let drafts = view.read_with(cx, |v, cx| v.drafts_view(cx).cloned().unwrap());
     let general = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             drafts
@@ -681,7 +683,7 @@ mod editor {
         let session = session_of(view, cx).await;
         session.update(cx, |s, cx| s.open(cid("C1"), cx));
         cx.run_until_parked();
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         composer.update(cx, |c, cx| {
             c.set_text("before".into(), cx);
             c.open_in_editor(cx)
@@ -730,7 +732,7 @@ mod editor {
         };
         view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
         cx.run_until_parked();
-        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
         let composer = panel.read_with(cx, |p, _| p.composer().clone());
         composer.update(cx, |c, cx| {
             c.set_text("before".into(), cx);
@@ -764,7 +766,7 @@ mod editor {
         };
         view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
         cx.run_until_parked();
-        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
         let composer = panel.read_with(cx, |p, _| p.composer().clone());
         composer.update(cx, |c, cx| {
             c.set_text("before".into(), cx);
@@ -816,7 +818,7 @@ mod editor {
         settle(cx, |cx| {
             draft_text(&session, cx, key("C1", None)).as_deref() == Some("final text")
         });
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "");
         assert!(!composer.read_with(cx, |c, _| c.external_editing()));
         assert_eq!(draft_text(&session, cx, key("C2", None)), None);
@@ -836,7 +838,7 @@ mod editor {
         cx.run_until_parked();
         editor.save("final text");
         editor.exit();
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         settle(cx, |cx| {
             composer.read_with(cx, |c, cx| c.text(cx).to_string()) == "final text"
         });
@@ -853,7 +855,7 @@ mod editor {
         cx.run_until_parked();
         session.update(cx, |s, cx| s.open(cid("C1"), cx));
         cx.run_until_parked();
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         composer.update(cx, |c, cx| c.set_text("typed after".into(), cx));
         editor.save("final text");
         editor.exit();
@@ -911,7 +913,7 @@ mod editor {
         let session = session_of(&view, cx).await;
         session.update(cx, |s, cx| s.open(cid("C2"), cx));
         cx.run_until_parked();
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         assert_eq!(
             composer.read_with(cx, |c, cx| c.text(cx).to_string()),
             "hello"
@@ -968,7 +970,7 @@ mod editor {
         };
         view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
         cx.run_until_parked();
-        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
         panel.read_with(cx, |p, _| p.composer().clone())
     }
 
@@ -1237,7 +1239,7 @@ mod editor {
         session.update(cx, |s, cx| s.open(cid("D1"), cx));
         settle_app(cx);
         let composer = h
-            .update(cx, |v, _, _| v.composer().cloned())
+            .update(cx, |v, _, cx| v.composer(cx).cloned())
             .unwrap()
             .expect("a composer");
         composer.update(cx, |c, cx| {
@@ -1308,7 +1310,7 @@ mod editor {
         session.update(cx, |s, cx| s.open(cid("D1"), cx));
         settle_app(cx);
         let composer = h
-            .update(cx, |v, _, _| v.composer().cloned())
+            .update(cx, |v, _, cx| v.composer(cx).cloned())
             .unwrap()
             .expect("a composer");
         composer.update(cx, |c, cx| {
@@ -1398,7 +1400,7 @@ mod editor {
             "edited"
         );
         let composer = h
-            .update(cx, |v, _, _| v.composer().cloned())
+            .update(cx, |v, _, cx| v.composer(cx).cloned())
             .unwrap()
             .expect("a composer");
         assert_eq!(
@@ -1519,7 +1521,7 @@ mod editor {
         let (_dir, editor) = setup(cx, "edited in the editor");
         let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
         let session = open_c1_in_editor(&view, cx).await;
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         session.update(cx, |s, cx| {
             DraftsSource::delete_draft(s, key("C1", None), cx)
         });
@@ -1920,7 +1922,7 @@ mod sync {
         let session = session_of(&view, cx).await;
         session.update(cx, |s, cx| s.open(cid("C1"), cx));
         cx.run_until_parked();
-        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
         assert_eq!(
             composer.read_with(cx, |c, cx| c.text(cx).to_string()),
             "base"

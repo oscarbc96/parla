@@ -149,13 +149,6 @@ impl WorkspacePickerModel {
         self.index(id).map(|i| self.states[i])
     }
 
-    /// Marks an added workspace as being refreshed in the background.
-    pub fn set_updating(&mut self, id: &str, updating: bool) {
-        if let Some(i) = self.index(id) {
-            self.workspaces[i].updating = updating;
-        }
-    }
-
     /// The background refresh captured this added workspace.
     pub fn refresh_updated(&mut self, id: &str) {
         if let Some(i) = self.index(id) {

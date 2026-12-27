@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallShortcut, CallShortcutKind,
-    DeviceMenu, GuestLinkControl, GuestLinkNote, LiveCallAction, LiveCallBar, LiveCallSource,
-    MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
+    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallRoleNote, CallShortcut,
+    CallShortcutKind, DeviceMenu, DevicePanel, GuestLinkControl, GuestLinkNote, LiveCallAction,
+    LiveCallBar, LiveCallSource, MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, LiveCall, LiveCallId, Member, UserId, WorkspaceState};
@@ -31,6 +31,8 @@ fn model() -> CallBarModel {
         started: None,
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 
@@ -106,6 +108,55 @@ fn mute_hidden_when_unsupported(cx: &mut TestAppContext) {
     );
     // The camera is an indicator only.
     assert_eq!(v.camera_on, Some(true));
+}
+
+#[gpui::test]
+fn an_unavailable_microphone_has_no_control_and_no_hint(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.mic = MediaState::Unavailable;
+    m.camera = MediaState::Unavailable;
+    let (b, vcx) = bar(cx, m);
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx));
+    assert_eq!(v.mute, MuteControl::Hidden);
+    assert_eq!(v.camera_on, None);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-mute").is_none());
+    assert!(vcx.debug_bounds("call-bar-mute-hint").is_none());
+}
+
+#[gpui::test]
+fn the_role_line_sits_in_the_bars_box_and_closes(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    let seen = seen_events(&b, vcx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-role").is_none());
+    let note = |close: Option<&str>| {
+        Some(CallRoleNote {
+            text: "You are on stage".into(),
+            close: close.map(|c| c.to_string().into()),
+        })
+    };
+    // Without a label there is no button: the line stays while it holds.
+    b.update(vcx, |b, cx| b.set_role_note(note(None), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-role").is_some());
+    assert!(vcx.debug_bounds("call-bar-role-close").is_none());
+    // Together with the guest link's line, both in the same box.
+    b.update(vcx, |b, cx| {
+        b.set_role_note(note(Some("Close")), cx);
+        b.set_guest_link(Some(guest_link(true, Some(("Copied.", false)))), cx);
+    });
+    vcx.run_until_parked();
+    let frame = vcx.debug_bounds("call-bar-box").expect("the bar's box");
+    let role = vcx.debug_bounds("call-bar-role").expect("the line");
+    let guest = vcx
+        .debug_bounds("call-bar-guest-link-status")
+        .expect("the guest link's line");
+    assert!(frame.contains(&role.center()) && frame.contains(&guest.center()));
+    assert!(guest.origin.y >= role.origin.y + role.size.height);
+    let close = vcx.debug_bounds("call-bar-role-close").expect("the button");
+    vcx.simulate_click(close.center(), gpui::Modifiers::none());
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::CloseRoleNote]);
 }
 
 #[gpui::test]
@@ -210,7 +261,9 @@ fn many_people_collapse_into_more(cx: &mut TestAppContext) {
 fn device_picker_lists_default_and_devices(cx: &mut TestAppContext) {
     let mut m = model();
     m.devices = Some(DeviceMenu {
-        open: true,
+        open: Some(DevicePanel::Audio),
+        cameras: vec![],
+        camera: None,
         inputs: vec!["Built-in Microphone".into(), "USB Mic".into()],
         outputs: vec!["Built-in Speakers".into()],
         input: Some("USB Mic".into()),
@@ -219,7 +272,7 @@ fn device_picker_lists_default_and_devices(cx: &mut TestAppContext) {
     let (b, vcx) = bar(cx, m);
     let v = vcx.update(|_, cx| b.read(cx).layout(cx));
     let menu = v.devices.expect("the picker is offered");
-    assert!(menu.open);
+    assert_eq!(menu.open, Some(DevicePanel::Audio));
     let inputs: Vec<_> = menu
         .inputs
         .iter()
@@ -252,16 +305,18 @@ fn device_picks_emit_events(cx: &mut TestAppContext) {
         .detach();
     });
     b.update(vcx, |b, cx| {
-        b.toggle_devices(cx);
+        b.toggle_devices(DevicePanel::Audio, cx);
         b.pick_input(Some("USB Mic".into()), cx);
         b.pick_output(None, cx);
+        b.pick_camera(Some("Logi".into()), cx);
     });
     assert_eq!(
         *seen.lock().unwrap(),
         [
-            CallBarEvent::ToggleDevices,
+            CallBarEvent::ToggleDevices(DevicePanel::Audio),
             CallBarEvent::PickInput(Some("USB Mic".into())),
             CallBarEvent::PickOutput(None),
+            CallBarEvent::PickCamera(Some("Logi".into())),
         ]
     );
 }
@@ -269,7 +324,9 @@ fn device_picks_emit_events(cx: &mut TestAppContext) {
 fn picker_model(open: bool) -> CallBarModel {
     let mut m = model();
     m.devices = Some(DeviceMenu {
-        open,
+        open: open.then_some(DevicePanel::Audio),
+        cameras: vec![],
+        camera: None,
         inputs: vec!["USB Mic".into()],
         outputs: vec![],
         input: None,
@@ -323,18 +380,29 @@ fn avatars_name_the_person_and_say_muted(cx: &mut TestAppContext) {
 fn the_picker_is_keyboard_operable(cx: &mut TestAppContext) {
     let (b, vcx) = bar(cx, picker_model(false));
     let seen = recorder(&b, vcx);
-    // Devices takes the focus; Enter works it like a click.
-    click_on(vcx, "call-bar-devices");
+    // The chevron takes the focus; Enter works it like a click.
+    click_on(vcx, "call-bar-mic-devices");
     vcx.simulate_keystrokes("enter");
     assert_eq!(
         *seen.lock().unwrap(),
-        [CallBarEvent::ToggleDevices, CallBarEvent::ToggleDevices]
+        [
+            CallBarEvent::ToggleDevices(DevicePanel::Audio),
+            CallBarEvent::ToggleDevices(DevicePanel::Audio)
+        ]
     );
     // Opening moves the focus to the first row; Enter picks it.
     b.update(vcx, |b, cx| b.set_model(picker_model(true), cx));
     vcx.run_until_parked();
     vcx.simulate_keystrokes("enter");
     assert_eq!(seen.lock().unwrap()[2], CallBarEvent::PickInput(None));
+    // The pick hands the focus back to the chevron: Enter opens the list again.
+    b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&CallBarEvent::ToggleDevices(DevicePanel::Audio))
+    );
     // Escape closes.
     b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
     b.update(vcx, |b, cx| b.set_model(picker_model(true), cx));
@@ -344,6 +412,14 @@ fn the_picker_is_keyboard_operable(cx: &mut TestAppContext) {
         seen.lock().unwrap().last(),
         Some(&CallBarEvent::CloseDevices)
     );
+    // And so does Escape.
+    b.update(vcx, |b, cx| b.set_model(picker_model(false), cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&CallBarEvent::ToggleDevices(DevicePanel::Audio))
+    );
 }
 
 #[gpui::test]
@@ -352,9 +428,9 @@ fn the_picker_closes_on_a_click_outside(cx: &mut TestAppContext) {
     let seen = recorder(&b, vcx);
     click_on(vcx, "call-bar-status");
     assert_eq!(*seen.lock().unwrap(), [CallBarEvent::CloseDevices]);
-    // A click on Devices while open closes it, without opening it again.
+    // A click on the chevron while open closes it, without opening it again.
     seen.lock().unwrap().clear();
-    click_on(vcx, "call-bar-devices");
+    click_on(vcx, "call-bar-mic-devices");
     assert_eq!(*seen.lock().unwrap(), [CallBarEvent::CloseDevices]);
 }
 
@@ -672,12 +748,7 @@ fn the_controls_are_icon_buttons_and_leave_matches_their_height(cx: &mut TestApp
     let (_b, vcx) = bar(cx, m);
     vcx.run_until_parked();
     let size = themes::metrics::LAYOUT_CALL_BUTTON;
-    for id in [
-        "call-bar-mute",
-        "call-bar-devices",
-        "call-bar-show",
-        "call-bar-browser",
-    ] {
+    for id in ["call-bar-mute", "call-bar-show", "call-bar-browser"] {
         let b = vcx
             .debug_bounds(id)
             .unwrap_or_else(|| panic!("{id} is drawn"));
@@ -687,6 +758,10 @@ fn the_controls_are_icon_buttons_and_leave_matches_their_height(cx: &mut TestApp
             "{id} is a square icon button"
         );
     }
+    let chevron = vcx
+        .debug_bounds("call-bar-mic-devices")
+        .expect("the chevron");
+    assert_eq!(chevron.size.height, size);
     let leave = vcx.debug_bounds("call-bar-leave").expect("Leave");
     assert_eq!(leave.size.height, size);
     let tile = vcx.debug_bounds("call-bar-tile").expect("the leading tile");
@@ -734,14 +809,16 @@ fn in_the_call_window_the_bar_is_a_row_of_larger_controls(cx: &mut TestAppContex
         (f32::from(row_mid) - f32::from(mid)).abs() <= f32::from(themes::metrics::SPACE_5),
         "centred: row {row:?}, controls {controls:?}"
     );
-    // At the window's foot the picker opens above Devices.
+    // At the window's foot the picker opens above the mic's chevron.
     b.update(vcx, |b, cx| {
         let mut m = picker_model(true);
         m.in_window = true;
         b.set_model(m, cx)
     });
     vcx.run_until_parked();
-    let devices = vcx.debug_bounds("call-bar-devices").expect("Devices");
+    let devices = vcx
+        .debug_bounds("call-bar-mic-devices")
+        .expect("the chevron");
     let menu = vcx
         .debug_bounds("call-bar-device-menu")
         .expect("the picker");
@@ -1435,4 +1512,104 @@ fn the_guest_link_failure_text_reads_on_the_sidebar_ground(cx: &mut TestAppConte
         let ratio = themes::contrast(text, tokens.sidebar_background);
         assert!(ratio >= 4.5, "{name}: failure text is {ratio:.2}:1");
     }
+}
+
+fn camera_model(open: Option<DevicePanel>, camera: VideoControl) -> CallBarModel {
+    let mut m = video_model(camera, VideoControl::Off);
+    m.devices = Some(DeviceMenu {
+        open,
+        inputs: vec!["USB Mic".into()],
+        outputs: vec![],
+        input: None,
+        output: None,
+        cameras: vec!["FaceTime HD Camera".into(), "Logi 4K Stream Edition".into()],
+        camera: Some("Logi 4K Stream Edition".into()),
+    });
+    m
+}
+
+#[gpui::test]
+fn the_camera_list_has_the_default_and_checks_the_chosen_camera(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(
+        cx,
+        camera_model(Some(DevicePanel::Camera), VideoControl::Off),
+    );
+    let menu = vcx.update(|_, cx| b.read(cx).layout(cx)).devices.unwrap();
+    let cameras: Vec<_> = menu
+        .cameras
+        .iter()
+        .map(|r| (r.label.clone(), r.selected))
+        .collect();
+    assert_eq!(
+        cameras,
+        [
+            ("System default".to_string(), false),
+            ("FaceTime HD Camera".to_string(), false),
+            ("Logi 4K Stream Edition".to_string(), true)
+        ]
+    );
+    vcx.run_until_parked();
+    // The camera menu lists cameras only.
+    assert!(vcx.debug_bounds("call-bar-video-input-2").is_some());
+    assert!(vcx.debug_bounds("call-bar-input-0").is_none());
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-video-input-1");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [CallBarEvent::PickCamera(Some("FaceTime HD Camera".into()))]
+    );
+}
+
+#[gpui::test]
+fn split_buttons_toggle_on_the_main_part_and_list_on_the_chevron(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, camera_model(None, VideoControl::Off));
+    let seen = recorder(&b, vcx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-devices").is_none());
+    click_on(vcx, "call-bar-mute");
+    click_on(vcx, "call-bar-mic-devices");
+    click_on(vcx, "call-bar-camera-toggle");
+    click_on(vcx, "call-bar-camera-devices");
+    vcx.simulate_keystrokes("space");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            CallBarEvent::ToggleMute,
+            CallBarEvent::ToggleDevices(DevicePanel::Audio),
+            CallBarEvent::ToggleCamera,
+            CallBarEvent::ToggleDevices(DevicePanel::Camera),
+            CallBarEvent::ToggleDevices(DevicePanel::Camera),
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_camera_the_join_forbids_has_no_camera_chevron(cx: &mut TestAppContext) {
+    let (_b, vcx) = bar(cx, camera_model(None, VideoControl::Unavailable));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-camera-devices").is_none());
+    assert!(vcx.debug_bounds("call-bar-mic-devices").is_some());
+}
+
+/// The bar's title is `font.size.xs` at GPUI's own line height, which the
+/// bar's height always holds: `line-height.body` does not move it.
+#[gpui::test]
+fn the_body_line_height_leaves_the_mini_windows_bar(cx: &mut TestAppContext) {
+    setup(cx);
+    let (_mini, vcx) = cx.add_window_view(move |_, _| components::CallMini::new(model(), None));
+    vcx.update(|_, cx| {
+        common::apply_theme(cx, r#""font.size.xs": 18, "line-height.body": 3"#);
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let bar = vcx.debug_bounds("call-mini-controls").expect("bar drawn");
+    assert_eq!(bar.size.height, gpui::px(50.0));
+}
+
+#[gpui::test]
+fn a_device_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_bar, vcx) = bar(cx, picker_model(true));
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("call-bar-input-0").expect("device row");
+    assert_eq!(row.size.height, gpui::px(32.0));
 }

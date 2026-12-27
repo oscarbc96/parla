@@ -45,6 +45,8 @@ pub mod workflows;
 
 mod access_logs;
 mod account_controls;
+mod account_records;
+mod actions;
 mod activity;
 mod admin;
 mod analytics;
@@ -62,6 +64,7 @@ mod clock;
 mod content;
 mod convs;
 mod creds;
+mod cursor;
 pub mod db;
 mod dnd;
 mod doc_notify;
@@ -98,11 +101,14 @@ mod previews;
 mod public_links;
 mod push;
 mod reactions;
+mod refused;
+mod retention_records;
 mod sealed;
 mod search;
 mod seed;
 mod share;
 mod sidebar;
+mod sign_in_records;
 mod sqlite;
 mod templates;
 mod threads;
@@ -113,6 +119,8 @@ mod ws_delete;
 
 use std::sync::Arc;
 
+use parla_server_ext::{ActionCursor, ActionPage, ActionRecord, NewAction};
+
 use protocol::{
     AroundPage, Bootstrap, Conversation, ConversationPrefs, CountsEntry, CreateConversation,
     DurableEvent, EditMessage, Group, HistoryPage, HistoryQuery, Id, Member, Message, Micros, Page,
@@ -120,9 +128,12 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
+pub use account_records::AccountCaller;
+pub use actions::{RecordSource, action_error, export_action, only_ids, with_source};
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
+    narrow_token_policies,
 };
 pub use app_events::{AppCard, MAX_APP_LINKS, event_scope, valid_domain};
 pub use automation::{
@@ -134,7 +145,9 @@ pub use content::normalize as normalize_content;
 pub use content::plain_text;
 pub use convs::is_admin;
 pub use convs::{AdminChannelQuery, BrowseOptions};
-pub use creds::{PAT_LAST_USED_GRAIN, PatInfo, PatRow, WebhookOpts, WebhookRow, WebhookTarget};
+pub use creds::{
+    NewPat, PAT_LAST_USED_GRAIN, PatInfo, PatRow, WebhookOpts, WebhookRow, WebhookTarget,
+};
 pub use document_merge::valid_id as valid_block_id;
 pub use documents::index as index_document;
 pub use documents::{Created, DocRow, MAX_DOC_BYTES, OpsOutcome, Saved, ShareRow};
@@ -152,7 +165,7 @@ pub use identity::*;
 pub use lists::KIND_LIST_DUE;
 pub use lists::{due_on_import as lists_due_on_import, index_list, index_row as index_list_row};
 pub use mentions::rebuild_imported;
-pub use migrate::{BINARY_LEVEL, latest_version};
+pub use migrate::{BINARY_LEVEL, latest_version, pending_versions};
 pub use people::{EmailAccess, PeopleFilter};
 pub use people::{defined_fields, set_field_value};
 pub use pg::doctor as pg_doctor;
@@ -162,8 +175,12 @@ pub use push::{
     ACTIVE_GRAIN_US, HOLD_LIMIT_US, IDLE_AWAY_US, KIND_IDLE_AWAY, KIND_PUSH, PushGate, PushPlan,
     bump_hold_epoch, hold_epoch,
 };
+pub use refused::{AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
+pub use sign_in_records::{
+    exchange_failed, first_factor_passed, known, sign_in_completed, sign_in_failed,
+};
 pub use sqlite::{SqlStorage, SqliteStorage, statements_on_this_thread};
 pub use types::*;
 pub use user_prefs::MAX_BYTES as MAX_PREFS_BYTES;
@@ -457,6 +474,21 @@ pub trait Storage: Send + Sync + 'static {
     fn trim_events(&self, ws: &str, policy: &TrimPolicy) -> Result<TrimStats>;
     /// Deletes idempotency keys created before `older_than` (microseconds); returns the count.
     fn trim_idempotency(&self, older_than: Micros) -> Result<u64>;
+
+    // ---- action records ----
+    /// Writes a record on its own (see [`Tx::record`] to write it with a change).
+    ///
+    /// No name prefix is checked here, unlike [`ActionLog::record`]: in-process
+    /// code with the storage, such as a job source or a resolver, is trusted
+    /// and can write any name, including the server's own. The source address
+    /// follows this store's [`StoreLimits`].
+    ///
+    /// [`ActionLog::record`]: parla_server_ext::ActionLog::record
+    fn record_action(&self, action: NewAction) -> Result<Committed<ActionRecord>>;
+    /// Records after `after` (`None`: from the oldest kept), in commit order.
+    fn read_actions(&self, after: Option<&ActionCursor>, limit: u32) -> Result<ActionPage>;
+    /// Deletes records created before `older_than` (microseconds); returns the count.
+    fn trim_actions(&self, older_than: Micros) -> Result<u64>;
 }
 
 /// Runs a blocking storage call on Tokio's blocking pool.

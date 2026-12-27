@@ -25,7 +25,26 @@ fn plain(name: &str) {
 
 fn session_expired() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
-        parla::expiry_banner::expiry_banner(cx, "Example Workspace", |_, _| {}).into_any_element()
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", true, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn session_expired_uncached() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiry_banner::expiry_banner(cx, "Example Workspace", false, |_, _| {})
+            .into_any_element()
+    })
+}
+
+fn start_failed() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::root_view::start_failed_strip(
+            cx,
+            "network error: offline",
+            Some(Box::new(|_, _| {})),
+        )
+        .into_any_element()
     })
 }
 
@@ -63,8 +82,8 @@ fn incoming_live_call() -> BannerFn {
     })
 }
 
-/// The update notice alone in a strip-sized window: the whole-window images
-/// would not fit the baseline folder budget (40 MB per platform).
+/// The update notice alone in a small window: the whole-window images would
+/// not fit the baseline folder budget (40 MB per platform).
 struct UpdateStrip {
     phase: parla::updates::UpdatePhase,
     can_install: bool,
@@ -72,12 +91,8 @@ struct UpdateStrip {
     unavailable: Option<parla::updates::self_update::Unavailable>,
 }
 
-impl gpui::Render for UpdateStrip {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
+impl UpdateStrip {
+    fn notice(&self, cx: &mut gpui::App) -> parla::updates::UpdateNotice {
         let version = semver::Version::new(0, 6, 0);
         let url = url::Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
             .expect("release url");
@@ -94,8 +109,22 @@ impl gpui::Render for UpdateStrip {
             .unavailable
             .as_ref()
             .and_then(|reason| parla::updates::unavailable_hint(cx, reason));
-        let ground = gpui::div().size_full().bg(cx.theme().colors().background);
-        // An installed update is the board's card, not the strip.
+        notice
+    }
+}
+
+impl gpui::Render for UpdateStrip {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let notice = self.notice(cx);
+        let ground = gpui::div()
+            .relative()
+            .size_full()
+            .bg(cx.theme().colors().background);
+        // An installed update is the board's card, the rest a persistent toast.
         if self.phase == parla::updates::UpdatePhase::Ready {
             return ground
                 .p(themes::metrics::SPACE_1)
@@ -103,7 +132,7 @@ impl gpui::Render for UpdateStrip {
                 .into_any_element();
         }
         ground
-            .child(parla::update_banner::update_banner(cx, &notice))
+            .child(components::Toasts::overlay(window, cx))
             .into_any_element()
     }
 }
@@ -118,25 +147,35 @@ fn update_strip_with(
     can_install: bool,
     unavailable: Option<parla::updates::self_update::Unavailable>,
 ) {
-    // The ready card is 380 wide and floats; the strips span the window.
+    // The ready card and the toast are both floating panels.
     let (width, height) = if phase == parla::updates::UpdatePhase::Ready {
         (384.0, 156.0)
     } else if unavailable.is_some()
         || phase == parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::NotAllowed)
     {
         // Two lines of text: the hint, or the App Management instructions.
-        (960.0, 72.0)
+        (420.0, 260.0)
     } else {
-        (960.0, 52.0)
+        (420.0, 200.0)
     };
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let unavailable = unavailable.clone();
         let w = h.open_sized(width, height, move |_, app| {
-            app.new(|_| UpdateStrip {
-                phase,
-                can_install,
-                unavailable: unavailable.clone(),
+            app.new(|cx| {
+                let strip = UpdateStrip {
+                    phase,
+                    can_install,
+                    unavailable: unavailable.clone(),
+                };
+                if phase != parla::updates::UpdatePhase::Ready {
+                    let notice = strip.notice(cx);
+                    let mut banner = parla::toast::ConfigBanner::default();
+                    banner.update = Some(notice);
+                    cx.set_global(banner);
+                    parla::update_toast::sync(cx);
+                }
+                strip
             })
         });
         let img = h.capture(w.into()).unwrap();
@@ -425,6 +464,11 @@ fn sign_in_en_xa() {
 }
 
 #[test]
+fn sign_in_other_host_en_xa() {
+    pseudo("sign_in_other_host_long");
+}
+
+#[test]
 fn sign_in_form_en_xa() {
     pseudo("sign_in_form_long");
 }
@@ -513,6 +557,31 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
     }
 }
 
+/// The pointer on a pull request card: beside its buttons the whole card
+/// tints; on the ghost button that button still shows its own hover.
+fn card_hover(name: &str, at: (f32, f32)) {
+    for v in Variant::defaults(name) {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let opts = StageOptions {
+            pointer_at: Some(at),
+            ..StageOptions::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn plugin_link_preview_hover() {
+    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+}
+
+#[test]
+fn plugin_link_preview_button_hover() {
+    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+}
+
 #[test]
 fn tooltip_over_audio() {
     tooltip_over("tooltip_over_audio", "audio", 352.0);
@@ -547,6 +616,8 @@ plain_tests!(
     sign_in_form,
     sign_in_error,
     sign_in_waiting,
+    sign_in_other_host,
+    sign_in_other_host_long,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
@@ -576,6 +647,7 @@ plain_tests!(
     timeline_system_line,
     timeline_states,
     timeline_selected,
+    timeline_enter_hint,
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
@@ -603,6 +675,8 @@ plain_tests!(
     sidebar_pinned_scrolled,
     reactions,
     thread_open,
+    thread_file_preview,
+    thread_file_rows,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,
@@ -681,13 +755,18 @@ plain_tests!(
     presence_dots,
     live_call_awareness,
     live_call_self_in,
-    call_bar_live,
-    call_bar_connecting,
-    call_bar_people,
-    call_bar_devices,
-    call_video_grid,
-    call_video_screen,
-    call_video_live,
+    live_call_card_in_call,
+    live_call_web_meeting,
+    live_call_web_audience,
+    live_call_web_on_stage,
+    call_pill,
+    call_pill_open,
+    call_pill_connecting,
+    call_pill_devices,
+    call_pill_devices_short,
+    call_pill_lost,
+    call_pill_narrow,
+    call_pill_narrow_960,
     live_call_start,
     status_dialog,
     status_dialog_custom,
@@ -744,6 +823,7 @@ plain_tests!(
     snippet_diff,
     code_file_card,
     timeline_attachment_strip,
+    timeline_file_previews,
     clip_controls,
     clip_speed_menu,
     audio_clip,
@@ -758,6 +838,8 @@ plain_tests!(
     files_upload_progress,
     files_upload_failed,
     search_results,
+    search_pills,
+    search_date_menu,
     search_recent,
     search_offline,
     search_preview,
@@ -802,6 +884,33 @@ fn call_window_gestures() {
 fn call_window_avatars() {
     run("call_window_avatars", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_1() {
+    run("call_window_tall_1", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_2() {
+    run("call_window_tall_2", || StageOptions {
+        call_window: true,
+        call_tall: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_tall_3() {
+    run("call_window_tall_3", || StageOptions {
+        call_window: true,
+        call_tall: true,
         ..Default::default()
     });
 }
@@ -865,6 +974,23 @@ fn call_share_picker_region() {
     });
 }
 
+/// The search field stays in the middle of the window beside the call pill.
+#[test]
+fn titlebar_call_wide() {
+    run("titlebar_call_wide", || StageOptions {
+        title_bars: Some(gpui::px(ui_testing::stage::CALL_STAGE_WIDTH)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn titlebar_call_narrow() {
+    run("titlebar_call_narrow", || StageOptions {
+        title_bars: Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH),
+        ..Default::default()
+    });
+}
+
 #[test]
 fn region_overlay_hint() {
     run("region_overlay_hint", || StageOptions {
@@ -900,6 +1026,15 @@ fn call_share_presenting_region() {
 }
 
 #[test]
+fn call_share_presenting_paused() {
+    run("call_share_presenting_paused", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_mini_window() {
     run("call_mini_window", || StageOptions {
         call_mini: true,
@@ -928,6 +1063,22 @@ fn composer_session_expired() {
 fn banner_session_expired() {
     run("banner_session_expired", || StageOptions {
         banner: Some(session_expired()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_session_expired_uncached() {
+    run("banner_session_expired_uncached", || StageOptions {
+        banner: Some(session_expired_uncached()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_start_failed() {
+    run("banner_start_failed", || StageOptions {
+        banner: Some(start_failed()),
         ..Default::default()
     });
 }
@@ -1657,6 +1808,7 @@ fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app
                 provider_display: Arc::from("Fakechat"),
                 self_user: None,
                 caps: domain::Capabilities::default(),
+                signed_out: false,
             },
             as_user: Some(Arc::from("Marta Vidal")),
             in_app,
@@ -3580,6 +3732,246 @@ fn settings_calls_select(name: &str, mics: Vec<String>) {
     }
 }
 
+/// One video picture in its window, placed by the function.
+struct PictureView(components::VideoPicture, fn() -> gpui::ObjectFit);
+
+impl gpui::Render for PictureView {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        self.0.clone().element(self.1())
+    }
+}
+
+/// Video-range BT.601 bars with the RGB they stand for. Every path to the
+/// screen (GPU surface on macOS, BGRA elsewhere) paints them the same.
+#[test]
+fn video_frames_are_painted_in_the_right_colours() {
+    const BARS: [([u8; 3], [u8; 3]); 8] = [
+        ([235, 128, 128], [255, 255, 255]),
+        ([210, 16, 146], [255, 255, 0]),
+        ([170, 166, 16], [0, 255, 255]),
+        ([145, 54, 34], [0, 255, 0]),
+        ([106, 202, 222], [255, 0, 255]),
+        ([81, 90, 240], [255, 0, 0]),
+        ([41, 240, 110], [0, 0, 255]),
+        ([16, 128, 128], [0, 0, 0]),
+    ];
+    let (w, h) = (320usize, 64usize);
+    let plane =
+        |w: usize, h: usize, c: usize| (0..w * h).map(move |i| BARS[i % w * BARS.len() / w].0[c]);
+    let data = plane(w, h, 0)
+        .chain(plane(w / 2, h / 2, 1))
+        .chain(plane(w / 2, h / 2, 2))
+        .collect();
+    let frame = calls::video::I420Frame::new(w as u32, h as u32, 0, data).unwrap();
+    let painted = calls::video::Painter::default().picture(&frame);
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        painted.pixels,
+        calls::frames::FramePixels::Surface(_)
+    ));
+    for (path, picture) in [("window", painted), ("CPU", frame.to_bgra().into())] {
+        let picture = parla::settings_window::video_picture(picture).unwrap();
+        let mut h = UiHarness::new(Variant::defaults("video-colours")[0].clone()).unwrap();
+        let window = h.open_sized(320., 64., move |_, app| {
+            app.new(|_| PictureView(picture, || gpui::ObjectFit::Contain))
+        });
+        let img = h.capture(window.into()).unwrap();
+        for (i, (_, want)) in BARS.iter().enumerate() {
+            let x = img.width() * (2 * i as u32 + 1) / (2 * BARS.len() as u32);
+            let got = img.get_pixel(x, img.height() / 2).0;
+            let off = got.iter().zip(want).map(|(g, w)| g.abs_diff(*w)).max();
+            assert!(
+                off <= Some(3),
+                "{path}, bar {i}: got {got:?}, want {want:?}"
+            );
+        }
+    }
+}
+
+/// [`bars_over_white`] as the GPU surface and as the image of the same frame.
+#[cfg(target_os = "macos")]
+fn surface_and_image(w: usize, h: usize) -> [components::VideoPicture; 2] {
+    let frame = bars_over_white(w, h);
+    let painted = calls::video::Painter::default().picture(&frame);
+    assert!(matches!(
+        painted.pixels,
+        calls::frames::FramePixels::Surface(_)
+    ));
+    [painted, frame.to_bgra().into()].map(|f| parla::settings_window::video_picture(f).unwrap())
+}
+
+/// Eight colour bars over white, between a black stripe along the top and
+/// one along the bottom.
+#[cfg(target_os = "macos")]
+fn bars_over_white(w: usize, h: usize) -> calls::video::I420Frame {
+    let bars = |w: usize, h: usize, values: [u8; 8], white: u8, edge: u8| {
+        (0..w * h).map(move |i| {
+            let row = i / w;
+            if row < h / 8 || row >= h - h / 8 {
+                edge
+            } else if row < h / 2 {
+                values[i % w * 8 / w]
+            } else {
+                white
+            }
+        })
+    };
+    let data = bars(w, h, [210, 170, 145, 106, 81, 41, 120, 60], 235, 16)
+        .chain(bars(
+            w / 2,
+            h / 2,
+            [16, 166, 54, 202, 90, 240, 128, 128],
+            128,
+            128,
+        ))
+        .chain(bars(
+            w / 2,
+            h / 2,
+            [146, 16, 34, 222, 240, 110, 128, 128],
+            128,
+            128,
+        ))
+        .collect();
+    calls::video::I420Frame::new(w as u32, h as u32, 0, data).unwrap()
+}
+
+/// The call window's stage with somebody's shared screen.
+#[cfg(target_os = "macos")]
+struct SharedScreenView(components::VideoPicture, components::ScreenFit);
+
+#[cfg(target_os = "macos")]
+impl gpui::Render for SharedScreenView {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let model = components::VideoStageModel {
+            screen: Some(components::VideoTileModel {
+                id: "s".into(),
+                name: "Screen".into(),
+                speaking: false,
+                own: false,
+                muted: false,
+                camera: true,
+                avatar: None,
+                face_name: None,
+            }),
+            fill: true,
+            ..Default::default()
+        };
+        let viewer = components::ScreenViewer {
+            fit: self.1,
+            full_screen: Some(false),
+            on: std::rc::Rc::new(|_, _, _| {}),
+        };
+        let picture = self.0.clone();
+        components::video_stage_with(
+            model.content(cx),
+            move |_| Some(picture.clone()),
+            window.viewport_size(),
+            Some(viewer),
+            cx,
+        )
+    }
+}
+
+/// The share of pixels that differ visibly.
+#[cfg(target_os = "macos")]
+fn differing(a: &image::RgbaImage, b: &image::RgbaImage) -> f64 {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let far = |(a, b): (&image::Rgba<u8>, &image::Rgba<u8>)| {
+        a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 12)
+    };
+    let count = a.pixels().zip(b.pixels()).filter(|p| far(*p)).count();
+    count as f64 / f64::from(a.width() * a.height())
+}
+
+/// A shared screen the GPU paints sits where the image of the same frame
+/// does, whole or at its own size. The image has visual baselines.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shared_screen_surface_is_placed_like_its_image() {
+    use components::ScreenFit::{Actual, Fit};
+    // Narrower and wider than the view, and larger than it.
+    for (w, h) in [(320, 400), (640, 160), (1280, 960)] {
+        let mut whole = None;
+        for fit in [Fit, Actual] {
+            let [surface, image] = surface_and_image(w, h).map(|picture| {
+                let mut h = UiHarness::new(Variant::defaults("video-screen")[0].clone()).unwrap();
+                let window = h.open_sized(600., 400., move |_, app| {
+                    app.new(|_| SharedScreenView(picture, fit))
+                });
+                h.capture(window.into()).unwrap()
+            });
+            let off = differing(&surface, &image);
+            // The GPU blends the colours of two bars where they meet; the image
+            // has a hard edge there. That is about 1 % of the window.
+            assert!(off < 0.02, "{w}x{h} {fit:?}: {:.1} % differs", off * 100.0);
+            if let Some(whole) = whole.replace(surface) {
+                let moved = differing(&whole, &image);
+                assert!(moved > 0.05, "{w}x{h}: both sizes look the same");
+            }
+        }
+    }
+}
+
+/// A camera that does not have its tile's shape keeps its proportions, fills
+/// the tile and shows its middle.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_camera_surface_fills_its_tile_from_the_middle() {
+    for (w, h) in [(320, 240), (120, 240), (640, 160)] {
+        let frame = bars_over_white(w, h);
+        let bgra = calls::frames::VideoFrame::from(frame.to_bgra());
+        let calls::frames::FramePixels::Bgra(bgra) = bgra.pixels else {
+            panic!("packed pixels");
+        };
+        let source = |x: f32, y: f32| {
+            let i = (y as usize * w + x as usize) * 4;
+            [bgra[i + 2], bgra[i + 1], bgra[i]]
+        };
+        let [surface, _] = surface_and_image(w, h);
+        let mut harness = UiHarness::new(Variant::defaults("video-tile")[0].clone()).unwrap();
+        let window = harness.open_sized(320., 180., move |_, app| {
+            app.new(|_| PictureView(surface, || gpui::ObjectFit::Cover))
+        });
+        let img = harness.capture(window.into()).unwrap();
+        // The middle 16:9 part of the picture is what the tile has room for.
+        let (w, h) = (w as f32, h as f32);
+        let (seen_w, seen_h) = (w.min(h * 16. / 9.), h.min(w * 9. / 16.));
+        let mut compared = 0;
+        for fx in [0.03, 0.1, 0.2, 0.3, 0.45, 0.55, 0.7, 0.8, 0.9, 0.97] {
+            for fy in [0.03, 0.2, 0.45, 0.55, 0.8, 0.97] {
+                let (x, y) = (
+                    (w - seen_w) / 2. + fx * seen_w,
+                    (h - seen_h) / 2. + fy * seen_h,
+                );
+                let want = source(x, y);
+                // Not next to an edge between two colours.
+                let near = [(-3., 0.), (3., 0.), (0., -3.), (0., 3.)];
+                if near.iter().any(|(dx, dy)| {
+                    source((x + dx).clamp(0., w - 1.), (y + dy).clamp(0., h - 1.)) != want
+                }) {
+                    continue;
+                }
+                let got = img.get_pixel(
+                    (fx * img.width() as f32) as u32,
+                    (fy * img.height() as f32) as u32,
+                );
+                let off = (0..3).map(|c| got.0[c].abs_diff(want[c])).max().unwrap();
+                assert!(off <= 12, "{w}x{h} at {fx},{fy}: {got:?}, want {want:?}");
+                compared += 1;
+            }
+        }
+        assert!(compared >= 20, "{w}x{h}: only {compared} points compared");
+    }
+}
+
 /// Settings › Calls device checks: a fixed camera list, a preview that shows
 /// one colour-bar frame, and a meter at a fixed level; or both refused.
 struct FakeDeviceCheck {
@@ -3603,14 +3995,7 @@ impl parla::device_check::DeviceCheck for FakeDeviceCheck {
             on_end(parla::device_check::CheckEnd::Denied);
         } else {
             let bgra = calls::video::test_pattern(320, 180, 2).to_bgra();
-            frames.put(
-                &calls::frames::TileKey::own(),
-                calls::frames::VideoFrame {
-                    width: bgra.width,
-                    height: bgra.height,
-                    bgra: bgra.data,
-                },
-            );
+            frames.put(&calls::frames::TileKey::own(), bgra.into());
         }
         Box::new(())
     }
@@ -4611,6 +4996,7 @@ fn onboarding_capture_sized(
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     // A fixed version, so a release does not move the golden.
@@ -4716,6 +5102,7 @@ fn onboarding_transition() {
                             components::sign_in::Capability::Messages,
                             components::sign_in::Capability::Threads,
                         ],
+                        logo: Some(components::sign_in::ProviderLogo::Parla),
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
                     ob.set_version("0.4.0", cx);

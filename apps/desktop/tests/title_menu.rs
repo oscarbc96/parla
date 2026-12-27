@@ -187,7 +187,7 @@ async fn entries_run_the_existing_handlers(cx: &mut TestAppContext) {
     open_menu(&view, cx);
     let sel = entry(&view, cx, "View channel details");
     click(cx, sel);
-    assert!(view.read_with(cx, |v, _| v.details_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.details_panel(cx).is_some()));
 
     open_menu(&view, cx);
     let sel = entry(&view, cx, "Copy link");
@@ -222,7 +222,7 @@ async fn view_profile_opens_the_peers_profile(cx: &mut TestAppContext) {
     open_menu(&view, cx);
     let sel = entry(&view, cx, "View profile");
     click(cx, sel);
-    assert!(view.read_with(cx, |v, _| v.profile_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.profile_panel(cx).is_some()));
 }
 
 /// A press on the title while its menu is open closes the menu; the next one

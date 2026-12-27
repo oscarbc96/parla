@@ -573,3 +573,64 @@ fn postgres_refuses_an_unmigrated_database_when_told_not_to_migrate() {
 fn migration_versions_match() {
     assert_eq!(latest_pg_version(), latest_version());
 }
+
+/// Workers with their own handles on one organisation (as in two processes)
+/// race for due jobs: each job is claimed once, and nobody else gets it
+/// before its lease lapses.
+fn each_job_has_one_claimer(a: &SqliteStorage, b: &SqliteStorage, clock: &ManualClock) {
+    const LEASE: u64 = 60_000_000;
+    for round in 0..25 {
+        let now = clock.now_us();
+        let id = a
+            .enqueue_job("export", now, &serde_json::json!({}), None)
+            .unwrap();
+        let start = std::sync::Barrier::new(8);
+        let claims: Vec<Job> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..8)
+                .map(|n| {
+                    let (store, start) = (if n % 2 == 0 { a } else { b }, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        store.lease_job(&format!("w{n}"), LEASE).unwrap()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .filter_map(|w| w.join().unwrap())
+                .collect()
+        });
+        assert_eq!(claims.len(), 1, "round {round}: {claims:?}");
+        assert_eq!(claims[0].id, id);
+        // An extended lease holds past the end of the first one.
+        clock.advance(LEASE - 1);
+        assert!(a.extend_lease(&id, &claims[0].claim, LEASE).unwrap());
+        clock.advance(LEASE - 1);
+        assert_eq!(b.lease_job("late", LEASE).unwrap(), None);
+        assert!(a.finish_job(&id, &claims[0].claim).unwrap());
+    }
+}
+
+#[test]
+fn a_due_job_is_claimed_once_on_sqlite() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(1_000_000_000));
+    let open = || {
+        let opts = OpenOptions::default().with_clock(clock.clone());
+        SqliteStorage::open(dir.path().join("org.db"), opts).unwrap()
+    };
+    each_job_has_one_claimer(&open(), &open(), &clock);
+}
+
+#[test]
+fn a_due_job_is_claimed_once_on_postgres() {
+    let Some(db) = TempDb::create() else {
+        return;
+    };
+    let clock = Arc::new(ManualClock::new(1_000_000_000));
+    let open = || {
+        let opts = OpenOptions::default().with_clock(clock.clone());
+        SqliteStorage::open_pg(&db.cfg, opts).unwrap()
+    };
+    each_job_has_one_claimer(&open(), &open(), &clock);
+}

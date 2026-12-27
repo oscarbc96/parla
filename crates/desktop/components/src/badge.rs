@@ -2,8 +2,8 @@
 
 use domain::ImageRef;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
 };
 
 use themes::{ActiveTheme as _, parla_tokens};
@@ -60,29 +60,12 @@ pub fn workspace_badge(name: &str, icon: Option<ImageRef>) -> AnyElement {
     workspace_badge_styled(name, icon, SIZE, themes::metrics::RADIUS_MD, 1.0, None)
 }
 
-/// [`workspace_badge`] with its fill or picture at `strength` over `ground`:
+/// [`workspace_badge`] at another side and corner radius (the workspace
+/// picker's logo), with its fill or picture at `strength` over `ground`:
 /// main faded the whole badge as one image, so its initials stayed white on
 /// the pale fill in light and grey in dark. Element opacity would fade the
 /// initials over the already-faded fill; [`themes::color::faded`] keeps main's
 /// look.
-pub fn workspace_badge_dimmed(
-    name: &str,
-    icon: Option<ImageRef>,
-    strength: f32,
-    ground: gpui::Hsla,
-) -> AnyElement {
-    workspace_badge_dimmed_sized(
-        name,
-        icon,
-        SIZE,
-        themes::metrics::RADIUS_MD,
-        strength,
-        ground,
-    )
-}
-
-/// [`workspace_badge_dimmed`] at another side and corner radius (the workspace
-/// picker's logo).
 pub fn workspace_badge_dimmed_sized(
     name: &str,
     icon: Option<ImageRef>,
@@ -153,7 +136,7 @@ impl WorkspaceBadge {
             .rounded(self.radius)
             .bg(fade(fill))
             .text_color(fade(text))
-            .font_weight(FontWeight::BOLD)
+            .font_weight(themes::metrics::font_weight_bold())
             .child(initials(&self.name))
             .into_any_element()
     }

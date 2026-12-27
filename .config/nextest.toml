@@ -13,10 +13,24 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 
 # `mise run test:perf` runs only the timing-sensitive ignored tests. They run
 # one at a time so they do not disturb each other's numbers,
-# and the soak gets a longer leash.
+# and the soak gets a longer leash. Other ignored tests need manual setup or
+# fail on some platforms, so the filter lists the perf tests: give a new one an
+# ignore reason starting with "perf:" and add it here
+# (scripts/repo-config.test.ts fails when the two differ).
 [profile.perf]
+fail-fast = false
 test-threads = 1
 slow-timeout = { period = "300s", terminate-after = 6 }
+default-filter = """
+(package(parla) & test(/(^|::)replayed_soak_returns_to_baseline$/))
+| (package(components) & test(/(^|::)filtering_ten_thousand_members_is_fast$/))
+| (package(components) & test(/(^|::)one_member_change_in_ten_thousand_is_under_a_frame$/))
+| (package(components) & test(/(^|::)build_rows_with_a_member_index_is_fast_on_a_large_account$/))
+| (package(settings) & test(/(^|::)idle_settings_watcher_does_not_wake_the_process$/))
+| (package(slack_markup) & test(/(^|::)parser_scales_linearly$/))
+| (package(slack_markup) & test(/(^|::)emoji_text_stays_fast$/))
+| (package(store_sqlite) & test(/(^|::)bench_unknown_file_deleted$/))
+"""
 
 # The macOS `rust` job in CI: Linux and Windows run the whole suite, macOS
 # only the crates with macOS-only code (`target_os = "macos"` in their source

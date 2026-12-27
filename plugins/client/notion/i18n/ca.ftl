@@ -3,7 +3,6 @@
 about = Mostra previsualitzacions dels enllaços de Notion amb l'API de Notion.
 settings-title = Notion
 settings-description = Mostra pàgines i files de bases de dades de Notion com a vistes prèvies sota els missatges. Fa servir el teu propi token d'integració interna i només parla amb Notion.
-setting-token = Token d'integració
 network-heading = Aquest connector parla amb Notion per tu
 network-line = Fa servir api.notion.com per HTTPS amb el teu token d'integració, que es queda al clauer del sistema. www.notion.so només s'obre al navegador quan prems Obre a Notion o Obre les integracions de Notion.
 cannot-preview = No es pot previsualitzar aquest enllaç

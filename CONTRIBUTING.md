@@ -21,10 +21,15 @@ Never copy code from GPL-licensed projects such as Zed.
    site translations, repo tests) and writes `target/gates/summary.md` for the
    PR (`--quick` for the first four). For hot paths run `mise run perf:suite`
    and paste `target/perf/suite.md` into the Performance section;
-   `mise run perf:ab` measures the merge base and your branch with the same
-   arguments and writes a before/after table to `target/perf/ab.md` (flags
-   more than 10% worse, past a per-metric absolute floor, or over budget;
-   medians from noisy runs only are not judged). `mise run test:affected` runs nextest
+   `mise run perf:ab` builds the merge base and your checkout, each into a
+   folder of its own under `target/perf-ab/` whatever `CARGO_TARGET_DIR` says
+   (both are removed afterwards, so each run builds both from scratch), runs
+   the two binaries in turn (base, head, base, head) with the same arguments
+   and writes a before/after table with each side's min to max and both binary
+   checksums to `target/perf/ab.md` (flags more than 10% worse, past a
+   per-metric absolute floor, or over budget; medians from noisy runs only are
+   not judged). It stops with an error when both binaries are the same although
+   the sources differ. `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
@@ -104,7 +109,10 @@ each on a native runner (`ubuntu-24.04` and `ubuntu-24.04-arm`, `windows-2025`
 and `windows-11-arm`), with one release Cargo cache per target
 (`release-<target>`). Adding any other label starts no work. A `preflight` job
 checks the tag, the version and the plugin index key first, so a bad tag starts
-no macOS or Windows runner. `publish` runs only on a tag.
+no macOS or Windows runner. `publish` runs only on a tag. A Linux or Windows
+package that did not build is left out of the release, and the `all-platforms`
+job then fails the run and names it. The arm64 Linux job adds 16 GB of swap,
+because the fat LTO link does not fit in that runner's memory.
 
 The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
 `release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`
@@ -145,7 +153,9 @@ used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
 the synthetic fixture and saves a PNG of its window under `target/shots/`
-(macOS; see `.agents/skills/app-screenshot/SKILL.md`). Screenshots of a real
+(macOS; see `.agents/skills/app-screenshot/SKILL.md`). For product screenshots,
+`--env PARLA_FIXTURE=demo` opens a small English workspace of an invented company
+instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
 ## Vendored GPUI Fast
@@ -785,7 +795,11 @@ users, as the install page explains.
 ## Rules
 
 - No Slack branding, logos, colours, icons, fonts, sounds or screenshots. No
-  "slack" in crate, binary, repo or domain names.
+  "slack" in crate, binary, repo or domain names. One exception, the same for
+  every provider: its official logo may identify it (provider picker, account or
+  workspace provider badge). The file ships inside `crates/providers/<codename>/`
+  and `NOTICE` says whose trademark it is; never in core, the product name, the
+  app icon or Parla's colours.
 - Never commit captured traffic, tokens, cookies or real user data. Use the
   redaction tooling and the `web-client-recon` skill.
 - JavaScript tooling is Bun only (its built-in formatter and type checker).

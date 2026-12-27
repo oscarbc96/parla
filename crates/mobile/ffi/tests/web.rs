@@ -405,6 +405,9 @@ impl SignInListener for Collector {
     fn on_progress(&self, text: String) {
         let _ = self.0.send(Event::Progress(text));
     }
+    fn on_confirm_host(&self, confirm: parla_ffi::HostConfirmView) {
+        let _ = self.0.send(Event::Failed(confirm.host));
+    }
     fn on_done(&self, c: Vec<CandidateView>) {
         let _ = self.0.send(Event::Done(c));
     }

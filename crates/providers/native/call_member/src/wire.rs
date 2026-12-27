@@ -33,11 +33,6 @@ pub fn group_id(e2ee: &p::CallE2ee) -> Option<Vec<u8>> {
     unb64(&e2ee.group_id).filter(|g| g.len() == 16)
 }
 
-/// The roster of a call object, as the engine takes it.
-pub fn roster(call: &p::Call) -> Vec<RosterDevice> {
-    roster_of(&call.roster)
-}
-
 /// A call's roster entries, as the engine takes them.
 pub fn roster_of(entries: &[p::CallRosterEntry]) -> Vec<RosterDevice> {
     entries
@@ -48,11 +43,6 @@ pub fn roster_of(entries: &[p::CallRosterEntry]) -> Vec<RosterDevice> {
             identity_key: r.identity_key.as_deref().and_then(unb64),
         })
         .collect()
-}
-
-/// The call's roster as an input.
-pub fn roster_input(call: &p::Call) -> Input {
-    Input::Roster(roster(call))
 }
 
 /// The input an event socket frame makes, with the id of the call it is for. `None` for any
@@ -224,6 +214,18 @@ pub fn claim_result(status: u16, body: &[u8]) -> Input {
             None => Input::ClaimFailed(RequestFailure::Permanent),
         },
         _ => Input::ClaimFailed(failure_of(status, body)),
+    }
+}
+
+/// The answer of the attendee list as the host gathers it: `200` with a JSON array of every
+/// attendee's user id, anything else a failure (a list that does not parse is a transient one).
+pub fn audience_result(status: u16, body: &[u8]) -> Input {
+    match status {
+        200 => match serde_json::from_slice::<Vec<String>>(body) {
+            Ok(users) => Input::Audience(users),
+            Err(_) => Input::AudienceFailed(RequestFailure::Transient),
+        },
+        _ => Input::AudienceFailed(failure_of(status, body)),
     }
 }
 

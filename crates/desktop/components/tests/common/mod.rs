@@ -94,3 +94,44 @@ pub fn a11y_buttons(vcx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
         })
         .collect()
 }
+
+/// Applies a dark theme whose `style` holds `style` and draws the windows
+/// again.
+pub fn apply_theme(cx: &mut gpui::App, style: &str) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = format!(
+        r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+             "style": {{ {style} }} }} ] }}"#
+    );
+    std::fs::write(dir.path().join("sized.json"), file).expect("theme file");
+    let mut settings = settings::Settings::default();
+    themes::init(cx, &settings);
+    let registry = themes::ThemeRegistry::global(cx);
+    assert!(themes::load_user_themes(&registry, dir.path()).is_empty());
+    settings.theme.mode = settings::ThemeMode::Dark;
+    settings.theme.dark = "Sized".into();
+    themes::apply(cx, &settings);
+    cx.refresh_windows();
+}
+
+/// How many animation frames the window asks for now: the frame a real
+/// platform would have delivered runs, the window is drawn again from scratch
+/// and the next-frame requests are counted. A stepped animation (spinner,
+/// typing dots) wakes on a timer instead, so count its renders for those.
+pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    vcx.update(|w, cx| w.simulate_next_frame(cx))
+}
+
+/// Asserts the window asks for no more animation frames.
+pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
+    assert_eq!(frames_requested(vcx), 0, "frames still requested");
+}

@@ -13,11 +13,28 @@ messages. Search works; files can be viewed, downloaded and attached; calls work
 Parla Server built with the `web-client` feature serves the app at `/app/`, for
 example `https://chat.example.org/app/`. It also works behind a reverse proxy
 that serves the server under a path such as `/parla/`. Light or dark follows
-the browser.
+the browser. While the app loads, the page uses the background, text and accent
+colours of the theme it showed last in this browser; the first visit uses the
+built-in theme. If the theme follows the system and the browser has switched between light
+and dark since, the built-in theme shows instead.
 
 If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
 `http` from another computer (browsers only allow WebGPU on secure pages), the
 page says so instead of loading.
+
+If the server is updated while a tab is open, Parla notices when the connection
+comes back and offers **Reload** in a notice. Until you reload, the tab keeps
+running the old version. **Reload** first saves what you changed in the open
+conversation's message box, and does not reload if that fails. A message box you
+did not change is not saved again, so a newer draft saved in another tab stays.
+If you changed the draft in both tabs, the one saved last is kept. A draft or
+unsent message that could not be saved earlier counts as unsent text: drafts are
+tried once more first. If saving takes more than a few seconds, Parla warns the
+same way. A reload does not keep that text, a reply you have not
+sent in a thread, a message you are editing or files you attached: Parla says so
+and offers **Reload anyway** or **Keep working**. In a window that keeps nothing
+on the device, that goes for every unsent message too. No reload is offered while you join or are in a call; the notice comes when
+the call ends. Reloading with the browser's own button skips all of this.
 
 ## Sign in
 
@@ -26,6 +43,8 @@ to `/app/callback/`. Nothing you type there reaches the app. The browser keeps
 the session in this tab only: closing the tab signs you out of it, and a reload
 keeps you signed in. **Sign out** revokes the session on the server. When the
 page is not served by your server, type the server's address first.
+If the sign-in pages are on another host than that address, the app names the
+host and leaves the page only when you select **Continue**.
 
 If the server cannot be reached when you reload, the page says so and offers
 **Try again**; your session stays in the tab. When the server ends the session
@@ -37,6 +56,10 @@ The channel list is on the left. Picking a conversation shows its history and
 new messages as they arrive, and the box under it sends a message. The address
 follows what you open; an address that names a conversation you cannot see says
 so instead of opening anything.
+
+Messages keep their formatting, as in the desktop app: bold, italic, lists,
+quotes, inline code, code blocks, links and mentions. A link opens in a new
+tab, and selecting a channel mention opens that conversation.
 
 A message that cannot be sent because the connection dropped stays in the
 conversation, marked as not sent yet. Parla sends it again by itself when the
@@ -54,6 +77,15 @@ conversation see that you are typing (at most one signal every few seconds), and
 you see who is typing there. The people shown in the channel list and the
 conversation you have open get a presence dot, active or away. All of this
 depends on what your server supports; what it does not support is left out.
+
+Select a section header in the channel list to fold it; it stays folded in this
+browser. **Show more** lists the rest of your direct messages. **New message**
+and the **+** of Channels and of Direct messages open the quick switcher: the
+first on everything, the Channels one on your channels, the other on your direct
+messages and the people you can write to. **Mark unread**, in a message's menu,
+moves the read marker back to that message, and a link to a channel opens it.
+In the browser the workspace name and the conversation rows have no menu yet,
+mentions of people and of user groups are not links, and there is no **Open in new window**.
 
 ## Files
 
@@ -144,7 +176,7 @@ If that download fails, or the browser lacks what a call needs (a microphone
 API or WebAssembly), Parla opens the provider's own call page in a new tab when
 it has one. If it has none, the call bar says the call could not start. If
 the browser refuses the microphone or camera, that one stays off and the call
-goes on. Server admins: see [Calls](/parla/docs/server/calls/) for the origins a
+goes on. Server admins: see [Calls](/docs/server/calls/) for the origins a
 browser needs to reach.
 
 ### Webinars and guest links
@@ -165,6 +197,20 @@ call controls says when the link is ready or copied. It keeps saying copied
 until the call ends, and you can select the button again to copy again. If the
 server refuses, the call goes on. Without webinars on the server there is
 no Start a webinar button.
+
+In a webinar you join either in the audience or on stage. In the audience you see
+and hear the stage, the call bar has no microphone or camera button, and a line in
+it says that nobody sees or hears you. When a host moves you to the stage, the
+buttons appear and both stay off until you turn them on. When a host moves you back
+to the audience, your microphone and camera stop. The server
+also limits what the audience can send. If your connection drops, the app asks for
+your role again when it returns. While it cannot find out, it treats you as part of
+the audience. A line also tells you when you are moved to the stage; close it with
+its button.
+
+The guest page uses the colours of Parla Light or Parla Dark, following the
+guest's browser, like the server's sign-in pages. The server's admin cannot
+change them. The call itself is always dark.
 
 ## On this device
 

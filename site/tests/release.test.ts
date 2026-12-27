@@ -121,7 +121,7 @@ describe("latestRelease", () => {
     const base = JSON.parse(
       await Bun.file("tests/fixtures/release.json").text(),
     ) as Record<string, unknown>;
-    const file = join(dir, "client-tag.json");
+    const file = join(dir, "desktop-tag.json");
     await writeFile(
       file,
       JSON.stringify({ ...base, tag_name: "desktop-v0.1.0" }),
@@ -226,13 +226,10 @@ describe("released platforms and plugins", () => {
 });
 
 describe("isDesktopTag", () => {
-  test("accepts client tags, with or without a prerelease suffix", () => {
+  test("accepts desktop tags, with or without a prerelease suffix", () => {
     for (const tag of [
-      "v0.0.7",
-      "v1.20.300",
-      "v0.2.0-rc.1",
-      "client-v0.0.8",
       "desktop-v0.0.8",
+      "desktop-v1.20.300",
       "desktop-v0.2.0-rc.1",
     ]) {
       expect(isDesktopTag(tag)).toBe(true);
@@ -248,7 +245,8 @@ describe("isDesktopTag", () => {
       "client-plugins-index",
       "client-plugin-giphy-v1.0.0",
       "desktop-v0.1",
-      "client-0.1.0",
+      "client-v0.1.0",
+      "v0.1.0",
       "0.1.0",
       "v0.1",
       "",
@@ -260,9 +258,7 @@ describe("isDesktopTag", () => {
 });
 
 describe("desktopVersion", () => {
-  test("shows a client tag as v<version>, whichever form it has", () => {
-    expect(desktopVersion("v0.0.7")).toBe("v0.0.7");
-    expect(desktopVersion("client-v0.0.8")).toBe("v0.0.8");
+  test("shows a desktop tag as v<version>, any other text as is", () => {
     expect(desktopVersion("desktop-v0.0.8")).toBe("v0.0.8");
     expect(desktopVersion("desktop-v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
     expect(desktopVersion("Parla 0.1.0")).toBe("Parla 0.1.0");
@@ -354,7 +350,7 @@ describe("latestComponentBetas", () => {
 });
 
 describe("releaseHistory", () => {
-  test("lists old v and new desktop-v releases by version, without plugins", async () => {
+  test("lists desktop releases by version, without plugins", async () => {
     const file = join(dir, "history-mixed.json");
     await writeFile(
       file,
@@ -364,7 +360,7 @@ describe("releaseHistory", () => {
           tag_name: "client-plugin-giphy-v1.0.0",
           published_at: "2031-03-01T00:00:00Z",
         },
-        { tag_name: "v0.0.7", published_at: "2031-01-01T00:00:00Z" },
+        { tag_name: "desktop-v0.0.7", published_at: "2031-01-01T00:00:00Z" },
       ]),
     );
     const entries = await releaseHistory(file);
@@ -374,14 +370,14 @@ describe("releaseHistory", () => {
   test("reads the changelog fixture and skips prereleases", async () => {
     const entries = await releaseHistory("tests/fixtures/releases.json");
     expect(entries.map((entry) => entry.version)).toEqual(["v0.1.0"]);
-    expect(entries[0].url).toContain("/releases/tag/v0.1.0");
+    expect(entries[0].url).toContain("/releases/tag/desktop-v0.1.0");
     expect(entries[0].dmgUrl).toBeUndefined();
   });
 
   test("keeps the dmg and checksum assets, newest first", async () => {
     const file = join(dir, "history.json");
     const older = {
-      tag_name: "v0.1.0",
+      tag_name: "desktop-v0.1.0",
       published_at: "2030-01-01T00:00:00Z",
       assets: [
         {
@@ -395,7 +391,7 @@ describe("releaseHistory", () => {
       ],
     };
     const newer = {
-      tag_name: "v0.2.0",
+      tag_name: "desktop-v0.2.0",
       published_at: "2031-01-01T00:00:00Z",
       assets: [
         {
@@ -427,7 +423,7 @@ describe("releaseHistory", () => {
     expect(entries[1].sumsUrl).toBe("https://example.test/sums");
   });
 
-  test("keeps only client releases", async () => {
+  test("keeps only desktop releases", async () => {
     const file = join(dir, "history-mixed.json");
     const at = (tag_name: string, published_at: string) => ({
       tag_name,
@@ -439,9 +435,9 @@ describe("releaseHistory", () => {
       JSON.stringify([
         at("client-plugins-index", "2031-03-01T00:00:00Z"),
         at("giphy-v0.2.0", "2031-02-01T00:00:00Z"),
-        at("v0.2.0", "2031-01-15T00:00:00Z"),
+        at("desktop-v0.2.0", "2031-01-15T00:00:00Z"),
         at("plugin-sdk-v0.1.0", "2031-01-10T00:00:00Z"),
-        at("v0.1.0", "2031-01-01T00:00:00Z"),
+        at("desktop-v0.1.0", "2031-01-01T00:00:00Z"),
       ]),
     );
     const entries = await releaseHistory(file);
@@ -570,7 +566,7 @@ describe("downloads and home pages", () => {
     // Three downloads, each verifiable under its own file name.
     for (const variant of ["arm64", "x86_64", "universal"]) {
       expect(html).toContain(
-        `href="https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-${variant}.dmg"`,
+        `href="https://github.com/oscarbc96/parla/releases/download/desktop-v0.1.0/Parla-0.1.0-macos-${variant}.dmg"`,
       );
       expect(html).toContain(
         `gh attestation verify Parla-0.1.0-macos-${variant}.dmg --repo oscarbc96/parla`,

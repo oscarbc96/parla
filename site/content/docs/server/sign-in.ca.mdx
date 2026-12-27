@@ -17,7 +17,7 @@ d'accés com a segon factor.
 Els intents fallits es limiten per adreça; darrere d'un servidor intermediari
 invers, defineix `server.trusted_proxies` perquè la limitació vegi l'adreça
 real del client (consulta
-[Desplegament](/parla/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
+[Desplegament](/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
 L'estat de la limitació es guarda a la base de dades, així que un reinici no
 anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
 només lectura), l'inici de sessió respon `503` en lloc de deixar passar
@@ -36,7 +36,7 @@ ningú més no pot restablir la contrasenya o el segon factor d'un propietari de
 de l'aplicació.
 
 Amb el correu configurat (consulta
-[Correu electrònic](/parla/ca/docs/server/email/)), el servidor també envia
+[Correu electrònic](/ca/docs/server/email/)), el servidor també envia
 enllaços per restablir la contrasenya, codis de verificació del registre i
 invitacions.
 
@@ -72,7 +72,9 @@ sol ús. La seva adreça de redirecció ha de ser `https` i coincidir exactament
 amb el `<public_url>/app/callback/` propi del servidor (quan serveix el client)
 o amb una entrada d'`auth.web_redirect_uris`. Només un servidor de
 desenvolupament (amb testimonis de desenvolupament) accepta també adreces
-`http` de bucle local. Un navegador rep només l'àmbit `chat` i els seus
+`http` de bucle local. Un navegador rep només l'àmbit `chat`, de manera que
+se li rebutgen les crides d'administració sigui quin sigui el rol de la persona
+(fes servir el client d'escriptori o un testimoni amb l'àmbit `admin`), i els seus
 testimonis de renovació estan separats dels de l'escriptori. El seu sòcol
 d'esdeveniments inicia la sessió amb una primera trama en lloc d'una capçalera,
 i el servidor compta per adreça els handshakes sense capçalera que fallen.
@@ -99,6 +101,8 @@ personal porten àmbits amb nom com ara `history_read`, `chat_write` o
 `users_email_read`. Una petició fora dels àmbits d'un testimoni rep la resposta
 `403`, que indica l'àmbit que falta. Qualsevol
 altre nom es rebutja (`400`).
+
+La pàgina de consentiment descriu cada àmbit i marca com a **Sensible** els que arriben més lluny: `post_as_user`, `search_read`, `conversations_read`, `subscriptions`, `users_email_read`, `channels_manage` i `usergroups_write`.
 
 No hi ha cap paràmetre del servidor per als àmbits; els gestionen els
 administradors de l'espai de treball:

@@ -8,3 +8,4 @@ version=$(tr -d "[:space:]" < apps/android/version.txt)
 gradle=${PARLA_GRADLE:-gradle}
 cd apps/android
 "$gradle" --no-daemon -PparlaVersion="$version" :app:assembleDebug :app:testDebugUnitTest
+mise run mobile:android-apk-check "$root/apps/android/app/build/outputs/apk/debug/app-debug.apk"

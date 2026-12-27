@@ -375,9 +375,7 @@ mod window {
         focus_composer(&shell, cx);
         cx.simulate_keystrokes("up");
         cx.run_until_parked();
-        let t = shell.read_with(cx, |s, _| s.timeline().cloned().unwrap());
         let c = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
-        assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
         assert!(c.read_with(cx, |c, _| c.editing().is_some()));
         // The row is marked while the composer edits it.
         assert!(cx.debug_bounds("message-editing-chip").is_some());

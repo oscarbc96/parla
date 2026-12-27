@@ -29,7 +29,6 @@ store.path = "../../core/store"
 i18n = { path = "../../core/i18n", features = ["gpui"] }
 client_plugin_host = { path = "../../plugins/client_plugin_host" }
 gpui.workspace = true
-log.workspace = true
 futures.workspace = true
 jiff.workspace = true
 dirs.workspace = true

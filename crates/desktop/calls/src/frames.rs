@@ -3,7 +3,7 @@
 //!
 //! The video threads put a frame into a tile's slot only while the window
 //! shows that tile ([`VideoFrames::set_visible`]): a hidden tile costs no
-//! BGRA conversion and no upload. A newer frame replaces an unread one, so a
+//! picture (no conversion, no buffer) and no upload. A newer frame replaces an unread one, so a
 //! slow window drops frames instead of growing memory, and the media threads
 //! never wait for it. Each put wakes the window once (a coalesced wake-up on
 //! a one-slot channel); the window then takes the frames it shows. Rendering
@@ -37,6 +37,9 @@ pub enum LocalVideoState {
     /// The system refused the capture permission (camera, or screen
     /// recording, which macOS applies only after a restart).
     Denied,
+    /// The system would not leave Parla's own windows out of the share, so
+    /// nothing is shared.
+    OwnWindows,
 }
 
 /// One tile: a person's camera or screen. `user` is the person's id as the
@@ -60,19 +63,44 @@ impl TileKey {
         Self::new(String::new(), VideoKind::Camera)
     }
 
+    /// The self view of this person's own shared screen (downscaled and at a
+    /// low rate).
+    pub fn own_screen() -> Self {
+        Self::new(String::new(), VideoKind::Screen)
+    }
+
     pub fn is_own(&self) -> bool {
         self.user.is_empty()
     }
 }
 
-/// One decoded frame as the window paints it: BGRA, rows top to bottom, no
-/// padding (`width * height * 4` bytes). Moved, never copied, into the
-/// window's image.
+/// One decoded frame as the window paints it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
-    pub bgra: Vec<u8>,
+    pub pixels: FramePixels,
+}
+
+/// The pixels of a [`VideoFrame`]. Moved, never copied, into the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FramePixels {
+    /// BGRA, rows top to bottom, no padding (`width * height * 4` bytes):
+    /// where GPUI has no way to paint YUV planes.
+    Bgra(Vec<u8>),
+    /// Full-range BT.601 NV12 the GPU converts while it paints.
+    #[cfg(target_os = "macos")]
+    Surface(crate::video::PixelSurface),
+}
+
+impl VideoFrame {
+    pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels: FramePixels::Bgra(bgra),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -80,6 +108,9 @@ struct Slot {
     visible: bool,
     frame: Option<VideoFrame>,
 }
+
+/// A callback the video threads register.
+type Watcher = Arc<dyn Fn() + Send + Sync>;
 
 /// The call's frame slots, shared by its video threads and the window.
 pub struct VideoFrames {
@@ -90,6 +121,8 @@ pub struct VideoFrames {
     wake: Mutex<Option<mpsc::Sender<()>>>,
     /// Called when the set of visible tiles changes (one callback).
     visibility: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Called when a view starts painting one tile (one watcher).
+    repaint: Mutex<Option<(TileKey, Watcher)>>,
 }
 
 impl Default for VideoFrames {
@@ -99,6 +132,7 @@ impl Default for VideoFrames {
             pending: AtomicBool::new(false),
             wake: Mutex::new(None),
             visibility: Mutex::new(None),
+            repaint: Mutex::new(None),
         }
     }
 }
@@ -153,6 +187,27 @@ impl VideoFrames {
             if let Some(callback) = callback {
                 callback();
             }
+        }
+    }
+
+    /// Calls `f` whenever a view starts painting `key` (one watcher; a later
+    /// call replaces it).
+    pub fn on_repaint(&self, key: TileKey, f: Box<dyn Fn() + Send + Sync>) {
+        *self.repaint.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, Arc::from(f)));
+    }
+
+    /// A view starts painting `key` and holds no picture of it yet.
+    pub fn repaint(&self, key: &TileKey) {
+        // Called outside the lock.
+        let callback = self
+            .repaint
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|(watched, _)| watched == key)
+            .map(|(_, f)| f.clone());
+        if let Some(callback) = callback {
+            callback();
         }
     }
 
@@ -250,11 +305,7 @@ mod tests {
     use futures::StreamExt as _;
 
     fn frame(v: u8) -> VideoFrame {
-        VideoFrame {
-            width: 2,
-            height: 2,
-            bgra: vec![v; 16],
-        }
+        VideoFrame::bgra(2, 2, vec![v; 16])
     }
 
     #[test]
@@ -286,11 +337,7 @@ mod tests {
         );
         assert!(rx.try_recv().is_err(), "and only one");
         f.begin_read();
-        assert_eq!(
-            f.take(&k).map(|f| f.bgra[0]),
-            Some(5),
-            "a slot, not a queue"
-        );
+        assert_eq!(f.take(&k), Some(frame(5)), "a slot, not a queue");
         assert_eq!(f.take(&k), None);
         f.put(&k, frame(6));
         assert_eq!(futures::executor::block_on(rx.next()), Some(()));

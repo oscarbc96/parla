@@ -179,7 +179,7 @@ product-name = "Parla"
 identifier = "com.justparla.parla"
 publisher = "Parla"
 description = "A fast, low-resource desktop chat client"
-homepage = "https://oscarbc96.github.io/parla/"
+homepage = "https://justparla.com/"
 # Every format the release ships; each task passes its own with --formats:
 # release:app (macOS), release:linux (deb, appimage), release:windows (nsis).
 formats = ["app", "deb", "appimage", "nsis"]

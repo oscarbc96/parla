@@ -1,6 +1,7 @@
 //! Test support for core crates: shared builders and an in-memory
 //! [`ChatProvider`]. Compiled only with the `test-support` feature.
 
+pub mod demo;
 pub mod fixture;
 
 mod catalog;
@@ -38,11 +39,13 @@ use crate::{
 /// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
 /// and six rows with varied values, some empty.
 pub fn sample_list(id: &str) -> crate::ListDoc {
-    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    use crate::{ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow};
     let col = |id: &str, name: &str, kind| ListColumn {
         id: Arc::from(id),
         name: Arc::from(name),
         kind,
+        role: ColumnRole::Plain,
+        tones: Vec::new(),
     };
     let t = |s: &str| ListCell::Text(Arc::from(s));
     let d = |s: &str| ListCell::Date(Arc::from(s));
@@ -59,9 +62,23 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
         columns: vec![
             col("c1", "Task", ColumnKind::Text),
             col("c2", "Owner", ColumnKind::People),
-            col("c3", "Due", ColumnKind::Date),
-            col("c4", "Status", ColumnKind::Choice),
-            col("c5", "Done", ColumnKind::Checkbox),
+            ListColumn {
+                role: ColumnRole::Due,
+                ..col("c3", "Due", ColumnKind::Date)
+            },
+            ListColumn {
+                tones: vec![
+                    (Arc::from("In progress"), ChoiceTone::Info),
+                    (Arc::from("Done"), ChoiceTone::Success),
+                    (Arc::from("Blocked"), ChoiceTone::Danger),
+                    (Arc::from("Urgent"), ChoiceTone::Warning),
+                ],
+                ..col("c4", "Status", ColumnKind::Choice)
+            },
+            ListColumn {
+                role: ColumnRole::Done,
+                ..col("c5", "Done", ColumnKind::Checkbox)
+            },
             col("c6", "Estimate", ColumnKind::Number),
             col("c7", "Link", ColumnKind::Link),
         ],
@@ -128,6 +145,7 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
                 ],
             ),
         ],
+        channels: Vec::new(),
         web_url: Some(Arc::from("https://example.test/lists/launch")),
         truncated: false,
     }
@@ -814,6 +832,8 @@ struct Inner {
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
+    /// The webinar joins' signal streams (`push_call_signal`).
+    call_signals: Vec<mpsc::UnboundedSender<crate::CallSignal>>,
     /// The attendee list's pages, from the first (`call_attendees`).
     attendee_pages: Vec<crate::CallAttendeePage>,
     /// What `call_questions` answers.
@@ -832,6 +852,15 @@ struct Inner {
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
+}
+
+impl Inner {
+    /// The signals of one webinar join, fed by `push_call_signal`.
+    fn signals(&mut self) -> crate::CallSignals {
+        let (tx, rx) = mpsc::unbounded();
+        self.call_signals.push(tx);
+        crate::CallSignals(rx.boxed())
+    }
 }
 
 /// The fake's channel name rule: lowercase, spaces become hyphens, only
@@ -861,6 +890,9 @@ pub fn fake_channel_name(typed: &str) -> crate::ChannelName {
 pub struct FakeProvider {
     key: WorkspaceKey,
     caps: Capabilities,
+    /// `history` leaves out thread replies that were not also sent to the
+    /// conversation.
+    threaded_history: bool,
     inner: Mutex<Inner>,
 }
 
@@ -869,6 +901,7 @@ impl FakeProvider {
         Self {
             key: WorkspaceKey::new("fake", workspace_id),
             caps: Capabilities::default(),
+            threaded_history: false,
             inner: Mutex::new(Inner {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
@@ -900,6 +933,13 @@ impl FakeProvider {
         self
     }
 
+    /// Makes `history` leave out thread replies that were not also sent to the
+    /// conversation, as a real provider does. By default it returns them all.
+    pub fn with_threaded_history(mut self) -> Self {
+        self.threaded_history = true;
+        self
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().expect("fake provider lock")
     }
@@ -919,6 +959,20 @@ impl FakeProvider {
     /// but a meeting's panelist makes the join a webinar's, with signals.
     pub fn set_relay_role(&self, role: crate::CallRole) {
         self.lock().relay_role = role;
+    }
+
+    /// Sends `ev` to the signals of every webinar join still listened to.
+    pub fn push_call_signal(&self, ev: crate::CallSignal) {
+        self.lock()
+            .call_signals
+            .retain(|tx| tx.unbounded_send(ev.clone()).is_ok());
+    }
+
+    /// How many webinar joins still have a listener for their signals.
+    pub fn call_signal_listeners(&self) -> usize {
+        let mut g = self.lock();
+        g.call_signals.retain(|tx| !tx.is_closed());
+        g.call_signals.len()
     }
 
     /// The attendee list `call_attendees` pages through: page `n` is
@@ -1575,6 +1629,11 @@ impl ChatProvider for FakeProvider {
                 let older: Vec<&Message> = all
                     .iter()
                     .filter(|m| before.as_ref().is_none_or(|b| m.id.ts < *b))
+                    .filter(|m| {
+                        !self.threaded_history
+                            || m.broadcast
+                            || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts)
+                    })
                     .collect();
                 let keep = (limit as usize).min(older.len());
                 let start = older.len() - keep;
@@ -3120,8 +3179,7 @@ impl ChatProvider for FakeProvider {
                 e2ee: None,
                 role: g.relay_role,
                 // A role other than a meeting's is a webinar's: it has signals.
-                signals: (g.relay_role != crate::CallRole::Panelist)
-                    .then(|| crate::CallSignals(futures::stream::pending().boxed())),
+                signals: (g.relay_role != crate::CallRole::Panelist).then(|| g.signals()),
             })
         });
         Box::pin(async move { r.await? })
@@ -3175,8 +3233,7 @@ impl ChatProvider for FakeProvider {
                 reconnect_close_codes: Vec::new(),
                 e2ee: None,
                 role: crate::CallRole::Host,
-                // A webinar's signals; the fake sends none.
-                signals: Some(crate::CallSignals(futures::stream::pending().boxed())),
+                signals: Some(g.signals()),
             }
         })
     }
@@ -3664,11 +3721,13 @@ impl ChatProvider for FakeProvider {
     }
 }
 
-/// [`ProviderFactory`] for the fake: display name `"Fake"`, no ext codec,
+/// [`ProviderFactory`] for the fake: display name `"Fake"` (or the one set with
+/// [`with_display_name`](Self::with_display_name)), no ext codec,
 /// plain-text parser. `start` hands out the provider set with
 /// [`with_provider`](Self::with_provider).
 pub struct FakeFactory {
     id: ProviderId,
+    display_name: &'static str,
     /// One per account; `with_provider` may be called several times.
     providers: Vec<Arc<FakeProvider>>,
     /// Message markup parser (plain text by default).
@@ -3682,6 +3741,8 @@ pub struct FakeFactory {
     missing_credentials: Mutex<Vec<WorkspaceKey>>,
     /// Saved web origins by account (`account_web_origin`).
     account_origins: Vec<(WorkspaceKey, String)>,
+    /// Accounts whose `start` fails, with the error it answers.
+    start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3690,6 +3751,7 @@ impl Default for FakeFactory {
     fn default() -> Self {
         Self {
             id: ProviderId("fake".into()),
+            display_name: "Fake",
             providers: Vec::new(),
             parser: None,
             accounts: Mutex::new(None),
@@ -3698,14 +3760,30 @@ impl Default for FakeFactory {
             link_schemes: &[],
             missing_credentials: Mutex::new(Vec::new()),
             account_origins: Vec::new(),
+            start_errors: Mutex::new(Vec::new()),
         }
     }
 }
 
 impl FakeFactory {
+    /// The provider's name as the app shows it.
+    pub fn with_display_name(mut self, name: &'static str) -> Self {
+        self.display_name = name;
+        self
+    }
+
     /// The saved web origin of `ws` (`account_web_origin`).
     pub fn with_account_origin(mut self, ws: WorkspaceKey, origin: &str) -> Self {
         self.account_origins.push((ws, origin.to_string()));
+        self
+    }
+
+    /// Makes `start` of `ws` fail with `error`.
+    pub fn with_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
+        self.start_errors
+            .lock()
+            .expect("fake factory lock")
+            .push((ws, error));
         self
     }
 
@@ -3765,7 +3843,7 @@ impl ProviderFactory for FakeFactory {
     }
 
     fn display_name(&self) -> &str {
-        "Fake"
+        self.display_name
     }
 
     fn accounts(&self) -> Vec<WorkspaceKey> {
@@ -3819,6 +3897,16 @@ impl ProviderFactory for FakeFactory {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<Arc<dyn ChatProvider>, ProviderError>> {
+        let failure = self
+            .start_errors
+            .lock()
+            .expect("fake factory lock")
+            .iter()
+            .find(|(k, _)| k == ws)
+            .map(|(_, e)| e.clone());
+        if let Some(e) = failure {
+            return Box::pin(ready(Err(e)));
+        }
         let r = match self.providers.iter().find(|p| p.workspace() == ws) {
             Some(p) => Ok(p.clone() as Arc<dyn ChatProvider>),
             None => Err(ProviderError::Other("unknown workspace".into())),

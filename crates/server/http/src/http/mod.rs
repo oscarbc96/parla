@@ -39,19 +39,22 @@ pub(crate) use pages::ClientAddr;
 pub use pages::url_path as cookie_path_of;
 pub(crate) use ws_buffers::small_buffers;
 mod opener;
-mod pages_ui;
+pub(crate) mod pages_ui;
 mod passkeys;
 mod people;
 mod previews;
 mod push;
 mod reactions;
 mod read_state;
+pub(crate) mod recheck;
+pub(crate) mod redirect_sign_in;
+pub(crate) mod refused;
 mod scheduled;
 mod search;
 mod share;
 mod subs;
 mod threads;
-mod webinars;
+pub(crate) mod webinars;
 mod ws_buffers;
 
 use std::sync::Arc;
@@ -100,7 +103,7 @@ pub fn router(state: Arc<AppState>) -> Router {
 }
 
 /// The account pages and their calls: the opener and origin checks of
-/// [`opener`], inside the page language.
+/// [`opener`], inside the page language and under the organisation's name.
 fn account_pages(state: &Arc<AppState>, r: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
     r.layer(axum::middleware::from_fn_with_state(
         state.clone(),
@@ -110,6 +113,36 @@ fn account_pages(state: &Arc<AppState>, r: Router<Arc<AppState>>) -> Router<Arc<
         state.clone(),
         crate::lang::layer,
     ))
+    .layer(axum::middleware::from_fn_with_state(
+        state.clone(),
+        org_header,
+    ))
+}
+
+/// Puts the organisation's name above the card of every page of the request.
+async fn org_header(
+    axum::extract::State(st): axum::extract::State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let (parts, body) = req.into_parts();
+    let name = match resolve_org(&st, &parts) {
+        Ok(org) => org_name(&st, &org).await,
+        Err(_) => None,
+    };
+    let req = axum::extract::Request::from_parts(parts, body);
+    match name {
+        Some(n) => pages_ui::with_org(n, next.run(req)).await,
+        None => next.run(req).await,
+    }
+}
+
+/// The organisation's name, for the header of a page.
+pub(crate) async fn org_name(
+    st: &AppState,
+    org: &parla_server_ext::OrgContext<dyn crate::store::Storage>,
+) -> Option<String> {
+    st.read(org, |s| s.get_org()).await.ok().map(|o| o.name)
 }
 
 /// The `api` group: every route of the protocol except the event socket.
@@ -121,10 +154,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/.well-known/parla", get(discovery::discovery))
         .route("/v1/session", get(discovery::session))
         .route("/v1/workspaces/{w}/bootstrap", get(discovery::bootstrap))
-        .route(
-            "/v1/workspaces/{w}/conversations",
-            get(conversations::list).post(conversations::create),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations",
+                get(conversations::list).post(conversations::create),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/direct",
             post(conversations::direct),
@@ -141,10 +177,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/v1/workspaces/{w}/conversations/{c}/members",
             get(conversations::members).post(conversations::invite),
         )
-        .route(
-            "/v1/workspaces/{w}/conversations/{c}/members/{u}",
-            delete(conversations::remove_member).patch(admin_convs::patch_member_role),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations/{c}/members/{u}",
+                delete(conversations::remove_member).patch(admin_convs::patch_member_role),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/{c}/messages",
             get(messages::history).post(messages::post),
@@ -214,7 +253,7 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/v1/workspaces/{w}/counts", get(read_state::counts))
         .merge(people::routes())
         .merge(bots::routes())
-        .merge(commands::routes())
+        .merge(refused::recorded(state, commands::routes()))
         .merge(subs::routes())
         .merge(apps::routes())
         .merge(flows::routes())
@@ -228,14 +267,14 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(drafts::routes())
         .merge(share::routes())
         .merge(scheduled::routes())
-        .merge(auth::account_routes())
-        .merge(admin_convs::routes())
+        .merge(refused::recorded(state, auth::account_routes()))
+        .merge(refused::recorded(state, admin_convs::routes()))
         .merge(activity::routes())
-        .merge(invite_requests::routes())
+        .merge(refused::recorded(state, invite_requests::routes()))
         .merge(integration_requests::routes())
         .merge(message_seen::routes())
         .merge(push::routes())
-        .merge(admin::routes())
+        .merge(refused::recorded(state, admin::routes()))
         .merge(exports::routes())
         .merge(creds::routes())
         .merge(email_posting::routes())
