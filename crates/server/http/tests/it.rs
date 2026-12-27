@@ -1,6 +1,7 @@
 //! The integration tests of the HTTP layer: black-box tests against the real
 //! router, one module per file. Shared helpers are the `test_support` crate.
 
+mod account_records;
 mod account_rules;
 mod actions;
 mod activity;

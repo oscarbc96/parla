@@ -811,3 +811,21 @@ async fn a_server_without_a_method_is_as_before() {
     let p = b.post("/signin/with/door", &[("csrf", &page.csrf())]).await;
     assert_eq!(p.status, 404, "{}", p.body);
 }
+
+#[tokio::test]
+async fn an_account_made_by_a_method_is_recorded_without_an_address() {
+    let (srv, _, _) = serve().await;
+    let (mut b, state) = left(&srv, "door").await;
+    let p = b
+        .get(&back("door", &state, "new=Dora&email=Dora@Example.org"))
+        .await;
+    assert_signed_in(&p);
+    let dora = user_id(&srv, "dora");
+    let r = one(&srv, "account.created");
+    assert_eq!(r.actor, Actor::User(dora.clone()));
+    assert_eq!((&*r.target.kind, &*r.target.id), ("account", &*dora));
+    assert_eq!(r.outcome, Outcome::Ok);
+    assert_eq!(id_of(&r, "method"), "door");
+    // The method answers for the browser; the server sees no request here.
+    assert_eq!((r.source_ip, r.device), (None, None));
+}
