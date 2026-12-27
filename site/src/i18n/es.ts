@@ -300,7 +300,7 @@ export const es: Ui = {
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "No hay betas de Android ni de iOS para instalar: ninguna de las dos aplicaciones está aún en una tienda.",
+      "Las betas de Android también van a la pista beta de Play. Las de iOS van solo a TestFlight.",
     mobileTitle: "Móviles",
     mobileText:
       "Las aplicaciones de iOS y Android no están publicadas: no están en ninguna tienda ni hay paquete instalable. Puedes compilarlas desde el código.",
