@@ -29,7 +29,7 @@ impl World {
             ..new_user("boss")
         };
         let (boss, ws) = s.setup_owner("Main", boss, "phc", None).unwrap().value;
-        let bob = s.create_user(new_user("bob")).unwrap().value.id;
+        let bob = s.create_user(new_user("bob")).unwrap().id;
         s.add_workspace_member(&ws, &bob, "member").unwrap();
         let app = |name: &str, scopes: &[String], user_scopes: &[String]| {
             let to = [CB.to_owned()];
