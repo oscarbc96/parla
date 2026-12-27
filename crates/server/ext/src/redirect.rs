@@ -165,3 +165,19 @@ pub trait PendingSignIn: Send + Sync {
     /// records, lower-case words joined by `_`. Shows the sign-in page.
     fn fail<'a>(self: Box<Self>, reason: &'a str) -> BoxFuture<'a, Response>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RedirectStart;
+
+    #[test]
+    fn the_state_is_not_printed() {
+        let start = RedirectStart {
+            state: "one-time-value".into(),
+            lang: "en",
+        };
+        let shown = format!("{start:?}");
+        assert!(!shown.contains("one-time-value"), "{shown}");
+        assert!(shown.contains("en"), "{shown}");
+    }
+}

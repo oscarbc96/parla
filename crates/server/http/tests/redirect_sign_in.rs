@@ -5,6 +5,7 @@
 use test_support as common;
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::Router;
@@ -24,7 +25,7 @@ use server_http::auth::totp::{base32_decode, code_at, step_of};
 use server_http::store::{ManualClock, NewUser, Storage, sql};
 use server_http::{Config, Server, ServerBuilder};
 
-use crate::sign_in_records::{id_of, one, records};
+use crate::sign_in_records::{CLIENT, behind_proxy, id_of, one, records};
 
 const LABEL: &str = "Continue with Door & Co";
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
@@ -390,13 +391,86 @@ async fn a_new_start_replaces_the_one_before_in_the_same_browser() {
 
 #[tokio::test]
 async fn a_method_cannot_take_a_sign_in_of_another_method() {
-    let (door, gate) = (Arc::new(Door::named("door")), Arc::new(Door::named("gate")));
+    let (door, gate) = (Arc::new(Door::named("door")), Arc::new(Door::named("gate2")));
     let srv = TestServer::start_built(fast, |b| install(install(b, &door), &gate)).await;
     let answer = format!("user={}", user_id(&srv, "alice"));
     let (mut b, state) = left(&srv, "door").await;
-    let p = b.get(&back("gate", &state, &answer)).await;
+    let p = b.get(&back("gate2", &state, &answer)).await;
     assert_eq!(p.status, 403, "{}", p.body);
     assert_signed_in(&b.get(&back("door", &state, &answer)).await);
+}
+
+#[tokio::test]
+async fn a_callback_that_names_no_pending_sign_in_is_recorded() {
+    let (srv, _, clk) = serve().await;
+    let answer = format!("user={}", user_id(&srv, "alice"));
+    let (mut used, spent) = left(&srv, "door").await;
+    assert_signed_in(&used.get(&back("door", &spent, &answer)).await);
+    let (mut late, state) = left(&srv, "door").await;
+    let (mut other, _) = left(&srv, "door").await;
+    let mut none = Browser::new(&srv);
+    // Used, unknown, another browser's, no session at all, and expired.
+    used.get(&back("door", &spent, &answer)).await;
+    late.get(&back("door", "typed-by-hand", &answer)).await;
+    other.get(&back("door", &state, &answer)).await;
+    none.get(&back("door", &state, &answer)).await;
+    clk.advance(TOO_LATE * SEC);
+    late.get(&back("door", &state, &answer)).await;
+
+    let failed = records(&srv, "sign_in.failed");
+    assert_eq!(failed.len(), 5, "{failed:?}");
+    for r in &failed {
+        assert_eq!(r.target.id, "unknown");
+        assert_eq!(id_of(r, "method"), "door");
+        assert_eq!(id_of(r, "reason"), "invalid_state");
+        assert_eq!(r.source_ip, "127.0.0.1".parse::<IpAddr>().ok());
+        assert!(!format!("{r:?}").contains("typed-by-hand"), "{r:?}");
+    }
+}
+
+#[tokio::test]
+async fn failed_callbacks_use_the_address_throttle_and_stay_bounded_in_the_records() {
+    let (door, clk) = (Arc::new(Door::named("door")), clock());
+    let strict = |c: &mut Config| {
+        fast(c);
+        behind_proxy(c);
+        c.auth.throttle.free_address = 3;
+    };
+    let srv = TestServer::start_built(strict, |b| install(b, &door).clock(clk.clone())).await;
+    let answer = format!("user={}", user_id(&srv, "alice"));
+    let (mut b, state) = left(&srv, "door").await;
+    let (mut next, page) = at_sign_in(&srv).await;
+    for x in [&mut b, &mut next] {
+        x.with_headers(&[("x-forwarded-for", CLIENT)]);
+    }
+    let (mut checked, mut refused) = (0, 0);
+    for n in 0..20 {
+        match b.get(&back("door", &format!("guess{n}"), &answer)).await {
+            p if p.status == 403 => checked += 1,
+            p if p.status == 429 => refused += 1,
+            p => panic!("unexpected status {}: {}", p.status, p.body),
+        }
+    }
+    assert!(refused >= 10, "{refused}");
+    let failed = records(&srv, "sign_in.failed");
+    assert_eq!(failed.len(), checked);
+    assert_eq!(failed[0].source_ip, CLIENT.parse::<IpAddr>().ok());
+    assert!(records(&srv, "sign_in.throttled").is_empty());
+
+    // The same throttle holds the form.
+    let csrf = page.csrf();
+    let fields = [("csrf", &*csrf), ("identifier", "alice"), ("password", "x")];
+    let p = next.post("/signin", &fields).await;
+    assert_eq!(p.status, 429, "{}", p.body);
+    refused += 1;
+    // The browser that really left still finishes: its state is no guess.
+    assert_signed_in(&b.get(&back("door", &state, &answer)).await);
+
+    srv.advance(&clk, 1000);
+    b.get(&back("door", "guess", &answer)).await;
+    let r = one(&srv, "sign_in.throttled");
+    assert_eq!(r.counts.get("attempts"), Some(&refused));
+    assert_eq!(r.source_ip, CLIENT.parse::<IpAddr>().ok());
 }
 
 #[tokio::test]
@@ -410,6 +484,7 @@ async fn a_refused_sign_in_shows_the_sign_in_page_and_is_recorded() {
     assert_eq!(r.target.id, "unknown");
     assert_eq!(id_of(&r, "method"), "door");
     assert_eq!(id_of(&r, "reason"), "not_a_member");
+    assert_eq!(r.source_ip, "127.0.0.1".parse::<IpAddr>().ok());
     // The same browser can go on from there.
     let to = press(&mut b, &p, "door").await;
     let answer = format!("user={}", user_id(&srv, "alice"));
@@ -634,7 +709,10 @@ async fn a_bad_a_built_in_or_a_repeated_name_is_refused_at_start() {
         }
         b.build().map(|_| ())
     };
-    assert_eq!(start(&["door", "side_door"]), Ok(()));
+    assert_eq!(
+        start(&["door", "side_door", "door2", "side_2", "o2door"]),
+        Ok(())
+    );
     for bad in [
         "",
         "Door",
@@ -642,6 +720,8 @@ async fn a_bad_a_built_in_or_a_repeated_name_is_refused_at_start() {
         "_door",
         "door_",
         "side__door",
+        "2door",
+        "2_door",
         "a_name_that_is_far_too_long",
         "password",
         "email_code",
