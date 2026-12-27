@@ -7,23 +7,37 @@
 //! task, no timer of its own). The answer comes from the [`TokenValidator`],
 //! so whatever refuses the next request also ends the socket.
 //!
+//! Almost every check finds nothing changed, and idle sockets must cost next to
+//! nothing. So the checks fall due on common ticks, and with the built-in
+//! validator those of one tick first ask the store together ([`Together`]). Only
+//! a socket whose session is not plainly open there is looked at on its own,
+//! and only that look can end it.
+//!
 //! [`TokenValidator`]: parla_server_ext::TokenValidator
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use parla_server_ext::{AuthError, OrgContext};
 use protocol::{CLOSE_TOKEN_EXPIRED, CLOSE_TOKEN_REVOKED};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use crate::auth::tokens::sha256_hex;
 use crate::auth::validator::without_recording;
 use crate::state::AppState;
-use crate::store::{Storage, StoreError, blocking, sql};
+use crate::store::{SocketSession, Storage, StoreError, blocking, sql};
 
 /// How long one check may take, so that a slow validator cannot push the end
 /// of a socket past the minute.
 const LIMIT: Duration = Duration::from_secs(5);
+/// How long of it the answer shared with other sockets may take. After it the
+/// socket asks alone, so whatever holds up the others does not hold it up.
+const SHARED_LIMIT: Duration = Duration::from_secs(1);
+/// How long the first socket of a tick waits for the others.
+const GATHER: Duration = Duration::from_millis(10);
+/// The most sockets one read answers.
+const MOST: usize = 256;
 
 /// What a socket was opened with: all a check needs.
 pub struct Subject<'a> {
@@ -33,6 +47,8 @@ pub struct Subject<'a> {
     pub user: &'a str,
     pub device: &'a str,
     pub bearer: &'a str,
+    /// The hash of `bearer`, as the store knows it.
+    pub hash: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,21 +61,80 @@ pub enum Access {
     Unknown,
 }
 
+type Waiting = (SocketSession, oneshot::Sender<bool>);
+
+/// The checks that fall due together, by organisation. An entry lives for
+/// [`GATHER`], so this holds nothing for an idle socket.
+#[derive(Default)]
+pub(crate) struct Together(Mutex<HashMap<String, Vec<Waiting>>>);
+
+impl Together {
+    /// Whether the store calls the session plainly open. `false` also when it
+    /// gave no answer.
+    async fn open(
+        self: &Arc<Self>,
+        org: &str,
+        storage: &Arc<dyn Storage>,
+        s: SocketSession,
+    ) -> bool {
+        let (tx, rx) = oneshot::channel();
+        let first = {
+            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let waiting = all.entry(org.to_owned()).or_default();
+            waiting.push((s, tx));
+            waiting.len() == 1
+        };
+        if first {
+            // Its own task: the socket that came first may close meanwhile.
+            let (me, org, storage) = (self.clone(), org.to_owned(), storage.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(GATHER).await;
+                let mut waiting = {
+                    let mut all = me.0.lock().unwrap_or_else(PoisonError::into_inner);
+                    all.remove(&org).unwrap_or_default()
+                };
+                while !waiting.is_empty() {
+                    let rest = waiting.split_off(waiting.len().min(MOST));
+                    let some = std::mem::replace(&mut waiting, rest);
+                    let storage = storage.clone();
+                    tokio::task::spawn_blocking(move || answer(&storage, some));
+                }
+            });
+        }
+        rx.await.unwrap_or(false)
+    }
+}
+
+fn answer(storage: &Arc<dyn Storage>, waiting: Vec<Waiting>) {
+    let (asked, tell): (Vec<_>, Vec<_>) = waiting.into_iter().unzip();
+    // On an error the senders are dropped: every socket then asks alone.
+    if let Ok(open) = sql(&**storage).sessions_open(&asked) {
+        for (tx, open) in tell.into_iter().zip(open) {
+            let _ = tx.send(open);
+        }
+    }
+}
+
 /// When a socket is checked next.
 pub struct Schedule {
     every: Duration,
+    /// The distance between two ticks.
+    tick: Duration,
     at: Instant,
 }
 
 impl Schedule {
-    /// The first check of a socket opened at `opened`. The interval is up to a
-    /// fifth shorter than `every`, by socket: many sockets opened together (a
-    /// restart) do not ask together for ever.
+    /// The first check of a socket opened at `opened`. Checks happen on ticks,
+    /// a twentieth of `every` apart, never later than `every` and up to a
+    /// fifth earlier. The interval differs by socket, so many sockets opened
+    /// together (a restart) do not all ask together for ever.
     pub fn new(every: Duration, opened: Instant, socket: u64) -> Self {
-        let every = every.mul_f64(1.0 - (socket % 16) as f64 / 80.0);
+        let tick = every / 20;
+        let every = every - tick * (socket % 4) as u32;
         Self {
             every,
-            at: opened + every,
+            tick,
+            at: on_tick(opened + every, tick),
         }
     }
 
@@ -73,13 +148,21 @@ impl Schedule {
 
     /// Plans the check after one that starts now.
     pub fn started(&mut self) {
-        self.at = Instant::now() + self.every;
+        self.at = on_tick(Instant::now() + self.every, self.tick);
     }
 
     /// The last check had no answer.
     pub fn retry(&mut self) {
-        self.at = Instant::now() + self.every / 4;
+        self.at = on_tick(Instant::now() + self.every / 4, self.tick);
     }
+}
+
+/// The last tick at or before `at`, the same ticks for every socket.
+fn on_tick(at: Instant, tick: Duration) -> Instant {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let since = at.saturating_duration_since(*START).as_nanos();
+    let past = since % tick.as_nanos().max(1);
+    at - Duration::from_nanos(u64::try_from(past).unwrap_or(0))
 }
 
 impl Subject<'_> {
@@ -87,9 +170,35 @@ impl Subject<'_> {
     /// fan-out is told as the lost notice would have: their other sockets and
     /// their call media in this process end too.
     pub async fn access(&self) -> Access {
-        tokio::time::timeout(LIMIT, without_recording(self.ask()))
+        tokio::time::timeout(LIMIT, async {
+            if self.plainly_open().await {
+                return Access::Open;
+            }
+            without_recording(self.ask()).await
+        })
+        .await
+        .unwrap_or(Access::Unknown)
+    }
+
+    /// The answer shared with the sockets due at the same tick; a validator
+    /// that decides more than the store does is always asked itself.
+    async fn plainly_open(&self) -> bool {
+        if self.device.is_empty() || !self.st.tokens.trusts_store_sessions() {
+            return false;
+        }
+        let s = SocketSession {
+            access_hash: self.hash.clone(),
+            device: self.device.to_owned(),
+            user: self.user.to_owned(),
+            workspace: self.ws.to_owned(),
+        };
+        let asked = self
+            .st
+            .rechecks
+            .open(&self.org.org_id, &self.org.storage, s);
+        tokio::time::timeout(SHARED_LIMIT, asked)
             .await
-            .unwrap_or(Access::Unknown)
+            .unwrap_or(false)
     }
 
     async fn ask(&self) -> Access {
@@ -132,7 +241,7 @@ impl Subject<'_> {
     }
 
     async fn token_replaced(&self) -> Result<bool, StoreError> {
-        let hash = sha256_hex(self.bearer);
+        let hash = self.hash.clone();
         let (d, u) = (self.device.to_owned(), self.user.to_owned());
         blocking(&self.org.storage, move |s| {
             sql(s).access_token_replaced(&hash, &d, &u)

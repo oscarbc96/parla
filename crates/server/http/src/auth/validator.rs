@@ -202,6 +202,10 @@ impl TokenValidator for Validator {
         })
     }
 
+    fn trusts_store_sessions(&self) -> bool {
+        true
+    }
+
     fn describe(&self) -> AuthDescription {
         let mut methods = vec![];
         if self.password {

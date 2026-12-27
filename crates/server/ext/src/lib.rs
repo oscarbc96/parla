@@ -154,4 +154,12 @@ pub trait TokenValidator: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Principal, AuthError>>;
 
     fn describe(&self) -> AuthDescription;
+
+    /// Whether this validator says yes to every session the server's own store
+    /// calls open. Then the regular check of open sockets asks the store for
+    /// many of them at once, and this validator only about the others. Leave
+    /// it `false` unless `validate` adds nothing to the store's answer.
+    fn trusts_store_sessions(&self) -> bool {
+        false
+    }
 }

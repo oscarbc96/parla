@@ -290,6 +290,7 @@ async fn run(
         user: &user,
         device: &device,
         bearer: &bearer,
+        hash: crate::auth::tokens::sha256_hex(&bearer),
     };
     if member_expires_us.is_some() {
         st.fanout.set_expiring(&key, reg.id());

@@ -46,6 +46,8 @@ pub struct AppState {
     pub webinars: Arc<crate::webinars::Webinars>,
     /// The records of refused administrative requests being written.
     pub refused: crate::http::refused::Writes,
+    /// The checks of open sockets that fall due together.
+    pub(crate) rechecks: Arc<crate::http::recheck::Together>,
     started: std::sync::Once,
 }
 
@@ -332,6 +334,7 @@ impl AppState {
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
             refused: Default::default(),
+            rechecks: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());

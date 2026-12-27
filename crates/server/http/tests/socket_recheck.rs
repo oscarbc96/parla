@@ -298,6 +298,64 @@ impl TokenValidator for Gate {
     }
 }
 
+/// Sockets due together are answered together: each still gets its own answer.
+#[tokio::test]
+async fn one_revoked_session_among_many_ends_alone() {
+    let srv = quick().await;
+    let mut kept = vec![];
+    let mut gone = vec![];
+    for i in 0..12 {
+        let who = if i % 2 == 0 { "alice" } else { "bob" };
+        let s = sign_in(&srv, who, GOOD_PASSWORD).await;
+        let ws = s.client(&srv).await.live().await;
+        if i % 5 == 0 {
+            sql(&*srv.storage()).revoke_device(&s.device_id).unwrap();
+            gone.push(ws);
+        } else {
+            kept.push(ws);
+        }
+    }
+    for ws in &mut gone {
+        assert_eq!(ended(ws, WAIT).await, Some(Some(4003)));
+    }
+    for ws in &mut kept {
+        assert_eq!(ended(ws, EVERY * 2).await, None);
+    }
+}
+
+/// The store's own answer is only for tokens the server's validator looks at.
+#[tokio::test]
+async fn a_custom_validator_is_asked_even_for_a_session_the_store_calls_open() {
+    struct Refusing(Mutex<Option<Principal>>);
+    impl TokenValidator for Refusing {
+        fn validate<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+        ) -> BoxFuture<'a, Result<Principal, AuthError>> {
+            let p = self.0.lock().unwrap().clone();
+            Box::pin(async move { p.ok_or(AuthError::Revoked) })
+        }
+        fn describe(&self) -> AuthDescription {
+            AuthDescription::default()
+        }
+    }
+    let v = Arc::new(Refusing(Mutex::new(None)));
+    let g = v.clone();
+    let srv = TestServer::start_built(|c| c.events_recheck = EVERY, |b| b.token_validator(g)).await;
+    give_password(&srv, "bob", GOOD_PASSWORD);
+    let s = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    *v.0.lock().unwrap() = Some(Principal {
+        user_id: uid(&srv, "bob"),
+        device_id: s.device_id.clone(),
+        scope: "chat".into(),
+        expires_us: None,
+    });
+    let mut ws = s.client(&srv).await.live().await;
+    *v.0.lock().unwrap() = None;
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
 async fn gated(gate: &Arc<Gate>) -> (TestServer, Client) {
     let g = gate.clone();
     let srv = TestServer::start_built(|c| c.events_recheck = EVERY, |b| b.token_validator(g)).await;

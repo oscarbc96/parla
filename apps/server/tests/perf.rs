@@ -528,8 +528,8 @@ async fn server_performance_budgets() {
     rows.push(Row {
         name: "Idle CPU over 60 s with 1 000 idle sockets (one access check each)",
         value: format!("{} ms of CPU time", c1.saturating_sub(c0)),
-        budget: "no budget".into(),
-        ok: None,
+        budget: "<= 120 ms (10 ms per 5 s, pings included)".into(),
+        ok: Some(c1.saturating_sub(c0) <= 120),
     });
     for r in readers {
         r.abort();
