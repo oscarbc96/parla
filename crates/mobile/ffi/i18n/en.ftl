@@ -83,6 +83,6 @@ mobile-theme-remove = Remove
 mobile-theme-error-too-large = The theme file is larger than 256 KB.
 mobile-theme-error-invalid = This is not a Parla theme file.
 mobile-theme-error-empty = The file holds no theme.
-mobile-theme-error-name = A theme in the file has no name, or one that is too long.
+mobile-theme-error-name = A theme in the file has no name, one that is too long, or one with control characters.
 mobile-theme-error-built-in = A theme in the file has the name of a Parla theme.
 mobile-theme-error-save = The theme could not be saved or read.

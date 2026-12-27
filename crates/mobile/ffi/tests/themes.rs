@@ -438,7 +438,14 @@ fn a_corrupt_stored_file_gives_the_default_theme() {
 #[test]
 fn names_are_trimmed_and_hold_no_control_or_bidi_characters() {
     let (_dir, core) = core();
-    for name in ["a\nb", "a\u{0}b", "a\u{202e}b", "a\u{2066}b", "a\u{200f}b", "a\u{2028}b"] {
+    for name in [
+        "a\nb",
+        "a\u{0}b",
+        "a\u{202e}b",
+        "a\u{2066}b",
+        "a\u{200f}b",
+        "a\u{2028}b",
+    ] {
         assert_eq!(
             rejected(&core, family(&[(name, "light", json!({}))])),
             "A theme in the file has no name, one that is too long, or one with control characters."

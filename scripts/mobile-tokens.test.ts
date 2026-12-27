@@ -16,7 +16,7 @@ describe("mobile tokens", () => {
     const swift = expectedFiles(tokens).get(SWIFT_OUTPUT)!;
     const kt = expectedFiles(tokens).get(OUTPUT)!;
     for (const name of ["bgSurface", "textMuted", "signalSoft", "statusSuccessSoft"]) {
-      expect(swift).toContain(`static var ${name}: Color { dynamic("${name}", `);
+      expect(swift).toContain(`static let ${name}: Color = dynamic("${name}", `);
       expect(kt).toContain(`val ${name}: Color`);
     }
     for (const name of ["space6", "radiusLg", "radiusAvatar", "fontSizeMd"]) {

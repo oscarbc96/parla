@@ -36,6 +36,27 @@ pub fn parse_family(bytes: &[u8]) -> Result<Family, serde_json_lenient::Error> {
     serde_json_lenient::from_slice(bytes)
 }
 
+/// The file `bytes` without its themes called `name` (spaces around it
+/// ignored) of `appearance`, keeping everything else; `None` when that leaves it
+/// no theme. Comments are not kept.
+pub fn without_theme(
+    bytes: &[u8],
+    name: &str,
+    appearance: Appearance,
+) -> Result<Option<Vec<u8>>, serde_json_lenient::Error> {
+    let mut file: serde_json_lenient::Value = serde_json_lenient::from_slice(bytes)?;
+    let Some(themes) = file.get_mut("themes").and_then(|t| t.as_array_mut()) else {
+        return Ok(None);
+    };
+    themes.retain(|t| {
+        !RawTheme::deserialize(t).is_ok_and(|t| t.name.trim() == name && t.appearance == appearance)
+    });
+    if themes.is_empty() {
+        return Ok(None);
+    }
+    serde_json_lenient::to_vec(&file).map(Some)
+}
+
 /// Parses a colour string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) into
 /// `0xRRGGBBAA`, `None` when it is not a hex colour.
 pub fn parse_color(text: &str) -> Option<u32> {

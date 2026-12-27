@@ -6,7 +6,7 @@
 //! file that fails any check is not stored.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use settings::{DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME};
 use theme_file::{Appearance, Family, RawTheme};
@@ -61,15 +61,19 @@ fn validate(bytes: &[u8]) -> Result<Family, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("mobile-theme-error-too-large");
     }
-    let family = theme_file::parse_family(bytes).map_err(|_| "mobile-theme-error-invalid")?;
+    let mut family = theme_file::parse_family(bytes).map_err(|_| "mobile-theme-error-invalid")?;
     if family.themes.is_empty() {
         return Err("mobile-theme-error-empty");
     }
     if family.themes.len() > MAX_THEMES {
         return Err("mobile-theme-error-invalid");
     }
-    for theme in &family.themes {
-        if theme.name.trim().is_empty() || theme.name.chars().count() > MAX_NAME {
+    for theme in &mut family.themes {
+        theme.name = theme.name.trim().to_string();
+        if theme.name.is_empty()
+            || theme.name.chars().count() > MAX_NAME
+            || theme.name.chars().any(hidden)
+        {
             return Err("mobile-theme-error-name");
         }
         if BUILT_IN.contains(&theme.name.as_str()) {
@@ -77,6 +81,12 @@ fn validate(bytes: &[u8]) -> Result<Family, &'static str> {
         }
     }
     Ok(family)
+}
+
+/// Characters that do not show in a name or reorder the text around it.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 impl ParlaCore {
@@ -151,14 +161,29 @@ impl ParlaCore {
         }
     }
 
-    fn write_theme(&self, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    fn write_theme(&self, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.paths.themes_dir)?;
-        let name = format!("theme-{}", uuid::Uuid::new_v4());
-        let part = self.paths.themes_dir.join(format!("{name}.part"));
-        let path = self.paths.themes_dir.join(format!("{name}.json"));
-        std::fs::write(&part, bytes)?;
-        std::fs::rename(&part, &path)?;
-        Ok(path)
+        let name = format!("theme-{}.json", uuid::Uuid::new_v4());
+        replace_file(&self.paths.themes_dir.join(name), bytes)
+    }
+}
+
+/// Writes `path` whole or not at all.
+fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let part = path.with_extension("part");
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, path)
+}
+
+/// Takes `name` of `appearance` out of the file at `path`, deleting it with its
+/// last theme. A failure leaves the file as it was.
+fn remove_from_file(path: &Path, name: &str, appearance: Appearance) -> std::io::Result<()> {
+    let bytes = std::fs::read(path)?;
+    match theme_file::without_theme(&bytes, name, appearance).map_err(std::io::Error::other)? {
+        None => std::fs::remove_file(path),
+        // Rewriting can grow the text: never store what would not read back.
+        Some(rest) if validate(&rest).is_ok() => replace_file(path, &rest),
+        Some(_) => Err(std::io::ErrorKind::InvalidData.into()),
     }
 }
 
@@ -230,32 +255,29 @@ impl ParlaCore {
         self.set_setting(pointer_of(appearance).into(), value)
     }
 
-    /// Removes the imported file that holds `name`; a slot that had picked one
-    /// of its themes goes back to Parla's.
-    pub fn remove_theme(&self, _dark: bool, name: String) -> Result<(), ParlaError> {
-        let (held, kept): (Vec<Stored>, Vec<Stored>) = self
-            .stored_themes()
-            .into_iter()
-            .partition(|s| s.family.themes.iter().any(|t| t.name == name));
+    /// Removes `name` from the dark or the light slot. The other themes of its
+    /// file stay; a slot that had picked it goes back to Parla's.
+    pub fn remove_theme(&self, dark: bool, name: String) -> Result<(), ParlaError> {
+        let appearance = appearance_of(dark);
+        let held: Vec<Stored> = (self.stored_themes().into_iter())
+            .filter(|s| {
+                (s.family.themes.iter()).any(|t| t.appearance == appearance && t.name == name)
+            })
+            .collect();
         if held.is_empty() {
             return Err(ParlaError::InvalidInput {
                 detail: format!("no imported theme {name:?}"),
             });
         }
+        let picked = self.selected_theme(appearance) == name;
         for stored in &held {
-            std::fs::remove_file(&stored.path).map_err(|e| ParlaError::Io {
+            remove_from_file(&stored.path, &name, appearance).map_err(|e| ParlaError::Io {
                 detail: e.to_string(),
             })?;
         }
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let picked = self.selected_theme(appearance);
-            let has = |s: &Stored| {
-                (s.family.themes.iter()).any(|t| t.appearance == appearance && t.name == picked)
-            };
-            if held.iter().any(has) && !kept.iter().any(has) {
-                let value = serde_json::Value::from(default_name(appearance)).to_string();
-                self.set_setting(pointer_of(appearance).into(), value)?;
-            }
+        if picked {
+            let value = serde_json::Value::from(default_name(appearance)).to_string();
+            self.set_setting(pointer_of(appearance).into(), value)?;
         }
         Ok(())
     }

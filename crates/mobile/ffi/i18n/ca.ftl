@@ -83,6 +83,6 @@ mobile-theme-remove = Elimina
 mobile-theme-error-too-large = El fitxer de tema ocupa més de 256 KB.
 mobile-theme-error-invalid = Aquest fitxer no és un tema de Parla.
 mobile-theme-error-empty = El fitxer no conté cap tema.
-mobile-theme-error-name = Un tema del fitxer no té nom o és massa llarg.
+mobile-theme-error-name = Un tema del fitxer no té nom, és massa llarg o té caràcters de control.
 mobile-theme-error-built-in = Un tema del fitxer fa servir el nom d'un tema de Parla.
 mobile-theme-error-save = No s'ha pogut desar ni llegir el tema.

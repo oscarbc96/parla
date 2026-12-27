@@ -259,7 +259,7 @@ export function generateSwift(tokens: Tokens): string {
       if (raw === undefined) throw new Error(`theme lacks ${key}`);
       return argb(resolveAlias(tokens, raw));
     });
-    out.push(`    static var ${camel(key)}: Color { dynamic("${camel(key)}", ${values.join(", ")}) }`);
+    out.push(`    static let ${camel(key)}: Color = dynamic("${camel(key)}", ${values.join(", ")})`);
   }
   out.push("", "    // MARK: Accent presets", "");
   for (const [key, value] of Object.entries(tokens["accent-presets"])) {
@@ -268,7 +268,7 @@ export function generateSwift(tokens: Tokens): string {
     const l = argb(resolveAlias(tokens, v.light));
     const d = argb(resolveAlias(tokens, v.dark));
     const name = `accentPreset${key[0]!.toUpperCase()}${key.slice(1)}`;
-    out.push(`    static var ${name}: Color { dynamic("${name}", ${l}, ${d}, ${l}, ${d}) }`);
+    out.push(`    static let ${name}: Color = dynamic("${name}", ${l}, ${d}, ${l}, ${d})`);
   }
   out.push("", "    // MARK: Space, radius and font size (points)", "");
   for (const [name, px] of sizes(tokens, "ios")) out.push(`    static let ${name}: CGFloat = ${px}`);
