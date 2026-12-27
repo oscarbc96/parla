@@ -146,6 +146,21 @@ impl PillFit {
     }
 }
 
+/// How many times faster than the text beside it the pill gives way in a
+/// header row: its words go before the conversation's name is cut.
+const PILL_GIVES_FIRST: f32 = 1000.0;
+
+/// The least a pill in a header row shrinks to: its mark, chevron, Mute and
+/// Leave, and the space between them.
+fn still_width() -> Pixels {
+    metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
+        + metrics::SPACE_1 * 2.0
+        + metrics::SPACE_2 * 2.0
+        + metrics::SPACE_4 * 4.0
+        + metrics::ICON_SIZE_SM
+        + metrics::SPACE_3
+}
+
 /// The bottom of a pill centred in its row at the window's top, until a paint
 /// tells the real one.
 fn resting_bottom() -> Pixels {
@@ -1188,6 +1203,12 @@ impl Render for CallPill {
             .flex()
             .flex_shrink_1()
             .min_w_0()
+            // In a header row the pill gives way first, down to what has no
+            // words. A bare row has less than that to give.
+            .when(self.place == CallPillPlace::Header, |mut d| {
+                d.style().flex_shrink = Some(PILL_GIVES_FIRST);
+                d.when(self.fit.chevron, |d| d.min_w(still_width()))
+            })
             .items_center()
             .gap(metrics::SPACE_2)
             .h(metrics::LAYOUT_CALL_PILL_HEIGHT)

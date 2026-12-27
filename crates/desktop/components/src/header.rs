@@ -737,11 +737,20 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
+    // Beside the pill the column asks for the width of its name, not of the
+    // lines under it: the pill gives way before the name is cut, and the topic
+    // and a status still cut at the column's edge.
+    let under = || {
+        div()
+            .flex()
+            .when(pill_row.is_some(), |d| d.w_0().min_w_full())
+    };
     let mut left = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
+        .when(pill_row.is_some(), |d| d.flex_auto())
         // Its icon and chevron, and the star while it shows: the pill's label
         // gives way before them.
         .when(pill_row.is_some(), |d| {
@@ -754,7 +763,7 @@ pub fn conversation_header(
         .child(title)
         .when_some(subtitle, |d, line| {
             d.child(
-                div().flex().child(
+                under().child(
                     div()
                         .debug_selector(|| "header-dm-subtitle".into())
                         .flex_1()
@@ -772,14 +781,12 @@ pub fn conversation_header(
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
             d.child(guard(
-                div()
-                    .flex()
-                    .child(topic_element(source, &info.topic, theme, actions, cx)),
+                under().child(topic_element(source, &info.topic, theme, actions, cx)),
                 in_titlebar,
             ))
         });
     left = left.debug_selector(|| "conversation-title".into());
-    let edge = if bare {
+    let edge = if tight || bare {
         themes::metrics::SPACE_4
     } else {
         themes::metrics::SPACE_7
