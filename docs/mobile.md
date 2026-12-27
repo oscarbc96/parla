@@ -111,6 +111,10 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   which forwards the whole set to `Session.watch_visible` on the bridge thread; the core
   debounces and dedupes, so there is no Kotlin timer or diff. Presence changes arrive as
   `on_changed(Presence)`, which `sidebar_affected` already pulls on. Nothing is sent after `end`.
+- The open direct message's peer is watched too, beside the rows (`focus` adds them, `blur`
+  drops them; no app call). When their presence changes the core sends `Header { conversation }`:
+  check it with `header_affected` and replace the bar from `Session.header`, without pulling the
+  timeline. iOS does; the same pair is there for Android.
 - The activity pauses the session on stop and resumes it on start, except during a
   rotation; a controller bound while the app is stopped starts paused.
 - A failure after the sidebar loaded shows a banner with Try again above it; an
