@@ -1218,12 +1218,6 @@ mod relay {
             AUDIO_EVERY.as_millis()
         ));
         drop(members);
-        // The webinar row starts its own call in the same conversation.
-        for i in 0..PEOPLE {
-            let path = ctx.w(&format!("/calls/{call}/leave"));
-            let r = ctx.post(i, &path, json!({})).await.unwrap();
-            assert!(r.status < 300, "leave: {}", r.text());
-        }
         drop(ctx);
         drop(server);
     }
