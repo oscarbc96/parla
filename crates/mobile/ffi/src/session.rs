@@ -1211,16 +1211,6 @@ impl Session {
         sidebar::view(&locked(&self.state), &request, &settings, &l)
     }
 
-    /// The timeline of `request.conversation` as it stands now: day and "New"
-    /// dividers, message rows with their text as styled runs, reactions, thread
-    /// summaries and file placeholders, and the top edge (loading, failed,
-    /// older history, intro), all from the core's rules and in the current
-    /// language. Pull it when `on_changed` says `timeline_affected` for the
-    /// conversation, and at `refresh_at` (one deadline: the next "Today" or
-    /// relative time change), never on a timer. Items are oldest first and keep
-    /// their `key` across calls. Call it off the main thread, like `sidebar`:
-    /// it holds the session's state lock while it builds the rows (the lock
-    /// covers only that build, never a callback).
     /// The navigation bar of `conversation` as it stands, without building
     /// its timeline; `None` until the conversation is known.
     pub fn header(&self, conversation: String) -> Option<ConversationHeader> {
@@ -1231,6 +1221,16 @@ impl Session {
         Some(timeline::header(&state, c, &l))
     }
 
+    /// The timeline of `request.conversation` as it stands now: day and "New"
+    /// dividers, message rows with their text as styled runs, reactions, thread
+    /// summaries and file placeholders, and the top edge (loading, failed,
+    /// older history, intro), all from the core's rules and in the current
+    /// language. Pull it when `on_changed` says `timeline_affected` for the
+    /// conversation, and at `refresh_at` (one deadline: the next "Today" or
+    /// relative time change), never on a timer. Items are oldest first and keep
+    /// their `key` across calls. Call it off the main thread, like `sidebar`:
+    /// it holds the session's state lock while it builds the rows (the lock
+    /// covers only that build, never a callback).
     pub fn timeline(&self, request: TimelineRequest) -> TimelineView {
         let l = self.shared.localizer();
         let clock = self.settings.as_ref().map_or(settings::Clock::H24, |s| {

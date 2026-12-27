@@ -211,7 +211,9 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         return lock.withLock { threadScript[n] }
             ?? ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
     }
-    func header(conversation: String) -> ConversationHeader? { nil }
+    /// What `header` answers.
+    var headerValue: ConversationHeader?
+    func header(conversation: String) -> ConversationHeader? { lock.withLock { headerValue } }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
     func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
