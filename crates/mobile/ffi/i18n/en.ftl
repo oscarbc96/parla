@@ -73,6 +73,7 @@ mobile-header-members = { $total ->
     [one] 1 member
    *[other] { $total } members
   }
+mobile-channel-intro-line = Messages in this channel show up here.
 mobile-thread-heading = Thread
 mobile-first-sync-key = Key kept in the { $keystore }
 mobile-first-sync-failed = { $workspace } did not finish setting up. Try again.

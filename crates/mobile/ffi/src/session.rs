@@ -586,6 +586,9 @@ struct Run {
     origins: Origins,
     /// The open sessions, to leave when this one stops.
     current: Arc<Mutex<HashMap<String, OpenSession>>>,
+    /// The open conversation and its peer's presence as the app last had it
+    /// in the navigation bar.
+    bar: Mutex<Option<(ConversationId, Option<bool>)>>,
 }
 
 /// The web origin of each workspace whose provider is running, by key, with
@@ -886,6 +889,7 @@ impl Workspaces {
             last: self.last.clone(),
             origins: self.origins.clone(),
             current: self.current.clone(),
+            bar: Mutex::new(None),
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
@@ -1880,7 +1884,34 @@ impl Run {
         }
     }
 
-    fn changed_callback(&self, kinds: Vec<ChangeKind>) {
+    /// Takes `conversation` as the open one: what its bar shows now is what
+    /// later presence changes are compared with.
+    fn open_bar(&self, conversation: Option<ConversationId>) {
+        let bar = conversation.map(|c| {
+            let active = peer_active(&locked(&self.state), &c);
+            (c, active)
+        });
+        *locked(&self.bar) = bar;
+    }
+
+    /// A `Header` when the open conversation's peer moved since the bar last
+    /// showed it. `Presence` does not say who it was about.
+    fn bar_change(&self) -> Option<ChangeKind> {
+        let mut bar = locked(&self.bar);
+        let (conversation, shown) = bar.as_mut()?;
+        let now = peer_active(&locked(&self.state), conversation);
+        (now != *shown).then(|| {
+            *shown = now;
+            ChangeKind::Header {
+                conversation: conversation.0.to_string(),
+            }
+        })
+    }
+
+    fn changed_callback(&self, mut kinds: Vec<ChangeKind>) {
+        if kinds.contains(&ChangeKind::Presence) {
+            kinds.extend(self.bar_change());
+        }
         if !kinds.is_empty() {
             self.gate.deliver(|| self.listener.on_changed(kinds));
         }
@@ -2282,21 +2313,32 @@ fn apply(
     calls
 }
 
-/// Hands the reducer the people behind the rows on screen; it keeps the set
+/// The presence of the peer of a direct message, when known.
+fn peer_active(state: &WorkspaceState, conversation: &ConversationId) -> Option<bool> {
+    let peer = state.conversations.get(conversation)?.peer.as_ref()?;
+    state.presence.get(peer).copied()
+}
+
+/// Hands the reducer the people behind the rows on screen and behind the open
+/// conversation; it keeps the set
 /// and answers with a call only when it differs from the one it holds (and
 /// the provider can watch). The call is sent without waiting for its answer.
 fn watch_people(
     state: &SharedState,
     provider: &Option<Arc<dyn ChatProvider>>,
     ids: &[ConversationId],
+    focus: Option<&(ConversationId, bool)>,
     kinds: &mut BTreeSet<ChangeKind>,
     drv: &mut Driver,
 ) {
     let Some(provider) = provider else { return };
-    // The people behind the rows, and the profile on show.
+    // The people behind the rows and the open conversation, and the profile
+    // on show.
     let users: Vec<UserId> = {
         let st = locked(state);
-        let mut set = domain::direct_peers(&st, ids);
+        let mut ids = ids.to_vec();
+        ids.extend(focus.map(|(c, _)| c.clone()));
+        let mut set = domain::direct_peers(&st, &ids);
         set.extend(st.open_profile.clone());
         set.retain(|u| st.self_user.as_ref() != Some(u));
         set.into_iter().collect()
@@ -2405,6 +2447,8 @@ async fn run_session(mut r: Run) {
     };
     // The app's focus: the conversation and whether it is at the bottom.
     let mut focus: Option<(ConversationId, bool)> = None;
+    // The conversation of `focus` the watched people were last chosen for.
+    let mut watched: Option<ConversationId> = None;
     // The app's thread focus: the thread and whether it is at the bottom.
     let mut thread_focus: Option<(MessageId, bool)> = None;
     // What changed while paused, told on resume.
@@ -2415,6 +2459,17 @@ async fn run_session(mut r: Run) {
     let mut current: Option<Attempt> = Some(attempt(r.factory.clone(), r.key.clone(), r.timeout));
 
     loop {
+        // Opening, changing or closing the conversation changes who is
+        // watched, after the same settle as the rows. A start or a resume
+        // applies it by itself.
+        let open = focus.as_ref().map(|(c, _)| c);
+        if open != watched.as_ref() {
+            watched = open.cloned();
+            r.open_bar(watched.clone());
+            if !paused && ready {
+                settle = Some(Box::pin(tokio::time::sleep(r.debounce)));
+            }
+        }
         tokio::select! {
             biased;
             cmd = r.cmds.recv() => match cmd {
@@ -2630,7 +2685,7 @@ async fn run_session(mut r: Run) {
                                 apply_focus(&r.state, focus.as_ref(), true, &mut kinds, &mut drv);
                                 apply_thread_focus(&r.state, thread_focus.as_ref(), true, &mut kinds, &mut drv);
                             }
-                            watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                            watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                             if ready {
                                 r.changed_callback(kinds.into_iter().collect());
                             }
@@ -2666,7 +2721,7 @@ async fn run_session(mut r: Run) {
                             st.session = SessionState::Valid;
                         }
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
-                        watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                        watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                         if ready {
                             r.changed_callback(kinds.into_iter().collect());
                         } else {
@@ -2713,7 +2768,7 @@ async fn run_session(mut r: Run) {
             () = async { settle.as_mut().expect("guarded").as_mut().await }, if settle.is_some() => {
                 settle = None;
                 let mut kinds = BTreeSet::new();
-                watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                 r.changed_callback(kinds.into_iter().collect());
             },
             () = async { drv.retry.as_mut().expect("guarded").as_mut().await }, if drv.retry.is_some() && !paused => {
@@ -2750,7 +2805,7 @@ async fn run_session(mut r: Run) {
                 }
                 // New or changed conversations can name new peers.
                 if kinds.contains(&ChangeKind::Conversations) {
-                    watch_people(&r.state, &provider, &visible, &mut kinds, &mut drv);
+                    watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                 }
                 if !was_expired && locked(&r.state).session == SessionState::Expired {
                     r.failed_callback(&ProviderError::SessionExpired);

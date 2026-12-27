@@ -405,6 +405,22 @@ pub(crate) fn view(
     }
 }
 
+/// The start of a conversation. The core's channel line announces actions,
+/// and the phones offer none under it.
+fn intro(state: &WorkspaceState, c: &domain::Conversation, l: &i18n::Localizer) -> TopEdgeView {
+    use domain::ConversationKind as K;
+    let mut intro = core::intro_text(Some(state), c, l);
+    if matches!(c.kind, K::Channel | K::PrivateChannel) {
+        intro.line = l
+            .format("mobile", "mobile-channel-intro-line", None)
+            .into_owned();
+    }
+    TopEdgeView::Intro {
+        title: intro.title,
+        line: intro.line,
+    }
+}
+
 pub(crate) fn header(
     state: &WorkspaceState,
     c: &domain::Conversation,
@@ -491,32 +507,17 @@ pub(crate) fn top_edge(
                 domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
             )
         }) {
-            Some(c) => {
-                let intro = core::intro_text(Some(state), c, l);
-                TopEdgeView::Intro {
-                    title: intro.title,
-                    line: intro.line,
-                }
-            }
+            Some(c) => intro(state, c, l),
             None => TopEdgeView::Empty {
                 text: core::empty_text(l).into_owned(),
             },
         },
         TopEdge::LoadOlder => TopEdgeView::LoadOlder,
         TopEdge::LoadingOlder => TopEdgeView::LoadingOlder,
-        TopEdge::Intro => {
-            let intro = state
-                .conversations
-                .get(conversation)
-                .map(|c| core::intro_text(Some(state), c, l));
-            match intro {
-                Some(i) => TopEdgeView::Intro {
-                    title: i.title,
-                    line: i.line,
-                },
-                None => TopEdgeView::None,
-            }
-        }
+        TopEdge::Intro => state
+            .conversations
+            .get(conversation)
+            .map_or(TopEdgeView::None, |c| intro(state, c, l)),
     }
 }
 

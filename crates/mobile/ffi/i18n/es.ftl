@@ -73,6 +73,7 @@ mobile-header-members = { $total ->
     [one] 1 miembro
    *[other] { $total } miembros
   }
+mobile-channel-intro-line = Los mensajes de este canal aparecen aquí.
 mobile-thread-heading = Hilo
 mobile-first-sync-key = Clave guardada en { $keystore }
 mobile-first-sync-failed = { $workspace } no terminó de configurarse. Vuelve a intentarlo.
