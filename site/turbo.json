@@ -15,6 +15,10 @@
         "src/**",
         "content/**",
         "public/**",
+        // Copied by the build from the two files below: not inputs, or every
+        // task after the first build would miss the cache and build again.
+        "!public/settings.schema.json",
+        "!public/actions.json",
         "astro.config.mjs",
         "../assets/brand/logo.svg",
         "../crates/core/settings/tests/snapshots/settings.schema.json",
@@ -42,6 +46,10 @@
         "src/**",
         "content/**",
         "public/**",
+        // Copied by the build from the two files below: not inputs, or every
+        // task after the first build would miss the cache and build again.
+        "!public/settings.schema.json",
+        "!public/actions.json",
         "tests/**",
         "astro.config.mjs",
         "tsconfig.json",
@@ -96,6 +104,10 @@
         "src/**",
         "content/**",
         "public/**",
+        // Copied by the build from the two files below: not inputs, or every
+        // task after the first build would miss the cache and build again.
+        "!public/settings.schema.json",
+        "!public/actions.json",
         "astro.config.mjs",
         "../assets/brand/logo.svg",
         "../crates/core/settings/tests/snapshots/settings.schema.json",
