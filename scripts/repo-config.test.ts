@@ -1098,7 +1098,7 @@ describe("pipeline cost invariants", () => {
     expect(wfs("mobile-bindings.yml").on.pull_request.paths).toContain("Cargo.lock");
   });
 
-  test("the setup action can cache the server workspace by its own lock, and only server.yml asks", () => {
+  test("the setup action can cache the server workspace by its own lock, and only server.yml writes it", () => {
     const setup = wfs("../actions/setup/action.yml");
     expect(setup.inputs["rust-cache-server"].default).toBe("false");
     const step = setup.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
@@ -1106,7 +1106,10 @@ describe("pipeline cost invariants", () => {
     expect(step.with.workspaces).toBe("apps/server -> target");
     expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
     const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
-    expect(asking).toEqual(["server.yml"]);
+    expect(asking).toEqual(["server-perf.yml", "server.yml"]);
+    // The weekly speed test restores main's entry and saves nothing: no extra quota.
+    const perf = wfs("server-perf.yml").jobs.perf.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(perf.with["rust-cache-save"]).toBe("false");
   });
 
   test("the browser app's release build lives in web-dist.yml, called by both release workflows", () => {

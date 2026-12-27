@@ -644,7 +644,8 @@ fn seed_people(n: usize) -> (tempfile::TempDir, String) {
 }
 
 /// The webinar rows alone (P 9.5.5): one speaker to 500 attendee sessions.
-/// `cargo test --test perf -- --ignored webinar` with `PARLA_PERF_BIN`.
+/// `cargo test --test it -- --ignored perf::webinar` with `PARLA_PERF_BIN`;
+/// `server:perf` does not run it, the full test has the same rows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "performance: run with `mise run server:perf` or alone"]
 async fn webinar_relay_performance() {
@@ -1208,6 +1209,15 @@ mod relay {
             AUDIO_EVERY.as_millis()
         ));
         drop(members);
+        // Everyone leaves, so the call ends: the webinar rows start one in the
+        // same channel of the same database, which an open call refuses.
+        for i in 0..PEOPLE {
+            let r = ctx
+                .post(i, &ctx.w(&format!("/calls/{call}/leave")), json!({}))
+                .await
+                .unwrap();
+            assert!(r.status < 300, "leave: {} {}", r.status, r.text());
+        }
         drop(ctx);
         drop(server);
     }
