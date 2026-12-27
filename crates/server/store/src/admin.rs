@@ -943,11 +943,20 @@ pub(crate) fn change_member(
                 return Err(bad("guest_expires must be in the future"));
             }
         }
+        let old: Option<i64> = tx.conn.query_row(
+            "SELECT expires FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET expires = ?3 WHERE workspace = ?1 AND user = ?2",
             params![ws, target, exp.map(i)],
         )?;
         arm_guest_expiry(tx, ws, target, exp)?;
+        if old != exp.map(i) {
+            let member = ("member", target);
+            tx.record_admin("member.guest_expiry_changed", actor, Some(ws), member, &[])?;
+        }
     }
     if let Some(kind) = &ch.guest_kind {
         let role = ops::workspace_role(tx.conn, ws, target)?.unwrap_or_default();
@@ -976,11 +985,25 @@ pub(crate) fn change_member(
         } else {
             None
         };
+        let old: String = tx.conn.query_row(
+            "SELECT guest_kind FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET guest_kind = ?3, guest_conv = ?4
              WHERE workspace = ?1 AND user = ?2",
             params![ws, target, kind, conv],
         )?;
+        if old != *kind {
+            tx.record_admin(
+                "member.guest_kind_changed",
+                actor,
+                Some(ws),
+                ("member", target),
+                &[("old_kind", &old), ("new_kind", kind)],
+            )?;
+        }
     }
     if edits_profile {
         let plain = |r: &str| matches!(r, "member" | "guest");
@@ -1575,6 +1598,8 @@ fn create_workspace_as(
         });
     }
     let info = ops::create_workspace(tx, name.trim())?;
+    let target = ("workspace", &*info.id);
+    tx.record_admin("workspace.created", actor, Some(&info.id), target, &[])?;
     ops::add_workspace_member(tx, &info.id, actor, "owner")?;
     tx.conn.execute(
         "UPDATE workspaces SET primary_owner = ?2 WHERE id = ?1",
@@ -1653,6 +1678,7 @@ fn accept_invite_as(tx: &mut Tx, user: &str, token_hash: &str) -> Result<(Worksp
         "UPDATE invites SET uses = uses + 1, used_by = ?2 WHERE id = ?1",
         [&id, user],
     )?;
+    tx.record_admin("invite.accepted", user, Some(&ws), ("invite", &id), &[])?;
     Ok((ops::workspace_info(tx.conn, &ws)?, role))
 }
 

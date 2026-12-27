@@ -30,6 +30,11 @@ person) and shows **Connecting...** until the call is live, then how long it has
 been running and how many people are in it. Each person has a row that says when
 they are speaking or muted. The controls are icon buttons: hover one, or move
 the keyboard focus to it, to see its name. A muted microphone shows in red.
+If the microphone or the speaker is lost during a call (access denied, no
+device, or a device that keeps failing), a warning sign takes the place of the
+pill's dot and the panel says what is lost and why. A lost microphone also shows
+**Mute** as muted. The warning stays until the device works again or you pick
+another one.
 `escape`, a click outside or a second press on the pill closes the panel; the
 call goes on. In a short window the list of devices scrolls and the controls
 stay in view; the up and down arrow keys move through it. In a narrow window on
@@ -145,9 +150,15 @@ card shows an icon. Only the first 24 windows of the **Window** tab get a
 still; the others show an icon. Two options apply to the share:
 
 - **Hide Parla windows from the share** (on by default, displays only): on
-  macOS your messages and notifications stay out of a display or region share.
-  On Windows the option has no effect on a display or region share, so Parla's
-  windows show in it. Parla never lists its own windows on the **Window** tab.
+  macOS and Windows Parla's own windows stay out of a display or region share,
+  also those you open while you share. Notifications shown by the system,
+  Parla's included, can still appear in it: turn them off or use Do Not Disturb
+  before you share. On Windows this hides Parla's windows from every screen
+  capture app until the share ends, and if Windows cannot hide one of them,
+  nothing is shared and the call says so. On Windows older than Windows 10
+  version 2004, Parla's windows are expected to show as black areas instead. On
+  Linux the system decides what a share shows, so Parla's windows show in it.
+  Parla never lists its own windows on the **Window** tab.
 - **Show cursor** (on by default): others see your pointer.
 
 While you share, a pill at the top of the call window says what you share, "You

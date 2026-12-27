@@ -275,7 +275,7 @@ pub(crate) fn shell(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<g
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(colors.text)
 }
 
@@ -369,8 +369,8 @@ pub fn render_video_row(
                 .absolute()
                 .right(SPACE_1)
                 .bottom(SPACE_1)
-                .text_size(FONT_SIZE_3XS)
-                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_size(font_size_3xs())
+                .font_weight(font_weight_semibold())
                 .text_color(tokens.viewer_text)
                 .child(crate::clip::format_time(d))
         }));
@@ -390,14 +390,14 @@ pub fn render_video_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(FONT_SIZE_SM)
-                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                        .text_size(font_size_sm())
+                        .font_weight(font_weight_semibold())
                         .child(row.name.clone()),
                 )
                 .child(
                     div()
                         .truncate()
-                        .text_size(FONT_SIZE_XS)
+                        .text_size(font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(video_row_meta(row, l)),
                 ),
@@ -483,8 +483,8 @@ pub fn render_card(
                     .rounded(themes::metrics::RADIUS_SM)
                     .bg(tokens.signal_soft)
                     .text_color(tokens.signal_text)
-                    .text_size(themes::metrics::FONT_SIZE_3XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .text_size(themes::metrics::font_size_3xs())
+                    .font_weight(themes::metrics::font_weight_bold())
                     .child(match kind {
                         Some(k) => div().child(k).into_any_element(),
                         None => crate::icon::Icon::new(crate::icon::IconName::File)
@@ -502,14 +502,14 @@ pub fn render_card(
                     .child(
                         div()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_sm())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(name.to_string()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(meta),
                     ),
@@ -593,14 +593,14 @@ pub fn render_card(
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(themes::metrics::FONT_SIZE_SM)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_sm())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .child(name.to_string()),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_size(themes::metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(doc_label.into_owned()),
                             ),

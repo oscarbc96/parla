@@ -60,6 +60,8 @@ fn model() -> CallBarModel {
         started: Some(T - 372),
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 
@@ -507,7 +509,21 @@ fn the_panel_fits_the_shortest_window(cx: &mut TestAppContext) {
 /// The keyboard never focuses a device under the fold.
 #[gpui::test]
 fn tab_and_the_arrows_scroll_to_the_focused_device(cx: &mut TestAppContext) {
-    let mut r = picking_in_a_short_window(cx);
+    let r = picking_in_a_short_window(cx);
+    walks_the_devices_in_view(r);
+}
+
+/// The same at the largest text size, where the rows grow with their text.
+#[gpui::test]
+fn the_focused_device_stays_in_view_at_text_size_20(cx: &mut TestAppContext) {
+    let r = picking_in_a_short_window(cx);
+    r.cx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.sm": 20"#));
+    r.cx.update(|window, cx| window.draw(cx).clear(cx));
+    r.cx.run_until_parked();
+    walks_the_devices_in_view(r);
+}
+
+fn walks_the_devices_in_view(mut r: Rig<'_>) {
     // The keyboard is in use (this window binds no Tab key).
     r.cx.simulate_keystrokes("up");
     for row in &DEVICE_ROWS[1..] {
@@ -599,4 +615,35 @@ fn the_focus_stays_on_the_pill_when_the_call_window_takes_over(cx: &mut TestAppC
     r.cx.simulate_keystrokes("enter");
     r.cx.run_until_parked();
     assert!(r.shown("call-pill-panel"), "Enter opens it again");
+}
+
+/// Never colour alone: a lost device has an icon on the pill, its reason in the
+/// pill's name and written out in the panel.
+#[gpui::test]
+fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.mic_lost = Some("The microphone is blocked".into());
+    m.speaker_lost = Some("The speaker is unavailable".into());
+    let mut r = rig(cx, m);
+    assert!(r.shown("call-pill-lost"));
+    let name = r.pill.read_with(r.cx, |p, cx| p.label(cx));
+    assert!(name.contains("The microphone is blocked"), "{name}");
+    assert!(name.contains("The speaker is unavailable"), "{name}");
+    r.click("call-pill-main");
+    assert!(r.shown("call-pill-mic-lost"));
+    assert!(r.shown("call-pill-speaker-lost"));
+    let nodes = crate::common::a11y_nodes(r.cx);
+    // The list says it beside You too, like the button.
+    assert!(
+        crate::common::has_node(&nodes, "ListItem", "You, Muted"),
+        "{nodes:?}"
+    );
+    assert!(
+        crate::common::has_node(&nodes, "Button", "Mute. The microphone is blocked"),
+        "{nodes:?}"
+    );
+    r.cx.update(|_, cx| r.pill.update(cx, |p, cx| p.set_call(model(), None, cx)));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-lost"));
+    assert!(!r.shown("call-pill-mic-lost"));
 }

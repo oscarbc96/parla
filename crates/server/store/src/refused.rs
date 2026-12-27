@@ -69,6 +69,62 @@ pub enum AdminRequest {
     OrgSettings {
         asked: AskedSettings,
     },
+    /// A change to the security of someone's account, by the name of its
+    /// record. `ws`: `unknown` when the request named none.
+    Account {
+        action: &'static str,
+        ws: String,
+        user: String,
+    },
+    /// When a guest's access ends, or whether one conversation is all they see.
+    Guest {
+        ws: String,
+        user: String,
+        expires: Option<Option<u64>>,
+        kind: Option<String>,
+    },
+    /// `asked`: none for the deletion of the conversation.
+    Conversation {
+        ws: String,
+        conversation: String,
+        asked: Option<AskedConversation>,
+    },
+    Thing(Thing),
+}
+
+/// Something a workspace has, by the kind of its id: an invite, a request for
+/// one, a new conversation or the workspace itself.
+pub struct Thing {
+    pub action: &'static str,
+    pub kind: &'static str,
+    /// None when the request does not say: it is the thing's own.
+    pub ws: Option<String>,
+    /// None when the request would have made it.
+    pub id: Option<String>,
+    /// The role of a new invite, or the kind of a new conversation.
+    pub word: Option<(&'static str, String)>,
+}
+
+/// What a refused request asked of a conversation, its name as a digest.
+pub struct AskedConversation {
+    archived: Option<bool>,
+    kind: Option<String>,
+    name: Option<String>,
+}
+
+impl AskedConversation {
+    pub fn of(patch: &Value) -> Self {
+        let name = patch["name"].as_str();
+        let name = name.and_then(|n| super::convs::channel_name(n).ok());
+        let kind = patch["kind"].as_str();
+        Self {
+            archived: patch["is_archived"].as_bool(),
+            kind: kind
+                .filter(|k| ["channel", "private"].contains(k))
+                .map(str::to_owned),
+            name: name.map(|n| ops::hash_of(&n.into())),
+        }
+    }
 }
 
 /// The settings a refused request asked for: their names and a digest of each
@@ -171,6 +227,12 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
                 ids,
             )
         };
+    let share_workspace = |user: &str| -> Result<bool> {
+        let theirs = user_workspaces(conn, user)?;
+        Ok(user_workspaces(conn, caller)?
+            .iter()
+            .any(|w| theirs.contains(w)))
+    };
     match request {
         AdminRequest::Role { ws, user, role } => {
             let old = role_in(ws, user)?;
@@ -229,12 +291,7 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
         } => {
             let known = match ws {
                 Some(ws) => role_in(ws, user)?.is_some(),
-                None => {
-                    let theirs = user_workspaces(conn, user)?;
-                    user_workspaces(conn, caller)?
-                        .iter()
-                        .any(|w| theirs.contains(w))
-                }
+                None => share_workspace(user)?,
             };
             if known && ops::get_user(conn, user)?.deactivated == *deactivated {
                 return Ok(None);
@@ -298,7 +355,140 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
             }
             Ok(with_settings(record, &now, asked))
         }
+        AdminRequest::Account {
+            action: name,
+            ws,
+            user,
+        } => {
+            let user = if share_workspace(user)? {
+                user.as_str()
+            } else {
+                UNKNOWN
+            };
+            let ws = inside(ws)?.then_some(ws.as_str());
+            action(name, ws, ("account", user), &[])
+        }
+        AdminRequest::Guest {
+            ws,
+            user,
+            expires,
+            kind,
+        } => {
+            let role = role_in(ws, user)?;
+            let known = role.is_some();
+            if role.is_some_and(|r| r != "guest") {
+                return Ok(None);
+            }
+            let (until, old): (Option<i64>, String) = if known {
+                conn.query_row(
+                    "SELECT expires, guest_kind FROM memberships WHERE workspace = ?1 AND user = ?2",
+                    [ws.as_str(), user.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?
+            } else {
+                (None, UNKNOWN.into())
+            };
+            if expires.is_some_and(|e| !known || e.map(ops::i) != until) {
+                return on_member("member.guest_expiry_changed", ws, user, &[]);
+            }
+            let kind = kind.as_deref().unwrap_or(&old);
+            if kind == old || !["single", "multi"].contains(&kind) {
+                return Ok(None);
+            }
+            let mut ids = vec![("new_kind", kind)];
+            if known {
+                ids.push(("old_kind", old.as_str()));
+            }
+            on_member("member.guest_kind_changed", ws, user, &ids)
+        }
+        AdminRequest::Conversation {
+            ws,
+            conversation,
+            asked,
+        } => {
+            let ws = inside(ws)?.then_some(ws.as_str());
+            let row: Option<(String, bool, String)> = conn
+                .query_row(
+                    "SELECT kind, archived, COALESCE(name, '') FROM conversations
+                     WHERE id = ?1 AND workspace = ?2",
+                    [conversation.as_str(), ws.unwrap_or_default()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let id = row.as_ref().map_or(UNKNOWN, |_| conversation.as_str());
+            let target = ("conversation", id);
+            let old = row.as_ref().map(|r| r.0.as_str());
+            let Some(asked) = asked else {
+                let ids: Vec<_> = old.map(|k| ("kind", k)).into_iter().collect();
+                return action("conversation.deleted", ws, target, &ids);
+            };
+            // A direct conversation never changes, a group only its kind.
+            let channel = !matches!(old, Some("direct" | "group"));
+            let other = |a: &bool| row.as_ref().is_none_or(|r| r.1 != *a);
+            if let Some(archive) = asked.archived.filter(|a| channel && other(a)) {
+                let name = if archive {
+                    "conversation.archived"
+                } else {
+                    "conversation.unarchived"
+                };
+                return action(name, ws, target, &[]);
+            }
+            let converts = |k: &&str| match old {
+                Some("direct") => false,
+                Some("group") => *k == "private",
+                old => old != Some(*k),
+            };
+            if let Some(kind) = asked.kind.as_deref().filter(converts) {
+                let mut ids = vec![("new_kind", kind)];
+                ids.extend(old.map(|k| ("old_kind", k)));
+                return action("conversation.converted", ws, target, &ids);
+            }
+            let same = |n: &String| {
+                row.as_ref()
+                    .is_some_and(|r| ops::hash_of(&r.2.as_str().into()) == *n)
+            };
+            if !channel || asked.name.as_ref().is_none_or(same) {
+                return Ok(None);
+            }
+            action("conversation.renamed", ws, target, &[])
+        }
+        AdminRequest::Thing(asked) => {
+            let found = match &asked.id {
+                Some(id) => place(conn, asked.kind, id)?,
+                None => None,
+            };
+            let ws = asked.ws.as_ref().or(found.as_ref().map(|f| &f.0));
+            let ws = match ws {
+                Some(w) if inside(w)? => Some(w.as_str()),
+                _ => None,
+            };
+            let here = |f: &(String, String)| Some(f.0.as_str()) == ws;
+            let found = found.as_ref().filter(|f| here(f));
+            // Only a deleted workspace is restored.
+            if asked.action == "workspace.restored" && found.is_some() {
+                return Ok(None);
+            }
+            let word = asked.word.as_ref().map(|(k, v)| (*k, v.as_str()));
+            let ids: Vec<_> = word.into_iter().collect();
+            let id = found.map_or(UNKNOWN, |f| f.1.as_str());
+            action(asked.action, ws, (asked.kind, id), &ids)
+        }
     }
+}
+
+/// The workspace that has the thing `id`, and its id.
+fn place(conn: &Connection, kind: &str, id: &str) -> Result<Option<(String, String)>> {
+    let from = match kind {
+        "workspace" => "id, id FROM workspaces WHERE deleted_at IS NULL AND id = ?1",
+        "invite" => "workspace, id FROM invites WHERE id = ?1",
+        "invite_request" => "workspace, id FROM invite_requests WHERE id = ?1",
+        _ => return Ok(None),
+    };
+    Ok(conn
+        .query_row(&format!("SELECT {from}"), [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?)
 }
 
 /// One record for the whole request: it names the setting when there is one,

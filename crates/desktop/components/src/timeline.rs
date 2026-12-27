@@ -710,6 +710,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     )>,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
+    /// The theme typography the rows were measured with.
+    typography: u64,
     /// `messages.show_avatars`, refreshed from the settings global.
     show_avatars: bool,
     /// The host's actions for the empty-channel intro's suggestion cards.
@@ -774,8 +776,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // content or height: copy them once and lay rows out again.
         cx.observe_global::<settings::SettingsStore>(|this, cx| {
             let density = crate::density::current(cx);
-            let mut changed = density != this.density;
+            let typography = themes::typography_generation();
+            let mut changed = density != this.density || typography != this.typography;
             this.density = density;
+            this.typography = typography;
             if let Some(d) = crate::live_settings::display(cx) {
                 changed |= d.clock != this.clock
                     || d.inline_images != this.inline_images
@@ -887,6 +891,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             open_url: None,
             row_fns: None,
             density: crate::density::current(cx),
+            typography: themes::typography_generation(),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
@@ -2556,8 +2561,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .debug_selector(|| "message-actions-plugin".into())
                         .px(themes::metrics::SPACE_4)
                         .py(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_2XS)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_2xs())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(parla_tokens(&theme).text_subtle)
                         .child(
                             if g == 3 {
@@ -2587,7 +2592,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .px(themes::metrics::SPACE_3)
                     .rounded(themes::metrics::RADIUS_SM)
                     .bg(parla_tokens(&theme).bg_sunken)
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .text_size(themes::metrics::font_size_2xs())
                     .text_color(colors.text_muted)
                     .child(name)
             });
@@ -2602,7 +2607,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_5)
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -2651,7 +2659,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_size(themes::metrics::font_size_sm())
             .shadow_lg()
             .children(rows);
         // At the pointer after a right click. Otherwise anchored to a zero-size
@@ -2923,7 +2931,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .text_size(themes::metrics::font_size_2xs())
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "timeline-enter-actions").into_owned());
             div()
@@ -3171,7 +3179,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(crate::message_row::body_indent())
                 .pr(themes::metrics::SPACE_7)
                 .pt(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .hover(|h| h.text_color(colors.text_accent))
                 .tab_stop(true)
@@ -3231,7 +3239,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .debug_selector(|| "message-ephemeral".into())
                         .pl(crate::message_row::body_indent())
                         .pb(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(domain::timeline::ephemeral_text(&l).into_owned()),
                 )
@@ -3299,7 +3307,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(crate::message_row::body_indent())
                 .pr(themes::metrics::SPACE_7)
                 .pb(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(colors.text_muted)
                 .cursor_pointer()
                 .hover(|h| h.text_color(colors.text_accent))
@@ -3325,7 +3333,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 // Escape closes the presets, the focus back on the timeline.
                 .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, w, cx| {
                     if ev.keystroke.key == "escape" {
@@ -3455,7 +3463,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 } else {
                     gpui::transparent_black()
                 })
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .when(!thread_open, |d| {
                     d.hover(|h| h.border_color(colors.border).bg(colors.surface_background))
                 })
@@ -3465,7 +3473,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .child(stack)
                 .child(
                     div()
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(if thread_open {
                             parla_tokens(&theme).accent_soft_text
                         } else {
@@ -3479,7 +3487,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             .when(thread_open, |d| {
                                 d.debug_selector(|| "thread-summary-open".into())
                             })
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(parla_tokens(&theme).text_subtle)
                             .child(trailing),
                     )
@@ -3746,7 +3754,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .aria_label(label.clone())
                 .flex()
                 .items_center()
-                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW_LG,
+                    &[themes::metrics::font_size_md()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
@@ -3825,7 +3836,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_size(themes::metrics::font_size_sm())
             .shadow_lg()
             .child(rows)
             .child(
@@ -3855,7 +3866,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             .min_w_0()
                             .truncate()
                             .text_center()
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(heading),
                     )
                     .child(nav(
@@ -4038,8 +4049,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_5)
-                        .text_size(themes::metrics::FONT_SIZE_2XL)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_2xl())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         .text_color(colors.text)
                         .child(name),
                 )
@@ -4047,14 +4058,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     div()
                         .debug_selector(|| "timeline-intro-group-count".into())
                         .mt(themes::metrics::SPACE_1)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(domain::timeline::group_intro_count(others.len(), &l).into_owned())
                 }))
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_2)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(line),
                 )
@@ -4096,7 +4107,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .cursor_pointer()
                 .tab_stop(true)
@@ -4126,7 +4137,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .flex()
             .w_full()
             .gap(themes::metrics::SPACE_5)
-            .text_size(themes::metrics::FONT_SIZE_SM);
+            .text_size(themes::metrics::font_size_sm());
         let mut any = false;
         if !expired {
             if let Some(action) = self.channel_intro.add_people.clone() {
@@ -4206,14 +4217,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         div()
                             .id("timeline-intro-heading")
                             .role(gpui::Role::Heading)
-                            .text_size(themes::metrics::FONT_SIZE_2XL)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_2xl())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(subject.name.clone()),
                     )
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .child(subject.line.clone()),
                     ),
@@ -4453,7 +4464,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                         .flex_none()
                         .px_3()
                         .py_1()
-                        .text_xs()
+                        .text_size(themes::metrics::text_xs())
                         .cursor_pointer()
                         .bg(colors.element_selected)
                         .text_color(colors.text)

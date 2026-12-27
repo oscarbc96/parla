@@ -25,7 +25,7 @@ pub async fn patch(
     let u = auth.user().to_owned();
     let admin_ok = auth.has_scope("admin");
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).patch_conversation_scoped(&w, &u, &c, req, admin_ok)
         })
         .await?;
@@ -42,7 +42,7 @@ pub async fn patch_member_role(
     let u = auth.user().to_owned();
     let admin_ok = auth.has_scope("admin");
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).set_member_role(&w, &u, &c, &target, &req.role, admin_ok)
         })
         .await?;
@@ -57,7 +57,7 @@ pub async fn read_all(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| sql(s).mark_all_read(&w, &u))
+        .commit_by(&auth, move |s| sql(s).mark_all_read(&w, &u))
         .await?;
     let (conversations, threads) = r.value;
     Ok(Json(
@@ -72,7 +72,7 @@ pub async fn notify_anyway(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).notify_anyway(&w, &u, &c, ts))
+    st.commit_by(&auth, move |s| sql(s).notify_anyway(&w, &u, &c, ts))
         .await?;
     st.jobs.wake_org(&auth.org.org_id);
     Ok(StatusCode::NO_CONTENT)
@@ -138,7 +138,7 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).delete_conversation(&w, &u, &c))
+    st.commit_by(&auth, move |s| sql(s).delete_conversation(&w, &u, &c))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -167,7 +167,7 @@ pub async fn create_group(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_conversation_group(&w, &u, &req.name, req.position)
         })
         .await?;
@@ -183,7 +183,7 @@ pub async fn patch_group(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).patch_conversation_group(&w, &u, &g, req)
         })
         .await?;
@@ -197,10 +197,8 @@ pub async fn delete_group(
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| {
-        sql(s).delete_conversation_group(&w, &u, &g)
-    })
-    .await?;
+    st.commit_by(&auth, move |s| sql(s).delete_conversation_group(&w, &u, &g))
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

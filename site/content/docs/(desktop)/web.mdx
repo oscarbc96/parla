@@ -24,8 +24,10 @@ page says so instead of loading.
 
 If the server is updated while a tab is open, Parla notices when the connection
 comes back and offers **Reload** in a notice. Until you reload, the tab keeps
-running the old version. **Reload** first saves what is written in the open
-conversation's message box, and does not reload if that fails. A draft or
+running the old version. **Reload** first saves what you changed in the open
+conversation's message box, and does not reload if that fails. A message box you
+did not change is not saved again, so a newer draft saved in another tab stays.
+If you changed the draft in both tabs, the one saved last is kept. A draft or
 unsent message that could not be saved earlier counts as unsent text: drafts are
 tried once more first. If saving takes more than a few seconds, Parla warns the
 same way. A reload does not keep that text, a reply you have not
@@ -54,6 +56,10 @@ The channel list is on the left. Picking a conversation shows its history and
 new messages as they arrive, and the box under it sends a message. The address
 follows what you open; an address that names a conversation you cannot see says
 so instead of opening anything.
+
+Messages keep their formatting, as in the desktop app: bold, italic, lists,
+quotes, inline code, code blocks, links and mentions. A link opens in a new
+tab, and selecting a channel mention opens that conversation.
 
 A message that cannot be sent because the connection dropped stays in the
 conversation, marked as not sent yet. Parla sends it again by itself when the
@@ -191,6 +197,16 @@ call controls says when the link is ready or copied. It keeps saying copied
 until the call ends, and you can select the button again to copy again. If the
 server refuses, the call goes on. Without webinars on the server there is
 no Start a webinar button.
+
+In a webinar you join either in the audience or on stage. In the audience you see
+and hear the stage, the call bar has no microphone or camera button, and a line in
+it says that nobody sees or hears you. When a host moves you to the stage, the
+buttons appear and both stay off until you turn them on. When a host moves you back
+to the audience, your microphone and camera stop. The server
+also limits what the audience can send. If your connection drops, the app asks for
+your role again when it returns. While it cannot find out, it treats you as part of
+the audience. A line also tells you when you are moved to the stage; close it with
+its button.
 
 The guest page uses the colours of Parla Light or Parla Dark, following the
 guest's browser, like the server's sign-in pages. The server's admin cannot

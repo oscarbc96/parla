@@ -832,6 +832,8 @@ struct Inner {
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
+    /// The webinar joins' signal streams (`push_call_signal`).
+    call_signals: Vec<mpsc::UnboundedSender<crate::CallSignal>>,
     /// The attendee list's pages, from the first (`call_attendees`).
     attendee_pages: Vec<crate::CallAttendeePage>,
     /// What `call_questions` answers.
@@ -850,6 +852,15 @@ struct Inner {
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
+}
+
+impl Inner {
+    /// The signals of one webinar join, fed by `push_call_signal`.
+    fn signals(&mut self) -> crate::CallSignals {
+        let (tx, rx) = mpsc::unbounded();
+        self.call_signals.push(tx);
+        crate::CallSignals(rx.boxed())
+    }
 }
 
 /// The fake's channel name rule: lowercase, spaces become hyphens, only
@@ -948,6 +959,20 @@ impl FakeProvider {
     /// but a meeting's panelist makes the join a webinar's, with signals.
     pub fn set_relay_role(&self, role: crate::CallRole) {
         self.lock().relay_role = role;
+    }
+
+    /// Sends `ev` to the signals of every webinar join still listened to.
+    pub fn push_call_signal(&self, ev: crate::CallSignal) {
+        self.lock()
+            .call_signals
+            .retain(|tx| tx.unbounded_send(ev.clone()).is_ok());
+    }
+
+    /// How many webinar joins still have a listener for their signals.
+    pub fn call_signal_listeners(&self) -> usize {
+        let mut g = self.lock();
+        g.call_signals.retain(|tx| !tx.is_closed());
+        g.call_signals.len()
     }
 
     /// The attendee list `call_attendees` pages through: page `n` is
@@ -3154,8 +3179,7 @@ impl ChatProvider for FakeProvider {
                 e2ee: None,
                 role: g.relay_role,
                 // A role other than a meeting's is a webinar's: it has signals.
-                signals: (g.relay_role != crate::CallRole::Panelist)
-                    .then(|| crate::CallSignals(futures::stream::pending().boxed())),
+                signals: (g.relay_role != crate::CallRole::Panelist).then(|| g.signals()),
             })
         });
         Box::pin(async move { r.await? })
@@ -3209,8 +3233,7 @@ impl ChatProvider for FakeProvider {
                 reconnect_close_codes: Vec::new(),
                 e2ee: None,
                 role: crate::CallRole::Host,
-                // A webinar's signals; the fake sends none.
-                signals: Some(crate::CallSignals(futures::stream::pending().boxed())),
+                signals: Some(g.signals()),
             }
         })
     }

@@ -653,10 +653,12 @@ async fn rotating_the_master_key_rewraps_keys_and_rewrites_no_content() {
     assert_eq!(p.status().unwrap().under_previous_master, 1);
     let seen = crypt::inspect(&d.path().join("org.db"), &key(&b), &[key(&a)]).unwrap();
     assert_eq!(seen.under_previous_master, 1);
-    assert_eq!(p.rewrap().unwrap(), 1);
-    assert_eq!(p.rewrap().unwrap(), 0, "nothing left to re-wrap");
+    let db = SqliteStorage::open(d.path().join("org.db"), OpenOptions::default()).unwrap();
+    let rotate = || db.operator_rotate_keys(&p, false).unwrap();
+    assert_eq!(rotate(), (1, None));
+    assert_eq!(rotate(), (0, None), "nothing left to re-wrap");
     assert_eq!(p.status().unwrap().under_previous_master, 0);
-    drop(p);
+    drop((db, p));
 
     // Now the old key is not needed, and is no longer enough.
     assert!(MasterKeyProvider::open(d.path().join("org.db"), key(&a), vec![]).is_err());
@@ -702,6 +704,26 @@ async fn rotating_the_master_key_rewraps_keys_and_rewrites_no_content() {
     );
 }
 
+/// The counts of each recorded key rotation, read after opening the database
+/// again.
+fn rotations(dir: &Path) -> Vec<String> {
+    use parla_server_ext::{Actor, Outcome};
+    let s = SqliteStorage::open(dir.join("org.db"), OpenOptions::default()).unwrap();
+    let org = s.get_org().unwrap().id;
+    let mut all = s.read_actions(None, 100).unwrap().records;
+    all.retain(|r| r.action.action == "encryption.key_rotated");
+    all.iter()
+        .map(|r| {
+            let a = &r.action;
+            assert_eq!((&a.actor, a.outcome), (&Actor::Operator, Outcome::Ok));
+            assert_eq!((a.target.kind.as_str(), &a.target.id), ("org", &org));
+            assert!(a.ids.is_empty() && a.workspace.is_none());
+            let counts: Vec<_> = a.counts.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            counts.join(" ")
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn the_admin_command_rotates_seals_and_encrypts_in_one_go() {
     let d = tempfile::tempdir().unwrap();
@@ -731,6 +753,7 @@ async fn the_admin_command_rotates_seals_and_encrypts_in_one_go() {
         },
     )
     .unwrap();
+    assert_eq!(rotations(d.path()), ["rewrapped=0"]);
     let census = DiskBlobStore::census(d.path().join("files")).unwrap();
     assert_eq!((census.encrypted, census.plain), (1, 0));
     assert!(!contains(&db_bytes(d.path()), b"JBSWY3DPEHPK3PXP"));
@@ -745,6 +768,10 @@ async fn the_admin_command_rotates_seals_and_encrypts_in_one_go() {
     assert_eq!(
         (st.generations, st.current, st.under_previous_master),
         (2, 2, 0)
+    );
+    assert_eq!(
+        rotations(d.path()),
+        ["rewrapped=0", "new_data_keys=1 rewrapped=1"]
     );
     // The server starts with the new key alone and reads the old secret.
     let mut cfg = Config::new("http://127.0.0.1:1", d.path());

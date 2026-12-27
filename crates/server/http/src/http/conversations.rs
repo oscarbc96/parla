@@ -108,7 +108,7 @@ pub async fn create(
     }
     let u = auth.user().to_owned();
     let c = st
-        .commit(&auth.org, move |s| match req.template_id.clone() {
+        .commit_by(&auth, move |s| match req.template_id.clone() {
             Some(t) => crate::store::sql(s).create_conversation_from_template(&w, &u, req, &t),
             None => s.create_conversation(&w, &u, req),
         })

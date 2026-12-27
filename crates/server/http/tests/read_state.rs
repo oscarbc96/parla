@@ -440,7 +440,7 @@ async fn who_saw_a_message_is_listed_only_for_small_conversations() {
     let s = server_http::store::sql(&*st);
     for n in 0..51 {
         let u = s
-            .create_account(&a.ws, common::new_user(&format!("crowd{n}")), "x")
+            .create_account(&a.ws, common::new_user(&format!("crowd{n}")), "x", None)
             .unwrap()
             .value;
         st.join_conversation(&a.ws, &u.id, &big.id).unwrap();

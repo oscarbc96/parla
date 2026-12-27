@@ -541,7 +541,7 @@ pub(crate) trait FileHost: Sized + 'static {
             .items_center()
             .gap(SPACE_4)
             .pt(SPACE_2)
-            .text_size(FONT_SIZE_XS)
+            .text_size(font_size_xs())
             .text_color(colors.text_muted)
             .child(t!(l, "file-attachments", count = files.len() as i64).into_owned())
             .child(toggle);

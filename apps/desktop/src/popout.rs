@@ -17,8 +17,17 @@ use crate::session::WorkspaceSession;
 use crate::window_state::{self, PopOutTarget, SavedWindow};
 use crate::workspaces::WorkspacesHandle;
 
-/// Height of the pop-out thread window's header, which carries the traffic lights.
-const POPOUT_THREAD_HEADER: gpui::Pixels = themes::metrics::LAYOUT_POPOUT_HEADER;
+/// The thread window's header: its title over the conversation, and the rule.
+fn popout_thread_header() -> gpui::Pixels {
+    themes::metrics::ruled_rows(
+        themes::metrics::LAYOUT_POPOUT_HEADER,
+        &[
+            themes::metrics::font_size_lg(),
+            themes::metrics::font_size_xs(),
+        ],
+        1,
+    )
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -536,9 +545,9 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
     };
     use components::icon::{Icon, IconName};
     use themes::metrics::{
-        FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, LAYOUT_MENU_ROW,
-        LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS, RADIUS_MD, RADIUS_SM,
-        SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        LAYOUT_MENU_ROW, LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS,
+        RADIUS_MD, RADIUS_SM, SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
+        font_size_lg, font_size_sm, font_size_xs, font_weight_bold,
     };
     let colors = *cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
@@ -562,12 +571,15 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                     .flex_none()
                     .items_center()
                     .gap(SPACE_3)
-                    .h(LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::text_rows(
+                        LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_xs()],
+                    ))
                     .min_h(LAYOUT_TITLEBAR_BUTTON)
                     .px(SPACE_4)
                     .py(SPACE_0)
                     .rounded(RADIUS_SM)
-                    .text_size(FONT_SIZE_XS),
+                    .text_size(font_size_xs()),
                 move |window, cx| back(window, cx),
             )
             .child(
@@ -636,7 +648,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .id("thread-more-menu")
             .debug_selector(|| "thread-more-menu".into())
             .absolute()
-            .top(POPOUT_THREAD_HEADER)
+            .top(popout_thread_header())
             .right(SPACE_5)
             .w(LAYOUT_POPOVER_SM)
             .p(SPACE_3)
@@ -656,12 +668,16 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
                 on_activate_app(
                     div()
                         .id(("thread-more-item", i))
+                        .debug_selector(move || format!("thread-more-item-{i}"))
                         .flex()
                         .items_center()
-                        .h(LAYOUT_MENU_ROW)
+                        .h(themes::metrics::text_rows(
+                            LAYOUT_MENU_ROW,
+                            &[font_size_sm()],
+                        ))
                         .px(SPACE_4)
                         .rounded(RADIUS_SM)
-                        .text_size(FONT_SIZE_SM)
+                        .text_size(font_size_sm())
                         .cursor_pointer()
                         .tab_stop(true)
                         .focusable()
@@ -680,7 +696,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .flex()
             .flex_none()
             .items_center()
-            .h(POPOUT_THREAD_HEADER)
+            .h(popout_thread_header())
+            .debug_selector(|| "thread-window-header".into())
             .pl(left)
             .pr(SPACE_6)
             .gap(SPACE_3)
@@ -707,8 +724,8 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             .min_w_0()
             .child(
                 div()
-                    .text_size(FONT_SIZE_LG)
-                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_size(font_size_lg())
+                    .font_weight(font_weight_bold())
                     .text_color(colors.text)
                     .child(
                         i18n::gpui::localizer(cx)
@@ -718,7 +735,7 @@ pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) ->
             )
             .child(
                 div()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(tokens.text_subtle)
                     .truncate()
                     .child(subtitle.to_string()),

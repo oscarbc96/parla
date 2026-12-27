@@ -480,8 +480,8 @@ fn name_tag(text: SharedString, speaking: bool, selector: Option<String>, cx: &A
         .rounded(metrics::RADIUS_SM)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .flex()
         .items_center()
         .gap(metrics::SPACE_1)
@@ -622,7 +622,7 @@ fn tile_element(
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(tokens.border_subtle)
-            .text_size(metrics::FONT_SIZE_3XL)
+            .text_size(metrics::font_size_3xl())
             .child(glyph)
     });
     div()
@@ -745,7 +745,7 @@ pub fn video_stage_full(
                             .px(metrics::SPACE_8)
                             .text_center()
                     })
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(paused.map_or_else(|| s.name.clone(), SharedString::from))
                     .into_any_element(),
@@ -791,7 +791,7 @@ pub fn video_stage_full(
                     .h(metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
                     .rounded(metrics::RADIUS_LG)
                     .bg(tokens.bg_sunken)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(content.more_label.clone()),
             );
@@ -890,7 +890,7 @@ fn more_item(label: SharedString, height: Pixels, cx: &App) -> gpui::Div {
         .items_center()
         .h(height)
         .px(metrics::SPACE_4)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(cx.theme().colors().text_muted)
         .child(label)
 }

@@ -143,9 +143,9 @@ impl SqliteStorage {
         })
     }
 
-    /// The bytes a token names, when the link is live: not revoked, the file
+    /// The workspace and bytes a token names, when the link is live: not revoked, the file
     /// not deleted and the workspace setting on.
-    pub fn public_blob(&self, token: &str) -> Result<Option<FileBlob>> {
+    pub fn public_blob(&self, token: &str) -> Result<Option<(String, FileBlob)>> {
         self.read(|c| {
             let ws_file: Option<(String, String)> = c
                 .query_row(
@@ -175,7 +175,7 @@ impl SqliteStorage {
                 return Ok(None);
             }
             match (row.deleted, row.state.as_str(), row.sha256) {
-                (false, "uploaded" | "attached", Some(sha256)) => Ok(Some(FileBlob {
+                (false, "uploaded" | "attached", Some(sha256)) => Ok(Some((ws, FileBlob {
                     id: row.id,
                     name: row.name,
                     mime: row.mime,
@@ -183,7 +183,7 @@ impl SqliteStorage {
                     sha256,
                     width: row.width,
                     height: row.height,
-                })),
+                }))),
                 _ => Ok(None),
             }
         })
