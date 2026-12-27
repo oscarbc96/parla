@@ -108,6 +108,9 @@ internal fun SignInScreen(
     }
 }
 
+/** The app bar's title id: the workspace picker says what it is for. */
+internal fun signInTitleId(phase: Phase): String = if (phase == Phase.PICKING) "signin-picker-title" else "sign-in-title"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignInFormScreen(
@@ -126,7 +129,7 @@ private fun SignInFormScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = strings("sign-in-title", mapOf("provider" to providerName)),
+                        text = strings(signInTitleId(state.phase), mapOf("provider" to providerName)),
                         color = colors.textDefault,
                         fontSize = ParlaTokens.fontSize2xl,
                         maxLines = 1,

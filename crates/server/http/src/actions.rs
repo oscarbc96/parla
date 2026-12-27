@@ -11,7 +11,7 @@ use parla_server_ext::{
 use crate::seams::SeamParts;
 use crate::store::{self, Storage};
 
-type Observers = Vec<Arc<dyn EventObserver>>;
+pub(crate) type Observers = Vec<Arc<dyn EventObserver>>;
 
 /// Shows committed records to every observer. The hint may be missed (a
 /// crash); the log holds the record.

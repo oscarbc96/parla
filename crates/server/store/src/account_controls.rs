@@ -335,6 +335,7 @@ impl SqliteStorage {
                 .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
             super::automation::retire_bots_of(t, None, user)?;
             super::people::member_changed(t, user)?;
+            super::people::record_deactivated(t, None, user, user, true)?;
             Ok(())
         })
     }
@@ -468,6 +469,7 @@ pub(crate) fn end_all_access(tx: &mut Tx, user: &str, actor: &str) -> Result<Vec
         "UPDATE pats SET revoked = 1 WHERE user = ?1 AND revoked = 0",
         [user],
     )?;
+    super::sign_in_records::record_revoked(tx, user, &pats, actor)?;
     // Push registrations a token made carry its id as their session.
     for p in &pats {
         let pushed: Vec<String> = {
@@ -589,6 +591,7 @@ impl SqliteStorage {
                     super::automation::retire_bots_of(t, None, target)?;
                 }
                 super::people::member_changed(t, target)?;
+                super::people::record_deactivated(t, None, actor, target, deactivated)?;
             }
             Ok(())
         })

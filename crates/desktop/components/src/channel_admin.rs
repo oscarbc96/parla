@@ -1894,6 +1894,11 @@ impl ConfirmDialog {
         self
     }
 
+    /// The labels of the checklist rows, in order.
+    pub fn row_labels(&self) -> Vec<String> {
+        self.checklist.iter().map(|r| r.label.to_string()).collect()
+    }
+
     /// Whether each checklist row is ticked, in order.
     pub fn ticked(&self) -> Vec<bool> {
         self.checklist.iter().map(|r| r.ticked).collect()
@@ -2167,7 +2172,7 @@ impl Render for ConfirmDialog {
                             &colors,
                             tokens.border_control,
                         ))
-                        .child(row.label.clone());
+                        .child(div().flex_1().min_w_0().child(row.label.clone()));
                     if !row.optional {
                         return line.into_any_element();
                     }

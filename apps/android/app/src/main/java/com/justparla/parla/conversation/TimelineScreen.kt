@@ -375,7 +375,7 @@ internal fun MessageItem(strings: Strings, row: MessageRow, composer: ComposerCo
 private fun FailedActions(strings: Strings, clientId: String, composer: ComposerController) {
     val colors = ParlaThemeTokens.colors
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = ParlaTokens.mobileCardMargin + ParlaTokens.space10 + ParlaTokens.space5),
+        modifier = Modifier.fillMaxWidth().padding(start = ParlaTokens.mobileCardMargin + ParlaTokens.mobileTimelineAvatar + ParlaTokens.space5),
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4),
     ) {
         TextButton(
@@ -425,7 +425,7 @@ private fun MessageBody(strings: Strings, row: MessageRow) {
             },
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
-        if (row.grouped) Spacer(Modifier.width(ParlaTokens.space10)) else Avatar(row.initials)
+        if (row.grouped) Spacer(Modifier.width(ParlaTokens.mobileTimelineAvatar)) else Avatar(row.initials)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
             if (!row.grouped) {
                 Row(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4), verticalAlignment = Alignment.Bottom) {
@@ -541,7 +541,7 @@ private fun Avatar(initials: String) {
     val colors = ParlaThemeTokens.colors
     Box(
         modifier = Modifier
-            .size(ParlaTokens.space10)
+            .size(ParlaTokens.mobileTimelineAvatar)
             .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
         contentAlignment = Alignment.Center,
     ) {

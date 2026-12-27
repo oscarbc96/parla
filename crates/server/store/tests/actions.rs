@@ -10,14 +10,14 @@ use server_store::*;
 use test_support::pg;
 
 /// One back end: opens (again) the same database.
-struct Db {
+pub(crate) struct Db {
     _dir: tempfile::TempDir,
     pg: Option<TempDb>,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
 }
 
 impl Db {
-    fn open(&self, source_address: bool) -> SqliteStorage {
+    pub(crate) fn open(&self, source_address: bool) -> SqliteStorage {
         let opts = OpenOptions {
             clock: self.clock.clone(),
             limits: StoreLimits {
@@ -33,7 +33,7 @@ impl Db {
     }
 }
 
-fn backends() -> Vec<Db> {
+pub(crate) fn backends() -> Vec<Db> {
     let new = |pg| Db {
         _dir: tempfile::tempdir().unwrap(),
         pg,
@@ -398,5 +398,45 @@ fn cost_of_one_record() {
             with.push(run(true));
         }
         println!("{back_end}: median us without {without:.0?}, with {with:.0?}");
+    }
+}
+
+#[test]
+fn an_id_in_another_form_never_stops_an_administrative_change() {
+    for db in backends() {
+        let s = db.open(true);
+        let seed = seed_demo(&s).unwrap();
+        let (ws, alice, bob) = (&seed.workspace, &seed.users[0].id, &seed.users[1].id);
+        // As an import that kept the ids of its source leaves it.
+        s.write(|t| {
+            t.conn.execute(
+                "INSERT INTO users (id, handle, created) VALUES ('u_1', 'dave', 1)",
+                [],
+            )?;
+            t.conn.execute(
+                "INSERT INTO memberships (workspace, user, role, joined)
+                 VALUES (?1, 'u_1', 'member', 1)",
+                [ws],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let role = |actor: &str, target: &str, role: &str| {
+            let change = MemberChange {
+                role: Some(role.into()),
+                ..MemberChange::default()
+            };
+            let done = s.change_member(ws, actor, target, change).unwrap();
+            assert_eq!(done.value.role, role);
+            let [r] = done.actions.as_slice() else {
+                panic!("{:?}", done.actions);
+            };
+            assert_eq!(r.action.action, "member.role_changed");
+            assert_eq!(r.action.ids["new_role"], role);
+            (r.action.actor.clone(), r.action.target.id.clone())
+        };
+        let user = |id: &str| Actor::User(id.to_owned());
+        assert_eq!(role(alice, "u_1", "admin"), (user(alice), "unknown".into()));
+        assert_eq!(role("u_1", bob, "guest"), (user("unknown"), bob.clone()));
     }
 }

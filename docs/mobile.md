@@ -96,8 +96,11 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
 - `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
   `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
   on the key the core names (the workspace used last, else the first saved; no Kotlin
-  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
-  owns the one open `HomeController`.
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
+  exception: "Open Parla" on the first sync passes the key on screen as the preferred
+  key, which wins while it is saved (its setup starts again in Home; other waiting
+  workspaces are set up when opened). It owns the one open `HomeController`, and
+  `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
 - `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
@@ -902,7 +905,7 @@ encrypted store and the sidebar snapshot come later.
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
   for the capped direct-messages section (`label` is "Show more (3)" or
   "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
-  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label, initials }` is ready to
   draw: `label` is localised (a person nobody could name reads as
   "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
   Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
@@ -913,7 +916,8 @@ encrypted store and the sidebar snapshot come later.
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  accessibility text. `initials` are a direct message peer's, for its avatar
+  (empty for other kinds and unknown peers). `SidebarView.next_expiry` is the earliest end (unix
   seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
   the statuses on show, `None` when none ends: the app waits once until then
   and pulls again, replacing that wait on every pull and dropping it while

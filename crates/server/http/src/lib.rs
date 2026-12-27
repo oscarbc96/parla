@@ -109,8 +109,14 @@ pub async fn serve_with_shutdown(
             Err(_) => std::future::pending().await,
         }
     };
+    let served = async {
+        let r = server.await;
+        // Their requests were answered; their records are still being written.
+        drained.refused.idle().await;
+        r
+    };
     let r = tokio::select! {
-        r = server => r,
+        r = served => r,
         () = deadline_passed => Ok(()),
     };
     // A reading that was still going when the server stopped was cut short by

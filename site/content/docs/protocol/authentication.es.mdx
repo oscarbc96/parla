@@ -8,9 +8,11 @@ description: "OAuth con PKCE en el navegador del sistema, tokens, ámbitos, sesi
 OAuth 2 código de autorización con PKCE para un cliente nativo público (RFC 6749,
 RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 9700).
 
-0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host del emisor
-   difiere de la dirección del servidor que escribió el usuario, la pantalla de
-   inicio de sesión muestra ese host antes de que se abra el navegador.
+0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host de su
+   `authorization_endpoint`, la página que abre el navegador, difiere de la
+   dirección del servidor que escribió el usuario, la pantalla de inicio de
+   sesión muestra ese host antes de que se abra el navegador. El host del propio
+   emisor no cuenta.
 1. El cliente escucha en `http://127.0.0.1:{random port}/callback` y abre
    el navegador del sistema en el `authorization_endpoint` del emisor con `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
