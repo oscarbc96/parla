@@ -293,12 +293,14 @@ fn heads_down(now: i64) -> Status {
 
 fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     let p = Arc::new(
-        FakeProvider::new("northwind", uid("U1")).with_capabilities(Capabilities {
-            threads: true,
-            status: true,
-            open_direct: true,
-            ..Capabilities::default()
-        }),
+        FakeProvider::new("northwind", uid("U1"))
+            .with_threaded_history()
+            .with_capabilities(Capabilities {
+                threads: true,
+                status: true,
+                open_direct: true,
+                ..Capabilities::default()
+            }),
     );
     p.set_workspace_name("Northwind");
     p.add_member(member("U1", "You"));

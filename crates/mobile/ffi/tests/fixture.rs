@@ -296,4 +296,20 @@ fn the_fixture_thread_has_the_replies_its_root_counts() {
         assert!(Instant::now() < deadline, "{replies} replies arrived");
         std::thread::sleep(Duration::from_millis(20));
     }
+    // A reply that was not sent to the channel stays out of its timeline.
+    let channel = session.timeline(TimelineRequest {
+        conversation: "C1".into(),
+        now: 1_741_700_000,
+        tz: "UTC".into(),
+    });
+    let replies = [
+        "1741687560.000100",
+        "1741687890.000100",
+        "1741688190.000100",
+        "1741688490.000100",
+    ];
+    let leaked = channel.items.iter().any(
+        |i| matches!(&i.kind, TimelineItemKind::Message { row } if replies.contains(&row.ts.as_str())),
+    );
+    assert!(!leaked, "thread replies in the channel timeline");
 }
