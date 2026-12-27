@@ -7,7 +7,7 @@ use components::{SidebarSource, TimelineSource};
 use domain::test_support::{FakeProvider, cid, conv, member, msg, uid};
 use domain::{Capabilities, ChatProvider, ConversationKind, ProviderEvent};
 use gpui::{AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
-use parla_web::{Shell, WebSession};
+use parla_web::{Route, Shell, WebSession};
 use store::{MemoryStore, Store};
 
 use crate::support::a11y_nodes;
@@ -56,9 +56,17 @@ fn session(
 
 fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
     let s = session(cx, &fake(), &Arc::new(MemoryStore::default()));
-    s.update(cx, |s, cx| s.open(cid("c1"), cx));
-    cx.run_until_parked();
     let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(s, "w1".into(), window, cx));
+    // After the window exists, so the shell builds the conversation pane.
+    shell.update(cx, |s, cx| {
+        s.set_route(
+            &Route::Conversation {
+                ws: "w1".into(),
+                conv: "c1".into(),
+            },
+            cx,
+        )
+    });
     draw(cx);
     (shell, cx)
 }
