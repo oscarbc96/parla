@@ -40,7 +40,7 @@ describe("marketing pages", () => {
   test("header and mobile menu link the pages", async () => {
     for (const { code, dir } of locales) {
       const html = await read(`${dir}/index.html`);
-      const prefix = code === "en" ? "/parla" : `/parla/${code}`;
+      const prefix = code === "en" ? "" : `/${code}`;
       for (const slug of Object.values(marketingSlugs))
         expect(html.split(`href="${prefix}/${slug}/"`).length).toBeGreaterThan(
           2,
