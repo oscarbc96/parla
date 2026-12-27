@@ -376,7 +376,8 @@ translated but has its own `tsvector` statements. Every Postgres write is one
 transaction that first takes a transaction-scoped advisory lock for the
 organisation database (the counterpart of SQLite's single writer), so `seq` is
 gapless and `ts` increases; migrations run under a session lock. The black-box
-suite runs on both (`PARLA_TEST_BACKEND=postgres` with `PARLA_TEST_POSTGRES_URL`).
+suite runs on both (`PARLA_TEST_BACKEND=postgres` with `PARLA_TEST_POSTGRES_URL`);
+the `Server` workflow runs it on each.
 Backup and restore of a Postgres database use the database's own tools;
 moving between back ends is `parla-server export` and `import` (§8.8).
 
@@ -687,7 +688,7 @@ conversation or its workspace, like its other rows. Capability
 P§9.5.2.
 
 Status (2026-11-27): built. Server side in C-3b; the join page in C-3
-(`apps/call-guest`, embedded behind the `guest-page` feature). Without
+(now `apps/web/call`, embedded behind the `web-client` feature). Without
 the page a server has no guest links (§8.6.10), so `call_guests` also needs
 the page.
 
@@ -797,30 +798,25 @@ queues.
   `videocall-codecs`. Order: audio first (pure Rust), then video, then
   screen sharing. Native VP9 decoding upstream uses libvpx, a C dependency;
   whether to accept it or wait for a pure-Rust decoder is a client decision.
-  Status (2026-11-27, C-4): desktop audio over the relay is built
-  (`crates/desktop/calls/src/relay/`): WebSocket and WebTransport with the two
-  second fallback, upstream's audio packet layout, heartbeats with the
-  speaking flag, congestion steps on the Opus bitrate, rejoin with fresh
-  tickets within fifteen seconds. Receiving uses the client's own jitter
-  buffer and Opus decoder (one stream per sender, mixed), not `neteq`.
-  Status (2026-11-28, C-5c): video and screen sharing in desktop relay calls
-  are wired behind the app's `video` feature (off by default; libvpx
-  decodes): camera and screen asked of the server first (`PUT
-  /calls/{id}/state`, a `409` shown as a full call), one encode-only pipeline
-  each, one receive pipeline owning every remote stream, keyframe requests
-  both ways, heartbeat video and screen flags, congestion stepping video down
-  before audio, and the call window's tiles (grid, shared screen, self view)
-  fed by one latest-frame slot per tile. On macOS the default camera and
-  the main display are sent; elsewhere a synthetic pattern.
+  Status: not in this tree. The desktop app cannot hold a call through the relay:
+  it has no relay transport (WebSocket or WebTransport), no videocall-rs
+  packet layout and no VP9 decoder, and `crates/desktop/calls` has no
+  `relay` module. A call that uses the built-in relay, webinars included,
+  cannot be joined from the desktop app, whose call window needs a join URL
+  that the relay does not give. What exists today: the provider asks for a
+  relay join and starts webinars; a member engine for the calls' encryption
+  groups (`crates/providers/native/call_member`), which only the browser app
+  drives; and in `crates/desktop/calls`, device audio, camera and screen
+  capture and an H.264 video pipeline, none of them connected to the relay.
 - **Guest page.** A WebAssembly bundle built from the upstream browser
   library by a build task and embedded in the server binary behind a cargo
   feature, so a build without the toolchain still produces a server (without
   guest links).
-  Status (2026-11-27, superseded: the page is now the call module of the
-  browser app build, `mise run web:build`, embedded by `web-client`; the
-  `server:guest-page` task and `guest-page` feature are gone): built. `mise run server:guest-page` built the page
-  on `videocall-client` 7.0.0 (the release on `videocall-types` 9.0.0) plus the three workers that library loads, from
-  upstream's tag `videocall-client-v7.0.0`; the server feature `guest-page` embeds it. A
+  Status: built. The page is the call module of the browser app
+  (`apps/web/call`): `mise run web:build` builds it on `videocall-client`
+  7.0.0 (the release on `videocall-types` 9.0.0) plus the three workers that
+  library loads, from upstream's tag `videocall-client-v7.0.0`, and the server
+  feature `web-client` embeds it. A
   server without it does not advertise `call_guests` and answers the guest
   routes with `422`. The page needs two fixed files at the site root
   (`/mic_encoder_worklet.js`, `/mic_encoder_bg.wasm`), as upstream fetches
@@ -896,8 +892,8 @@ then the binary hardens the account pages:
 | C-1 (spike) | Relay over WebSocket with tickets, two upstream command-line clients in a call; licences and advisories of the new dependencies through `cargo deny`; first numbers for §8.6.9 |
 | C-2 | Relay complete (filter, limits, departure rule, end-of-access), WebTransport, protocol and conformance |
 | C-3 | Guest links, admission, the join page bundle |
-| C-4 | Desktop client audio (built 2026-11-27: WebSocket tested end to end against the relay; WebTransport client built, only its fallback tested) |
-| C-5 | Desktop client video and screen sharing (VP9 decoding through libvpx, accepted by the owner, §17). Pipeline built 2026-11-27 (C-5a); macOS camera and screen capture 2026-11-28 (C-5b); wired into relay calls with the UI 2026-11-28 (C-5c, behind the app's `video` feature) |
+| C-4 | Desktop client audio over the relay (not in this tree, §8.6.10) |
+| C-5 | Desktop client video and screen sharing over the relay (not in this tree, §8.6.10; VP9 decoding through libvpx accepted by the owner, §17) |
 | C-E | End-to-end media encryption (§8.6.8): design document, desktop client, guest page. Calls are released only after C-E |
 
 ### 8.7 Retention (workspace-wide)
@@ -1145,8 +1141,10 @@ let that resume land on another process.
 implementations in `parla_server`. A program that wants different behaviour
 depends on both crates, assembles the server with `Server::builder(config)`
 (replacing what it wants, then `.build()` and `.serve(listener)`) and
-everything else stays built in. `server/examples/custom.rs` is a complete
-small example. The seams are generic; this repository ships one
+everything else stays built in. To keep the `parla-server` command line too,
+it calls `cli::main_with_builder(args, customise)` instead, and `serve` builds
+through the same builder. `server/examples/custom.rs` is a complete small
+example. The seams are generic; this repository ships one
 implementation of each.
 
 | Trait | Decides | Built-in |

@@ -15,14 +15,12 @@ use gpui_base::{
 };
 use themes::metrics;
 
-use crate::Motion;
-
 type ItemRenderer = Rc<dyn Fn(NavPage, &mut Window, &mut App) -> AnyElement>;
 
-/// The motion a change runs with: immediate while Parla's motion is frozen
-/// (the OS asks to reduce motion), animated otherwise.
+/// The motion a change runs with: immediate while motion is
+/// [`still`](crate::motion::still), animated otherwise.
 pub fn motion(cx: &App) -> NavMotion {
-    if crate::motion(cx) == Motion::Frozen {
+    if crate::motion::still(cx) {
         NavMotion::Immediate
     } else {
         NavMotion::Animated
@@ -114,6 +112,7 @@ fn default_item(page: NavPage, window: &mut Window, _: &mut App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Motion;
 
     #[gpui::test]
     fn frozen_motion_is_immediate(cx: &mut gpui::TestAppContext) {

@@ -4,14 +4,19 @@
 //! The thread blocks on a single bounded channel (capture wake-ups, capture
 //! failures, stop). Captured frames wait in a three-slot drop-oldest queue,
 //! so a slow encoder costs latency, never memory. The thread never polls and
-//! has no timer: the source paces it.
+//! has no timer: the source paces it. A screen source sends nothing while the
+//! picture is still, so the thread keeps its last frame and encodes it again
+//! when a keyframe is forced: a viewer never waits for the picture to change.
+//! The screen self preview is rate limited; the one frame it held back is
+//! shown when the limit ends (at most one such wait at a time), and the last
+//! frame is shown again when a view starts painting the tile.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::capture::{
     self, CameraRequest, CaptureEvent, CaptureEvents, ScreenRequest, ScreenTarget,
@@ -20,7 +25,7 @@ use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs};
 use super::frame::I420Frame;
 use super::source::{SyntheticSource, VideoSource};
 use super::{CAMERA_FPS, CAMERA_KBPS, SCREEN_FPS, SCREEN_KBPS, VideoError};
-use crate::frames::{TileKey, VideoFrame, VideoFrames};
+use crate::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 
 /// Events queued to the sender thread; capture wake-ups coalesce.
 const EVENTS: usize = 8;
@@ -28,6 +33,10 @@ const EVENTS: usize = 8;
 const SOURCE_QUEUE: usize = 3;
 /// Frames encoded per wake, so a flood cannot starve stop.
 const MAX_ENCODES_PER_WAKE: usize = 4;
+/// The widest self preview of a shared screen.
+const SCREEN_PREVIEW_MAX_WIDTH: u32 = 960;
+/// The least time between two of those previews (about 5 a second).
+const SCREEN_PREVIEW_INTERVAL: Duration = Duration::from_millis(200);
 /// How long dropping a sender waits for its thread.
 const STOP_WITHIN: Duration = Duration::from_secs(1);
 
@@ -188,7 +197,12 @@ pub enum SenderEvent {
 pub type SenderOut = Box<dyn FnMut(SenderEvent) + Send>;
 
 enum Event {
+    /// A view starts painting the screen preview.
+    Repaint,
     Capture,
+    /// A keyframe was forced: answer now, with the last frame if no new one
+    /// waits.
+    Keyframe,
     Failed(VideoError),
     Stop,
 }
@@ -280,7 +294,8 @@ impl FrameTx {
 
 /// Asks a running sender for an IDR; cheap to clone, so a [`SenderOut`] (which
 /// is built before the sender exists) can hold one and ask from the sender
-/// thread. Requests coalesce.
+/// thread. Requests coalesce. The IDR comes with the next captured frame;
+/// [`VideoSender::force_keyframe`] does not wait for one.
 #[derive(Clone, Default)]
 pub struct KeyframeRequest(Arc<AtomicBool>);
 
@@ -349,6 +364,21 @@ impl VideoSender {
             }
         });
 
+        // A view that starts painting a screen preview asks for the picture.
+        if let Some((frames, key)) = &preview
+            && key.kind == VideoKind::Screen
+        {
+            let tx = tx.clone();
+            frames.on_repaint(
+                key.clone(),
+                Box::new(move || {
+                    // A full queue drops this; the thread then has a frame
+                    // to preview anyway.
+                    let _ = tx.try_send(Event::Repaint);
+                }),
+            );
+        }
+
         let VideoInput { open, fps, kbps } = input;
         let thread_closed = closed.clone();
         let thread_stop = stop.clone();
@@ -363,7 +393,12 @@ impl VideoSender {
                     fps,
                     kbps,
                     codecs,
-                    preview,
+                    preview: preview.map(|(frames, key)| SelfView {
+                        frames,
+                        key,
+                        shown: None,
+                        due: None,
+                    }),
                     frame_tx,
                     queue,
                     pending,
@@ -414,9 +449,15 @@ impl VideoSender {
         KeyframeRequest(self.force_keyframe.clone())
     }
 
-    /// The next encoded frame is an IDR; coalesces.
+    /// Sends an IDR now: the next waiting frame, or the last one again when
+    /// the source is still. Before the first frame it does nothing more than
+    /// that frame, always an IDR, does. Coalesces.
     pub fn force_keyframe(&self) {
-        self.force_keyframe.store(true, Ordering::Release);
+        if !self.force_keyframe.swap(true, Ordering::AcqRel) {
+            // A full queue means the thread is about to run anyway, and it
+            // reads the flag on every event.
+            let _ = self.tx.try_send(Event::Keyframe);
+        }
     }
 
     /// Changes the encoder target from the next frame on.
@@ -468,7 +509,7 @@ struct Run<'a> {
     fps: u32,
     kbps: u32,
     codecs: Arc<dyn VideoCodecs>,
-    preview: Option<(Arc<VideoFrames>, TileKey)>,
+    preview: Option<SelfView>,
     frame_tx: FrameTx,
     queue: Arc<DropOldest<I420Frame>>,
     pending: Arc<AtomicBool>,
@@ -481,6 +522,46 @@ struct Run<'a> {
     out: &'a mut SenderOut,
 }
 
+/// The self view of one sender.
+struct SelfView {
+    frames: Arc<VideoFrames>,
+    key: TileKey,
+    /// When a screen preview was last put.
+    shown: Option<Instant>,
+    /// When the frame the rate limit held back is due.
+    due: Option<Instant>,
+}
+
+impl SelfView {
+    /// Puts `frame` in the tile, or notes when to come back for it.
+    fn offer(&mut self, frame: &I420Frame) {
+        self.due = None;
+        if !self.frames.wants(&self.key) {
+            return;
+        }
+        let mut step = 1;
+        if self.key.kind == VideoKind::Screen {
+            if let Some(at) = self.shown.map(|t| t + SCREEN_PREVIEW_INTERVAL)
+                && Instant::now() < at
+            {
+                self.due = Some(at);
+                return;
+            }
+            self.shown = Some(Instant::now());
+            step = frame.width.div_ceil(SCREEN_PREVIEW_MAX_WIDTH);
+        }
+        let bgra = frame.to_bgra_step(step);
+        self.frames.put(
+            &self.key,
+            VideoFrame {
+                width: bgra.width,
+                height: bgra.height,
+                bgra: bgra.data,
+            },
+        );
+    }
+}
+
 /// The sender thread: open, start, then encode until stop or failure.
 fn run_sender(run: Run<'_>) {
     let Run {
@@ -488,7 +569,7 @@ fn run_sender(run: Run<'_>) {
         fps,
         kbps,
         codecs,
-        preview,
+        mut preview,
         frame_tx,
         queue,
         pending,
@@ -541,34 +622,64 @@ fn run_sender(run: Run<'_>) {
 
     let mut first = true;
     let mut last_timestamp = 0u64;
+    // The newest encoded frame and when it was encoded.
+    let mut last: Option<(I420Frame, Instant)> = None;
     let mut applied_kbps = settings.bitrate_kbps;
-    'thread: while let Ok(event) = rx.recv() {
+    'thread: loop {
+        // Blocks without a timer unless a preview frame is held back.
+        let event = match preview.as_ref().and_then(|p| p.due) {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(p) = &mut preview {
+                        p.due = None;
+                        if let Some((frame, _)) = &last {
+                            p.offer(frame);
+                        }
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(event) => event,
+                Err(_) => break,
+            },
+        };
         match event {
+            Event::Repaint => {
+                if let (Some(p), Some((frame, _))) = (&mut preview, &last) {
+                    p.offer(frame);
+                }
+            }
             Event::Stop => break,
             Event::Failed(e) => {
                 out(SenderEvent::Failed(e));
                 break;
             }
-            Event::Capture => {
-                // The wake-up is claimed; frames queued from now re-arm it.
-                pending.store(false, Ordering::Release);
+            event @ (Event::Capture | Event::Keyframe) => {
+                if matches!(event, Event::Capture) {
+                    // The wake-up is claimed; frames queued from now re-arm it.
+                    pending.store(false, Ordering::Release);
+                }
                 for _ in 0..MAX_ENCODES_PER_WAKE {
                     if stop.load(Ordering::Acquire) {
                         break 'thread;
                     }
-                    let Some(frame) = queue.pop() else { break };
-                    if let Some((frames, key)) = &preview
-                        && frames.wants(key)
-                    {
-                        let bgra = frame.to_bgra();
-                        frames.put(
-                            key,
-                            VideoFrame {
-                                width: bgra.width,
-                                height: bgra.height,
-                                bgra: bgra.data,
-                            },
-                        );
+                    let frame = match queue.pop() {
+                        Some(frame) => frame,
+                        None if force_keyframe.load(Ordering::Acquire) => {
+                            let Some((mut frame, at)) = last.take() else {
+                                break;
+                            };
+                            frame.timestamp_us =
+                                last_timestamp.saturating_add(at.elapsed().as_micros() as u64);
+                            frame
+                        }
+                        None => break,
+                    };
+                    if let Some(p) = &mut preview {
+                        p.offer(&frame);
                     }
                     let wanted_kbps = bitrate.load(Ordering::Acquire).max(1);
                     if wanted_kbps != applied_kbps {
@@ -584,7 +695,7 @@ fn run_sender(run: Run<'_>) {
                         last_timestamp + 1
                     };
                     last_timestamp = timestamp;
-                    let keyframe = first || force_keyframe.swap(false, Ordering::AcqRel);
+                    let keyframe = force_keyframe.swap(false, Ordering::AcqRel) || first;
                     first = false;
                     match encoder.encode(&frame, timestamp, keyframe) {
                         Ok(Some(encoded)) => out(SenderEvent::Frame(encoded)),
@@ -594,6 +705,7 @@ fn run_sender(run: Run<'_>) {
                             break 'thread;
                         }
                     }
+                    last = Some((frame, Instant::now()));
                 }
                 // A backlog re-arms the wake-up instead of spinning.
                 if !queue.is_empty() && !pending.swap(true, Ordering::AcqRel) {
@@ -608,10 +720,10 @@ fn run_sender(run: Run<'_>) {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
-    use std::time::Instant;
 
     use crate::frames::VideoKind;
     use crate::video::codec::FakeCodecs;
+    use crate::video::source::test_pattern;
 
     fn kind_key() -> TileKey {
         TileKey::new("u_bob", VideoKind::Camera)
@@ -713,6 +825,101 @@ mod tests {
         assert!(sender.stop_within(Duration::from_secs(2)));
     }
 
+    /// The pictures region shares deliver: odd rects at 1x, 1.5x and Retina,
+    /// the smallest region and one larger than the screen profile.
+    fn region_sizes() -> Vec<(u32, u32)> {
+        use capture::RegionRect;
+        [
+            (1.0, (333, 217)),
+            (1.5, (333, 217)),
+            (2.0, (333, 217)),
+            (1.0, (32, 32)),
+            (2.0, (35, 701)),
+            (2.0, (1439, 899)),
+        ]
+        .into_iter()
+        .map(|(scale, (width, height))| {
+            let display = ((1440.0 * scale) as u32, (900.0 * scale) as u32);
+            let rect = RegionRect {
+                x: 1,
+                y: 1,
+                width,
+                height,
+            };
+            let max = (crate::video::SCREEN_WIDTH, crate::video::SCREEN_HEIGHT);
+            let size = capture::region_crop(display, scale, rect, max)
+                .expect("a region of the display")
+                .output;
+            assert_eq!((size.0 % 2, size.1 % 2), (0, 0), "{size:?}");
+            size
+        })
+        .collect()
+    }
+
+    /// Sends one still picture, loses its first keyframe (the call was not
+    /// negotiated yet), forces another and returns what a viewer decodes.
+    fn late_viewer_of_a_still_region(codecs: Arc<dyn VideoCodecs>, (w, h): (u32, u32)) {
+        let limit = Duration::from_secs(120);
+        let (tx, rx) = mpsc::sync_channel(64);
+        let previews = Arc::new(VideoFrames::default());
+        let sender = VideoSender::start(
+            crate::video::source::StillSource::input(w, h),
+            codecs.clone(),
+            Some((previews.clone(), TileKey::own())),
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        let Some(SenderEvent::Frame(first)) =
+            wait_for(&rx, |e| matches!(e, SenderEvent::Frame(_)), limit)
+        else {
+            panic!("no first frame at {w}x{h}");
+        };
+        // The sharer's own tile shows up after the only capture, too.
+        previews.set_visible(&TileKey::own(), true);
+        sender.force_keyframe();
+        let again = wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Frame(_)),
+            Duration::from_secs(5),
+        );
+        let Some(SenderEvent::Frame(again)) = again else {
+            panic!("a still {w}x{h} region sent nothing after force_keyframe");
+        };
+        assert!(again.keyframe);
+        assert!(again.timestamp_us > first.timestamp_us);
+        let shown = codecs
+            .decoder()
+            .expect("decoder")
+            .decode(&again.data)
+            .expect("decodes")
+            .expect("a picture from the keyframe alone");
+        assert_eq!((shown.width, shown.height), (w, h));
+        let preview = previews.take(&TileKey::own()).expect("a preview");
+        assert_eq!((preview.width, preview.height), (w, h));
+        // One request, one frame: nothing keeps encoding a still picture.
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_still_region_answers_a_forced_keyframe() {
+        for size in region_sizes() {
+            late_viewer_of_a_still_region(Arc::new(FakeCodecs), size);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_still_region_answers_a_forced_keyframe_with_video_toolbox() {
+        let codecs = crate::video::system_codecs(std::path::Path::new(""), false)
+            .expect("macOS has a system codec");
+        for size in region_sizes() {
+            late_viewer_of_a_still_region(codecs.clone(), size);
+        }
+    }
+
     #[test]
     fn preview_frames_only_reach_a_visible_tile() {
         let frames = Arc::new(VideoFrames::default());
@@ -747,6 +954,125 @@ mod tests {
         );
         assert!(sender.stop_within(Duration::from_secs(2)));
         let _ = rx;
+    }
+
+    #[test]
+    fn a_screen_preview_is_downscaled_and_low_rate() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(2560, 1440, 30),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        let started = Instant::now();
+        let mut previews = Vec::new();
+        while started.elapsed() < Duration::from_millis(1000) {
+            if let Some(f) = frames.take(&key) {
+                previews.push((f.width, f.height, f.bgra.len()));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        assert!(!previews.is_empty(), "a preview frame");
+        for (w, h, len) in &previews {
+            assert!(*w <= SCREEN_PREVIEW_MAX_WIDTH, "downscaled: {w}x{h}");
+            assert_eq!(*len, (*w * *h * 4) as usize);
+        }
+        // 30 fps captured, at most about 5 fps shown.
+        assert!(previews.len() <= 8, "low rate: {}", previews.len());
+    }
+
+    /// Two different pictures at once, then silence: the second one falls
+    /// inside the preview's rate limit, as the last frame of a slide change
+    /// does.
+    struct Burst(Option<FrameTx>);
+
+    impl VideoSource for Burst {
+        fn start(&mut self, out: FrameTx) -> Result<(), VideoError> {
+            out.send(test_pattern(64, 36, 0));
+            out.send(test_pattern(64, 36, 30));
+            self.0 = Some(out);
+            Ok(())
+        }
+    }
+
+    fn burst() -> VideoInput {
+        VideoInput {
+            open: Box::new(|_| Ok((Box::new(Burst(None)), 64, 36))),
+            fps: 15,
+            kbps: 500,
+        }
+    }
+
+    fn next_preview(frames: &VideoFrames, key: &TileKey, limit: Duration) -> Option<VideoFrame> {
+        let deadline = Instant::now() + limit;
+        while Instant::now() < deadline {
+            if let Some(f) = frames.take(key) {
+                return Some(f);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
+
+    #[test]
+    fn a_still_screen_sends_its_trailing_preview() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            burst(),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        let newest = test_pattern(64, 36, 30).to_bgra_step(1).data;
+        let mut shown = None;
+        while let Some(f) = next_preview(&frames, &key, Duration::from_millis(600)) {
+            shown = Some(f);
+        }
+        assert_eq!(
+            shown.expect("a preview").bgra,
+            newest,
+            "the preview ends on the last picture"
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_still_screen_is_previewed_again_when_the_tile_is_shown_again() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own_screen();
+        frames.set_visible(&key, true);
+        let sender = VideoSender::start(
+            crate::video::source::StillSource::input(64, 36),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(|_| {}),
+        )
+        .expect("sender starts");
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("the first preview");
+
+        // Someone else's share ends, or the call window opens again.
+        frames.set_visible(&key, false);
+        std::thread::sleep(Duration::from_millis(250));
+        frames.set_visible(&key, true);
+        frames.repaint(&key);
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("shown again");
+
+        // Another view takes the visible tile over (the inline stage).
+        frames.repaint(&key);
+        next_preview(&frames, &key, Duration::from_secs(2)).expect("handed over");
+        assert!(
+            next_preview(&frames, &key, Duration::from_millis(500)).is_none(),
+            "once per request"
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
     }
 
     #[test]

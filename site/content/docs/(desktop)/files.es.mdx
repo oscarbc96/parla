@@ -8,9 +8,11 @@ description: Previsualiza, abre, descarga y sube archivos, lee fragmentos de có
 Los archivos compartidos en una conversación aparecen como tarjetas bajo el
 mensaje:
 
-- **Imágenes**: se muestran en línea, ajustadas a un recuadro.
-- **PDF**: muestran la miniatura que proporciona el servicio. Ábrelo para leer
-  todas las páginas en el visor multimedia.
+- **Imágenes**: se muestran en línea, al ancho de la tarjeta. Una alta se
+  recorta por abajo; una muy pequeña conserva su tamaño.
+- **PDF**: muestran la miniatura que proporciona el servicio, al ancho de la
+  tarjeta y desde el principio de la página. Ábrelo para leer todas las páginas
+  en el visor multimedia.
 - **Fragmentos**: muestran el nombre del archivo, el lenguaje, los números de
   línea y las primeras líneas. Un diff o un parche también cuenta las líneas
   añadidas y quitadas (**+3 −2**) y las tiñe de verde y rojo. Un archivo de
@@ -114,7 +116,7 @@ empieza bloqueado. Los scripts, el vídeo, el audio y las páginas incrustadas
 siguen desactivados en cualquier caso.
 
 **Abrir en el editor** abre una copia del archivo en tu propio editor: el comando
-de `composer.external_editor` (consulta [Ajustes](/parla/es/docs/settings/#compositor))
+de `composer.external_editor` (consulta [Ajustes](/es/docs/settings/#compositor))
 si has configurado uno, y si no la app predeterminada del sistema para ese tipo
 de archivo. Con tu propio editor la copia conserva el nombre del archivo, así que
 reconoce el lenguaje. Para la app predeterminada del sistema, Parla añade `.txt`
@@ -312,4 +314,4 @@ archivos de código en el visor de código, y los demás archivos como descargas
 lista se carga por páginas al desplazarte, hasta 500 archivos. Pulsa Escape para
 cerrar un menú, y otra vez para cerrar la página.
 
-Siguiente: [Notificaciones](/parla/es/docs/notifications/).
+Siguiente: [Notificaciones](/es/docs/notifications/).

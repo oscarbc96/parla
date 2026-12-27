@@ -244,6 +244,21 @@ with no outbound access. The fetcher never connects to private or loopback
 addresses unless you name the host in `previews.allow_hosts`. See
 `configuration.md`.
 
+## Custom builds
+
+A program that replaces seams (an authenticator, message hooks, extra routes
+and so on) does not need its own `serve`.
+`parla_server::cli::main_with_builder(args, customise)` runs every
+`parla-server` command, and `serve` builds its server through
+`Server::builder(config)` after `customise` has changed it, with the same
+configuration, data directory lock, extraction child, metrics listener and
+drain as the stock binary. `customise` only affects `serve`: the other commands
+are the stock ones.
+
+The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
+before it starts a runtime; `apps/server/examples/custom.rs` is a complete
+program that does both.
+
 ## Several organisations in one process
 
 An embedding that serves several organisations through the resolver seam
@@ -485,7 +500,7 @@ With the cargo feature `web-client` the server embeds the browser client from
 `/app/assets/`. Discovery then announces `web_url` and `web.version`. A server
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
-answers `404` and discovery has no `web_url`. The cargo feature `guest-page` is a deprecated alias of `web-client` and goes away in the next release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set (gone: build the app with `mise run web:build`) or when the build has no `call/index.html`, where plain `web-client` only warns (a release build, `PARLA_RELEASE_BUILD`, fails on a client without `call/index.html` too). With plain `web-client`, `PARLA_GUEST_PAGE_DIST` is ignored with a warning.
+answers `404` and discovery has no `web_url`. A build whose client has no `call/index.html` warns; a release build (`PARLA_RELEASE_BUILD`) fails.
 When the bundle has a `call/` directory (`index.html`, `assets/*.{js,wasm,css}`,
 `root/mic_encoder_*`), the build embeds it too (a bad name or type fails the
 build) and it serves the guest join page at `/call/<code>`; see "Guest links and
@@ -503,7 +518,8 @@ The browser signs in as the public client `parla-web` (PKCE, single-use codes).
 Its redirect address is `https` and either the server's own
 `<public_url>/app/callback/` or an exact entry of `auth.web_redirect_uris`;
 `http` loopback callbacks are accepted only on a development server (one with
-`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`;
+`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`,
+so administration calls answer it `403` whatever the person's role;
 its refresh tokens last `auth.web_refresh_token_ttl_seconds` and are separate
 from the desktop's. Its event socket sends `{ "type": "auth", "token": ... }` as
 the first frame within 10 seconds (capability `events_auth_frame`); failed or
@@ -938,7 +954,21 @@ Bot tokens, integration clients and personal tokens carry named scopes such as
 document, section 5.3.1); any other name is refused with `400`. A bot token
 made without scopes gets every named scope except `users_email_read`,
 `files_write`, `usergroups_write`, `commands` and `subscriptions`. A call outside a token's scopes is `403` and names the missing
-scope. To take scopes away from a bot or an app at once, `PATCH
+scope. Administration needs the `admin` scope besides the role: since this
+release a personal token without it can no longer read `/storage` or
+`/link-domains`, approve a link domain, change automatic replies or take over a
+bot or a workflow. The same holds for what other members own: without the scope
+an administrator lists and manages only their own bots, bot tokens, commands,
+workflows, webhooks, invite requests and posting addresses, manages user groups
+only where the `manage_user_groups` policy lets members, and does not replace an
+app another member installed. A browser session never has the scope, so use the
+desktop client or a token with it for these; moderation works from any session.
+To replace an app somebody else installed, uninstall it with the scope and
+install it again (this creates a new bot, which has to be added to its
+conversations again), or ask the person who installed it to reinstall it. The
+link domains it adds to an app wait for approval, and it
+sets a conversation's retention only where the `set_conversation_retention`
+policy lets members. To take scopes away from a bot or an app at once, `PATCH
 /v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH
 /v1/workspaces/{w}/integrations/clients/{id}` with `scopes`; adding scopes
 needs a new token or install. Installing one app in several workspaces of the
@@ -1011,3 +1041,58 @@ viewers read; the subscription event `message_metadata_posted` needs the scope
 `POST /conversations/{c}/messages/{ts}/options`, with the limits of the form
 options route. Forms hold up to 50 fields, with number, email, URL, file and
 rich text types.
+
+## Action records
+
+A durable, typed record of who did what, for programs that observe the server
+through the extension API (`parla_server_ext`). The server itself does not
+write any yet; an extension adds its own, under `ext.<name>.`.
+
+- A record holds an id, the organisation, an optional workspace, the time, the
+  action, the actor (user, app, system or operator), the target kind and id, an
+  optional source address and device id, the outcome, at most eight further
+  identifiers and at most eight counts.
+- A count is a name and a whole number from 0 up (unsigned 64-bit), for
+  example `messages` removed by a run. There are none unless the writer adds
+  them, and `ActionLog::read` returns them with the record.
+- The target id, actor id, workspace, device and each further identifier must
+  be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
+  digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
+  Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
+  `@`, a space, an upper-case letter or other digits, so file names, IP and
+  email addresses, URLs, tokens and sentences do not fit. Ids from a custom
+  token validator or storage must use the same form. Action names are
+  lower-case letters, digits, `_` and `.` (`-` only in the extension name), and
+  never an IP address. Target kinds and the names of further identifiers and
+  counts are lower-case letters, digits and `_`, without a `.`. Each of these
+  names is at most 128 bytes.
+- That is all the server can check. A single lower-case word, or content shaped
+  like an id or a name, passes: keeping content out of a record is the duty of
+  the extension that writes it.
+- An extension's job source needs a name that fits an action name: a
+  lower-case letter, then letters, digits, `-` and `_`, at most 32. The server
+  refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
+  resolvers also hold the storage itself, and are trusted code: what they write
+  there is not checked against any prefix.
+- It is written in the same transaction as the change it describes, on SQLite
+  and on PostgreSQL. A write that rolls back leaves no record.
+- `EventObserver::action` is called after the commit. It is a hint: it is lost
+  if the process stops first, and threads may call out of order. Keep a cursor
+  and read with `ActionLog::read`, which returns records in commit order. Each
+  has a stable id, so a repeated delivery can be recognised.
+- Records are trimmed after `actions.retention_days` (default 90) by the hourly
+  housekeeping. Reading from a cursor behind the trim fails with `Trimmed`,
+  which names the oldest record left.
+- A cursor names the record it stands after. After a restore from a backup, a
+  cursor whose record is not at that place in the restored log fails with
+  `UnknownCursor`, on SQLite and on PostgreSQL, with no extra step. A cursor
+  also fails that way after an import. In both cases start again without a
+  cursor.
+- `actions.source_address = false` stores no source address from then on.
+  Records already stored keep theirs until they are trimmed. The setting covers
+  `ActionLog` and the storage the server opens itself: a program that passes its
+  own storage or organisation resolver sets `record_source_address` on the
+  `StoreLimits` it opens that storage with.
+- Deleting a workspace keeps its records. Organisation archives do not include
+  them; database backups do.

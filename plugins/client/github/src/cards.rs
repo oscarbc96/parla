@@ -395,11 +395,19 @@ pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
             .child(text(line))
             .children(assignees.iter().take(3).map(|a| avatar(*a, None)));
     }
-    let tree = column()
+    // One selectable list row, as on a pull request: a click on the card
+    // opens the issue in the browser.
+    let body = column()
         .child(caption(strings::repo_issue(&repo.slug(), number)))
         .child(heading(or(s(issue, "title"), &strings::t("no-title"))))
         .child(meta)
         .children(labels(issue));
+    let url = Target::Issue {
+        repo: repo.clone(),
+        number: number.to_string(),
+    }
+    .url();
+    let tree = column().child(view_list().selectable(true).id(ids::open(&url)).child(body));
     Card::new(tree, if closed { CACHE_SETTLED } else { CACHE_LIVE })
 }
 

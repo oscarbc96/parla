@@ -57,6 +57,9 @@ pub enum SessionEvent {
     Opened(ConversationId),
     /// The server ended the session for good (the tokens are dead).
     Ended,
+    /// Reload was pressed on the new version's offer; `anyway` once the user
+    /// was told what it discards.
+    Reload { anyway: bool },
 }
 
 pub struct WebSession {
@@ -158,6 +161,8 @@ pub struct WebSession {
     drafts_loaded: bool,
     /// Signed out: nothing is written to the store and no read of it lands.
     closed: bool,
+    /// The store outlives the tab (false: memory).
+    durable: bool,
     /// Threads whose replies are being fetched, and those that failed.
     replies_pending: HashSet<MessageId>,
     replies_failed: HashSet<MessageId>,
@@ -337,6 +342,7 @@ impl WebSession {
             notify: notify::NotifyState::new(cx),
             recent_emoji: Vec::new(),
             recent_searches: Vec::new(),
+            durable: true,
             emoji_wanted: 0,
             emoji_inflight: None,
             search: search::Search::default(),
@@ -352,6 +358,8 @@ impl WebSession {
         this.read_starts(false, cx);
         this.bootstrap(cx);
         this.watch_clicks(cx);
+        // A call starting or ending moves the new version's offer.
+        cx.observe_self(crate::update::call_changed).detach();
         let mut events = this.provider.events();
         cx.spawn(async move |this, cx| {
             while let Some(ev) = events.next().await {
@@ -380,6 +388,9 @@ impl WebSession {
                             }
                             s.apply_input(Input::Provider(ev), cx);
                             if again {
+                                // A server update restarts the server: the
+                                // page may have changed too.
+                                crate::update::check(cx);
                                 // What came while the socket was away: the
                                 // catch-up starts where the store ends, read
                                 // before this connection's writes.

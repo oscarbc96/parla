@@ -387,7 +387,7 @@ async fn new_message_to_someone_new_waits_for_the_dm_then_focuses_it(cx: &mut Te
         composer_focused(&view, cx),
         "the new DM's composer has the keyboard"
     );
-    assert!(view.read_with(cx, |v, _| v.notice().is_none()));
+    assert!(cx.update(|_, cx| crate::support::toast_keys(cx).is_empty()));
 }
 
 #[gpui::test]
@@ -401,7 +401,7 @@ async fn new_message_shows_why_a_dm_could_not_open(cx: &mut TestAppContext) {
     let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p).await;
     pick_bo(&view, cx);
     cx.run_until_parked();
-    let notice = view.read_with(cx, |v, _| v.notice().map(str::to_string));
+    let notice = cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed"));
     assert!(
         notice.is_some_and(|n| n.contains("Bo")),
         "a notice names the person"
@@ -414,7 +414,7 @@ async fn new_message_says_when_the_provider_cannot_start_a_dm(cx: &mut TestAppCo
     let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), provider_with(false)).await;
     pick_bo(&view, cx);
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.notice().is_some()));
+    assert!(cx.update(|_, cx| crate::support::toast_title(cx, "shell-dm-failed").is_some()));
 }
 
 #[gpui::test]

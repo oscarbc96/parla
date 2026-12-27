@@ -274,6 +274,10 @@ impl SignIn for NativeSignIn {
         ]
     }
 
+    fn provider_logo(&self) -> Option<sign_in::ProviderLogo> {
+        Some(sign_in::ProviderLogo::Parla)
+    }
+
     fn notice(&self) -> Vec<SignInText> {
         Vec::new()
     }

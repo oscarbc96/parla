@@ -1,7 +1,8 @@
 //! A throwaway PostgreSQL database for tests, on the server named by
 //! `PARLA_TEST_POSTGRES_URL` (a URL that may create databases). Without that
 //! variable `TempDb::create` returns `None` after printing why, and the test
-//! returns early.
+//! returns early. In CI (`CI` is set) it panics instead, so a workflow that
+//! lost its database fails rather than passing without testing PostgreSQL.
 
 #![allow(dead_code)]
 
@@ -19,14 +20,36 @@ fn on_thread<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|s| s.spawn(f).join().expect("the helper thread did not panic"))
 }
 
+/// The test server's URL from the values of `PARLA_TEST_POSTGRES_URL` and `CI`.
+/// Without a URL a local run skips (`None`, after saying so) and CI panics.
+fn url_or_skip(url: Option<String>, ci: Option<String>) -> Option<String> {
+    let url = url.filter(|u| !u.is_empty());
+    if url.is_none() {
+        assert!(
+            ci.is_none_or(|v| v.is_empty() || v == "false"),
+            "PARLA_TEST_POSTGRES_URL is not set: CI must run the PostgreSQL tests, not skip them"
+        );
+        eprintln!("skipped: PARLA_TEST_POSTGRES_URL is not set (no PostgreSQL to test against)");
+    }
+    url
+}
+
+fn server_url() -> Option<String> {
+    url_or_skip(
+        std::env::var("PARLA_TEST_POSTGRES_URL").ok(),
+        std::env::var("CI").ok(),
+    )
+}
+
+/// True when there is a PostgreSQL to test against. Otherwise it says so and
+/// the test returns early; in CI it panics.
+pub fn available() -> bool {
+    server_url().is_some()
+}
+
 impl TempDb {
     pub fn create() -> Option<Self> {
-        let Ok(url) = std::env::var("PARLA_TEST_POSTGRES_URL") else {
-            eprintln!(
-                "skipped: PARLA_TEST_POSTGRES_URL is not set (no PostgreSQL to test against)"
-            );
-            return None;
-        };
+        let url = server_url()?;
         let base = PostgresConfig::new(&url, 8, false).expect("a valid PARLA_TEST_POSTGRES_URL");
         let name = format!("parla_test_{}", uuid_hex());
         on_thread(|| {
@@ -42,9 +65,9 @@ impl TempDb {
 
 /// True when `PARLA_TEST_BACKEND=postgres` and `PARLA_TEST_POSTGRES_URL` is set:
 /// the black-box suite then runs every server on its own PostgreSQL database.
+/// Without the URL it falls back to SQLite, except in CI, where it panics.
 pub fn suite_on_postgres() -> bool {
-    std::env::var("PARLA_TEST_BACKEND").is_ok_and(|v| v == "postgres")
-        && std::env::var("PARLA_TEST_POSTGRES_URL").is_ok()
+    std::env::var("PARLA_TEST_BACKEND").is_ok_and(|v| v == "postgres") && available()
 }
 
 /// True (after saying so) when the suite runs on PostgreSQL and the test
@@ -97,4 +120,39 @@ fn uuid_hex() -> String {
         std::process::id(),
         N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_or_skip;
+
+    const URL: &str = "postgres://localhost/postgres";
+
+    fn some(v: &str) -> Option<String> {
+        Some(v.to_owned())
+    }
+
+    #[test]
+    fn a_url_is_used_everywhere() {
+        assert_eq!(url_or_skip(some(URL), None), some(URL));
+        assert_eq!(url_or_skip(some(URL), some("true")), some(URL));
+    }
+
+    #[test]
+    fn a_local_run_without_a_url_skips() {
+        assert_eq!(url_or_skip(None, None), None);
+        assert_eq!(url_or_skip(some(""), some("false")), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "CI must run the PostgreSQL tests")]
+    fn ci_without_a_url_fails() {
+        url_or_skip(None, some("true"));
+    }
+
+    #[test]
+    #[should_panic(expected = "CI must run the PostgreSQL tests")]
+    fn ci_with_an_empty_url_fails() {
+        url_or_skip(some(""), some("true"));
+    }
 }

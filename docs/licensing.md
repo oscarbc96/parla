@@ -46,7 +46,11 @@ licence field.
 | `crates/providers/slack/markup/src/emoji_table.rs` | Emoji names generated from iamcal/emoji-data v16.0.0 | Upstream release | MIT | `crates/providers/slack/markup/EMOJI-DATA-LICENSE`, `NOTICE` |
 | `crates/providers/*/tests/fixtures/**` | 259 API samples | Synthetic or redacted; no real accounts | MPL-2.0 | `NOTICE` |
 
-No Slack artwork, sound, font, icon, colour or screenshot is bundled. The icon
+The one third-party logo is
+`crates/providers/slack/provider/assets/provider-logo.svg`, the Slack logo, a
+trademark of Slack Technologies, LLC, used only to identify that service (see
+`NOTICE`). No other Slack artwork, sound, font, icon, colour or screenshot is
+bundled. The icon
 and sound provenance is asserted by the commits that introduced them (the icon
 set and the sound generator); the licensing check in `scripts/licensing.test.ts`
 fails on a Slack path or name under `assets/` or `site/public/`.

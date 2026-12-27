@@ -58,25 +58,24 @@ interface HistoryPayload extends ReleasePayload {
 }
 
 /**
- * Whether a release tag belongs to the Parla desktop app: `desktop-v1.2.3`, or the older
- * `client-v1.2.3` and `v1.2.3`, optionally with a prerelease suffix such as
- * `-rc.1`. Plugin, SDK and index releases (`client-plugin-giphy-v1.0.0`,
- * `giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `client-plugins-index`) share the repository's
- * releases; the site lists only the desktop app.
+ * Whether a release tag belongs to the Parla desktop app: `desktop-v1.2.3`,
+ * optionally with a prerelease suffix such as `-rc.1`. Plugin, SDK and index
+ * releases (`client-plugin-giphy-v1.0.0`, `giphy-v0.2.0`, `plugin-sdk-v0.1.0`,
+ * `client-plugins-index`) share the repository's releases; the site lists only
+ * the desktop app.
  */
 export function isDesktopTag(tag: string | undefined | null): boolean {
   return (
     typeof tag === "string" &&
-    /^(?:desktop-|client-)?v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
+    /^desktop-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
   );
 }
 
 /**
- * The version a desktop tag shows on the site, `v1.2.3` for both tag forms;
- * any other text is returned as is.
+ * The version a desktop tag shows on the site, `v1.2.3`; any other text is returned as is.
  */
 export function desktopVersion(tag: string): string {
-  return isDesktopTag(tag) ? tag.replace(/^(?:desktop|client)-/, "") : tag;
+  return isDesktopTag(tag) ? tag.replace(/^desktop-/, "") : tag;
 }
 
 /** File name of the DMG in `dmgUrl`. */

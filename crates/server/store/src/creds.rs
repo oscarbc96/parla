@@ -147,12 +147,20 @@ fn drop_broadcasts(v: &mut Value) {
     }
 }
 
-fn require_hook_owner(conn: &Connection, ws: &str, actor: &str, h: &WebhookRow) -> Result<()> {
+/// The webhook's creator, or an administrator whose token carries the `admin`
+/// scope (`admin`).
+fn require_hook_owner(
+    conn: &Connection,
+    ws: &str,
+    actor: &str,
+    admin: bool,
+    h: &WebhookRow,
+) -> Result<()> {
     let role = ops::require_ws_member(conn, ws, actor)?;
     if h.workspace != ws {
         return Err(StoreError::NotFound("webhook".into()));
     }
-    if h.created_by.as_deref() == Some(actor) || matches!(role.as_str(), "owner" | "admin") {
+    if h.created_by.as_deref() == Some(actor) || super::automation::administers(&role, admin) {
         Ok(())
     } else {
         // Another member's webhook is not visible.
@@ -299,11 +307,14 @@ impl SqliteStorage {
 
     // ---- incoming webhooks ----
 
+    /// `admin` says whether the caller's token carries the `admin` scope:
+    /// without it an administrator counts as a member.
     #[allow(clippy::too_many_arguments)]
     pub fn create_webhook(
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         conv: &str,
         name: &str,
         avatar_file: Option<&str>,
@@ -311,7 +322,7 @@ impl SqliteStorage {
         secret_hash: &str,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
-            let role = admin::require_policy(t.conn, ws, actor, "create_webhooks")?;
+            let role = admin::require_policy_scoped(t.conn, ws, actor, admin, "create_webhooks")?;
             let name = name.trim();
             if name.is_empty() || name.chars().count() > 80 {
                 return Err(StoreError::InvalidRequest(
@@ -386,11 +397,12 @@ impl SqliteStorage {
         })
     }
 
-    /// An admin sees every webhook of the workspace, a member their own.
-    pub fn list_webhooks(&self, ws: &str, actor: &str) -> Result<Vec<WebhookRow>> {
+    /// An admin with the `admin` scope sees every webhook of the workspace,
+    /// everyone else their own.
+    pub fn list_webhooks(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<WebhookRow>> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, actor)?;
-            let admin = matches!(role.as_str(), "owner" | "admin");
+            let admin = super::automation::administers(&role, admin);
             let ids: Vec<String> = {
                 let mut st = c.prepare(
                     "SELECT h.id FROM webhooks h JOIN conversations cv ON cv.id = h.conversation
@@ -404,10 +416,16 @@ impl SqliteStorage {
         })
     }
 
-    pub fn revoke_webhook(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
+    pub fn revoke_webhook(
+        &self,
+        ws: &str,
+        actor: &str,
+        admin: bool,
+        id: &str,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             t.conn.execute(
                 "UPDATE webhooks SET revoked = 1, secret_hash = '' WHERE id = ?1",
                 [id],
@@ -420,12 +438,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         secret_hash: &str,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             t.conn.execute(
                 "UPDATE webhooks SET secret_hash = ?2 WHERE id = ?1",
                 [id, secret_hash],
@@ -439,12 +458,13 @@ impl SqliteStorage {
         &self,
         ws: &str,
         actor: &str,
+        admin: bool,
         id: &str,
         name: Option<&str>,
     ) -> Result<Committed<WebhookRow>> {
         self.write(|t| {
             let h = webhook_row(t.conn, id)?;
-            require_hook_owner(t.conn, ws, actor, &h)?;
+            require_hook_owner(t.conn, ws, actor, admin, &h)?;
             if let Some(n) = name {
                 let n = n.trim();
                 if n.is_empty() || n.chars().count() > 80 {

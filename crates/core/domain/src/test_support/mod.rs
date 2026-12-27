@@ -3701,6 +3701,8 @@ pub struct FakeFactory {
     missing_credentials: Mutex<Vec<WorkspaceKey>>,
     /// Saved web origins by account (`account_web_origin`).
     account_origins: Vec<(WorkspaceKey, String)>,
+    /// Accounts whose `start` fails, with the error it answers.
+    start_errors: Mutex<Vec<(WorkspaceKey, ProviderError)>>,
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -3718,6 +3720,7 @@ impl Default for FakeFactory {
             link_schemes: &[],
             missing_credentials: Mutex::new(Vec::new()),
             account_origins: Vec::new(),
+            start_errors: Mutex::new(Vec::new()),
         }
     }
 }
@@ -3732,6 +3735,15 @@ impl FakeFactory {
     /// The saved web origin of `ws` (`account_web_origin`).
     pub fn with_account_origin(mut self, ws: WorkspaceKey, origin: &str) -> Self {
         self.account_origins.push((ws, origin.to_string()));
+        self
+    }
+
+    /// Makes `start` of `ws` fail with `error`.
+    pub fn with_start_error(self, ws: WorkspaceKey, error: ProviderError) -> Self {
+        self.start_errors
+            .lock()
+            .expect("fake factory lock")
+            .push((ws, error));
         self
     }
 
@@ -3845,6 +3857,16 @@ impl ProviderFactory for FakeFactory {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<Arc<dyn ChatProvider>, ProviderError>> {
+        let failure = self
+            .start_errors
+            .lock()
+            .expect("fake factory lock")
+            .iter()
+            .find(|(k, _)| k == ws)
+            .map(|(_, e)| e.clone());
+        if let Some(e) = failure {
+            return Box::pin(ready(Err(e)));
+        }
         let r = match self.providers.iter().find(|p| p.workspace() == ws) {
             Some(p) => Ok(p.clone() as Arc<dyn ChatProvider>),
             None => Err(ProviderError::Other("unknown workspace".into())),

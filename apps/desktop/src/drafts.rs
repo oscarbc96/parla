@@ -87,30 +87,6 @@ impl WorkspaceSession {
             .detach();
     }
 
-    /// What a composer on screen holds now, shown in the Drafts view while it
-    /// is open. Memory only: the store gets it when the composer is left.
-    pub fn set_live_draft(
-        &mut self,
-        key: DraftKey,
-        body: domain::ComposedText,
-        cx: &mut Context<Self>,
-    ) {
-        if body.text.trim().is_empty() {
-            if self.drafts.remove(&key).is_some() {
-                self.invalidate_rows();
-                cx.notify();
-            }
-            return;
-        }
-        if self.drafts.get(&key).map(|(b, _)| b) == Some(&body) {
-            return;
-        }
-        self.drafts_deleted.remove(&key);
-        self.drafts.insert(key, (body, components::now_secs(cx)));
-        self.invalidate_rows();
-        cx.notify();
-    }
-
     /// Drops the folded state of a deleted custom section (memory and
     /// store), so a new section that reuses its id opens unfolded.
     pub fn forget_section_fold(&mut self, id: u32, cx: &mut Context<Self>) {

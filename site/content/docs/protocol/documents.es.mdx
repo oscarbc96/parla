@@ -11,21 +11,21 @@ rutas están bajo `/v1/workspaces/{w}`.
 
 - **Objeto.** `{ id, title, conversation?, author, created, updated,
 updated_by, revision, size, can_edit }`; `GET /documents/{id}` añade
-  `content` y `block_meta` ([§9.10.1](/parla/es/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` empieza en 1 y crece de uno en uno
+  `content` y `block_meta` ([§9.10.1](/es/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` empieza en 1 y crece de uno en uno
   con cada cambio del contenido. `size` es el tamaño almacenado del contenido en bytes. `can_edit` es
   para quien realiza la llamada.
-- **Contenido.** El texto enriquecido de [§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) con un bloque más:
+- **Contenido.** El texto enriquecido de [§8.7](/es/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) con un bloque más:
   `checklist` `{ items: [{ inlines, checked, indent? }] }`. Los encabezados, las listas,
   las tablas, las citas, el código, los separadores y las imágenes son los bloques existentes. `card`,
   `call` y `actions` se rechazan (`400`). Como máximo 5000 bloques y
   262144 bytes de JSON (un límite fijo del servidor de referencia, no un ajuste; `413 too_large`). `title`
   tiene de 1 a 200 caracteres. Un espacio de trabajo contiene como máximo 5000 documentos.
 - **Quién puede leer.** El autor. En un documento de canal, cualquiera que pueda leer la
-  conversación ([§8.1](/parla/es/docs/protocol/conversations-and-messages/#history); los bots solo como miembros). En un documento independiente,
+  conversación ([§8.1](/es/docs/protocol/conversations-and-messages/#history); los bots solo como miembros). En un documento independiente,
   los usuarios con los que se comparte y los miembros de las conversaciones con las que se
   comparte. Cualquier otra persona recibe `404`, que no revela que existe. **Quién
   puede editar:** el autor y quienes tienen una compartición `edit`; en un documento
-  de canal, los miembros de la conversación (no archivada, [§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)). Los propietarios
+  de canal, los miembros de la conversación (no archivada, [§8.6](/es/docs/protocol/conversations-and-messages/#managing-conversations)). Los propietarios
   y administradores del espacio de trabajo pueden eliminar cualquier documento, pero solo leen lo que pueden
   leer por lo demás.
 - **Llamadas.**
@@ -79,7 +79,7 @@ edit?, editors? }`; `PUT /documents/{id}/access` con cualquiera de `share_by`
   protegidas por la revisión: cada cambio indica la `revision` desde la que el cliente
   editó, y el servidor solo la acepta cuando esa es la revisión actual; en caso
   contrario responde `409 conflict` con `detail.revision` (la actual).
-  Los clientes que quieren edición concurrente usan las operaciones de bloque de [§9.10.1](/parla/es/docs/protocol/documents/#concurrent-edits-block-operations)
+  Los clientes que quieren edición concurrente usan las operaciones de bloque de [§9.10.1](/es/docs/protocol/documents/#concurrent-edits-block-operations)
   (`POST /documents/{id}/ops`), que se fusionan.
   - `PUT /documents/{id}/content` con `{ revision, content, title? }`
     sustituye todo el cuerpo.
@@ -108,12 +108,12 @@ revision, author, created, size }], next_cursor }`, de más reciente a más anti
     en un bloque que no sea una edición suya. Anuncian `document_updated`, no
     `document_ops`.
 - **Búsqueda.** `GET /search/documents?q=&limit=&cursor=` encuentra documentos por
-  título y texto entre los que quien llama puede leer ([§9.3](/parla/es/docs/protocol/files-and-search/#search): las mismas reglas de consulta,
+  título y texto entre los que quien llama puede leer ([§9.3](/es/docs/protocol/files-and-search/#search): las mismas reglas de consulta,
   paginación y sin filtraciones); los elementos son `{ document, snippet }`.
 - **Eventos.** `document_updated { document }` (el resumen, sin contenido) llega
   a todos los que pueden leer el documento en ese momento tras una creación, una
   sustitución de contenido, un cambio de nombre o un cambio de compartición; un cliente con una
-  `revision` más antigua vuelve a consultarlo. `document_ops` ([§9.10.1](/parla/es/docs/protocol/documents/#concurrent-edits-block-operations)) llega a las mismas personas
+  `revision` más antigua vuelve a consultarlo. `document_ops` ([§9.10.1](/es/docs/protocol/documents/#concurrent-edits-block-operations)) llega a las mismas personas
   tras un lote de operaciones de bloque. `document_removed { document }` (id) llega a cualquiera que pudiera leerlo
   antes y ya no puede (eliminado, descompartido, conversación abandonada o eliminada).
   Ambos son duraderos.
@@ -124,7 +124,7 @@ revision, author, created, size }], next_cursor }`, de más reciente a más anti
   `document_presence { document, user, state, block? }` a los demás lectores. No se almacena; un cliente
   trata un estado con más de 30 segundos como `left`.
 - **Retención y eliminación.** Un documento de canal se elimina con su
-  conversación. Con un período de retención del espacio de trabajo ([§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)), las revisiones antiguas de un
+  conversación. Con un período de retención del espacio de trabajo ([§9.4.1](/es/docs/protocol/kept-lists/#kept-list-rules)), las revisiones antiguas de un
   documento de canal anteriores al período se eliminan junto con los mensajes de la
   conversación; el contenido actual permanece. Las escrituras tienen límite de frecuencia por usuario, igual que
   las publicaciones de mensajes.
@@ -148,12 +148,12 @@ next_cursor }`, del más antiguo al más nuevo (50 por defecto, como máximo 200
   - `DELETE /documents/{id}/comments/{cid}`: solo el autor; `204`. Eliminar
     el documento elimina sus comentarios.
   - **Notificaciones.** Un `user` en línea en el cuerpo de un documento, y un nombre en los
-    `mentions` de un comentario, generan un elemento de actividad ([§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)) de tipo
+    `mentions` de un comentario, generan un elemento de actividad ([§9.60.1](/es/docs/protocol/activity-and-settings/#activity)) de tipo
     `document_mention` para esa persona si puede leer el documento; un comentario
     nuevo genera un elemento `document_comment` para el autor del documento y para
     las personas que comentaron antes (quien ya fue avisado de una mención en el
     comentario recibe solo esa). Cada elemento también envía una notificación push y se une al resumen
-    de correo según las preferencias de notificación de la persona ([§9.60.2](/parla/es/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/parla/es/docs/protocol/activity-and-settings/#push), [§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)).
+    de correo según las preferencias de notificación de la persona ([§9.60.2](/es/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/es/docs/protocol/activity-and-settings/#push), [§9.8](/es/docs/protocol/drafts-sidebar-sharing/#sharing)).
     El acceso se comprueba de nuevo al enviar la notificación push y al construir el resumen:
     quien fue eliminado del canal o de la compartición desde que se creó el elemento no recibe
     ni el título ni una línea del resumen.
@@ -201,7 +201,7 @@ operaciones aplicadas en orden, en una sola transacción:
 **Fusión.** Las operaciones sobre bloques distintos siempre se fusionan. Un `update` cuya
 `base` es la revisión actual del bloque lo sustituye. En caso contrario, el servidor lee
 el bloque como estaba en la revisión `base` del historial conservado (las últimas 50
-revisiones, [§9.10](/parla/es/docs/protocol/documents/)) y fusiona las dos ediciones con una fusión a tres bandas
+revisiones, [§9.10](/es/docs/protocol/documents/)) y fusiona las dos ediciones con una fusión a tres bandas
 a nivel de palabra del JSON del bloque: las ediciones que tocan palabras distintas, incluso dentro de un mismo texto, se
 conservan ambas; las ediciones que se solapan o tocan el mismo tramo no se fusionan. La fusión
 está acotada, porque se ejecuta mientras se escribe el documento: un bloque de

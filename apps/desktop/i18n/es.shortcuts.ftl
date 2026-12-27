@@ -51,8 +51,6 @@ settings-log-error = Error
 settings-log-info = Info
 settings-log-debug = Depuración
 settings-open-logs = Abrir la carpeta de registros
-settings-open-logs-label = Registros
-settings-open-logs-help = Muestra parla.log en tu gestor de archivos.
 settings-export-diagnostics = Exportar…
 settings-export-label = Diagnóstico redactado para un informe de error
 settings-export-help = Guarda un archivo de texto con la versión, los ajustes, las últimas líneas del registro, los contadores y el último informe de fallos, y lo muestra. Léelo antes de compartirlo.
@@ -177,7 +175,7 @@ settings-gif-uninstall-failed = No se ha podido desinstalar el complemento. Int�
 
 # Vistas previas de enlaces (la página Complementos)
 settings-plugin-renderer-heading = Vistas previas de enlaces
-settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Lean los enlaces localmente mediante los programas que autorizas.
+settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Algunos se conectan a servicios en línea; cada uno indica sus accesos al instalarlo.
 settings-plugin-enabled = Activar este complemento
 settings-plugin-install = Instalar
 settings-plugin-uninstall = Desinstalar

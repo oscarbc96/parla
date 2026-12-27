@@ -511,23 +511,10 @@ pub(crate) fn deliver_scheduled(
         Some(_) if off => Err("the author's account is deactivated".into()),
         Some(role) => {
             let perms = perms_for(&role);
-            tx.conn.execute_batch("SAVEPOINT scheduled_send")?;
-            let before = tx.events.len();
-            match post_scheduled(tx, &row, &perms) {
-                Ok(m) => {
-                    tx.conn.execute_batch("RELEASE scheduled_send")?;
-                    Ok(m)
-                }
-                Err(e) => {
-                    tx.conn
-                        .execute_batch("ROLLBACK TO scheduled_send; RELEASE scheduled_send")?;
-                    tx.events.truncate(before);
-                    if permanent(&e) {
-                        Err(e.to_string())
-                    } else {
-                        return Err(e);
-                    }
-                }
+            match tx.savepoint("scheduled_send", |tx| post_scheduled(tx, &row, &perms))? {
+                Ok(m) => Ok(m),
+                Err(e) if permanent(&e) => Err(e.to_string()),
+                Err(e) => return Err(e),
             }
         }
     };
@@ -1493,6 +1480,38 @@ impl SqliteStorage {
                     };
                     (r.workspace, r.user, r.conversation, post)
                 }))
+        })
+    }
+
+    /// The caller's own scheduled message as (conversation, post), due or
+    /// not, for the message hooks of a send now.
+    pub fn own_scheduled_post(
+        &self,
+        ws: &str,
+        user: &str,
+        id: &str,
+    ) -> Result<Option<(String, protocol::PostMessage)>> {
+        self.read(|c| {
+            let row: Option<SchedRow> = c
+                .query_row(
+                    &format!(
+                        "SELECT {SCHED_COLS} FROM scheduled WHERE id = ?1 AND workspace = ?2 AND user = ?3"
+                    ),
+                    [id, ws, user],
+                    sched_row,
+                )
+                .optional()?;
+            Ok(row.map(|r| {
+                let post = protocol::PostMessage {
+                    content: r.content,
+                    text: Some(r.text),
+                    thread_root: r.thread_root,
+                    broadcast: r.broadcast,
+                    files: r.files,
+                    client_msg_id: None,
+                };
+                (r.conversation, post)
+            }))
         })
     }
 

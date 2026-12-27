@@ -13,11 +13,26 @@ messages. Search works; files can be viewed, downloaded and attached; calls work
 Parla Server built with the `web-client` feature serves the app at `/app/`, for
 example `https://chat.example.org/app/`. It also works behind a reverse proxy
 that serves the server under a path such as `/parla/`. Light or dark follows
-the browser.
+the browser. While the app loads, the page uses the background, text and accent
+colours of the theme it showed last in this browser; the first visit uses the
+built-in theme. If the theme follows the system and the browser has switched between light
+and dark since, the built-in theme shows instead.
 
 If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
 `http` from another computer (browsers only allow WebGPU on secure pages), the
 page says so instead of loading.
+
+If the server is updated while a tab is open, Parla notices when the connection
+comes back and offers **Reload** in a notice. Until you reload, the tab keeps
+running the old version. **Reload** first saves what is written in the open
+conversation's message box, and does not reload if that fails. A draft or
+unsent message that could not be saved earlier counts as unsent text: drafts are
+tried once more first. If saving takes more than a few seconds, Parla warns the
+same way. A reload does not keep that text, a reply you have not
+sent in a thread, a message you are editing or files you attached: Parla says so
+and offers **Reload anyway** or **Keep working**. In a window that keeps nothing
+on the device, that goes for every unsent message too. No reload is offered while you join or are in a call; the notice comes when
+the call ends. Reloading with the browser's own button skips all of this.
 
 ## Sign in
 
@@ -144,7 +159,7 @@ If that download fails, or the browser lacks what a call needs (a microphone
 API or WebAssembly), Parla opens the provider's own call page in a new tab when
 it has one. If it has none, the call bar says the call could not start. If
 the browser refuses the microphone or camera, that one stays off and the call
-goes on. Server admins: see [Calls](/parla/docs/server/calls/) for the origins a
+goes on. Server admins: see [Calls](/docs/server/calls/) for the origins a
 browser needs to reach.
 
 ### Webinars and guest links
@@ -165,6 +180,10 @@ call controls says when the link is ready or copied. It keeps saying copied
 until the call ends, and you can select the button again to copy again. If the
 server refuses, the call goes on. Without webinars on the server there is
 no Start a webinar button.
+
+The guest page uses the colours of Parla Light or Parla Dark, following the
+guest's browser, like the server's sign-in pages. The server's admin cannot
+change them. The call itself is always dark.
 
 ## On this device
 

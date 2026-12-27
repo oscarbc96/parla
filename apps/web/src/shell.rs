@@ -10,7 +10,7 @@ use components::{
 use domain::{ConversationId, MessageId, MessageTs};
 use gpui::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
-    Subscription, Window, div, prelude::*,
+    Subscription, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -23,6 +23,7 @@ mod call;
 mod files;
 mod message_actions;
 mod pane;
+mod reload;
 mod search;
 mod switcher;
 mod threads;
@@ -79,6 +80,10 @@ pub struct Shell {
     call_bar: Option<(Entity<CallBar>, Subscription)>,
     /// A panel beside the conversation (a thread, a profile); none yet.
     side: Option<AnyView>,
+    /// The wait of the last click on Reload.
+    reload_wait: Option<Task<()>>,
+    /// That wait ran out: Reload anyway does not wait again.
+    reload_stalled: bool,
     /// The open thread; its panel is what the side slot shows.
     thread: Option<ThreadPane>,
     /// The open search; it takes the side slot (the thread's place).
@@ -133,9 +138,16 @@ impl Shell {
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
-            let SessionEvent::Opened(c) = ev else {
-                cx.emit(ShellEvent::SessionEnded);
-                return;
+            let c = match ev {
+                SessionEvent::Opened(c) => c,
+                SessionEvent::Ended => {
+                    cx.emit(ShellEvent::SessionEnded);
+                    return;
+                }
+                SessionEvent::Reload { anyway } => {
+                    this.reload_asked(*anyway, cx);
+                    return;
+                }
             };
             this.wanted = None;
             this.wanted_message = None;
@@ -176,6 +188,8 @@ impl Shell {
             unconfirmed: None,
             call_bar: None,
             side: None,
+            reload_wait: None,
+            reload_stalled: false,
             thread: None,
             search: None,
             overlay: None,

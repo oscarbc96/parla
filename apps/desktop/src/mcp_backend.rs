@@ -18,7 +18,10 @@ use futures::StreamExt as _;
 use futures::channel::{mpsc as fmpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui::App;
-use mcp::backend::{Backend, BackendError, Fetched, ScheduleRequest, SendRequest, WorkspaceInfo};
+use mcp::backend::{
+    Backend, BackendError, Fetched, ScheduleRequest, SendRequest, StoppedWorkspace, WorkspaceInfo,
+    WorkspaceState,
+};
 use settings::WorkspaceKey;
 use store::Store;
 
@@ -342,7 +345,37 @@ impl Backend for AppBackend {
                             provider_display: Arc::from(s.display_name()),
                             self_user: st.self_user.clone(),
                             caps: st.caps.clone(),
+                            signed_out: st.session == domain::Session::Expired,
                         }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn stopped_workspaces(&self) -> Vec<StoppedWorkspace> {
+        self.hop
+            .call_blocking(|cx| {
+                let Some(h) = cx.try_global::<WorkspacesHandle>() else {
+                    return Vec::new();
+                };
+                let w = h.0.read(cx);
+                w.accounts()
+                    .iter()
+                    .filter(|a| w.session(&a.key).is_none())
+                    .map(|a| StoppedWorkspace {
+                        key: a.key.clone(),
+                        name: a.name.clone(),
+                        provider_display: w
+                            .registry()
+                            .factory_for(&a.key)
+                            .map(|f| Arc::from(f.display_name()))
+                            .unwrap_or_else(|| Arc::from(a.key.provider.0.as_str())),
+                        state: match w.start_error(&a.key) {
+                            None => WorkspaceState::Starting,
+                            Some(ProviderError::SessionExpired) => WorkspaceState::SignedOut,
+                            Some(_) => WorkspaceState::Failed,
+                        },
                     })
                     .collect()
             })

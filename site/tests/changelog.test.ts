@@ -71,9 +71,9 @@ describe("changelog from a fixture", () => {
 
   test("top nav links to the changelog", async () => {
     const html = await read(withReleases, "index.html");
-    expect(html).toContain('href="/parla/changelog/"');
+    expect(html).toContain('href="/changelog/"');
     const es = await read(withReleases, "es/index.html");
-    expect(es).toContain('href="/parla/es/changelog/"');
+    expect(es).toContain('href="/es/changelog/"');
   });
 });
 

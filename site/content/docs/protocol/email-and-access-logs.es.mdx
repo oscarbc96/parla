@@ -14,7 +14,7 @@ todas las rutas siguientes responden `422 unsupported`. Las rutas están bajo
 llevan `email_posting`: `off`, `admins` o `members` (por defecto `members`).
 Decide quién puede crear una dirección; con `off`, el correo a direcciones
 existentes se descarta y las direcciones se conservan. La regla de publicación
-del canal ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)) se aplica al propietario de
+del canal ([§8.6](/es/docs/protocol/conversations-and-messages/#managing-conversations)) se aplica al propietario de
 una dirección igual que a cualquier publicación: se rechaza una dirección
 (`403`, `detail.policy` `post`) donde la persona no puede publicar, y el correo
 a una que ya no puede se descarta y la dirección se desactiva.
@@ -35,12 +35,12 @@ last_used, address }`. `address` (`{random}@{inbound domain}`, una parte local
   puede crear diez de golpe, luego diez por hora (`429
 rate_limited`).
 - `GET /email-addresses?conversation=` lista `{ items }` sin la dirección: un
-  administrador ve todas las direcciones activas del espacio de trabajo, un
-  miembro las suyas. `disabled` es `true` después de que el creador haya perdido
+  administrador con el ámbito `admin` ve todas las direcciones activas del espacio de
+  trabajo, cualquier otro miembro las suyas. `disabled` es `true` después de que el creador haya perdido
   el derecho a publicar (más abajo); una dirección desactivada permanece hasta
   que se revoca.
 - `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
-  administrador; cualquier otro, y un id revocado o desconocido, recibe `404`.
+  administrador con el ámbito `admin`; cualquier otro, y un id revocado o desconocido, recibe `404`.
   Una dirección revocada deja de funcionar de inmediato y su hueco queda libre
   otra vez; el servidor borra su registro y los Message-ID que recordaba.
 
@@ -122,7 +122,7 @@ organización, así que ninguna dirección sale del servidor a través de ellos.
 
 - **Registros de inicio de sesión.** Cada inicio de sesión que se completa (el
   intercambio de código de
-  [§5.1](/parla/es/docs/protocol/authentication/#flow), sea cual sea el método) escribe `{ id, at, address, device, method,
+  [§5.1](/es/docs/protocol/authentication/#flow), sea cual sea el método) escribe `{ id, at, address, device, method,
 outcome }`: la dirección del cliente, el nombre del dispositivo que dio la
   aplicación, el `method` (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
   `passkey`, `link`) y `outcome` (`success`; los intentos fallidos no se
@@ -136,10 +136,10 @@ outcome }`: la dirección del cliente, el nombre del dispositivo que dio la
 /workspaces/{w}/members/{u}/sign-ins` hace lo mismo para otro miembro,
   permitido al propio miembro, a los propietarios de la organización y a un
   administrador de `w` que tenga más rango que el miembro en todos los espacios
-  de trabajo en los que este esté (la regla de cuenta de [§11](/parla/es/docs/protocol/administration/)); `403`
+  de trabajo en los que este esté (la regla de cuenta de [§11](/es/docs/protocol/administration/)); `403`
   en caso contrario, `404` para alguien que no está en `w`. Un token de usuario
-  ([§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)) no puede leer
-  ninguno de los dos, y un token personal o de bot lee los de otro miembro solo
+  ([§9.13a](/es/docs/protocol/apps/#apps-acting-for-a-member)) no puede leer
+  ninguno de los dos, y cualquier otro token lee los de otro miembro solo
   con el ámbito `admin`.
 - **Registro de integración.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
   (administradores del espacio de trabajo, ámbito `admin`) lista `{ id, at, actor, kind, target: {

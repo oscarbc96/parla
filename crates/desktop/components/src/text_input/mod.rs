@@ -255,6 +255,8 @@ pub struct TextInput {
     seen: Option<(Selection, Option<Range<usize>>, u64)>,
     caret_subs: Vec<gpui::Subscription>,
     renders: usize,
+    /// How often laying the text out changed the input, see the text element.
+    layout_writes: usize,
     /// Live formatting (composer): typed markers become styles, painted in place.
     live_format: bool,
     /// The live-format looks and text runs of the last frame, reused while unchanged.
@@ -325,6 +327,7 @@ impl TextInput {
             seen: None,
             caret_subs: Vec::new(),
             renders: 0,
+            layout_writes: 0,
             live_format: false,
             format_cache: Default::default(),
             _settings: cx.observe_global::<settings::SettingsStore>(|this, cx| {
@@ -348,13 +351,16 @@ impl TextInput {
         self.format_cache.borrow().builds
     }
 
+    /// The code block tokens the last frame's looks cover (for tests), in painted
+    /// offsets.
+    #[doc(hidden)]
+    pub fn syntax_looks(&self) -> Vec<std::ops::Range<usize>> {
+        self.format_cache.borrow().syntax_ranges()
+    }
+
     /// Changes on every selection set, also one that lands where the caret already was.
     pub fn selection_generation(&self) -> u64 {
         self.buf.selection_generation()
-    }
-
-    pub fn is_live_format(&self) -> bool {
-        self.live_format
     }
 
     /// The style ranges over the text.
@@ -539,6 +545,11 @@ impl TextInput {
     }
 
     #[doc(hidden)]
+    pub fn layout_writes_for_test(&self) -> usize {
+        self.layout_writes
+    }
+
+    #[doc(hidden)]
     pub fn renders_for_test(&self) -> usize {
         self.renders
     }
@@ -592,10 +603,6 @@ impl TextInput {
     /// [`Self::text`] for the host, but never reaches the clipboard or the IME.
     pub fn set_masked(&mut self, on: bool) {
         self.masked = on;
-    }
-
-    pub fn is_masked(&self) -> bool {
-        self.masked
     }
 
     /// Keeps the text on one line: newlines in pasted or committed text become spaces.

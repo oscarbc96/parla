@@ -11,6 +11,8 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, div,
 };
 
+use crate::common::assert_no_frames;
+
 struct Host {
     dots: Option<Entity<TypingDots>>,
     renders: Rc<Cell<usize>>,
@@ -75,6 +77,7 @@ fn no_frames_once_the_dots_are_removed(cx: &mut TestAppContext) {
     assert_eq!(count(&dots, vcx), d);
     assert_eq!(host_renders.get(), r);
     assert!(vcx.debug_bounds("typing-dots").is_none());
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -86,6 +89,7 @@ fn reduced_motion_draws_still_dots(cx: &mut TestAppContext) {
     vcx.executor().advance_clock(Duration::from_secs(2));
     vcx.run_until_parked();
     assert_eq!(count(&dots, vcx), d, "no frames");
+    assert_no_frames(vcx);
 }
 
 #[gpui::test]
@@ -97,4 +101,5 @@ fn frozen_motion_draws_still_dots(cx: &mut TestAppContext) {
     vcx.executor().advance_clock(Duration::from_secs(2));
     vcx.run_until_parked();
     assert_eq!(count(&dots, vcx), d, "no frames");
+    assert_no_frames(vcx);
 }

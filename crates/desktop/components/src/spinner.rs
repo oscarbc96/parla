@@ -119,7 +119,7 @@ impl RenderOnce for Spinner {
         let icon = Icon::new(IconName::Loader).size(size).color(color);
         // Parla's motion setting (the OS's reduce motion, or a frozen
         // harness) draws a still glyph and schedules no frames.
-        let glyph = if crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion() {
+        let glyph = if crate::motion::still(cx) {
             icon.into_any_element()
         } else {
             icon.with_animation(

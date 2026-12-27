@@ -14,10 +14,24 @@ Parla Server compilat amb la funció `web-client` serveix l'app a `/app/`, per
 exemple `https://chat.example.org/app/`. També funciona darrere d'un servidor
 intermediari invers que serveixi el servidor sota una ruta com `/parla/`. Clar
 o fosc segueix el navegador.
+Mentre l'app es carrega, la pàgina fa servir els colors de fons, text i accent de l'últim tema que va mostrar en aquest navegador; la primera visita fa servir el tema inclòs. Si el tema segueix el sistema i el navegador ha canviat entre clar i fosc des de llavors, es mostra el tema inclòs.
 
 Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
 des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
 segures), la pàgina ho indica en lloc de carregar.
+
+Si el servidor s'actualitza amb una pestanya oberta, Parla ho detecta quan torna
+la connexió i ofereix **Recarrega** en un avís. Fins que no recarreguis, la
+pestanya continua executant la versió anterior. **Recarrega** desa primer el que
+hi ha escrit al quadre de missatges de la conversa oberta, i no recarrega si no
+pot. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
+compta com a text sense enviar: els esborranys es proven de desar una altra
+vegada. Si desar triga més d'uns segons, Parla avisa igual. Una recàrrega no conserva aquest text, una resposta sense enviar en un
+fil, un missatge que estàs editant ni els fitxers adjuntats: Parla ho avisa i
+ofereix **Recarrega igualment** o **Continua aquí**. En una finestra que no desa
+res al dispositiu, això val per a qualsevol missatge sense enviar. No s'ofereix
+recarregar mentre entres o ets en una trucada; l'avís arriba quan s'acaba.
+Recarregar amb el botó del navegador se salta tot això.
 
 ## Inicia la sessió
 
@@ -147,7 +161,7 @@ Si aquesta baixada falla, o el navegador no té el que necessita una trucada
 de trucada del mateix proveïdor si en té. Si no en té, la barra de trucada diu
 que no s'ha pogut iniciar. Si el navegador rebutja el micròfon o la càmera, ell
 queda apagat i la trucada continua. Administradors del servidor: mira
-[Trucades](/parla/docs/server/calls/) per als orígens que ha d'assolir un navegador.
+[Trucades](/docs/server/calls/) per als orígens que ha d'assolir un navegador.
 
 ### Seminaris web i enllaços de convidat
 
@@ -168,6 +182,8 @@ trucada diu quan l'enllaç és a punt o copiat. Continua dient copiat fins que
 acaba la trucada, i pots triar el botó una altra vegada per copiar de nou. Si el
 servidor ho rebutja, la trucada continua. Sense seminaris web al servidor
 no apareix Inicia un seminari web.
+
+La pàgina de convidat fa servir els colors de Parla Light o Parla Dark, segons el navegador del convidat, igual que les pàgines d'inici de sessió del servidor. Qui administra el servidor no els pot canviar. La trucada en si sempre és fosca.
 
 ## En aquest dispositiu
 

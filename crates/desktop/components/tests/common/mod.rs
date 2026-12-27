@@ -94,3 +94,25 @@ pub fn a11y_buttons(vcx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
         })
         .collect()
 }
+
+/// How many animation frames the window asks for now: the frame a real
+/// platform would have delivered runs, the window is drawn again from scratch
+/// and the next-frame requests are counted. A stepped animation (spinner,
+/// typing dots) wakes on a timer instead, so count its renders for those.
+pub fn frames_requested(vcx: &mut gpui::VisualTestContext) -> usize {
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    vcx.update(|w, cx| w.simulate_next_frame(cx))
+}
+
+/// Asserts the window asks for no more animation frames.
+pub fn assert_no_frames(vcx: &mut gpui::VisualTestContext) {
+    assert_eq!(frames_requested(vcx), 0, "frames still requested");
+}
