@@ -67,6 +67,10 @@ the list was created through `lists.create` and filled with
 | `vote`, `attachment`, `message`, `canvas` | none | accepted by `lists.create`; no values captured (empty cells), payload keys not observed |
 
 Colors seen on select choices: `red`, `green`, `blue`, `yellow`.
+
+Parla maps `green` to success, `yellow` and `orange` to warning, `red` to danger
+and `blue` to info; any other colour is neutral. A `todo_due_date` column is
+overdue when its date has passed and the row's `todo_completed` box is not checked.
 `lists.create` rejected `timestamp`, `duration`, `updated_by` and
 `time_tracking` as column types (`invalid_arguments`, "must be a valid enum
 value"). `lists.records.create` takes `list_id` and `initial_fields[]`, each
@@ -78,7 +82,8 @@ token. Note: the redactor rewrites phone values and select labels, and a
 
 ### files.info for a list
 
-Common file fields (see [files](files.md)) plus `last_editor`,
+Common file fields (see [files](files.md); `channels` and `groups` name where the
+list is shared, and Parla shows the first one the user knows in the window header) plus `last_editor`,
 `list_csv_download_url`, `list_limits` (same keys as `limits`) and
 `list_metadata`:
 

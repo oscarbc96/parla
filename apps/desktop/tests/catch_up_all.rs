@@ -244,7 +244,7 @@ fn window<'a>(cx: &'a mut TestAppContext, e: &Env) -> View<'a> {
 
 fn data(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> CatchUpAllData {
     view.read_with(cx, |v, cx| {
-        v.catch_up_all_view()
+        v.catch_up_all_view(cx)
             .expect("the catch-up is open")
             .read(cx)
             .data()
@@ -270,7 +270,7 @@ fn wait(
     let v = view.clone();
     settle_visual_until(cx, |cx| {
         v.read_with(cx, |v, cx| {
-            v.catch_up_all_view()
+            v.catch_up_all_view(cx)
                 .is_some_and(|c| done(c.read(cx).data()))
         })
     });
@@ -337,7 +337,7 @@ async fn the_period_picks_which_messages_are_read(cx: &mut TestAppContext) {
     let d = open_until(&view, cx, ready);
     assert_eq!(d.period, CatchUpPeriod::Day);
     assert!(fake.summaries().iter().all(|s| !s.contains("old plan")));
-    let v = view.read_with(cx, |v, _| v.catch_up_all_view().cloned().unwrap());
+    let v = view.read_with(cx, |v, cx| v.catch_up_all_view(cx).cloned().unwrap());
     let before = fake.requests().len();
     v.update(cx, |v, cx| v.set_period(CatchUpPeriod::Week, cx));
     let d = wait(&view, cx, |d| {
@@ -387,7 +387,7 @@ async fn closing_cancels_the_request_in_flight(cx: &mut TestAppContext) {
     cx.dispatch_action(CatchUpAll);
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |v, _| v.catch_up_all_view().is_none()),
+        view.read_with(cx, |v, cx| v.catch_up_all_view(cx).is_none()),
         "asking again closes it"
     );
     assert_eq!(
@@ -417,7 +417,7 @@ async fn a_failing_server_shows_the_card(cx: &mut TestAppContext) {
     assert_eq!(fake.requests().len(), 1, "stops at the first failure");
     // Regenerate once the server answers.
     *fake.mode.lock().unwrap() = Mode::Answer;
-    let v = view.read_with(cx, |v, _| v.catch_up_all_view().cloned().unwrap());
+    let v = view.read_with(cx, |v, cx| v.catch_up_all_view(cx).cloned().unwrap());
     v.update(cx, |v, cx| v.regenerate(cx));
     wait(&view, cx, ready);
 }

@@ -1,10 +1,11 @@
 //! Reactions of the same time are ordered by byte on both back ends, whatever
 //! the locale of a PostgreSQL database says: the entries by emoji and the
-//! people by id, which also decides who is among the first 20.
+//! people by id, which also decides who is among the first 20. History, the
+//! live `reaction_changed` frame and the list of reactors agree.
 
 use std::sync::Arc;
 
-use protocol::{ConversationKind, CreateConversation, HistoryQuery, PostMessage};
+use protocol::{ConversationKind, CreateConversation, Event, HistoryQuery, PostMessage, Reaction};
 use server_store::{OpenOptions, SqlStorage, Storage};
 
 use test_support as common;
@@ -16,7 +17,7 @@ const EMOJI: [&str; 2] = [":a2:", ":a_1:"];
 
 /// Posts a message and reacts to it with `insert`, which writes rows with
 /// ids of the test's choosing and one time for all of them.
-fn check(s: &dyn Storage, insert: &mut dyn FnMut(&str, i64, &str, &str)) {
+fn check(s: &SqlStorage, insert: &mut dyn FnMut(&str, i64, &str, &str)) {
     s.create_org("Acme").unwrap();
     let ws = s.create_workspace("Main").unwrap().id;
     let alice = s.create_user(common::new_user("alice")).unwrap().id;
@@ -41,6 +42,12 @@ fn check(s: &dyn Storage, insert: &mut dyn FnMut(&str, i64, &str, &str)) {
             .ts
     };
     let (small, big) = (post("small"), post("big"));
+    // One `reaction_changed` event per entry; frames are built from the rows
+    // as they are when read, so they show the reactions inserted below.
+    for (ts, emoji) in [(small, EMOJI[0]), (small, EMOJI[1]), (big, EMOJI[0])] {
+        s.add_reaction(&ws, &alice, &conv, ts, emoji).unwrap();
+        s.remove_reaction(&ws, &alice, &conv, ts, emoji).unwrap();
+    }
     // Inserted backwards, so no order comes from the insertion.
     for emoji in EMOJI.iter().rev() {
         for user in USERS.iter().rev() {
@@ -74,6 +81,57 @@ fn check(s: &dyn Storage, insert: &mut dyn FnMut(&str, i64, &str, &str)) {
     assert_eq!(got, want);
     assert_eq!(of(big)[0].users, many[..20]);
     assert_eq!(of(big)[0].count, 21);
+
+    let events = s.events_raw(&ws, 0, 1000).unwrap();
+    let live: Vec<(u64, Reaction)> = s
+        .frames(&ws, &alice, &events)
+        .unwrap()
+        .into_iter()
+        .filter_map(|f| match f.event {
+            Event::ReactionChanged { ts, reaction, .. } => Some((ts, reaction)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(live.len(), 6);
+    for (ts, frame) in live {
+        let history = of(ts)
+            .iter()
+            .find(|r| r.emoji == frame.emoji)
+            .expect("the entry");
+        assert_eq!(&frame, history);
+    }
+
+    // Pages small enough that the cursor falls between tied ids.
+    let listed = |ts, emoji: &str, limit| {
+        let mut users = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = s
+                .list_reactors(
+                    &ws,
+                    &alice,
+                    &conv,
+                    ts,
+                    emoji,
+                    cursor.as_deref(),
+                    Some(limit),
+                )
+                .unwrap();
+            users.extend(page.items.into_iter().map(|r| r.user));
+            // A cursor that does not advance must fail, not loop.
+            assert!(users.len() <= many.len(), "{users:?}");
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                return users;
+            }
+        }
+    };
+    for emoji in EMOJI {
+        assert_eq!(listed(small, emoji, 1), USERS);
+    }
+    for limit in [1, 20, 50] {
+        assert_eq!(listed(big, EMOJI[0], limit), many);
+    }
 }
 
 #[test]

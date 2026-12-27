@@ -11,3 +11,4 @@ mod metrics;
 mod reload;
 mod theme_accents;
 mod themes;
+mod typography;

@@ -19,6 +19,7 @@ crates/desktop/components/src/audit_log.rs 6
 crates/desktop/components/src/bookmarks_bar.rs 1
 crates/desktop/components/src/call_bar.rs 3
 crates/desktop/components/src/call_mini.rs 1
+crates/desktop/components/src/call_pill.rs 1
 crates/desktop/components/src/catch_up.rs 1
 crates/desktop/components/src/channel_admin.rs 4
 crates/desktop/components/src/channel_details.rs 1
@@ -26,6 +27,7 @@ crates/desktop/components/src/composer.rs 7
 crates/desktop/components/src/composer/recorder.rs 3
 crates/desktop/components/src/confirm_write.rs 1
 crates/desktop/components/src/gif_picker/picker.rs 3
+crates/desktop/components/src/list_view.rs 3
 crates/desktop/components/src/load_state.rs 1
 crates/desktop/components/src/message_row.rs 2
 crates/desktop/components/src/plugin_header.rs 3

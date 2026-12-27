@@ -1261,3 +1261,24 @@ fn marking_an_own_message_unread_keeps_it_unread() {
     );
     assert!(s.conversations[&cid("c1")].unread);
 }
+
+/// The counts were asked for before a live post and answer after it: they
+/// cannot say that post is read, unless their marker reaches it.
+#[test]
+fn a_snapshot_older_than_a_live_post_keeps_it_unread() {
+    let mut d = conv("d1", "ann");
+    d.kind = ConversationKind::Direct;
+    let mut s = state_with(vec![d]);
+    post(&mut s, msg("d1", "9.000000", "yo"));
+    let mut k = counts("d1", "5.000000", "5.000000", false, 0);
+    reduce(&mut s, Input::CountsLoaded(vec![k.clone()]));
+    let c = &s.conversations[&cid("d1")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+    // Read elsewhere: the marker covers the post.
+    k.last_read = Some(ts("9.000000"));
+    reduce(&mut s, Input::CountsLoaded(vec![k]));
+    let c = &s.conversations[&cid("d1")];
+    assert!(!c.unread);
+    assert_eq!(c.mentions, 0);
+}

@@ -57,6 +57,7 @@ call-video-unavailable = No se ha podido activar la cámara
 call-screen-unavailable = No se ha podido compartir la pantalla
 call-video-permission = Parla no puede usar la cámara: permítelo en Ajustes del Sistema, Privacidad y seguridad, Cámara
 call-screen-permission = Parla no puede grabar la pantalla: permítelo en Ajustes del Sistema, Privacidad y seguridad, Grabación de pantalla, y reinicia Parla
+call-screen-own-windows = No se comparte nada: Windows no ha podido ocultar las ventanas de Parla. Para compartir igualmente, desactiva Ocultar las ventanas de Parla al compartir
 action-call-toggle-mute = Silenciar o activar el micrófono
 action-call-leave = Salir de la llamada
 action-call-show-window = Mostrar la ventana de la llamada

@@ -156,8 +156,8 @@ impl Render for ListViewer {
         .child(
             div()
                 .debug_selector(|| "list-viewer-title".into())
-                .text_size(m::FONT_SIZE_SM)
-                .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                .text_size(m::font_size_sm())
+                .font_weight(m::font_weight_semibold())
                 .truncate()
                 .child(title),
         );

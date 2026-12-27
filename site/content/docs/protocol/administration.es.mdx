@@ -254,7 +254,10 @@ Cada clave de `policies.can` de [§7.2](/es/docs/protocol/workspace/#bootstrap) 
 comparado con el nivel de su permiso (más los fijos `post`, `upload`, `delete_any`,
 `manage_workspace` y `edit_own`). Para `create_webhooks`, `manage_user_groups` y
 `set_conversation_retention`, un administrador cuyo token no tiene el ámbito `admin`
-cuenta como un miembro, así que la clave dice lo que hará la llamada. Un cambio en
+cuenta como un miembro, así que la clave dice lo que hará la llamada. Un token
+personal o de aplicación sin el ámbito `admin` recibe además `false` en
+`invite_workspace` y `manage_workspace`; a una sesión iniciada se le dice lo que
+permite el rol. Un cambio en
 una regla envía `policies_changed` a cada miembro, con las políticas de ese miembro
 tal como las ve el token de la conexión. Cada ruta aplica su política:
 `403 forbidden` con `detail.policy` nombrando la clave (`edit_own` y `delete_own`

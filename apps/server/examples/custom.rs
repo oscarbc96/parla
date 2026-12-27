@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! PARLA_SERVER_DEV_TOKENS=alice=tok-alice,bob=tok-bob cargo run -p parla_server --example custom
-//! curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8085/v1/ext/hello/whoami
+//! curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8085/v1/ext/com.example.hello/whoami
 //! ```
 //!
 //! A real program depends on `parla_server` and `parla_server_ext`, implements
@@ -45,12 +45,12 @@ impl MessageHook for RejectWord {
     }
 }
 
-/// One route under `/v1/ext/hello`, behind the normal bearer token check.
+/// One route under `/v1/ext/com.example.hello`, behind the normal bearer token check.
 struct Hello;
 
 impl RouterExt for Hello {
     fn name(&self) -> &str {
-        "hello"
+        "com.example.hello"
     }
 
     fn router(&self) -> Router {

@@ -10,6 +10,7 @@ import com.justparla.parla.core.FirstSyncPhase
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SendOutcome
+import com.justparla.parla.core.ConversationHeader
 import com.justparla.parla.core.SessionFailure
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
@@ -76,6 +77,7 @@ class FirstSyncControllerTest {
         override fun send(request: ComposerRequest, text: String, broadcast: Boolean): SendOutcome = error("unused")
         override fun retrySend(clientId: String) {}
         override fun discardSend(clientId: String) {}
+        override fun header(conversation: String): ConversationHeader? = null
         override fun timeline(request: TimelineRequest): TimelineView = error("unused")
         override fun nextUnread(request: SidebarRequest): String? = error("unused")
         override fun prevUnread(request: SidebarRequest): String? = error("unused")

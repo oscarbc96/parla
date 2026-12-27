@@ -190,6 +190,16 @@ fn changed(
     )
 }
 
+// `COLLATE BINARY`: ids of the same time compare by byte on both back ends,
+// as in history. The page cursor compares as the sort does.
+pub(crate) const ENTRY_USERS_SQL: &str = "SELECT user FROM reactions
+     WHERE conversation = ?1 AND ts = ?2 AND emoji = ?3
+     ORDER BY created, user COLLATE BINARY LIMIT 20";
+pub(crate) const REACTORS_SQL: &str = "SELECT user, created FROM reactions
+     WHERE conversation = ?1 AND ts = ?2 AND emoji = ?3
+       AND (created, user COLLATE BINARY) > (?4, ?5)
+     ORDER BY created, user COLLATE BINARY LIMIT ?6";
+
 /// The whole entry for `emoji` on a message as `viewer` sees it; `count` 0
 /// when nobody reacts with it any more.
 pub(crate) fn entry(
@@ -205,10 +215,7 @@ pub(crate) fn entry(
         params![conv, i(ts), emoji, viewer],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let mut st = conn.prepare_cached(
-        "SELECT user FROM reactions WHERE conversation = ?1 AND ts = ?2 AND emoji = ?3
-         ORDER BY created, user LIMIT 20",
-    )?;
+    let mut st = conn.prepare_cached(ENTRY_USERS_SQL)?;
     let users = st
         .query_map(params![conv, i(ts), emoji], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;
@@ -242,11 +249,7 @@ pub(crate) fn list_reactors(
             (a.parse().map_err(|_| cursor_bad())?, u.to_owned())
         }
     };
-    let mut st = conn.prepare_cached(
-        "SELECT user, created FROM reactions
-         WHERE conversation = ?1 AND ts = ?2 AND emoji = ?3 AND (created, user) > (?4, ?5)
-         ORDER BY created, user LIMIT ?6",
-    )?;
+    let mut st = conn.prepare_cached(REACTORS_SQL)?;
     let rows: Vec<(String, i64)> = st
         .query_map(
             params![conv, i(ts), emoji, at, after, (limit + 1) as i64],

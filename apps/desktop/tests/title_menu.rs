@@ -187,7 +187,7 @@ async fn entries_run_the_existing_handlers(cx: &mut TestAppContext) {
     open_menu(&view, cx);
     let sel = entry(&view, cx, "View channel details");
     click(cx, sel);
-    assert!(view.read_with(cx, |v, _| v.details_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.details_panel(cx).is_some()));
 
     open_menu(&view, cx);
     let sel = entry(&view, cx, "Copy link");
@@ -222,7 +222,7 @@ async fn view_profile_opens_the_peers_profile(cx: &mut TestAppContext) {
     open_menu(&view, cx);
     let sel = entry(&view, cx, "View profile");
     click(cx, sel);
-    assert!(view.read_with(cx, |v, _| v.profile_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.profile_panel(cx).is_some()));
 }
 
 /// A press on the title while its menu is open closes the menu; the next one
@@ -311,7 +311,7 @@ async fn a_picked_menu_fades_out_and_goes(cx: &mut TestAppContext) {
     settle(cx);
     assert!(cx.debug_bounds("notify-menu").is_none(), "gone");
     cx.update(|window, cx| {
-        let composer = view.read(cx).composer().expect("composer").clone();
+        let composer = view.read(cx).composer(cx).expect("composer").clone();
         assert!(composer.read(cx).focus_handle(cx).is_focused(window));
     });
     cx.update(|w, cx| {

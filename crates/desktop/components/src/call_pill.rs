@@ -26,7 +26,8 @@ use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
     DevicePanel, DeviceRow, MuteControl, VideoButton, call_bar_layout, call_mark_ground,
-    danger_hover, danger_soft_hover, device_row, muted_ground, speaking_ring, until_next_second,
+    danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground, speaking_ring,
+    until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -146,6 +147,21 @@ impl PillFit {
     }
 }
 
+/// The pill's height: its label's line and the border, when they outgrow the
+/// design's.
+fn pill_height() -> Pixels {
+    metrics::ruled_rows(
+        metrics::LAYOUT_CALL_PILL_HEIGHT,
+        &[metrics::font_size_xs()],
+        2,
+    )
+}
+
+/// A person's row in the panel, which grows with the name's line.
+fn person_row_height() -> Pixels {
+    metrics::text_rows(metrics::LAYOUT_CALL_PILL_ROW, &[metrics::font_size_sm()])
+}
+
 /// The bottom of a pill centred in its row at the window's top, until a paint
 /// tells the real one.
 fn resting_bottom() -> Pixels {
@@ -153,7 +169,7 @@ fn resting_bottom() -> Pixels {
         CallPillPlace::Titlebar => metrics::LAYOUT_TITLEBAR,
         CallPillPlace::Header => metrics::LAYOUT_HEADER,
     };
-    ((row + metrics::LAYOUT_CALL_PILL_HEIGHT) / 2.0).ceil()
+    ((row + pill_height()) / 2.0).ceil()
 }
 
 /// The rows of each group of the picker: microphones, speakers, cameras.
@@ -351,7 +367,15 @@ impl CallPill {
             None if self.model.phase == CallBarPhase::Live => self.count(cx),
             None => v.status,
         };
+        let status = self.lost().fold(status, |status, why| {
+            format!("{status}, {}", why.trim_end_matches('.'))
+        });
         t!(l, "call-pill-label", title = v.title, status = status).into_owned()
+    }
+
+    /// Why the microphone and the speaker are lost, for those that are.
+    fn lost(&self) -> impl Iterator<Item = &SharedString> {
+        self.model.mic_lost.iter().chain(&self.model.speaker_lost)
     }
 
     fn count(&self, cx: &App) -> String {
@@ -382,8 +406,8 @@ impl CallPill {
         let max = self.people_scroll.max_offset().y;
         let mut offset = self.people_scroll.offset();
         offset.y = match key {
-            "up" => offset.y + metrics::LAYOUT_CALL_PILL_ROW,
-            "down" => offset.y - metrics::LAYOUT_CALL_PILL_ROW,
+            "up" => offset.y + person_row_height(),
+            "down" => offset.y - person_row_height(),
             "home" => gpui::Pixels::ZERO,
             "end" => -max,
             _ => return false,
@@ -431,11 +455,11 @@ impl CallPill {
         };
         // A group is its heading, then its rows.
         let below = counts[group] - 1 - i;
-        let bottom = b.bottom() - metrics::LAYOUT_MENU_ROW * below as f32;
+        let bottom = b.bottom() - device_row_height() * below as f32;
         let top = if i == 0 {
             b.top()
         } else {
-            bottom - metrics::LAYOUT_MENU_ROW
+            bottom - device_row_height()
         };
         let (view, mut offset) = (list.bounds(), list.offset());
         if top + offset.y < view.top() {
@@ -471,7 +495,9 @@ impl CallPill {
         let tokens = parla_tokens(theme);
         let error = theme.status().error;
         let l = i18n::Translate::localizer(&**cx);
-        let scrolls = self.model.people.len() + usize::from(self.me.is_some()) > PANEL_ROWS;
+        // The lines of a lost device take height from the list too.
+        let scrolls = self.model.people.len() + usize::from(self.me.is_some()) > PANEL_ROWS
+            || self.lost().next().is_some();
         let you: SharedString = t!(l, "call-pill-you").into_owned().into();
         let mut list = div()
             .id("call-pill-people")
@@ -480,7 +506,7 @@ impl CallPill {
             .aria_label(t!(l, "call-pill-people").into_owned())
             .flex()
             .flex_col()
-            .max_h(metrics::LAYOUT_CALL_PILL_ROW * PANEL_ROWS as f32)
+            .max_h(person_row_height() * PANEL_ROWS as f32)
             .overflow_y_scroll()
             .track_scroll(&self.people_scroll)
             // The keyboard reaches the people under the fold.
@@ -495,14 +521,19 @@ impl CallPill {
                         }
                     }))
             });
+        // A lost microphone shows this user muted, as the button does.
         let rows = self
             .model
             .people
             .iter()
-            .map(|p| (p, p.name.clone()))
-            .chain(self.me.iter().map(|p| (p, you.clone())));
-        for (i, (p, name)) in rows.enumerate() {
-            let state = if p.muted {
+            .map(|p| (p, p.name.clone(), p.muted))
+            .chain(
+                self.me
+                    .iter()
+                    .map(|p| (p, you.clone(), p.muted || self.model.mic_lost.is_some())),
+            );
+        for (i, (p, name, muted)) in rows.enumerate() {
+            let state = if muted {
                 Some((t!(l, "call-pill-muted").into_owned(), error))
             } else if p.speaking {
                 Some((t!(l, "call-pill-speaking").into_owned(), colors.text_muted))
@@ -522,8 +553,8 @@ impl CallPill {
                     .flex_none()
                     .items_center()
                     .gap(metrics::SPACE_4)
-                    .h(metrics::LAYOUT_CALL_PILL_ROW)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .h(person_row_height())
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     // The speaker's ring, a gap off the avatar; the word beside
                     // it says it too.
@@ -553,7 +584,7 @@ impl CallPill {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .font_weight(metrics::font_weight_semibold())
                             .child(name),
                     )
                     .children(state.map(|(text, color)| {
@@ -562,9 +593,9 @@ impl CallPill {
                             .flex_none()
                             .items_center()
                             .gap(metrics::SPACE_2)
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(color)
-                            .when(p.muted, |d| {
+                            .when(muted, |d| {
                                 d.child(
                                     Icon::new(IconName::MicOff)
                                         .size(metrics::ICON_SIZE_SM)
@@ -588,8 +619,8 @@ impl CallPill {
                 .flex_none()
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -729,16 +760,17 @@ impl CallPill {
             .flex_none()
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
+            let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
             row = row.child(control(
                 "call-pill-panel-mute",
-                if *muted {
+                if muted {
                     IconName::MicOff
                 } else {
                     IconName::Mic
                 },
-                label.clone(),
+                label,
                 None,
-                *muted,
+                muted,
                 CallBarEvent::ToggleMute,
                 false,
             ));
@@ -834,15 +866,15 @@ impl CallPill {
                         div()
                             .debug_selector(|| "call-pill-title".to_string())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_LG)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_lg())
+                            .font_weight(metrics::font_weight_bold())
                             .child(v.title.clone()),
                     )
                     .child(
                         div()
                             .debug_selector(|| "call-pill-status".to_string())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .font_features(self.tabular.clone())
                             .child(status),
@@ -872,8 +904,35 @@ impl CallPill {
             .map(|(_, text)| (text.to_string(), error))
             .or(match &v.mute {
                 MuteControl::InCallWindow(text) => Some((text.clone(), colors.text_muted)),
-                MuteControl::Button { .. } => None,
+                MuteControl::Button { .. } | MuteControl::Hidden => None,
             });
+        // What is lost, written out: the panel may cover the toast that said so.
+        let lost = [
+            ("call-pill-mic-lost", IconName::MicOff, &self.model.mic_lost),
+            (
+                "call-pill-speaker-lost",
+                IconName::Alert,
+                &self.model.speaker_lost,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(id, icon, why)| why.clone().map(|why| (id, icon, why)))
+        .map(|(id, icon, why)| {
+            div()
+                .debug_selector(move || id.to_string())
+                .flex()
+                .flex_none()
+                .items_start()
+                .gap(metrics::SPACE_3)
+                .text_size(metrics::font_size_xs())
+                .text_color(error)
+                .child(
+                    div()
+                        .flex_none()
+                        .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(error)),
+                )
+                .child(div().flex_1().min_w_0().child(why))
+        });
         let leave_label = t!(l, "call-bar-leave").into_owned();
         let leave = v.controls.then(|| {
             on_activate(
@@ -886,13 +945,16 @@ impl CallPill {
                     .gap(metrics::SPACE_3)
                     .flex_none()
                     .w_full()
-                    .h(metrics::LAYOUT_CALL_PILL_CONTROL)
+                    .h(metrics::text_rows(
+                        metrics::LAYOUT_CALL_PILL_CONTROL,
+                        &[metrics::font_size_sm()],
+                    ))
                     .rounded(metrics::RADIUS_FLOATING)
                     .bg(error)
                     .hover(move |s| s.bg(danger_hover(error)))
                     .text_color(tokens.danger_text)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -929,15 +991,16 @@ impl CallPill {
             .map(floating)
             .text_color(colors.text)
             // Not the pill's semibold.
-            .font_weight(metrics::FONT_WEIGHT_REGULAR)
+            .font_weight(metrics::font_weight_regular())
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.set_open(false, cx)))
             .child(head)
             .children(middle)
+            .children(lost)
             .children(note.map(|(text, color)| {
                 div()
                     .debug_selector(|| "call-pill-note".to_string())
                     .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(color)
                     .child(text)
             }))
@@ -945,6 +1008,19 @@ impl CallPill {
             .children(leave);
         // Under the pill, right-aligned with it, painted above everything.
         gpui::deferred(div().absolute().top_full().right_0().child(panel)).into_any_element()
+    }
+}
+
+/// The mute control of a lost microphone looks muted, whatever the mute
+/// state, and its name ends with why.
+fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>, cx: &App) -> (String, bool) {
+    match lost {
+        Some(why) => {
+            let l = i18n::Translate::localizer(cx);
+            let name = t!(l, "call-pill-muted-lost", label = label, why = why.as_ref());
+            (name.into_owned(), true)
+        }
+        None => (label.to_string(), muted),
     }
 }
 
@@ -1014,6 +1090,8 @@ impl Render for CallPill {
                 })
         });
         let label = self.label(cx);
+        let why: Vec<&str> = self.lost().map(|why| why.as_ref()).collect();
+        let why = (!why.is_empty()).then(|| SharedString::from(why.join("\n")));
         let main = div()
             .id("call-pill-main")
             .debug_selector(|| "call-pill-main".to_string())
@@ -1025,7 +1103,10 @@ impl Render for CallPill {
             .min_w_0()
             .items_center()
             .gap(metrics::SPACE_4)
-            .h(metrics::LAYOUT_CALL_PILL_BUTTON)
+            .h(metrics::text_rows(
+                metrics::LAYOUT_CALL_PILL_BUTTON,
+                &[metrics::font_size_xs()],
+            ))
             .pl(metrics::SPACE_4)
             .pr(metrics::SPACE_3)
             .rounded(metrics::RADIUS_FULL)
@@ -1036,13 +1117,24 @@ impl Render for CallPill {
             .role(gpui::Role::Button)
             .aria_label(label)
             .aria_expanded(self.open)
-            .child(
-                div()
+            .when_some(why.clone(), |d, why| d.tooltip(tooltip_shared(why)))
+            // A lost device takes the live dot's place: no width to spare in a
+            // narrow title bar.
+            .child(match why {
+                Some(_) => div()
+                    .debug_selector(|| "call-pill-lost".to_string())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::Alert)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(error),
+                    ),
+                None => div()
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
                     .bg(mark),
-            )
+            })
             .child(
                 div()
                     .debug_selector(|| "call-pill-time".to_string())
@@ -1109,7 +1201,8 @@ impl Render for CallPill {
         };
         let mute = match &v.mute {
             MuteControl::Button { label, muted } if v.controls => {
-                let (icon, bg, fg, over, edge) = if *muted {
+                let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref(), cx);
+                let (icon, bg, fg, over, edge) = if muted {
                     (
                         IconName::MicOff,
                         muted_ground(&tokens),
@@ -1130,7 +1223,7 @@ impl Render for CallPill {
                     )
                 };
                 Some(on_activate(
-                    round("call-pill-mute", icon, label.clone(), bg, fg, over, edge),
+                    round("call-pill-mute", icon, label, bg, fg, over, edge),
                     cx,
                     |_, _, cx| cx.emit(CallBarEvent::ToggleMute),
                 ))
@@ -1163,14 +1256,14 @@ impl Render for CallPill {
             .min_w_0()
             .items_center()
             .gap(metrics::SPACE_2)
-            .h(metrics::LAYOUT_CALL_PILL_HEIGHT)
+            .h(pill_height())
             .px(metrics::SPACE_1)
             .rounded(metrics::RADIUS_FULL)
             .border_1()
             .border_color(call_mark_ground(mark))
             .bg(call_mark_ground(mark))
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(text)
             // The ground around it may drag the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

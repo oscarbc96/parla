@@ -3,7 +3,7 @@
 use crate::truncate::Ellipsize as _;
 use gpui::{AnyElement, App, SharedString, div, prelude::*};
 use themes::ActiveTheme;
-use themes::metrics::{FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_MEDIUM, SPACE_5, SPACE_9};
+use themes::metrics::{SPACE_5, SPACE_9, font_size_md, font_size_xs, font_weight_medium};
 
 use crate::emoji_picker::fuzzy_score;
 use crate::picker::{Picker, PickerDelegate};
@@ -111,12 +111,15 @@ impl PickerDelegate for CommandDelegate {
             .justify_between()
             .gap(SPACE_5)
             .w_full()
-            .h(SPACE_9)
+            .h(themes::metrics::text_rows(
+                SPACE_9,
+                &[themes::metrics::font_size_md()],
+            ))
             .child(
                 div()
                     .debug_selector(move || format!("command-title-{i}"))
-                    .text_size(FONT_SIZE_MD)
-                    .font_weight(FONT_WEIGHT_MEDIUM)
+                    .text_size(font_size_md())
+                    .font_weight(font_weight_medium())
                     .flex_1()
                     .ellipsize()
                     .child(it.title.clone()),
@@ -125,7 +128,7 @@ impl PickerDelegate for CommandDelegate {
             row = row.child(
                 div()
                     .flex_none()
-                    .text_size(FONT_SIZE_XS)
+                    .text_size(font_size_xs())
                     .text_color(colors.text_muted)
                     .child(binding.clone()),
             );
