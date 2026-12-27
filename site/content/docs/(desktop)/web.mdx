@@ -24,8 +24,10 @@ page says so instead of loading.
 
 If the server is updated while a tab is open, Parla notices when the connection
 comes back and offers **Reload** in a notice. Until you reload, the tab keeps
-running the old version. **Reload** first saves what is written in the open
-conversation's message box, and does not reload if that fails. A draft or
+running the old version. **Reload** first saves what you changed in the open
+conversation's message box, and does not reload if that fails. A message box you
+did not change is not saved again, so a newer draft saved in another tab stays.
+If you changed the draft in both tabs, the one saved last is kept. A draft or
 unsent message that could not be saved earlier counts as unsent text: drafts are
 tried once more first. If saving takes more than a few seconds, Parla warns the
 same way. A reload does not keep that text, a reply you have not
@@ -71,6 +73,15 @@ conversation see that you are typing (at most one signal every few seconds), and
 you see who is typing there. The people shown in the channel list and the
 conversation you have open get a presence dot, active or away. All of this
 depends on what your server supports; what it does not support is left out.
+
+Select a section header in the channel list to fold it; it stays folded in this
+browser. **Show more** lists the rest of your direct messages. **New message**
+and the **+** of Channels and of Direct messages open the quick switcher: the
+first on everything, the Channels one on your channels, the other on your direct
+messages and the people you can write to. **Mark unread**, in a message's menu,
+moves the read marker back to that message, and a link to a channel opens it.
+In the browser the workspace name and the conversation rows have no menu yet,
+mentions of people and of user groups are not links, and there is no **Open in new window**.
 
 ## Files
 

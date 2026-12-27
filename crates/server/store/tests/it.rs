@@ -1,5 +1,6 @@
 //! The integration tests of the storage layer: one binary, one module per file.
 
+mod account_records;
 mod actions;
 mod pg_writes;
 mod reaction_order;

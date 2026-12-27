@@ -529,3 +529,41 @@ fn a_waiting_reload_does_not_stop_later_writes(cx: &mut TestAppContext) {
     let kept = futures::executor::block_on(s.store.outbox(&ws)).unwrap();
     assert_eq!(kept.len(), 1);
 }
+
+/// Another tab of the same workspace saves a newer draft of `c1`.
+fn another_tab_saves(store: &GateStore, text: &str) {
+    let ws = WorkspaceKey::new("fake", "w1");
+    let key = domain::DraftKey {
+        conversation: cid("c1"),
+        thread: None,
+    };
+    let body = Some(domain::ComposedText::plain(text));
+    futures::executor::block_on(store.draft_put(&ws, key, body, i64::MAX)).unwrap();
+}
+
+#[gpui::test]
+fn reload_keeps_a_newer_draft_another_tab_saved(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    type_draft(&s.shell, s.cx, "older");
+    open(&s.shell, s.cx, "c2");
+    open(&s.shell, s.cx, "c1");
+    another_tab_saves(&s.store, "newer");
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    assert_eq!(stored_drafts(&s.store), ["newer"]);
+    assert_eq!(s.page.reloads.get(), 1);
+}
+
+#[gpui::test]
+fn an_unchanged_draft_whose_write_failed_is_written_on_reload(cx: &mut TestAppContext) {
+    let s = setup(cx, Page::newer(), true);
+    s.store.fail_draft_puts();
+    type_draft(&s.shell, s.cx, "half a thought");
+    open(&s.shell, s.cx, "c2");
+    open(&s.shell, s.cx, "c1");
+    s.store.restore_draft_puts();
+    reconnect(&s.provider, s.cx);
+    click(s.cx, "new-version-reload");
+    assert_eq!(stored_drafts(&s.store), ["half a thought"]);
+    assert_eq!(s.page.reloads.get(), 1);
+}

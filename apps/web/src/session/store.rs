@@ -122,6 +122,7 @@ impl WebSession {
                 .recent_searches(&ws, ::store::RECENT_SEARCH_CAP)
                 .await
                 .unwrap_or_default();
+            let folded = st.sidebar_collapsed(&ws).await;
             this.update(cx, |s, cx| {
                 // Signed out while the store was answering: nothing comes back.
                 if s.closed {
@@ -136,6 +137,10 @@ impl WebSession {
                     Err(e) => log::warn!("could not read the drafts: {e}"),
                 }
                 s.merge_recent_searches(searches);
+                match folded {
+                    Ok(keys) => s.merge_collapsed(&keys),
+                    Err(e) => log::warn!("could not read the collapsed sections: {e}"),
+                }
                 s.drafts_loaded = true;
                 // The open composer may be waiting for its draft.
                 cx.notify();
@@ -143,6 +148,38 @@ impl WebSession {
             .ok();
         })
         .detach();
+    }
+
+    /// Folds or unfolds a sidebar section and keeps the choice.
+    pub(super) fn fold_section(&mut self, section: SidebarSection, cx: &mut Context<Self>) {
+        if !section.collapsible() {
+            return;
+        }
+        let folded = !self.collapsed.remove(&section);
+        if folded {
+            self.collapsed.insert(section);
+        }
+        self.folded_here.insert(section);
+        cx.notify();
+        if self.closed {
+            return;
+        }
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        cx.spawn(async move |_, _| {
+            let key = section.key().to_string();
+            if let Err(e) = st.sidebar_collapsed_put(&ws, key, folded).await {
+                log::warn!("could not keep a collapsed section: {e}");
+            }
+        })
+        .detach();
+    }
+
+    fn merge_collapsed(&mut self, keys: &BTreeSet<String>) {
+        for section in keys.iter().filter_map(|k| SidebarSection::from_key(k)) {
+            if !self.folded_here.contains(&section) {
+                self.collapsed.insert(section);
+            }
+        }
     }
 
     pub(super) fn write_persist(&self, op: domain::PersistOp) {
@@ -215,8 +252,8 @@ impl WebSession {
 
     /// Writes the open composer's draft (`None`: it has nothing to say about
     /// the stored one) and answers, once every write pushed so far settled,
-    /// whether the store took it. Always writes what it is given: an earlier
-    /// write of the same text may have failed.
+    /// whether the store took it. A body unchanged in this tab is written only
+    /// if its last write failed: another tab may have saved a newer one.
     pub(crate) fn save_draft_now(
         &mut self,
         open: Option<(ConversationId, ComposedText)>,
@@ -235,14 +272,18 @@ impl WebSession {
         let open_key = open.as_ref().map(|(key, _)| key.clone());
         let answer = open.and_then(|(key, body)| {
             let body = (!body.text.trim().is_empty()).then_some(body);
-            if body.is_none()
-                && !self.drafts.contains_key(&key)
-                && !self.drafts_touched.contains(&key)
+            let kept = self.drafts.get(&key);
+            let unchanged = kept.map(|(old, _)| old) == body.as_ref();
+            if unchanged
+                && !self
+                    .writer
+                    .failed_drafts(&self.state.workspace)
+                    .contains(&key)
             {
                 return None;
             }
-            let edited = match (&body, self.drafts.get(&key)) {
-                (Some(b), Some((old, at))) if old == b => *at,
+            let edited = match kept {
+                Some((_, at)) if unchanged => *at,
                 _ => components::now_secs(cx),
             };
             self.drafts_touched.insert(key.clone());

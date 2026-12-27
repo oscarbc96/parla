@@ -71,7 +71,7 @@ By surface:
 | Focus rings | Colour is `border.focused`; width and offset are fixed: [Shadows and rings](#shadows-and-rings). |
 | Selection | List rows use `element.selected`. Selected text is the accent at a fixed 30%: `components/text_input/element.rs:1480`. |
 | Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
-| Mobile | No theme file at all: [Mobile](#mobile). |
+| Mobile | Colours of an imported theme file only: [Mobile](#mobile). |
 
 Paths are shortened: `components/` is `crates/desktop/components/src/`,
 `settings_window/`, `app_core/`, `plugin_runtime/`, `calls/`, `media/` and
@@ -320,12 +320,15 @@ server admin cannot set these colours, and for now none is planned.
 
 | Where | What it controls | Proposed token |
 | --- | --- | --- |
-| `apps/ios/ParlaApp/Theme/ParlaTokens.swift` | every iOS colour and size, generated from `parla.tokens.json` by `mise run mobile:tokens` | the desktop keys, read at run time |
-| `apps/android/app/src/main/java/com/justparla/parla/theme/ParlaTokens.kt` | the same for Android | the desktop keys, read at run time |
+| `apps/ios/ParlaApp/Theme/ParlaTokens.swift` | every iOS colour and size, generated from `parla.tokens.json` by `mise run mobile:tokens` | colours: done, over these defaults; sizes: the desktop keys, read at run time |
+| `apps/android/app/src/main/java/com/justparla/parla/theme/ParlaTokens.kt` | the same for Android | as for iOS |
 | `apps/ios/ParlaApp/Assets.xcassets/BrandBackground.colorset`, `apps/android/app/src/main/res/values/colors.xml`, `values-night/colors.xml` | launch screen, drawn by the system before the app runs | none: the system reads it from the package |
 | `parla-logo-intro.json`, `parla-logo-intro-dark.json` in both apps | colours of the logo animation | `logo.*` |
 
-The mobile apps have no theme file: they follow light or dark only.
+The mobile apps import a theme file and apply its colour keys, with the
+desktop's fallbacks, to the Light or Dark theme picked for the system's
+appearance (`crates/mobile/ffi/src/themes.rs`). Keys of other kinds are
+ignored: sizes and type are still fixed there.
 
 ## Exempt lines
 

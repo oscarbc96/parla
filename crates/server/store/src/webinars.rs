@@ -1091,6 +1091,15 @@ impl SqliteStorage {
         self.read(|c| Ok(find(c, call)?.filter(is_webinar).map(|r| r.qa)))
     }
 
+    /// The role of a person in a webinar and the webinar's workspace;
+    /// `None` for a meeting or a call that is gone.
+    pub fn call_webinar_role(&self, call: &str, who: &str) -> Result<Option<(String, String)>> {
+        self.read(|c| match find(c, call)?.filter(is_webinar) {
+            Some(row) => Ok(Some((role_of(c, &row, who)?, row.workspace))),
+            None => Ok(None),
+        })
+    }
+
     /// The role of a person in a call (`panelist` in a meeting).
     pub fn call_role_of(&self, call: &str, who: &str) -> Result<String> {
         self.read(|c| match find(c, call)? {

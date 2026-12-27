@@ -23,8 +23,10 @@ la página lo indica en lugar de cargar.
 Si el servidor se actualiza con una pestaña abierta, Parla lo detecta cuando
 vuelve la conexión y ofrece **Recargar** en un aviso. Hasta que recargues, la
 pestaña sigue ejecutando la versión anterior. **Recargar** guarda primero lo que
-hay escrito en la caja de mensajes de la conversación abierta, y no recarga si
-no puede. Un borrador o un mensaje sin enviar que no se pudo guardar antes
+has cambiado en la caja de mensajes de la conversación abierta, y no recarga si
+no puede. Una caja que no has cambiado no se vuelve a guardar, así que se
+conserva un borrador más reciente guardado en otra pestaña. Si cambiaste el
+borrador en las dos pestañas, queda el último que se guarda. Un borrador o un mensaje sin enviar que no se pudo guardar antes
 cuenta como texto sin enviar: los borradores se intentan guardar otra vez. Si guardar tarda más de unos
 segundos, Parla avisa igual. Una
 recarga no conserva ese texto, una respuesta sin enviar en un hilo, un mensaje
@@ -72,6 +74,16 @@ señal cada pocos segundos), y tú ves quién escribe allí. Las personas de la
 lista de canales y de la conversación que tienes abierta muestran un punto de
 presencia, activa o ausente. Todo esto depende de lo que admita tu servidor; lo
 que no admite se omite.
+
+Selecciona la cabecera de una sección en la lista de canales para plegarla; en
+este navegador sigue plegada. **Mostrar más** muestra el resto de tus mensajes
+directos. **Mensaje nuevo** y el **+** de Canales y de Mensajes directos abren
+el selector rápido: el primero con todo, el de Canales con tus canales y el otro
+con tus mensajes directos y las personas a las que puedes escribir. **Marcar
+como no leído**, en el menú de un mensaje, devuelve la marca de lectura a ese
+mensaje, y un enlace a un canal lo abre. En el navegador, el nombre del espacio
+de trabajo y las filas de conversación aún no tienen menú, las menciones a
+personas y a grupos de usuarios no son enlaces y no existe **Abrir en una ventana nueva**.
 
 ## Archivos
 

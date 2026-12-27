@@ -13,6 +13,7 @@ use protocol::{ErrorCode, Member};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::auth::{ClientIp, account_caller};
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as Body, P, Q, RawJson, SourceIp};
 use crate::auth::tokens::sha256_hex;
@@ -701,21 +702,18 @@ pub async fn accept_invite(
 pub async fn sign_out_member(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P((w, target)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     admin_scope(&auth)?;
-    let (actor, t) = (auth.user().to_owned(), target.clone());
-    let mut ids = st
+    let (by, t) = (account_caller(&auth, ip), target.clone());
+    let ids = st
         .commit(&auth.org, move |s| {
-            sql(s).check_can_act_on(&w, &actor, &t)?;
-            sql(s).web_sessions_delete_user(&t, None)?;
-            let ids = sql(s).revoke_devices_of(&t, None)?;
-            super::auth::with_revoked(s, &t, None, &actor, ids)
+            sql(s).sign_out_account(&by, Some(&w), &t)
         })
         .await?
         .value;
-    ids.dedup();
     super::auth::close_devices(&st, &auth.org.org_id, &ids);
     st.auth.log(
         "member_signed_out",
@@ -728,23 +726,18 @@ pub async fn sign_out_member(
 pub async fn force_password_reset(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P((w, target)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     admin_scope(&auth)?;
-    let (actor, t) = (auth.user().to_owned(), target.clone());
+    let (by, t) = (account_caller(&auth, ip), target.clone());
     // The member's sessions, devices and tokens end with it: they sign in
     // again and choose the new password.
-    let mut ids = st
-        .commit(&auth.org, move |s| {
-            sql(s).force_password_reset(&w, &actor, &t)?;
-            sql(s).web_sessions_delete_user(&t, None)?;
-            let ids = sql(s).revoke_devices_of(&t, None)?;
-            super::auth::with_revoked(s, &t, None, &actor, ids)
-        })
+    let ids = st
+        .commit(&auth.org, move |s| sql(s).force_password_reset(&by, &w, &t))
         .await?
         .value;
-    ids.dedup();
     super::auth::close_devices(&st, &auth.org.org_id, &ids);
     st.auth.log(
         "password_reset_forced",
@@ -873,14 +866,15 @@ async fn mail_second_factor_reset(st: &Arc<AppState>, auth: &Authed, target: &st
 pub async fn reset_second_factor(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P((w, target)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     admin_scope(&auth)?;
-    let (actor, t) = (auth.user().to_owned(), target.clone());
+    let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
         .commit(&auth.org, move |s| {
-            sql(s).reset_second_factor(Some(&w), &actor, &t)
+            sql(s).reset_second_factor(&by, Some(&w), &t)
         })
         .await?
         .value;
@@ -929,16 +923,17 @@ pub async fn list_accounts(
 pub async fn account_sign_out(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(target): P<String>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     admin_scope(&auth)?;
-    let (actor, t) = (auth.user().to_owned(), target.clone());
-    st.read(&auth.org, move |s| {
-        sql(s).check_org_account_action(&actor, &t)
-    })
-    .await?;
-    end_account_access(&st, &auth, &target).await?;
+    let (by, t) = (account_caller(&auth, ip), target.clone());
+    let ids = st
+        .commit(&auth.org, move |s| sql(s).sign_out_account(&by, None, &t))
+        .await?
+        .value;
+    close_ended(&st, &auth, &target, &ids);
     st.auth.log(
         "member_signed_out",
         &[("user", &target), ("by", auth.user())],
@@ -987,14 +982,15 @@ pub async fn account_reactivate(
 pub async fn account_reset_second_factor(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(target): P<String>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
     admin_scope(&auth)?;
-    let (actor, t) = (auth.user().to_owned(), target.clone());
+    let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
         .commit(&auth.org, move |s| {
-            sql(s).reset_second_factor(None, &actor, &t)
+            sql(s).reset_second_factor(&by, None, &t)
         })
         .await?
         .value;

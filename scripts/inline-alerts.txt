@@ -19,6 +19,7 @@ crates/desktop/components/src/audit_log.rs 6
 crates/desktop/components/src/bookmarks_bar.rs 1
 crates/desktop/components/src/call_bar.rs 3
 crates/desktop/components/src/call_mini.rs 1
+crates/desktop/components/src/call_pill.rs 1
 crates/desktop/components/src/catch_up.rs 1
 crates/desktop/components/src/channel_admin.rs 4
 crates/desktop/components/src/channel_details.rs 1

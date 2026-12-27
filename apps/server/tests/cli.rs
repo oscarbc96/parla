@@ -704,7 +704,7 @@ fn seeded() -> Seeded {
         ..Default::default()
     };
     let (boss, ws) = st
-        .setup_owner("Main", mk("boss", "member"), "x")
+        .setup_owner("Main", mk("boss", "member"), "x", None)
         .unwrap()
         .value;
     let tina = st.create_user(mk("tina", "owner")).unwrap().id;

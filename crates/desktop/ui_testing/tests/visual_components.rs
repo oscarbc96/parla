@@ -760,6 +760,7 @@ plain_tests!(
     call_pill_connecting,
     call_pill_devices,
     call_pill_devices_short,
+    call_pill_lost,
     call_pill_narrow,
     call_pill_narrow_960,
     live_call_start,

@@ -1062,6 +1062,8 @@ enum PillShot {
     /// The panel with the device picker, a refused share and a share Parla
     /// cannot show (Open in browser).
     Devices,
+    /// The panel after the microphone was denied and the speaker went away.
+    Lost,
 }
 
 /// The live call's card while you are in that call: "In call" and Open.
@@ -1141,6 +1143,13 @@ fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillSho
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: false,
+        mic_lost: (shot == PillShot::Lost).then(|| {
+            "The microphone is blocked; you can listen but not speak. Allow it in System \
+             Settings, Privacy & Security, Microphone, then rejoin."
+                .into()
+        }),
+        speaker_lost: (shot == PillShot::Lost)
+            .then(|| "The speaker is unavailable; check your audio output".into()),
         title: "general".into(),
         phase: if connecting {
             CallBarPhase::Loading
@@ -1519,6 +1528,8 @@ fn call_window_screen() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1625,6 +1636,8 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Muted,
@@ -1716,6 +1729,8 @@ fn call_window_avatars() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1806,6 +1821,8 @@ fn call_window_speaker() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -8222,6 +8239,20 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    // The list is one array of every scenario, built on the stack before it
+    // moves to the heap: in a debug build it does not fit the 1 MiB main
+    // thread of Windows, which the retention oracle calls this from.
+    std::thread::Builder::new()
+        .stack_size(LIST_STACK_BYTES)
+        .spawn(list)
+        .expect("a thread to list the scenarios")
+        .join()
+        .expect("every scenario builds")
+}
+
+const LIST_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn list() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
@@ -8469,6 +8500,11 @@ pub fn all() -> Vec<Scenario> {
             "call_pill_devices_short",
             themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
             PillShot::Devices,
+        ),
+        call_pill_short(
+            "call_pill_lost",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Lost,
         ),
         call_pill_short(
             "call_pill_narrow",

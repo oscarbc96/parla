@@ -45,6 +45,7 @@ pub mod workflows;
 
 mod access_logs;
 mod account_controls;
+mod account_records;
 mod actions;
 mod activity;
 mod admin;
@@ -126,6 +127,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
+pub use account_records::AccountCaller;
 pub use actions::{action_error, export_action, only_ids};
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
