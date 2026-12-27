@@ -38,6 +38,15 @@ fn hold_writes(srv: &TestServer) -> mpsc::Sender<()> {
     release
 }
 
+/// Without the records of token use, which the tokens here also leave
+/// (`read_records` checks those).
+fn administrative(records: Vec<ActionRecord>) -> Vec<ActionRecord> {
+    records
+        .into_iter()
+        .filter(|r| r.action.action != "token.used")
+        .collect()
+}
+
 /// The records written after it was opened, with ids shown as names.
 struct Log<'a> {
     srv: &'a TestServer,
@@ -66,7 +75,7 @@ impl<'a> Log<'a> {
             .read_actions(Some(&self.from), 1000)
             .unwrap();
         self.from = page.cursor;
-        page.records
+        administrative(page.records)
     }
 
     /// Checks that `r` refused its request and waits for its record, if any.
@@ -558,7 +567,7 @@ async fn a_shutdown_waits_for_the_records_of_refusals() {
     srv.stop().await;
     release.await.unwrap();
     let page = srv.storage().read_actions(Some(&from), 10).unwrap();
-    assert_eq!(page.records.len(), 1);
+    assert_eq!(administrative(page.records).len(), 1);
 }
 
 #[tokio::test]
