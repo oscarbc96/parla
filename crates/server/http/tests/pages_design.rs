@@ -121,7 +121,7 @@ async fn an_app_that_posts_as_you_is_marked() {
 }
 
 #[tokio::test]
-async fn an_app_that_searches_as_you_is_marked() {
+async fn an_app_that_searches_or_lists_as_you_is_marked() {
     let srv = server().await;
     let user = ["status_write", "search_read", "conversations_read"];
     let page = consent(
@@ -131,13 +131,12 @@ async fn an_app_that_searches_as_you_is_marked() {
         &[("user_scope", &user.join(" "))],
     )
     .await;
-    let li = row(&page.body, "search_read");
-    assert!(li.starts_with(" class=\"sensitive\""), "{li}");
-    assert!(li.contains("Sensitive"), "not by colour alone: {li}");
-    for s in ["status_write", "conversations_read"] {
+    for s in ["search_read", "conversations_read"] {
         let li = row(&page.body, s);
-        assert!(!li.contains("sensitive"), "{li}");
+        assert!(li.starts_with(" class=\"sensitive\""), "{s}: {li}");
+        assert!(li.contains("Sensitive"), "not by colour alone: {li}");
     }
+    assert!(!row(&page.body, "status_write").contains("sensitive"));
 }
 
 /// `#rrggbb` of a token, following `{color.x.y}` references.
