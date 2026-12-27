@@ -5,13 +5,16 @@ use gpui::{
     InspectorElementId, IntoElement, LayoutId, Pixels, Size, Style, Window, point,
 };
 
+/// Builds the narrow form for the width that is left.
+type Tight = dyn FnMut(Pixels, &mut App) -> AnyElement;
+
 /// Draws `full` at its own width. In a row that is too tight it shrinks down to
 /// `floor` and draws `tight(width)` instead: a cut label, an icon. Flex rows
 /// count a text's whole width as its minimum, so `min_w_0` alone cannot do
 /// this.
 pub(crate) struct GiveWay {
     full: AnyElement,
-    tight: Box<dyn FnMut(Pixels, &mut App) -> AnyElement>,
+    tight: Box<Tight>,
     floor: Pixels,
 }
 
