@@ -99,7 +99,9 @@ impl Tx<'_> {
 impl Tx<'_> {
     /// Writes the record of an administrative change by `actor`, a user id.
     /// `target` is a kind and an id, `ids` further identifiers: names and
-    /// ids only, never a value someone typed.
+    /// ids only, never a value someone typed. An id in another form than the
+    /// server's (an import may keep one) never stops the change: it is
+    /// written as `unknown`.
     pub(crate) fn record_admin(
         &mut self,
         name: &str,
@@ -109,7 +111,7 @@ impl Tx<'_> {
         ids: &[(&str, &str)],
     ) -> Result<()> {
         let actor = actor_of(self.conn, actor)?;
-        self.record(admin_action(name, actor, ws, target, ids))?;
+        self.record(only_ids(admin_action(name, actor, ws, target, ids)))?;
         Ok(())
     }
 

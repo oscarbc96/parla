@@ -11,10 +11,12 @@ use test_support as common;
 
 use common::accounts::{PW, invite_token, labs_with_member, new_ws};
 use common::adm::{pat_client, uid};
-use common::auth::{clock, give_password, start, start_clocked};
+use common::auth::{clock, give_password, start, start_clocked, start_with};
 use common::convs_people::{T0, WAIT, poll};
 use common::http::{Client, Resp, TestServer};
 use common::role_path;
+
+use crate::sign_in_records::behind_proxy;
 
 const SEC: u64 = 1_000_000;
 
@@ -437,6 +439,23 @@ async fn a_token_without_the_scope_is_recorded_as_denied() {
         log.lines(),
         ["member.role_changed denied alice -> member:bob @ws new_role=admin old_role=member"]
     );
+}
+
+#[tokio::test]
+async fn a_denied_record_has_the_full_address_of_the_caller() {
+    let srv = start_with(behind_proxy).await;
+    let a = srv.client("alice").await;
+    let mut b = srv.client("bob").await;
+    let from = "2001:db8:1:2:3:4:5:6";
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("x-forwarded-for", from.parse().unwrap());
+    let http = reqwest::Client::builder().default_headers(headers);
+    b.http = http.build().unwrap();
+    let mut log = Log::open(&srv, &a);
+    log.refused(b.patch_settings(&json!({ "delete_own": false })).await)
+        .await;
+    let ips: Vec<_> = log.records().iter().map(|r| r.action.source_ip).collect();
+    assert_eq!(ips, [from.parse().ok()]);
 }
 
 #[tokio::test]
