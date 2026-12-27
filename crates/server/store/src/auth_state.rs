@@ -2,7 +2,8 @@
 //! 0020): passkey challenges, the first-run setup token and the sign-in
 //! throttle counters. Every row has an expiry; the hourly housekeeping job
 //! calls [`SqliteStorage::auth_state_purge`]. Tables are bounded: challenges
-//! by a cap per kind, throttle rows by the configured cap (and twice that
+//! by a cap per kind, what is kept to be taken back from the throttle by another,
+//! throttle rows by the configured cap (and twice that
 //! while entries are locked), the counts of refused attempts by the same cap
 //! (see [`sign_in_records`](super::sign_in_records)).
 
@@ -19,6 +20,15 @@ use super::types::Committed;
 const SEC: u64 = 1_000_000;
 /// A reserved attempt that never reports a failure stops counting after this.
 const PROVISIONAL_US: u64 = 120 * SEC;
+/// `auth_state` rows: what a request counted against an address, kept under the
+/// hash of the secret it sent out until that secret is used. The value is the
+/// lock-out the attempt started ([`UNTIL_DIGITS`] digits, 0 for none) and then
+/// the key. One kind for failures, one for attempts still reserved.
+const KEPT_FAILURE: &str = "throttle_failed";
+const KEPT_ATTEMPT: &str = "throttle_open";
+const UNTIL_DIGITS: usize = 20;
+/// Rows of each kind; past them a secret in use takes nothing back.
+const KEPT_CAP: i64 = 4096;
 /// Rows looked at when making room before the cap is allowed to stretch.
 const EVICT_SCAN: i64 = 32;
 
@@ -65,8 +75,95 @@ fn make_room(c: &crate::db::Connection, lim: &ThrottleLimits, now: u64) -> Resul
         }
     }
     if let Some(k) = victim {
-        c.execute("DELETE FROM auth_throttle WHERE id = ?1", [&k])?;
+        forget(c, &k)?;
     }
+    Ok(())
+}
+
+/// Drops the counter of `key`. What was kept to take back from it goes too:
+/// it must never come off a count made later.
+fn forget(c: &crate::db::Connection, key: &str) -> Result<()> {
+    c.execute("DELETE FROM auth_throttle WHERE id = ?1", [key])?;
+    drop_kept(c, KEPT_FAILURE, key)?;
+    drop_kept(c, KEPT_ATTEMPT, key)
+}
+
+fn drop_kept(c: &crate::db::Connection, kind: &str, key: &str) -> Result<()> {
+    // Only what counts against an address is ever kept.
+    if key.starts_with("addr:") {
+        c.execute(
+            "DELETE FROM auth_state WHERE kind = ?1 AND substr(value, 21) = ?2",
+            params![kind, key],
+        )?;
+    }
+    Ok(())
+}
+
+/// Keeps `hold` under `id`, the hash of a secret, until `expires`.
+fn keep(
+    c: &crate::db::Connection,
+    kind: &str,
+    id: &str,
+    hold: &ThrottleHold,
+    now: u64,
+    expires: u64,
+) -> Result<()> {
+    let of_kind = "SELECT COUNT(*) FROM auth_state WHERE kind = ?1";
+    if count(c, of_kind, [kind])? >= KEPT_CAP {
+        c.execute(
+            "DELETE FROM auth_state WHERE kind = ?1 AND expires <= ?2",
+            params![kind, i(now)],
+        )?;
+        if count(c, of_kind, [kind])? >= KEPT_CAP {
+            return Ok(());
+        }
+    }
+    let value = format!("{:0w$}{}", hold.until, hold.key, w = UNTIL_DIGITS);
+    c.execute(
+        "INSERT INTO auth_state (kind, id, value, expires) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (kind, id) DO UPDATE SET value = excluded.value,
+           expires = excluded.expires",
+        params![kind, id, value, i(expires)],
+    )?;
+    Ok(())
+}
+
+/// Takes what [`keep`] stored: single use, `None` when absent or expired.
+fn take_kept(
+    c: &crate::db::Connection,
+    kind: &str,
+    id: &str,
+    now: u64,
+) -> Result<Option<ThrottleHold>> {
+    let kept: Option<(String, u64)> = c
+        .query_row(
+            "DELETE FROM auth_state WHERE kind = ?1 AND id = ?2 RETURNING value, expires",
+            params![kind, id],
+            |r| Ok((r.get(0)?, u(r.get(1)?))),
+        )
+        .optional()?;
+    Ok(kept.filter(|(_, exp)| *exp > now).and_then(|(v, _)| {
+        let (until, key) = v.split_at_checked(UNTIL_DIGITS)?;
+        Some(ThrottleHold {
+            key: key.to_owned(),
+            until: until.parse().ok()?,
+        })
+    }))
+}
+
+/// Takes one failure off `key`. A lock-out that runs stays, and so do the
+/// attempts still being checked.
+fn unfail(c: &crate::db::Connection, key: &str, now: u64) -> Result<()> {
+    let Some(e) = row(c, key)?.filter(|e| e.fails > e.provisional) else {
+        return Ok(());
+    };
+    if e.fails == 1 && e.until <= now {
+        return forget(c, key);
+    }
+    c.execute(
+        "UPDATE auth_throttle SET fails = ?2 WHERE id = ?1",
+        params![key, i(e.fails - 1)],
+    )?;
     Ok(())
 }
 
@@ -116,11 +213,13 @@ fn charge(
     if e.provisional > 0 && now.saturating_sub(e.prov_at) >= PROVISIONAL_US {
         e.fails = e.fails.saturating_sub(e.provisional);
         e.provisional = 0;
+        drop_kept(c, KEPT_ATTEMPT, key)?;
     }
     if now.saturating_sub(e.last) >= forget && e.until <= now {
-        e.fails = 0;
-        e.provisional = 0;
+        // The failures are old; the attempts being checked are not.
+        e.fails = e.provisional;
         e.last = now;
+        drop_kept(c, KEPT_FAILURE, key)?;
     }
     if provisional {
         e.provisional += 1;
@@ -174,8 +273,7 @@ fn settle(c: &crate::db::Connection, hold: &ThrottleHold, now: u64) -> Result<()
         e.until = 0;
     }
     if e.fails == 0 && e.until <= now {
-        c.execute("DELETE FROM auth_throttle WHERE id = ?1", [&hold.key])?;
-        return Ok(());
+        return forget(c, &hold.key);
     }
     c.execute(
         "UPDATE auth_throttle SET fails = ?2, locked_until = ?3, provisional = ?4 WHERE id = ?1",
@@ -310,15 +408,26 @@ impl SqliteStorage {
     }
 
     /// Housekeeping: drops expired state rows and throttle rows that are no
-    /// longer locked and last failed more than twice `max_s` ago.
+    /// longer locked, last failed more than twice `max_s` ago and have no
+    /// attempt being checked, with what was kept to take back from them.
     pub fn auth_state_purge(&self, now: u64, max_s: u64) -> Result<u64> {
         self.write(|t| {
             let a = t
                 .conn
                 .execute("DELETE FROM auth_state WHERE expires <= ?1", [i(now)])?;
             let b = t.conn.execute(
-                "DELETE FROM auth_throttle WHERE locked_until <= ?1 AND last_at <= ?2",
-                params![i(now), i(now.saturating_sub(max_s * 2 * SEC))],
+                "DELETE FROM auth_throttle WHERE locked_until <= ?1 AND last_at <= ?2
+                   AND (provisional = 0 OR prov_at <= ?3)",
+                params![
+                    i(now),
+                    i(now.saturating_sub(max_s * 2 * SEC)),
+                    i(now.saturating_sub(PROVISIONAL_US))
+                ],
+            )?;
+            t.conn.execute(
+                "DELETE FROM auth_state WHERE kind IN (?1, ?2) AND NOT EXISTS (
+                   SELECT 1 FROM auth_throttle WHERE id = substr(auth_state.value, 21))",
+                params![KEPT_FAILURE, KEPT_ATTEMPT],
             )?;
             Ok((a + b) as u64)
         })
@@ -384,8 +493,60 @@ impl SqliteStorage {
                 settle(t.conn, h, now)?;
             }
             for k in clear {
-                t.conn
-                    .execute("DELETE FROM auth_throttle WHERE id = ?1", [k])?;
+                forget(t.conn, k)?;
+            }
+            Ok(())
+        })
+        .map(|c| c.value)
+    }
+
+    /// Keeps the failure a request has just left on the address `key` under
+    /// `id`, the hash of the secret it sent out:
+    /// [`throttle_take_back`](Self::throttle_take_back) removes that one
+    /// failure when the secret is used before `expires`.
+    pub fn throttle_keep_failure(&self, id: &str, key: &str, now: u64, expires: u64) -> Result<()> {
+        self.write(|t| {
+            if row(t.conn, key)?.is_none_or(|e| e.fails <= e.provisional) {
+                return Ok(());
+            }
+            let hold = ThrottleHold {
+                key: key.to_owned(),
+                until: 0,
+            };
+            keep(t.conn, KEPT_FAILURE, id, &hold, now, expires)
+        })
+        .map(|c| c.value)
+    }
+
+    /// Keeps a reserved attempt under `id` like
+    /// [`throttle_keep_failure`](Self::throttle_keep_failure). It goes on
+    /// counting as any attempt without an answer does.
+    pub fn throttle_keep_attempt(
+        &self,
+        id: &str,
+        hold: &ThrottleHold,
+        now: u64,
+        expires: u64,
+    ) -> Result<()> {
+        self.write(|t| {
+            if row(t.conn, &hold.key)?.is_none_or(|e| e.provisional == 0) {
+                return Ok(());
+            }
+            keep(t.conn, KEPT_ATTEMPT, id, hold, now, expires)
+        })
+        .map(|c| c.value)
+    }
+
+    /// The secret whose hash is `id` was used: takes back what the request
+    /// that sent it out counted, once, and nothing when that is no longer in
+    /// the count.
+    pub fn throttle_take_back(&self, id: &str, now: u64) -> Result<()> {
+        self.write(|t| {
+            if let Some(h) = take_kept(t.conn, KEPT_FAILURE, id, now)? {
+                unfail(t.conn, &h.key, now)?;
+            }
+            if let Some(h) = take_kept(t.conn, KEPT_ATTEMPT, id, now)? {
+                settle(t.conn, &h, now)?;
             }
             Ok(())
         })
@@ -441,12 +602,7 @@ impl SqliteStorage {
 
     /// Forgets a key after a success.
     pub fn throttle_succeed(&self, key: &str) -> Result<()> {
-        self.write(|t| {
-            t.conn
-                .execute("DELETE FROM auth_throttle WHERE id = ?1", [key])?;
-            Ok(())
-        })
-        .map(|c| c.value)
+        self.write(|t| forget(t.conn, key)).map(|c| c.value)
     }
 
     /// [`throttle_succeed`](Self::throttle_succeed) for several keys in one
@@ -454,8 +610,7 @@ impl SqliteStorage {
     pub fn throttle_succeed_many(&self, keys: &[String]) -> Result<()> {
         self.write(|t| {
             for k in keys {
-                t.conn
-                    .execute("DELETE FROM auth_throttle WHERE id = ?1", [k])?;
+                forget(t.conn, k)?;
             }
             Ok(())
         })

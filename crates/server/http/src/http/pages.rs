@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::{
     Addr, ClientIp, Form, FormMap, check_second_factor, close_devices, fail_account, fail_address,
-    fail_sign_in, locked, may_admin, passed, valid_email,
+    fail_sign_in, locked, may_admin, passed, secret_sent, secret_used, valid_email,
 };
 use super::extract::{Org, OrgOnly, P, Q};
 use super::pages_ui::{self as ui, AccountValues, Ctx, SetupValues};
@@ -1399,7 +1399,6 @@ pub async fn setup_post(
         st.auth.log("setup_token_rejected", &[]);
         return show(StatusCode::FORBIDDEN, crate::lang::t("p.setup.bad_token"));
     }
-    passed(&st, &org, held, &[]).await;
     let Some(handle_ok) = valid_handle(&handle) else {
         return show(StatusCode::BAD_REQUEST, crate::lang::t("p.handle.bad"));
     };
@@ -1439,6 +1438,7 @@ pub async fn setup_post(
         }
         Err(_) => return server_error(),
     };
+    passed(&st, &org, held, &[]).await;
     st.auth.in_org(&org).close_setup().await;
     // The first channel, so the new workspace has somewhere to talk.
     let (w, o) = (ws.clone(), owner.id.clone());
@@ -1496,15 +1496,12 @@ pub async fn invite_get(
     // Any page may link here, so unknown links have a counter of their own:
     // they never hold up a sign-in from the address.
     let key = format!("addr:invite:{addr}");
-    let held = match locked(&st, &org, std::slice::from_ref(&key)).await {
-        Ok(h) => h,
-        Err(l) => return throttled(l),
-    };
+    if let Err(l) = locked(&st, &org, std::slice::from_ref(&key)).await {
+        return throttled(l);
+    }
     let view = invite_view(&st, &org, &token).await;
     if matches!(view, InviteView::Unknown) {
         fail_sign_in(&st, &org, vec![key], None).await;
-    } else {
-        passed(&st, &org, held, &[]).await;
     }
     match view {
         InviteView::Unknown => respond(StatusCode::NOT_FOUND, ui::not_found(), None),
@@ -1555,8 +1552,6 @@ pub async fn invite_post(
     let view = invite_view(&st, &org, &token).await;
     if matches!(view, InviteView::Unknown) {
         fail_sign_in(&st, &org, keys.to_vec(), None).await;
-    } else {
-        passed(&st, &org, held, &[]).await;
     }
     let inv = match view {
         InviteView::Open(i) => i,
@@ -1619,6 +1614,8 @@ pub async fn invite_post(
         .await
     {
         Ok(c) => {
+            // Only now: the answers above say which handles are taken.
+            passed(&st, &org, held, &[]).await;
             let (user, ws) = c.value;
             st.auth.log(
                 "invite_accepted",
@@ -1690,7 +1687,8 @@ pub async fn reset_post(
     if let Some(u) = user {
         let token = random_token(32);
         let expires = st.auth.now_us() + st.auth.cfg.reset_ttl_s * SEC;
-        let (h, uid) = (sha256_hex(&token), u.id.clone());
+        let hash = sha256_hex(&token);
+        let (h, uid) = (hash.clone(), u.id.clone());
         let put = st
             .read(&org, move |s| {
                 sql(s).auth_tokens_delete_user(&uid, "reset")?;
@@ -1698,6 +1696,7 @@ pub async fn reset_post(
             })
             .await;
         if put.is_ok() {
+            secret_sent(&st, &org, &hash, &addr, expires).await;
             let url = format!("{}/reset/{token}", st.public_url(&org.org_id));
             let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
             let _ = mailer.send_in(
@@ -1756,7 +1755,8 @@ pub async fn reset_form_post(
     let Ok(phc) = st.auth.hash_password(&org.org_id, pw).await else {
         return server_error();
     };
-    let h = sha256_hex(&token);
+    let hash = sha256_hex(&token);
+    let h = hash.clone();
     let taken = st
         .read(&org, move |s| sql(s).auth_token_take(&h, "reset"))
         .await;
@@ -1771,6 +1771,7 @@ pub async fn reset_form_post(
         .await;
     match revoked {
         Ok(c) => {
+            secret_used(&st, &org, &hash).await;
             let ids = c.value;
             close_devices(&st, &org.org_id, &ids);
             st.auth.log("password_reset", &[("user", &user)]);
@@ -2058,7 +2059,8 @@ pub async fn signin_email(
             if let Some(u) = user.filter(|_| allowed) {
                 let code = random_digits(6);
                 let expires = st.auth.now_us() + EMAIL_CODE_TTL_S * 1_000_000;
-                let h = sha256_hex(&format!("signincode:{email}:{code}"));
+                let hash = sha256_hex(&format!("signincode:{email}:{code}"));
+                let h = hash.clone();
                 let (e, uid) = (email.clone(), u.id.clone());
                 let stored = st
                     .read(&org, move |s| {
@@ -2068,6 +2070,7 @@ pub async fn signin_email(
                     .await
                     .is_ok();
                 if stored {
+                    secret_sent(&st, &org, &hash, &addr, expires).await;
                     let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
                     let _ = st.auth.mailer().send_in(
                         &org.org_id,
@@ -2078,7 +2081,8 @@ pub async fn signin_email(
         }
         return ok_page(ui::email_code(&fl.ctx(), &sess.s.csrf, &email, None));
     }
-    let h = sha256_hex(&format!("signincode:{email}:{code}"));
+    let hash = sha256_hex(&format!("signincode:{email}:{code}"));
+    let h = hash.clone();
     let taken = st
         .read(&org, move |s| sql(s).auth_token_take(&h, "signin_code"))
         .await;
@@ -2125,6 +2129,7 @@ pub async fn signin_email(
         );
     };
     passed(&st, &org, held, &[&key, &guess_key]).await;
+    secret_used(&st, &org, &hash).await;
     let u = user_id.clone();
     let mfa = st
         .read(&org, move |s| sql(s).has_second_factor(&u))

@@ -115,6 +115,30 @@ impl Throttle {
         let _ = sql(s).throttle_settle(held, clear, now);
     }
 
+    /// Ties the failure a request left on `key` to `id`, the hash of the secret
+    /// it sent out (see [`take_back`](Self::take_back)).
+    pub fn keep_failure(&self, s: &dyn Storage, id: &str, key: &str, now: u64, expires: u64) {
+        let _ = sql(s).throttle_keep_failure(id, key, now, expires);
+    }
+
+    /// Ties a reserved attempt to `id` in the same way.
+    pub fn keep_attempt(
+        &self,
+        s: &dyn Storage,
+        id: &str,
+        hold: &ThrottleHold,
+        now: u64,
+        expires: u64,
+    ) {
+        let _ = sql(s).throttle_keep_attempt(id, hold, now, expires);
+    }
+
+    /// The secret `id` is the hash of was used: what its own request counted
+    /// is taken back, once.
+    pub fn take_back(&self, s: &dyn Storage, id: &str, now: u64) {
+        let _ = sql(s).throttle_take_back(id, now);
+    }
+
     /// [`fail`](Self::fail) for several keys in one transaction, with the
     /// record of the failure. Answers what was committed, for the observers.
     pub fn fail_many(

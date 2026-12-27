@@ -339,6 +339,21 @@ pub async fn passed(st: &AppState, org: &Org, held: Vec<ThrottleHold>, clear: &[
     st.auth.in_org(org).throttle_settle(held, clear).await;
 }
 
+/// A request that counted against `addr` and sent a secret out: the secret's
+/// hash, for [`secret_used`].
+pub async fn secret_sent(st: &AppState, org: &Org, hash: &str, addr: &str, expires: u64) {
+    st.auth
+        .in_org(org)
+        .throttle_keep_failure(hash, format!("addr:{addr}"), expires)
+        .await;
+}
+
+/// The secret came back, so the request that sent it out was no failure. Its
+/// own count is taken back, once; every other one stays.
+pub async fn secret_used(st: &AppState, org: &Org, hash: &str) {
+    st.auth.in_org(org).throttle_take_back(hash).await;
+}
+
 /// Failures a throttle key has before its backoff starts.
 fn free(st: &AppState, key: &str) -> u32 {
     let cfg = &st.auth.cfg.throttle;
@@ -807,15 +822,18 @@ pub async fn revoke(
         return oauth_error(400, "invalid_request", "token is required.");
     };
     let (h, ip) = (sha256_hex(&t), addr.ip);
-    if let Ok(Some((device, user))) = st
+    let done = st
         .commit(&org, move |s| sql(s).revoke_by_token(&h, ip))
         .await
-        .map(|c| c.value)
-    {
+        .map(|c| (!c.actions.is_empty() || !c.events.is_empty(), c.value));
+    if let Ok((ended, Some((device, user)))) = done {
         close_devices(&st, &org.org_id, std::slice::from_ref(&device));
         st.auth
             .log("revoked", &[("user", &user), ("device", &device)]);
-        passed(&st, &org, held, &[]).await;
+        // A token that was revoked before proves nothing again.
+        if ended {
+            passed(&st, &org, held, &[]).await;
+        }
     } else {
         fail_address(&st, &org, &addr).await;
     }

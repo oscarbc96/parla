@@ -1150,7 +1150,8 @@ account exists, so its timing says nothing about it.
 | Counter | Free failures | What counts |
 |---|---|---|
 | Account | 5 | wrong passwords, emailed codes and second factors of that account |
-| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms, and every request for an emailed code or a password reset |
+| Requests for mail, per mail address | 5 | requests for an emailed code, and requests for a password reset (counted apart) |
 | Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
 | Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
 
@@ -1164,9 +1165,21 @@ at zero.
   by signing in. The failures already counted for the address stay, and a
   success does not make them last longer.
 - A successful sign-in clears the counter of its own account only.
-- Asking for an emailed code or a password reset, and creating an account
-  without an emailed code, still counts for two minutes, because nobody has
-  proved anything yet.
+- Asking for an emailed code or a password reset is counted as a failure of the
+  address and of the mail address, because nobody has proved anything yet. The
+  right code, or a finished reset, takes back the one failure its own request
+  left on the address, wherever it is entered; it takes back nothing else and
+  ends no lock-out. Requests that are never answered stay counted like every
+  other failure, until 30 minutes pass without one. So people who sign in with
+  emailed codes do not lock each other out, and the limit on asking for mail is
+  the same as without this. The server keeps what to take back for 4,096
+  requests of an organisation at most; past that a request simply stays counted.
+- What ends without a sign-in and without a wrong guess counts for two minutes
+  after the last such attempt: starting a sign-in on another site (taken back
+  when the browser returns and is signed in), the first step of the sign-up
+  form, an account made without an emailed code, an invite or setup form that is
+  refused, opening an invite link that is valid or has ended (for the invite
+  counter only), and revoking a token that was revoked before.
 - `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
   browser sent from another site, before anything is counted. The check reads
   the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and

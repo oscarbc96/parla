@@ -680,6 +680,34 @@ impl OrgAuth<'_> {
         self.off((), move |s| t.settle(s, &held, &clear, now)).await;
     }
 
+    /// See [`Throttle::keep_failure`].
+    pub async fn throttle_keep_failure(&self, id: &str, key: String, expires: u64) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.keep_failure(s, &id, &key, now, expires))
+            .await;
+    }
+
+    /// See [`Throttle::keep_attempt`].
+    pub async fn throttle_keep_attempt(
+        &self,
+        id: &str,
+        hold: crate::store::ThrottleHold,
+        expires: u64,
+    ) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.keep_attempt(s, &id, &hold, now, expires))
+            .await;
+    }
+
+    /// See [`Throttle::take_back`].
+    pub async fn throttle_take_back(&self, id: &str) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.take_back(s, &id, now)).await;
+    }
+
     pub async fn throttle_fail(&self, key: &str, free: u32) {
         self.throttle_fail_many(&[(key.to_owned(), free)]).await;
     }

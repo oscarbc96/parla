@@ -22,9 +22,14 @@ de la limitación se guarda en la base de datos, así que un reinicio no anula u
 bloqueo. Si no se puede escribir (un disco lleno, una base de datos de solo
 lectura), el inicio de sesión responde `503` en lugar de dejar pasar el intento.
 
-Solo los fallos cuentan contra una dirección, así que muchas personas pueden
-iniciar sesión a la vez desde una misma oficina. Un inicio de sesión correcto no
-borra los fallos ya contados en ella.
+Un inicio de sesión completado no cuenta contra una dirección, así que muchas
+personas pueden iniciar sesión desde una misma oficina. Pedir un código por
+correo o un restablecimiento de contraseña cuenta como un fallo hasta que se
+introduce el código o se termina el restablecimiento; si eso no ocurre, sigue
+contando hasta que pasan 30 minutos sin ningún fallo. Pulsar el botón de un
+inicio de sesión en otro sitio cuenta durante dos minutos, o hasta que vuelves
+con la sesión iniciada. Un inicio de sesión correcto no borra los demás fallos
+contados en ella.
 
 Recuperar una cuenta desde la línea de comandos, con el servidor detenido:
 

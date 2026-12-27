@@ -23,9 +23,14 @@ anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
 només lectura), l'inici de sessió respon `503` en lloc de deixar passar
 l'intent.
 
-Només les fallades compten contra una adreça, així que moltes persones poden
-iniciar la sessió alhora des d'una mateixa oficina. Un inici de sessió correcte
-no esborra les fallades que ja s'hi han comptat.
+Un inici de sessió completat no compta contra una adreça, així que moltes
+persones poden iniciar la sessió des d'una mateixa oficina. Demanar un codi per
+correu o un restabliment de contrasenya compta com una fallada fins que
+s'introdueix el codi o s'acaba el restabliment; si això no passa, continua
+comptant fins que passen 30 minuts sense cap fallada. Prémer el botó d'un inici
+de sessió en un altre lloc compta durant dos minuts, o fins que tornes amb la
+sessió iniciada. Un inici de sessió correcte no esborra les altres fallades que
+s'hi han comptat.
 
 Recuperar un compte des de la línia d'ordres, amb el servidor aturat:
 

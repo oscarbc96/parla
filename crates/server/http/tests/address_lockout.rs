@@ -419,3 +419,32 @@ async fn accepted_invites_do_not_count() {
     }
     assert_eq!(guess(&srv, 0).await, 401);
 }
+
+/// Revoking the same token again ends nothing.
+#[tokio::test]
+async fn only_the_first_revocation_of_a_token_does_not_count() {
+    let (_clk, srv, s) = signed_in().await;
+    let mut app = Browser::new(&srv);
+    let token = [("token", s.refresh.as_str())];
+    for n in 0..=FREE + 1 {
+        let p = app.post("/oauth/revoke", &token).await;
+        assert_eq!(p.status, 200, "revocation {n}");
+    }
+    assert_eq!(app.post("/oauth/revoke", &token).await.status, 429);
+}
+
+#[tokio::test]
+async fn refused_setup_forms_keep_counting() {
+    let srv = start_empty(few).await;
+    let mut b = Browser::new(&srv);
+    let csrf = b.get("/setup").await.csrf();
+    let fields = [
+        ("csrf", &*csrf),
+        ("setup_token", "setup-token-for-tests"),
+        ("handle", "ada"),
+    ];
+    for n in 0..=FREE {
+        assert_eq!(b.post("/setup", &fields).await.status, 400, "form {n}");
+    }
+    assert_eq!(b.post("/setup", &fields).await.status, 429);
+}
