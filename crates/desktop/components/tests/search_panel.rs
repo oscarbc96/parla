@@ -1239,7 +1239,8 @@ fn the_calendar_works_from_the_keyboard(cx: &mut TestAppContext) {
 }
 
 /// Types `filter` with the caret `at` characters into `text`, then undoes once:
-/// the free text must be whole again.
+/// that press takes the typing of `text` back (a visible change), and redo
+/// gives the free text back whole.
 fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
     let (view, vcx) = typed(cx, text);
     keys(vcx, "home");
@@ -1250,11 +1251,71 @@ fn undo_after_filter(cx: &mut TestAppContext, text: &str, at: usize, filter: &st
     vcx.run_until_parked();
     assert_eq!(pills(vcx), 1);
     keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), filter.trim(), "after undo");
+    keys(vcx, &format!("{MOD}-shift-z"));
     assert_eq!(
         query(&view, vcx),
         format!("{} {text}", filter.trim()),
-        "after undo"
+        "after redo"
     );
+}
+
+/// Pastes `filter` with the caret `at` characters into `text`.
+fn paste_at<'a>(
+    cx: &'a mut TestAppContext,
+    text: &str,
+    at: usize,
+    filter: &str,
+) -> (Entity<SearchPanel<Src>>, &'a mut VisualTestContext) {
+    let (view, vcx) = typed(cx, text);
+    keys(vcx, "home");
+    for _ in 0..at {
+        keys(vcx, "right");
+    }
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string(filter.into()));
+    keys(vcx, &format!("{MOD}-v"));
+    (view, vcx)
+}
+
+#[gpui::test]
+fn a_filter_pasted_before_a_word_stays_apart_from_it(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "important", 0, "in:#x");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "in:#x important");
+}
+
+#[gpui::test]
+fn a_filter_pasted_before_a_multi_byte_word_stays_apart(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "héllo 日本", 6, "in:#café");
+    assert_eq!(pills(vcx), 1);
+    assert_eq!(query(&view, vcx), "in:#café héllo 日本");
+}
+
+#[gpui::test]
+fn one_undo_after_a_filter_pasted_into_text_changes_it(cx: &mut TestAppContext) {
+    let (view, vcx) = paste_at(cx, "find me", 0, "in:#x");
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x");
+    keys(vcx, &format!("{MOD}-shift-z"));
+    assert_eq!(query(&view, vcx), "in:#x find me");
+}
+
+#[gpui::test]
+fn multi_byte_text_around_a_typed_filter_survives_undo_and_redo(cx: &mut TestAppContext) {
+    undo_after_filter(cx, "héllo 日本 🎉", 6, "from:@zoë ");
+}
+
+#[gpui::test]
+fn redo_after_undo_gives_back_the_text_typed_over_by_a_filter(cx: &mut TestAppContext) {
+    let (view, vcx) = typed(cx, "naïve 🎉");
+    keys(vcx, &format!("{MOD}-a"));
+    vcx.simulate_input("in:#x ");
+    vcx.run_until_parked();
+    keys(vcx, &format!("{MOD}-z"));
+    assert_eq!(query(&view, vcx), "in:#x naïve 🎉");
+    keys(vcx, &format!("{MOD}-shift-z"));
+    assert_eq!(query(&view, vcx), "in:#x");
+    assert_eq!(pills(vcx), 1);
 }
 
 #[gpui::test]

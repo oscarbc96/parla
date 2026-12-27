@@ -225,6 +225,32 @@ mod tests {
     }
 
     #[test]
+    fn the_oldest_steps_go_past_the_byte_bound_and_the_newest_stays() {
+        let mut h = History::default();
+        let big = "x".repeat(100 * 1024);
+        for _ in 0..50 {
+            h.record(snap(&big), false);
+        }
+        assert!(h.len() <= 10, "{} steps of 100 KiB kept", h.len());
+        h.record(snap(&"y".repeat(2 << 20)), false);
+        h.record(snap("z"), false);
+        assert_eq!(h.undo(snap("")).map(|s| s.text), Some("z".into()));
+        let mut h = History::default();
+        h.record(snap(&"y".repeat(2 << 20)), false);
+        assert_eq!(h.len(), 1);
+    }
+
+    #[test]
+    fn a_long_typing_run_keeps_one_change() {
+        let mut h = History::default();
+        h.record(snap(""), true);
+        for at in 0..10_000 {
+            h.edited(vec![Splice { at, old: 0, new: 1 }]);
+        }
+        assert_eq!(h.undo.back().map(|s| s.after.len()), Some(1));
+    }
+
+    #[test]
     fn undo_then_redo_and_new_edit_clears_redo() {
         let mut h = History::default();
         h.record(snap(""), false);
