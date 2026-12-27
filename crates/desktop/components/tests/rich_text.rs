@@ -35,9 +35,14 @@ struct Src {
     /// Full copies of the emoji table handed out by `custom_emoji()`.
     copies: Arc<AtomicUsize>,
     parser: Option<Arc<dyn ContentParser>>,
+    /// The host has no user group screen.
+    no_groups: bool,
 }
 
 impl TimelineSource for Src {
+    fn opens_user_groups(&self) -> bool {
+        !self.no_groups
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
@@ -99,6 +104,7 @@ fn src() -> Src {
         custom: Vec::new(),
         copies: Arc::new(AtomicUsize::new(0)),
         parser: None,
+        no_groups: false,
     }
 }
 
@@ -773,6 +779,60 @@ fn header_group_mention_reaches_on_open_group(cx: &mut TestAppContext) {
         gpui::Modifiers::none(),
     );
     assert_eq!(*opened.borrow(), ["g:S1"]);
+}
+
+/// Without a group screen the mention is no link.
+#[gpui::test]
+fn header_group_mention_is_not_a_link_without_a_group_screen(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.parser = Some(Arc::new(GroupTopic));
+    s.no_groups = true;
+    s.state.user_groups.insert(
+        "S1".into(),
+        domain::UserGroup {
+            id: "S1".into(),
+            handle: "eng".into(),
+            name: "Engineering".into(),
+            member_count: 3,
+            is_member: false,
+            description: "".into(),
+        },
+    );
+    let mut conversation = domain::test_support::conv("C1", "general");
+    conversation.topic = Arc::from("anything");
+    let actions = components::HeaderActions {
+        user: Some(Rc::new({
+            let o = opened.clone();
+            move |u, _, _| o.borrow_mut().push(format!("u:{}", u.0))
+        })),
+        group: Some(Rc::new({
+            let o = opened.clone();
+            move |g, _, _| o.borrow_mut().push(format!("g:{g}"))
+        })),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    let y = topic.origin.y + topic.size.height / 2.0;
+    cx.simulate_click(
+        gpui::point(topic.origin.x + gpui::px(4.0), y),
+        gpui::Modifiers::none(),
+    );
+    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }
 
 /// The header's buttons call their actions: the member count and the details

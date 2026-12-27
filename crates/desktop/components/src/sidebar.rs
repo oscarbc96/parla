@@ -270,6 +270,14 @@ pub trait SidebarSource {
     fn toggle_direct_messages(&mut self, _cx: &mut App) {}
     /// Collapses or expands a section (its header was clicked).
     fn toggle_section(&mut self, _section: SidebarSection, _cx: &mut App) {}
+    /// The workspace name opens a menu (the host has one).
+    fn workspace_menu(&self) -> bool {
+        true
+    }
+    /// A right click on a conversation row opens a menu (the host has one).
+    fn row_menu(&self) -> bool {
+        true
+    }
     /// The "Drafts" entry: `None` hides it (no drafts), `Some(n)` shows it
     /// with the number of saved drafts.
     fn drafts_entry(&self) -> Option<usize> {
