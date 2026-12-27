@@ -192,3 +192,10 @@ describe("theme coverage of the repo", () => {
     expect(gaps.filter((g) => g.rule === "unkeyed")).toEqual([]);
   });
 });
+
+// Shadows and rings have one home, so a theme file reaches every one of them.
+test("only components::controls builds a shadow", () => {
+  const home = "crates/desktop/components/src/controls.rs";
+  const elsewhere = scanRepo().filter((g) => g.rule === "shadow" && g.file !== home);
+  expect(elsewhere.map((g) => `${g.file}:${g.line}`)).toEqual([]);
+});
