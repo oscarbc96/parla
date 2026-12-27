@@ -711,9 +711,7 @@ async fn a_failed_counts_leaves_held_unread_counts_partial(cx: &mut TestAppConte
 /// Counts asked for before a disconnect say nothing about what was posted
 /// during it, however late they answer.
 #[gpui::test]
-async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(
-    cx: &mut TestAppContext,
-) {
+async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(cx: &mut TestAppContext) {
     let r = held_in_the_background(cx);
     r.provider.hold(Op::Counts);
     reconnect(&r);

@@ -119,7 +119,7 @@ fn remember_unknown(
 /// first, then the posts after them.
 pub(crate) fn apply_pending(state: &mut WorkspaceState, p: PendingUnread, fx: &mut Vec<Effect>) {
     if let Some(k) = p.counts {
-        counts_loaded(state, vec![k], fx);
+        counts_loaded(state, vec![k], true, fx);
     }
     for m in &p.posts {
         on_live_post(state, m);
@@ -129,6 +129,7 @@ pub(crate) fn apply_pending(state: &mut WorkspaceState, p: PendingUnread, fx: &m
 pub(crate) fn counts_loaded(
     state: &mut WorkspaceState,
     all: Vec<ConversationCounts>,
+    current: bool,
     fx: &mut Vec<Effect>,
 ) {
     for k in all {
@@ -137,7 +138,9 @@ pub(crate) fn counts_loaded(
             .thread_reads
             .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
-        if let (Some(w), Some(latest)) = (state.windows.get_mut(&k.conversation), &k.latest) {
+        if current
+            && let (Some(w), Some(latest)) = (state.windows.get_mut(&k.conversation), &k.latest)
+        {
             w.confirm(Some(latest));
         }
         if let Some(c) = state.conversations.get_mut(&k.conversation) {

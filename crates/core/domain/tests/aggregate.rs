@@ -393,3 +393,30 @@ fn held_unread_is_partial_before_any_counts_answer() {
     let s = reconnected();
     assert_eq!(held(&s), (1, true));
 }
+
+#[test]
+fn outdated_answers_keep_held_unread_partial() {
+    let mut s = reconnected();
+    reduce(
+        &mut s,
+        Input::OutdatedCounts(vec![ConversationCounts {
+            conversation: cid("C1"),
+            latest: Some(ts("2.000001")),
+            last_read: Some(ts("1.000001")),
+            unread: true,
+            mentions: 0,
+            thread_mentions: 0,
+        }]),
+    );
+    assert_eq!(held(&s), (1, true));
+    reduce(
+        &mut s,
+        Input::OutdatedCaughtUp(CatchUpResult {
+            conversation: cid("C1"),
+            after: ts("2.000001"),
+            messages: Vec::new(),
+            gap: None,
+        }),
+    );
+    assert_eq!(held(&s), (1, true));
+}

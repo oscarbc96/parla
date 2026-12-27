@@ -242,6 +242,16 @@ struct QueuedJob {
     credits: usize,
 }
 
+/// `counts` as the reducer takes them: `current` is false when they were
+/// asked for before the last reconnect.
+fn counts_input(counts: Vec<domain::ConversationCounts>, current: bool) -> Input {
+    if current {
+        Input::CountsLoaded(counts)
+    } else {
+        Input::OutdatedCounts(counts)
+    }
+}
+
 impl ::effects::catch_up::Tag for QueuedJob {
     fn merge(self, newer: Self) -> Self {
         if self.generation == newer.generation {
@@ -1170,6 +1180,7 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) {
         let p = self.provider.clone();
+        let asked = self.state.reconnects;
         self.run(cx, async move { p.counts().await }, move |s, r, cx| {
             let stale = s.store_gen != generation;
             let Ok(counts) = r else {
@@ -1191,7 +1202,7 @@ impl WorkspaceSession {
                 if !stale {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                 }
-                s.apply(Input::CountsLoaded(counts), cx);
+                s.apply(counts_input(counts, asked == s.state.reconnects), cx);
                 return;
             }
             let member_of =
@@ -1207,7 +1218,7 @@ impl WorkspaceSession {
             if !stale {
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
             }
-            s.apply(Input::CountsLoaded(counts), cx);
+            s.apply(counts_input(counts, asked == s.state.reconnects), cx);
             for job in jobs {
                 s.catch_up_queue.push(
                     job,
@@ -1233,7 +1244,9 @@ impl WorkspaceSession {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                let Ok((next, asked)) =
+                    this.update(cx, |s, _| (s.catch_up_queue.pop(), s.state.reconnects))
+                else {
                     break;
                 };
                 let Some((job, tag)) = next else { break };
@@ -1245,7 +1258,8 @@ impl WorkspaceSession {
                     None => Some(fut.await),
                 };
                 let alive = this.update(cx, |s, cx| {
-                    s.apply(::effects::catch_up::settled(&started, out), cx);
+                    let current = asked == s.state.reconnects;
+                    s.apply(::effects::catch_up::settled(&started, out, current), cx);
                     // The progress is the current generation's, and never
                     // beyond its total.
                     if s.store_gen == tag.generation {

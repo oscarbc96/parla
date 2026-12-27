@@ -304,11 +304,9 @@ impl MessageWindow {
         }
     }
 
-    /// Rows held after a reconnect may sit beyond a hole of missed ones.
+    /// Since a reconnect, nothing has said that no message was missed.
     pub fn may_have_hole(&self) -> bool {
-        self.unconfirmed_after
-            .as_ref()
-            .is_some_and(|mark| self.newest_delivered_ts() > mark.as_ref())
+        self.unconfirmed_after.is_some()
     }
 
     pub(crate) fn find_client(&self, id: &ClientMsgId) -> Option<MessageId> {

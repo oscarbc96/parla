@@ -84,6 +84,11 @@ pub struct WorkspaceState {
     /// The one group whose members are shown (never more than one, no cache).
     pub user_group_members: Option<crate::user_groups::GroupMembers>,
     pub connection: Connection,
+    /// Reconnects so far. A host reads it when it asks for counts or a
+    /// catch-up: an answer asked before the last one is applied as
+    /// [`Input::OutdatedCounts`](crate::Input::OutdatedCounts) or
+    /// [`Input::OutdatedCaughtUp`](crate::Input::OutdatedCaughtUp).
+    pub reconnects: u64,
     pub session: Session,
     /// When the session ends (Unix seconds), as the provider last reported it.
     pub session_expires_at: Option<i64>,
@@ -429,6 +434,7 @@ impl WorkspaceState {
             user_groups_fresh: false,
             user_group_members: None,
             connection: Connection::Connecting,
+            reconnects: 0,
             session: Session::Valid,
             session_expires_at: None,
             lean: false,
