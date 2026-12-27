@@ -1105,7 +1105,7 @@ describe("pipeline cost invariants", () => {
     expect(step.if).toBe("inputs.rust == 'true' && inputs.rust-cache-server == 'true'");
     expect(step.with.workspaces).toBe("apps/server -> target");
     expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
-    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
+    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server")).sort();
     expect(asking).toEqual(["server-perf.yml", "server.yml"]);
     // The weekly speed test restores main's entry and saves nothing: no extra quota.
     const perf = wfs("server-perf.yml").jobs.perf.steps.find((s: any) => s.uses === "./.github/actions/setup");
