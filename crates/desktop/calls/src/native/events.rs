@@ -75,6 +75,7 @@ fn slot(event: &CallEvent) -> Option<(Slot, bool)> {
         | CallEvent::Live
         | CallEvent::CaptureUnavailable(_)
         | CallEvent::CaptureDenied
+        | CallEvent::CaptureOpened
         | CallEvent::Failed { .. }
         | CallEvent::Dropped { .. }
         | CallEvent::Hand { .. }

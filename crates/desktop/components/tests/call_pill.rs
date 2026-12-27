@@ -619,6 +619,11 @@ fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
     assert!(r.shown("call-pill-mic-lost"));
     assert!(r.shown("call-pill-speaker-lost"));
     let nodes = crate::common::a11y_nodes(r.cx);
+    // The list says it beside You too, like the button.
+    assert!(
+        crate::common::has_node(&nodes, "ListItem", "You, Muted"),
+        "{nodes:?}"
+    );
     assert!(
         crate::common::has_node(&nodes, "Button", "Mute. The microphone is blocked"),
         "{nodes:?}"

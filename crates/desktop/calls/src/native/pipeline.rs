@@ -93,6 +93,8 @@ pub enum PipelineEvent {
     /// The speaker stream failed while running, or a reopened speaker did
     /// not start; the worker may reopen it.
     PlaybackError(String),
+    /// A reopened microphone is capturing again.
+    CaptureOpened,
 }
 
 /// Receives [`PipelineEvent`]s; runs on the media thread, so it must not
@@ -1586,6 +1588,24 @@ mod tests {
         assert!(matches!(e, PipelineEvent::CaptureUnavailable(_)), "{e:?}");
     }
 
+    /// The owner hears a microphone come back, after the failure before it.
+    #[test]
+    fn a_failed_reopen_and_then_a_good_one_report_in_that_order() {
+        let rig = rig();
+        let (ctx, _crx) = mpsc::channel();
+        let sources: [SourceFactory; 2] = [
+            Box::new(|| Err(PipelineError::Device("gone".into()))),
+            Box::new(move || Ok(Box::new(TestSource(ctx)) as Box<dyn AudioSource>)),
+        ];
+        for source in sources {
+            assert!(rig.pipeline.replace_devices(Some(source), None).is_ok());
+        }
+        let e = rig.events.recv_timeout(WAIT).unwrap();
+        assert!(matches!(e, PipelineEvent::CaptureUnavailable(_)), "{e:?}");
+        let e = rig.events.recv_timeout(WAIT);
+        assert_eq!(e, Ok(PipelineEvent::CaptureOpened));
+    }
+
     #[test]
     fn a_playback_stream_error_is_reported() {
         let rig = rig();
@@ -1609,6 +1629,8 @@ mod tests {
         // The old microphone's late error says nothing about the new one.
         rig.capture().report_error("old stream".into());
         fresh.report_error("new stream".into());
+        let e = rig.events.recv_timeout(WAIT);
+        assert_eq!(e, Ok(PipelineEvent::CaptureOpened));
         let e = rig.events.recv_timeout(WAIT).unwrap();
         assert_eq!(e, PipelineEvent::CaptureError("new stream".into()));
         assert!(rig.events.recv_timeout(Duration::from_millis(100)).is_err());

@@ -1803,6 +1803,7 @@ impl CallManager {
                     }
                 }
             }
+            CallEvent::CaptureOpened => {}
             CallEvent::PlaybackError(reason) => {
                 crate::log::warn(&format!("native call playback error: {reason}"));
                 match n.output.take() {
