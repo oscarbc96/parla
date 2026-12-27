@@ -275,9 +275,6 @@ fn a_list_shared_in_a_channel_names_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_filter_matches_dates_as_drawn_in_the_language(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
-    });
     let today = jiff::Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::system())
         .date()
@@ -286,6 +283,8 @@ fn the_filter_matches_dates_as_drawn_in_the_language(cx: &mut TestAppContext) {
     l.rows.truncate(1);
     l.rows[0].cells[2] = domain::ListCell::Date(today.as_str().into());
     let (view, _, vcx) = open(cx, vec![Ok(l)]);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    redraw(vcx);
     let input = view.read_with(vcx, |v, _| v.filter_input().clone());
     let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.shown_rows().len());
     for (query, rows) in [("Today", 1), (today.as_str(), 1), ("Hoy", 0)] {
