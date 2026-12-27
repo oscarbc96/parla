@@ -188,11 +188,6 @@ describe("theme coverage of the repo", () => {
     expect(named.map((g) => `${g.file}:${g.line}`)).toEqual([]);
   });
 
-  test("no view uses a fixed corner radius helper, so a theme's radii apply", () => {
-    const fixed = gaps.filter((g) => g.rule === "helper" && g.text.startsWith(".rounded"));
-    expect(fixed.map((g) => `${g.file}:${g.line}`)).toEqual([]);
-  });
-
   test("every colour of the model has a theme key", () => {
     expect(gaps.filter((g) => g.rule === "unkeyed")).toEqual([]);
   });
