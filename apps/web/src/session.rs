@@ -31,7 +31,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use components::{
-    ComposerSource, MemberIndex, SidebarRow, SidebarSource, TimelineSource, build_rows_sections,
+    ComposerSource, MemberIndex, SidebarRow, SidebarSection, SidebarSource, TimelineSource,
+    build_rows_sections,
 };
 use domain::{
     Capabilities, ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, Input, Member,
@@ -76,6 +77,12 @@ pub struct WebSession {
     caps: Capabilities,
     selected: Option<ConversationId>,
     sidebar: SidebarSettings,
+    /// "Show more" was pressed: every direct message is listed.
+    dms_expanded: bool,
+    /// The sections folded away, kept by the store, and the ones toggled here
+    /// (the store's answer does not undo them).
+    collapsed: BTreeSet<SidebarSection>,
+    folded_here: BTreeSet<SidebarSection>,
     history_failed: HashSet<ConversationId>,
     history_pending: HashSet<ConversationId>,
     loading_older: HashSet<ConversationId>,
@@ -299,6 +306,9 @@ impl WebSession {
             state,
             selected: None,
             sidebar: SidebarSettings::default(),
+            dms_expanded: false,
+            collapsed: BTreeSet::new(),
+            folded_here: BTreeSet::new(),
             history_failed: HashSet::new(),
             history_pending: HashSet::new(),
             loading_older: HashSet::new(),

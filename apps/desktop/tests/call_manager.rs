@@ -850,6 +850,119 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
+/// The microphone and the speaker the pill is told are lost.
+fn lost(cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+    let m = bar(cx).unwrap();
+    (
+        m.mic_lost.map(|r| r.to_string()),
+        m.speaker_lost.map(|r| r.to_string()),
+    )
+}
+
+fn said(cx: &mut TestAppContext, key: &'static str) -> Option<String> {
+    let text = i18n::LocalizedText::new("parla", key);
+    Some(cx.read(|cx| i18n::gpui::localizer(cx).text(&text).into_owned()))
+}
+
+#[gpui::test]
+async fn a_lost_microphone_stays_on_the_pill_until_a_device_is_picked(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureDenied);
+    cx.run_until_parked();
+    let denied = said(cx, "call-native-mic-denied");
+    assert_eq!(lost(cx), (denied, None));
+    cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureUnavailable("no device".into()));
+    cx.run_until_parked();
+    let none = said(cx, "call-native-no-mic");
+    assert_eq!(lost(cx), (none, None));
+}
+
+#[gpui::test]
+async fn a_lost_speaker_stays_on_the_pill_until_the_default_moves(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    // One error past the reopen budget: the speaker is left closed.
+    for _ in 0..10 {
+        e.say(CallEvent::PlaybackError("gone".into()));
+        cx.run_until_parked();
+    }
+    let gone = said(cx, "call-native-no-speaker");
+    assert_eq!(lost(cx), (None, gone));
+    cx.update(|cx| {
+        let manager = cx.global::<CallManagerHandle>().0.clone();
+        manager.update(cx, |m, cx| {
+            let change = DeviceChange {
+                default_output: true,
+                ..Default::default()
+            };
+            m.audio_devices_changed(change, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+}
+
+/// A failure still in flight from an earlier open arrives after the default
+/// moved; the microphone that then opens clears it.
+#[gpui::test]
+async fn a_late_failure_is_cleared_by_the_microphone_that_opens(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let manager = cx.global::<CallManagerHandle>().0.clone();
+        manager.update(cx, |m, cx| {
+            let change = DeviceChange {
+                default_input: true,
+                ..Default::default()
+            };
+            m.audio_devices_changed(change, cx);
+        });
+    });
+    e.say(CallEvent::CaptureUnavailable("late".into()));
+    e.say(CallEvent::CaptureOpened);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    // The same with no pick and no default change.
+    e.say(CallEvent::CaptureUnavailable("gone".into()));
+    cx.run_until_parked();
+    assert_ne!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureOpened);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+}
+
+/// A microphone that opens and fails in a loop still stops at the budget.
+#[gpui::test]
+async fn an_opened_microphone_does_not_refill_the_reopen_budget(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    let before = e.reopens().len();
+    for _ in 0..10 {
+        e.say(CallEvent::CaptureError("gone".into()));
+        cx.run_until_parked();
+        e.say(CallEvent::CaptureOpened);
+        cx.run_until_parked();
+    }
+    // MAX_REOPENS.
+    assert_eq!(e.reopens().len() - before, 3);
+    e.say(CallEvent::CaptureError("gone".into()));
+    cx.run_until_parked();
+    let none = said(cx, "call-native-no-mic");
+    assert_eq!(lost(cx), (none, None));
+}
+
 #[gpui::test]
 async fn other_settings_and_capability_skip_native(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "window", true);

@@ -272,6 +272,7 @@ call-bar-person-muted = { $name }, silenciat
 call-pill-devices = Dispositius
 call-pill-group = Trucada actual
 call-pill-label = { $title }, { $status }. Mostra els controls de la trucada
+call-pill-muted-lost = { $label }. { $why }
 call-pill-speaking = Parlant
 call-pill-muted = Silenciat
 call-pill-you = Tu

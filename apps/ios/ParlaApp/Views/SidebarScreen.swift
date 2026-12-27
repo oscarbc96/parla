@@ -22,6 +22,11 @@ struct SidebarScreen: View {
     var signInAgain: () -> Void = {}
     /// A row was tapped: the app opens its conversation.
     var onOpen: (SidebarRowView) -> Void = { _ in }
+    /// The themes, offered from this screen's header; none in previews and tests.
+    var appearance: AppearanceModel? = nil
+    @State private var choosingTheme = false
+    /// Redraws this screen, alive under the Appearance sheet, when a theme is picked.
+    @ObservedObject private var theme = ThemeStore.shared
 
     var body: some View {
         Group {
@@ -39,13 +44,30 @@ struct SidebarScreen: View {
                             strings: strings, failure: banner, retry: model.retry,
                             signInAgain: signInAgain)
                     }
-                    list
+                    list.id(theme.revision)
                 }
             }
         }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
+        .toolbar {
+            if appearance != nil {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        choosingTheme = true
+                    } label: {
+                        Image(systemName: "paintpalette")
+                    }
+                    .accessibilityLabel(strings("mobile-appearance"))
+                }
+            }
+        }
+        .sheet(isPresented: $choosingTheme) {
+            if let appearance {
+                AppearanceScreen(strings: strings, model: appearance)
+            }
+        }
     }
 
     private var list: some View {
