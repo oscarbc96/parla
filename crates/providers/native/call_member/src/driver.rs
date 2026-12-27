@@ -572,17 +572,36 @@ impl Driver {
 
     // ------------------------------------------------------------- seat
 
-    /// The person's role in the webinar changed.
+    /// The person's role in the webinar changed. The microphone and the camera go off with
+    /// it, whichever way it went: a promotion never opens a device by itself.
     pub fn set_seat(&mut self, now: Duration, seat: Seat) -> Vec<Cmd> {
-        let _ = (now, seat);
-        Vec::new()
+        if self.left || self.port.seat().is_none_or(|old| old == seat) {
+            return Vec::new();
+        }
+        self.mic = false;
+        self.camera = false;
+        self.notify(Notify::Media);
+        self.changed();
+        let mut cmds = vec![Cmd::Seat(seat)];
+        cmds.extend(self.host(now, Host::Seat(seat)));
+        cmds
+    }
+
+    /// An attendee opens no device: both stay off and the host is told.
+    fn refused_in_audience(&mut self, on: bool) -> bool {
+        if !on || self.port.seat() != Some(Seat::Audience) {
+            return false;
+        }
+        self.notify(Notify::Media);
+        self.changed();
+        true
     }
 
     // ------------------------------------------------- microphone, camera
 
-    /// `false` after a leave.
+    /// `false` after a leave, and when an attendee asks to turn it on.
     pub fn set_mic(&mut self, on: bool) -> bool {
-        if self.left {
+        if self.left || self.refused_in_audience(on) {
             return false;
         }
         self.mic = on;
@@ -590,9 +609,9 @@ impl Driver {
         true
     }
 
-    /// `false` after a leave.
+    /// `false` after a leave, and when an attendee asks to turn it on.
     pub fn set_camera(&mut self, on: bool) -> bool {
-        if self.left {
+        if self.left || self.refused_in_audience(on) {
             return false;
         }
         self.camera = on;

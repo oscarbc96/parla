@@ -25,8 +25,8 @@ pub mod port;
 pub mod wire;
 
 pub use engine::{
-    BATCH_WAIT, CommitAnswer, CommitsAfter, Config, ConfigError, Effect, Failure, GroupClaim,
-    Input, JOIN_RESEND, JOIN_TIMEOUT, MAX_ADDS_PER_COMMIT, MAX_BAD_WELCOMES, MAX_BUFFERED,
-    MAX_JOINS, MAX_PENDING, MemberState, OutgoingCommit, Phase, REKEY_INTERVAL, RESET_AFTER,
-    RequestFailure, RosterDevice, Seat, UnknownLeaf, step,
+    AUDIENCE_GRACE, BATCH_WAIT, CommitAnswer, CommitsAfter, Config, ConfigError, Effect, Failure,
+    GroupClaim, Input, JOIN_RESEND, JOIN_TIMEOUT, MAX_ADDS_PER_COMMIT, MAX_BAD_WELCOMES,
+    MAX_BUFFERED, MAX_JOINS, MAX_PENDING, MemberState, OutgoingCommit, Phase, REKEY_INTERVAL,
+    RESET_AFTER, RequestFailure, RosterDevice, Seat, UnknownLeaf, step,
 };

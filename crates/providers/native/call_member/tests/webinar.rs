@@ -124,12 +124,16 @@ fn an_attendee_never_commits_re_keys_or_resets() {
     hub.members[HOST].silent = true;
     hub.members[PANELIST].silent = true;
     let posted = hub.posted.len();
+    let asked = hub.audience_fetches;
     hub.join_attendee("u_two", "de_2");
     // Past the failover, the reset wait and the hourly re-key.
     hub.advance(secs(2 * 3600));
     assert_eq!(hub.posted.len(), posted, "no attendee posted a commit");
     assert!(hub.reset_statuses.is_empty(), "nor claimed a new group");
-    assert_eq!(hub.audience_fetches, 0, "nor asked for the attendee list");
+    assert_eq!(
+        hub.audience_fetches, asked,
+        "nor asked for the attendee list"
+    );
 }
 
 #[test]
