@@ -11,6 +11,7 @@ use server_http::store::sql;
 use test_support as common;
 
 use common::adm::{pat_client, uid};
+use common::auto::full_bot;
 use common::convs_people::{SEC, clock};
 use common::docs::new_list;
 use common::files_search::png;
@@ -283,6 +284,8 @@ async fn a_refused_request_is_recorded_once_and_hides_no_later_download() {
     let got = wait_for(&srv, "file.downloaded", 2).await;
     let outcomes: Vec<_> = got.iter().map(|r| r.action.outcome).collect();
     assert_eq!(outcomes, [Outcome::Denied, Outcome::Ok], "{got:?}");
+    // A file that is there is named, also to someone who may not see it.
+    assert_eq!(got[0].action.target.id, f.id);
 }
 
 #[tokio::test]
@@ -429,6 +432,58 @@ async fn groups_turned_off_write_nothing() {
     // Making the token is recorded all the same: no group here covers that.
     let got: Vec<_> = all(&srv).into_iter().map(|r| r.action.action).collect();
     assert_eq!(got, ["token.created"]);
+}
+
+#[tokio::test]
+async fn a_bot_is_an_app_in_the_records() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let general = a.conversation("general").await.id;
+    let (bot, b) = full_bot(&srv, &a, "reader", Some(&general)).await;
+    let f = a.upload("n.txt", "text/plain", b"hello".to_vec()).await;
+    a.post_with_files(&general, "see", &[&f.id])
+        .await
+        .expect(201);
+    b.content_resp(&f.id, "", &[]).await.expect(200);
+    let list = new_list(&b, "L", json!([{ "name": "Title", "type": "text" }])).await;
+    let list = list["id"].as_str().unwrap().to_owned();
+    b.wget(&format!("/lists/{list}/rows.csv"))
+        .await
+        .expect(200);
+    let app = Actor::App(bot);
+    for name in ["file.downloaded", "token.used", "list.csv_downloaded"] {
+        let got = wait_for(&srv, name, 1).await;
+        assert_eq!(got[0].action.actor, app, "{got:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_refused_download_of_no_file_holds_none_of_the_typed_text() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    a.content_resp("hunter_two", "", &[]).await.expect(404);
+    let got = wait_for(&srv, "file.downloaded", 1).await;
+    assert_eq!(got[0].action.target.id, "unknown", "{got:?}");
+    assert_eq!(got[0].action.workspace.as_deref(), Some(a.ws.as_str()));
+    a.send(
+        reqwest::Method::GET,
+        "/v1/workspaces/open_sesame/files/hunter_two/content",
+        None,
+    )
+    .await;
+    // Written in order: this one comes after any the request above made.
+    a.content_resp("another_word", "", &[]).await.expect(404);
+    for _ in 0..400 {
+        let got = named(&srv, "file.downloaded");
+        if got.last().is_some_and(|r| r.action.workspace.is_some()) && got.len() > 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let got = format!("{:?}", named(&srv, "file.downloaded"));
+    for typed in ["hunter_two", "open_sesame", "another_word"] {
+        assert!(!got.contains(typed), "{got}");
+    }
 }
 
 /// Download latency and throughput, records on and off. Run by hand on a quiet

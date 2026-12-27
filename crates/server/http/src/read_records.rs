@@ -373,4 +373,44 @@ mod tests {
         log.file("o", a, false);
         assert!(lock(&log.ranges.0).keys().all(|k| k.2.len() < 64));
     }
+
+    /// A resolver that holds the writer until the test lets it go.
+    struct Held(Mutex<std::sync::mpsc::Receiver<()>>, SyncSender<()>);
+
+    impl OrgResolver<dyn Storage> for Held {
+        fn resolve(
+            &self,
+            _: Option<&str>,
+            _: &str,
+        ) -> Option<parla_server_ext::OrgContext<dyn Storage>> {
+            let _ = self.1.send(());
+            let _ = lock(&self.0).recv();
+            None
+        }
+    }
+
+    #[test]
+    fn a_dropped_record_does_not_count_as_recorded() {
+        let (release, held) = std::sync::mpsc::channel();
+        let (entered, writing) = sync_channel(QUEUE);
+        let log = ReadLog::new(
+            ActionsConfig::default(),
+            Arc::new(crate::store::SystemClock),
+            Arc::new(Ops::new(&crate::ops::OpsConfig::default())),
+            Arc::new(Held(Mutex::new(held), entered)),
+            &Arc::new(Vec::new()),
+        );
+        let file = |id: &str| NewAction::new("file.downloaded", Actor::System, "file", id);
+        log.push("o", file("f"));
+        writing.recv().unwrap();
+        for _ in 0..QUEUE {
+            log.push("o", file("f"));
+        }
+        log.file("o", file("g"), true);
+        log.token_used("o", "u", "t", None);
+        assert!(lock(&log.ranges.0).is_empty());
+        assert!(lock(&log.tokens.0).is_empty());
+        drop(release);
+    }
+
 }
