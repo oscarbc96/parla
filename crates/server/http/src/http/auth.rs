@@ -88,7 +88,7 @@ pub struct Client {
 }
 
 impl Client {
-    fn of(parts: &Parts, st: &AppState) -> Self {
+    pub(super) fn of(parts: &Parts, st: &AppState) -> Self {
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()

@@ -7127,7 +7127,20 @@ fn list_view() -> Scenario {
     );
     s.provider.add_member(member("U1", "Ana Reyes"));
     s.provider.add_member(member("U2", "Ben Okafor"));
-    s.list = Some(domain::test_support::sample_list("L1"));
+    let mut list = domain::test_support::sample_list("L1");
+    // The list is shared in `#general`, so the header names it.
+    list.channels = vec![cid("C1")];
+    // Dates around the frozen clock (2023-11-16): an overdue one, a done one
+    // that is not, today and tomorrow.
+    for (row, date) in [
+        (0, "2023-11-10"),
+        (1, "2023-11-01"),
+        (2, "2023-11-16"),
+        (4, "2023-11-17"),
+    ] {
+        list.rows[row].cells[2] = domain::ListCell::Date(date.into());
+    }
+    s.list = Some(list);
     s
 }
 

@@ -33,8 +33,7 @@ partir de `apps/ios/project.yml`, así que no está incluido en el repositorio.
 ## Iniciar sesión
 
 Tras la presentación, la app muestra una pantalla de bienvenida y otra, "Elige
-dónde chateas", con los servicios compatibles con Parla; los que aún no están
-listos aparecen atenuados. Continuar abre la pantalla de inicio de sesión del
+dónde chateas", con los servicios compatibles con Parla; los que aún no están listos van debajo en una lista más discreta. Continuar abre la pantalla de inicio de sesión del
 servicio elegido. Muestra los pasos numerados, los campos que hay que rellenar
 y, cuando un servicio ofrece más de una forma de entrar, un selector entre
 ellas. Los campos se comprueban mientras escribes y el botón Iniciar sesión
@@ -60,8 +59,8 @@ escritorio y web.
 ## Tus espacios de trabajo
 
 Tras iniciar sesión, la app abre el espacio de trabajo que acabas de añadir.
-Cuando abres la app más tarde, abre el primero que sigue con la sesión iniciada.
-Una pantalla de progreso sencilla muestra la primera sincronización y después la
+Cuando abres la app más tarde, abre el espacio de trabajo que usaste por última vez (si su sesión ha caducado, te pide iniciarla de nuevo).
+Una pantalla de progreso con las iniciales del espacio de trabajo muestra la primera sincronización y después la
 barra lateral: Sin leer, Destacados, tus propias secciones, Canales y Mensajes
 directos, en el orden y con los nombres de la app de escritorio. Tus secciones,
 el orden de las conversaciones y si aparece Sin leer salen de los ajustes de la
@@ -89,21 +88,19 @@ Tocar una fila abre los mensajes de la conversación. Los días se
 separan con un divisor (Hoy, Ayer o la fecha) y un divisor "Nuevo" marca dónde
 empiezan los mensajes sin leer. El mensaje más reciente está abajo y la lista
 empieza ahí; al subir hasta el principio carga la página anterior, y si la primera
-página falla ofrece "Reintentar". El inicio de una conversación muestra su
-introducción. Cada mensaje muestra las iniciales, el nombre y la hora del autor, y
+página falla ofrece "Reintentar". La barra superior muestra el nombre de la conversación con su número de miembros, o si una persona está activa. El inicio de una conversación muestra su introducción, y un canal vacío también. Mientras cargan los mensajes, unas filas de relleno ocupan su lugar. Cada mensaje muestra las iniciales, el nombre y la hora del autor, y
 después el texto con negrita, cursiva, tachado, código, citas, listas, enlaces y
 menciones como los redacta el núcleo; los mensajes seguidos de la misma persona
 comparten una cabecera. Las imágenes y los archivos son marcadores con su nombre y
 tipo (no se descarga nada), y las reacciones se muestran pero
-aún no se abren. Todavía no se puede reaccionar desde el móvil. Tocar un resumen de hilo («3 respuestas») abre el hilo: su título, el mensaje raíz y después las respuestas, con un campo para responder debajo. Un hilo que aún carga lo dice, y uno que falló tiene un botón para reintentar. Cuando el hilo lo permite, un interruptor «Enviar también a #canal» sobre el campo publica además tu respuesta en la conversación; vuelve a quedar apagado tras cada envío. Un enlace a una respuesta abre el hilo en esa respuesta. Tocar un enlace lo abre en el sistema (solo enlaces web y de correo); tocar el nombre de un canal o un enlace a un mensaje del mismo espacio de trabajo abre esa conversación, desplazada al mensaje cuando el enlace lo indica. Tocar a una persona abre su perfil (ver abajo), y los enlaces de otras apps todavía no abren Parla. Un mensaje que se está enviando o no se pudo enviar lo
+aún no se abren. Todavía no se puede reaccionar desde el móvil. Tocar un resumen de hilo («3 respuestas») abre el hilo: «Hilo» con el nombre de la conversación, el mensaje raíz, el número de respuestas y después las respuestas, con un campo para responder debajo. Un hilo que aún carga lo dice, y uno que falló tiene un botón para reintentar. Cuando el hilo lo permite, un interruptor «Enviar también a #canal» sobre el campo publica además tu respuesta en la conversación; vuelve a quedar apagado tras cada envío. Un enlace a una respuesta abre el hilo en esa respuesta. Tocar un enlace lo abre en el sistema (solo enlaces web y de correo); tocar el nombre de un canal o un enlace a un mensaje del mismo espacio de trabajo abre esa conversación, desplazada al mensaje cuando el enlace lo indica. Tocar a una persona abre su perfil (ver abajo), y los enlaces de otras apps todavía no abren Parla. Un mensaje que se está enviando o no se pudo enviar lo
 indica. Los tiempos relativos ("hace 2 minutos") y "Hoy" se actualizan solos, sin
 sondeo. VoiceOver lee cada mensaje como una sola frase: autor, hora, texto,
 adjuntos, reacciones y respuestas, y ofrece cada enlace y mención del mensaje como una
 acción. Un botón "Cargar mensajes anteriores" arriba hace lo mismo que llegar
 ahí desplazándose, para quien usa VoiceOver.
 
-Abajo, un campo te deja escribir un mensaje (el botón de enviar lo envía, y
-también Comando-Intro con un teclado; el campo crece hasta cinco líneas): su texto
+Abajo, un campo te deja escribir un mensaje (el botón de enviar aparece cuando escribes y lo envía, y también Comando-Intro con un teclado; el campo crece hasta cinco líneas): su texto
 de ayuda dice a dónde va, el borrador se guarda por conversación (también al
 volver atrás o cambiar de app), y un mensaje que no se puede enviar conserva tu
 texto y dice por qué. Un mensaje cuyo envío falló muestra debajo Reintentar el
@@ -135,8 +132,7 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
   y un botón Empezar.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
-  (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) aparecen atenuados
-  y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
+  (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) son filas cortas marcadas como «Previsto» y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
   sesión, en la que eliges los espacios de trabajo que añadir cuando funciona.
 
 ## Límites

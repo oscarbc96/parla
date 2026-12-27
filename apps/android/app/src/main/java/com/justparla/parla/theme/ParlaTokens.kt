@@ -580,9 +580,15 @@ object ParlaTokens {
     val mobileTimelineImageTile = 120.dp
     val mobileStepCircle = 26.dp
     val mobileAndroidWelcomeTopPadding = 88.dp
-    val mobileAndroidPlannedPaddingY = 10.dp
-    val mobileAndroidPlannedTile = 36.dp
+    val mobilePlannedPaddingY = 10.dp
+    val mobilePlannedTile = 36.dp
+    val mobileFirstSyncTile = 56.dp
+    val mobileFirstSyncBar = 8.dp
+    val mobileFirstSyncStepMark = 24.dp
     val mobileFontLargeTitle = 34.sp
+    val mobileFontFirstSyncTitle = 30.sp
+    val mobileFontIntroTitle = 26.sp
     val mobileFontBody = 16.sp
     const val opacityDimmed = 0.5f
+    const val opacityPlanned = 0.72f
 }

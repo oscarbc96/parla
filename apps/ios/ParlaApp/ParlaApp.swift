@@ -464,9 +464,9 @@ struct RootView: View {
         }
     }
 
-    /// Opens the first saved workspace that is still signed in.
-    private func openFirstReady() async -> Route? {
-        guard let sessions, let entry = await sessions.firstReady() else { return nil }
+    /// Opens the workspace used last (the core's rule).
+    private func openAtLaunch() async -> Route? {
+        guard let sessions, let entry = await sessions.atLaunch() else { return nil }
         return .session(sessions.model(for: entry))
     }
 
@@ -500,7 +500,7 @@ struct RootView: View {
             sessions = workspaces.map { SessionEnvironment(workspaces: $0) }
             // A route the user already took while this loaded stays.
             if StartRoute.parse(ProcessInfo.processInfo.arguments) == nil, path.isEmpty,
-                let route = await openFirstReady(), path.isEmpty
+                let route = await openAtLaunch(), path.isEmpty
             {
                 path = [route]
             }

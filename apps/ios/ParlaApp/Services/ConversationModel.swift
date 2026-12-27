@@ -160,7 +160,14 @@ final class ConversationModel: ObservableObject, Hashable {
 
     /// One `on_changed` batch: the core says whether it touches this timeline.
     func changed(_ kinds: [ChangeKind]) {
-        guard !ended, timelineAffected(kinds: kinds, conversation: id) else { return }
+        guard !ended else { return }
+        // A peer's presence moves only the bar: no timeline is built for it.
+        if headerAffected(kinds: kinds, conversation: id) {
+            // A pull running now may have read the state before this change.
+            if pulling { dirty = true }
+            if let header = session.header(conversation: id) { view?.header = header }
+        }
+        guard timelineAffected(kinds: kinds, conversation: id) else { return }
         pull()
     }
 

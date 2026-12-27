@@ -662,6 +662,7 @@ pub async fn page_get(
         password: false,
         passkey: enabled,
         email_code: false,
+        methods: &[],
     };
     if let Some(t) = q.t.filter(|t| !t.is_empty()) {
         let h = crate::auth::tokens::sha256_hex(&t);
@@ -790,6 +791,7 @@ pub async fn page_delete(
                 password: false,
                 passkey: enabled,
                 email_code: false,
+                methods: &[],
             };
             let mut r = render(
                 &st,
