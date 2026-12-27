@@ -241,8 +241,12 @@ impl AttendeePanel {
                     .font_weight(font_weight_semibold())
                     .text_color(colors.text_muted)
                     .child(
-                        l.text(&i18n::LocalizedText::new("components", key))
-                            .into_owned(),
+                        match group {
+                            Group::Hands => t!(l, "webinar-panel-hands"),
+                            Group::Audience => t!(l, "webinar-panel-audience"),
+                            Group::Stage => t!(l, "webinar-panel-stage"),
+                        }
+                        .into_owned(),
                     )
                     .into_any_element(),
                 Row::Action(user, action) => {
