@@ -6,12 +6,16 @@
 //! password hash string and the TOTP credential, which the auth layer builds.
 //! Methods are blocking, like the rest of the store.
 
+use std::net::IpAddr;
+
 use crate::db::{Connection, OptionalExtension, params};
+use parla_server_ext::NewAction;
 use protocol::Id;
 
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
 use super::ops::{self, i, u};
+use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Committed, NewUser, User};
 
@@ -79,6 +83,8 @@ pub struct NewCode<'a> {
     pub method: &'a str,
     /// The user scopes an app asked for (empty for a sign-in or a bot install).
     pub user_scopes: &'a str,
+    /// Where the member approved, for the action record.
+    pub source_ip: Option<IpAddr>,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +124,8 @@ pub struct NewSession<'a> {
     /// Where the sign-in came from and how, for the member's sign-in records.
     pub address: &'a str,
     pub method: &'a str,
+    /// The full address, for the action record.
+    pub source_ip: Option<IpAddr>,
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +159,17 @@ pub struct WebSession {
     pub stage: String,
     pub authz: Option<String>,
     pub extra: Option<String>,
+    pub expires: u64,
+}
+
+/// The browser session that takes the place of another one.
+pub struct NewWebSession<'a> {
+    pub id_hash: &'a str,
+    pub csrf: &'a str,
+    pub user: Option<&'a str>,
+    pub stage: &'a str,
+    pub authz: Option<&'a str>,
+    pub extra: Option<&'a str>,
     pub expires: u64,
 }
 
@@ -203,6 +222,17 @@ pub struct NewInvite<'a> {
 
 fn opt_u(v: Option<i64>) -> Option<u64> {
     v.map(u)
+}
+
+/// Drops the oldest anonymous browser sessions past the global cap.
+fn cap_anon_sessions(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM web_sessions WHERE stage = 'anon' AND id_hash IN
+           (SELECT id_hash FROM web_sessions WHERE stage = 'anon'
+            ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?1)",
+        [ANON_SESSION_CAP],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn revoke_device_tx(conn: &Connection, device: &str) -> Result<()> {
@@ -660,7 +690,8 @@ impl SqliteStorage {
 
     // ---- authorisation codes ----
 
-    pub fn put_code(&self, c: &NewCode<'_>) -> Result<()> {
+    /// Stores a code, with the record that it was issued.
+    pub fn put_code(&self, c: &NewCode<'_>) -> Result<Committed<()>> {
         self.write(|t| {
             t.conn.execute(
                 "DELETE FROM oauth_codes WHERE expires < ?1",
@@ -682,9 +713,9 @@ impl SqliteStorage {
                     c.user_scopes
                 ],
             )?;
+            t.record(sign_in_records::code_issued(c.user, c.method, c.source_ip))?;
             Ok(())
         })
-        .map(|c| c.value)
     }
 
     /// Records the token an integration code issued, so a reused code revokes it.
@@ -700,8 +731,9 @@ impl SqliteStorage {
     }
 
     /// Redeems a code. A second redemption revokes the device the first one
-    /// created. The code is spent even when the caller then refuses it.
-    pub fn take_code(&self, hash: &str) -> Result<TakeCode> {
+    /// created, and that is recorded with `source_ip`. The code is spent even
+    /// when the caller then refuses it.
+    pub fn take_code(&self, hash: &str, source_ip: Option<IpAddr>) -> Result<Committed<TakeCode>> {
         self.write(|t| {
             let row = t
                 .conn
@@ -739,6 +771,13 @@ impl SqliteStorage {
                     // ... and so does a user token (protocol 9.13a).
                     super::app_grants::revoke_tx(t, d, &code.user)?;
                 }
+                t.record(sign_in_records::exchange_reused(
+                    &code.user,
+                    device.as_deref(),
+                    "authorization_code",
+                    "code_reused",
+                    source_ip,
+                ))?;
                 return Ok(TakeCode::Reused {
                     device,
                     user: code.user,
@@ -751,13 +790,13 @@ impl SqliteStorage {
             }
             Ok(TakeCode::Ok(code))
         })
-        .map(|c| c.value)
     }
 
     // ---- devices and tokens ----
 
-    /// Creates a device with its first access and refresh token.
-    pub fn issue_session(&self, s: &NewSession<'_>) -> Result<DeviceRow> {
+    /// Creates a device with its first access and refresh token, and the
+    /// record of the exchange.
+    pub fn issue_session(&self, s: &NewSession<'_>) -> Result<Committed<DeviceRow>> {
         self.write(|t| {
             let id = new_id(prefix::DEVICE);
             let name: String = s.device_name.chars().take(80).collect();
@@ -794,6 +833,12 @@ impl SqliteStorage {
                 s.device_name,
                 s.method,
             )?;
+            t.record(sign_in_records::exchange_completed(
+                s.user,
+                &id,
+                s.method,
+                s.source_ip,
+            ))?;
             // Housekeeping, bounded by what one sign-in touches.
             let old = i(t.now.saturating_sub(REVOKED_KEEP));
             t.conn.execute(
@@ -825,21 +870,22 @@ impl SqliteStorage {
                 call_identity: None,
             })
         })
-        .map(|c| c.value)
     }
 
     /// Exchanges a refresh token for a new pair, marking the old one used.
     /// Rotates a refresh token. With `lifetime_us` (the organisation's session
     /// lifetime) the session ends that long after the device signed in, however
     /// often it refreshes. `web` is whether the browser client asks: a web
-    /// device's tokens are the browser client's and nobody else's.
+    /// device's tokens are the browser client's and nobody else's. A reused
+    /// token is recorded with `source_ip`.
     pub fn rotate_refresh(
         &self,
         old_hash: &str,
         new: &NewTokens<'_>,
         lifetime_us: Option<u64>,
         web: bool,
-    ) -> Result<Rotated> {
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<Rotated>> {
         self.write(|t| {
             let row = t
                 .conn
@@ -870,6 +916,13 @@ impl SqliteStorage {
             }
             if used {
                 revoke_device_tx(t.conn, &device)?;
+                t.record(sign_in_records::exchange_reused(
+                    &user,
+                    Some(&device),
+                    "refresh_token",
+                    "refresh_reused",
+                    source_ip,
+                ))?;
                 return Ok(Rotated::Reused { device, user });
             }
             if expires.is_some_and(|e| e < t.now) {
@@ -914,7 +967,6 @@ impl SqliteStorage {
                 scope,
             })
         })
-        .map(|c| c.value)
     }
 
     pub fn token_info(&self, hash: &str) -> Result<Option<TokenInfo>> {
@@ -1120,15 +1172,45 @@ impl SqliteStorage {
                     params![addr, i64::from(per_addr)],
                 )?;
             }
-            t.conn.execute(
-                "DELETE FROM web_sessions WHERE stage = 'anon' AND id_hash IN
-                   (SELECT id_hash FROM web_sessions WHERE stage = 'anon'
-                    ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?1)",
-                [ANON_SESSION_CAP],
-            )?;
-            Ok(())
+            cap_anon_sessions(t.conn)
         })
         .map(|c| c.value)
+    }
+
+    /// Puts a new session in the place of `old` (which may be gone) and
+    /// writes `record` with it: a sign-in and its record commit together.
+    pub fn web_session_replace(
+        &self,
+        old: &str,
+        new: &NewWebSession<'_>,
+        record: Option<NewAction>,
+    ) -> Result<Committed<()>> {
+        self.write(|t| {
+            t.conn.execute(
+                "DELETE FROM web_sessions WHERE id_hash = ?1 OR expires < ?2",
+                params![old, i(t.now)],
+            )?;
+            t.conn.execute(
+                "INSERT INTO web_sessions
+                   (id_hash, csrf, user, stage, authz_json, extra_json, created, expires)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    new.id_hash,
+                    new.csrf,
+                    new.user,
+                    new.stage,
+                    new.authz,
+                    new.extra,
+                    i(t.now),
+                    i(new.expires)
+                ],
+            )?;
+            cap_anon_sessions(t.conn)?;
+            if let Some(a) = record {
+                t.record(a)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn web_session(&self, id_hash: &str, now: u64) -> Result<Option<WebSession>> {

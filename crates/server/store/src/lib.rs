@@ -105,6 +105,7 @@ mod search;
 mod seed;
 mod share;
 mod sidebar;
+mod sign_in_records;
 mod sqlite;
 mod templates;
 mod threads;
@@ -139,7 +140,9 @@ pub use content::normalize as normalize_content;
 pub use content::plain_text;
 pub use convs::is_admin;
 pub use convs::{AdminChannelQuery, BrowseOptions};
-pub use creds::{PAT_LAST_USED_GRAIN, PatInfo, PatRow, WebhookOpts, WebhookRow, WebhookTarget};
+pub use creds::{
+    NewPat, PAT_LAST_USED_GRAIN, PatInfo, PatRow, WebhookOpts, WebhookRow, WebhookTarget,
+};
 pub use document_merge::valid_id as valid_block_id;
 pub use documents::index as index_document;
 pub use documents::{Created, DocRow, MAX_DOC_BYTES, OpsOutcome, Saved, ShareRow};
@@ -169,6 +172,9 @@ pub use push::{
 };
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
+pub use sign_in_records::{
+    exchange_failed, first_factor_passed, sign_in_completed, sign_in_failed,
+};
 pub use sqlite::{SqlStorage, SqliteStorage, statements_on_this_thread};
 pub use types::*;
 pub use user_prefs::MAX_BYTES as MAX_PREFS_BYTES;

@@ -1045,8 +1045,9 @@ rich text types.
 ## Action records
 
 A durable, typed record of who did what, for programs that observe the server
-through the extension API (`parla_server_ext`). The server itself does not
-write any yet; an extension adds its own, under `ext.<name>.`.
+through the extension API (`parla_server_ext`). The server writes the
+[records below](#sign-in-and-token-records); an extension adds its own, under
+`ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
@@ -1096,3 +1097,55 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
+
+### Sign-in and token records
+
+| Action | When | Target | Further ids and counts |
+|---|---|---|---|
+| `sign_in.completed` | A browser is signed in | `account` | `method`, `second_factor` |
+| `sign_in.first_factor_passed` | A second factor is asked next | `account` | `method` |
+| `sign_in.failed` | A password, code or passkey was refused | `account` | `method`, `second_factor`, `reason` |
+| `sign_in.throttled` | Attempts were refused without a check | `account`, always `unknown` | count `attempts` |
+| `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
+| `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
+| `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
+| `token.created` | A personal access token was made | `token` | |
+| `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
+| `token.expired` | It ran out | `token` | `account` |
+
+- `method` is `password`, `email_code`, `passkey` or `unknown`. In
+  `token_exchange.failed` it is the grant type. `second_factor` is `code` when
+  an authenticator or recovery code was asked.
+- `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
+  `invalid_code`, `code_mismatch`, `code_reused` or `refresh_reused`. A reused
+  code or refresh token also names the device it signed out, or for an app the
+  `token`.
+- A failure for an account that does not exist has the target `unknown`. What
+  was typed is never recorded. The actor of a failure is the system, because
+  nobody has proved who they are.
+- The record of a sign-in commits with its browser session, and the record of a
+  token exchange with its device.
+- Once the throttle refuses an address, its attempts are counted instead of
+  recorded one by one. One `sign_in.throttled` record with the count follows at
+  the next attempt from there that is let through, or in the hourly
+  housekeeping. It covers every form and endpoint behind that throttle, sign-up
+  and password reset too. Counts are kept for as many addresses as the throttle
+  keeps rows; the rest share one record without an address.
+- The hourly housekeeping writes `token.expired`, once per token also with
+  several nodes on one database. Tokens that expired before the first run of a
+  server with this feature get none.
+- A successful refresh of a device's tokens is not recorded. The security log
+  lines for operators are unchanged.
+
+These records hold personal data: the network address a person signed in from.
+
+- What: `source_ip` is the full address, by the same `trusted_proxies` rule the
+  throttle uses. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  `token.expired`, and a `token.revoked` that ended all of a person's access,
+  hold none.
+- Who can read them: whoever can read the database or its backups, and the
+  extensions built into the server. No route of the API returns them, to
+  members or to admins.
+- How long: `actions.retention_days` (default 90), then the hourly housekeeping
+  deletes them. Backups keep theirs as long as you keep the backup.
+- To store no address, set `actions.source_address = false`.
