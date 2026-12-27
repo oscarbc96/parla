@@ -49,11 +49,11 @@ to it.
 | Feature | Desktop | Web | iOS | Android |
 |---|---|---|---|---|
 | Channel and DM list, unread, mentions, muted | done `C/sidebar.rs` | done `W/session/sidebar.rs` | done `I/Views/SidebarScreen.swift` | done `A/home/HomeScreen.kt` |
-| Collapse sections | done `D/session.rs` | missing: no override of `toggle_section` `W/session/sidebar.rs` (browser) | done `I/Views/SidebarScreen.swift` | done `A/home/HomeScreen.kt` |
-| "Show more" direct messages | done `D/session.rs` | missing: no override of `toggle_direct_messages` `W/session/sidebar.rs` (browser) | done `F/sidebar.rs` | done `F/sidebar.rs` |
+| Collapse sections | done `D/session.rs` | done `W/session/sidebar.rs` | done `I/Views/SidebarScreen.swift` | done `A/home/HomeScreen.kt` |
+| "Show more" direct messages | done `D/session.rs` | done `W/session/sidebar.rs` | done `F/sidebar.rs` | done `F/sidebar.rs` |
 | Own sections, sort, options | done `D/sidebar_sections.rs` | missing: no override of `section_op`, `set_sidebar_option` | partial: read only `F/sidebar.rs` | partial: read only `F/sidebar.rs` |
 | Star a conversation | done `D/notify_controls.rs` | missing: no Star control; the server provider drops star events `crates/providers/native/provider/src/map.rs` | partial: Starred section shown, no star action `F/sidebar.rs` | partial: Starred section shown, no star action `F/sidebar.rs` |
-| New message, "+", workspace menu, row menu | done `D/root_view.rs` | missing: drawn but inert, only `QuickSwitch` handled `W/shell/switcher.rs` (browser) | missing `I/Views/SidebarScreen.swift` | missing `A/home/HomeScreen.kt` |
+| New message, "+", workspace menu, row menu | done `D/root_view.rs` | partial: New message and "+" open the quick switcher; no workspace or row menu, neither is drawn as one `W/shell/switcher.rs`, `W/session/sidebar.rs` | missing `I/Views/SidebarScreen.swift` | missing `A/home/HomeScreen.kt` |
 | Threads view | done `C/threads_view.rs` | missing: no override of `threads_entry` | missing `I/Views/` | missing `A/` |
 | Later (saved) view | done `C/saved_view.rs` | missing: no override of `later_entry` | missing `I/Views/` | missing `A/` |
 | Drafts view | done `C/drafts_view.rs` | missing: no override of `drafts_entry` | missing `I/Views/` | missing `A/` |
@@ -67,7 +67,7 @@ to it.
 | Command palette | done `C/command_palette.rs` | missing | n.a.: keyboard feature, touch app | n.a.: keyboard feature, touch app |
 | Resize or hide the sidebar | done `C/sidebar_handle.rs` | missing: fixed width `W/shell.rs` | n.a.: full-screen list on a phone | n.a.: full-screen list on a phone |
 | Window menu, keyboard navigation and shortcuts sheet | done `D/menus.rs`, `C/shortcuts_sheet.rs` | partial: a few keys only `W/shell.rs` | n.a.: touch | n.a.: touch |
-| Split panes, one window per workspace, pop-outs | done `D/split/mod.rs`, `D/popout.rs` | missing: menu still offers "Open in new window", which is ignored `W/shell/message_actions.rs` (browser) | n.a.: single-window phone app | n.a.: single-window phone app |
+| Split panes, one window per workspace, pop-outs | done `D/split/mod.rs`, `D/popout.rs` | missing: not offered `W/session/timeline.rs` (browser) | n.a.: single-window phone app | n.a.: single-window phone app |
 | Phone layout | n.a.: desktop windows | missing: fixed sidebar `W/shell.rs` (browser) | done: native `I/Views/SidebarScreen.swift` | done: native `A/home/HomeScreen.kt` |
 | Top bar, account menu | done `D/main_window.rs` | missing: buttons under the sidebar `W/shell.rs` | missing: navigation shell `I/Views/` | missing `A/home/HomeScreen.kt` |
 
@@ -78,7 +78,7 @@ to it.
 | Timeline, grouping, day and New dividers | done `C/timeline.rs` | done `W/session/timeline.rs` | done `I/Views/ConversationScreen.swift` | done `A/conversation/TimelineScreen.kt` |
 | Older history | done `D/session.rs` | done `W/session/timeline.rs` | done `I/Services/ConversationModel.swift` | done `A/conversation/TimelineController.kt` |
 | Mark read | done `D/session.rs` | done `W/session/unread.rs` | done: via focus `I/Services/ConversationModel.swift` | done: via focus `A/conversation/TimelineController.kt` |
-| Mark unread | done `C/message_actions.rs` | missing: menu item shown, does nothing (no override of `mark_unread`) (browser) | missing | missing |
+| Mark unread | done `C/message_actions.rs` | done `W/session/timeline.rs` | missing | missing |
 | Jump to date | done `D/session.rs` | done `W/session/timeline.rs` | missing `I/Views/ConversationScreen.swift` | missing `A/conversation/TimelineScreen.kt` |
 | Jump to latest message | done `C/timeline.rs` | done `W/session/timeline.rs` | missing | missing |
 | Empty and channel start block | done `C/timeline.rs` | partial: start text only, no Add people or Set a topic (no `set_channel_intro_actions`) `W/session/timeline.rs` | partial: no tile or actions `I/Views/ConversationScreen.swift` | partial: title and line only `A/conversation/TimelineScreen.kt` |
@@ -89,7 +89,7 @@ to it.
 | Profile panel | done `C/profile_panel.rs` | missing: no `ProfileSource`; clicking a name or mention does nothing (browser) | done `I/Views/ProfileScreen.swift` | done `A/conversation/ProfileScreen.kt` |
 | Edit own profile and photo, set status | done `C/profile_editor.rs`, `C/status_dialog.rs` | missing | missing | missing |
 | Presence, typing indicator | done `D/session.rs` | done `W/session/presence.rs`, `W/session/typing.rs` | partial: presence only, no typing line `I/Theme/PresenceMark.swift` | partial: presence on profile and rows, no typing line `A/home/HomeScreen.kt` |
-| Channel links and user group mentions | done `C/group_panel.rs` | missing: no override of `open_conversation`, `open_user_group` (browser) | partial: channels open, groups do not `F/taps.rs` | partial: channels open, groups do not `F/taps.rs` |
+| Channel links and user group mentions | done `C/group_panel.rs` | partial: channels open; group mentions are not links (no group panel) `W/session/timeline.rs` | partial: channels open, groups do not `F/taps.rs` | partial: channels open, groups do not `F/taps.rs` |
 | Shared-organisation marks | done `C/external.rs` | n.a.: Parla Server has no channels shared between organisations | partial: mark on the sidebar row only `I/Views/SidebarScreen.swift` | missing |
 
 ## Writing and message actions
@@ -190,13 +190,11 @@ not new logic.
 
 1. **Web: implement the missing trait methods.** The controls, pages and state
    are in `C/`; `W/session/*.rs` only has to override them. Cheapest wins:
-   `toggle_section`, `toggle_direct_messages`, `completions`, `mark_unread`,
-   `people`, `join_conversation`, then the `ProfileSource`,
+   `completions`, `people`, `join_conversation`, then the `ProfileSource`,
    `CollectionsSource`, `ScheduledSource` and `RemindersSource` traits.
 2. **Make the trait defaults safe.** A no-op default lets a control be drawn
    and do nothing. Gate each control on a capability or an `Option` returned by
-   the source (as `threads_entry` already does), starting with "New message",
-   the "+", the workspace menu, "Mark unread" and "Open in new window".
+   the source (as `threads_entry`, `row_menu` and `can_open_window` do).
 3. **Move desktop view logic behind `components` sources.** The desktop
    implements these traits in the 6,000+ line `D/session.rs`; the mapping from
    domain state to view data (profile, collections, files, groups) belongs in
