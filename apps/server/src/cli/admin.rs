@@ -190,7 +190,9 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
                 ..NewUser::default()
             };
             if st.user_count().map_err(err)? == 0 {
-                let c = st.setup_owner(&workspace, new, &phc).map_err(err)?;
+                let c = st
+                    .operator_setup_owner(&workspace, new, &phc)
+                    .map_err(err)?;
                 let (owner, ws) = c.value;
                 let ch = st
                     .create_conversation(
@@ -215,10 +217,7 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
                     .into_iter()
                     .next()
                     .ok_or("the database has users but no workspace")?;
-                let u = st.create_user(new).map_err(err)?;
-                st.add_workspace_member(&ws.id, &u.id, "owner")
-                    .map_err(err)?;
-                st.set_credential(&u.id, "password", &phc).map_err(err)?;
+                st.operator_create_owner(&ws.id, new, &phc).map_err(err)?;
                 println!("created owner {handle} in workspace {}", ws.id);
             }
         }

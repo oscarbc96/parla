@@ -62,19 +62,25 @@
 //!   device waiting for a Welcome keeps its key package (the server hands it over) and its
 //!   clock starts again, a device in the old group joins the new one, a failed or removed one
 //!   only takes the new id (so a Retry works). The claim rides the engine's one deadline.
+//! - **Webinars** (protocol section 9.5.5, [`Config::webinar`]): the roster is the stage, so
+//!   the stage keeps the leaves of the audience by the attendee list. A leaf neither names is
+//!   removed [`AUDIENCE_GRACE`] after a list asked for since then arrived without it; until
+//!   one did, nobody is removed on a guess. An attendee is a passive member: it is handed no
+//!   sending key and never commits, re-keys or resets. A promoted one re-keys its leaf at
+//!   once, so the keys it sends with are of a fresh epoch and no counter ever restarts.
 //! - **Checking** (7.2): a key package is added only if its key is the roster entry's
 //!   (or, for a device not on the roster, the key the server vouched for).
 //!
 //! The only deadline the engine ever asks for is the next moment one of those rules applies;
 //! with nothing pending that is the hourly re-key.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use call_crypto::committer::{self, FAILOVER, UNKNOWN_DEVICE_GRACE};
 use call_crypto::{
     CallContext, CallGroup, DeviceKey, EpochKeys, Identity, IdentityError, PendingJoin,
-    RosterEntry, RosterLeaf, SafetyCode,
+    RosterEntry, RosterLeaf, SafetyCode, Stream,
 };
 
 pub use call_crypto::committer::BATCH_WAIT;
@@ -108,6 +114,11 @@ const BACKOFF_CAP: Duration = Duration::from_secs(60);
 
 /// Commits kept while waiting for a Welcome (the server keeps sixteen).
 pub const MAX_BUFFERED: usize = 16;
+/// How long after the attendee list stopped naming somebody their leaf is removed.
+pub const AUDIENCE_GRACE: Duration = Duration::from_millis(500);
+/// How long the stage waits for `call_audience` to announce an attendee it was asked to add
+/// before it asks for the list itself.
+const VOUCH_CHECK: Duration = Duration::from_secs(2);
 /// Key packages kept waiting to be added, and for how long (the server drops them at 60 s).
 pub const MAX_PENDING: usize = 256;
 const PENDING_TTL: Duration = Duration::from_secs(60);
@@ -128,11 +139,21 @@ pub struct Config {
     pub claim_group: bool,
     /// How often to re-key this device's own leaf; `None` never.
     pub rekey_every: Option<Duration>,
-    /// True for a webinar call: a key package of a device that is not on the roster is
-    /// added when the server vouches for its key (an attendee, design doc 7.2). Off for a
-    /// plain meeting, where such a package is refused. Webinars are not covered yet: with
-    /// this on, the added leaf has no roster entry and is removed after the grace period.
-    pub webinar: bool,
+    /// This device's seat in a webinar, `None` in a meeting. In a webinar the roster is the
+    /// stage only: a key package of a device that is not on it is added when the server
+    /// vouches for its key (an attendee, design doc 7.2), and refused in a meeting.
+    pub webinar: Option<Seat>,
+}
+
+/// Where a device sits in a webinar (protocol section 9.5.5). It follows the person's role
+/// ([`Input::Seat`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// A host or panelist: sends, commits, and keeps the audience's leaves.
+    Stage,
+    /// An attendee: a passive member. It follows the commits and opens frames, is handed no
+    /// sending key, and never commits, re-keys or resets the group.
+    Audience,
 }
 
 /// One device of the call's roster.
@@ -247,6 +268,15 @@ pub enum Input {
     Retry,
     /// The device left the call.
     Leave,
+    /// The person's role changed in a webinar.
+    Seat(Seat),
+    /// The audience of the webinar changed (`call_audience`): the stage asks for it again.
+    AudienceChanged,
+    /// The answer to [`Effect::FetchAudience`]: every attendee's user id (`guest:<id>` for a
+    /// guest).
+    Audience(Vec<String>),
+    /// The audience could not be fetched, and why.
+    AudienceFailed(RequestFailure),
     /// `call_e2ee_group`: another device replaced the call's orphaned group with a new one.
     GroupReset {
         group_id: Vec<u8>,
@@ -299,6 +329,12 @@ pub enum Effect {
     FetchCommits {
         after: u64,
     },
+    /// `GET /calls/{id}/attendees`, every page; answer with [`Input::Audience`] or
+    /// [`Input::AudienceFailed`].
+    FetchAudience,
+    /// This device moved to the audience: drop the sending keys of the current epoch
+    /// (`FrameKeys::stop_sending`). The next epoch's keys carry none while it sits there.
+    StopSending,
     /// The SFrame keys of the epoch this device just entered: install them.
     Keys(Box<EpochKeys>),
     /// The leaves with no roster entry now, shown with a warning (7.2). Sent when the set
@@ -394,6 +430,58 @@ struct Seen {
     unmatched_since: Option<Duration>,
     /// Has the person been told its roster key changed?
     key_warned: bool,
+    /// In a webinar: a Parla identity the roster does not list, so the attendee list decides.
+    audience: bool,
+    /// The step it became unmatched in: only a list asked for in that step or later counts.
+    unmatched_step: u64,
+    /// When such a list arrived without it.
+    confirmed: Option<Duration>,
+}
+
+impl Seen {
+    /// When the leaf is due to be removed; `None` while it stays.
+    fn remove_at(&self) -> Option<Duration> {
+        let since = self.unmatched_since?;
+        if self.audience {
+            return Some(self.confirmed?.saturating_add(AUDIENCE_GRACE));
+        }
+        let grace = if self.matched {
+            Duration::ZERO
+        } else {
+            UNKNOWN_DEVICE_GRACE
+        };
+        Some(since.saturating_add(grace))
+    }
+
+    /// Unmatched, and no attendee list has said so yet.
+    fn unconfirmed(&self) -> bool {
+        self.audience && self.unmatched_since.is_some() && self.confirmed.is_none()
+    }
+}
+
+/// What the stage knows of a webinar's audience.
+#[derive(Default)]
+struct Audience {
+    /// The user ids the last list named.
+    listed: BTreeSet<Vec<u8>>,
+    /// Users whose key package the server vouched for, with the step and the time, until a
+    /// list asked for after that arrives.
+    vouched: BTreeMap<Vec<u8>, (u64, Duration)>,
+    /// A list is on its way, asked for in `asked_step`.
+    asking: bool,
+    asked_step: u64,
+    /// The audience changed since the last list was asked for.
+    changed: bool,
+    /// Consecutive failures, and when to ask again.
+    fails: u32,
+    retry_at: Option<Duration>,
+}
+
+impl Audience {
+    fn names(&self, id: &Identity) -> bool {
+        let user = id.media_user_id();
+        self.listed.contains(&user) || self.vouched.contains_key(&user)
+    }
 }
 
 /// A commit staged and posted, kept until the server's answer (or the fetch that follows a
@@ -452,7 +540,14 @@ pub struct MemberState {
     group_id: Vec<u8>,
     claim_group: bool,
     rekey_every: Option<Duration>,
-    webinar: bool,
+    webinar: Option<Seat>,
+    audience: Audience,
+    /// Moved to the stage in this epoch: its sending keys come with the re-key.
+    promoted: bool,
+    /// Commits refused for good in a row, in a webinar (one can be a demotion's race).
+    refused: u32,
+    /// Steps taken, to order what was asked and what was seen.
+    steps: u64,
     phase: Phase,
     group: Option<Box<CallGroup>>,
     /// The key packages out, newest last (at most [`MAX_JOINS`]); a Welcome may name any.
@@ -519,6 +614,10 @@ impl MemberState {
             claim_group: cfg.claim_group,
             rekey_every: cfg.rekey_every,
             webinar: cfg.webinar,
+            audience: Audience::default(),
+            promoted: false,
+            refused: 0,
+            steps: 0,
             phase: Phase::Idle,
             group: None,
             joins: Vec::new(),
@@ -555,6 +654,15 @@ impl MemberState {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// This device's seat in a webinar, `None` in a meeting.
+    pub fn seat(&self) -> Option<Seat> {
+        self.webinar
+    }
+
+    fn passive(&self) -> bool {
+        self.webinar == Some(Seat::Audience)
     }
 
     /// The current epoch, while in the group.
@@ -639,6 +747,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
     // A clock that went back is held where it was.
     let now = now.max(s.last_now);
     s.last_now = now;
+    s.steps += 1;
     let mut fx = Vec::new();
     match input {
         Input::Leave => leave(s),
@@ -662,7 +771,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::Begin => {
             if s.phase == Phase::Idle {
-                if s.claim_group {
+                if s.claim_group && !s.passive() {
                     s.phase = Phase::Claiming;
                     s.claim_open = true;
                     s.join_started = now;
@@ -719,7 +828,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         Input::Roster(devices) => {
             s.roster = Some(devices);
             if s.phase == Phase::Active {
-                refresh_seen(s, now, &mut fx);
+                refresh_seen(s, now, false, &mut fx);
                 report_unknown(s, &mut fx);
             }
         }
@@ -769,7 +878,18 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::CommitFailed(kind) => {
             if s.phase == Phase::Active && s.inflight.as_ref().is_some_and(|i| i.awaiting) {
-                if kind == RequestFailure::Permanent {
+                if kind == RequestFailure::Permanent && s.passive() {
+                    // Demoted while it was on its way: the stage commits instead.
+                    drop_staged(s);
+                    request_fetch(s, &mut fx);
+                } else if kind == RequestFailure::Permanent && s.webinar.is_some() && s.refused == 0
+                {
+                    // The demotion can be behind the refusal: `Input::Seat` says so soon.
+                    s.refused = 1;
+                    drop_staged(s);
+                    s.fails = s.fails.saturating_add(1);
+                    s.blocked_until = Some(now.saturating_add(backoff(s.fails)));
+                } else if kind == RequestFailure::Permanent {
                     fail(s, Failure::Rejected, &mut fx);
                 } else {
                     s.fails = s.fails.saturating_add(1);
@@ -863,7 +983,11 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::ClaimFailed(kind) => {
             if s.phase == Phase::Claiming {
-                if kind == RequestFailure::Permanent {
+                if kind == RequestFailure::Permanent && s.passive() {
+                    // Demoted meanwhile: an attendee is added by the stage.
+                    s.claim_open = false;
+                    start_join(s, now, true, &mut fx);
+                } else if kind == RequestFailure::Permanent {
                     fail(s, Failure::Rejected, &mut fx);
                 } else {
                     s.fails = s.fails.saturating_add(1);
@@ -873,6 +997,16 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::Wake => s.armed = None,
         Input::GroupReset { group_id } => group_reset(s, now, group_id, &mut fx),
+        Input::Seat(seat) => seat_changed(s, now, seat, &mut fx),
+        Input::AudienceChanged => s.audience.changed = true,
+        Input::Audience(users) => audience_in(s, now, users, &mut fx),
+        Input::AudienceFailed(kind) => {
+            if std::mem::take(&mut s.audience.asking) {
+                s.audience.fails = s.audience.fails.saturating_add(1);
+                s.audience.changed = true;
+                s.audience.retry_at = Some(now.saturating_add(delay(kind, s.audience.fails)));
+            }
+        }
     }
     settle(s, now, &mut fx);
     if s.keys_live && s.phase != Phase::Active {
@@ -883,6 +1017,84 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         fx.push(Effect::NewGroup);
     }
     fx
+}
+
+/// The person's role changed (webinars only).
+fn seat_changed(s: &mut MemberState, now: Duration, seat: Seat, fx: &mut Vec<Effect>) {
+    if s.webinar.is_none_or(|old| old == seat) || s.phase == Phase::Left {
+        return;
+    }
+    s.webinar = Some(seat);
+    s.refused = 0;
+    match seat {
+        Seat::Audience => {
+            s.promoted = false;
+            // A posted commit keeps its answer: the server may have taken it.
+            if s.inflight.as_ref().is_some_and(|i| !i.awaiting) {
+                drop_staged(s);
+            }
+            s.pending.clear();
+            clear_reset(s);
+            s.audience.vouched.clear();
+            if s.phase == Phase::Active {
+                fx.push(Effect::StopSending);
+            }
+        }
+        Seat::Stage => {
+            s.audience.changed = true;
+            if s.phase == Phase::Active {
+                // No sending key of this epoch is made: one may have been used before a
+                // demotion. The new epoch's come with the re-key, or with any commit first.
+                s.promoted = true;
+                s.next_rekey = Some(now);
+            }
+        }
+    }
+    if s.phase == Phase::Active {
+        report_unknown(s, fx);
+    }
+}
+
+/// The attendee list arrived.
+fn audience_in(s: &mut MemberState, now: Duration, users: Vec<String>, fx: &mut Vec<Effect>) {
+    if !std::mem::take(&mut s.audience.asking) {
+        return;
+    }
+    let asked = s.audience.asked_step;
+    s.audience.fails = 0;
+    s.audience.retry_at = None;
+    s.audience.listed = users.into_iter().map(String::into_bytes).collect();
+    s.audience.vouched.retain(|_, (step, _)| *step > asked);
+    if s.phase == Phase::Active {
+        refresh_seen(s, now, true, fx);
+        report_unknown(s, fx);
+    }
+}
+
+/// Asks for the attendee list when it is needed, one at a time; else when it will be.
+fn settle_audience(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> Option<Duration> {
+    if s.webinar != Some(Seat::Stage) || s.audience.asking {
+        return None;
+    }
+    let wanted = if s.audience.changed || s.seen.values().any(Seen::unconfirmed) {
+        now
+    } else {
+        s.audience
+            .vouched
+            .values()
+            .map(|(_, at)| at.saturating_add(VOUCH_CHECK))
+            .min()?
+    };
+    let at = s.audience.retry_at.map_or(wanted, |t| wanted.max(t));
+    if now < at {
+        return Some(at);
+    }
+    s.audience.asking = true;
+    s.audience.asked_step = s.steps;
+    s.audience.changed = false;
+    s.audience.retry_at = None;
+    fx.push(Effect::FetchAudience);
+    None
 }
 
 fn clear_reset(s: &mut MemberState) {
@@ -1291,6 +1503,7 @@ fn accepted(s: &mut MemberState, now: Duration, added: &[Vec<u8>], fx: &mut Vec<
         auto_rejoin(s, now, fx);
         return;
     }
+    s.refused = 0;
     s.pending.retain(|p| !added.contains(&p.bytes));
     s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
     entered(s, now, fx);
@@ -1301,14 +1514,23 @@ fn entered(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     let Some(group) = s.group.as_ref() else {
         return;
     };
-    if let Ok(keys) = group.epoch_keys() {
+    if let Ok(mut keys) = group.epoch_keys() {
+        if s.passive() {
+            // An attendee sends nothing: its sending keys end here.
+            for stream in Stream::ALL {
+                drop(keys.take_sender(stream));
+            }
+        }
         s.keys_live = true;
         fx.push(Effect::Keys(Box::new(keys)));
     }
     s.pending
         .retain(|p| !group.contains_key_package(&p.bytes).unwrap_or(false));
     s.fails = 0;
-    refresh_seen(s, now, fx);
+    if std::mem::take(&mut s.promoted) {
+        s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
+    }
+    refresh_seen(s, now, false, fx);
     report_unknown(s, fx);
 }
 
@@ -1334,8 +1556,9 @@ fn roster_entries(s: &MemberState) -> Vec<RosterEntry> {
 }
 
 /// Compares the group's leaves with the roster, remembering since when a leaf has none.
-/// A leaf whose credential is no Parla identity never matches.
-fn refresh_seen(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
+/// A leaf whose credential is no Parla identity never matches. In a webinar a leaf of nobody
+/// on the roster is the attendee list's to match; `listed` when one has just arrived.
+fn refresh_seen(s: &mut MemberState, now: Duration, listed: bool, fx: &mut Vec<Effect>) {
     if s.roster.is_none() {
         return;
     }
@@ -1343,9 +1566,21 @@ fn refresh_seen(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
         return;
     };
     let entries = roster_entries(s);
+    let on_stage: Vec<Identity> = s
+        .roster
+        .iter()
+        .flatten()
+        .filter_map(roster_identity)
+        .collect();
+    let asked = s.audience.asked_step;
+    // A leaf the list itself no longer names needs no second list to say so.
+    let step = if listed { asked } else { s.steps };
     let own = group.own_leaf();
     let mut seen = BTreeMap::new();
+    let webinar = s.webinar.is_some();
     let mut fresh = |leaf: u32, identity: Option<Identity>, key: Vec<u8>, on: bool| {
+        let audience = webinar && identity.as_ref().is_some_and(|i| !on_stage.contains(i));
+        let on = on || audience && identity.as_ref().is_some_and(|i| s.audience.names(i));
         let mut e = s
             .seen
             .remove(&leaf)
@@ -1356,12 +1591,21 @@ fn refresh_seen(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                 matched: false,
                 unmatched_since: None,
                 key_warned: false,
+                audience,
+                unmatched_step: step,
+                confirmed: None,
             });
+        e.audience = audience;
         if on {
             e.matched = true;
             e.unmatched_since = None;
+            e.confirmed = None;
         } else if e.unmatched_since.is_none() {
             e.unmatched_since = Some(now);
+            e.unmatched_step = step;
+        }
+        if listed && e.unconfirmed() && asked >= e.unmatched_step {
+            e.confirmed = Some(now);
         }
         e
     };
@@ -1399,11 +1643,18 @@ fn refresh_seen(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     s.seen = seen;
 }
 
+/// The leaves nobody vouches for. The audience is never on the roster, so in a webinar the
+/// stage names one only when the attendee list never did, and an attendee (who has no list)
+/// only a leaf that is no Parla identity.
 fn report_unknown(s: &mut MemberState, fx: &mut Vec<Effect>) {
+    let passive = s.passive();
     let unknown: Vec<UnknownLeaf> = s
         .seen
         .iter()
-        .filter(|(_, e)| e.unmatched_since.is_some())
+        .filter(|(_, e)| {
+            e.unmatched_since.is_some()
+                && (!e.audience || !passive && e.confirmed.is_some() && !e.matched)
+        })
         .map(|(leaf, e)| UnknownLeaf {
             leaf: *leaf,
             identity: e.identity.clone(),
@@ -1431,7 +1682,7 @@ fn key_package_in(
     // While the group claim is out a package is kept for the group it will make.
     // The same while a reset claim is out: the server hands the kept ones to its creator.
     let resetting = s.phase == Phase::Joining && s.resetting.is_some();
-    if !(matches!(s.phase, Phase::Active | Phase::Claiming) || resetting) {
+    if s.passive() || !(matches!(s.phase, Phase::Active | Phase::Claiming) || resetting) {
         return;
     }
     let Ok((identity, key)) = CallGroup::validate_key_package(&key_package) else {
@@ -1443,6 +1694,11 @@ fn key_package_in(
     };
     if named.ok().as_ref() != Some(&identity) || identity == s.identity {
         return;
+    }
+    if s.webinar.is_some() && vouched.as_ref() == Some(&key) {
+        s.audience
+            .vouched
+            .insert(identity.media_user_id(), (s.steps, now));
     }
     if let Some(group) = s.group.as_ref()
         && group.contains_key_package(&key_package).unwrap_or(true)
@@ -1474,7 +1730,7 @@ fn authorised(s: &MemberState, p: &PendingKp) -> bool {
         .find(|d| d.device == p.device && d.user == p.user)
     {
         Some(d) => d.identity_key.as_deref() == Some(p.key.as_slice()),
-        None => s.webinar && p.vouched.as_deref() == Some(p.key.as_slice()),
+        None => s.webinar.is_some() && p.vouched.as_deref() == Some(p.key.as_slice()),
     }
 }
 
@@ -1498,13 +1754,8 @@ fn work(s: &MemberState) -> Work {
         return w;
     }
     for (leaf, e) in &s.seen {
-        if let Some(since) = e.unmatched_since {
-            let grace = if e.matched {
-                Duration::ZERO
-            } else {
-                UNKNOWN_DEVICE_GRACE
-            };
-            w.removes.push((*leaf, since.saturating_add(grace)));
+        if let Some(at) = e.remove_at() {
+            w.removes.push((*leaf, at));
         }
     }
     let leaves = group.roster();
@@ -1565,7 +1816,7 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                 }
             } else {
                 let reset_at = s.join_started.saturating_add(RESET_AFTER);
-                let may_reset = !s.removal_wait && !s.reset_tried;
+                let may_reset = !s.removal_wait && !s.reset_tried && !s.passive();
                 if may_reset
                     && now >= reset_at
                     && let Ok(id) = call_crypto::random_group_id()
@@ -1616,7 +1867,14 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                 }
             }
         }
-        Phase::Active => wake = settle_active(s, now, fx),
+        Phase::Active => {
+            wake = settle_active(s, now, fx);
+            if s.phase == Phase::Active
+                && let Some(t) = settle_audience(s, now, fx)
+            {
+                wake = min_of(wake, t);
+            }
+        }
         _ => {}
     }
     if s.phase == Phase::Joining && s.removal_wait && s.joins.is_empty() {
@@ -1659,7 +1917,8 @@ fn settle_active(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> Op
                 }
             }
             Some(_) => {}
-            None if s.blocked_until.is_none() => {
+            // An attendee commits nothing.
+            None if s.blocked_until.is_none() && !s.passive() => {
                 for _ in 0..MAX_PENDING + 2 {
                     match committer_turn(s, now) {
                         Turn::Now => {
@@ -1798,7 +2057,7 @@ fn commit(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> bool {
             *t <= now
                 && s.seen
                     .get(leaf)
-                    .is_some_and(|e| e.unmatched_since.is_some())
+                    .is_some_and(|e| e.remove_at().is_some_and(|at| at <= now))
         })
         .map(|(leaf, _)| *leaf)
         .collect();

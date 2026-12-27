@@ -904,7 +904,7 @@ impl CallPill {
             .map(|(_, text)| (text.to_string(), error))
             .or(match &v.mute {
                 MuteControl::InCallWindow(text) => Some((text.clone(), colors.text_muted)),
-                MuteControl::Button { .. } => None,
+                MuteControl::Button { .. } | MuteControl::Hidden => None,
             });
         // What is lost, written out: the panel may cover the toast that said so.
         let lost = [

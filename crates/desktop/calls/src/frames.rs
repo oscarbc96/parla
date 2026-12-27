@@ -37,6 +37,9 @@ pub enum LocalVideoState {
     /// The system refused the capture permission (camera, or screen
     /// recording, which macOS applies only after a restart).
     Denied,
+    /// The system would not leave Parla's own windows out of the share, so
+    /// nothing is shared.
+    OwnWindows,
 }
 
 /// One tile: a person's camera or screen. `user` is the person's id as the
