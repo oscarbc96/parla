@@ -5,6 +5,7 @@ mod account_records;
 mod account_rules;
 mod actions;
 mod activity;
+mod address_lockout;
 mod admin_records;
 mod admin_scope;
 mod api;
