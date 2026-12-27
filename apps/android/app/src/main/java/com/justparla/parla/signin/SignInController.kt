@@ -165,7 +165,16 @@ internal class SignInController(
     private fun dropPicker() {
         val current = picker ?: return
         picker = null
-        background.execute { current.cancel() }
+        background.execute {
+            current.cancel()
+            // No callback follows a cancel: the picker is asked what it saved.
+            report(current.refreshed())
+        }
+    }
+
+    /** From any thread; [onRefreshed] runs on the main thread. */
+    private fun report(keys: List<String>) {
+        if (keys.isNotEmpty()) post(Runnable { onRefreshed(keys) })
     }
 
     fun cancel() {
@@ -294,14 +303,20 @@ internal class SignInController(
             }
         })
 
-        override fun onDone(added: List<CandidateView>, refreshed: List<String>) = terminal { late ->
-            picker = null
-            dispatch(if (late) SignInEvent.PickerLateDone(added, refreshed) else SignInEvent.PickerDone(added, refreshed))
+        override fun onDone(added: List<CandidateView>, refreshed: List<String>) {
+            report(refreshed)
+            terminal { late ->
+                picker = null
+                dispatch(if (late) SignInEvent.PickerLateDone(added, refreshed) else SignInEvent.PickerDone(added, refreshed))
+            }
         }
 
-        override fun onFailed(text: String) = terminal { late ->
-            picker = null
-            dispatch(if (late) SignInEvent.PickerLateFailed(text) else SignInEvent.PickerFailed(text))
+        override fun onFailed(text: String) {
+            report(owner.refreshed())
+            terminal { late ->
+                picker = null
+                dispatch(if (late) SignInEvent.PickerLateFailed(text) else SignInEvent.PickerFailed(text))
+            }
         }
     }
 }
