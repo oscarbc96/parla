@@ -251,8 +251,8 @@ impl SignInScreen {
             .bg(colors.surface_background)
             .child(
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .text_size(themes::metrics::font_size_2xs())
+                    .font_weight(themes::metrics::font_weight_bold())
                     .text_color(tokens.text_subtle)
                     .child(t!(cx, "sign-in-where").into_owned()),
             );
@@ -262,7 +262,7 @@ impl SignInScreen {
                     .flex()
                     .items_start()
                     .gap(themes::metrics::SPACE_4)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(
                         div()
@@ -270,12 +270,15 @@ impl SignInScreen {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(themes::metrics::SPACE_7)
+                            .size(themes::metrics::text_rows(
+                                themes::metrics::SPACE_7,
+                                &[themes::metrics::font_size_2xs()],
+                            ))
                             .rounded(themes::metrics::RADIUS_SM)
                             .bg(colors.accent_soft)
                             .text_color(tokens.accent_soft_text)
-                            .text_size(themes::metrics::FONT_SIZE_2XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_2xs())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child((n + 1).to_string()),
                     )
                     .child(div().flex_1().min_w_0().child(step.resolve(&loc))),
@@ -305,8 +308,8 @@ impl SignInScreen {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .line_height(relative(1.5))
+                            .text_size(themes::metrics::font_size_xs())
+                            .line_height(relative(themes::metrics::line_height_body()))
                             .text_color(colors.text)
                             .child(warning.resolve(&loc)),
                     ),
@@ -325,8 +328,8 @@ impl SignInScreen {
                     .focusable()
                     .focus_visible(crate::controls::focus_style(&colors))
                     .role(gpui::Role::Link)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_sm())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text_accent)
                     .child(
                         cx.localizer()
@@ -753,7 +756,11 @@ impl Render for SignInScreen {
             });
             self.signin.layout_window(&sign_in_api::GpuiWindow(window));
             // One height for the three controls, centred in the bar.
-            let control = themes::metrics::LAYOUT_TITLEBAR_BUTTON;
+            let control = themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+                2,
+            );
             let cancel = on_activate(
                 button(
                     "cancel",
@@ -802,7 +809,7 @@ impl Render for SignInScreen {
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(colors.surface_background)
-                                .text_size(themes::metrics::FONT_SIZE_SM)
+                                .text_size(themes::metrics::font_size_sm())
                                 .child(
                                     Icon::new(IconName::Lock)
                                         .size(themes::metrics::ICON_SIZE_SM)
@@ -834,7 +841,7 @@ impl Render for SignInScreen {
                                 .border_1()
                                 .border_color(colors.border)
                                 .bg(tokens.bg_sunken)
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(
                                     Icon::new(IconName::Eye)
@@ -861,7 +868,7 @@ impl Render for SignInScreen {
                         .gap(themes::metrics::SPACE_3)
                         .h(themes::metrics::LAYOUT_SIGN_IN_NOTE)
                         .px(themes::metrics::SPACE_6)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             Icon::new(IconName::Info)
@@ -909,8 +916,8 @@ impl Render for SignInScreen {
                     .child(crate::logo::logo(themes::metrics::SPACE_12, cx))
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_4XL)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_4xl())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(cx, "sign-in-wordmark").into_owned()),
                     ),
             );
@@ -932,8 +939,8 @@ impl Render for SignInScreen {
         };
         col = col.child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_3XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .text_size(themes::metrics::font_size_3xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(title),
         );
         if let Some(e) = &self.error {
@@ -943,7 +950,7 @@ impl Render for SignInScreen {
             Step::Options => {
                 if !self.notice.is_empty() {
                     let mut notice = card(&colors)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .text_color(colors.text_muted);
                     for line in &self.notice {
                         notice = notice.child(div().child(line.resolve(&loc)));
@@ -972,7 +979,7 @@ impl Render for SignInScreen {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(themes::metrics::FONT_SIZE_MD)
+                                .text_size(themes::metrics::font_size_md())
                                 .child(t!(cx, "sign-in-consent").into_owned()),
                         );
                     col = col.child(on_activate(box_, cx, |this, _, cx| {
@@ -1002,7 +1009,7 @@ impl Render for SignInScreen {
                     if let Some(help) = &o.help {
                         col = col.child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_SM)
+                                .text_size(themes::metrics::font_size_sm())
                                 .text_color(colors.text_muted)
                                 .child(help.resolve(&loc)),
                         );
@@ -1112,8 +1119,8 @@ impl Render for SignInScreen {
                             }))
                             .child(
                                 div()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(themes::metrics::font_size_xs())
+                                    .font_weight(themes::metrics::font_weight_semibold())
                                     .text_color(colors.text_muted)
                                     .child(f.label.resolve(&loc)),
                             )
@@ -1128,7 +1135,7 @@ impl Render for SignInScreen {
                                     .flex()
                                     .items_center()
                                     .gap(themes::metrics::SPACE_3)
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_size(themes::metrics::font_size_xs())
                                     .text_color(cx.theme().status().success)
                                     .child(
                                         Icon::new(IconName::CheckCircle)
@@ -1175,7 +1182,7 @@ impl Render for SignInScreen {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(
                             Icon::new(IconName::Key)
@@ -1222,7 +1229,7 @@ impl Render for SignInScreen {
                     .w_full()
                     .gap(themes::metrics::SPACE_7);
                 let question = card(&colors)
-                    .text_size(themes::metrics::FONT_SIZE_MD)
+                    .text_size(themes::metrics::font_size_md())
                     .child(text)
                     // Whole and wrapped, never cut: the end of a name is
                     // what tells two hosts apart.
@@ -1231,7 +1238,7 @@ impl Render for SignInScreen {
                             .w_full()
                             .min_w_0()
                             .font_family(crate::live_settings::code_font(cx))
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(host),
                     )
                     .child(div().text_color(colors.text_muted).child(hint));
@@ -1275,7 +1282,7 @@ impl Render for SignInScreen {
             Step::Pick(found) => {
                 col = col.child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "sign-in-pick").into_owned()),
                 );
@@ -1343,7 +1350,7 @@ impl Render for SignInScreen {
                         .py(themes::metrics::SPACE_5)
                         .border_t_1()
                         .border_color(colors.border)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(cx, "sign-in-independent").into_owned()),
                 );

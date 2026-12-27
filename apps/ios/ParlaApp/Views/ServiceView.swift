@@ -38,8 +38,7 @@ struct ServiceView: View {
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: ParlaTokens.space5) {
                         ForEach(selection.planned) { card in
-                            ServiceCardView(strings: strings, card: card, selected: false)
-                                .opacity(ParlaTokens.opacityDimmed)
+                            PlannedRow(card: card, label: strings("mobile-service-planned"))
                                 .accessibilityHint(strings("mobile-service-planned-hint"))
                         }
                     }
@@ -89,39 +88,38 @@ private struct ServiceCardView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: ParlaTokens.space6) {
-            Text(card.initials)
-                .parlaFont(ParlaTokens.fontSizeXl, .semibold)
-                .foregroundStyle(ParlaTokens.textMuted)
-                .frame(width: ParlaTokens.mobileProviderTile, height: ParlaTokens.mobileProviderTile)
-                .background(
-                    ParlaTokens.bgSunken,
-                    in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
-                )
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: ParlaTokens.space3) {
-                Text(card.name)
-                    .parlaFont(ParlaTokens.fontSizeXl, .semibold)
-                    .foregroundStyle(ParlaTokens.textDefault)
-                Text(card.description)
-                    .parlaFont(ParlaTokens.fontSizeMd)
-                    .foregroundStyle(ParlaTokens.textMuted)
-                if card.available {
-                    FlowLayout(spacing: ParlaTokens.space3) {
-                        Chip(
-                            text: strings("onboarding-provider-available"),
-                            background: ParlaTokens.statusSuccessSoft,
-                            foreground: ParlaTokens.statusSuccess)
-                        ForEach(card.capabilities, id: \.self) { capability in
+        VStack(alignment: .leading, spacing: ParlaTokens.space5) {
+            HStack(alignment: .top, spacing: ParlaTokens.space6) {
+                InitialsTile(initials: card.initials, side: ParlaTokens.mobileProviderTile)
+                VStack(alignment: .leading, spacing: ParlaTokens.space3) {
+                    HStack(alignment: .firstTextBaseline, spacing: ParlaTokens.space4) {
+                        Text(card.name)
+                            .parlaFont(ParlaTokens.fontSizeXl, .semibold)
+                            .foregroundStyle(ParlaTokens.textDefault)
+                        Spacer(minLength: 0)
+                        if card.available {
                             Chip(
-                                text: capability,
-                                background: ParlaTokens.bgSunken,
-                                foreground: ParlaTokens.textMuted)
+                                text: strings("onboarding-provider-available"),
+                                background: ParlaTokens.statusSuccessSoft,
+                                foreground: ParlaTokens.statusSuccess)
                         }
+                    }
+                    Text(card.description)
+                        .parlaFont(ParlaTokens.fontSizeMd)
+                        .foregroundStyle(ParlaTokens.textMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if card.available {
+                FlowLayout(spacing: ParlaTokens.space3) {
+                    ForEach(card.capabilities, id: \.self) { capability in
+                        Chip(
+                            text: capability,
+                            background: ParlaTokens.bgSunken,
+                            foreground: ParlaTokens.textMuted)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(ParlaTokens.mobileCardPadding)
         .background(ParlaTokens.bgSurface, in: shape)
@@ -132,6 +130,51 @@ private struct ServiceCardView: View {
         }
         .contentShape(shape)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A service that is not available yet: one flat, quiet row.
+private struct PlannedRow: View {
+    let card: ServiceCard
+    let label: String
+
+    var body: some View {
+        HStack(spacing: ParlaTokens.space6) {
+            InitialsTile(initials: card.initials, side: ParlaTokens.mobilePlannedTile)
+            Text(card.name)
+                .parlaFont(ParlaTokens.fontSizeLg, .medium)
+                .foregroundStyle(ParlaTokens.textDefault)
+            Spacer(minLength: ParlaTokens.space4)
+            Text(label)
+                .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                .foregroundStyle(ParlaTokens.textMuted)
+        }
+        .padding(.horizontal, ParlaTokens.mobileCardPadding)
+        .padding(.vertical, ParlaTokens.mobilePlannedPaddingY)
+        .background(
+            ParlaTokens.bgSurface,
+            in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
+        )
+        .opacity(ParlaTokens.opacityPlanned)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The initials of a service or workspace on a rounded tile.
+struct InitialsTile: View {
+    let initials: String
+    let side: CGFloat
+
+    var body: some View {
+        Text(initials)
+            .parlaFont(ParlaTokens.fontSizeXl, .semibold)
+            .foregroundStyle(ParlaTokens.textMuted)
+            .frame(width: side, height: side)
+            .background(
+                ParlaTokens.bgSunken,
+                in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
+            )
+            .accessibilityHidden(true)
     }
 }
 

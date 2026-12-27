@@ -35,9 +35,18 @@ struct Src {
     /// Full copies of the emoji table handed out by `custom_emoji()`.
     copies: Arc<AtomicUsize>,
     parser: Option<Arc<dyn ContentParser>>,
+    /// The host has no user group screen.
+    no_groups: bool,
+    no_profiles: bool,
 }
 
 impl TimelineSource for Src {
+    fn opens_profiles(&self) -> bool {
+        !self.no_profiles
+    }
+    fn opens_user_groups(&self) -> bool {
+        !self.no_groups
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
@@ -99,6 +108,8 @@ fn src() -> Src {
         custom: Vec::new(),
         copies: Arc::new(AtomicUsize::new(0)),
         parser: None,
+        no_groups: false,
+        no_profiles: false,
     }
 }
 
@@ -643,6 +654,20 @@ impl ContentParser for GroupTopic {
     }
 }
 
+struct UserTopic;
+
+impl ContentParser for UserTopic {
+    fn parse(&self, m: &Message) -> RichText {
+        RichText::plain(&m.text)
+    }
+    fn parse_text(&self, _: &str) -> RichText {
+        para(vec![Inline::User {
+            id: domain::UserId("u1".into()),
+            label: None,
+        }])
+    }
+}
+
 struct HeaderHost {
     src: Src,
     conversation: Conversation,
@@ -773,6 +798,60 @@ fn header_group_mention_reaches_on_open_group(cx: &mut TestAppContext) {
         gpui::Modifiers::none(),
     );
     assert_eq!(*opened.borrow(), ["g:S1"]);
+}
+
+/// Without a group screen the mention is no link.
+#[gpui::test]
+fn header_group_mention_is_not_a_link_without_a_group_screen(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.parser = Some(Arc::new(GroupTopic));
+    s.no_groups = true;
+    s.state.user_groups.insert(
+        "S1".into(),
+        domain::UserGroup {
+            id: "S1".into(),
+            handle: "eng".into(),
+            name: "Engineering".into(),
+            member_count: 3,
+            is_member: false,
+            description: "".into(),
+        },
+    );
+    let mut conversation = domain::test_support::conv("C1", "general");
+    conversation.topic = Arc::from("anything");
+    let actions = components::HeaderActions {
+        user: Some(Rc::new({
+            let o = opened.clone();
+            move |u, _, _| o.borrow_mut().push(format!("u:{}", u.0))
+        })),
+        group: Some(Rc::new({
+            let o = opened.clone();
+            move |g, _, _| o.borrow_mut().push(format!("g:{g}"))
+        })),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    let y = topic.origin.y + topic.size.height / 2.0;
+    cx.simulate_click(
+        gpui::point(topic.origin.x + gpui::px(4.0), y),
+        gpui::Modifiers::none(),
+    );
+    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }
 
 /// The header's buttons call their actions: the member count and the details
@@ -1743,4 +1822,81 @@ fn only_the_first_lines_of_a_long_block_are_coloured() {
     let block = components::code_block(Some("rust"), &text);
     assert!(!block.lines[0].1.is_empty());
     assert!(block.lines[components::snippet::MAX_LINES].1.is_empty());
+}
+
+/// Both header shapes stack the name (`font.size.xl`) over a second line
+/// (`font.size.xs`): the header holds both line boxes and the 1 px rule, and
+/// what hangs under it (the pins popover) starts below that.
+#[gpui::test]
+fn the_conversation_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let mut s = src();
+    let mut channel = domain::test_support::conv("C1", "general");
+    channel.topic = Arc::from("see <https://a.test/x|docs>");
+    s.state.conversations.insert(cid("C1"), channel.clone());
+    let mut dm = channel.clone();
+    dm.id = cid("D1");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    let big = r#""font.size.xl": 26, "font.size.xs": 18"#;
+
+    let cx = header_of(cx, s, channel.clone());
+    cx.update(|_, cx| common::apply_theme(cx, big));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let header = cx.debug_bounds("conversation-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(72.0), "channel");
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    assert_eq!(topic.size.height, gpui::px(29.0), "topic");
+    assert_eq!(
+        components::header::total_height(&channel),
+        header.size.height + themes::metrics::LAYOUT_TAB_HEIGHT,
+        "anchor under the tabs"
+    );
+    assert_eq!(
+        components::header::total_height(&dm),
+        gpui::px(72.0),
+        "anchor under a direct message's header"
+    );
+}
+
+/// Without a profile to show, a user mention is no link.
+#[gpui::test]
+fn header_user_mention_is_not_a_link_without_a_profile_screen(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.parser = Some(Arc::new(UserTopic));
+    s.no_profiles = true;
+    let mut conversation = domain::test_support::conv("C1", "general");
+    conversation.topic = Arc::from("anything");
+    let actions = components::HeaderActions {
+        user: Some(Rc::new({
+            let o = opened.clone();
+            move |u, _, _| o.borrow_mut().push(format!("u:{}", u.0))
+        })),
+        group: Some(Rc::new({
+            let o = opened.clone();
+            move |g, _, _| o.borrow_mut().push(format!("g:{g}"))
+        })),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    let y = topic.origin.y + topic.size.height / 2.0;
+    cx.simulate_click(
+        gpui::point(topic.origin.x + gpui::px(4.0), y),
+        gpui::Modifiers::none(),
+    );
+    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }

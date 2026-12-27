@@ -327,8 +327,8 @@ impl CatchUpView {
                     .child(
                         div()
                             .debug_selector(|| "catch-up-title".into())
-                            .text_size(metrics::FONT_SIZE_XL)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_xl())
+                            .font_weight(metrics::font_weight_bold())
                             .child(
                                 t!(
                                     l,
@@ -341,7 +341,7 @@ impl CatchUpView {
                     .child(
                         div()
                             .debug_selector(|| "catch-up-subtitle".into())
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(subtitle),
                     ),
@@ -360,8 +360,8 @@ impl CatchUpView {
         let l = i18n::gpui::localizer(cx);
         let label = div()
             .mr(metrics::SPACE_2)
-            .text_size(metrics::FONT_SIZE_2XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_2xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(tokens.text_subtle)
             .child(t!(l, "catch-up-topics").into_owned().to_uppercase());
         let row = div()
@@ -376,7 +376,7 @@ impl CatchUpView {
             CatchUpTopics::Pending => Some(
                 row.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(t!(l, "catch-up-topics-pending").into_owned()),
                 ),
@@ -388,19 +388,23 @@ impl CatchUpView {
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_4)
-                        .h(metrics::LAYOUT_HEADER_ACTION)
+                        .h(metrics::ruled_rows(
+                            metrics::LAYOUT_HEADER_ACTION,
+                            &[metrics::font_size_2xs().max(metrics::font_size_sm())],
+                            2,
+                        ))
                         .px(metrics::SPACE_5)
                         .rounded(metrics::RADIUS_FULL)
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.surface_background)
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_medium())
                         .child(name.clone())
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_2XS)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_2xs())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(tokens.text_subtle)
                                 .child(count.to_string()),
                         )
@@ -499,8 +503,8 @@ impl CatchUpView {
                 } else {
                     colors.text_muted
                 })
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .child(ch.messages.to_string())
         });
         let head = div()
@@ -514,8 +518,8 @@ impl CatchUpView {
                     .min_w_0()
                     .items_center()
                     .gap(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_MD)
-                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_size(metrics::font_size_md())
+                    .font_weight(metrics::font_weight_bold())
                     .child(Icon::new(icon).size(metrics::ICON_SIZE_BASE))
                     .child(div().truncate().child(ch.label.clone()))
                     .children(badge),
@@ -526,7 +530,7 @@ impl CatchUpView {
         let note = |text: String| {
             div()
                 .mt(metrics::SPACE_3)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -540,7 +544,7 @@ impl CatchUpView {
                     .items_start()
                     .gap(metrics::SPACE_5)
                     .mt(metrics::SPACE_3)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(
                         div()
@@ -622,14 +626,14 @@ impl CatchUpView {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .child(p.name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(p.detail.clone()),
                         ),
@@ -653,8 +657,8 @@ impl CatchUpView {
                 .child(
                     div()
                         .mb(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_2xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .text_color(tokens.text_subtle)
                         .child(t!(l, "catch-up-mentioned-you").into_owned().to_uppercase()),
                 )
@@ -711,8 +715,8 @@ pub(crate) fn model_chip(
         .rounded(metrics::RADIUS_FULL)
         .bg(ground)
         .text_color(fg)
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_medium())
         .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(fg))
         .child(text.into_owned())
 }
@@ -783,7 +787,7 @@ impl Render for CatchUpView {
                 .flex()
                 .justify_center()
                 .py(metrics::SPACE_9)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(l, "catch-up-empty").into_owned())
         });

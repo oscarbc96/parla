@@ -5,10 +5,14 @@ use parla_server_ext::{
     ActionCursor, ActionError, ActionPage, ActionRecord, Actor, NewAction, Outcome, Target,
 };
 
+use std::cell::RefCell;
+use std::net::IpAddr;
+
 use serde_json::Value;
 
 use crate::db::{Connection, Row, params};
 
+use super::account_controls::OPERATOR;
 use super::clock::new_id;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -20,6 +24,35 @@ const PAGE_MAX: u32 = 1000;
 const COLUMNS: &str = "seq, id, time, workspace, action, actor_kind, actor_id, target_kind, \
                        target_id, source_ip, device_id, outcome, ids_json, \
                        counts_json";
+
+/// Where a request came from, for the records of what it changes.
+#[derive(Clone, Default)]
+pub struct RecordSource {
+    pub device: Option<String>,
+    pub source_ip: Option<IpAddr>,
+}
+
+thread_local! {
+    static SOURCE: RefCell<RecordSource> = RefCell::default();
+}
+
+/// Runs `f` with `source` as the origin of the administrative records it
+/// writes on this thread.
+pub fn with_source<T>(source: RecordSource, f: impl FnOnce() -> T) -> T {
+    /// Puts the former origin back, also when `f` panics: the thread is reused.
+    struct Restore(RecordSource);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SOURCE.set(std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(SOURCE.replace(source));
+    f()
+}
+
+pub(crate) fn source() -> RecordSource {
+    SOURCE.with_borrow(Clone::clone)
+}
 
 impl Tx<'_> {
     /// Writes a record with this transaction: it commits or rolls back with
@@ -96,8 +129,71 @@ impl Tx<'_> {
     }
 }
 
+/// A record about the export `id`. `scope` is the job's: `admin`, `member`
+/// or `workspace:{id}`.
+pub fn export_action(
+    name: &str,
+    actor: Actor,
+    id: &str,
+    scope: &str,
+    schedule: Option<&str>,
+) -> NewAction {
+    let mut a = NewAction::new(name, actor, "export", id);
+    let (kind, workspace) = match scope.split_once(':') {
+        Some((kind, ws)) => (kind, Some(ws.to_owned())),
+        None => (scope, None),
+    };
+    a.workspace = workspace;
+    a.ids.insert("scope".into(), kind.to_owned());
+    if let Some(s) = schedule {
+        a.ids.insert("schedule".into(), s.to_owned());
+    }
+    // An import may have kept an id no record holds.
+    only_ids(a)
+}
+
 impl Tx<'_> {
-    /// Writes the record of an administrative change by `actor`, a user id.
+    /// [`record`](Self::record) for data that left the server, or was
+    /// refused: a bot is an app, and a refused download names a file and a
+    /// workspace only when they are there, never what was typed.
+    pub fn record_read(&mut self, mut action: NewAction) -> Result<()> {
+        if let Actor::User(id) = &action.actor {
+            action.actor = actor_of(self.conn, id)?;
+        }
+        if action.action == "file.downloaded" && action.outcome == Outcome::Denied {
+            let exists = |sql: &str, id: &str| -> Result<bool> {
+                Ok(self.conn.query_row(sql, [id], |r| r.get(0))?)
+            };
+            if let Some(ws) = &action.workspace
+                && !exists("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)", ws)?
+            {
+                action.workspace = None;
+            }
+            let ws = action.workspace.as_deref().unwrap_or_default();
+            let known: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND workspace = ?2)",
+                [action.target.id.as_str(), ws],
+                |r| r.get(0),
+            )?;
+            if !known {
+                action.target.id = "unknown".into();
+            }
+        }
+        self.record(action)?;
+        Ok(())
+    }
+
+    /// [`record_read`](Self::record_read) for an export, unless export records are off
+    /// ([`StoreLimits::record_exports`](super::types::StoreLimits)).
+    pub fn record_export(&mut self, action: NewAction) -> Result<()> {
+        if self.limits.record_exports {
+            self.record_read(action)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the record of an administrative change by `actor`: a user id,
+    /// `system` or the operator.
     /// `target` is a kind and an id, `ids` further identifiers: names and
     /// ids only, never a value someone typed. An id in another form than the
     /// server's (an import may keep one) never stops the change: it is
@@ -110,8 +206,15 @@ impl Tx<'_> {
         target: (&str, &str),
         ids: &[(&str, &str)],
     ) -> Result<()> {
-        let actor = actor_of(self.conn, actor)?;
-        self.record(only_ids(admin_action(name, actor, ws, target, ids)))?;
+        let actor = match actor {
+            "system" => Actor::System,
+            a if a == OPERATOR => Actor::Operator,
+            a => actor_of(self.conn, a)?,
+        };
+        let mut a = admin_action(name, actor, ws, target, ids);
+        a.source_ip = self.source.source_ip;
+        a.device = self.source.device.clone();
+        self.record(only_ids(a))?;
         Ok(())
     }
 
@@ -175,7 +278,7 @@ pub(crate) fn changed_settings<'a>(
 }
 
 /// `a` with each id a record may not hold written as `unknown`, by [`known`].
-pub(crate) fn only_ids(mut a: NewAction) -> NewAction {
+pub fn only_ids(mut a: NewAction) -> NewAction {
     a.target.id = known(&a.target.id);
     if let Actor::User(id) | Actor::App(id) = &mut a.actor {
         *id = known(id);

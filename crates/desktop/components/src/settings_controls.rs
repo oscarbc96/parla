@@ -9,11 +9,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
-    relative,
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::*, relative,
 };
+use themes::FontSize;
 use themes::{ActiveTheme as _, ThemeColors, metrics};
 
 use crate::a11y::Named as _;
@@ -231,11 +232,14 @@ fn segment_frame(
     focusable_if(&id, enabled, colors)
         .flex()
         .items_center()
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .text_color(if enabled {
             text
         } else {
@@ -268,12 +272,16 @@ pub fn chip(
     focusable(&id, colors)
         .flex()
         .items_center()
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::ruled_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+            2,
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
         .border_1()
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .when(on, |d| {
             d.bg(colors.accent_soft)
                 .text_color(accent_text)
@@ -315,8 +323,8 @@ pub fn day_tile(
         .size(metrics::LAYOUT_DAY_TILE)
         .rounded(metrics::RADIUS_MD)
         .border_1()
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_semibold())
         .when(on, |d| {
             d.bg(colors.element_background)
                 .text_color(colors.text_on_accent)
@@ -378,15 +386,15 @@ pub fn choice_card_with_art(
                 inset: false,
             }])
         })
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text)
         .children(art)
         .child(title.into())
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_REGULAR)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_regular())
                 .text_color(muted)
                 .child(description.into()),
         )
@@ -468,7 +476,7 @@ fn select_trigger_inner(
             colors.border_strong
         }))
         .bg(dim(colors.surface_background))
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(dim(colors.text))
         .child(label)
         .child(
@@ -492,7 +500,11 @@ pub fn pill_trigger(
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(PILL_HEIGHT)
+        .h(themes::metrics::ruled_rows(
+            PILL_HEIGHT,
+            &[themes::metrics::font_size_xs()],
+            2,
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
         .border_1()
@@ -502,12 +514,12 @@ pub fn pill_trigger(
             colors.border
         })
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(colors.text_muted)
         .child(value.into())
         .child(
             crate::icon::Icon::new(crate::icon::IconName::ChevDown)
-                .size(metrics::FONT_SIZE_XS)
+                .size(metrics::font_size_xs())
                 .color(colors.text_muted),
         )
 }
@@ -533,7 +545,11 @@ pub fn filter_trigger(
         .flex()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::LAYOUT_FILTER_BUTTON)
+        .h(metrics::ruled_rows(
+            metrics::LAYOUT_FILTER_BUTTON,
+            &[metrics::font_size_sm()],
+            2,
+        ))
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
         .px(metrics::SPACE_5)
@@ -546,8 +562,8 @@ pub fn filter_trigger(
         })
         .bg(colors.surface_background)
         .text_color(colors.text_muted)
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_medium())
         .hover(move |d| d.bg(hover))
         .child(
             div()
@@ -618,7 +634,7 @@ pub fn sound_tile(
         .min_w_0()
         .items_center()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_SETTING_ROW)
+        .h(small_text_row(metrics::LAYOUT_SETTING_ROW))
         .pr(metrics::SPACE_3)
         .rounded(metrics::RADIUS_FLOATING)
         .border_1()
@@ -648,8 +664,8 @@ pub fn sound_tile(
                 .gap(metrics::SPACE_4)
                 .pl(metrics::SPACE_5)
                 .rounded(metrics::RADIUS_FLOATING)
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 // A sound's name keeps a fixed column so the waveforms line
                 // up; the silent tile has no waveform, so its longer label
@@ -695,6 +711,11 @@ pub fn play_button(
         )
 }
 
+/// A row of `font.size.sm` text, at least `least` tall.
+fn small_text_row(least: Pixels) -> Pixels {
+    metrics::text_rows(least, &[metrics::font_size_sm()])
+}
+
 /// One row of an open select list; the current one carries a check mark.
 pub fn select_option(
     id: impl Into<SharedString>,
@@ -707,10 +728,10 @@ pub fn select_option(
         .flex()
         .items_center()
         .justify_between()
-        .h(metrics::LAYOUT_MENU_ROW)
+        .h(small_text_row(metrics::LAYOUT_MENU_ROW))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .hover(|h| h.bg(colors.element_hover))
         .when(selected, |d| d.bg(colors.element_selected))
@@ -755,6 +776,9 @@ pub type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The search field on top of a select's list (see [`searchable_select`]).
 struct SelectSearch {
     input: Entity<TextInput>,
+    /// Shown under the rows (a calendar), with the handle around it: Tab
+    /// past the last row walks into it.
+    footer: Option<(FocusHandle, AnyElement)>,
     /// Enter in the field: picks the first visible match, `None` when there is
     /// none.
     first: Option<PickFn>,
@@ -866,7 +890,12 @@ fn select_core(
     let on_dismiss = Rc::new(on_dismiss);
     let field_focus = search.as_ref().map(|s| s.input.focus_handle(cx));
     let first = search.as_ref().and_then(|s| s.first.clone());
+    let footer_focus = search
+        .as_ref()
+        .and_then(|s| s.footer.as_ref())
+        .map(|f| f.0.clone());
     let keys = {
+        let footer_focus = footer_focus.clone();
         let (trigger_focus, focus, on_dismiss, field_focus, first) = (
             trigger_focus.clone(),
             focus.clone(),
@@ -879,6 +908,36 @@ fn select_core(
             let tab = k.key == "tab";
             let forward = k.key == "down" || (tab && !k.modifiers.shift);
             let back = k.key == "up" || (tab && k.modifiers.shift);
+            if let Some(footer) = footer_focus
+                .as_ref()
+                .filter(|f| f.contains_focused(window, cx))
+            {
+                if k.key == "escape" {
+                    on_dismiss(window, cx);
+                    window.focus(&trigger_focus, cx);
+                } else if tab {
+                    if back {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    if !footer.contains_focused(window, cx) {
+                        on_dismiss(window, cx);
+                        window.focus(&trigger_focus, cx);
+                    }
+                } else if !(forward || back) {
+                    return;
+                }
+                cx.stop_propagation();
+                return;
+            }
+            // Tab past the last row goes on into the footer.
+            let into_footer = |window: &mut Window, cx: &mut App| {
+                footer_focus.as_ref().filter(|_| tab && forward).map(|f| {
+                    window.focus(f, cx);
+                    window.focus_next(cx);
+                })
+            };
             if field_focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                 // In the search field: Escape closes, Down and Tab walk into
                 // the options, Enter picks the first match; the rest types.
@@ -889,9 +948,12 @@ fn select_core(
                     match focus.first() {
                         Some(f) => window.focus(f, cx),
                         None if tab => {
-                            on_dismiss(window, cx);
-                            window.focus(&trigger_focus, cx);
-                            return;
+                            let entered = into_footer(window, cx).is_some();
+                            if !entered {
+                                on_dismiss(window, cx);
+                                window.focus(&trigger_focus, cx);
+                                return;
+                            }
                         }
                         None => {}
                     }
@@ -925,10 +987,14 @@ fn select_core(
                     _ => match focus.get(next) {
                         Some(f) => window.focus(f, cx),
                         None if tab => {
-                            // Past the last option: close and let Tab move on.
-                            on_dismiss(window, cx);
-                            window.focus(&trigger_focus, cx);
-                            return;
+                            // Past the last option: into the footer, else
+                            // close and let Tab move on.
+                            let entered = into_footer(window, cx).is_some();
+                            if !entered {
+                                on_dismiss(window, cx);
+                                window.focus(&trigger_focus, cx);
+                                return;
+                            }
                         }
                         None => {}
                     },
@@ -962,7 +1028,7 @@ fn select_core(
     };
     let selector = format!("{id}-list");
     // A long list (the installed fonts) scrolls inside its popover.
-    let list = match &search {
+    let list = match search {
         None => select_list(options, colors)
             .id(SharedString::from(selector.clone()))
             .overflow_y_scroll()
@@ -976,10 +1042,10 @@ fn select_core(
                 div()
                     .debug_selector(move || empty_selector.clone())
                     .px(metrics::SPACE_5)
-                    .h(metrics::LAYOUT_MENU_ROW)
+                    .h(small_text_row(metrics::LAYOUT_MENU_ROW))
                     .flex()
                     .items_center()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(s.empty.clone())
                     .into_any_element()
@@ -1003,11 +1069,15 @@ fn select_core(
                     crate::controls::field_frame(s.focused, colors, s.border)
                         .debug_selector(move || field_selector.clone())
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .mb(metrics::SPACE_2)
                         .child(s.input.clone()),
                 )
                 .child(body)
+                .when_some(s.footer, |d, (focus, footer)| {
+                    d.max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT * 1.5)
+                        .child(div().track_focus(&focus).child(footer))
+                })
         }
     };
     root.on_key_down(keys)
@@ -1056,6 +1126,7 @@ pub fn select_with_field(
     height: Pixels,
     rows: Option<Vec<Stateful<Div>>>,
     input: &Entity<TextInput>,
+    footer: Option<(FocusHandle, AnyElement)>,
     first: Option<PickFn>,
     empty: SharedString,
     colors: &ThemeColors,
@@ -1065,6 +1136,7 @@ pub fn select_with_field(
 ) -> Div {
     let search = SelectSearch {
         input: input.clone(),
+        footer,
         first,
         empty,
         border: themes::parla_tokens(cx.theme()).border_control,
@@ -1248,6 +1320,7 @@ pub fn searchable_select(
     let focused = input.focus_handle(cx).is_focused(window);
     let search = SelectSearch {
         input,
+        footer: None,
         first,
         empty: t!(cx, "select-no-matches").into_owned().into(),
         border: themes::parla_tokens(cx.theme()).border_control,
@@ -1277,7 +1350,7 @@ pub fn settings_row(
 ) -> Div {
     let help = help.map(|h| {
         div()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(subtle)
             .child(h)
             .into_any_element()
@@ -1296,7 +1369,7 @@ pub fn settings_row_keys(
     let help = help
         .row(metrics::ICON_SIZE_SM, subtle)
         .flex_wrap()
-        .text_size(metrics::FONT_SIZE_XS)
+        .text_size(metrics::font_size_xs())
         .text_color(subtle)
         .into_any_element();
     settings_row_with(label, Some(help), control, colors)
@@ -1328,7 +1401,7 @@ fn settings_row_with(
                 // settings help text wraps, never clips).
                 .flex_basis(gpui::relative(0.4))
                 .min_w(metrics::LAYOUT_SETTINGS_ROW_LABEL_MIN)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text)
                 .child(label.into())
                 .children(help),
@@ -1404,14 +1477,14 @@ fn settings_section_with(
                 .gap(metrics::SPACE_2)
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_sm())
+                        .font_weight(metrics::font_weight_semibold())
                         .text_color(title_color)
                         .child(title.into()),
                 )
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(subtle)
                         .child(description.into()),
                 ),
@@ -1448,15 +1521,15 @@ pub fn nav_item(
         .h(metrics::SPACE_9)
         .px(metrics::LAYOUT_SETTINGS_INSET)
         .rounded(metrics::RADIUS_CHROME)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .when(selected, |d| {
             d.bg(colors.element_selected)
                 .text_color(colors.text)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
         })
         .when(!selected, |d| {
             d.text_color(colors.text_muted)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_weight(metrics::font_weight_medium())
                 .hover(|h| h.bg(colors.element_hover))
         })
         .child(
@@ -1574,8 +1647,8 @@ pub fn theme_card(
                 .gap(metrics::SPACE_3)
                 .px(metrics::SPACE_1)
                 .pb(metrics::SPACE_1)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 // A long name (Parla High Contrast Light, a user's own) wraps
                 // instead of running into the kind label.
@@ -1583,7 +1656,7 @@ pub fn theme_card(
                 .child(
                     div()
                         .flex_none()
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .font_weight(metrics::font_weight_medium())
                         .text_color(subtle)
                         .child(kind.into()),
                 ),
@@ -1612,8 +1685,8 @@ pub fn import_theme_card(
         .border_dashed()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text_muted)
         .hover(|h| h.bg(colors.element_hover))
         .child(
@@ -1845,8 +1918,8 @@ pub fn accent_swatch(
         .child(chip)
         .child(
             div()
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_medium())
                 .text_color(fade(colors.text_muted))
                 .child(name.into()),
         )
@@ -1931,8 +2004,8 @@ pub fn density_card(
         })
         .bg(colors.surface_background)
         .when(selected, |d| d.shadow(accent_ring(colors)))
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text)
         .child(title.into())
         .child(list)
@@ -2005,14 +2078,14 @@ pub fn radio_card(
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .text_size(metrics::FONT_SIZE_SM)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_sm())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(title.into())
                 .child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_REGULAR)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_regular())
                         .text_color(muted)
                         .child(description.into()),
                 ),
@@ -2032,19 +2105,23 @@ pub fn keyword_chip(
         .flex()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(metrics::LAYOUT_ROW_COMPACT)
+        .h(metrics::ruled_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_xs()],
+            2,
+        ))
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_FULL)
         .border_1()
         .border_color(gpui::transparent_black())
         .bg(colors.accent_soft)
         .text_color(accent_text)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .child(word)
         .child(
             crate::icon::Icon::new(crate::icon::IconName::X)
-                .size(metrics::FONT_SIZE_XS)
+                .size(metrics::font_size_xs())
                 .color(accent_text),
         )
 }
@@ -2067,7 +2144,7 @@ pub fn keyword_field(
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .when(focused, |d| {
             d.border_color(gpui::transparent_black())
                 .shadow(crate::controls::ring(colors))
@@ -2092,18 +2169,27 @@ pub fn time_field(
     focused: bool,
     colors: &ThemeColors,
     border: gpui::Hsla,
+    code_font: SharedString,
 ) -> Div {
     let selector = id.into().to_string();
     crate::controls::field_frame(focused, colors, border)
         .debug_selector(move || selector.clone())
         .flex_none()
-        .h(metrics::SPACE_9)
-        .min_h(metrics::SPACE_9)
+        .h(metrics::ruled_rows(
+            metrics::SPACE_9,
+            &[metrics::font_size_sm()],
+            2,
+        ))
+        .min_h(metrics::ruled_rows(
+            metrics::SPACE_9,
+            &[metrics::font_size_sm()],
+            2,
+        ))
         .py_0()
         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
-        .font_family("JetBrains Mono")
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-        .text_size(metrics::FONT_SIZE_SM)
+        .font_family(code_font)
+        .font_weight(metrics::font_weight_medium())
+        .text_size(metrics::font_size_sm())
         .child(input)
 }
 
@@ -2150,7 +2236,7 @@ pub fn notice(
         .bg(soft)
         .border_1()
         .border_color(colors.border)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .child(message.into())
 }
@@ -2185,9 +2271,12 @@ pub fn stepper_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(metrics::LAYOUT_ROW_COMPACT)
+        .size(metrics::text_rows(
+            metrics::LAYOUT_ROW_COMPACT,
+            &[metrics::font_size_md()],
+        ))
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .child(label.into())
 }
 
@@ -2196,6 +2285,7 @@ pub fn stepper_button(
 /// in the mono face in a fixed minimum width so stacked steppers line up, and
 /// the unit in a cell on `sunken` behind a divider. `dec` and `inc` come from
 /// [`stepper_button`].
+#[allow(clippy::too_many_arguments)]
 pub fn stepper(
     dec: Stateful<Div>,
     value: impl Into<SharedString>,
@@ -2204,6 +2294,7 @@ pub fn stepper(
     colors: &ThemeColors,
     subtle: gpui::Hsla,
     sunken: gpui::Hsla,
+    code_font: SharedString,
 ) -> Div {
     let unit: SharedString = unit.into();
     div()
@@ -2223,9 +2314,9 @@ pub fn stepper(
                 .items_center()
                 .justify_center()
                 .min_w(metrics::LAYOUT_STEPPER_VALUE)
-                .font_family("JetBrains Mono")
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .font_family(code_font)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_medium())
                 .text_color(colors.text)
                 .child(value.into()),
         )
@@ -2241,7 +2332,7 @@ pub fn stepper(
                     .border_l_1()
                     .border_color(colors.border)
                     .bg(sunken)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(subtle)
                     .child(unit),
             )
@@ -2267,13 +2358,13 @@ pub fn tag(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui::Hsla) -
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::SPACE_5)
+        .h(metrics::scaled_box(metrics::SPACE_5, FontSize::Xs2))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)
         .text_color(text)
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_BOLD)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_bold())
         .child(label.into())
 }
 
@@ -2285,13 +2376,16 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
         .flex_none()
         .items_center()
         .gap(metrics::SPACE_3)
-        .h(metrics::LAYOUT_STATUS_PILL)
+        .h(metrics::text_rows(
+            metrics::LAYOUT_STATUS_PILL,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)
         .text_color(text)
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_semibold())
         .child(
             div()
                 .flex_none()

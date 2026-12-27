@@ -850,6 +850,119 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
+/// The microphone and the speaker the pill is told are lost.
+fn lost(cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+    let m = bar(cx).unwrap();
+    (
+        m.mic_lost.map(|r| r.to_string()),
+        m.speaker_lost.map(|r| r.to_string()),
+    )
+}
+
+fn said(cx: &mut TestAppContext, key: &'static str) -> Option<String> {
+    let text = i18n::LocalizedText::new("parla", key);
+    Some(cx.read(|cx| i18n::gpui::localizer(cx).text(&text).into_owned()))
+}
+
+#[gpui::test]
+async fn a_lost_microphone_stays_on_the_pill_until_a_device_is_picked(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureDenied);
+    cx.run_until_parked();
+    let denied = said(cx, "call-native-mic-denied");
+    assert_eq!(lost(cx), (denied, None));
+    cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureUnavailable("no device".into()));
+    cx.run_until_parked();
+    let none = said(cx, "call-native-no-mic");
+    assert_eq!(lost(cx), (none, None));
+}
+
+#[gpui::test]
+async fn a_lost_speaker_stays_on_the_pill_until_the_default_moves(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    // One error past the reopen budget: the speaker is left closed.
+    for _ in 0..10 {
+        e.say(CallEvent::PlaybackError("gone".into()));
+        cx.run_until_parked();
+    }
+    let gone = said(cx, "call-native-no-speaker");
+    assert_eq!(lost(cx), (None, gone));
+    cx.update(|cx| {
+        let manager = cx.global::<CallManagerHandle>().0.clone();
+        manager.update(cx, |m, cx| {
+            let change = DeviceChange {
+                default_output: true,
+                ..Default::default()
+            };
+            m.audio_devices_changed(change, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+}
+
+/// A failure still in flight from an earlier open arrives after the default
+/// moved; the microphone that then opens clears it.
+#[gpui::test]
+async fn a_late_failure_is_cleared_by_the_microphone_that_opens(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let manager = cx.global::<CallManagerHandle>().0.clone();
+        manager.update(cx, |m, cx| {
+            let change = DeviceChange {
+                default_input: true,
+                ..Default::default()
+            };
+            m.audio_devices_changed(change, cx);
+        });
+    });
+    e.say(CallEvent::CaptureUnavailable("late".into()));
+    e.say(CallEvent::CaptureOpened);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    // The same with no pick and no default change.
+    e.say(CallEvent::CaptureUnavailable("gone".into()));
+    cx.run_until_parked();
+    assert_ne!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureOpened);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+}
+
+/// A microphone that opens and fails in a loop still stops at the budget.
+#[gpui::test]
+async fn an_opened_microphone_does_not_refill_the_reopen_budget(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    let before = e.reopens().len();
+    for _ in 0..10 {
+        e.say(CallEvent::CaptureError("gone".into()));
+        cx.run_until_parked();
+        e.say(CallEvent::CaptureOpened);
+        cx.run_until_parked();
+    }
+    // MAX_REOPENS.
+    assert_eq!(e.reopens().len() - before, 3);
+    e.say(CallEvent::CaptureError("gone".into()));
+    cx.run_until_parked();
+    let none = said(cx, "call-native-no-mic");
+    assert_eq!(lost(cx), (none, None));
+}
+
 #[gpui::test]
 async fn other_settings_and_capability_skip_native(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "window", true);
@@ -2497,6 +2610,32 @@ async fn confirming_a_region_shares_it_and_draws_the_border(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+async fn a_region_share_pauses_its_preview_only_where_it_films_parla(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let _log = region::hook(cx);
+    for films_parla in [true, false] {
+        e.0.display_shows_parla.store(films_parla, Ordering::SeqCst);
+        region::select(cx);
+        region::confirm(region::RECT, cx);
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state: LocalVideoState::On,
+        });
+        cx.run_until_parked();
+        let tile = stage(cx).screen.expect("the share's tile");
+        assert!(tile.own);
+        assert_eq!(tile.camera, !films_parla, "films Parla: {films_parla}");
+        cx.update(CallManager::toggle_screen);
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state: LocalVideoState::Off,
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
 async fn cancelling_the_overlay_shares_nothing(cx: &mut TestAppContext) {
     use parla::call_manager::RegionRequest as R;
     let (r, e) = video_setup(cx);
@@ -2627,6 +2766,40 @@ async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAp
         "nothing was sharing, so nothing stopped"
     );
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
+}
+
+#[gpui::test]
+async fn a_share_that_cannot_hide_parla_ends_and_says_why(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let _log = region::hook(cx);
+    let say = |state, cx: &mut TestAppContext| {
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state,
+        });
+        cx.run_until_parked();
+    };
+    // At the start, then in the middle of a share.
+    for running in [false, true] {
+        region::select(cx);
+        region::confirm(region::RECT, cx);
+        if running {
+            say(LocalVideoState::On, cx);
+        }
+        say(LocalVideoState::OwnWindows, cx);
+        assert_eq!(region::shared(cx), None);
+        match video_controls(cx).screen {
+            VideoControl::Refused(why) => {
+                assert!(why.contains("could not hide Parla's windows"), "{why}")
+            }
+            other => panic!("expected the reason, got {other:?}"),
+        }
+        assert!(
+            cx.read(crate::support::newest_toast).is_none(),
+            "no word about a display that went away"
+        );
+    }
 }
 
 #[gpui::test]

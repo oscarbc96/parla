@@ -17,8 +17,8 @@ use common::auth::*;
 use common::convs_people::SEC;
 use common::http::{Client, TestServer};
 use parla_server_ext::{
-    AccountError, BoxFuture, ExtRequest, NewAccount, OrgContext, RedirectSignIn, RedirectStart,
-    RedirectTo, RouterExt, SignInServer, StartFailed,
+    AccountError, Actor, BoxFuture, ExtRequest, NewAccount, OrgContext, Outcome, RedirectSignIn,
+    RedirectStart, RedirectTo, RouterExt, SignInServer, StartFailed,
 };
 use serde_json::json;
 use server_http::auth::totp::{base32_decode, code_at, step_of};
@@ -693,9 +693,12 @@ async fn a_user_whose_password_is_off_gets_no_emailed_code_and_no_reset_form() {
     // A forced reset asks for a new password, which would be of no use.
     let s = srv.storage();
     let ws = s.list_workspaces().unwrap()[0].id.clone();
-    sql(&*s)
-        .force_password_reset(&ws, &user_id(&srv, "alice"), &bob)
-        .unwrap();
+    let admin = server_http::store::AccountCaller {
+        user: user_id(&srv, "alice"),
+        device: None,
+        source_ip: None,
+    };
+    sql(&*s).force_password_reset(&admin, &ws, &bob).unwrap();
     let (mut b, state) = left(&srv, "door").await;
     let p = b.get(&back("door", &state, &format!("user={bob}"))).await;
     assert_signed_in(&p);
@@ -810,4 +813,22 @@ async fn a_server_without_a_method_is_as_before() {
     assert!(methods(&srv).await.contains(&"password".to_owned()));
     let p = b.post("/signin/with/door", &[("csrf", &page.csrf())]).await;
     assert_eq!(p.status, 404, "{}", p.body);
+}
+
+#[tokio::test]
+async fn an_account_made_by_a_method_is_recorded_without_an_address() {
+    let (srv, _, _) = serve().await;
+    let (mut b, state) = left(&srv, "door").await;
+    let p = b
+        .get(&back("door", &state, "new=Dora&email=Dora@Example.org"))
+        .await;
+    assert_signed_in(&p);
+    let dora = user_id(&srv, "dora");
+    let r = one(&srv, "account.created");
+    assert_eq!(r.actor, Actor::User(dora.clone()));
+    assert_eq!((&*r.target.kind, &*r.target.id), ("account", &*dora));
+    assert_eq!(r.outcome, Outcome::Ok);
+    assert_eq!(id_of(&r, "method"), "door");
+    // The method answers for the browser; the server sees no request here.
+    assert_eq!((r.source_ip, r.device), (None, None));
 }

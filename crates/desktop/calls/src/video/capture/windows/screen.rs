@@ -6,6 +6,8 @@
 //! and the next one drains the pool), drops frames that come sooner than the
 //! frame rate asks, copies the newest into a reused CPU staging texture and
 //! converts it to I420 into one new buffer: the only allocation per frame.
+//! A display or region share that leaves Parla's windows out checks them
+//! before each frame it sends ([`super::own_windows`]).
 
 use std::fmt::Display;
 use std::sync::atomic::Ordering;
@@ -46,6 +48,7 @@ use super::super::{
     region_crop, spawn_open,
 };
 use super::enumerate::{monitor_from_id, monitor_pixels, window_from_id, window_pid};
+use super::own_windows::{Hiding, Refused};
 use crate::video::{FrameTx, I420Frame, VideoError};
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -102,6 +105,8 @@ struct Shared {
     d3d: ID3D11Device,
     context: ID3D11DeviceContext,
     area: Area,
+    /// Parla's own windows must not show.
+    hides_own: bool,
     state: Mutex<State>,
 }
 
@@ -137,6 +142,23 @@ impl Shared {
         if !self.slot.is_active() || state.failed || !state.pacer.admit(stamp) {
             let _ = frame.Close();
             return;
+        }
+        if self.hides_own {
+            match Hiding::clean(stamp) {
+                Ok(true) => {}
+                Ok(false) => {
+                    // The next frame shows the same screen without them.
+                    state.pacer.restart();
+                    let _ = frame.Close();
+                    return;
+                }
+                Err(Refused) => {
+                    state.failed = true;
+                    let _ = frame.Close();
+                    self.slot.event(CaptureEvent::OwnWindows);
+                    return;
+                }
+            }
         }
         let content = frame.ContentSize().unwrap_or(state.pool_size);
         if content.Width > 0
@@ -268,6 +290,9 @@ pub struct Screen {
     frame_token: i64,
     closed_token: i64,
     size: (u32, u32),
+    /// Dropped after the capture is closed, so no frame sees the windows come
+    /// back.
+    _hiding: Option<Hiding>,
 }
 
 // SAFETY: the capture item, frame pool and session are agile WinRT objects
@@ -381,6 +406,13 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
         .map_err(source("capture interop"))?;
 
+    // First, so that every error below puts the windows back.
+    let hiding = match request.target {
+        ScreenTarget::Display(_) | ScreenTarget::Region { .. } if !request.include_own_windows => {
+            Some(Hiding::start().map_err(|Refused| VideoError::OwnWindows)?)
+        }
+        _ => None,
+    };
     let (item, area, output) = match request.target {
         ScreenTarget::System(_) => {
             return Err(VideoError::Unsupported(
@@ -468,6 +500,7 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         d3d,
         context,
         area,
+        hides_own: hiding.is_some(),
         state: Mutex::new(State {
             pacer: FramePacer::new(fps),
             pool_size: size,
@@ -504,5 +537,6 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         frame_token,
         closed_token,
         size: output,
+        _hiding: hiding,
     })
 }

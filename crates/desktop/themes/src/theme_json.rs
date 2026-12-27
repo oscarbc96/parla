@@ -4,68 +4,29 @@
 //! `accents.wash` are numbers from 0 to 1). Comments and trailing
 //! commas are allowed. Unknown keys are ignored and unparsable colours are dropped, so
 //! files written for other editors load. The optional `parla` object holds chat tokens.
+//! `style` may also set fonts, text sizes, weights and line heights (see
+//! [`crate::typography`]); invalid ones are dropped the same way.
 
 use gpui::Hsla;
-use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use theme_file::RawTheme;
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
 use crate::syntax::{Syntax, SyntaxClass};
-
-#[derive(Deserialize)]
-struct Family {
-    #[serde(default)]
-    themes: Vec<RawTheme>,
-}
-
-#[derive(Deserialize)]
-struct RawTheme {
-    name: String,
-    appearance: RawAppearance,
-    #[serde(default)]
-    style: Map<String, Value>,
-}
-
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum RawAppearance {
-    Light,
-    Dark,
-}
+use crate::typography::Typography;
 
 /// Parses a colour string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `None`
 /// when it is not a hex colour.
 pub fn parse_color(text: &str) -> Option<Hsla> {
-    let digits = text.strip_prefix('#')?;
-    if !digits.is_ascii() {
-        return None;
-    }
-    let value = |s: &str| u32::from_str_radix(s, 16).ok();
-    let rgba = match digits.len() {
-        3 | 4 => {
-            let mut v = 0u32;
-            for ch in digits.chars() {
-                let d = ch.to_digit(16)?;
-                v = (v << 8) | (d * 17);
-            }
-            if digits.len() == 3 {
-                (v << 8) | 0xff
-            } else {
-                v
-            }
-        }
-        6 => (value(digits)? << 8) | 0xff,
-        8 => value(digits)?,
-        _ => return None,
-    };
-    Some(hex(rgba))
+    theme_file::parse_color(text).map(hex)
 }
 
 /// Parses a theme-family file into themes. Fails only when the file is not valid JSON
 /// or a theme lacks its `name` or `appearance`.
 pub(crate) fn parse_family(bytes: &[u8]) -> anyhow::Result<Vec<Theme>> {
-    let family: Family = serde_json_lenient::from_slice(bytes)?;
+    let family = theme_file::parse_family(bytes)?;
     Ok(family.themes.into_iter().map(build_theme).collect())
 }
 
@@ -125,8 +86,8 @@ fn set_accents(o: &ParlaOverrides) -> (Vec<String>, Vec<String>) {
 
 fn build_theme(raw: RawTheme) -> Theme {
     let appearance = match raw.appearance {
-        RawAppearance::Light => Appearance::Light,
-        RawAppearance::Dark => Appearance::Dark,
+        theme_file::Appearance::Light => Appearance::Light,
+        theme_file::Appearance::Dark => Appearance::Dark,
     };
     let base = defaults(appearance);
     let s = &raw.style;
@@ -252,6 +213,7 @@ fn build_theme(raw: RawTheme) -> Theme {
         avatar_lightness: number(t, "avatar_lightness"),
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
+        .with_typography(Typography::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -413,6 +375,9 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
+    for (key, v) in theme.typography().entries() {
+        style.push(format!("        \"{key}\": {v}"));
+    }
     style.push(format!(
         "        \"parla\": {{\n{}\n        }}",
         parla.join(",\n")

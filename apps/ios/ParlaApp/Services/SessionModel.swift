@@ -26,6 +26,8 @@ final class SessionModel: ObservableObject, Hashable {
     @Published private(set) var banner: SessionFailure?
     /// The workspace's name, for the screen title.
     let title: String
+    /// The workspace's initials, for the first sync tile.
+    let initials: String
     /// The workspace key (`WorkspaceEntry.key`): what a tap action names.
     let key: String
 
@@ -61,6 +63,7 @@ final class SessionModel: ObservableObject, Hashable {
     init(
         key: String = "",
         title: String,
+        initials: String = "",
         open: @escaping @Sendable (SessionListener) throws -> SessionProtocol,
         failureText: @escaping (Error) -> String,
         now: @escaping @Sendable () -> Date = Date.init,
@@ -68,6 +71,7 @@ final class SessionModel: ObservableObject, Hashable {
     ) {
         self.key = key
         self.title = title
+        self.initials = initials
         self.now = now
         self.sleep = sleep
         let relay = SessionRelay(model: self)

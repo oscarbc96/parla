@@ -816,10 +816,14 @@ impl Hub {
         let maybe_shared = shareable_unless_reacted(&row.kind) && !saved_by_someone;
         let mut shared_frame: Option<Option<Utf8Bytes>> = None;
         // Keyed by viewer and, where the frame depends on it, by whether the
-        // socket holds the `admin` scope.
-        let mut per_user: HashMap<(Id, bool), Option<Utf8Bytes>> = HashMap::new();
+        // socket holds the `admin` scope and, without it, is a token's.
+        let mut per_user: HashMap<(Id, bool, bool), Option<Utf8Bytes>> = HashMap::new();
         let by_scope = row.kind == "policies_changed";
-        let key = |s: &Socket| (s.user.clone(), s.admin || !by_scope);
+        // A socket with named scopes is a token's.
+        let key = |s: &Socket| {
+            let token = by_scope && !s.admin && s.scope.is_some();
+            (s.user.clone(), s.admin || !by_scope, token)
+        };
         let mut dead: Vec<u64> = vec![];
         // A change made by a request that names its connection is not echoed
         // to that connection (`draft_changed`, protocol 9.6).
@@ -837,7 +841,7 @@ impl Hub {
                     .ok()?;
                 if by_scope && !s.admin {
                     server_store::sql(&*self.storage)
-                        .unscoped_policies(&self.ws, &s.user, &mut v)
+                        .unscoped_policies(&self.ws, &s.user, s.scope.is_some(), &mut v)
                         .ok()?;
                 }
                 let frame = ServerFrame::Event(v.pop()?);

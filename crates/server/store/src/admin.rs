@@ -177,6 +177,14 @@ const SCOPED_PERMISSIONS: [&str; 3] = [
     "set_conversation_retention",
 ];
 
+/// What a personal or app token without the `admin` scope is told it may not
+/// do, whatever the role: the calls ask it for the scope.
+pub fn narrow_token_policies(p: &mut Policies) {
+    for key in ["invite_workspace", "manage_workspace"] {
+        p.can.insert(key.into(), false);
+    }
+}
+
 /// [`policies_in`] for a session or token: `can` says what the calls answer to
 /// it, so without the `admin` scope (`admin`) an administrator is told a
 /// member's right for [`SCOPED_PERMISSIONS`].
@@ -935,11 +943,20 @@ pub(crate) fn change_member(
                 return Err(bad("guest_expires must be in the future"));
             }
         }
+        let old: Option<i64> = tx.conn.query_row(
+            "SELECT expires FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET expires = ?3 WHERE workspace = ?1 AND user = ?2",
             params![ws, target, exp.map(i)],
         )?;
         arm_guest_expiry(tx, ws, target, exp)?;
+        if old != exp.map(i) {
+            let member = ("member", target);
+            tx.record_admin("member.guest_expiry_changed", actor, Some(ws), member, &[])?;
+        }
     }
     if let Some(kind) = &ch.guest_kind {
         let role = ops::workspace_role(tx.conn, ws, target)?.unwrap_or_default();
@@ -968,11 +985,25 @@ pub(crate) fn change_member(
         } else {
             None
         };
+        let old: String = tx.conn.query_row(
+            "SELECT guest_kind FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET guest_kind = ?3, guest_conv = ?4
              WHERE workspace = ?1 AND user = ?2",
             params![ws, target, kind, conv],
         )?;
+        if old != *kind {
+            tx.record_admin(
+                "member.guest_kind_changed",
+                actor,
+                Some(ws),
+                ("member", target),
+                &[("old_kind", &old), ("new_kind", kind)],
+            )?;
+        }
     }
     if edits_profile {
         let plain = |r: &str| matches!(r, "member" | "guest");
@@ -1567,6 +1598,8 @@ fn create_workspace_as(
         });
     }
     let info = ops::create_workspace(tx, name.trim())?;
+    let target = ("workspace", &*info.id);
+    tx.record_admin("workspace.created", actor, Some(&info.id), target, &[])?;
     ops::add_workspace_member(tx, &info.id, actor, "owner")?;
     tx.conn.execute(
         "UPDATE workspaces SET primary_owner = ?2 WHERE id = ?1",
@@ -1645,6 +1678,7 @@ fn accept_invite_as(tx: &mut Tx, user: &str, token_hash: &str) -> Result<(Worksp
         "UPDATE invites SET uses = uses + 1, used_by = ?2 WHERE id = ?1",
         [&id, user],
     )?;
+    tx.record_admin("invite.accepted", user, Some(&ws), ("invite", &id), &[])?;
     Ok((ops::workspace_info(tx.conn, &ws)?, role))
 }
 
@@ -1712,16 +1746,21 @@ impl SqliteStorage {
 
     /// Makes the `policies_changed` events of `viewer` say what
     /// [`policies_of`](Self::policies_of) says to a session without the
-    /// `admin` scope.
+    /// `admin` scope, or, for a `token`, what
+    /// [`narrow_token_policies`] leaves of it.
     pub fn unscoped_policies(
         &self,
         ws: &str,
         viewer: &str,
+        token: bool,
         events: &mut [protocol::DurableEvent],
     ) -> Result<()> {
         for e in events {
             if let protocol::Event::PoliciesChanged { policies } = &mut e.event {
                 *policies = self.policies_of(ws, viewer, false)?;
+                if token {
+                    narrow_token_policies(policies);
+                }
             }
         }
         Ok(())

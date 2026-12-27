@@ -187,12 +187,12 @@ impl Env {
     /// The session's state through `f`.
     fn read<R>(
         &mut self,
-        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession) -> R,
+        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession, &gpui::App) -> R,
     ) -> Option<R> {
         self.window
             .update(&mut self.cx, |root, _, cx| {
                 let s = root.session()?;
-                Some(f(root, s.read(cx)))
+                Some(f(root, s.read(cx), cx))
             })
             .ok()
             .flatten()
@@ -263,8 +263,8 @@ impl Env {
             })
             .map_err(|e| e.to_string())?;
         self.wait_for("the conversation", move |e| {
-            e.read(|root, s| {
-                root.shown_conversation() == Some(&id3)
+            e.read(|root, s, cx| {
+                root.shown_conversation(cx) == Some(&id3)
                     && s.state()
                         .windows
                         .get(&id3)
@@ -838,7 +838,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let shown = env
-                .read(|root, _| root.shown_conversation() == Some(&id))
+                .read(|root, _, cx| root.shown_conversation(cx) == Some(&id))
                 .unwrap_or(false);
             if shown {
                 switch_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
@@ -856,7 +856,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let seen = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(shown.as_str())))
@@ -933,7 +933,7 @@ impl Env {
         self.sleep(Duration::from_secs(3)).await;
         let _ = self.next_frame().await;
         let (windows, threads) = self
-            .read(|_, s| (s.state().windows.len(), s.state().threads.len()))
+            .read(|_, s, _| (s.state().windows.len(), s.state().threads.len()))
             .unwrap_or_default();
         let images_mb = self.cx.update(|cx| {
             cx.try_global::<media::ImageCaches>()
@@ -996,7 +996,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         env.open(&first).await?;
         if step("thread") {
             let root = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(first.as_str())))
@@ -1031,7 +1031,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
             env.window
                 .update(&mut env.cx, |root_view, window, cx| {
                     root_view.open_search(window, cx);
-                    if let Some(p) = root_view.search_panel().cloned() {
+                    if let Some(p) = root_view.search_panel(cx).cloned() {
                         p.update(cx, |p, cx| p.set_query("deploy", cx));
                     }
                 })
@@ -1041,7 +1041,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         }
         if step("popout") {
             let ws = env
-                .read(|_, s| s.state().workspace.clone())
+                .read(|_, s, _| s.state().workspace.clone())
                 .ok_or("no session")?;
             let pop = ConversationId(Arc::from(conversation_id(1).as_str()));
             env.cx
@@ -1090,7 +1090,7 @@ async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
         .map(|t| t.duration_since(t0).as_secs_f64() * 1e3)
         .ok_or("no frame drawn yet")?;
     env.wait_for("cached content", |e| {
-        e.read(|_, s| s.state().windows.values().any(|w| !w.messages().is_empty()))
+        e.read(|_, s, _| s.state().windows.values().any(|w| !w.messages().is_empty()))
             .unwrap_or(false)
     })
     .await?;

@@ -88,7 +88,7 @@ const RULES: [Exclude<Rule, "colour" | "token" | "unkeyed">, RegExp][] = [
   ["shadow", /\.shadow_(?:2xs|xs|sm|md|lg|xl|2xl)\(\)/g],
   ["shadow", /\bBoxShadow\s*\{/g],
   ["font", /\bFontWeight(?:::[A-Z_]+|\(\s*[\d.]+\s*\))/g],
-  ["font", /\bfont_family\(\s*"/g],
+  ["font", /\bfont_family\(\s*(?:"|(?:\w+::)*DEFAULT_CODE_FONT\b)/g],
   ["font", new RegExp(String.raw`\bline_height\(\s*(?:gpui::)?(?:relative\(\s*)?${NUM}`, "g")],
   ["font", /\bconst [A-Z_]*LINE_HEIGHT[A-Z_]*: f32/g],
   ["motion", /\bAnimation::new\(\s*(?:[a-z_]+::)*Duration::/g],

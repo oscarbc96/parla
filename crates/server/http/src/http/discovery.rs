@@ -164,11 +164,14 @@ pub async fn bootstrap(
     }
     let (w, u) = (b.workspace.id.clone(), auth.user().to_owned());
     let (w2, u2) = (w.clone(), u.clone());
-    let policies = st
+    let mut policies = st
         .read(&auth.org, move |s| {
             crate::store::sql(s).policies_of(&w, &u, admin)
         })
         .await?;
+    if !admin && !auth.is_session() {
+        crate::store::narrow_token_policies(&mut policies);
+    }
     b.policies = st.adjust_policies(&auth.org.org_id, &w2, &u2, &role, policies);
     let u = auth.user().to_owned();
     b.prefs.dnd = Some(

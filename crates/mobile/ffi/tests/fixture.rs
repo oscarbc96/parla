@@ -222,10 +222,10 @@ fn the_fixture_general_channel_has_history_for_every_timeline_state() {
 }
 
 #[test]
-fn the_fixture_roadmap_is_empty_and_the_direct_message_starts_with_its_intro() {
+fn the_fixture_roadmap_and_the_direct_message_start_with_their_intros() {
     let (session, _dir) = open();
     let v = opened(&session, "C6");
-    assert!(matches!(v.top, TopEdgeView::Empty { .. }));
+    assert!(matches!(v.top, TopEdgeView::Intro { .. }));
     assert!(v.items.is_empty());
     let v = opened(&session, "D0");
     let TopEdgeView::Intro { title, line } = &v.top else {

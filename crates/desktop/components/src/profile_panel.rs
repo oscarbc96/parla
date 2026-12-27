@@ -824,10 +824,13 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_4)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW,
+                    &[themes::metrics::font_size_sm()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(if remove { danger } else { colors.text })
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
@@ -909,7 +912,7 @@ fn row(
             .debug_selector(move || id.to_string())
             .flex_1()
             .min_w_0()
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::font_size_md())
             .child(value),
     );
     if let Some((text, label)) = copy {
@@ -919,7 +922,7 @@ fn row(
                 .id(key.clone())
                 .debug_selector(move || format!("{id}-copy"))
                 .cursor_pointer()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 .text_color(accent)
                 .child(crate::copy_feedback::label(&key, label, cx))
                 .children(crate::copy_feedback::live_region(&key, cx))
@@ -957,7 +960,7 @@ fn row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(muted)
                         .child(label),
                 )
@@ -1187,7 +1190,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         .debug_selector(|| "profile-loading".into())
                         .px_3()
                         .py_2()
-                        .text_sm()
+                        .text_size(themes::metrics::text_sm())
                         .text_color(colors.text_muted)
                         .child(t!(l, "profile-loading").into_owned()),
                 );
@@ -1204,8 +1207,8 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .id("profile-name")
                             .debug_selector(|| "profile-name".into())
                             .ellipsize()
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_size(themes::metrics::FONT_SIZE_2XL)
+                            .font_weight(themes::metrics::font_weight_semibold())
+                            .text_size(themes::metrics::font_size_2xl())
                             .child(m.name.clone()),
                     );
                 if let Some(p) = m.pronouns.clone() {
@@ -1216,13 +1219,17 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .h(themes::metrics::LAYOUT_STATUS_PILL)
+                            .h(themes::metrics::ruled_rows(
+                                themes::metrics::LAYOUT_STATUS_PILL,
+                                &[themes::metrics::font_size_xs()],
+                                2,
+                            ))
                             .px(themes::metrics::SPACE_4)
                             .rounded_full()
                             .bg(tokens.bg_sunken)
                             .border_1()
                             .border_color(tokens.border_subtle)
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(colors.text_muted)
                             .child(p),
                     );
@@ -1234,7 +1241,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .id("profile-title")
                             .debug_selector(|| "profile-title".into())
                             .mt(themes::metrics::SPACE_1)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
+                            .text_size(themes::metrics::font_size_md())
                             .text_color(colors.text_muted)
                             .child(t.clone()),
                     );
@@ -1243,7 +1250,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     names = names.child(
                         div()
                             .id("profile-subtitle")
-                            .text_sm()
+                            .text_size(themes::metrics::text_sm())
                             .text_color(colors.text_muted)
                             .child(r),
                     );
@@ -1260,7 +1267,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .items_center()
                             .gap(themes::metrics::SPACE_4)
                             .mt(themes::metrics::SPACE_4)
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(colors.text_muted)
                             .children(m.presence_active.map(|active| {
                                 crate::sidebar::presence_dot(
@@ -1283,7 +1290,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     names = names.child(
                         div()
                             .id("profile-bot")
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(colors.text_muted)
                             .child(t!(l, "profile-bot").into_owned()),
                     );
@@ -1292,7 +1299,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     names = names.child(
                         div()
                             .id("profile-deactivated")
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(theme.status().error)
                             .child(t!(l, "profile-deactivated").into_owned()),
                     );
@@ -1542,7 +1549,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .role(gpui::Role::Status)
                             .px(themes::metrics::SPACE_8)
                             .pb(themes::metrics::SPACE_4)
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(color)
                             .child(text),
                     );
@@ -1581,8 +1588,8 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     .border_color(tokens.border_subtle)
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_LG)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_lg())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .child(t!(l, "profile-title").into_owned()),
                     )
                     .child(

@@ -1,10 +1,9 @@
 ---
 title: Android
-description: La app de Parla para Android en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+description: La app de Parla para Android, cómo compilarla, qué hace hoy y qué falta.
 ---
 
-Esta página describe la app de Android en la **versión 0.0.1**
-(`apps/android/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Esta página describe la app de Android (consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Lee primero el [estado en la vista general](/es/docs/mobile/): la app es una
 base inicial.
 
@@ -77,6 +76,12 @@ la preparación, Inicio se abre solo.
 Para añadir otro espacio de trabajo más tarde, toca el nombre del espacio en
 Inicio y elige Añadir un espacio de trabajo. Pasa por las mismas pantallas de
 servicio, inicio de sesión y preparación, y Atrás vuelve a la lista de espacios.
+
+## Apariencia
+
+El botón de la paleta en la cabecera de inicio abre **Apariencia**: una elección de tema claro y otra de tema oscuro. La aplicación sigue la apariencia clara u oscura del sistema y se dibuja con el tema elegido para ella. **Importar un archivo de tema** abre el selector de archivos del sistema y acepta un archivo de tema de Parla, el mismo que lee la aplicación de escritorio; la aplicación guarda su propia copia, así que no se sincroniza nada entre dispositivos ni se descarga nada de una dirección. **Eliminar**, junto a un tema importado, lo borra. Los demás temas del mismo archivo se conservan.
+
+Solo se aplican los colores; las demás claves del archivo se ignoran y los colores que no define siguen siendo los de Parla. Un tema elegido también manda sobre el contraste aumentado, como en el escritorio. Un archivo de más de 256 KB, o que no sea un archivo de tema, se rechaza con un mensaje y no cambia nada. Importar un tema con el nombre de uno que ya tienes sustituye ese archivo. La pantalla de arranque mantiene los colores de Parla.
 
 ## Qué funciona
 

@@ -156,3 +156,26 @@ pub fn wait_for(
     }
     panic!("did not finish in time");
 }
+
+/// Turns accessibility on, draws again and returns the accessibility tree as
+/// `(role, label)` pairs.
+pub fn a11y_nodes(vcx: &mut gpui::VisualTestContext) -> Vec<(String, String)> {
+    if !vcx.update(|w, _| w.is_a11y_active()) {
+        vcx.simulate_accessibility_activation();
+    }
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+    let json = vcx
+        .update(|w, _| w.debug_a11y_tree_json())
+        .expect("accessibility is active");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree dump is json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .map(|n| {
+            let s = |k: &str| n["aria"][k].as_str().unwrap_or_default().to_string();
+            (s("role"), s("label"))
+        })
+        .collect()
+}

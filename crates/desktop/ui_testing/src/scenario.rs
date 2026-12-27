@@ -525,6 +525,11 @@ pub struct Scenario {
     /// The window at this width and its minimum height, the header with every
     /// button a channel has in the app (with `call`).
     pub call_short: Option<gpui::Pixels>,
+    /// The call bar in the conversation instead of the pill, as in the
+    /// browser app (with `call`).
+    pub call_in_conversation: bool,
+    /// The line about your part in a webinar (with `call_in_conversation`).
+    pub call_role: Option<components::CallRoleNote>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
@@ -612,6 +617,8 @@ pub struct SearchStage {
     pub sort: domain::SearchSort,
     /// The sort menu is open.
     pub sort_open: bool,
+    /// The filter select open under the field (`before:`).
+    pub filter_menu: Option<&'static str>,
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
@@ -754,6 +761,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call_open: false,
         call_wide: false,
         call_short: None,
+        call_in_conversation: false,
+        call_role: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -1062,6 +1071,60 @@ enum PillShot {
     /// The panel with the device picker, a refused share and a share Parla
     /// cannot show (Open in browser).
     Devices,
+    /// The panel after the microphone was denied and the speaker went away.
+    Lost,
+}
+
+/// What a `live_call_web` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebCallShot {
+    /// A meeting: a microphone and a camera button.
+    Meeting,
+    /// In a webinar's audience: neither button, and the line that says so.
+    Audience,
+    /// Just moved to the stage: both buttons, off, and a line to close.
+    OnStage,
+}
+
+/// A call in the browser app: its bar is under the conversation's header.
+fn live_call_web(name: &'static str, shot: WebCallShot) -> Scenario {
+    use components::{CallRoleNote, MediaState, VideoControl, VideoControls};
+    let mut s = call_pill(name, PillShot::Closed);
+    let audience = shot == WebCallShot::Audience;
+    if let Some(c) = &mut s.call {
+        (c.mic, c.camera) = match shot {
+            WebCallShot::Meeting => (MediaState::Active, MediaState::Inactive),
+            WebCallShot::Audience => (MediaState::Unavailable, MediaState::Unavailable),
+            WebCallShot::OnStage => (MediaState::Muted, MediaState::Inactive),
+        };
+        c.show_window = false;
+        c.people = Vec::new();
+        c.devices = None;
+        c.video = Some(VideoControls {
+            camera: if audience {
+                VideoControl::Unavailable
+            } else {
+                VideoControl::Off
+            },
+            screen: VideoControl::Unavailable,
+            latest: None,
+        });
+    }
+    s.call_me = None;
+    s.call_in_conversation = true;
+    // The browser app's `webinar-in-audience` and `webinar-on-stage`.
+    s.call_role = match shot {
+        WebCallShot::Meeting => None,
+        WebCallShot::Audience => Some(CallRoleNote {
+            text: "You are in the audience. Nobody sees or hears you.".into(),
+            close: None,
+        }),
+        WebCallShot::OnStage => Some(CallRoleNote {
+            text: "You are on stage. Your microphone and camera are off.".into(),
+            close: Some("Close".into()),
+        }),
+    };
+    s
 }
 
 /// The live call's card while you are in that call: "In call" and Open.
@@ -1141,6 +1204,13 @@ fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillSho
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: false,
+        mic_lost: (shot == PillShot::Lost).then(|| {
+            "The microphone is blocked; you can listen but not speak. Allow it in System \
+             Settings, Privacy & Security, Microphone, then rejoin."
+                .into()
+        }),
+        speaker_lost: (shot == PillShot::Lost)
+            .then(|| "The speaker is unavailable; check your audio output".into()),
         title: "general".into(),
         phase: if connecting {
             CallBarPhase::Loading
@@ -1519,6 +1589,8 @@ fn call_window_screen() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1625,6 +1697,8 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Muted,
@@ -1716,6 +1790,8 @@ fn call_window_avatars() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1806,6 +1882,8 @@ fn call_window_speaker() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -4993,6 +5071,37 @@ fn thread_file_preview() -> Scenario {
     s
 }
 
+/// The same narrow channel column with a plain file and a PDF whose names are
+/// longer than it: each name shortens and the download buttons stay inside.
+fn thread_file_rows() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The export.");
+    root.files = Arc::from([file(
+        "F1",
+        "quarterly-planning-export-final.bin",
+        "application/octet-stream",
+        12_345,
+        FileKind::Other,
+    )]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    // One file a message: two in one would draw as tiles, not name rows.
+    let mut pdf = from("C1", &at(T0 + 30, 1), "u4", "And the PDF.");
+    pdf.files = Arc::from([file(
+        "F2",
+        "quarterly-planning-report-final.pdf",
+        "application/pdf",
+        2_400_000,
+        FileKind::Pdf,
+    )]);
+    let mut s = general("thread_file_rows", vec![root, pdf, reply]);
+    s.thread = Some(ts(&root_ts));
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -5105,6 +5214,38 @@ fn search_results() -> Scenario {
         },
         ..Default::default()
     });
+    s
+}
+
+/// Several filters as pills before the free text.
+fn search_pills() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_pills";
+    if let Some(st) = s.search.as_mut() {
+        let query = "in:#general from:@ana has:link after:2023-11-01 -staging cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+    }
+    s
+}
+
+/// The `before:` select open: the presets and the month calendar.
+fn search_date_menu() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_date_menu";
+    s.jump = None;
+    if let Some(st) = s.search.as_mut() {
+        let query = "before:2023-11-10 cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.filter_menu = Some("before:");
+    }
     s
 }
 
@@ -8222,6 +8363,20 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    // The list is one array of every scenario, built on the stack before it
+    // moves to the heap: in a debug build it does not fit the 1 MiB main
+    // thread of Windows, which the retention oracle calls this from.
+    std::thread::Builder::new()
+        .stack_size(LIST_STACK_BYTES)
+        .spawn(list)
+        .expect("a thread to list the scenarios")
+        .join()
+        .expect("every scenario builds")
+}
+
+const LIST_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn list() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
@@ -8275,6 +8430,7 @@ pub fn all() -> Vec<Scenario> {
         reactions(),
         thread_open(),
         thread_file_preview(),
+        thread_file_rows(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
@@ -8461,6 +8617,9 @@ pub fn all() -> Vec<Scenario> {
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
         live_call_card_in_call(),
+        live_call_web("live_call_web_meeting", WebCallShot::Meeting),
+        live_call_web("live_call_web_audience", WebCallShot::Audience),
+        live_call_web("live_call_web_on_stage", WebCallShot::OnStage),
         call_pill("call_pill", PillShot::Closed),
         call_pill("call_pill_open", PillShot::Open),
         call_pill("call_pill_connecting", PillShot::Connecting),
@@ -8469,6 +8628,11 @@ pub fn all() -> Vec<Scenario> {
             "call_pill_devices_short",
             themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
             PillShot::Devices,
+        ),
+        call_pill_short(
+            "call_pill_lost",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Lost,
         ),
         call_pill_short(
             "call_pill_narrow",
@@ -8713,6 +8877,8 @@ pub fn all() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_pills(),
+        search_date_menu(),
         search_recent(),
         search_offline(),
         search_preview(),

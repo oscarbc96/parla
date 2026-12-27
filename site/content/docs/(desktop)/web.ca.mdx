@@ -23,8 +23,10 @@ segures), la pàgina ho indica en lloc de carregar.
 Si el servidor s'actualitza amb una pestanya oberta, Parla ho detecta quan torna
 la connexió i ofereix **Recarrega** en un avís. Fins que no recarreguis, la
 pestanya continua executant la versió anterior. **Recarrega** desa primer el que
-hi ha escrit al quadre de missatges de la conversa oberta, i no recarrega si no
-pot. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
+has canviat al quadre de missatges de la conversa oberta, i no recarrega si no
+pot. Un quadre que no has canviat no es torna a desar, de manera que es conserva
+un esborrany més nou desat en una altra pestanya. Si has canviat l'esborrany a
+totes dues pestanyes, queda el que es desa l'últim. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
 compta com a text sense enviar: els esborranys es proven de desar una altra
 vegada. Si desar triga més d'uns segons, Parla avisa igual. Una recàrrega no conserva aquest text, una resposta sense enviar en un
 fil, un missatge que estàs editant ni els fitxers adjuntats: Parla ho avisa i
@@ -55,6 +57,11 @@ els missatges nous a mesura que arriben, i el quadre de sota envia un missatge.
 L'adreça segueix el que obres; si anomena una conversa que no pots veure, ho diu
 en lloc d'obrir res.
 
+Els missatges conserven el format, com a l'aplicació d'escriptori: negreta,
+cursiva, llistes, cites, codi en línia, blocs de codi, enllaços i mencions. Un
+enllaç s'obre en una pestanya nova, i en seleccionar la menció d'un canal
+s'obre aquella conversa.
+
 Un missatge que no es pot enviar perquè s'ha tallat la connexió es queda a la
 conversa, marcat com a encara no enviat. Parla el torna a enviar sol quan torna
 la connexió, una vegada, mai dues. Si el servidor el rebutja, el missatge es
@@ -72,6 +79,16 @@ molt un senyal cada pocs segons), i tu veus qui hi escriu. Les persones de la
 llista de canals i de la conversa que tens oberta mostren un punt de presència,
 activa o absent. Tot això depèn del que admeti el teu servidor; el que no admet
 s'omet.
+
+Selecciona la capçalera d'una secció a la llista de canals per plegar-la; en
+aquest navegador continua plegada. **Mostra'n més** ensenya la resta dels teus
+missatges directes. **Missatge nou** i el **+** de Canals i de Missatges
+directes obren el selector ràpid: el primer amb tot, el de Canals amb els teus
+canals i l'altre amb els teus missatges directes i les persones a qui pots
+escriure. **Marca com a no llegit**, al menú d'un missatge, torna la marca de
+lectura a aquell missatge, i un enllaç a un canal l'obre. Al navegador, el nom
+de l'espai de treball i les files de conversa encara no tenen menú, les mencions
+a persones i a grups d'usuaris no són enllaços i no hi ha **Obre en una finestra nova**.
 
 ## Fitxers
 
@@ -184,6 +201,16 @@ trucada diu quan l'enllaç és a punt o copiat. Continua dient copiat fins que
 acaba la trucada, i pots triar el botó una altra vegada per copiar de nou. Si el
 servidor ho rebutja, la trucada continua. Sense seminaris web al servidor
 no apareix Inicia un seminari web.
+
+En un seminari web entres al públic o a l'escenari. Al públic veus i sents
+l'escenari, la barra de trucada no té botó de micròfon ni de càmera, i una línia hi
+diu que ningú et veu ni et sent. Quan un amfitrió et passa a l'escenari apareixen
+els botons, i tots dos continuen apagats fins que els encenguis. Quan un amfitrió
+et torna al públic, el micròfon i la càmera s'aturen. El servidor
+també limita el que pot enviar el públic. Si es talla la teva connexió, l'aplicació
+torna a preguntar el teu paper quan es recupera. Mentre no ho pugui saber, et tracta
+com a part del públic. Una altra línia t'avisa quan passes a l'escenari; tanca-la
+amb el seu botó.
 
 La pàgina de convidat fa servir els colors de Parla Light o Parla Dark, segons el navegador del convidat, igual que les pàgines d'inici de sessió del servidor. Qui administra el servidor no els pot canviar. La trucada en si sempre és fosca.
 

@@ -567,11 +567,12 @@ fn scope_words(scope: &str) -> String {
 }
 
 /// Scopes that reach further than their sentence may suggest: speaking as the
-/// member, searching all they can read, hearing of events, seeing email
-/// addresses, or changing who is where.
+/// member, searching all they can read, seeing which conversations they are
+/// in, hearing of events, seeing email addresses, or changing who is where.
 const SENSITIVE: &[&str] = &[
     "admin",
     "channels_manage",
+    "conversations_read",
     "post_as_user",
     "search_read",
     "subscriptions",
