@@ -9,7 +9,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::Hash;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -18,7 +17,7 @@ use parla_server_ext::{ActionRecord, Actor, EventObserver, NewAction, OrgResolve
 
 use crate::config::ActionsConfig;
 use crate::ops::Ops;
-use crate::store::{Clock, Storage, sql};
+use crate::store::{Clock, Storage, known_origin, sql};
 
 /// Records waiting to be written; more are dropped.
 const QUEUE: usize = 1024;
@@ -31,11 +30,24 @@ const LINGER: Duration = Duration::from_millis(100);
 /// Range requests for one file, from one person and address, are one download
 /// within this time.
 const RANGE_WINDOW_US: u64 = 60_000_000;
+/// Least time between two "queue is full" warnings.
+const WARN_EVERY: Duration = Duration::from_secs(60);
 /// Most keys remembered to fold repeats. When full, the expired ones go, then
 /// all of them: that repeats a record, it never loses one.
 const SEEN: usize = 4096;
 
 type Observers = Vec<Arc<dyn EventObserver>>;
+
+/// Actor, workspace, file, address and outcome.
+type RangeKey = (String, Option<String>, String, Option<IpAddr>, u8);
+
+/// `action` with an odd imported actor or workspace id as `unknown`, when it
+/// then validates. Nothing else reaches a repeat map or the queue, so both are
+/// bounded in bytes.
+fn admit(mut action: NewAction) -> Option<NewAction> {
+    known_origin(&mut action);
+    action.validate().is_ok().then_some(action)
+}
 
 struct Seen<K>(Mutex<HashMap<K, u64>>);
 
@@ -73,6 +85,10 @@ struct Queue {
     /// Someone waits for the queue to empty: do not linger.
     flushing: bool,
     closed: bool,
+    /// When the queue was last reported full.
+    warned: Option<Instant>,
+    /// A record was queued since that warning.
+    recovered: bool,
 }
 
 #[derive(Default)]
@@ -82,7 +98,6 @@ struct Shared {
     work: Condvar,
     /// [`ReadLog::flush`] waits here.
     idle: Condvar,
-    dropped: AtomicBool,
 }
 
 /// The read records of one server.
@@ -91,7 +106,7 @@ pub struct ReadLog {
     pub(crate) cfg: ActionsConfig,
     clock: Arc<dyn Clock>,
     ops: Arc<Ops>,
-    ranges: Seen<(String, String, Option<IpAddr>)>,
+    ranges: Seen<RangeKey>,
     tokens: Seen<(String, Option<IpAddr>)>,
 }
 
@@ -125,16 +140,27 @@ impl ReadLog {
 
     /// Queues a record of organisation `org`; never waits for storage.
     pub(crate) fn push(&self, org: &str, action: NewAction) {
+        let Some(action) = admit(action) else {
+            return;
+        };
         let mut q = lock(&self.shared.queue);
         if q.closed || q.waiting.len() >= QUEUE {
+            let warn = q
+                .warned
+                .is_none_or(|at| q.recovered && at.elapsed() >= WARN_EVERY);
+            if warn {
+                q.warned = Some(Instant::now());
+                q.recovered = false;
+            }
             drop(q);
-            if !self.shared.dropped.swap(true, Ordering::Relaxed) {
+            if warn {
                 self.ops
                     .log
                     .warn("the read record queue is full: records are dropped", &[]);
             }
             return;
         }
+        q.recovered = true;
         q.waiting.push_back((org.to_owned(), action));
         self.shared.work.notify_one();
     }
@@ -145,14 +171,29 @@ impl ReadLog {
         if !self.cfg.file_downloads {
             return;
         }
+        let Some(action) = admit(action) else {
+            return;
+        };
         let actor = match &action.actor {
             Actor::User(id) | Actor::App(id) => id.clone(),
             _ => action.ids.get("via").cloned().unwrap_or_default(),
         };
-        let key = (actor, action.target.id.clone(), action.source_ip);
+        let key = (
+            actor,
+            action.workspace.clone(),
+            action.target.id.clone(),
+            action.source_ip,
+            action.outcome as u8,
+        );
         let new = self.ranges.first(key, self.clock.now_us(), RANGE_WINDOW_US);
-        // A request for the whole file is always a download of its own.
-        if range && !new && action.outcome == Outcome::Ok {
+        // A request for the whole file is always a download of its own, and
+        // every failure is recorded.
+        let folds = match action.outcome {
+            Outcome::Ok => range,
+            Outcome::Denied => true,
+            _ => false,
+        };
+        if folds && !new {
             return;
         }
         self.push(org, action);
@@ -168,16 +209,18 @@ impl ReadLog {
             .cfg
             .token_use_interval_seconds
             .saturating_mul(1_000_000);
-        if !self
-            .tokens
-            .first((token.to_owned(), ip), self.clock.now_us(), window)
-        {
-            return;
-        }
         let mut a = NewAction::new("token.used", Actor::User(user.to_owned()), "token", token);
         a.source_ip = ip;
         a.device = Some(token.to_owned());
-        self.push(org, a);
+        let Some(a) = admit(a) else {
+            return;
+        };
+        if self
+            .tokens
+            .first((token.to_owned(), ip), self.clock.now_us(), window)
+        {
+            self.push(org, a);
+        }
     }
 
     /// Records a CSV download.
@@ -281,11 +324,7 @@ fn write_loop(
             };
             let written = sql(&*ctx.storage).write(|t| {
                 for a in actions {
-                    // A record the check refuses (a path that is no id) is
-                    // skipped; it writes nothing.
-                    if a.validate().is_ok() {
-                        t.record(a)?;
-                    }
+                    t.record(a)?;
                 }
                 Ok(())
             });
@@ -332,6 +371,6 @@ mod tests {
         let id = "x ".repeat(40_000);
         let a = NewAction::new("file.downloaded", Actor::System, "file", &id);
         log.file("o", a, false);
-        assert!(lock(&log.ranges.0).is_empty());
+        assert!(lock(&log.ranges.0).keys().all(|k| k.2.len() < 64));
     }
 }

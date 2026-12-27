@@ -41,7 +41,7 @@ const DUE: &str = "FROM pats WHERE revoked = 0 AND expires > ?1 AND expires <= ?
                    AND user NOT IN (SELECT id FROM bots)";
 
 /// `v` when a record may hold it as an identifier, else `unknown`.
-fn known(v: &str) -> String {
+pub(crate) fn known(v: &str) -> String {
     let probe = NewAction::new("probe", Actor::System, "id", v);
     match probe.validate() {
         Ok(()) => v.to_owned(),

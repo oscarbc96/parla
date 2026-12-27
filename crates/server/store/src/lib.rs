@@ -125,7 +125,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
-pub use actions::{action_error, export_action};
+pub use actions::{action_error, export_action, known_origin};
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,

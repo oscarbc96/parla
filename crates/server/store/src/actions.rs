@@ -1,6 +1,7 @@
 //! Action records: written in the transaction of the change they describe,
 //! read back in commit order after a cursor.
 
+use super::sign_in_records::known;
 use parla_server_ext::{
     ActionCursor, ActionError, ActionPage, ActionRecord, Actor, NewAction, Outcome, Target,
 };
@@ -93,6 +94,17 @@ impl Tx<'_> {
     }
 }
 
+/// Turns an actor or workspace id no record may hold (an import keeps the
+/// source's) into `unknown`.
+pub fn known_origin(a: &mut NewAction) {
+    if let Actor::User(id) | Actor::App(id) = &mut a.actor {
+        *id = known(id);
+    }
+    if let Some(ws) = &mut a.workspace {
+        *ws = known(ws);
+    }
+}
+
 /// A record about the export `id`. `scope` is the job's: `admin`, `member`
 /// or `workspace:{id}`.
 pub fn export_action(
@@ -108,6 +120,8 @@ pub fn export_action(
         None => (scope, None),
     };
     a.workspace = workspace;
+    a.target.id = known(&a.target.id);
+    known_origin(&mut a);
     a.ids.insert("scope".into(), kind.to_owned());
     if let Some(s) = schedule {
         a.ids.insert("schedule".into(), s.to_owned());

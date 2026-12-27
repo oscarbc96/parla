@@ -195,6 +195,7 @@ fn csv_lines(rows: &[Value]) -> String {
 /// (200 members), so memory stays bounded however large the workspace is.
 pub async fn members_csv(
     State(st): State<Arc<AppState>>,
+    method: axum::http::Method,
     auth: Authed,
     P(w): P<String>,
     Q(q): Q<MembersQuery>,
@@ -235,7 +236,10 @@ pub async fn members_csv(
     );
     a.workspace = Some(w);
     a.source_ip = ip;
-    st.reads.csv(&org.org_id, a);
+    // axum answers HEAD with the GET route; nothing is sent then.
+    if method != axum::http::Method::HEAD {
+        st.reads.csv(&org.org_id, a);
+    }
     let head = format!("{}\r\n{}", CSV_COLUMNS.join(","), csv_lines(&rows));
     let stream = futures_util::stream::unfold(
         (Some(head), next, fetch),

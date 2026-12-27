@@ -538,7 +538,16 @@ pub async fn content(
     );
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     let range_h = req.get(header::RANGE).and_then(|v| v.to_str().ok());
-    let probe = blobs.get(&key, Some((0, 0))).await.map_err(blob_err)?;
+    let probe = match blobs.get(&key, Some((0, 0))).await {
+        Ok(probe) => probe,
+        Err(e) => {
+            if let Some(mut a) = record {
+                a.outcome = Outcome::Failed;
+                st.reads.file(&auth.org.org_id, a, false);
+            }
+            return Err(blob_err(e));
+        }
+    };
     let total = probe.total;
     drop(probe);
     let (status, range) = match parse_range(range_h, total) {

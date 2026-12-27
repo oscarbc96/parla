@@ -182,6 +182,7 @@ pub async fn import_state(
 /// at a time.
 pub async fn rows_csv(
     State(st): State<Arc<AppState>>,
+    method: axum::http::Method,
     auth: Authed,
     P((w, id)): P<(String, String)>,
     SourceIp(ip): SourceIp,
@@ -206,7 +207,10 @@ pub async fn rows_csv(
     // The first chunk is read before the answer starts, so a refusal is an
     // ordinary error response.
     let first = fetch(0).await?;
-    st.reads.csv(&auth.org.org_id, a);
+    // axum answers HEAD with the GET route; nothing is sent then.
+    if method != axum::http::Method::HEAD {
+        st.reads.csv(&auth.org.org_id, a);
+    }
     let name = first.name.clone();
     let stream = futures_util::stream::unfold((Some(first), fetch), |(chunk, fetch)| async move {
         let chunk = chunk?;

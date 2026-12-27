@@ -1116,6 +1116,9 @@ Each group has its own setting, all on by default.
   `public_link`. Range requests for one file by one member from one address are
   one record for a minute; a request for the whole file is always its own.
   Thumbnails, previews, `HEAD` and "not modified" answers give no record.
+  Repeats of a refused request within that minute are one record; every
+  failure is recorded. An actor or workspace id from an import that a record
+  may not hold is `unknown`.
 - Export records have the export's id as their target, `scope` (`admin`,
   `member` or `workspace`) and, for a scheduled one, `schedule`. A download
   link has no sign-in, so `export.downloaded` has the `system` actor and `via`
