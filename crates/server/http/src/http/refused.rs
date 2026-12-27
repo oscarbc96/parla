@@ -25,7 +25,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use super::extract::Caller;
 use crate::ops::log::Level;
 use crate::state::AppState;
-use crate::store::{AdminRequest, AskedSettings, RefusedCaller, id_or_unknown, sql};
+use crate::store::{AdminRequest, AskedSettings, RefusedCaller, known, sql};
 
 /// How long to wait for the rest of a body the handler did not read.
 const BODY_WAIT: Duration = Duration::from_secs(5);
@@ -136,8 +136,8 @@ impl Kind {
     /// What was asked for; nothing when the body does not say. It keeps ids,
     /// role names, setting names and digests, nothing else the caller sent.
     fn requests(self, param: impl Fn(&str) -> String, body: &Value) -> Vec<AdminRequest> {
-        let param = |key: &str| id_or_unknown(&param(key)).to_owned();
-        let text = |key: &str| body[key].as_str().map(|v| id_or_unknown(v).to_owned());
+        let param = |key: &str| known(&param(key));
+        let text = |key: &str| body[key].as_str().map(known);
         let asked = || AskedSettings::of(body);
         let (ws, user) = (param("w"), param("u"));
         match self {

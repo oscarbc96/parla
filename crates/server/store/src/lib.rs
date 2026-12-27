@@ -126,7 +126,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
-pub use actions::{action_error, id_or_unknown};
+pub use actions::action_error;
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
@@ -175,7 +175,7 @@ pub use refused::{AdminRequest, AskedSettings, RefusedCaller};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
 pub use sign_in_records::{
-    exchange_failed, first_factor_passed, sign_in_completed, sign_in_failed,
+    exchange_failed, first_factor_passed, known, sign_in_completed, sign_in_failed,
 };
 pub use sqlite::{SqlStorage, SqliteStorage, statements_on_this_thread};
 pub use types::*;

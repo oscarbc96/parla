@@ -1270,13 +1270,13 @@ pub(crate) fn arm_guest_expiry(tx: &mut Tx, ws: &str, user: &str, end: Option<u6
 /// doing.
 fn expire_guest(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
     drop_from_workspace(tx, ws, user)?;
-    tx.record(super::actions::only_ids(super::actions::admin_action(
+    tx.record(super::actions::admin_action(
         "member.expired",
         Actor::System,
         Some(ws),
         ("member", user),
         &[],
-    )))?;
+    ))?;
     Ok(())
 }
 
