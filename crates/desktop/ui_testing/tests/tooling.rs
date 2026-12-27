@@ -109,3 +109,91 @@ fn every_golden_image_has_a_scenario() {
         "golden images with no scenario: {orphans:#?}"
     );
 }
+
+/// The value of `key` in the GitHub plugin's English catalog.
+fn github_text(key: &str) -> String {
+    let ftl = read("plugins/client/github/i18n/en.ftl");
+    let prefix = format!("{key} = ");
+    ftl.lines()
+        .find_map(|l| l.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("no {key} in the GitHub catalog"))
+        .to_string()
+}
+
+/// The tab labels of a tree, without their counts.
+fn tab_names(tree: &client_plugin_view::ViewTree) -> Vec<String> {
+    tree.nodes
+        .iter()
+        .find_map(|n| match &n.kind {
+            client_plugin_view::NodeKind::Tabs(labels) => Some(labels),
+            _ => None,
+        })
+        .map(|labels| {
+            labels
+                .iter()
+                .map(|l| {
+                    l.trim_end_matches(|c: char| c.is_ascii_digit())
+                        .trim_end()
+                        .to_string()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The GitHub panel and window fixtures show the tabs and the text the
+/// plugin draws today.
+#[test]
+fn github_fixtures_match_the_plugin() {
+    let tabs = |keys: &[&str]| keys.iter().map(|k| github_text(k)).collect::<Vec<_>>();
+    let panel = tabs(&["pr-tab-conversation", "pr-tab-checks", "pr-tab-files"]);
+    let window = tabs(&[
+        "pr-tab-conversation",
+        "pr-tab-commits",
+        "pr-tab-checks",
+        "pr-tab-files",
+    ]);
+
+    let mut trees = Vec::new();
+    for s in scenario::all() {
+        let Some(p) = s.plugin_panel else { continue };
+        if p.plugin != "GitHub" {
+            continue;
+        }
+        let tree = p.tree.expect("a GitHub panel fixture has a tree");
+        assert!(tree.header.is_some(), "{}: no header", s.name);
+        assert_eq!(tab_names(&tree), panel, "{}", s.name);
+        trees.push((s.name, tree));
+    }
+    assert!(!trees.is_empty());
+    for (name, tree) in [
+        ("plugin_window", scenario::plugin_window_tree()),
+        ("plugin_issue_form", scenario::plugin_issue_form_tree()),
+    ] {
+        if name == "plugin_window" {
+            assert_eq!(tab_names(&tree), panel, "{name}");
+        }
+        trees.push((name, tree));
+    }
+    for (name, tree) in [
+        (
+            "plugin_window_pr_files",
+            scenario::plugin_pr_files_tree(false, false),
+        ),
+        ("github_pr_window", scenario::github_pr_window_files_tree()),
+    ] {
+        assert_eq!(tab_names(&tree), window, "{name}");
+        trees.push((name, tree));
+    }
+
+    for (name, tree) in &trees {
+        let text = format!("{:?}", tree.nodes);
+        for gone in ["through gh", "Overview", "Reply on GitHub"] {
+            assert!(!text.contains(gone), "{name} still says {gone:?}");
+        }
+    }
+    let all = format!("{trees:?}");
+    for key in ["posted-as-you", "issue-intro"] {
+        assert!(all.contains(&github_text(key)), "no fixture shows {key}");
+    }
+}

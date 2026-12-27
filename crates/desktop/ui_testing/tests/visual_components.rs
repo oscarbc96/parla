@@ -2133,15 +2133,14 @@ fn plugin_window() {
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
                         "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        "Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
                     panel.set_tree(scenario::plugin_window_tree(), cx);
-                    panel.set_subtitle("northwind/parla".into(), cx);
                     panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
                         url.starts_with("https://github.com/")
                     }));
-                    panel.ui().select_tab("tabs", 1);
+                    panel.ui().select_tab("tabs", 2);
                     panel.set_window_chrome(
                         Some(components::plugin_panel::WindowChrome {
                             workspace: "Example Workspace".into(),
@@ -2167,7 +2166,7 @@ fn plugin_window_scenario(
     width: gpui::Pixels,
     menu: bool,
 ) {
-    plugin_window_tab_scenario(name, tree, 1, width, menu);
+    plugin_window_tab_scenario(name, tree, 3, width, menu);
 }
 
 /// `plugin_window_scenario` with the tab shown chosen.
@@ -2190,7 +2189,7 @@ fn plugin_window_tab_scenario(
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
                         "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        "Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
                     panel.set_tree(tree, cx);
