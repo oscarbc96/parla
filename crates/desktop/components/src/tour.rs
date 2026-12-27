@@ -38,6 +38,7 @@ impl Default for TourLayout {
 pub struct TourTargets {
     sidebar: Rc<Cell<Option<Bounds<Pixels>>>>,
     rail: Rc<Cell<Option<Bounds<Pixels>>>>,
+    rail_add: Rc<Cell<Option<Bounds<Pixels>>>>,
     tour: Rc<Cell<Option<EntityId>>>,
 }
 
@@ -48,6 +49,8 @@ impl gpui::Global for TourTargets {}
 pub enum TourPart {
     Sidebar,
     Rail,
+    /// The rail's "+" tile, the last thing the rail tip rings.
+    RailAdd,
 }
 
 impl TourTargets {
@@ -55,6 +58,7 @@ impl TourTargets {
         match part {
             TourPart::Sidebar => &self.sidebar,
             TourPart::Rail => &self.rail,
+            TourPart::RailAdd => &self.rail_add,
         }
     }
 
@@ -63,6 +67,12 @@ impl TourTargets {
         self.tour.set(None);
         self.sidebar.set(None);
         self.rail.set(None);
+        self.rail_add.set(None);
+    }
+
+    /// Whether a tour is measuring these targets.
+    pub fn is_active(&self) -> bool {
+        self.tour.get().is_some()
     }
 
     /// The last painted bounds of `part`.
@@ -73,25 +83,29 @@ impl TourTargets {
     /// Records the painted bounds of `el` as `part`, and redraws the tour when
     /// they change (no timer: only a layout change repaints it).
     pub fn track(&self, part: TourPart, el: impl IntoElement) -> Div {
+        // A wrapper sized by `el`, so its bounds include `el`'s own border.
+        div().relative().h_full().child(el).child(self.probe(part))
+    }
+
+    /// A child of a relatively positioned element that records its bounds as
+    /// `part`, without a wrapper.
+    pub fn probe(&self, part: TourPart) -> impl IntoElement + use<> {
         let cell = self.cell(part).clone();
         let tour = self.tour.clone();
-        // A wrapper sized by `el`, so its bounds include `el`'s own border.
-        div().relative().h_full().child(el).child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, _, _, cx| {
-                    if cell.replace(Some(bounds)) != Some(bounds)
-                        && let Some(id) = tour.get()
-                    {
-                        cx.notify(id);
-                    }
-                },
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, _, cx| {
+                if cell.replace(Some(bounds)) != Some(bounds)
+                    && let Some(id) = tour.get()
+                {
+                    cx.notify(id);
+                }
+            },
         )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 }
 
@@ -554,8 +568,8 @@ impl Render for Tour {
                 div()
                     .flex()
                     .items_center()
+                    .h(metrics::LAYOUT_ROW_COZY)
                     .px(metrics::SPACE_6)
-                    .py(metrics::SPACE_3)
                     .rounded_full()
                     .border_1()
                     .border_color(colors.border)
@@ -580,10 +594,17 @@ impl Render for Tour {
                 let right = x + w;
                 // Board FirstRunTour: the rail tip rings the workspace stack only.
                 let h = if TIPS[self.tip] == Target::Rail {
-                    h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT)
+                    match self.targets.bounds(TourPart::RailAdd) {
+                        // Down to the "+" tile, however many workspaces sit above it.
+                        Some(add) => h.min(add.bottom() + metrics::SPACE_4 - y),
+                        None => h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT),
+                    }
                 } else {
                     h
                 };
+                // The card never covers the stepper pill above it.
+                let below_stepper =
+                    metrics::LAYOUT_HEADER + metrics::LAYOUT_ROW_COZY + metrics::SPACE_4;
                 root = root
                     .child(scrim(metrics::SPACE_0, metrics::SPACE_0, view.width, y))
                     .child(scrim(metrics::SPACE_0, y, x, h))
@@ -615,11 +636,14 @@ impl Render for Tour {
                                 metrics::LAYOUT_COACH_WIDTH,
                                 view.width,
                             ))
-                            .top(clamp_axis(
-                                y + metrics::SPACE_9,
-                                metrics::LAYOUT_COACH_HEIGHT,
-                                view.height,
-                            ))
+                            .top(
+                                clamp_axis(
+                                    y + metrics::SPACE_9,
+                                    metrics::LAYOUT_COACH_HEIGHT,
+                                    view.height,
+                                )
+                                .max(below_stepper),
+                            )
                             .child(coach),
                     );
             }

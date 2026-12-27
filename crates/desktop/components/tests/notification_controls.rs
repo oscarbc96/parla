@@ -299,6 +299,7 @@ fn workspace_menu_lists_the_hosts_extra_entries(cx: &mut TestAppContext) {
     let extra = vec![MenuExtra {
         danger: false,
         divider_before: false,
+        submenu: Vec::new(),
         icon: None,
         after: false,
         shortcut: None,
@@ -932,4 +933,82 @@ fn the_conversation_menu_items_are_named(cx: &mut TestAppContext) {
     let (_m, vcx) = setup(cx, src(&calls), kind, vec![]);
     let names = common::menu_item_names(vcx);
     assert!(names.len() > 1, "{names:?}");
+}
+
+/// "Move to" is one row that opens its sections in a submenu (D2-S1).
+#[gpui::test]
+fn an_extra_with_a_submenu_opens_its_entries(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::new(RefCell::new(Vec::new()));
+    let child = |name: &'static str| {
+        let r = ran.clone();
+        MenuExtra::new(name, Rc::new(move |_, _| r.borrow_mut().push(name)))
+    };
+    let parent = MenuExtra::new("Move to", Rc::new(|_, _| {}))
+        .with_submenu(vec![child("Focus"), child("Projects")]);
+    let mut s = src(&calls);
+    s.can_pause = false;
+    let (m, vcx) = setup(cx, s, MenuKind::Row(cid("C1")), vec![parent]);
+    assert!(vcx.debug_bounds("notify-sub-extra-0").is_none());
+    let b = vcx.debug_bounds("notify-extra-0").expect("parent row");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(
+        m.read_with(vcx, |m, _| m.submenu_labels(0)),
+        ["Focus", "Projects"]
+    );
+    let c = vcx.debug_bounds("notify-sub-extra-1").expect("child");
+    assert!(c.left() >= b.right(), "beside the menu: {c:?} {b:?}");
+    vcx.simulate_click(c.center(), gpui::Modifiers::none());
+    assert_eq!(*ran.borrow(), ["Projects"]);
+}
+
+#[gpui::test]
+fn the_submenu_is_reachable_from_the_keyboard(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::new(RefCell::new(0));
+    let r = ran.clone();
+    let parent = MenuExtra::new("Move to", Rc::new(|_, _| {})).with_submenu(vec![MenuExtra::new(
+        "Focus",
+        Rc::new(move |_, _| *r.borrow_mut() += 1),
+    )]);
+    let mut s = src(&calls);
+    s.can_pause = false;
+    let (_m, vcx) = setup(cx, s, MenuKind::Row(cid("C1")), vec![parent]);
+    // Down to the row, right into the submenu, back out, in again, Enter.
+    vcx.simulate_keystrokes("down right");
+    assert!(vcx.debug_bounds("notify-sub-extra-0").is_some());
+    vcx.simulate_keystrokes("left");
+    assert!(vcx.debug_bounds("notify-sub-extra-0").is_none());
+    vcx.simulate_keystrokes("enter enter");
+    assert_eq!(*ran.borrow(), 1);
+}
+
+/// The header menu's Mute row has an icon like its neighbours (D2-21).
+#[gpui::test]
+fn the_conversation_mute_row_has_an_icon(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let (_m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    assert!(vcx.debug_bounds("notify-mute-icon").is_some());
+}
+
+/// A menu grows for a long label instead of cutting it (D2-21).
+#[gpui::test]
+fn a_menu_grows_for_a_long_label(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let mut s = src(&calls);
+    s.can_pause = false;
+    let long = MenuExtra::new(
+        "Abrir esta conversación en una ventana nueva",
+        Rc::new(|_, _| {}),
+    );
+    let (_m, vcx) = setup(cx, s, MenuKind::Row(cid("C1")), vec![long]);
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    assert!(
+        menu.size.width > themes::metrics::LAYOUT_POPOVER_SM,
+        "{menu:?}"
+    );
+    assert!(
+        menu.size.width <= themes::metrics::LAYOUT_POPOVER_LG,
+        "{menu:?}"
+    );
 }

@@ -1772,6 +1772,8 @@ impl RootView {
                 .shown(window.viewport_size().width, self.sidebar_reserved(cx)),
         };
         let targets = self.tour_targets.clone();
+        // The rail measures its "+" tile through the global.
+        cx.set_global(targets.clone());
         let tour = cx.new(|cx| {
             Tour::new(layout, cx)
                 .with_keys(keys)
@@ -4428,6 +4430,7 @@ impl RootView {
             out.push(components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -4450,6 +4453,7 @@ impl RootView {
             out.push(components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -5455,6 +5459,7 @@ impl RootView {
         let remove = components::MenuExtra {
             danger: false,
             divider_before: false,
+            submenu: Vec::new(),
             icon: None,
             after: false,
             shortcut: None,
@@ -5633,6 +5638,7 @@ impl RootView {
             components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -5645,6 +5651,7 @@ impl RootView {
             components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: None,
                 after: false,
                 shortcut: None,
@@ -5684,6 +5691,7 @@ impl RootView {
             extra.push(components::MenuExtra {
                 danger: false,
                 divider_before: false,
+                submenu: Vec::new(),
                 icon: Some(components::IconName::Layers),
                 after: false,
                 shortcut: None,
@@ -6034,7 +6042,7 @@ impl RootView {
             .custom_sections(cx)
             .into_iter()
             .filter(|(id, _)| Some(*id) != current)
-            .map(|(id, name)| (Some(id), t!(l, "menu-move-to", section = name).into_owned()))
+            .map(|(id, name)| (Some(id), name.to_string()))
             .collect();
         if current.is_some() {
             let direct = session
@@ -6055,24 +6063,33 @@ impl RootView {
             };
             moves.push((None, home.into_owned()));
         }
-        for (ix, (to, label)) in moves.into_iter().enumerate() {
-            let (c_move, s_move) = (c.clone(), session.clone());
-            let mut item = components::MenuExtra::new(
-                label,
-                std::rc::Rc::new(move |_, cx| {
-                    let op = components::SectionOp::MoveConversation {
-                        conversation: c_move.0.to_string(),
-                        to,
-                    };
-                    s_move.update(cx, |s, cx| s.section_op_now(op, cx));
-                }),
-            )
-            .icon(components::IconName::Layers)
-            .after_notifications();
-            if ix == 0 {
-                item = item.divider_before();
-            }
-            extra.push(item);
+        let targets: Vec<_> = moves
+            .into_iter()
+            .map(|(to, label)| {
+                let (c_move, s_move) = (c.clone(), session.clone());
+                components::MenuExtra::new(
+                    label,
+                    std::rc::Rc::new(move |_, cx| {
+                        let op = components::SectionOp::MoveConversation {
+                            conversation: c_move.0.to_string(),
+                            to,
+                        };
+                        s_move.update(cx, |s, cx| s.section_op_now(op, cx));
+                    }),
+                )
+            })
+            .collect();
+        if !targets.is_empty() {
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-move-to").into_owned(),
+                    std::rc::Rc::new(|_, _| {}),
+                )
+                .icon(components::IconName::Layers)
+                .after_notifications()
+                .divider_before()
+                .with_submenu(targets),
+            );
         }
         if self.admin_menu_for(&c, cx) {
             let admin = |label: String, icon, f: fn(&mut Self, ConversationId, &mut Window, &mut Context<Self>)| {
@@ -7723,12 +7740,21 @@ impl Render for RootView {
                         .child(
                             div()
                                 .debug_selector(|| "notify-menu-host".into())
-                                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                    if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
-                                        this.menu_just_closed.closed(b);
-                                    }
-                                    this.close_menu(window, cx)
-                                }))
+                                .on_mouse_down_out(cx.listener(
+                                    |this, e: &gpui::MouseDownEvent, window, cx| {
+                                        // Its submenus hang outside these bounds.
+                                        if this
+                                            .notify_menu()
+                                            .is_some_and(|m| m.read(cx).in_submenu(&e.position))
+                                        {
+                                            return;
+                                        }
+                                        if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
+                                            this.menu_just_closed.closed(b);
+                                        }
+                                        this.close_menu(window, cx)
+                                    },
+                                ))
                                 .child(m.menu.clone()),
                         ),
                 )

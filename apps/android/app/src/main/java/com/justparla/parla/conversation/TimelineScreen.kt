@@ -91,6 +91,7 @@ import com.justparla.parla.core.TopEdgeView
 import com.justparla.parla.theme.ParlaColors
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** A tap on a run with a target; provided by the open conversation, so no row threads it. */
@@ -425,7 +426,7 @@ private fun MessageBody(strings: Strings, row: MessageRow) {
             },
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
-        if (row.grouped) Spacer(Modifier.width(ParlaTokens.mobileTimelineAvatar)) else Avatar(row.initials)
+        if (row.grouped) Spacer(Modifier.width(ParlaTokens.mobileTimelineAvatar)) else Avatar(row.author, row.initials)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
             if (!row.grouped) {
                 Row(horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space4), verticalAlignment = Alignment.Bottom) {
@@ -537,15 +538,15 @@ internal fun Composer(
 private const val COMPOSER_MAX_LINES = 5
 
 @Composable
-private fun Avatar(initials: String) {
+private fun Avatar(name: String, initials: String) {
     val colors = ParlaThemeTokens.colors
     Box(
         modifier = Modifier
             .size(ParlaTokens.mobileTimelineAvatar)
-            .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
+            .background(personFill(name), RoundedCornerShape(ParlaTokens.radiusAvatar)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials, color = colors.accentSoftText, fontSize = ParlaTokens.fontSizeMd, fontWeight = FontWeight.SemiBold)
+        Text(initials, color = colors.avatarText, fontSize = ParlaTokens.fontSizeMd, fontWeight = FontWeight.SemiBold)
     }
 }
 

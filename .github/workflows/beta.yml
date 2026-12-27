@@ -5,6 +5,9 @@
 # workflow (release-build.yml, release-server.yml, release-web.yml,
 # release-client-plugin.yml, android-release.yml), but as a GitHub prerelease
 # that is never latest.
+# Mobile betas (android and ios) are off until the store accounts exist: detect
+# drops both unless the repository variable PARLA_MOBILE_BETAS is `true`, so no
+# tag is cut and no job starts for them.
 # X.Y.Z is the version of the component's open release-please PR (its title,
 # `chore(main): release <component> X.Y.Z`), else the manifest version plus a
 # patch bump; N counts up per X.Y.Z (scripts/release-beta.ts).
@@ -104,9 +107,14 @@ jobs:
         id: changed
         env:
           BEFORE: ${{ github.event.before }}
+          # Off unless the repository variable is exactly `true`.
+          MOBILE_BETAS: ${{ vars.PARLA_MOBILE_BETAS }}
         run: |
           list=$(mise run -q release:beta-changed -- --sha "$GITHUB_SHA" --before "$BEFORE")
           components=$(printf '%s\n' "$list" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          if [ "${MOBILE_BETAS:-}" != "true" ]; then
+            components=$(printf '%s' "$components" | jq -c 'map(select(. != "android" and . != "ios"))')
+          fi
           echo "Components with changes: $components"
           echo "components=$components" >> "$GITHUB_OUTPUT"
           tagged=$(printf '%s' "$components" | jq -c 'map(select(. != "ios"))')

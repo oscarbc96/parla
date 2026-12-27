@@ -286,6 +286,14 @@ impl PopoutView {
         self.delete_confirm.as_ref()
     }
 
+    #[doc(hidden)]
+    pub fn bookmarks(&self) -> Option<Entity<BookmarksBar<WorkspaceSession>>> {
+        match &self.kind {
+            PopoutKind::Conversation { bookmarks, .. } => bookmarks.clone(),
+            PopoutKind::Thread { .. } => None,
+        }
+    }
+
     pub fn timeline(&self) -> Option<Entity<Timeline<WorkspaceSession>>> {
         match &self.kind {
             PopoutKind::Conversation { timeline, .. } => Some(timeline.clone()),
@@ -973,12 +981,25 @@ pub fn open(target: PopOutTarget, cx: &mut App) {
         cx.activate(true);
         return;
     }
-    open_inner(target, None, cx);
+    open_inner(target, None, OpenedBy::User, cx);
+}
+
+/// Who asked for a pop-out window.
+#[derive(Clone, Copy)]
+enum OpenedBy {
+    User,
+    /// Restored from the last session.
+    Restore,
 }
 
 /// Starts opening the window of `target`; `false` when its workspace has no
 /// session (nothing opens). One still opening counts as started.
-fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &mut App) -> bool {
+fn open_inner(
+    target: PopOutTarget,
+    bounds: Option<Bounds<gpui::Pixels>>,
+    by: OpenedBy,
+    cx: &mut App,
+) -> bool {
     let ws = target.workspace().clone();
     let Some(session) = workspace_session(cx, &ws) else {
         return false;
@@ -1016,7 +1037,7 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
                 let id = window.window_handle().window_id();
                 wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
             }
-            let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
+            let view = build_view(t.clone(), wsk.clone(), sess.clone(), by, window, cx);
             let title = view.read(cx).title(cx);
             window.set_window_title(&title);
             view
@@ -1222,6 +1243,7 @@ fn build_view(
     target: PopOutTarget,
     workspace: WorkspaceKey,
     session: Entity<WorkspaceSession>,
+    by: OpenedBy,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<PopoutView> {
@@ -1250,7 +1272,10 @@ fn build_view(
         let kind = match &target {
             PopOutTarget::Conversation { id, .. } => {
                 let conversation = id.clone();
-                session.update(cx, |s, cx| s.open_unfocused(conversation.clone(), cx));
+                session.update(cx, |s, cx| match by {
+                    OpenedBy::User => s.open_unfocused(conversation.clone(), cx),
+                    OpenedBy::Restore => s.reopen_unfocused(conversation.clone(), cx),
+                });
                 // Closed: the conversation's messages go with the recent ones.
                 let (weak, closed) = (session.downgrade(), conversation.clone());
                 cx.on_release(move |_, cx| {
@@ -1298,6 +1323,10 @@ fn build_view(
                     conversation: conversation.clone(),
                     ts: root.clone(),
                 };
+                if let OpenedBy::User = by {
+                    let conversation = conversation.clone();
+                    session.update(cx, |s, cx| s.keep_conversation(conversation, cx));
+                }
                 let clock = cx
                     .global::<settings::SettingsStore>()
                     .current()
@@ -1411,7 +1440,7 @@ pub fn restore_pending(cx: &mut App) -> usize {
             remaining.push(w);
             continue;
         }
-        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, cx) {
+        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, OpenedBy::Restore, cx) {
             opened += 1;
         }
     }
@@ -1488,6 +1517,68 @@ pub fn open_thread(
     cx: &mut App,
 ) {
     open(PopOutTarget::thread(ws, conversation, root), cx)
+}
+
+impl PopOutTarget {
+    /// Whether this is the conversation or a thread of `c` in `ws`.
+    fn is_in(&self, ws: &WorkspaceKey, c: &ConversationId) -> bool {
+        let id = match self {
+            PopOutTarget::Conversation { id, .. } => id,
+            PopOutTarget::Thread { conversation, .. } => conversation,
+        };
+        self.workspace() == ws && id == c
+    }
+}
+
+/// Whether a pop-out of `c` or of one of its threads holds something of the
+/// user's: in its composer (`Composer::holds_user_content`), its forward dialog
+/// or its bookmark form. Staged files and drafts are the session's to know.
+pub(crate) fn holds_unsent_content(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
+    let handles: Vec<_> = registry(cx)
+        .map(|r| {
+            r.entries
+                .iter()
+                .filter(|e| e.target.is_in(ws, c))
+                .map(|e| e.handle)
+                .collect()
+        })
+        .unwrap_or_default();
+    handles.into_iter().any(|h| {
+        h.update(cx, |view, _, cx| {
+            let composer = match &view.kind {
+                PopoutKind::Conversation { composer, .. } => composer.clone(),
+                PopoutKind::Thread { panel, .. } => panel.read(cx).composer().clone(),
+            };
+            view.forward.is_some()
+                || view.bookmarks().is_some_and(|b| b.read(cx).form_open())
+                || composer.read(cx).holds_user_content(cx)
+        })
+        .unwrap_or(false)
+    })
+}
+
+/// Closes the pop-outs of channels `ws` no longer has, open, still opening or
+/// waiting to be restored. No window is brought forward.
+pub(crate) fn close_gone(ws: &WorkspaceKey, gone: &[ConversationId], cx: &mut App) {
+    if !cx.has_global::<PopoutRegistry>() {
+        return;
+    }
+    let is_gone = |t: &PopOutTarget| gone.iter().any(|c| t.is_in(ws, c));
+    let reg = cx.global_mut::<PopoutRegistry>();
+    reg.opening.retain(|(t, _)| !is_gone(t));
+    if let Some(pending) = &mut reg.pending {
+        pending.retain(|w| !is_gone(&w.target));
+    }
+    let closing: Vec<_> = reg
+        .entries
+        .iter()
+        .filter(|e| is_gone(&e.target))
+        .map(|e| e.handle)
+        .collect();
+    // Each window's release takes it off the registry and `windows.json`.
+    for handle in closing {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
 }
 
 /// Closes all pop-outs for `ws`, removing them from the registry and persisted

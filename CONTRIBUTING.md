@@ -540,6 +540,17 @@ Release PR's own merge commit, cuts nothing. A running beta is never
 cancelled (a macOS build takes up to 80 minutes); while one runs, only the
 newest waiting merge is kept.
 
+Mobile betas are off until the store accounts exist. By default a merge cuts no
+Android tag and starts no iOS beta build: `beta.yml`'s `detect` job drops
+`android` and `ios`, so no job starts for them. To turn both back on, set the
+repository variable `PARLA_MOBILE_BETAS` to `true` (unset or any other value
+means off); no code change is needed. Android changes are then compared with the
+last Android beta tag, or, if there is none, with that push alone, like iOS. So
+the first beta comes with the first merge that changes the app's build inputs
+after the switch is on. Stable releases (`android-v*`, `ios-v*` tags) and the
+mobile CI checks do not depend on the switch. The Android and iOS entries below
+describe what happens with it on.
+
 - Version and tag: `desktop-vX.Y.Z-beta.N`. X.Y.Z is the version of the open
   desktop Release PR (its title), else the manifest version plus a patch bump;
   N is the highest existing beta number for that X.Y.Z plus one
