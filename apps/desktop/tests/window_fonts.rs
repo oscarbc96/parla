@@ -122,7 +122,7 @@ fn the_sign_in_window_draws_text_in_the_chosen_ui_font() {
                 cx,
                 false,
                 move |_, cx| (cx.new(|cx| SignInScreen::new(signin, cx)), None),
-                |_| {},
+                |_, _| {},
             )
         });
     })
