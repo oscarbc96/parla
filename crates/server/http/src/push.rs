@@ -127,7 +127,8 @@ type Org = OrgContext<dyn Storage>;
 /// A push waits while the person is active on a desktop (see
 /// [`store::PushGate`]): the job moves to the time they would have been idle
 /// for their chosen minutes, and sends only if they were not active since.
-pub async fn run(st: &Arc<AppState>, org: &Org, job: &str, payload: &Value) -> store::Result<()> {
+pub async fn run(st: &Arc<AppState>, org: &Org, job: &store::Job) -> store::Result<()> {
+    let payload = &job.payload;
     let sender = st.features.push();
     if !sender.enabled() {
         return Ok(());
@@ -147,12 +148,15 @@ pub async fn run(st: &Arc<AppState>, org: &Org, job: &str, payload: &Value) -> s
     match store::blocking(&org.storage, move |s| sql(s).push_gate(&p, &live)).await? {
         store::PushGate::Skip => return Ok(()),
         store::PushGate::Hold { until, since } => {
-            let id = job.to_owned();
+            let (id, claim) = (job.id.clone(), job.claim.clone());
             // This organisation's sockets report their next `active` whatever
             // their write window.
             store::bump_hold_epoch(&org.org_id);
-            return store::blocking(&org.storage, move |s| sql(s).hold_push(&id, until, since))
-                .await;
+            return store::blocking(&org.storage, move |s| {
+                sql(s).hold_push(&id, &claim, until, since)
+            })
+            .await
+            .map(|_| ());
         }
         store::PushGate::Send => {}
     }
