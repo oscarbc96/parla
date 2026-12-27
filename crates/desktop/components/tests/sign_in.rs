@@ -987,28 +987,28 @@ async fn enter_on_the_focused_cancel_keeps_the_address(cx: &mut TestAppContext) 
     assert_address_kept(&view, &events, cx);
 }
 
-/// The border of the quad painted for Cancel: the focus ring takes the place
-/// of the button's own border.
-fn cancel_border(cx: &mut gpui::VisualTestContext) -> gpui::Hsla {
+/// Whether Cancel paints its own border. With the focus ring it does not: the
+/// ring takes its place.
+fn cancel_has_border(cx: &mut gpui::VisualTestContext) -> bool {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let b = cx
         .debug_bounds("sign-in-other-host-cancel")
         .expect("Cancel drawn");
     let (scale, quads) = cx.update(|w, _| (w.scale_factor(), w.painted_quads()));
-    quads
-        .iter()
-        .find(|q| {
-            (q.bounds.origin.x.0 - b.origin.x.as_f32() * scale).abs() < 1.0
-                && (q.bounds.origin.y.0 - b.origin.y.as_f32() * scale).abs() < 1.0
-                && (q.bounds.size.width.0 - b.size.width.as_f32() * scale).abs() < 1.0
-                && q.border_widths.top.0 > 0.0
-        })
-        .expect("Cancel painted with a border")
-        .border_color
+    quads.iter().any(|q| {
+        (q.bounds.origin.x.0 - b.origin.x.as_f32() * scale).abs() < 1.0
+            && (q.bounds.origin.y.0 - b.origin.y.as_f32() * scale).abs() < 1.0
+            && (q.bounds.size.width.0 - b.size.width.as_f32() * scale).abs() < 1.0
+            && q.border_widths.top.0 > 0.0
+            && q.border_color.a > 0.0
+    })
 }
 
 #[gpui::test]
 async fn cancel_shows_the_focus_ring_to_a_keyboard_user(cx: &mut TestAppContext) {
     let (_view, _, cx) = typed_other_host(cx);
-    assert_eq!(cancel_border(cx), gpui::transparent_black());
+    assert!(!cancel_has_border(cx), "Cancel has the ring");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(cancel_has_border(cx), "the ring moved to Continue");
 }
