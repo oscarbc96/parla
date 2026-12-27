@@ -20,13 +20,15 @@ use ai::{AiClient, AiError};
 use domain::ConversationKind;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use gpui::{App, AppContext as _, Global, Task};
+use gpui::{App, AppContext as _, AsyncApp, Entity, Global, Task};
 use settings::{AiProvider, AiSettings, SettingsStore, WorkspaceKey};
 use store::vectors::ROW_OVERHEAD_BYTES;
 use store::{PendingCursor, Store, StoreError, VectorIndex, VectorScope, VectorStats};
 
 use crate::ai_backend;
 use crate::secret_store::AppSecrets;
+use crate::session::WorkspaceSession;
+use crate::workspaces::WorkspacesHandle;
 
 /// Texts per embeddings request.
 pub const BATCH: usize = 32;
@@ -112,9 +114,11 @@ pub async fn run(
     let clear = |ws: WorkspaceKey| {
         let index = ix.index.clone();
         async move {
-            if index.vectors_clear(&ws).await.is_err() {
+            let cleared = index.vectors_clear(&ws).await.is_ok();
+            if !cleared {
                 crate::log::warn("semantic index removal failed");
             }
+            cleared
         }
     };
     let stats = |ws: WorkspaceKey| {
@@ -347,7 +351,7 @@ async fn apply<S, F, C, G>(
     S: Fn(WorkspaceKey) -> F,
     F: std::future::Future<Output = VectorStats>,
     C: Fn(WorkspaceKey) -> G,
-    G: std::future::Future<Output = ()>,
+    G: std::future::Future<Output = bool>,
 {
     let mark = |dirty: &mut VecDeque<WorkspaceKey>, ws: WorkspaceKey| {
         if !dirty.contains(&ws) {
@@ -369,8 +373,12 @@ async fn apply<S, F, C, G>(
             cursors.remove(&ws);
             paused.insert(ws.clone());
             dirty.retain(|d| d != &ws);
-            clear(ws.clone()).await;
-            send(&ws, stats(ws.clone()).await, IndexState::Paused);
+            let state = if clear(ws.clone()).await {
+                IndexState::Paused
+            } else {
+                IndexState::RemoveFailed
+            };
+            send(&ws, stats(ws.clone()).await, state);
         }
         Wake::Pause(ws) => {
             paused.insert(ws.clone());
@@ -485,6 +493,10 @@ pub struct SemanticIndexer {
     progress: HashMap<WorkspaceKey, (VectorStats, IndexState)>,
     /// What is still stored for workspaces that are not opted in.
     opted_out: HashMap<WorkspaceKey, VectorStats>,
+    /// Workspaces whose last Remove index failed.
+    remove_failed: HashSet<WorkspaceKey>,
+    /// One database is opened and closed at a time (see [`with_database`]).
+    db_turn: Arc<futures::lock::Mutex<()>>,
     /// Paused this session (Pause, Remove index).
     paused: HashSet<WorkspaceKey>,
     running: Option<Running>,
@@ -558,6 +570,11 @@ impl SemanticIndexer {
                     })
                 }),
         );
+        for r in &mut rows {
+            if self.remove_failed.contains(&r.workspace) {
+                r.state = IndexState::RemoveFailed;
+            }
+        }
         rows
     }
 
@@ -611,10 +628,7 @@ pub fn install(cx: &mut App) {
     cx.default_global::<SemanticWake>();
     cx.default_global::<SemanticIndexer>();
     let mut subs = vec![cx.observe_global::<SettingsStore>(sync)];
-    if let Some(h) = cx
-        .try_global::<crate::workspaces::WorkspacesHandle>()
-        .map(|h| h.0.clone())
-    {
+    if let Some(h) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
         subs.push(cx.observe(&h, |w, cx| {
             let list = w
                 .read(cx)
@@ -777,7 +791,12 @@ fn start(
                 if r.state == IndexState::Done && g.complete_after(&r) {
                     g.ask_anyway = false;
                 }
-                g.progress.insert(r.workspace, (r.stats, r.state));
+                let mut state = r.state;
+                if state == IndexState::RemoveFailed {
+                    g.remove_failed.insert(r.workspace.clone());
+                    state = IndexState::Paused;
+                }
+                g.progress.insert(r.workspace, (r.stats, state));
             });
         }
     })
@@ -812,15 +831,18 @@ pub fn refresh_stats(cx: &mut App) {
     let workspaces: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
     cx.spawn(async move |cx| {
         for ws in workspaces {
-            let mut found = None;
-            if let Some(scope) = &scope {
-                found = store.index.vectors_stats(&ws, scope).await.ok();
-            }
-            // Vectors of an earlier model stay on disk until removed.
-            if found.is_none_or(|s| s.bytes == 0) {
-                found = store.index.vectors_stored(&ws).await.ok();
-            }
-            let Some(stats) = found else {
+            let read = with_database(&ws, cx, || async {
+                if let Some(scope) = &scope {
+                    let found = store.index.vectors_stats(&ws, scope).await;
+                    if found.as_ref().is_ok_and(|s| s.bytes > 0) {
+                        return found;
+                    }
+                }
+                // Vectors of an earlier model stay on disk until removed.
+                store.index.vectors_stored(&ws).await
+            })
+            .await;
+            let Ok(stats) = read else {
                 continue;
             };
             cx.update(|cx| {
@@ -856,7 +878,8 @@ fn refresh_opted_out(cx: &mut App) {
         .collect();
     cx.spawn(async move |cx| {
         for ws in workspaces {
-            let Ok(stats) = store.index.vectors_stored(&ws).await else {
+            let read = with_database(&ws, cx, || store.index.vectors_stored(&ws)).await;
+            let Ok(stats) = read else {
                 continue;
             };
             cx.update(|cx| {
@@ -880,6 +903,7 @@ pub fn set_paused(ws: &WorkspaceKey, pause: bool, cx: &mut App) {
         g.paused.insert(ws.clone());
     } else {
         g.paused.remove(ws);
+        g.remove_failed.remove(ws);
     }
     if let Some((_, state)) = g.progress.get_mut(ws)
         && g.running.is_none()
@@ -922,12 +946,15 @@ pub fn ask_anyway(cx: &mut App) {
 /// deletes its vectors. Resume builds it again.
 pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
+    g.remove_failed.remove(ws);
     if !g.opted_in.contains(&ws.to_string()) {
         // Nothing indexes it, so nothing to pause.
-        return clear_opted_out(ws.clone(), cx);
+        return clear_vectors(ws.clone(), cx);
     }
-    let running = cx.default_global::<SemanticIndexer>().is_running();
-    if running {
+    let running = g.is_running();
+    // The indexer cannot reach a database lean mode closed.
+    let closed = session(ws, cx).is_some_and(|s| s.read(cx).database_closed_for_lean());
+    if running && !closed {
         // The indexer clears in its own task, after any batch in flight.
         let g = cx.default_global::<SemanticIndexer>();
         g.paused.insert(ws.clone());
@@ -937,19 +964,27 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
         return;
     }
     set_paused(ws, true, cx);
+    clear_vectors(ws.clone(), cx);
+}
+
+/// Deletes a workspace's vectors; a failure keeps the row and says so.
+fn clear_vectors(ws: WorkspaceKey, cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
-    let ws = ws.clone();
     cx.spawn(async move |cx| {
-        if store.index.vectors_clear(&ws).await.is_err() {
-            crate::log::warn("semantic index removal failed");
-        }
+        let cleared = with_database(&ws, cx, || store.index.vectors_clear(&ws)).await;
         cx.update(|cx| {
             let g = cx.global_mut::<SemanticIndexer>();
-            if let Some((stats, _)) = g.progress.get_mut(&ws) {
-                stats.indexed = 0;
-                stats.bytes = 0;
+            if cleared.is_ok() {
+                g.opted_out.remove(&ws);
+                if let Some((stats, _)) = g.progress.get_mut(&ws) {
+                    stats.indexed = 0;
+                    stats.bytes = 0;
+                }
+            } else {
+                crate::log::warn("semantic index removal failed");
+                g.remove_failed.insert(ws);
             }
             cx.refresh_windows();
         });
@@ -957,22 +992,39 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
     .detach();
 }
 
-/// Deletes the vectors left of a workspace that is not opted in.
-fn clear_opted_out(ws: WorkspaceKey, cx: &mut App) {
-    let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
-        return;
+fn session(ws: &WorkspaceKey, cx: &App) -> Option<Entity<WorkspaceSession>> {
+    cx.try_global::<WorkspacesHandle>()?.0.read(cx).session(ws)
+}
+
+/// Runs `op` with `ws`'s database open: lean mode closes it, and after a
+/// start it may not be open yet (a closed database is unknown, not empty).
+/// It is closed again if the workspace is still lean; the connection is not
+/// woken.
+async fn with_database<T, F>(
+    ws: &WorkspaceKey,
+    cx: &mut AsyncApp,
+    op: impl FnOnce() -> F,
+) -> Result<T, StoreError>
+where
+    F: Future<Output = Result<T, StoreError>>,
+{
+    let turn = cx.update(|cx| cx.default_global::<SemanticIndexer>().db_turn.clone());
+    let _turn = turn.lock().await;
+    // A removed workspace has no session, so its database is not recreated.
+    let database = cx.update(|cx| session(ws, cx).and_then(|s| s.read(cx).database()));
+    let Some((sqlite, codec)) = database else {
+        return op().await;
     };
-    cx.spawn(async move |cx| {
-        if store.index.vectors_clear(&ws).await.is_err() {
-            crate::log::warn("semantic index removal failed");
-            return;
-        }
-        cx.update(|cx| {
-            cx.global_mut::<SemanticIndexer>().opted_out.remove(&ws);
-            cx.refresh_windows();
-        });
-    })
-    .detach();
+    sqlite.open(ws, codec).await?;
+    let done = op().await;
+    // Asked and sent in one turn of the main thread, so a wake from here on
+    // opens after this close.
+    let lean =
+        cx.update(|cx| session(ws, cx).is_none_or(|s| s.read(cx).database_closed_for_lean()));
+    if lean && sqlite.close(ws).await.is_err() {
+        crate::log::warn("semantic index store close failed");
+    }
+    done
 }
 
 /// The model, workspaces and store `semantic_search` searches.

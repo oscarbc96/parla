@@ -382,6 +382,7 @@ settings-ai-index-failed = Error
 settings-ai-index-pause = Pausar
 settings-ai-index-resume = Reanudar
 settings-ai-index-remove = Eliminar índice
+settings-ai-index-remove-failed = No se pudo quitar el índice
 settings-ai-never-dms = No enviar nunca mensajes directos a proveedores remotos
 settings-ai-never-dms-help = Los mensajes directos y de grupo solo los lee un modelo de este ordenador.
 settings-ai-workspaces-title = Espacios de trabajo

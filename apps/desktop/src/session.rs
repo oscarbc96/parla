@@ -872,6 +872,17 @@ impl WorkspaceSession {
         self.state.lean
     }
 
+    /// This session's database and the codec that opens it, for work that
+    /// must reach it while lean mode holds it closed.
+    pub fn database(&self) -> Option<(SqliteStore, Arc<dyn domain::ExtCodec>)> {
+        Some((self.sqlite.clone()?, self.codec.clone()?))
+    }
+
+    /// Whether lean mode holds the database closed and no reopen is in flight.
+    pub fn database_closed_for_lean(&self) -> bool {
+        self.lean_closed && !self.reopening
+    }
+
     /// Enters or leaves lean mode. Entering releases the message windows and
     /// closes the store; the connection stays up, so counts and notifications
     /// keep working. Leaving reopens the store first and then reloads the open

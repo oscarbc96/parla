@@ -315,7 +315,9 @@ funciona cuando la IA está activada, hay un espacio de trabajo activado y un
   semántica). Desactivar el interruptor, o desactivar un espacio de trabajo,
   detiene la indexación y conserva el índice en este equipo hasta que lo
   elimines; un espacio de trabajo desactivado sigue en la tabla, con
-  **Eliminar índice**, mientras tenga uno.
+  **Eliminar índice**, mientras tenga uno. Funciona también cuando Parla tiene
+  cerrada la base de datos del espacio de trabajo para ahorrar memoria; si no
+  se puede eliminar, la fila se queda y lo indica.
 
 Con un proveedor en la nube (OpenAI o Google), construir el índice envía el
 texto de **cada mensaje indexado** (los directos y de grupo solo si desactivas

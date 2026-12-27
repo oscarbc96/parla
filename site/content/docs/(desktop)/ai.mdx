@@ -288,7 +288,8 @@ an **Embeddings model** is chosen (Anthropic has no embeddings API, so it cannot
   semantic search is turned off). Turning the switch off, or opting a
   workspace out, stops indexing and keeps the index on this computer until you
   remove it; an opted-out workspace stays in the table, with **Remove index**,
-  while it has one.
+  while it has one. It works while Parla has the workspace's database closed
+  to save memory; if the removal fails, the row stays and says so.
 
 With a cloud provider (OpenAI or Google), building the index sends the text of
 **every indexed message** (direct and group messages only if you turn

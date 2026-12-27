@@ -1047,7 +1047,7 @@ fn indexing_card(
                     IndexState::Indexing => IndexRowState::Indexing(p),
                     IndexState::Waiting => IndexRowState::Waiting,
                     IndexState::Paused => IndexRowState::Paused(p),
-                    IndexState::Failed(_) => IndexRowState::Failed,
+                    IndexState::Failed(_) | IndexState::RemoveFailed => IndexRowState::Failed,
                 },
                 indexed: r.stats.indexed,
             }

@@ -1298,6 +1298,7 @@ impl SettingsView {
             let paused = r.state == IndexState::Paused;
             let indexed_text = match &r.state {
                 IndexState::Failed(_) => t!(l, "settings-ai-index-failed").into_owned(),
+                IndexState::RemoveFailed => t!(l, "settings-ai-index-remove-failed").into_owned(),
                 _ => t!(
                     l,
                     "settings-ai-index-count",
@@ -1325,11 +1326,16 @@ impl SettingsView {
                             div()
                                 .flex_none()
                                 .text_size(metrics::font_size_xs())
-                                .text_color(if matches!(r.state, IndexState::Failed(_)) {
-                                    cx.theme().status().error
-                                } else {
-                                    subtle
-                                })
+                                .text_color(
+                                    if matches!(
+                                        r.state,
+                                        IndexState::Failed(_) | IndexState::RemoveFailed
+                                    ) {
+                                        cx.theme().status().error
+                                    } else {
+                                        subtle
+                                    },
+                                )
                                 .child(indexed_text),
                         ),
                 )
