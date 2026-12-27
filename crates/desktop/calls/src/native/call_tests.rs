@@ -585,6 +585,8 @@ struct Seen {
     close_normal: tokio::sync::Notify,
     /// Makes the server drop the connection without a close frame.
     drop_now: tokio::sync::Notify,
+    /// The same, for the owner's connection only: its share stays up.
+    drop_owner: tokio::sync::Notify,
     /// Makes the server close the socket with code 1001 (going away).
     close_away: tokio::sync::Notify,
     /// Makes the server send an error frame (a refusal), then drop.
@@ -731,6 +733,7 @@ async fn serve_connection(
                 return;
             }
             () = seen.drop_now.notified() => return,
+            () = seen.drop_owner.notified(), if !token.ends_with("#content") => return,
             () = seen.close_away.notified() => {
                 let _ = tx.send(Message::Close(Some(CloseFrame {
                     code: CloseCode::Away,
@@ -2388,6 +2391,167 @@ async fn a_second_share_after_a_stop_waits_for_the_first_to_leave() {
     wait_for(|| !second.stats.camera.lock().unwrap().is_empty()).await;
     let shown = decode_frame(&second.stats.camera.lock().unwrap()[0].data);
     assert_eq!((shown.width, shown.height), (320, 180));
+    live.call.leave();
+}
+
+/// A call sharing a moving screen, and what the share's host received. The
+/// server never answers the share's LEAVE, so its connection stays up until
+/// the leave times out.
+async fn sharing_with_a_held_leave() -> (Live, Arc<HostStats>) {
+    let host = audio_host().await;
+    let content = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content.clone()]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    wait_for(|| content.stats.camera.lock().unwrap().len() >= 3).await;
+    live.server.hold_next_content_leave();
+    (live, content.stats)
+}
+
+/// Nothing sent from now on reaches the share's host. What was sent before
+/// may still be on its way, so it gets a moment to land.
+async fn assert_no_more_frames(share: &HostStats) {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let landed = share.camera.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let later = share.camera.lock().unwrap().len();
+    assert_eq!(later - landed, 0, "frames sent after the share was over");
+}
+
+#[tokio::test]
+async fn a_stopped_share_sends_no_frame_after_off() {
+    let (mut live, share) = sharing_with_a_held_leave().await;
+    live.call.set_video(VideoKind::Screen, None);
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::Off
+    );
+    assert_no_more_frames(&share).await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_share_sends_no_frame_after_the_owner_left() {
+    let (live, share) = sharing_with_a_held_leave().await;
+    let Live { call, .. } = live;
+    tokio::task::spawn_blocking(move || call.leave())
+        .await
+        .unwrap();
+    assert_no_more_frames(&share).await;
+}
+
+/// The same when the call ends on its own: its connection is gone, and the
+/// share's own one is still up.
+#[tokio::test]
+async fn a_share_sends_no_frame_after_the_call_dropped() {
+    let (mut live, share) = sharing_with_a_held_leave().await;
+    live.server.seen.drop_owner.notify_one();
+    until(&mut live.events, |e| {
+        matches!(
+            e,
+            CallEvent::Dropped { .. } | CallEvent::Failed(_) | CallEvent::Left
+        )
+    })
+    .await;
+    assert_no_more_frames(&share).await;
+}
+
+/// A screen capture that tells when it was closed.
+struct ClosingSource {
+    inner: crate::video::source::StillSource,
+    closed: Arc<AtomicBool>,
+}
+
+impl crate::video::source::VideoSource for ClosingSource {
+    fn start(&mut self, out: crate::video::FrameTx) -> Result<(), VideoError> {
+        self.inner.start(out)
+    }
+}
+
+impl Drop for ClosingSource {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_share_stops_capturing_before_it_has_left() {
+    let host = audio_host().await;
+    let content = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+    let closed = Arc::new(AtomicBool::new(false));
+    let flag = closed.clone();
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput {
+            open: Box::new(move |_| {
+                let inner = crate::video::source::StillSource {
+                    width: 320,
+                    height: 180,
+                    out: None,
+                };
+                Ok((
+                    Box::new(ClosingSource {
+                        inner,
+                        closed: flag,
+                    }),
+                    320,
+                    180,
+                ))
+            }),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    live.server.hold_next_content_leave();
+    let stopped = Instant::now();
+    live.call.set_video(VideoKind::Screen, None);
+    wait_for(|| closed.load(Ordering::Relaxed)).await;
+    assert!(
+        stopped.elapsed() < Duration::from_millis(700),
+        "the capture ran on for {:?}, until the share had left",
+        stopped.elapsed()
+    );
+    live.call.leave();
+}
+
+/// A stop and the start after it can reach the engine together. Each gets its
+/// answer, so the owner can tell a dismissed dialog from the stop before it.
+#[tokio::test]
+async fn a_stop_and_a_dismissed_start_right_after_it_are_both_answered() {
+    let (mut live, _share) = sharing_with_a_held_leave().await;
+    live.call.set_video(VideoKind::Screen, None);
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput {
+            open: Box::new(|_| Err(VideoError::Cancelled)),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    for answer in ["the stop", "the dismissed start"] {
+        assert_eq!(
+            local_video(&mut live.events, VideoKind::Screen).await,
+            LocalVideoState::Off,
+            "{answer}"
+        );
+    }
     live.call.leave();
 }
 

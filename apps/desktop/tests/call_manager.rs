@@ -3900,6 +3900,51 @@ mod notifications_while_sharing {
         assert_eq!(post(&mut f, cx), full(), "the share is over");
     }
 
+    /// Shares a display, stops, and shares a window right away; the engine
+    /// then says `answers`. The window films nothing private, but the display
+    /// may until the engine says its share is over.
+    fn window_after_display(answers: &[LocalVideoState], cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        pick(&[P::Tab(ShareTab::Window), P::Share], cx);
+        assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+        assert_eq!(post(&mut f, cx), neutral(), "the display may be filmed");
+        for state in answers {
+            screen(&f, state.clone(), cx);
+            assert_eq!(post(&mut f, cx), full(), "{state:?}");
+        }
+        assert_eq!(video_controls(cx).screen, VideoControl::On);
+    }
+
+    #[gpui::test]
+    async fn a_window_share_right_after_a_display_share_waits_for_its_end(cx: &mut TestAppContext) {
+        window_after_display(&[LocalVideoState::Off, LocalVideoState::On], cx);
+    }
+
+    /// The engine's two answers can become one: only the last is heard.
+    #[gpui::test]
+    async fn a_window_share_that_is_on_ends_the_display_share_before_it(cx: &mut TestAppContext) {
+        window_after_display(&[LocalVideoState::On], cx);
+    }
+
+    #[gpui::test]
+    async fn a_second_display_share_right_after_the_first_stays_hidden(cx: &mut TestAppContext) {
+        let mut f = in_call(cx);
+        share_first(cx);
+        screen(&f, LocalVideoState::On, cx);
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        share_first(cx);
+        for state in [LocalVideoState::Off, LocalVideoState::On] {
+            assert_eq!(post(&mut f, cx), neutral(), "before {state:?}");
+            screen(&f, state, cx);
+        }
+        assert_eq!(post(&mut f, cx), neutral(), "the second one is on");
+    }
+
     #[gpui::test]
     async fn a_region_share_hides_the_text_until_its_capture_breaks(cx: &mut TestAppContext) {
         let mut f = in_call(cx);
