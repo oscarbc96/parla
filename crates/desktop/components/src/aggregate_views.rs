@@ -1373,6 +1373,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .child(lead)
                         .child(
                             div()
+                                .debug_selector(move || format!("aggregate-name-{i}"))
                                 .min_w_0()
                                 .truncate()
                                 .text_size(m::font_size_md())
@@ -1385,6 +1386,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         )
                         .child(
                             div()
+                                .debug_selector(move || format!("aggregate-tag-{i}"))
                                 .flex_none()
                                 .text_size(m::font_size_xs())
                                 .text_color(tokens.text_subtle)
@@ -1660,6 +1662,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .text_color(colors.text)
             .child(
                 div()
+                    .debug_selector(|| "aggregate-header".into())
                     .flex()
                     .flex_none()
                     .justify_between()
@@ -1695,6 +1698,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             .gap(m::SPACE_5)
                             .child(
                                 div()
+                                    .debug_selector(|| "aggregate-title".into())
                                     .flex_1()
                                     .whitespace_nowrap()
                                     .text_size(m::font_size_xl())
