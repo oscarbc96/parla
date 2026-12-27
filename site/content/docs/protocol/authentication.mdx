@@ -8,9 +8,10 @@ description: "OAuth with PKCE in the system browser, tokens, scopes, sessions an
 OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
 RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 
-0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
-   differs from the server address the user typed, the sign-in screen shows
-   that host before the browser opens.
+0. The client fetches the issuer's metadata (RFC 8414). If the host of its
+   `authorization_endpoint`, the page the browser opens, differs from the
+   server address the user typed, the sign-in screen shows that host before the
+   browser opens. The issuer's own host does not count.
 1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
    the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -38,7 +39,7 @@ RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 ```
 
 The server MUST accept any loopback port for the registered client
-(RFC 8252 [§7.3](/parla/docs/protocol/workspace/)) and MUST reject non-loopback redirect URIs for it.
+(RFC 8252 [§7.3](/docs/protocol/workspace/)) and MUST reject non-loopback redirect URIs for it.
 
 ### 5.1.1 Browser client (`parla-web`) [#browser-client]
 
@@ -57,11 +58,11 @@ for 60 seconds. It differs in four ways.
   sends, and the scope defaults to `chat`. A web grant never carries more
   than `chat`.
 - **Refresh.** A web refresh token is only valid for the web client and a
-  native one only for the native client, rotating as in [§5.2](/parla/docs/protocol/authentication/#tokens). Its lifetime is
+  native one only for the native client, rotating as in [§5.2](/docs/protocol/authentication/#tokens). Its lifetime is
   the operator's `auth.web_refresh_token_ttl_seconds` (default: the native
   refresh lifetime); an organisation session lifetime still caps it.
 - **Event socket.** The browser cannot set `Authorization` on a WebSocket, so
-  it authenticates by a first frame ([§10.1](/parla/docs/protocol/realtime/#connection)).
+  it authenticates by a first frame ([§10.1](/docs/protocol/realtime/#connection)).
 
 ## 5.2 Tokens [#tokens]
 
@@ -70,7 +71,7 @@ for 60 seconds. It differs in four ways.
 - The access token is sent as `Authorization: Bearer ...` on every HTTP
   request and on the WebSocket upgrade request, or, where the client cannot
   set headers (a browser), in the first frame of the event socket
-  ([§10.1](/parla/docs/protocol/realtime/#connection)). It is never put in a URL.
+  ([§10.1](/docs/protocol/realtime/#connection)). It is never put in a URL.
 - Refresh: `grant_type=refresh_token`. Refresh tokens rotate on every use;
   reuse of an old one revokes the device (RFC 9700).
 - The issuer's `revocation_endpoint` (RFC 7009) signs the device out.
@@ -80,7 +81,7 @@ for 60 seconds. It differs in four ways.
   are therefore checked against server state, or are short enough lived
   that the operator accepts the gap; the reference server checks.
 - The OAuth endpoints follow RFC 6749 for their own request and error
-  formats (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/parla/docs/protocol/conventions/#errors)
+  formats (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/docs/protocol/conventions/#errors)
   does not apply to them. A sign-in the server refuses for policy reasons
   (for example "use your company sign-in") is an `invalid_grant` or
   `access_denied` with a description the client shows.
@@ -89,15 +90,38 @@ for 60 seconds. It differs in four ways.
 
 ## 5.3 Scopes [#scopes]
 
-| Scope        | Grants                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------ |
-| `chat`       | Everything a member can do in the client                                                         |
-| `admin`      | Admin endpoints ([§11](/parla/docs/protocol/administration/)), still limited by the user's role  |
-| `read`       | Read-only: what `chat` may read, no changes (`chat` covers it)                                   |
-| named scopes | Bot tokens and integration clients ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes)) |
+| Scope        | Grants                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------ |
+| `chat`       | Everything a member can do in the client                                                   |
+| `admin`      | Admin endpoints ([§11](/docs/protocol/administration/)), still limited by the user's role  |
+| `read`       | Read-only: what `chat` may read, no changes (`chat` covers it)                             |
+| named scopes | Bot tokens and integration clients ([§5.3.1](/docs/protocol/authentication/#named-scopes)) |
 
 The desktop client requests `chat admin`; the server grants what the user's
 role allows and returns the granted scope.
+
+An administration call needs both the role and the `admin` scope, on every kind
+of token. A session without the scope (a browser's is `chat`) is `403 forbidden`
+with `detail.scope` `admin`, whatever the user's role. Besides [§11](/docs/protocol/administration/) these are
+administration: deciding invite and app requests, app clients, the list of
+members' app grants and the integration log, another member's sign-ins, link
+previews and link domains, conversation groups, deleting a conversation,
+automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
+person, event subscriptions. A personal access token with the `subscriptions`
+scope and no `admin` reaches only the subscriptions of bots its administrator
+owns ([§9.9.3](/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)). Where a member may do the same for what is theirs
+(bots and their tokens, commands, shortcuts, workflow steps and link domains,
+workflows and their runs, webhooks, posting addresses, invite requests,
+installed apps, app requests, revoking an app grant, creating a workspace, user
+groups, setting a conversation's retention), an administrator without the scope
+counts as a member: lists hold only their own items, and another member's item
+is answered as it is to a member who does not own it. Moderating a conversation
+one is in (removing a member, a message or somebody in a call) needs the role alone, and
+so do the policies of what a member may do (archiving, custom emoji, creating
+bots). The consent page carries no scope, so there an administrator
+counts as a member toward an app another member installed ([§9.13](/docs/protocol/apps/#installable-integrations)). A member the
+`invite_workspace` policy lets invite does so with any session; an administrator
+needs the scope for it.
 
 ### 5.3.1 Named scopes (capability `named_scopes`) [#named-scopes]
 
@@ -108,34 +132,34 @@ and state), from one table in the server. A call outside the token's scopes is
 `403 forbidden` with `detail.scope` naming the missing scope and the message
 `This token lacks the `\<scope>` scope.`; `admin` covers every scope.
 
-| Scope                                 | Allows                                                                                                                                     |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `history_read`                        | Messages and threads of the conversations the bot is in, and searching them                                                                |
-| `channels_read`                       | The conversation list and conversation metadata, members, bookmarks, calls, workflows                                                      |
-| `channels_manage`                     | Create, rename, archive, set topic, add and remove members, bookmarks, where the bot's rights allow                                        |
-| `chat_write`                          | Post, edit and delete its own messages, ephemeral messages, polls, scheduled sends, calls, acting on its own account and bots              |
-| `reactions_read`, `reactions_write`   | See reactions; add and remove its own                                                                                                      |
-| `pins_read`, `pins_write`             | See pins; pin and unpin                                                                                                                    |
-| `users_read`                          | The member directory and profiles, without email addresses                                                                                 |
-| `users_email_read`                    | Email addresses in profile payloads (needs `users_read` to read profiles)                                                                  |
-| `usergroups_read`, `usergroups_write` | See user groups; create and change them and their members                                                                                  |
-| `files_read`, `files_write`           | See and download files and documents; upload, change and delete files                                                                      |
-| `documents_write`                     | Create and change documents and snippets                                                                                                   |
-| `emoji_write`                         | Add and remove custom emoji                                                                                                                |
-| `profile_write`                       | Change the caller's own profile, status, presence, preferences and account settings                                                        |
-| `reminders_write`                     | Reminders                                                                                                                                  |
-| `emoji_read`                          | The custom emoji list                                                                                                                      |
-| `dnd_read`                            | Do not disturb state of members                                                                                                            |
-| `commands`                            | Register and remove commands and shortcuts, answer through response handles                                                                |
-| `subscriptions`                       | Manage event subscriptions (and each event needs its read scope, [§9.9.6](/parla/docs/protocol/automation/#more-events-for-subscriptions)) |
-| `views_write`                         | Open forms and views, set the app home                                                                                                     |
-| `workflow_steps`                      | Register workflow steps, complete or fail runs, manage workflows                                                                           |
-| `lists_read`, `lists_write`           | See lists and rows; change them                                                                                                            |
+| Scope                                 | Allows                                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `history_read`                        | Messages and threads of the conversations the bot is in, and searching them                                                          |
+| `channels_read`                       | The conversation list and conversation metadata, members, bookmarks, calls, workflows                                                |
+| `channels_manage`                     | Create, rename, archive, set topic, add and remove members, bookmarks, where the bot's rights allow                                  |
+| `chat_write`                          | Post, edit and delete its own messages, ephemeral messages, polls, scheduled sends, calls, acting on its own account and bots        |
+| `reactions_read`, `reactions_write`   | See reactions; add and remove its own                                                                                                |
+| `pins_read`, `pins_write`             | See pins; pin and unpin                                                                                                              |
+| `users_read`                          | The member directory and profiles, without email addresses                                                                           |
+| `users_email_read`                    | Email addresses in profile payloads (needs `users_read` to read profiles)                                                            |
+| `usergroups_read`, `usergroups_write` | See user groups; create and change them and their members                                                                            |
+| `files_read`, `files_write`           | See and download files and documents; upload, change and delete files                                                                |
+| `documents_write`                     | Create and change documents and snippets                                                                                             |
+| `emoji_write`                         | Add and remove custom emoji                                                                                                          |
+| `profile_write`                       | Change the caller's own profile, status, presence, preferences and account settings                                                  |
+| `reminders_write`                     | Reminders                                                                                                                            |
+| `emoji_read`                          | The custom emoji list                                                                                                                |
+| `dnd_read`                            | Do not disturb state of members                                                                                                      |
+| `commands`                            | Register and remove commands and shortcuts, answer through response handles                                                          |
+| `subscriptions`                       | Manage event subscriptions (and each event needs its read scope, [§9.9.6](/docs/protocol/automation/#more-events-for-subscriptions)) |
+| `views_write`                         | Open forms and views, set the app home                                                                                               |
+| `workflow_steps`                      | Register workflow steps, complete or fail runs, manage workflows                                                                     |
+| `lists_read`, `lists_write`           | See lists and rows; change them                                                                                                      |
 
 **Names.** A token or a client is made with the names of this table and, where
 allowed, `admin`, which also brings every `*_read` scope except
 `users_email_read`. Any other name, including the sign-in scopes `chat` and
-`read` of [§5.3](/parla/docs/protocol/authentication/#scopes), is `400`. Each event type is subscribed with its own scope
+`read` of [§5.3](/docs/protocol/authentication/#scopes), is `400`. Each event type is subscribed with its own scope
 (`file_shared` needs `files_write`, `link_shared` needs `chat_write`).
 
 **Emails.** `email` appears in profile payloads to a token only with
@@ -171,7 +195,7 @@ sections, sidebar and notification settings, preferences, call rings, invite
 requests) reaches every token. Ephemeral frames (typing, presence, call state)
 are not filtered.
 
-App user tokens (`parla_ut_`, [§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)) have their own scope set.
+App user tokens (`parla_ut_`, [§9.13a](/docs/protocol/apps/#apps-acting-for-a-member)) have their own scope set.
 Installing one app in several workspaces of the organisation is not done for
 now.
 
@@ -219,7 +243,7 @@ the user's devices as `{ id, name, kind, created, last_seen, current }`; `DELETE
 ### 5.5.1 Personal access tokens [#personal-access-tokens]
 
 - **Scopes.** A personal access token carries one or more named scopes
-  ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes)) and may carry `admin` (the administration calls of [§11](/parla/docs/protocol/administration/), and
+  ([§5.3.1](/docs/protocol/authentication/#named-scopes)) and may carry `admin` (the administration calls of [§11](/docs/protocol/administration/), and
   everything else; it brings every `*_read` scope except
   `users_email_read`). An unknown name is `400`. A call outside the token's scopes is
   `403 forbidden` with `detail.scope` naming the scope it needed.
@@ -232,7 +256,7 @@ token }`. `token` (`parla_pat_` and 43 random characters) is shown once and
   `DELETE /v1/me/tokens/{id}` revokes (`204`; another user's token is
   `404`) and closes the token's open sockets with `4003`. A token cannot
   create or revoke tokens. At most 50 live tokens per user (`409`). While the
-  organisation sets `session_lifetime_hours` ([§11](/parla/docs/protocol/administration/)), a token needs an
+  organisation sets `session_lifetime_hours` ([§11](/docs/protocol/administration/)), a token needs an
   `expires_in_s` no longer than that lifetime (`400` otherwise) and the
   caller's password in `password` (or, for an account without a password, a
   second-factor `code`; `403` when wrong). An account with neither (it signs in
@@ -241,8 +265,8 @@ token }`. `token` (`parla_pat_` and 43 random characters) is shown once and
   a session near its end cannot leave a token that outlives the cap. Bot and
   integration tokens are made by admins on their own routes and are not
   affected.
-- **Admin tokens.** `admin` needs a creator who is an owner or admin of some
-  workspace (`403`, `detail.scope` `admin`) and the organisation setting
+- **Admin tokens.** `admin` needs a session with the `admin` scope and a creator who is
+  an owner or admin of some workspace (`403`, `detail.scope` `admin`) and the organisation setting
   `allow_admin_tokens`, off by default (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (organisation owners,
   scope `admin`) read and change `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. A token is only as strong as its user: an
@@ -295,7 +319,8 @@ avatar_file?, can_broadcast? }` and returns `201` with `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) is shown once,
   at creation and at rotation. `GET` lists `{ items }` without it (an admin
-  sees every webhook of the workspace, a member their own); `PATCH
+  with the `admin` scope sees every webhook of the workspace, anyone else their
+  own); `PATCH
 .../{id}` renames; `DELETE .../{id}` revokes (`204`); `POST
 .../{id}/rotate` issues a new secret and the old URL stops at once.
 - Creating needs `policies.can.create_webhooks` (admins by default;
@@ -309,7 +334,7 @@ last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) is shown once,
   user token is involved. An unknown, wrong or revoked secret is `404
 not_found` (the cases are not told apart); a body over the server's cap
   (64 KiB by default) is `413 too_large`; an archived conversation is `409
-conflict`; a webhook over its own rate limit is `429` ([§6.7](/parla/docs/protocol/conventions/#rate-limits)). The result
+conflict`; a webhook over its own rate limit is `429` ([§6.7](/docs/protocol/conventions/#rate-limits)). The result
   is `201` with `{ conversation, ts, uuid }`. Without `can_broadcast` a
   `broadcast` inline is posted as plain `@channel` text and mentions
   nobody. A webhook posts as its creator: a channel whose posting rule is
@@ -318,9 +343,9 @@ conflict`; a webhook over its own rate limit is `429` ([§6.7](/parla/docs/proto
   (the `ts` of a message of the same conversation; a reply's `ts` names its
   thread's root; an unknown one is `404` and nothing is posted), which makes
   the post a reply in that thread, and the name and icon of this one post
-  (`display_name`, `icon_emoji`, [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps)). Both need `app_message_blocks`.
+  (`display_name`, `icon_emoji`, [§9.9.8](/docs/protocol/automation/#messages-of-apps)). Both need `app_message_blocks`.
   A webhook post is an app's: it may also carry `metadata { event_type,
-payload }` with the rules, storage and visibility of [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
+payload }` with the rules, storage and visibility of [§9.9.8](/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
   otherwise), and a post with metadata raises `message_metadata_posted`.
 
 ## 5.6 Failure [#failure]
@@ -399,17 +424,17 @@ All of these need a bearer token; `read`-only tokens cannot change anything.
 
 | Call                                         | Notes                                                                                                                                                                                                                                                                                        |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` is rounded down to five minutes. `GET /v1/devices` is the same list with `last_seen` ([§5.4](/parla/docs/protocol/authentication/#session))                                                                    |
+| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` is rounded down to five minutes. `GET /v1/devices` is the same list with `last_seen` ([§5.4](/docs/protocol/authentication/#session))                                                                          |
 | `DELETE /v1/me/sessions/{id}`                | Signs one session out (`204`) and ends the user's browser sign-ins; another user's session is `404`. Needs a write scope. `DELETE /v1/devices/{id}` is the same call                                                                                                                         |
 | `DELETE /v1/me/sessions[?keep_current=true]` | Signs the user out everywhere (`204`): every session, browser sign-in and personal access token ends, and their sockets close with `4003`. Needs a write scope                                                                                                                               |
 | `POST /v1/me/password`                       | `{ current_password, new_password }` (`204`); the minimum is 10 characters, very common passwords are refused (`400`, `detail.field`), a wrong current password is `403`, and every other session, browser sign-in and personal access token is signed out (their sockets close with `4003`) |
-| `POST /v1/me/email`                          | `{ email, password?, code? }` asks to change the caller's own address (`204`, [§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                 |
+| `POST /v1/me/email`                          | `{ email, password?, code? }` asks to change the caller's own address (`204`, [§9.60.7](/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                       |
 | `GET /v1/me/totp`                            | `{ enabled, recovery_codes_left }`                                                                                                                                                                                                                                                           |
 | `POST /v1/me/totp`                           | `{ password }` starts enrolment: `{ secret, otpauth_uri }` (RFC 6238: SHA-1, six digits, 30 s)                                                                                                                                                                                               |
 | `POST /v1/me/totp/confirm`                   | `{ code }` turns it on and returns `{ recovery_codes }` (ten, shown once). A code is accepted within one step either side and a step is accepted once                                                                                                                                        |
 | `DELETE /v1/me/totp`                         | `{ password, code }` (a code or a recovery code) turns it off                                                                                                                                                                                                                                |
 
-Invites belong to the administration calls of [§11](/parla/docs/protocol/administration/), under a workspace:
+Invites belong to the administration calls of [§11](/docs/protocol/administration/), under a workspace:
 `POST /v1/workspaces/{w}/admin/invites` takes `{ role?: member | admin |
 guest, email?, expires_in_s?, max_uses?, conversations?: [ids],
 guest_kind?: multi | single, message?, guest_expires? }` and returns `201` with the
@@ -440,7 +465,7 @@ list of at most 20 channel or private-channel ids (`400` beyond that or for a
 direct conversation; repeated ids are merged). The inviter must be allowed
 to add people to each: a member of it (an admin may also name a public channel
 they are not in; a private channel the inviter cannot see is `404`), the
-`invite` permission ([§11](/parla/docs/protocol/administration/)) for a private channel (`403` with `detail.policy`),
+`invite` permission ([§11](/docs/protocol/administration/)) for a private channel (`403` with `detail.policy`),
 and not archived (`409`). Accepting adds the new member to those
 conversations, on top of the default channels; for a **guest** invite that
 names conversations the guest joins only those and not the defaults. A guest
@@ -466,7 +491,7 @@ with none left is `410`.
 **Deactivating your own account.** `POST /v1/me/deactivate` with `{ password,
 code? }` (the password again, and a code or recovery code when the account has
 an authenticator; a wrong value is `403`; a personal access token is `403`)
-deactivates the caller (`204`) with the effects of [§9.1](/parla/docs/protocol/people/): sessions, browser
+deactivates the caller (`204`) with the effects of [§9.1](/docs/protocol/people/): sessions, browser
 sign-ins and tokens end and sockets close with `4003`. It is `409` for a
 workspace's last or primary owner and for the last organisation owner:
 transfer ownership first. An admin can reactivate the account.
@@ -483,8 +508,17 @@ minutes and works once, and signs in whoever enters it. The code is stored
 only as a hash; at most five wrong entries are allowed per code, and requests
 are throttled per address and per client like sign-up codes. The page
 answers the same for an address that has no account (no email is sent), so it
-does not reveal who has one. An account with a second factor ([§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security)) still has
+does not reveal who has one. An account with a second factor ([§5.8](/docs/protocol/authentication/#sessions-and-account-security)) still has
 to pass it. `auth.methods` lists `email_code` only when the method is
 available; the server may add other values for methods an extension provides. Password reset by emailed link
 (`{issuer}/reset`) exists only when the server can send email; a reset
 signs the user out everywhere, personal access tokens included.
+
+An extension of the server can add **sign-in methods that redirect the browser**.
+The sign-in page then has a button for each (`{issuer}/signin/with/{name}`) that
+leads to another site and back. The client needs nothing for this: the browser
+ends at the client's redirect address with a code, as after a password. The
+sign-in belongs to the browser that started it, works once and ends after 10
+minutes, and an account with a second factor still has to pass it. Such a method
+can turn off passwords and emailed codes for some accounts; the page answers as
+for wrong credentials, so it does not reveal which.

@@ -61,11 +61,12 @@ pub async fn list(
     P(w): P<String>,
     Q(q): Q<ListParams>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let state = q.state.unwrap_or_else(|| "pending".into());
     let mut items = st
         .read(&auth.org, move |s| {
-            sql(s).list_invite_requests(&w, &u, &state)
+            sql(s).list_invite_requests(&w, &u, admin, &state)
         })
         .await?;
     // Requesters' addresses show only to a token that may see addresses.

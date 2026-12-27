@@ -77,6 +77,8 @@ data class ParlaColors(
     val statusWarningText: Color,
     val avatarText: Color,
     val switchThumb: Color,
+    val scrollbarThumb: Color,
+    val scrollbarThumbHover: Color,
     val codeBg: Color,
     val codeText: Color,
     val codeBorder: Color,
@@ -156,6 +158,8 @@ val ParlaLight = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x331A1917),
+    scrollbarThumbHover = Color(0x551A1917),
     codeBg = Color(0xFFF1EFEC),
     codeText = Color(0xFF2E2A66),
     codeBorder = Color(0xFFE5E2DD),
@@ -235,6 +239,8 @@ val ParlaDark = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x33EDEDF3),
+    scrollbarThumbHover = Color(0x55EDEDF3),
     codeBg = Color(0xFF0E0E11),
     codeText = Color(0xFFFFB08F),
     codeBorder = Color(0xFF2A2A33),
@@ -314,6 +320,8 @@ val ParlaHighContrastLight = ParlaColors(
     statusWarningText = Color(0xFFFFFFFF),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x80000000),
+    scrollbarThumbHover = Color(0xB3000000),
     codeBg = Color(0xFFF2F2F2),
     codeText = Color(0xFF000000),
     codeBorder = Color(0xFF595959),
@@ -393,6 +401,8 @@ val ParlaHighContrastDark = ParlaColors(
     statusWarningText = Color(0xFF000000),
     avatarText = Color(0xFFFFFFFF),
     switchThumb = Color(0xFFFFFFFF),
+    scrollbarThumb = Color(0x80FFFFFF),
+    scrollbarThumbHover = Color(0xB3FFFFFF),
     codeBg = Color(0xFF0E0E11),
     codeText = Color(0xFFFFFFFF),
     codeBorder = Color(0xFF9A9AA8),
@@ -484,9 +494,15 @@ object ParlaTokens {
     val mobileTimelineImageTile = 120.dp
     val mobileStepCircle = 26.dp
     val mobileAndroidWelcomeTopPadding = 88.dp
-    val mobileAndroidPlannedPaddingY = 10.dp
-    val mobileAndroidPlannedTile = 36.dp
+    val mobilePlannedPaddingY = 10.dp
+    val mobilePlannedTile = 36.dp
+    val mobileFirstSyncTile = 56.dp
+    val mobileFirstSyncBar = 8.dp
+    val mobileFirstSyncStepMark = 24.dp
     val mobileFontLargeTitle = 34.sp
+    val mobileFontFirstSyncTitle = 30.sp
+    val mobileFontIntroTitle = 26.sp
     val mobileFontBody = 16.sp
     const val opacityDimmed = 0.5f
+    const val opacityPlanned = 0.72f
 }

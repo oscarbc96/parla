@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::Storage;
 use super::clock::{new_id, prefix};
+use super::cursor;
 use super::error::{Result, StoreError, is_unique_violation};
 use super::ops::{self, Tx, i, u};
 use super::sqlite::SqliteStorage;
@@ -267,21 +268,6 @@ pub(crate) fn changed_conversation(tx: &mut Tx, ws: &str, conv: &str, kind: &str
     )
 }
 
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    let bytes: Option<Vec<u8>> = (0..s.len())
-        .step_by(2)
-        .map(|k| u8::from_str_radix(&s[k..k + 2], 16).ok())
-        .collect();
-    String::from_utf8(bytes?).ok()
-}
-
 fn page_limit(asked: Option<u32>, default: u32, max: u32) -> usize {
     asked.unwrap_or(default).clamp(1, max) as usize
 }
@@ -337,6 +323,25 @@ pub(crate) fn require_not_above(
         ));
     }
     Ok(())
+}
+
+/// The record of a member who became a manager of `conv` or stopped being one.
+pub(crate) fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    conv: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "conversation.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("conversation", conv), ("old_role", old), ("new_role", new)],
+    )
 }
 
 /// `PATCH /conversations/{c}/members/{u}`: a member becomes a manager or
@@ -415,6 +420,12 @@ pub(crate) fn set_member_role(
     )?;
     if moved > 0 {
         changed_conversation(tx, ws, conv, &row.kind)?;
+        let was = if role == "manager" {
+            "member"
+        } else {
+            "manager"
+        };
+        record_role(tx, ws, actor, conv, target, was, role)?;
     }
     ops::conversation_for(tx.conn, actor, &row)
 }
@@ -806,7 +817,13 @@ pub(crate) fn patch_conversation(
         if !manage {
             return Err(need_manage());
         }
-        super::admin::require_policy(tx.conn, ws, actor, "set_conversation_retention")?;
+        super::admin::require_policy_scoped(
+            tx.conn,
+            ws,
+            actor,
+            admin_ok,
+            "set_conversation_retention",
+        )?;
         if days.is_some_and(|d| !(1..=36500).contains(&d)) {
             return Err(StoreError::InvalidRequest(
                 "retention_days is 1 to 36500 or null".into(),
@@ -1361,7 +1378,7 @@ pub(crate) fn browse(
     let bad_cursor = || StoreError::InvalidRequest("bad cursor".into());
     let after: Option<(String, String)> = match cursor {
         Some(c) => {
-            let raw = unhex(c).ok_or_else(bad_cursor)?;
+            let raw = cursor::decode(c).ok_or_else(bad_cursor)?;
             let (n, id) = raw.split_once('\u{1}').ok_or_else(bad_cursor)?;
             Some((n.to_owned(), id.to_owned()))
         }
@@ -1455,7 +1472,8 @@ pub(crate) fn browse(
     let more = found.len() > limit;
     let page: Vec<&(String, String)> = found.iter().take(limit).collect();
     let next = if more {
-        page.last().map(|(id, n)| hex(&format!("{n}\u{1}{id}")))
+        page.last()
+            .map(|(id, n)| cursor::encode(&format!("{n}\u{1}{id}")))
     } else {
         None
     };
@@ -1482,7 +1500,8 @@ pub(crate) fn members_page(
     let limit = page_limit(limit, 100, 500);
     let (joined, after) = match cursor {
         Some(c) => {
-            let raw = unhex(c).ok_or_else(|| StoreError::InvalidRequest("bad cursor".into()))?;
+            let raw =
+                cursor::decode(c).ok_or_else(|| StoreError::InvalidRequest("bad cursor".into()))?;
             let (j, id) = raw
                 .split_once('\u{1}')
                 .ok_or_else(|| StoreError::InvalidRequest("bad cursor".into()))?;
@@ -1507,7 +1526,7 @@ pub(crate) fn members_page(
     let more = rows.len() > limit;
     let next = if more {
         rows.get(limit - 1)
-            .map(|(u, j)| hex(&format!("{j}\u{1}{u}")))
+            .map(|(u, j)| cursor::encode(&format!("{j}\u{1}{u}")))
     } else {
         None
     };
@@ -1719,7 +1738,7 @@ pub(crate) fn admin_channels(
     let bad_cursor = || StoreError::InvalidRequest("bad cursor".into());
     let after: Option<(String, String)> = match q.cursor {
         Some(c) => {
-            let raw = unhex(c).ok_or_else(bad_cursor)?;
+            let raw = cursor::decode(c).ok_or_else(bad_cursor)?;
             let (n, id) = raw.split_once('\u{1}').ok_or_else(bad_cursor)?;
             Some((n.to_owned(), id.to_owned()))
         }
@@ -1825,7 +1844,7 @@ pub(crate) fn admin_channels(
     let next = if more {
         found
             .get(limit - 1)
-            .map(|(c, k)| hex(&format!("{k}\u{1}{}", c.id)))
+            .map(|(c, k)| cursor::encode(&format!("{k}\u{1}{}", c.id)))
     } else {
         None
     };

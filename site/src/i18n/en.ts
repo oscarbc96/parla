@@ -6,6 +6,7 @@ export const en: Ui = {
     docs: "Docs",
     changelog: "Changelog",
     download: "Downloads",
+    downloadButton: "Download",
     github: "GitHub",
     openMenu: "Open menu",
     closeMenu: "Close menu",
@@ -15,9 +16,15 @@ export const en: Ui = {
     getParlaIphone: "Get Parla for iPhone",
     getParlaAndroid: "Get Parla for Android",
     starGithub: "Star us on GitHub",
+    features: "Features",
+    apps: "Apps",
+    providers: "Providers",
+    plugins: "Plugins",
+    selfHost: "Self-host",
   },
   footer: {
-    license: "Parla is open source under MPL-2.0.",
+    license:
+      "Parla is open source under MPL-2.0. Parla Server is under Elastic-2.0, the plugin API, SDK and wire protocol under Apache-2.0 OR MIT, and the docs under CC-BY-4.0.",
     source: "Source on GitHub",
     privacy: "Privacy",
     codeSigning: "Code signing policy",
@@ -27,20 +34,20 @@ export const en: Ui = {
   docsTitle: "Documentation",
   language: "Language",
   home: {
-    title: "Parla: a fast, native desktop client for Slack",
+    title: "Parla: a fast, native desktop chat client",
     description:
-      "Unofficial, open-source desktop client for Slack, written in Rust on GPUI. Low memory, many workspaces, keyboard first and a local MCP server.",
-    kicker: "Unofficial desktop client",
-    heading: "Just say it.",
-    headingAccent: "Just parla.",
-    lede: "Parla is a fast, native desktop client for Slack. Written in Rust on GPUI and rendered natively, Parla has no resident webview and no JavaScript runtime. Every workspace stays signed in, everything works from the keyboard, and a local MCP server lets AI agents on your machine read your sessions and write through them only with confirmation.",
+      "Free, open-source desktop chat client that works with Slack and with Parla Server. Low memory, many workspaces, keyboard first and a local MCP server.",
+    kicker: "Open-source desktop chat",
+    heading: "Your team's chat.",
+    headingAccent: "Slack or your own server.",
+    lede: "Parla is a fast, native desktop client written in Rust and rendered natively, with no resident webview and no JavaScript runtime. It works with Slack and with Parla Server, which you can host yourself. Every workspace stays signed in and everything works from the keyboard.",
     docsButton: "Docs",
     sourceButton: "Source on GitHub",
     status: "In development",
-    statusText: "Self-signed macOS builds on GitHub Releases.",
+    statusText: "macOS, Windows and Linux builds on GitHub Releases.",
     statusLink: "Build it from source",
     platform:
-      "macOS 14 or later, Apple silicon and Intel. Windows and Linux: build from source, installers later.",
+      "macOS 14 or later (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86_64 and arm64).",
     heroCaption:
       "A thread open beside its conversation, with the sidebar on the left.",
     featuresLabel: "What Parla aims to do",
@@ -73,27 +80,27 @@ export const en: Ui = {
       },
       {
         title: "Files and previews",
-        text: "Images and video preview in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips open in the app.",
+        text: "Preview images in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips play in the app on macOS.",
         linkText: "Files and clips",
       },
       {
         title: "Quiet notifications",
-        text: "Pause everything, set a level per conversation and keep muted chats silent. A notification says who and where.",
+        text: "Pause notifications for a workspace, set a level per conversation, and mute chats so only direct mentions notify. A notification says who and where.",
         linkText: "Notification rules",
       },
       {
         title: "Local MCP server",
-        text: "AI agents on the same machine read your sessions and write only with confirmation. Off by default and local only.",
+        text: "AI agents on the same machine read the workspaces you share and write if you allow it, with confirmation by default. Off by default and local only.",
       },
       {
         title: "Open source",
-        text: "MPL-2.0, a single repository. Self-signed macOS builds are on GitHub Releases. The plugin SDK is Apache-2.0 OR MIT.",
+        text: "MPL-2.0, a single repository. Builds for macOS, Windows and Linux are on GitHub Releases. The plugin SDK is Apache-2.0 OR MIT.",
         linkText: "Read the source",
       },
     ],
-    downloadHeading: "Try Parla on your Mac.",
+    downloadHeading: "Try Parla on your computer.",
     downloadText:
-      "The first build is for macOS: a self-signed universal dmg on GitHub Releases. Windows and Linux follow. You can also build it from source.",
+      "Builds for macOS, Windows and Linux are on GitHub Releases. You can also build it from source.",
     themesLabel: "Personalise it",
     themesTitle: "Your colours, in a file you can share.",
     themesTextBefore:
@@ -109,10 +116,10 @@ export const en: Ui = {
     extLabel: "Extend it",
     extTitle: "Extend it without giving away your session.",
     extText:
-      "Planned: plugins that run as sandboxed WebAssembly with the capabilities they declare, and never see your session token. A local MCP server lets AI agents on this machine read, and write only after you confirm.",
+      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and the plugin API never hands them your session token. A local MCP server lets AI agents on this machine read, and write if you allow it, after you confirm by default.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Planned: commands, slash commands, message actions, panels and windows, rendered with native components. SDK under Apache-2.0 OR MIT.",
+      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards on macOS. Install them from Settings. SDK under Apache-2.0 OR MIT.",
     extMcpTitle: "Local MCP server",
     extMcpText:
       "Off by default and local only. Every write is confirmed by default and recorded in an audit log.",
@@ -147,20 +154,35 @@ export const en: Ui = {
       },
     ],
     connectLabel: "How it connects",
-    connectHeading: "Your own session. No server in between.",
+    connectHeading: "Direct to the service you use.",
     connectText:
-      "Parla signs in with the token and cookie from your own Slack web session, so one sign-in covers every workspace already open in that session. There is no Slack app to create and no server run by the project. This is an unofficial approach with real risks, so read the sign-in guide first.",
+      "For Slack, Parla signs in with the token and cookie from your own web session and talks to Slack directly. There is no Slack app to create and no server run by the project. This is an unofficial approach with real risks, so read the sign-in guide first. With Parla Server, Parla talks to the server you or your organisation run.",
     connectBullet1: "Encrypted local store, a cache whose size you set",
     connectBullet2: "Credentials in the system keychain",
-    connectBullet3: "MPL-2.0, one repository, self-signed releases on GitHub",
+    connectBullet3: "MPL-2.0, one repository, releases on GitHub",
     connectSignIn: "Read the sign-in guide",
     connectPrivacy: "Privacy notes",
+    providersLabel: "Providers",
+    providersHeading: "Two services today.",
+    providers: [
+      {
+        title: "Slack",
+        text: "Sign in with your own web session. Parla is not made or supported by Slack.",
+        linkText: "Sign-in guide",
+      },
+      {
+        title: "Parla Server",
+        text: "A chat server you host yourself. Sign in on your server's own pages.",
+        linkText: "Self-host",
+      },
+    ],
   },
   changelog: {
+    feed: "RSS feed",
     title: "Changelog | Parla",
     description:
       "Release notes for every published version of Parla, from GitHub Releases.",
-    heading: "Changelog",
+    heading: "What's new in Parla.",
     notesNote: "Release notes are published in English on GitHub Releases.",
     empty: "No releases yet",
     emptyText:
@@ -175,13 +197,17 @@ export const en: Ui = {
     newer: "Newer",
     older: "Older",
     dateLocale: "en-US",
+    latestHeading: "Latest releases",
+    productDesktop: "Desktop",
+    productWeb: "Web app",
+    productServer: "Server",
   },
   downloads: {
     title: "Downloads | Parla",
     description:
-      "Download the self-signed macOS build, or build Parla from source. Windows and Linux follow.",
+      "Download Parla for macOS, Windows or Linux, or build it from source.",
     heading: "Downloads",
-    lede: "Download the self-signed macOS build, or build Parla from source.",
+    lede: "Download Parla for macOS, Windows or Linux, or build it from source.",
     macTitle: "macOS",
     downloadMac: "Download for macOS",
     downloadMacArm: "Download for Apple silicon",
@@ -197,7 +223,7 @@ export const en: Ui = {
     copied: "Copied",
     checksumLink: "Checksum (SHA256SUMS)",
     attestationLabel: "Verify the download",
-    installTitle: "Install",
+    installTitle: "Install on macOS",
     installStep1: {
       title: "Open the .dmg",
       text: "Drag Parla to Applications.",
@@ -216,8 +242,23 @@ export const en: Ui = {
     },
     installLink: "Install guide",
     otherPlatformsTitle: "Windows and Linux",
-    otherPlatformsText: "Build from source; installers later.",
-    later: "Later",
+    windowsTitle: "Windows",
+    windowsRequirements: "x64 and ARM64",
+    windowsHint:
+      "The installer is not code-signed, so Windows SmartScreen warns on the first run: click More info, then Run anyway.",
+    linuxTitle: "Linux",
+    linuxRequirements: "glibc 2.39 or newer, x86_64 and arm64",
+    linuxHint:
+      "Use the .deb on Debian and Ubuntu, the AppImage elsewhere. These builds are not code-signed.",
+    unsigned: "Not code-signed",
+    packageLabels: {
+      windowsX64: "Windows (x64)",
+      windowsArm64: "Windows (ARM64)",
+      debX64: "Linux .deb (x86_64)",
+      debArm64: "Linux .deb (arm64)",
+      appImageX64: "Linux AppImage (x86_64)",
+      appImageArm64: "Linux AppImage (arm64)",
+    },
     noRelease: "Nothing published yet",
     noReleaseText: "Nothing has been published on GitHub Releases yet.",
     releasesLink: "GitHub Releases",
@@ -256,7 +297,18 @@ export const en: Ui = {
       klipy: "KLIPY plugin",
     },
     betaMobileText:
-      "Android betas also go to the Play beta track. iOS betas go to TestFlight only.",
+      "There are no Android or iOS betas to install: neither app is in a store yet.",
+    mobileTitle: "Phones",
+    mobileText:
+      "The iOS and Android apps are not released: there is no store listing and no installable package. You can build them from source.",
+    mobileLink: "Mobile docs",
+    serverWebTitle: "Server and web app",
+    serverText:
+      "Parla Server releases carry Linux archives for x86_64 and aarch64, with the web app built in.",
+    serverLink: "Server releases",
+    webText:
+      "The web app is also released on its own, as an archive to build into a server.",
+    webLink: "Web app releases",
   },
   notFound: {
     title: "Page not found | Parla",

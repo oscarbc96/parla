@@ -330,6 +330,31 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Iniciar sesión con una clave de acceso",
         "Inicia la sessió amb una clau d'accés",
     ),
+    (
+        "p.signin.method_refused",
+        "The sign-in was not accepted. Try again, or sign in another way.",
+        "El inicio de sesión no se ha aceptado. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "L'inici de sessió no s'ha acceptat. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.signin.method_unavailable",
+        "This way to sign in is not available right now. Try again, or sign in another way.",
+        "Esta forma de iniciar sesión no está disponible ahora. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "Aquesta manera d'iniciar la sessió no està disponible ara. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.leaving.title",
+        "Continue to sign in",
+        "Continúa para iniciar sesión",
+        "Continua per iniciar la sessió",
+    ),
+    (
+        "p.leaving.text",
+        "Your browser is being sent to the page where you sign in. If nothing happens, use the link.",
+        "Tu navegador va a la página donde inicias sesión. Si no pasa nada, usa el enlace.",
+        "El navegador va a la pàgina on inicies la sessió. Si no passa res, fes servir l'enllaç.",
+    ),
+    ("p.leaving.link", "Continue", "Continuar", "Continua"),
     // ---- pages: email code and second factor
     (
         "p.email_code.title",
@@ -372,10 +397,10 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
     // ---- pages: continue and consent
     ("p.continue.title", "Continue", "Continuar", "Continua"),
     (
-        "p.continue.text",
-        "Signed in as {who}. Continue to the Parla app?",
-        "Has iniciado sesión como {who}. ¿Continuar a la aplicación Parla?",
-        "Has iniciat la sessió com a {who}. Continuar a l'aplicació Parla?",
+        "p.continue.ask",
+        "Continue to the Parla app?",
+        "¿Continuar a la aplicación Parla?",
+        "Continuar a l'aplicació Parla?",
     ),
     ("p.continue.button", "Continue", "Continuar", "Continua"),
     ("p.cancel", "Cancel", "Cancelar", "Cancel·la"),
@@ -391,6 +416,26 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Añadir una integración",
         "Afegeix una integració",
     ),
+    ("p.sensitive", "Sensitive", "Sensible", "Sensible"),
+    ("p.optional", "(optional)", "(opcional)", "(opcional)"),
+    (
+        "p.guest.title",
+        "Guest links",
+        "Enlaces para invitados",
+        "Enllaços per a convidats",
+    ),
+    (
+        "p.guest.off",
+        "Guest links are not available on this server.",
+        "Los enlaces para invitados no están disponibles en este servidor.",
+        "Els enllaços per a convidats no estan disponibles en aquest servidor.",
+    ),
+    (
+        "p.guest.bad",
+        "This link does not work. Ask the person who invited you for a new one.",
+        "Este enlace no funciona. Pide uno nuevo a quien te invitó.",
+        "Aquest enllaç no funciona. Demana'n un de nou a qui t'ha convidat.",
+    ),
     (
         "p.consent.signed_in",
         "Signed in as {who}.",
@@ -402,6 +447,18 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "{client} asks to be added to the workspace {workspace} as a bot with this access:",
         "{client} pide que se le añada al espacio de trabajo {workspace} como bot con este acceso:",
         "{client} demana que se l'afegeixi a l'espai de treball {workspace} com a bot amb aquest accés:",
+    ),
+    (
+        "p.installed.text",
+        "{client} is already installed in the workspace {workspace}, by someone else. You cannot install it again from this page.",
+        "{client} ya está instalada en el espacio de trabajo {workspace}, por otra persona. No puedes volver a instalarla desde esta página.",
+        "{client} ja està instal·lada a l'espai de treball {workspace}, per una altra persona. No la pots tornar a instal·lar des d'aquesta pàgina.",
+    ),
+    (
+        "p.installed.next",
+        "Ask the person who installed it to install it again. Or an administrator can uninstall it first, in a session with the admin scope (a browser session does not have it), and then install it: the app gets a new bot.",
+        "Pide a quien la instaló que vuelva a instalarla. O bien un administrador puede desinstalarla antes, en una sesión con el ámbito admin (una sesión del navegador no lo tiene), y después instalarla: la aplicación recibe un bot nuevo.",
+        "Demana a qui la va instal·lar que la torni a instal·lar. O bé un administrador la pot desinstal·lar abans, en una sessió amb l'àmbit admin (una sessió del navegador no el té), i després instal·lar-la: l'aplicació rep un bot nou.",
     ),
     ("p.allow", "Allow", "Permitir", "Permet"),
     ("p.deny", "Deny", "Denegar", "Denega"),
@@ -943,6 +1000,30 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "You will not get notification emails any more.",
         "Ya no recibirás notificaciones por correo.",
         "Ja no rebràs notificacions per correu.",
+    ),
+    (
+        "p.unsub.bad.title",
+        "This link does not work",
+        "Este enlace no funciona",
+        "Aquest enllaç no funciona",
+    ),
+    (
+        "p.unsub.bad.text",
+        "It may be incomplete or out of date. You can change email notifications in the app.",
+        "Puede que esté incompleto o caducado. Puedes cambiar las notificaciones por correo en la aplicación.",
+        "Pot ser que sigui incomplet o caducat. Pots canviar les notificacions per correu a l'aplicació.",
+    ),
+    (
+        "p.unsub.failed.title",
+        "Something went wrong",
+        "Algo ha fallado",
+        "Alguna cosa ha fallat",
+    ),
+    (
+        "p.unsub.failed.text",
+        "Your settings did not change. Try the link again in a moment.",
+        "Tus ajustes no han cambiado. Vuelve a probar el enlace en un momento.",
+        "La configuració no ha canviat. Torna a provar l'enllaç d'aquí a una estona.",
     ),
     // ---- mail
     (

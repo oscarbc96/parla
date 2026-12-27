@@ -228,6 +228,29 @@ fn a_live_message_while_the_provider_confirms_keeps_the_channel() {
 }
 
 #[test]
+fn a_channel_reopened_at_launch_while_the_provider_confirms_is_still_removed() {
+    let mut s = state(true);
+    reduce(&mut s, boot(&["a"]));
+    reduce(&mut s, Input::Reopen(cid("b")));
+    assert_eq!(s.opened, Some(cid("b")));
+    let fx = reduce(&mut s, Input::ConversationsGone(vec![cid("b")]));
+    assert_eq!(deleted(&fx), vec!["b"]);
+    assert!(!s.conversations.contains_key(&cid("b")));
+    assert!(s.opened.is_none());
+}
+
+#[test]
+fn a_channel_the_user_opens_while_the_provider_confirms_is_kept() {
+    let mut s = state(true);
+    reduce(&mut s, boot(&["a"]));
+    reduce(&mut s, Input::Reopen(cid("b")));
+    reduce(&mut s, Input::Open(cid("b")));
+    let fx = reduce(&mut s, Input::ConversationsGone(vec![cid("b")]));
+    assert!(deleted(&fx).is_empty());
+    assert!(s.conversations.contains_key(&cid("b")));
+}
+
+#[test]
 fn only_a_nominated_channel_is_removed_and_each_answer_is_used_once() {
     let mut s = state(true);
     // Never nominated: nothing asked yet.

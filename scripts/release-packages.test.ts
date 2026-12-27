@@ -322,6 +322,36 @@ describe("release workflow", () => {
     expect(JSON.stringify(j)).not.toContain("release-client-plugins");
   });
 
+  test("linux-build adds swap on arm64, before the build: its fat LTO link does not fit in the runner's memory", () => {
+    const steps = jobs["linux-build"].steps;
+    const swap = steps.findIndex((s: any) => s.name === "Add swap");
+    expect(swap).toBeGreaterThan(-1);
+    expect(swap).toBeLessThan(steps.findIndex((s: any) => /release:linux/.test(s.run ?? "")));
+    expect(steps[swap].if).toBe("matrix.arch == 'arm64'");
+    expect(steps[swap].run).toContain("sudo swapon");
+  });
+
+  test("a release that skipped a platform is published, then its run fails and names what is missing", () => {
+    expect(jobs.publish.outputs).toEqual({ skipped: "${{ steps.platforms.outputs.skipped }}" });
+    const j = jobs["all-platforms"];
+    expect(j.needs).toBe("publish");
+    expect(j.permissions).toEqual({});
+    expect(j.steps.length).toBe(1);
+    const run = (skipped: string) => {
+      expect(j.steps[0].env).toEqual({ SKIPPED: "${{ needs.publish.outputs.skipped }}" });
+      const p = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", j.steps[0].run], {
+        stdout: "pipe",
+        env: { ...process.env, SKIPPED: skipped },
+      });
+      return { code: p.exitCode, out: new TextDecoder().decode(p.stdout) };
+    };
+    expect(run("").code).toBe(0);
+    const bad = run(" linux-arm64");
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain("::error::");
+    expect(bad.out).toContain("linux-arm64");
+  });
+
   test("windows-build builds x86_64 and arm64 on native Windows runners, each with its own artifact and no Cargo cache", () => {
     const j = jobs["windows-build"];
     expect(j.name).toBe("windows-build-${{ matrix.arch }}");
@@ -709,7 +739,7 @@ describe("release workflow", () => {
         "target/release-assets/Parla-1.2.3-linux-arm64.AppImage\n" +
         "target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe\n" +
         "target/release-assets/Parla-1.2.3-windows-arm64-setup.exe\n" +
-        "EOF\n",
+        "EOF\nskipped=\n",
     );
     expect(r.summary).toBe(
       "- linux-x86_64: published\n- linux-arm64: published\n- windows-x86_64: published\n- windows-arm64: published\n",
@@ -720,7 +750,8 @@ describe("release workflow", () => {
     const r = platformStep([...linuxX64, ...linuxArm]);
     expect(r.assets).toEqual([...linuxX64, ...linuxArm].map((f) => `target/release-assets/${f}`));
     for (const v of ["arm64", "x86_64", "universal"]) expect(r.output).toContain(`Parla-1.2.3-macos-${v}.dmg`);
-    expect(r.output).not.toContain("windows");
+    expect(r.output.slice(0, r.output.indexOf("\nEOF\n"))).not.toContain("windows");
+    expect(r.output).toContain("\nskipped= windows-x86_64 windows-arm64\n");
     expect(r.summary).toContain("- linux-x86_64: published");
     expect(r.summary).toMatch(/- windows-x86_64: skipped \(missing: .*windows-x86_64-setup\.exe/);
     expect(r.summary).toMatch(/- windows-arm64: skipped \(missing: .*windows-arm64-setup\.exe/);
@@ -731,6 +762,7 @@ describe("release workflow", () => {
     expect(r.assets.some((f) => f.includes("arm64") && f.includes("linux"))).toBe(false);
     expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.deb");
     expect(r.summary).toContain("- linux-x86_64: published");
+    expect(r.output).toContain("\nskipped= linux-arm64\n");
     expect(r.summary).toMatch(/- linux-arm64: skipped \(missing: .*linux-arm64\.deb .*aarch64-unknown-linux-gnu\.cdx\.json\)/);
     expect(r.summary).toContain("- windows-arm64: published");
   });
@@ -755,7 +787,7 @@ describe("release workflow", () => {
   test("with neither platform built, only macOS is published", () => {
     const r = platformStep([]);
     expect(r.assets).toEqual([]);
-    expect(r.output).toBe("subjects<<EOF\n" + macSubjects + "EOF\n");
+    expect(r.output).toBe("subjects<<EOF\n" + macSubjects + "EOF\nskipped= linux-x86_64 linux-arm64 windows-x86_64 windows-arm64\n");
     for (const p of ["linux-x86_64", "linux-arm64", "windows-x86_64", "windows-arm64"]) {
       expect(r.summary).toContain(`- ${p}: skipped`);
     }

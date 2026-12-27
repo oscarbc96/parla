@@ -367,9 +367,12 @@ fn make_sound(bytes: &[u8]) -> Option<objc2::rc::Retained<objc2_app_kit::NSSound
 
 /// Plays ringtone `id` through `NSSound`; the returned closure stops it.
 /// `None` when the sound cannot be made.
-pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
+pub fn play_ringtone(id: &str, looped: bool, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
     let sound = make_sound(ringtone_bytes(id))?;
     sound.setLoops(looped);
+    if let Some(uid) = output.and_then(calls::native::output_device_id) {
+        sound.setPlaybackDeviceIdentifier(Some(&objc2_foundation::NSString::from_str(&uid)));
+    }
     if !sound.play() {
         return None;
     }

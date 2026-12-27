@@ -138,6 +138,10 @@ fn expected_row(r: &core::SidebarRow, section: &str, unknown: &str) -> SidebarRo
         external: r.external,
         peer: r.peer.as_ref().map(|p| p.0.to_string()),
         status: None,
+        initials: match (&r.label, r.kind) {
+            (core::RowLabel::Name(n), ConversationKind::Direct) => domain::initials(n),
+            _ => String::new(),
+        },
         accessibility_label: core::accessibility_label(
             r,
             &match &r.label {
@@ -353,8 +357,12 @@ fn presence_peer_level_and_mute_are_mirrored() {
     let d1 = rows.iter().find(|r| r.id == "D1").unwrap();
     assert_eq!(d1.presence, Some(SidebarPresence::Active));
     assert_eq!(d1.peer.as_deref(), Some("U2"));
+    // A direct row carries the initials of its peer's name, for the avatar.
+    assert!(!d1.initials.is_empty());
+    assert_eq!(d1.initials, domain::initials(&d1.label));
     let c1 = rows.iter().find(|r| r.id == "C1").unwrap();
     assert!(c1.muted);
+    assert!(c1.initials.is_empty(), "a channel has no initials");
     assert_eq!(c1.level, SidebarLevel::Mentions);
     assert_eq!((c1.live_call, c1.peer.as_deref()), (Some(2), None));
     s.presence.insert(uid("U2"), false);

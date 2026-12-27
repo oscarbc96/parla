@@ -58,9 +58,9 @@ final class ConversationFixtureTests: XCTestCase {
         XCTAssertEqual(Set(view.items.map(\.key)).count, view.items.count, "keys are unique")
     }
 
-    func testRoadmapIsEmptyAndTheDirectMessageStartsWithItsIntro() async throws {
+    func testRoadmapAndTheDirectMessageStartWithTheirIntros() async throws {
         let roadmap = try await opened("C6")
-        guard case .empty? = roadmap.view?.top else { return XCTFail("top \(String(describing: roadmap.view?.top))") }
+        guard case .intro? = roadmap.view?.top else { return XCTFail("top \(String(describing: roadmap.view?.top))") }
         let direct = try await opened("D0")
         guard case .intro(let title, _)? = direct.view?.top else { return XCTFail("top") }
         XCTAssertEqual(title, "Ada Lovelace")

@@ -6,7 +6,7 @@ use components::{DraftItem, DraftKind, DraftsSource, SidebarSection};
 use domain::{ConversationKind, DraftKey};
 use gpui::{App, Context};
 
-use crate::session::{SessionEvent, StoreWrite, WorkspaceSession};
+use crate::session::{SessionEvent, StoreHealth, StoreWrite, WorkspaceSession};
 
 impl WorkspaceSession {
     /// Reads the saved drafts (a store without a cache paint: the SQLite path
@@ -14,10 +14,11 @@ impl WorkspaceSession {
     pub(crate) fn load_drafts(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store_handle(), self.state.workspace.clone());
         self.run(cx, async move { st.drafts(&ws).await }, |s, r, cx| {
-            if let Ok(all) = r
-                && s.merge_loaded_drafts(all)
-            {
-                cx.notify();
+            if let Ok(all) = r {
+                s.disk.drafts |= s.store_health() == StoreHealth::Ok;
+                if s.merge_loaded_drafts(all) {
+                    cx.notify();
+                }
             }
             s.drafts_are_loaded(cx);
         });
@@ -85,30 +86,6 @@ impl WorkspaceSession {
     pub fn forget_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         self.save_draft(key, domain::ComposedText::plain(""), cx)
             .detach();
-    }
-
-    /// What a composer on screen holds now, shown in the Drafts view while it
-    /// is open. Memory only: the store gets it when the composer is left.
-    pub fn set_live_draft(
-        &mut self,
-        key: DraftKey,
-        body: domain::ComposedText,
-        cx: &mut Context<Self>,
-    ) {
-        if body.text.trim().is_empty() {
-            if self.drafts.remove(&key).is_some() {
-                self.invalidate_rows();
-                cx.notify();
-            }
-            return;
-        }
-        if self.drafts.get(&key).map(|(b, _)| b) == Some(&body) {
-            return;
-        }
-        self.drafts_deleted.remove(&key);
-        self.drafts.insert(key, (body, components::now_secs(cx)));
-        self.invalidate_rows();
-        cx.notify();
     }
 
     /// Drops the folded state of a deleted custom section (memory and

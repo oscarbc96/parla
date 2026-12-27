@@ -118,6 +118,7 @@ snippet-offer-language = Llenguatge
 snippet-offer-auto = detectat automàticament
 snippet-offer-share = Crea el fragment
 snippet-offer-paste = Enganxa com a text
+snippet-offer-code = Enganxa com a bloc de codi
 snippet-offer-dismiss = Descarta l'enganxat
 snippet-offer-dialog-title = Crea un fragment de codi
 snippet-offer-wrap = Ajusta les línies

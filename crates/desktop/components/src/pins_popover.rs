@@ -191,7 +191,7 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .shadow_lg()
+            .map(crate::controls::floating)
             .child(
                 div()
                     .flex()

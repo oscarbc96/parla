@@ -378,6 +378,35 @@ impl Buffer {
         self.replace_with(range, new, self.pending);
     }
 
+    /// Puts `code` over the selection as a code block on its own lines, with the
+    /// caret on the line after it. Inside a code block the code joins that block.
+    pub fn insert_code_block(&mut self, code: &str, lang: Option<&'static str>) {
+        let r = self.sel.range();
+        if self.styles.covers(&r, StyleKind::CodeBlock) {
+            self.replace_with(r, code, StyleSet::EMPTY);
+            return;
+        }
+        let code = code.trim_end_matches(['\n', '\r']);
+        let before = match self.text[..r.start].chars().next_back() {
+            None | Some('\n') => "",
+            Some(_) => "\n",
+        };
+        let after = if self.text[r.end..].starts_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        let new = strip_underline_mark(&format!("{before}{code}{after}")).into_owned();
+        self.replace_with(r, &new, StyleSet::EMPTY);
+        // The head is after what was inserted, wherever `replace_with` put it.
+        let start = self.sel.head - new.len() + before.len();
+        let end = self.sel.head - after.len();
+        self.styles.add(start..end, StyleKind::CodeBlock);
+        self.styles.set_language(start, lang);
+        self.sel = Selection::caret(end + 1);
+        self.settle();
+    }
+
     /// [`replace`](Self::replace) where the new text gets the styles `with` (typed text and
     /// paste take the pending set; a program edit passes what it means).
     pub fn replace_with(&mut self, range: Range<usize>, new: &str, with: StyleSet) {

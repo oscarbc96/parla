@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::clock::new_id;
 use super::convs::is_admin;
+use super::cursor;
 use super::dnd::{compute_dnd, valid_tz, validate_schedule};
 use super::error::{Result, StoreError, is_unique_violation};
 use super::ops::{self, Tx, i, u};
@@ -26,21 +27,6 @@ use super::types::{Audience, Committed};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpiredStatus {
     pub user: Id,
-}
-
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    let bytes: Option<Vec<u8>> = (0..s.len())
-        .step_by(2)
-        .map(|k| u8::from_str_radix(&s[k..k + 2], 16).ok())
-        .collect();
-    String::from_utf8(bytes?).ok()
 }
 
 fn bad(msg: &str) -> StoreError {
@@ -286,7 +272,7 @@ pub(crate) fn search_members(
     let limit = limit.unwrap_or(50).clamp(1, 200) as usize;
     let (after_key, after_id) = match cursor {
         Some(c) => {
-            let raw = unhex(c).ok_or_else(|| bad("bad cursor"))?;
+            let raw = cursor::decode(c).ok_or_else(|| bad("bad cursor"))?;
             let (k, id) = raw.split_once('\u{1}').ok_or_else(|| bad("bad cursor"))?;
             (k.to_owned(), id.to_owned())
         }
@@ -360,7 +346,7 @@ pub(crate) fn search_members(
         format!("{}\u{1}{}", n.to_lowercase(), m.id)
     };
     let next = if more {
-        rows.get(limit - 1).map(|m| hex(&sort_key(m)))
+        rows.get(limit - 1).map(|m| cursor::encode(&sort_key(m)))
     } else {
         None
     };
@@ -1398,7 +1384,7 @@ pub(crate) fn create_user_group(
     req: CreateUserGroup,
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     if !valid_group_handle(&req.handle) {
         return Err(bad(
             "handle is 1 to 32 characters of a to z, 0 to 9, . _ and -",
@@ -1436,7 +1422,7 @@ pub(crate) fn patch_user_group(
     p: PatchUserGroup,
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     if let Some(h) = &p.handle {
         if !valid_group_handle(h) {
@@ -1505,7 +1491,7 @@ pub(crate) fn add_user_group_members(
     add: &[Id],
     admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     let mut ids = cur.member_ids.clone();
     ids.extend(add.iter().cloned());
@@ -1525,8 +1511,9 @@ pub(crate) fn remove_user_group_member(
     actor: &str,
     id: &str,
     user: &str,
+    admin_ok: bool,
 ) -> Result<UserGroup> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     let cur = user_group(tx.conn, ws, id)?;
     let n = tx.conn.execute(
         "DELETE FROM user_group_members WHERE \"group\" = ?1 AND user = ?2",
@@ -1539,8 +1526,14 @@ pub(crate) fn remove_user_group_member(
     user_group_for(tx.conn, ws, id, actor)
 }
 
-pub(crate) fn delete_user_group(tx: &mut Tx, ws: &str, actor: &str, id: &str) -> Result<()> {
-    super::admin::require_policy(tx.conn, ws, actor, "manage_user_groups")?;
+pub(crate) fn delete_user_group(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    id: &str,
+    admin_ok: bool,
+) -> Result<()> {
+    super::admin::require_policy_scoped(tx.conn, ws, actor, admin_ok, "manage_user_groups")?;
     user_group(tx.conn, ws, id)?;
     tx.conn
         .execute("DELETE FROM user_group_members WHERE \"group\" = ?1", [id])?;
@@ -1689,6 +1682,23 @@ pub(crate) fn deactivation(conn: &Connection, user: &str) -> Result<Option<bool>
         .optional()?)
 }
 
+/// The record of an account that was switched off or on, from the workspace
+/// `ws` or for the whole organisation.
+pub(crate) fn record_deactivated(
+    tx: &mut Tx,
+    ws: Option<&str>,
+    actor: &str,
+    target: &str,
+    deactivated: bool,
+) -> Result<()> {
+    let name = if deactivated {
+        "member.deactivated"
+    } else {
+        "member.reactivated"
+    };
+    tx.record_admin(name, actor, ws, ("member", target), &[])
+}
+
 pub(crate) fn set_deactivated(
     tx: &mut Tx,
     ws: &str,
@@ -1721,6 +1731,7 @@ pub(crate) fn set_deactivated(
             super::automation::retire_bots_of(tx, None, target)?;
         }
         member_changed(tx, target)?;
+        record_deactivated(tx, Some(ws), actor, target, deactivated)?;
     }
     ops::member(tx.conn, ws, target)?.ok_or_else(|| StoreError::NotFound("member".into()))
 }
@@ -1920,12 +1931,19 @@ impl SqliteStorage {
         actor: &str,
         id: &str,
         user: &str,
+        admin_ok: bool,
     ) -> Result<Committed<UserGroup>> {
-        self.write(|t| remove_user_group_member(t, ws, actor, id, user))
+        self.write(|t| remove_user_group_member(t, ws, actor, id, user, admin_ok))
     }
 
-    pub fn delete_user_group(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
-        self.write(|t| delete_user_group(t, ws, actor, id))
+    pub fn delete_user_group(
+        &self,
+        ws: &str,
+        actor: &str,
+        id: &str,
+        admin_ok: bool,
+    ) -> Result<Committed<()>> {
+        self.write(|t| delete_user_group(t, ws, actor, id, admin_ok))
     }
 
     pub fn set_deactivated(

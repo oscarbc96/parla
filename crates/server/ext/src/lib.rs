@@ -17,8 +17,15 @@ pub mod media;
 pub mod policy;
 pub mod presence;
 pub mod push;
+pub mod redirect;
 pub mod router;
 
+mod actions;
+
+pub use actions::{
+    ActionCursor, ActionError, ActionLog, ActionPage, ActionRecord, Actor, NewAction, Outcome,
+    Target,
+};
 pub use auth::{Authenticator, SignIn};
 pub use blob::{ArchiveWriter, BlobBody, BlobError, BlobPut, BlobRead, BlobStore, HEAD_BYTES};
 pub use bus::{Bus, BusSink};
@@ -33,6 +40,10 @@ pub use media::{
 pub use policy::{PolicyContext, PolicyProvider, RolePolicies};
 pub use presence::{PresenceSink, PresenceSource};
 pub use push::{NoPush, PushError, PushOutcome, PushRequest, PushSender};
+pub use redirect::{
+    AccountError, NewAccount, PendingSignIn, RedirectSignIn, RedirectStart, RedirectTo,
+    SignInServer, StartFailed,
+};
 pub use router::{ExtRequest, RouterExt};
 
 use std::future::Future;

@@ -17,6 +17,7 @@ mod avatar;
 mod badge;
 mod call_bar;
 mod call_motion;
+mod call_pill;
 mod catch_up;
 mod channel_admin;
 mod channel_details;

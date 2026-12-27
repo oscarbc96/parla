@@ -463,7 +463,9 @@ impl SettingsView {
             .debug_selector(|| "settings-keymap-search".into())
             .flex()
             .flex_1()
-            .min_w(metrics::LAYOUT_FIELD_MD)
+            // Wide enough for the placeholder and the count on one line; the
+            // filters wrap below it in a narrow window.
+            .min_w(metrics::LAYOUT_SETTINGS_SEARCH_WIDTH)
             .items_center()
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
@@ -546,6 +548,9 @@ impl SettingsView {
             .child(filters)
             .child(search_by_keys);
 
+        // Below the window's default width the columns do not fit: the
+        // context moves under its action, so it is never cut.
+        let compact = window.viewport_size().width < metrics::LAYOUT_WINDOW_SETTINGS_WIDTH;
         let cell_head = |label: String| {
             div()
                 .text_size(metrics::FONT_SIZE_2XS)
@@ -573,16 +578,17 @@ impl SettingsView {
                     .min_w(metrics::LAYOUT_FIELD_XS)
                     .overflow_hidden(),
             )
-            .child(
+            .children((!compact).then(|| {
                 cell_head(t!(l, "settings-keymap-col-context").into_owned())
+                    .debug_selector(|| "settings-keymap-col-context".into())
                     .w(metrics::LAYOUT_FIELD_XS)
                     .min_w_0()
                     .overflow_hidden()
                     // A narrow window truncates the label instead of
                     // breaking it inside a word.
                     .whitespace_nowrap()
-                    .text_ellipsis(),
-            )
+                    .text_ellipsis()
+            }))
             .child(
                 cell_head(t!(l, "settings-keymap-col-source").into_owned())
                     .w(metrics::LAYOUT_FIELD_XS)
@@ -752,6 +758,23 @@ impl SettingsView {
                 actions_cell = actions_cell
                     .child(self.wire(reset, cx, move |v, _, cx| v.reset_row(row.clone(), cx)));
             }
+            let context = div()
+                .font_family(code_font.clone())
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .child(context_label(l, r.context.as_deref()));
+            let (context_under, context_column) = if compact {
+                let context = context.debug_selector(|| "settings-keymap-context-under".into());
+                (Some(context), None)
+            } else {
+                let context = context
+                    .w(metrics::LAYOUT_FIELD_XS)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis();
+                (None, Some(context))
+            };
             let line = div()
                 .flex()
                 .items_center()
@@ -768,7 +791,8 @@ impl SettingsView {
                         .flex_1()
                         .min_w(metrics::LAYOUT_FIELD_XS)
                         .py(metrics::SPACE_3)
-                        .child(title(r)),
+                        .child(title(r))
+                        .children(context_under),
                 )
                 .child(
                     div()
@@ -777,18 +801,7 @@ impl SettingsView {
                         .overflow_hidden()
                         .child(shortcut_cell),
                 )
-                .child(
-                    div()
-                        .w(metrics::LAYOUT_FIELD_XS)
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .font_family(code_font.clone())
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .text_color(colors.text_muted)
-                        .child(context_label(l, r.context.as_deref())),
-                )
+                .children(context_column)
                 .child(
                     div()
                         .w(metrics::LAYOUT_FIELD_XS)

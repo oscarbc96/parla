@@ -16,7 +16,7 @@ const isSegment = (part: string | undefined): part is string =>
  * The search index key of a docs page, `<section>-<segment>` (`desktop-next`,
  * `server-v0.1`), or `null` for pages served at their default URL and pages
  * outside the docs. `base` is the site base path without a trailing slash
- * (`/parla`); `prefixes` are the URL prefixes of the sections other than
+ * (empty at the root); `prefixes` are the URL prefixes of the sections other than
  * Desktop (`server`, `protocol`, ...).
  */
 export function searchSegment(

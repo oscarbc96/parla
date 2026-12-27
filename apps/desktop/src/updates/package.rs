@@ -27,17 +27,6 @@ pub use app_core::release::DOWNLOAD_PREFIX;
 /// as an app update.
 pub const DESKTOP_TAG_PREFIX: &str = "desktop-v";
 
-/// The app's release tag prefix before `desktop-v` (`client-v0.0.8`), still
-/// accepted as an update. Releases tagged `v0.0.7` and older are not.
-pub const LEGACY_TAG_PREFIX: &str = "client-v";
-
-/// `tag` without its app release prefix (`desktop-v` or `client-v`).
-pub fn strip_tag_prefix(tag: &str) -> Option<&str> {
-    [DESKTOP_TAG_PREFIX, LEGACY_TAG_PREFIX]
-        .into_iter()
-        .find_map(|prefix| tag.strip_prefix(prefix))
-}
-
 /// The release tag of app `version`.
 pub fn desktop_tag(version: &semver::Version) -> String {
     format!("{DESKTOP_TAG_PREFIX}{version}")
@@ -45,7 +34,7 @@ pub fn desktop_tag(version: &semver::Version) -> String {
 
 /// The app version an app release tag names; `None` for any other tag.
 pub fn desktop_tag_version(tag: &str) -> Option<semver::Version> {
-    semver::Version::parse(strip_tag_prefix(tag)?).ok()
+    semver::Version::parse(tag.strip_prefix(DESKTOP_TAG_PREFIX)?).ok()
 }
 
 /// Where `file` is published in the release of app `app_version`.

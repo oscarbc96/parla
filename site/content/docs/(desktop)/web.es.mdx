@@ -14,10 +14,25 @@ Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
 ejemplo `https://chat.example.org/app/`. También funciona tras un proxy
 inverso que sirva el servidor bajo una ruta como `/parla/`. Claro u oscuro
 sigue al navegador.
+Mientras la app carga, la página usa los colores de fondo, texto y acento del último tema que mostró en este navegador; la primera visita usa el tema incluido. Si el tema sigue al sistema y el navegador ha cambiado entre claro y oscuro desde entonces, se muestra el tema incluido.
 
 Si el navegador no tiene ni WebGPU ni WebGL2, o la página se abrió con `http`
 desde otro ordenador (los navegadores solo permiten WebGPU en páginas seguras),
 la página lo indica en lugar de cargar.
+
+Si el servidor se actualiza con una pestaña abierta, Parla lo detecta cuando
+vuelve la conexión y ofrece **Recargar** en un aviso. Hasta que recargues, la
+pestaña sigue ejecutando la versión anterior. **Recargar** guarda primero lo que
+hay escrito en la caja de mensajes de la conversación abierta, y no recarga si
+no puede. Un borrador o un mensaje sin enviar que no se pudo guardar antes
+cuenta como texto sin enviar: los borradores se intentan guardar otra vez. Si guardar tarda más de unos
+segundos, Parla avisa igual. Una
+recarga no conserva ese texto, una respuesta sin enviar en un hilo, un mensaje
+que estás editando ni los archivos adjuntados: Parla lo avisa y ofrece
+**Recargar igualmente** o **Seguir aquí**. En una ventana que no guarda nada en
+el dispositivo, lo mismo vale para cualquier mensaje sin enviar. No se ofrece
+recargar mientras entras o estás en una llamada; el aviso llega cuando termina.
+Recargar con el botón del navegador se salta todo esto.
 
 ## Inicia sesión
 
@@ -26,6 +41,8 @@ vuelve a `/app/callback/`. Nada de lo que escribes allí llega a la app. El
 navegador guarda la sesión solo en esta pestaña: al cerrarla sales de ella, y
 al recargar sigues dentro. **Cerrar sesión** revoca la sesión en el servidor.
 Si la página no la sirve tu servidor, escribe antes su dirección.
+Si las páginas de acceso están en otro host que esa dirección, la app muestra el
+host y solo sale de la página cuando eliges **Continuar**.
 
 Si al recargar no se puede conectar con el servidor, la página lo dice y ofrece
 **Reintentar**; tu sesión sigue en la pestaña. Cuando el servidor termina la
@@ -150,7 +167,7 @@ API de micrófono o WebAssembly), Parla abre en una pestaña nueva la página de
 llamada del propio proveedor si la tiene. Si no la tiene, la barra de llamada
 dice que no se pudo iniciar. Si el navegador rechaza el micrófono o la cámara,
 ese queda apagado y la llamada sigue. Administradores del servidor: mira
-[Llamadas](/parla/docs/server/calls/) para los orígenes que debe alcanzar un
+[Llamadas](/docs/server/calls/) para los orígenes que debe alcanzar un
 navegador.
 
 ### Seminarios web y enlaces de invitado
@@ -173,6 +190,8 @@ copiado. Sigue diciendo copiado hasta que termina la llamada, y puedes elegir el
 botón otra vez para copiar de nuevo. Si el servidor lo rechaza, la llamada
 sigue. Sin seminarios web
 en el servidor no aparece Iniciar un seminario web.
+
+La página de invitado usa los colores de Parla Light o Parla Dark, según el navegador del invitado, igual que las páginas de inicio de sesión del servidor. La persona que administra el servidor no puede cambiarlos. La llamada en sí siempre es oscura.
 
 ## En este dispositivo
 

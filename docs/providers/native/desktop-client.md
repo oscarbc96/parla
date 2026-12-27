@@ -230,9 +230,6 @@ webinar: hosts and panelists on a stage, attendees in an audience.
   An attendee's leaf stays while the attendee list names them; one it no
   longer names goes half a second after that list, if the person is not on
   the stage by then. Nobody's status lists the audience.
-- `mise run server:webinar-e2e` checks it against a real server: a host, a
-  panelist and three attendees (no guest: the guest page has its own smoke
-  test), PASS or FAIL per step.
 
 ## Transport seams (desktop and browser)
 
@@ -276,11 +273,24 @@ exists but is not wired into them yet; that lands with the web app (phase 1.3).
 
 ## Not done
 
-Choosing among several workspaces of one server, showing the issuer's host
-before the browser opens when it differs from the typed address, and revoking
-the device at the server on sign-out.
+Choosing among several workspaces of one server, and revoking the device at the
+server on sign-out.
+
+When the sign-in page (the metadata's `authorization_endpoint`) is on another
+host than the typed address, `run` ends with `SignInResult::ConfirmHost` on
+desktop and web: nothing opens until the person continues, and the desktop
+opens its loopback listener only then. The issuer's own host does not count.
+Hosts are compared and shown as the URL parser gives them (lower case,
+punycode), without scheme, port or path (`auth::other_host`). iOS and Android
+do not ask yet: `crates/mobile/ffi` continues by itself (PAR-380).
 
 ## Calls media (video)
+
+> Status: most of this section describes code that is not in this tree. There
+> is no relay call, no VP9 or libvpx decoder (`vpx.rs`, `mise run
+> deps:libvpx`), no videocall-rs crate and no `video` feature. The video
+> pipeline in `crates/desktop/calls/src/video` is H.264, with camera and
+> screen capture, and is not connected to the relay.
 
 The native huddle video pipeline (server spec stage C-5) lives in
 `crates/desktop/calls/src/video`; the relay call that carries it (stage C-5c, below) is

@@ -10,9 +10,10 @@ use serde_json::{Value, json};
 
 use super::clock::new_id;
 use super::error::{Result, StoreError};
+use super::kept::message_updated;
 use super::ops::{self, Tx, i, u};
 use super::sqlite::SqliteStorage;
-use super::types::{Audience, Committed, Perms};
+use super::types::{Committed, Perms};
 
 pub const KIND_POLL_CLOSE: &str = "poll_close";
 const MAX_YEAR_US: u64 = 366 * 86_400 * 1_000_000;
@@ -32,16 +33,6 @@ pub struct NewPoll {
 
 fn job_key(id: &str) -> String {
     format!("poll:{id}")
-}
-
-fn updated(tx: &mut Tx, ws: &str, conv: &str, ts: u64) -> Result<()> {
-    tx.emit(
-        ws,
-        Some(conv),
-        Audience::Conversation,
-        "message_updated",
-        json!({ "conversation": conv, "ts": ts }),
-    )
 }
 
 struct PollRow {
@@ -175,7 +166,7 @@ fn close(tx: &mut Tx, ws: &str, conv: &str, ts: u64, p: &PollRow) -> Result<()> 
         params![p.id, i(tx.now)],
     )?;
     super::jobs::disarm(tx.conn, &job_key(&p.id))?;
-    updated(tx, ws, conv, ts)
+    message_updated(tx, ws, conv, ts)
 }
 
 impl SqliteStorage {
@@ -293,7 +284,7 @@ impl SqliteStorage {
                     params![p.id, user, o],
                 )?;
             }
-            updated(t, ws, conv, ts)?;
+            message_updated(t, ws, conv, ts)?;
             ops::get_message(t.conn, ws, user, conv, ts)
         })
     }

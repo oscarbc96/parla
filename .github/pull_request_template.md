@@ -114,7 +114,7 @@ Otherwise `N/A: <reason>`.
 - [ ] No tokens, cookies, real IDs, real names or unredacted captures
 - [ ] Core stays provider-agnostic (no provider names or types outside `crates/providers/` and the `parla` registry)
 - [ ] No employer, its products or internal tools named anywhere (code, docs, commits, this PR)
-- [ ] No Slack branding, logos, colours, icons, fonts, sounds or screenshots
+- [ ] No Slack branding, colours, icons, fonts, sounds or screenshots; a provider logo only inside its own crate, to identify it
 
 ## Breaking changes and migrations
 

@@ -26,7 +26,7 @@ UUIDv7.)
 - Dins d'una conversa, `ts` és únic, i per als missatges publicats a través
   d'aquest protocol és estrictament creixent en ordre de confirmació: el
   servidor assigna `ts = max(now, last_ts + 1)` mentre té el bloqueig
-  d'escriptura de l'espai de treball ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` és la identitat d'un missatge i l'única
+  d'escriptura de l'espai de treball ([§10.2](/ca/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` és la identitat d'un missatge i l'única
   manera d'adreçar-ne un. Un fil s'adreça pel `ts` de la seva arrel.
 - Els microsegons s'utilitzen perquè l'historial importat conservi les seves
   marques de temps originals i perquè el valor s'assigni sense pèrdua a la
@@ -92,7 +92,7 @@ llengua d'`Accept-Language` quan el servidor la té. Codis principals:
 | HTTP | Codi                                                | Significat                                                                 |
 | ---- | --------------------------------------------------- | -------------------------------------------------------------------------- |
 | 400  | `invalid_request`                                   | Mal format o validació fallida; `detail.field` l'identifica                |
-| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/ca/docs/protocol/authentication/#failure)                    |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/ca/docs/protocol/authentication/#failure)                          |
 | 403  | `forbidden`                                         | El rol o la política ho prohibeix; `detail.policy` POT nomenar la política |
 | 403  | `not_member`                                        | No és a la conversa ni a l'espai de treball                                |
 | 404  | `not_found`                                         | També es retorna en lloc de 403 quan l'existència mateixa és privada       |
@@ -104,7 +104,7 @@ llengua d'`Accept-Language` quan el servidor la té. Codis principals:
 | 429  | `rate_limited`                                      | Amb `Retry-After` en segons                                                |
 | 5xx  | `server_error`, `unavailable`                       | Reintenteu amb retrocés                                                    |
 
-Les extensions fan servir els seus propis codis amb el seu nom com a prefix ([§13](/parla/ca/docs/protocol/extensions/)).
+Les extensions fan servir els seus propis codis amb el seu nom com a prefix ([§13](/ca/docs/protocol/extensions/)).
 
 ## 6.5 Idempotència [#idempotency]
 
@@ -122,7 +122,7 @@ l'historial recent abans de tornar a enviar.
 
 Els punts finals de llista accepten `limit` i un `cursor` opac, i retornen
 `{ "items": [...], "next_cursor": "..." | null }`. L'historial de missatges és
-l'excepció: pagina per `ts` ([§8.1](/parla/ca/docs/protocol/conversations-and-messages/#history)) perquè el client omple els buits per temps.
+l'excepció: pagina per `ts` ([§8.1](/ca/docs/protocol/conversations-and-messages/#history)) perquè el client omple els buits per temps.
 
 ## 6.7 Límits de freqüència [#rate-limits]
 
