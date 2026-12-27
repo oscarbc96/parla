@@ -1282,3 +1282,135 @@ fn a_snapshot_older_than_a_live_post_keeps_it_unread() {
     assert!(!c.unread);
     assert_eq!(c.mentions, 0);
 }
+
+/// A bootstrap as the provider built it before any live post of these tests.
+fn boot(s: &mut WorkspaceState, convs: Vec<domain::Conversation>) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::Bootstrapped(Bootstrap {
+            self_user: uid("me"),
+            workspace_name: Arc::from("W"),
+            conversations: convs,
+            members: vec![],
+        }),
+    )
+}
+
+/// Channel `c1`, read up to 5, with nothing newer.
+fn read_to_five() -> domain::Conversation {
+    let mut c = conv("c1", "general");
+    c.last_read = Some(ts("5.000000"));
+    c.latest = Some(ts("5.000000"));
+    c
+}
+
+/// The row of `c1` the effects store last.
+fn stored_row(fx: &[Effect]) -> domain::Conversation {
+    fx.iter()
+        .rev()
+        .find_map(|e| match e {
+            Effect::Persist(domain::PersistOp::Conversations(rows)) => {
+                rows.iter().find(|c| c.id == cid("c1")).cloned()
+            }
+            _ => None,
+        })
+        .expect("stored row")
+}
+
+fn assert_unread_at_nine(s: &WorkspaceState, fx: &[Effect]) {
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(fx)] {
+        assert!(c.unread);
+        assert_eq!(c.mentions, 1);
+        assert_eq!(c.latest, Some(ts("9.000000")));
+        assert_eq!(c.last_read, Some(ts("5.000000")));
+    }
+}
+
+fn mention_at_nine() -> Message {
+    mentioning(msg("c1", "9.000000", "yo"), Mention::User(uid("me")))
+}
+
+/// Starting: the sidebar is painted from the cache, the self user is not known
+/// until the bootstrap answers, and a message arrives in between.
+#[test]
+fn a_bootstrap_older_than_a_live_post_keeps_it_unread_at_start() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![read_to_five()],
+            members: vec![],
+            conversation: None,
+            messages: vec![],
+        },
+    );
+    post(&mut s, mention_at_nine());
+    let fx = boot(&mut s, vec![read_to_five()]);
+    assert_unread_at_nine(&s, &fx);
+}
+
+/// A later bootstrap (retry, cleared cache) with the self user known.
+#[test]
+fn a_bootstrap_older_than_a_live_post_keeps_it_unread() {
+    let mut s = state_with(vec![read_to_five()]);
+    post(&mut s, mention_at_nine());
+    let fx = boot(&mut s, vec![read_to_five()]);
+    assert_unread_at_nine(&s, &fx);
+}
+
+#[test]
+fn a_bootstrap_whose_marker_covers_a_live_post_marks_it_read() {
+    let mut s = state_with(vec![read_to_five()]);
+    post(&mut s, mention_at_nine());
+    let mut answer = read_to_five();
+    answer.last_read = Some(ts("9.000000"));
+    let fx = boot(&mut s, vec![answer]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(!c.unread);
+        assert_eq!(c.mentions, 0);
+        assert_eq!(c.latest, Some(ts("9.000000")));
+    }
+}
+
+#[test]
+fn the_other_fields_of_an_older_bootstrap_still_win() {
+    let mut s = state_with(vec![read_to_five()]);
+    post(&mut s, mention_at_nine());
+    let mut answer = read_to_five();
+    answer.name = Arc::from("renamed");
+    answer.topic = Arc::from("new topic");
+    answer.is_member = false;
+    let fx = boot(&mut s, vec![answer]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert_eq!(&*c.name, "renamed");
+        assert_eq!(&*c.topic, "new topic");
+        assert!(!c.is_member);
+        assert!(c.unread);
+    }
+}
+
+/// A cached unread conversation whose latest message was deleted while the app
+/// was closed: the bootstrap is behind its `latest`, so it stays unread until a
+/// marker reaches that. Opening it marks it read up to there.
+#[test]
+fn opening_clears_a_cached_unread_whose_latest_was_deleted() {
+    let mut cached = read_to_five();
+    cached.latest = Some(ts("9.000000"));
+    cached.unread = true;
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![cached],
+            members: vec![],
+            conversation: None,
+            messages: vec![],
+        },
+    );
+    boot(&mut s, vec![read_to_five()]);
+    assert!(s.conversations[&cid("c1")].unread);
+    reduce(&mut s, Input::Open(cid("c1")));
+    let fx = focus(&mut s, Some("c1"), true, true);
+    assert_eq!(mark_reads(&fx), ["9.000000"]);
+    assert!(!s.conversations[&cid("c1")].unread);
+}
