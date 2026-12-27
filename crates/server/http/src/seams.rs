@@ -13,6 +13,7 @@
 //! | `TokenValidator` | `AppState::tokens` | [`crate::auth::Validator`] |
 //! | `Bus` | `AppState::bus` | [`crate::realtime::LocalBus`] |
 //! | `Authenticator` | `Seams::authenticator` | [`PasswordAuthenticator`] |
+//! | `RedirectSignIn` | `Seams::redirect_sign_ins` | none |
 //! | `PolicyProvider` | `Seams::policy` | `RolePolicies` |
 //! | `MessageHook` | `Seams::hooks` | none |
 //! | `EventObserver` | `Seams::observers` | none (the structured log stays) |
@@ -37,8 +38,8 @@ use axum::response::{IntoResponse, Response};
 use parla_server_ext::{
     Authenticator, BlobStore, ConversationHome, EventObserver, ExtRequest, HookContext,
     JobSchedule, JobSource, KeyProvider, MediaServer, MessageChange, MessageHook, NoKeys, NoMedia,
-    ObservedEvent, OrgContext, PolicyContext, PolicyProvider, PresenceSource, RolePolicies,
-    RouterExt, SignIn, TokenValidator,
+    ObservedEvent, OrgContext, PolicyContext, PolicyProvider, PresenceSource, RedirectSignIn,
+    RolePolicies, RouterExt, SignIn, TokenValidator,
 };
 use protocol::{EditMessage, ExtensionInfo, Message, Policies, PostMessage};
 use tokio::net::TcpListener;
@@ -122,6 +123,7 @@ pub struct SeamParts {
     pub parts: Parts,
     pub conversation_home: Option<Arc<dyn ConversationHome<dyn Storage>>>,
     pub authenticator: Option<Arc<dyn Authenticator<dyn Storage>>>,
+    pub redirect_sign_ins: Vec<Arc<dyn RedirectSignIn<dyn Storage>>>,
     pub policy: Option<Arc<dyn PolicyProvider>>,
     pub hooks: Vec<Arc<dyn MessageHook>>,
     pub observers: Vec<Arc<dyn EventObserver>>,
@@ -138,6 +140,7 @@ pub struct Seams {
     pub parts: Parts,
     pub conversation_home: Arc<dyn ConversationHome<dyn Storage>>,
     pub authenticator: Arc<dyn Authenticator<dyn Storage>>,
+    pub redirect_sign_ins: Vec<Arc<dyn RedirectSignIn<dyn Storage>>>,
     pub policy: Arc<dyn PolicyProvider>,
     pub hooks: Vec<Arc<dyn MessageHook>>,
     pub observers: Arc<Vec<Arc<dyn EventObserver>>>,
@@ -177,6 +180,7 @@ impl Seams {
             authenticator: parts
                 .authenticator
                 .unwrap_or_else(|| Arc::new(PasswordAuthenticator::new(auth.clone()))),
+            redirect_sign_ins: parts.redirect_sign_ins,
             policy: parts.policy.unwrap_or_else(|| Arc::new(RolePolicies)),
             hooks: parts.hooks,
             observers: Arc::new(parts.observers),
@@ -873,6 +877,13 @@ impl ServerBuilder {
 
     pub fn authenticator(mut self, a: Arc<dyn Authenticator<dyn Storage>>) -> Self {
         self.parts.authenticator = Some(a);
+        self
+    }
+
+    /// Adds a sign-in method that redirects the browser (buttons show in the
+    /// order added). Its callback is a public [`Self::router_ext`].
+    pub fn redirect_sign_in(mut self, r: Arc<dyn RedirectSignIn<dyn Storage>>) -> Self {
+        self.parts.redirect_sign_ins.push(r);
         self
     }
 
