@@ -11,7 +11,7 @@ use common::new_user;
 use serde_json::json;
 use server_http::Config;
 use server_http::auth::CapturingMailer;
-use server_http::store::ManualClock;
+use server_http::store::{ManualClock, sql};
 use std::sync::Arc;
 
 /// Failures an address has in these tests.
@@ -447,4 +447,76 @@ async fn refused_setup_forms_keep_counting() {
         assert_eq!(b.post("/setup", &fields).await.status, 400, "form {n}");
     }
     assert_eq!(b.post("/setup", &fields).await.status, 429);
+}
+
+/// Asks for the code of a sign-up and sends the form with it; the answer.
+async fn sign_up(srv: &TestServer, mailer: &CapturingMailer, n: u32, handle: &str) -> u16 {
+    let mut b = Browser::new(srv);
+    let csrf = b.get("/signup").await.csrf();
+    let email = format!("walk{n}@example.org");
+    let mut fields = vec![("csrf", &*csrf), ("email", &*email)];
+    assert_eq!(b.post("/signup", &fields).await.status, 200);
+    let mail = the_mail(mailer);
+    let code = mail
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|w| w.len() == 6)
+        .unwrap();
+    fields.extend([
+        ("handle", handle),
+        ("password", GOOD_PASSWORD),
+        ("code", code),
+    ]);
+    b.post("/signup", &fields).await.status
+}
+
+/// Like an invite form: a right code does not pay for a look at which handles
+/// are taken.
+#[tokio::test]
+async fn refused_sign_up_forms_with_a_right_code_keep_counting() {
+    let (_clk, srv, _) = signed_in().await;
+    let open = sql(&*srv.storage()).set_auth_setting("signup", "open");
+    open.unwrap();
+    let mailer = srv.mailer();
+    // The request for the code counts, and so does the form.
+    for n in 0..2 {
+        assert_eq!(sign_up(&srv, &mailer, n, "bob").await, 409, "form {n}");
+    }
+    assert_eq!(guess(&srv, 0).await, 429);
+}
+
+#[tokio::test]
+async fn sign_up_forms_that_make_an_account_do_not_count() {
+    let (_clk, srv, _) = signed_in().await;
+    let open = sql(&*srv.storage()).set_auth_setting("signup", "open");
+    open.unwrap();
+    let mailer = srv.mailer();
+    // Only the requests for the codes do.
+    for n in 0..FREE {
+        let who = format!("walker{n}");
+        assert_eq!(sign_up(&srv, &mailer, n, &who).await, 200, "{who}");
+    }
+    assert_eq!(guess(&srv, 0).await, 401);
+    assert_eq!(guess(&srv, 1).await, 429);
+}
+
+/// A sign-in with an emailed code is a success too: it does not make what
+/// others left unanswered count for longer.
+#[tokio::test]
+async fn code_sign_ins_do_not_keep_unanswered_attempts() {
+    let (clk, srv, _) = signed_in().await;
+    let mailer = codes_by_mail(&srv).await;
+    let a = Client::new(&srv.base, "tok-alice").await;
+    let token = invite_token(&a, json!({ "role": "member" })).await;
+    for n in 0..FREE - 1 {
+        assert_eq!(accept(&srv, &token, "bob").await, 409, "form {n}");
+    }
+    for n in 0..5 {
+        srv.advance(&clk, 60);
+        let answers = code_sign_in(&srv, &mailer, "alice@example.org").await;
+        assert_eq!(answers, (200, 303), "sign-in {n}");
+    }
+    for n in 0..=FREE {
+        assert_eq!(guess(&srv, n).await, 401, "guess {n}");
+    }
+    assert_eq!(guess(&srv, 9).await, 429);
 }

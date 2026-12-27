@@ -496,3 +496,90 @@ fn tokens_that_expire_together_are_each_reported_once_across_batches() {
         assert!(seen.values().all(|n| *n == 1));
     }
 }
+
+/// An attempt far from any lock-out.
+fn one_of_many(s: &SqliteStorage, now: u64) -> Vec<ThrottleHold> {
+    let c = s.throttle_reserve(&LIMITS, &[(ADDR.to_owned(), 30)], now);
+    c.unwrap().value.unwrap()
+}
+
+/// Every order in which three attempts can end.
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+/// Nobody answered the first attempt. It counts for two minutes, whatever
+/// succeeds in that time and however those attempts overlap.
+#[test]
+fn successes_do_not_make_an_unanswered_attempt_count_for_longer() {
+    let start = 1_000 * SEC;
+    for db in backends() {
+        let s = db.open(true);
+        for order in &ORDERS {
+            s.throttle_succeed(ADDR).unwrap();
+            let _unanswered = one_of_many(&s, start);
+            // Two start at the same moment.
+            let held = [100, 100, 101].map(|at| one_of_many(&s, start + at * SEC));
+            for (i, h) in order.iter().enumerate() {
+                let now = start + (102 + i as u64) * SEC;
+                s.throttle_settle(&held[*h], &[], now).unwrap();
+            }
+            let early = one_of_many(&s, start + 119 * SEC);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 2, "{order:?}");
+            s.throttle_settle(&early, &[], start + 119 * SEC).unwrap();
+            let _late = one_of_many(&s, start + 120 * SEC);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1, "{order:?}");
+        }
+    }
+}
+
+/// The same successes let nothing go early that is still being checked.
+#[test]
+fn a_guess_being_checked_counts_whatever_succeeds_around_it() {
+    let start = 1_000 * SEC;
+    for db in backends() {
+        let s = db.open(true);
+        for order in &ORDERS {
+            s.throttle_succeed(ADDR).unwrap();
+            let _unanswered = one_of_many(&s, start);
+            let before = one_of_many(&s, start + 99 * SEC);
+            let _guess = one_of_many(&s, start + 100 * SEC);
+            let after = [101, 102].map(|at| one_of_many(&s, start + at * SEC));
+            let held = [&before, &after[0], &after[1]];
+            for h in order {
+                s.throttle_settle(held[*h], &[], start + 103 * SEC).unwrap();
+            }
+            // The unanswered one is two minutes old, the guess is not.
+            let now = start + 219 * SEC;
+            let next = one_of_many(&s, now);
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 3, "{order:?}");
+            s.throttle_settle(&next, &[], now).unwrap();
+            // It was wrong: that is a failure, and those do not lapse.
+            s.throttle_fail(&LIMITS, ADDR, now, 30).unwrap();
+            let next = one_of_many(&s, start + 400 * SEC);
+            s.throttle_settle(&next, &[], start + 400 * SEC).unwrap();
+            assert_eq!(s.throttle_fails(ADDR).unwrap(), 1, "{order:?}");
+        }
+    }
+}
+
+#[test]
+fn an_attempt_taken_back_makes_no_other_count_for_longer() {
+    for db in backends() {
+        let s = db.open(true);
+        let start = 1_000 * SEC;
+        let _unanswered = one_of_many(&s, start);
+        for h in one_of_many(&s, start + 100 * SEC) {
+            s.throttle_keep_attempt("one", &h, start + 100 * SEC, LATE)
+                .unwrap();
+        }
+        s.throttle_take_back("one", start + 110 * SEC).unwrap();
+        let _late = one_of_many(&s, start + 120 * SEC);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+    }
+}

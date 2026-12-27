@@ -896,3 +896,24 @@ async fn round_trips_that_sign_in_do_not_count() {
     assert_eq!(guessed(&srv).await, 401);
     assert_eq!(guessed(&srv).await, 429);
 }
+
+/// A busy address: somebody's app refreshes its session every minute.
+#[tokio::test]
+async fn successes_do_not_keep_unfinished_starts() {
+    let (srv, clk, _) = counted().await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let mut s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    for _ in 0..FREE {
+        left(&srv, "door").await;
+    }
+    for n in 0..5 {
+        srv.advance(&clk, 60);
+        let r = refresh(&srv, &s.refresh).await;
+        assert_eq!(r.status, 200, "refresh {n}");
+        s = Signed::from(&r);
+    }
+    for _ in 0..=FREE {
+        assert_eq!(guessed(&srv).await, 401, "every free failure is there");
+    }
+    assert_eq!(guessed(&srv).await, 429);
+}
