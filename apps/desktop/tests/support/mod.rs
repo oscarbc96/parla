@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod call_fake;
+pub mod fonts;
 pub mod mcp_env;
 pub mod plugin_index;
 

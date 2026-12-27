@@ -77,12 +77,12 @@ impl ProviderFactory for LateFactory {
     }
 }
 
-struct FakeSignIn {
-    key: WorkspaceKey,
-    signed_in: Arc<AtomicBool>,
-    expired: Arc<AtomicBool>,
-    runs: Rc<RefCell<u32>>,
-    outs: Rc<RefCell<Vec<WorkspaceKey>>>,
+pub(crate) struct FakeSignIn {
+    pub(crate) key: WorkspaceKey,
+    pub(crate) signed_in: Arc<AtomicBool>,
+    pub(crate) expired: Arc<AtomicBool>,
+    pub(crate) runs: Rc<RefCell<u32>>,
+    pub(crate) outs: Rc<RefCell<Vec<WorkspaceKey>>>,
 }
 
 impl SignIn for FakeSignIn {

@@ -16,6 +16,8 @@ use futures::future::{BoxFuture, ready};
 use gpui::{App, TestAppContext, WindowHandle};
 use parla::media_viewer::{MediaViewer, ViewerHost};
 
+use crate::window_fonts::CHOSEN_UI;
+
 fn url(s: &str) -> RemoteUrl {
     RemoteUrl(Arc::from(s))
 }
@@ -68,8 +70,10 @@ impl ViewerHost for Host {
 
 fn open(cx: &mut TestAppContext, host: Host) -> WindowHandle<MediaViewer> {
     cx.update(|cx| {
-        themes::init_default(cx);
-        components::init(cx);
+        if !cx.has_global::<settings::SettingsStore>() {
+            themes::init_default(cx);
+            components::init(cx);
+        }
     });
     let items: Vec<ViewerItem> = ["A", "B", "C"]
         .iter()
@@ -754,4 +758,15 @@ fn the_viewer_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
     });
     let header = vcx.debug_bounds("media-viewer-header").expect("header");
     assert_eq!(header.size.height, gpui::px(62.0));
+}
+
+#[test]
+fn the_viewer_draws_text_in_the_chosen_ui_font() {
+    let (mut cx, fonts) = crate::support::fonts::app();
+    let dir = crate::window_fonts::init(&mut cx, CHOSEN_UI);
+    fonts.forget();
+    let _w = open(&mut cx, Host::default());
+    crate::support::fonts::draw(&mut cx);
+    fonts.assert_chosen();
+    drop(dir);
 }

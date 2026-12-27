@@ -2190,3 +2190,34 @@ async fn the_call_window_loads_pictures_through_the_calls_workspace(cx: &mut Tes
         assert_eq!(caches.workspace_for(Some(window)), Some(&active));
     });
 }
+
+/// Joins a call in an app with the chosen UI font, then opens a window with
+/// `open` and reads the fonts of its text.
+fn call_window_draws_the_chosen_font(open: fn(&mut gpui::App)) {
+    let (mut cx, fonts) = crate::support::fonts::app();
+    let r = setup(&mut cx);
+    std::fs::write(
+        r._dir.path().join("settings.json"),
+        format!(
+            r#"{{ "calls": {{ "join_with": "native" }}, {} }}"#,
+            crate::window_fonts::CHOSEN_UI
+        ),
+    )
+    .unwrap();
+    cx.update(|cx| parla::handle_change(cx, settings::ChangedFile::Settings));
+    join(&r, &mut cx);
+    fonts.forget();
+    cx.update(open);
+    crate::support::fonts::draw(&mut cx);
+    fonts.assert_chosen();
+}
+
+#[test]
+fn the_call_window_draws_text_in_the_chosen_ui_font() {
+    call_window_draws_the_chosen_font(CallManager::show_window);
+}
+
+#[test]
+fn the_mini_call_window_draws_text_in_the_chosen_ui_font() {
+    call_window_draws_the_chosen_font(CallManager::show_mini_window);
+}
