@@ -4946,6 +4946,30 @@ fn thread_open() -> Scenario {
     s
 }
 
+/// A thread open beside the channel, whose root carries a wide picture: the
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
+fn thread_file_preview() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The header alone.");
+    let mut picture = file("F1", "header.png", "image/png", 52_000, FileKind::Image);
+    picture.thumbs = Arc::from([domain::Rendition {
+        url: domain::RemoteUrl(Arc::from("https://avatars.example.test/page-720x200")),
+        width: 720,
+        height: 200,
+    }]);
+    root.files = Arc::from([picture]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_file_preview", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s.images_inline = true;
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -8212,6 +8236,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_file_preview(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
