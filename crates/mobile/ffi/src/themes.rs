@@ -275,7 +275,7 @@ impl ParlaCore {
 
 /// Where a token's colour comes from.
 #[derive(Clone, Copy)]
-enum From {
+enum Source {
     /// A key of `style`.
     Key(&'static str),
     /// A key of `style.parla`.
@@ -285,14 +285,14 @@ enum From {
     /// A token resolved earlier in the table.
     Token(&'static str),
     /// Another source with its alpha multiplied.
-    Faded(&'static From, f32),
+    Faded(&'static Source, f32),
 }
 
-use From::{Faded, Key, Parla, Syntax, Token};
+use Source::{Faded, Key, Parla, Syntax, Token};
 
 /// The mobile colour tokens and the theme keys behind each, the first one the
 /// file sets winning. The same chain as the desktop (`themes`).
-const TOKENS: &[(&str, &[From])] = &[
+const TOKENS: &[(&str, &[Source])] = &[
     ("bgApp", &[Key("background")]),
     ("bgSurface", &[Key("surface.background")]),
     ("bgRaised", &[Key("elevated_surface.background")]),
@@ -462,7 +462,7 @@ fn colors(theme: &RawTheme) -> BTreeMap<&'static str, u32> {
     out
 }
 
-fn resolve(theme: &RawTheme, done: &BTreeMap<&'static str, u32>, from: From) -> Option<u32> {
+fn resolve(theme: &RawTheme, done: &BTreeMap<&'static str, u32>, from: Source) -> Option<u32> {
     let value = match from {
         Key(key) => theme.style.get(key),
         Parla(key) => theme.style.get("parla")?.get(key),
