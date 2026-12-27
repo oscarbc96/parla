@@ -29,6 +29,8 @@ use crate::sign_in_records::{CLIENT, behind_proxy, id_of, one, records};
 
 const LABEL: &str = "Continue with Door & Co";
 const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
+/// The longest name a method may have.
+const LONGEST: &str = "a_long_way_to_the_far_door";
 /// Longer than a pending sign-in lives, shorter than the browser session.
 const TOO_LATE: u64 = 11 * 60;
 
@@ -160,10 +162,15 @@ impl RouterExt for Callback {
     }
 }
 
+/// The extension that serves the callback of `method`.
+fn extension_of(method: &str) -> String {
+    format!("org.example.{}", method.replace('_', "-"))
+}
+
 fn install(b: ServerBuilder, door: &Arc<Door>) -> ServerBuilder {
     b.redirect_sign_in(door.clone())
         .router_ext(Arc::new(Callback {
-            name: format!("org.example.{}", door.name),
+            name: extension_of(door.name),
             door: door.clone(),
         }))
 }
@@ -208,7 +215,8 @@ async fn left(srv: &TestServer, method: &str) -> (Browser, String) {
 }
 
 fn back(method: &str, state: &str, answer: &str) -> String {
-    format!("/v1/ext/org.example.{method}/callback?state={state}&{answer}")
+    let ext = extension_of(method);
+    format!("/v1/ext/{ext}/callback?state={state}&{answer}")
 }
 
 fn assert_signed_in(p: &Page) {
@@ -394,14 +402,11 @@ async fn a_new_start_replaces_the_one_before_in_the_same_browser() {
 
 #[tokio::test]
 async fn a_method_cannot_take_a_sign_in_of_another_method() {
-    let (door, gate) = (
-        Arc::new(Door::named("door")),
-        Arc::new(Door::named("gate2")),
-    );
+    let (door, gate) = (Arc::new(Door::named("door")), Arc::new(Door::named("gate")));
     let srv = TestServer::start_built(fast, |b| install(install(b, &door), &gate)).await;
     let answer = format!("user={}", user_id(&srv, "alice"));
     let (mut b, state) = left(&srv, "door").await;
-    let p = b.get(&back("gate2", &state, &answer)).await;
+    let p = b.get(&back("gate", &state, &answer)).await;
     assert_eq!(p.status, 403, "{}", p.body);
     assert_signed_in(&b.get(&back("door", &state, &answer)).await);
 }
@@ -537,6 +542,19 @@ async fn a_refused_sign_in_shows_the_sign_in_page_and_is_recorded() {
     let to = press(&mut b, &p, "door").await;
     let answer = format!("user={}", user_id(&srv, "alice"));
     assert_signed_in(&b.get(&back("door", &query_of(&to)["state"], &answer)).await);
+}
+
+#[tokio::test]
+async fn the_longest_name_reaches_the_records_unchanged() {
+    let door = Arc::new(Door::named(LONGEST));
+    let srv = TestServer::start_built(fast, |b| install(b, &door)).await;
+    let answer = format!("user={}", user_id(&srv, "alice"));
+    let (mut b, state) = left(&srv, LONGEST).await;
+    b.get(&back(LONGEST, "guess", &answer)).await;
+    assert_signed_in(&b.get(&back(LONGEST, &state, &answer)).await);
+    for action in ["sign_in.failed", "sign_in.completed"] {
+        assert_eq!(id_of(&one(&srv, action), "method"), LONGEST, "{action}");
+    }
 }
 
 #[tokio::test]
@@ -757,10 +775,7 @@ async fn a_bad_a_built_in_or_a_repeated_name_is_refused_at_start() {
         }
         b.build().map(|_| ())
     };
-    assert_eq!(
-        start(&["door", "side_door", "door2", "side_2", "o2door"]),
-        Ok(())
-    );
+    assert_eq!(start(&["door", "side_door", LONGEST]), Ok(()));
     for bad in [
         "",
         "Door",
@@ -770,6 +785,10 @@ async fn a_bad_a_built_in_or_a_repeated_name_is_refused_at_start() {
         "side__door",
         "2door",
         "2_door",
+        // The records take no digits in a word.
+        "door2",
+        "side_2",
+        "o2door",
         "a_name_that_is_far_too_long",
         "password",
         "email_code",
