@@ -35,6 +35,7 @@ pub const SCENARIOS: &[&str] = &[
     "type",
     "switch",
     "browse",
+    "call-video",
     "start",
     "start-cold",
     "soak",
@@ -505,6 +506,40 @@ async fn emoji(env: &mut Env, opts: &Options, hidden: bool) -> Result<Report, St
             ("cpu_pct", cpu_pct(a, b, dt)),
             ("wakeups_per_s", (b.wakeups - a.wakeups) / dt),
             ("frames_per_s", (f1 - f0) as f64 / dt),
+        ],
+    ))
+}
+
+/// The video of a two-person call ([`crate::perf::call_video`]).
+async fn call_video(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    let call = crate::perf::call_video::CallVideo::start(&mut env.cx).await?;
+    // The first pictures, the codecs' warm-up and the window's animation.
+    env.sleep(Duration::from_secs(3)).await;
+    let (a, c0, t0) = (
+        sample().ok_or("no process sampler on this OS")?,
+        call.counts(&mut env.cx),
+        Instant::now(),
+    );
+    env.sleep(Duration::from_secs(opts.seconds)).await;
+    let (b, c1, dt) = (
+        sample().ok_or("sampler")?,
+        call.counts(&mut env.cx),
+        t0.elapsed().as_secs_f64(),
+    );
+    if c1.decoded == c0.decoded || c1.renders == c0.renders {
+        return Err("no video was drawn: is the window covered or the display asleep?".into());
+    }
+    Ok(report(
+        opts,
+        "call-video",
+        dt,
+        &[
+            ("mem_mb", b.memory_mb),
+            ("cpu_pct", cpu_pct(a, b, dt)),
+            ("wakeups_per_s", (b.wakeups - a.wakeups) / dt),
+            ("decoded_per_s", (c1.decoded - c0.decoded) as f64 / dt),
+            ("pictures_per_s", (c1.pictures - c0.pictures) as f64 / dt),
+            ("frames_per_s", (c1.renders - c0.renders) as f64 / dt),
         ],
     ))
 }
@@ -1103,6 +1138,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
                 "browse" => browse(&mut env, &opts).await,
+                "call-video" => call_video(&mut env, &opts).await,
                 "start" | "start-cold" => start(&mut env, &opts).await,
                 "warm" => warm(&mut env, &opts).await,
                 "soak" => soak(&mut env, &opts).await,

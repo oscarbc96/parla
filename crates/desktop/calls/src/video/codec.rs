@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use super::VideoError;
 use super::frame::I420Frame;
+use crate::frames::VideoFrame;
 
 /// One encoded frame: Annex B, parameter sets in-band before every keyframe.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +46,12 @@ pub trait VideoEncoder: Send {
 pub trait VideoDecoder: Send {
     /// Decodes one Annex B frame. `Ok(None)`: nothing to show yet (waiting for a keyframe or parameter sets).
     fn decode(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError>;
+
+    /// [`decode`](Self::decode), as the window paints it. A decoder whose
+    /// output the GPU can sample hands that over; the rest convert here.
+    fn decode_picture(&mut self, annexb: &[u8]) -> Result<Option<VideoFrame>, VideoError> {
+        Ok(self.decode(annexb)?.map(|frame| frame.to_bgra().into()))
+    }
 }
 
 /// Makes encoders and decoders; cheap to clone and share between threads.
