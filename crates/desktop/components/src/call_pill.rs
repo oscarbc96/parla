@@ -1217,7 +1217,6 @@ impl Render for CallPill {
                      icon: AnyElement,
                      label: String,
                      bg: gpui::Hsla,
-                     fg: gpui::Hsla,
                      over: gpui::Hsla,
                      edge: gpui::Hsla| {
             div()
@@ -1284,7 +1283,7 @@ impl Render for CallPill {
                     fg,
                 );
                 Some(on_activate(
-                    round("call-pill-mute", icon, label.clone(), bg, fg, over, edge),
+                    round("call-pill-mute", icon, label.clone(), bg, over, edge),
                     cx,
                     |_, _, cx| cx.emit(CallBarEvent::ToggleMute),
                 ))
@@ -1298,7 +1297,6 @@ impl Render for CallPill {
                     glyph(IconName::PhoneOff, tokens.danger_text),
                     t!(l, "call-bar-leave").into_owned(),
                     error,
-                    tokens.danger_text,
                     danger_hover(error),
                     gpui::transparent_black(),
                 ),
