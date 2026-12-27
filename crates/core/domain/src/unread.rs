@@ -1,5 +1,7 @@
 //! Unread and mention engine: pure helpers used by the reducer.
 
+use std::collections::HashMap;
+
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
 use crate::model::PersistOp;
 use crate::model::{Conversation, ConversationKind, ConversationMeta, DeliveryState, Message};
@@ -126,6 +128,50 @@ pub(crate) fn apply_pending(state: &mut WorkspaceState, p: PendingUnread, fx: &m
     }
 }
 
+/// The provider's read state from one snapshot over a held row, the one rule
+/// for the counts and the bootstrap. A snapshot older than a live post must not
+/// move `latest` back, nor call that post read unless its marker reaches it.
+fn apply_snapshot(c: &mut Conversation, k: &ConversationCounts, marked_here: bool) {
+    let newer_post = c.unread && k.latest < c.latest && k.last_read < c.latest;
+    c.latest = c.latest.take().max(k.latest.clone());
+    // The provider keeps the thread badge apart from the marker.
+    c.thread_mentions = k.thread_mentions;
+    if marked_here && c.last_read != k.last_read {
+        // A mark of ours is on its way or newer than the snapshot: its marker
+        // and counts are stale. Otherwise the provider's state wins, even
+        // behind the local marker (marked unread elsewhere, or a mark that
+        // never reached it).
+        return;
+    }
+    c.last_read.clone_from(&k.last_read);
+    if newer_post {
+        c.mentions = c.mentions.max(k.mentions);
+        return;
+    }
+    c.unread = k.unread;
+    c.mentions = k.mentions;
+}
+
+/// A bootstrap row about to replace `held`: its read state goes through
+/// [`apply_snapshot`], every other field stays the bootstrap's.
+pub(crate) fn keep_read_state(held: &Conversation, row: &mut Conversation, marked_here: bool) {
+    let k = ConversationCounts {
+        conversation: row.id.clone(),
+        latest: row.latest.take(),
+        last_read: row.last_read.take(),
+        unread: row.unread,
+        mentions: row.mentions,
+        thread_mentions: row.thread_mentions,
+    };
+    let mut merged = held.clone();
+    apply_snapshot(&mut merged, &k, marked_here);
+    row.latest = merged.latest;
+    row.last_read = merged.last_read;
+    row.unread = merged.unread;
+    row.mentions = merged.mentions;
+    row.thread_mentions = merged.thread_mentions;
+}
+
 pub(crate) fn counts_loaded(
     state: &mut WorkspaceState,
     all: Vec<ConversationCounts>,
@@ -138,26 +184,7 @@ pub(crate) fn counts_loaded(
             .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
-            // A snapshot older than a live post must not move `latest` back,
-            // nor call that post read unless its marker reaches it.
-            let newer_post = c.unread && k.latest < c.latest && k.last_read < c.latest;
-            c.latest = c.latest.take().max(k.latest);
-            // The provider keeps the thread badge apart from the marker.
-            c.thread_mentions = k.thread_mentions;
-            if marked_here && c.last_read != k.last_read {
-                // A mark of ours is on its way or newer than the snapshot:
-                // its marker and counts are stale. Otherwise the provider's
-                // state wins, even behind the local marker (marked unread
-                // elsewhere, or a mark that never reached it).
-                continue;
-            }
-            c.last_read = k.last_read;
-            if newer_post {
-                c.mentions = c.mentions.max(k.mentions);
-                continue;
-            }
-            c.unread = k.unread;
-            c.mentions = k.mentions;
+            apply_snapshot(c, &k, marked_here);
         } else if k.unread {
             let id = k.conversation.clone();
             remember_unknown(state, &id, |p| p.counts = Some(k), fx);
@@ -166,6 +193,32 @@ pub(crate) fn counts_loaded(
     // A confirmed mark has outlived the snapshot that may have predated it.
     state.read_marks.retain(|_, confirmed| !*confirmed);
     fx.push(Effect::Changed(Changed::Conversations));
+}
+
+impl PendingUnread {
+    fn push_post(&mut self, m: &Message) {
+        if self.posts.len() < MAX_PENDING_POSTS {
+            self.posts.push(m.clone());
+        }
+    }
+}
+
+/// Posts that arrived before the first bootstrap named the user: counted now,
+/// unless the bootstrap row (`listed`: its `latest` as answered) covers them.
+pub(crate) fn count_early_posts(
+    state: &mut WorkspaceState,
+    early: HashMap<ConversationId, PendingUnread>,
+    listed: &HashMap<ConversationId, Option<MessageTs>>,
+    fx: &mut Vec<Effect>,
+) {
+    for (c, p) in early {
+        let covered = listed.get(&c).and_then(Option::as_ref);
+        for m in &p.posts {
+            if covered.is_none_or(|l| *l < m.id.ts) {
+                live_post(state, m, fx);
+            }
+        }
+    }
 }
 
 /// A live post by someone else: update unread/mentions. Returns nothing;
@@ -203,19 +256,22 @@ fn on_live_post(state: &mut WorkspaceState, m: &Message) {
 /// may trail them (`store_marker` covers the marker that would trip on it).
 pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Effect>) {
     let c = &m.id.conversation;
+    if state.self_user.is_none() {
+        // Nothing can be counted before the first bootstrap says who the user
+        // is: a held conversation's posts wait for it.
+        if state.conversations.contains_key(c) {
+            state
+                .conversation_pending
+                .entry(c.clone())
+                .or_default()
+                .push_post(m);
+        }
+        return;
+    }
     let badge = |s: &WorkspaceState| s.conversations.get(c).map(|x| (x.unread, x.mentions));
     let before = badge(state);
-    if before.is_none() && state.self_user.is_some() && m.author != state.self_user {
-        remember_unknown(
-            state,
-            c,
-            |p| {
-                if p.posts.len() < MAX_PENDING_POSTS {
-                    p.posts.push(m.clone());
-                }
-            },
-            fx,
-        );
+    if before.is_none() && m.author != state.self_user {
+        remember_unknown(state, c, |p| p.push_post(m), fx);
         return;
     }
     on_live_post(state, m);

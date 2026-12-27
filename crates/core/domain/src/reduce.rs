@@ -1,6 +1,7 @@
 //! Pure workspace reducer: no I/O, no GPUI. The `parla` binary executes the
 //! returned effects.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use web_time::Instant;
 
@@ -1487,6 +1488,12 @@ fn keep_org(old: Option<&Member>, m: &mut Member) {
 }
 
 fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effect>) {
+    // Before the first bootstrap, what waits are the posts it must count.
+    let early = match state.self_user {
+        None => std::mem::take(&mut state.conversation_pending),
+        Some(_) => Default::default(),
+    };
+    let mut listed = HashMap::new();
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
@@ -1504,7 +1511,23 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         {
             c.is_open = false;
         }
+        if !early.is_empty() {
+            listed.insert(c.id.clone(), c.latest.clone());
+        }
+        if let Some(held) = state.conversations.get(&c.id) {
+            let marked_here = state.read_marks.contains_key(&c.id);
+            unread::keep_read_state(held, c, marked_here);
+        }
         state.conversations.insert(c.id.clone(), c.clone());
+    }
+    if !early.is_empty() {
+        unread::count_early_posts(state, early, &listed, fx);
+        // The stored rows say the same as the held ones.
+        for c in &mut b.conversations {
+            if let Some(held) = state.conversations.get(&c.id) {
+                c.clone_from(held);
+            }
+        }
     }
     for m in &mut b.members {
         keep_org(state.members.get(&m.id), m);
