@@ -29,9 +29,20 @@ async fn server() -> MockServer {
 
 /// A server whose discovery names the browser client (`auth.web_client_id`), or not.
 async fn server_with(web_client_id: Option<&str>) -> MockServer {
+    server_on(web_client_id, str::to_owned, str::to_owned).await
+}
+
+/// A server whose issuer and sign-in page are where `issuer` and `page` put
+/// them, given the server's own address.
+async fn server_on(
+    web_client_id: Option<&str>,
+    issuer: fn(&str) -> String,
+    page: fn(&str) -> String,
+) -> MockServer {
     let s = MockServer::start().await;
+    let (issuer, page) = (issuer(&s.uri()), page(&s.uri()));
     let client = web_client_id.unwrap_or("parla-web").to_owned();
-    let mut auth = json!({"issuer": s.uri(), "client_id": "parla-desktop"});
+    let mut auth = json!({"issuer": issuer, "client_id": "parla-desktop"});
     if let Some(id) = web_client_id {
         auth["web_client_id"] = json!(id);
     }
@@ -50,8 +61,8 @@ async fn server_with(web_client_id: Option<&str>) -> MockServer {
     Mock::given(method("GET"))
         .and(path("/.well-known/oauth-authorization-server"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "issuer": uri,
-            "authorization_endpoint": format!("{uri}/oauth/authorize"),
+            "issuer": issuer,
+            "authorization_endpoint": format!("{page}/oauth/authorize"),
             "token_endpoint": format!("{uri}/oauth/token"),
             "revocation_endpoint": format!("{uri}/oauth/revoke"),
             "code_challenge_methods_supported": ["S256"]
@@ -636,6 +647,66 @@ async fn another_issuer_host_is_named_before_the_page_is_left() {
     assert!(left.is_err(), "the page is being left");
     assert_eq!(nav.0.lock().unwrap().len(), 1);
     assert_eq!(f.pending().unwrap().address, typed);
+}
+
+/// `address` on the other name of this machine.
+fn on_localhost(address: &str) -> String {
+    address.replace("127.0.0.1", "localhost")
+}
+
+fn host_of(url: &str) -> String {
+    let url = url::Url::parse(url).unwrap();
+    url.host_str().unwrap().to_owned()
+}
+
+/// Signs in at `s` and checks that the step names `page` and that going on
+/// leaves for that very host.
+async fn names_the_opened_host(s: &MockServer, page: &str) {
+    let nav = Arc::new(Nav::default());
+    let run = run_typed(&s.uri(), Arc::new(MemoryKeyValue::default()), nav.clone()).await;
+    assert!(
+        nav.0.lock().unwrap().is_empty(),
+        "the page was left before the host of the next one was named"
+    );
+    let Some(Ok(sign_in::SignInResult::ConfirmHost(confirm))) = run else {
+        panic!("the host of the page is named");
+    };
+    assert_eq!(
+        (confirm.typed.as_str(), confirm.host.as_str()),
+        ("127.0.0.1", page)
+    );
+    let left = tokio::time::timeout(Duration::from_millis(50), (confirm.proceed)()).await;
+    assert!(left.is_err(), "the page is being left");
+    let opened = nav.0.lock().unwrap();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(
+        host_of(&opened[0]),
+        page,
+        "the named host is the opened one"
+    );
+}
+
+#[tokio::test]
+async fn a_page_on_another_host_than_the_typed_issuer_is_named() {
+    let s = server_on(None, str::to_owned, |_| "https://id.example.net".into()).await;
+    names_the_opened_host(&s, "id.example.net").await;
+}
+
+#[tokio::test]
+async fn a_page_on_a_third_host_is_named_instead_of_the_issuer() {
+    let s = server_on(None, on_localhost, |_| "https://login.example.com".into()).await;
+    names_the_opened_host(&s, "login.example.com").await;
+}
+
+#[tokio::test]
+async fn a_page_on_the_typed_host_opens_at_once_whatever_the_issuer() {
+    let s = server_on(None, on_localhost, str::to_owned).await;
+    let nav = Arc::new(Nav::default());
+    let run = run_typed(&s.uri(), Arc::new(MemoryKeyValue::default()), nav.clone()).await;
+    assert!(run.is_none(), "the page is being left");
+    let opened = nav.0.lock().unwrap();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(host_of(&opened[0]), "127.0.0.1");
 }
 
 #[tokio::test]

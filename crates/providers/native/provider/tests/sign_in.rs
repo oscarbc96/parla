@@ -22,8 +22,15 @@ fn refresh() -> String {
 }
 
 async fn server() -> MockServer {
+    server_on(str::to_owned, str::to_owned).await
+}
+
+/// A server whose issuer and sign-in page are where `issuer` and `page` put
+/// them, given the server's own address.
+async fn server_on(issuer: fn(&str) -> String, page: fn(&str) -> String) -> MockServer {
     let s = MockServer::start().await;
     let uri = s.uri();
+    let (issuer, page) = (issuer(&uri), page(&uri));
     Mock::given(method("GET"))
         .and(path("/.well-known/parla"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -31,15 +38,15 @@ async fn server() -> MockServer {
             "server": {"name": "s", "version": "0"},
             "organisation": {"id": "o", "name": "O"},
             "api_url": uri, "events_url": uri.replace("http", "ws"),
-            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+            "auth": {"issuer": issuer, "client_id": "parla-desktop"}
         })))
         .mount(&s)
         .await;
     Mock::given(method("GET"))
         .and(path("/.well-known/oauth-authorization-server"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "issuer": uri,
-            "authorization_endpoint": format!("{uri}/oauth/authorize"),
+            "issuer": issuer,
+            "authorization_endpoint": format!("{page}/oauth/authorize"),
             "token_endpoint": format!("{uri}/oauth/token"),
             "code_challenge_methods_supported": ["S256"]
         })))
@@ -335,6 +342,68 @@ async fn another_issuer_host_is_named_before_the_browser_opens() {
     };
     assert_eq!(found[0].key, WorkspaceKey::new("native", "w1"));
     assert_eq!(host.0.borrow().len(), 1);
+}
+
+/// `address` on the other name of this machine.
+fn on_localhost(address: &str) -> String {
+    address.replace("127.0.0.1", "localhost")
+}
+
+fn host_of(url: &str) -> String {
+    let url = url::Url::parse(url).unwrap();
+    url.host_str().unwrap().to_owned()
+}
+
+/// Signs in at `s` and checks that the step names `page` and that going on
+/// opens that very host.
+async fn names_the_opened_host(s: &MockServer, page: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::default();
+    let run = run_typed(&s.uri(), dir.path(), &host).await;
+    assert!(
+        host.0.borrow().is_empty(),
+        "the browser opened before the host of the page was named"
+    );
+    let Some(Ok(sign_in::SignInResult::ConfirmHost(confirm))) = run else {
+        panic!("the host of the page is named");
+    };
+    assert_eq!(
+        (confirm.typed.as_str(), confirm.host.as_str()),
+        ("127.0.0.1", page)
+    );
+    let wait = tokio::time::timeout(Duration::from_secs(1), (confirm.proceed)()).await;
+    assert!(wait.is_err(), "it waits for the browser");
+    let opened = host.0.borrow();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(
+        host_of(&opened[0]),
+        page,
+        "the named host is the opened one"
+    );
+}
+
+#[tokio::test]
+async fn a_page_on_another_host_than_the_typed_issuer_is_named() {
+    let s = server_on(str::to_owned, |_| "https://id.example.net".into()).await;
+    names_the_opened_host(&s, "id.example.net").await;
+}
+
+#[tokio::test]
+async fn a_page_on_a_third_host_is_named_instead_of_the_issuer() {
+    let s = server_on(on_localhost, |_| "https://login.example.com".into()).await;
+    names_the_opened_host(&s, "login.example.com").await;
+}
+
+#[tokio::test]
+async fn a_page_on_the_typed_host_opens_at_once_whatever_the_issuer() {
+    let s = server_on(on_localhost, str::to_owned).await;
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::default();
+    let run = run_typed(&s.uri(), dir.path(), &host).await;
+    assert!(run.is_none(), "it waits for the browser");
+    let opened = host.0.borrow();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(host_of(&opened[0]), "127.0.0.1");
 }
 
 #[tokio::test]
