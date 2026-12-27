@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::support::*;
 use domain::ChatProvider as _;
-use domain::test_support::cid;
+use domain::test_support::{FakeProvider, Op, cid, conv, member, uid};
 use gpui::{AppContext as _, Bounds, Focusable as _, TestAppContext, point, px, size};
 use parla::root_view::{Phase, RootView};
 use parla::window_state::{self, PopOutTarget, SavedWindow};
@@ -1583,4 +1583,74 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
     pop.simulate_click(star.center(), gpui::Modifiers::none());
     pop.run_until_parked();
     assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
+}
+
+/// A workspace whose cache still has `C2`, which the service no longer lists,
+/// with the question whether it is gone held unanswered.
+fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Workspaces>) {
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    p.hold(Op::Conversation);
+    let e = env_with(cx, "{}", vec![p]);
+    let ws = e.providers[0].workspace().clone();
+    futures::executor::block_on(e.sqlite.apply(
+        &ws,
+        domain::PersistOp::Conversations(vec![conv("C1", "general"), conv("C2", "random")]),
+    ))
+    .unwrap();
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: e.data.clone(),
+            cache: e.cache.clone(),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    (e, w)
+}
+
+#[gpui::test]
+async fn a_restored_popout_does_not_keep_a_gone_channel(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    let path = window_state::path_in(&e.data);
+    let saved = SavedWindow {
+        target: target.clone(),
+        bounds: None,
+    };
+    window_state::save(&path, &[saved]).unwrap();
+
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 1);
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(&target, cx).is_some())
+    });
+    e.providers[0].release();
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| !s.state().conversations.contains_key(&cid("C2")))
+    });
+}
+
+#[gpui::test]
+async fn a_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
+
+    cx.update(|cx| parla::popout::open(target.clone(), cx));
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(&target, cx).is_some())
+    });
+    e.providers[0].release();
+    settle(cx);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
 }
