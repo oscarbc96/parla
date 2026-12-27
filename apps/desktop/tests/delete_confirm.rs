@@ -152,7 +152,8 @@ fn ask(cx: &mut VisualTestContext, tl: &Entity<Timeline<WorkspaceSession>>) {
 }
 
 fn main_timeline(r: &Rig, cx: &mut VisualTestContext) -> Entity<Timeline<WorkspaceSession>> {
-    r.view.read_with(cx, |v, _| v.timeline().unwrap().clone())
+    r.view
+        .read_with(cx, |v, cx| v.timeline(cx).unwrap().clone())
 }
 
 fn timeline_focused(cx: &mut VisualTestContext, tl: &Entity<Timeline<WorkspaceSession>>) -> bool {

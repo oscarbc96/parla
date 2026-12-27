@@ -1140,8 +1140,13 @@ async fn ending_all_access_deletes_push_registrations_of_tokens() {
         sql(&*srv.storage()).list_push_devices(&bob).unwrap().len(),
         1
     );
+    let admin = server_http::store::AccountCaller {
+        user: a.user_id.clone(),
+        device: None,
+        source_ip: None,
+    };
     sql(&*srv.storage())
-        .reset_second_factor(Some(&a.ws), &a.user_id, &bob)
+        .reset_second_factor(&admin, Some(&a.ws), &bob)
         .unwrap();
     assert!(
         sql(&*srv.storage())

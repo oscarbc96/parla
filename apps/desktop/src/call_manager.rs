@@ -268,8 +268,9 @@ pub trait NativeEngine: Send + Sync {
     fn has_share_thumbnails(&self) -> bool {
         true
     }
-    /// Whether a shared display or region shows Parla's own windows even
-    /// with **Hide Parla windows from the share** on.
+    /// Whether a shared display or region has to be treated as showing Parla's
+    /// own windows even with **Hide Parla windows from the share** on: its
+    /// own preview is then paused.
     fn display_share_shows_parla(&self) -> bool {
         false
     }
@@ -448,7 +449,8 @@ impl NativeEngine for CpalEngine {
         cfg!(target_os = "macos")
     }
     fn display_share_shows_parla(&self) -> bool {
-        // Windows' display and region capture ignore the option (PAR-349).
+        // Windows hides Parla's windows from the capture (PAR-349), but the
+        // preview stays paused there until that is checked on real machines.
         cfg!(target_os = "windows")
     }
     fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
@@ -493,6 +495,8 @@ enum Refusal {
     Unavailable,
     /// The system refused the camera or screen recording permission.
     Permission,
+    /// The system would not leave Parla's windows out of the share.
+    OwnWindows,
 }
 
 /// This person's camera or screen in a native call.
@@ -1745,6 +1749,12 @@ impl CallManager {
                         crate::log::warn(&format!("call {kind:?} was denied by the system"));
                         n.set_video_pending(kind, false);
                         *n.video_mut(kind) = Video::Refused(Refusal::Permission);
+                        n.latest_refusal = Some(video_side(kind));
+                    }
+                    LocalVideoState::OwnWindows => {
+                        crate::log::warn("the system did not hide Parla's windows: not shared");
+                        n.set_video_pending(kind, false);
+                        *n.video_mut(kind) = Video::Refused(Refusal::OwnWindows);
                         n.latest_refusal = Some(video_side(kind));
                     }
                     LocalVideoState::Failed(reason) => {
@@ -3990,8 +4000,8 @@ impl CallManager {
             E::AddPeople => {}
             E::ToggleHand => Self::toggle_hand(cx),
             E::React(shortcode) => Self::send_reaction(&shortcode, cx),
-            // Only the browser app offers a guest link.
-            E::GuestLink => {}
+            // Only the browser app offers a guest link and shows a webinar role.
+            E::GuestLink | E::CloseRoleNote => {}
         }
     }
 
@@ -4206,6 +4216,7 @@ fn video_control(v: Video, kind: VideoKind, cap: MediaCapability, cx: &App) -> V
             match (r, kind) {
                 (Refusal::Unavailable, VideoKind::Camera) => t!(l, "call-video-unavailable"),
                 (Refusal::Unavailable, VideoKind::Screen) => t!(l, "call-screen-unavailable"),
+                (Refusal::OwnWindows, _) => t!(l, "call-screen-own-windows"),
                 (Refusal::Permission, VideoKind::Camera) => t!(l, "call-video-permission"),
                 (Refusal::Permission, VideoKind::Screen) => t!(l, "call-screen-permission"),
             }

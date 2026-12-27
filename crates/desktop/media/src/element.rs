@@ -119,7 +119,7 @@ impl MediaImage {
         div()
             .w(px(w))
             .h(px(h))
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .overflow_hidden()
             .children(text)
     }

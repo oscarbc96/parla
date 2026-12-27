@@ -131,7 +131,8 @@ El tema, el acento, la densidad, el movimiento, la fuente, la tecla de envío y 
 barra lateral se aplican al instante. La vista previa en la página muestra
 una ventana pequeña con el tema, el acento y la densidad actuales. **Restablecer
 valores predeterminados**, al pie de la página, devuelve cada ajuste de
-Apariencia a su valor predeterminado. El acento cambia botones, foco y selección en los
+Apariencia a su valor predeterminado, y quita de `settings.json` tus ajustes de fuente
+y de tamaño del texto, para que se apliquen los del tema. El acento cambia botones, foco y selección en los
 dos temas. Los temas de alto contraste ignoran el acento.
 
 ### Icono de la app
@@ -251,6 +252,58 @@ de interfaz y de código predeterminadas se ven igual en un equipo que no las ti
 instaladas. Un navegador no tiene fuentes del sistema, así que cuando la
 familia de fuentes que elegiste no está disponible allí, la app de navegador usa
 una fuente incluida: JetBrains Mono para una fuente de código, Inter para el resto.
+
+#### Fuentes, tamaños e interlineado
+
+Un tema también puede ajustar el texto, con estas claves en `style`, junto a los colores:
+
+```json
+"style": {
+  "font.family.ui": "IBM Plex Sans",
+  "font.family.mono": "IBM Plex Mono",
+  "font.size.md": 15,
+  "font.weight.bold": 800,
+  "line-height.message": 1.7
+}
+```
+
+| Clave                                                                                                                                        | Valor                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `font.family.ui`, `font.family.mono`                                                                                                         | El nombre de una familia de fuentes                                               |
+| `font.size.3xs`, `2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `5xl`, `6xl`, `title`, `wordmark`, `display`, `detail`, `heading` | Un número de píxeles, en el rango de su paso (abajo). `md` es el Tamaño del texto |
+| `font.weight.regular`, `medium`, `semibold`, `bold`                                                                                          | Un número de 100 a 900                                                            |
+| `line-height.body`, `message`, `code`, `display`, `heading`, `tight`                                                                         | Un múltiplo del tamaño de fuente, de 0.8 a 3                                      |
+
+Cada tamaño tiene su valor predeterminado y su rango, en píxeles:
+
+| Paso      | Predeterminado | Rango   | Paso       | Predeterminado | Rango    |
+| --------- | -------------- | ------- | ---------- | -------------- | -------- |
+| `3xs`     | 10             | 8 a 15  | `2xl`      | 20             | 15 a 30  |
+| `2xs`     | 11             | 8 a 17  | `3xl`      | 24             | 18 a 36  |
+| `xs`      | 12             | 9 a 18  | `title`    | 28             | 21 a 42  |
+| `sm`      | 13             | 10 a 20 | `wordmark` | 30             | 23 a 45  |
+| `md`      | 14             | 10 a 24 | `4xl`      | 32             | 24 a 48  |
+| `detail`  | 14             | 11 a 21 | `display`  | 40             | 30 a 60  |
+| `lg`      | 15             | 11 a 23 | `5xl`      | 44             | 33 a 66  |
+| `xl`      | 17             | 13 a 26 | `6xl`      | 72             | 54 a 108 |
+| `heading` | 18             | 14 a 27 |            |                |          |
+
+`detail` son los bloques de código de los mensajes, el icono de estado junto al
+nombre del autor y los detalles pequeños de perfiles, recordatorios y la
+grabadora de voz; `heading` son los encabezados dentro de un mensaje. Una fila
+crece cuando las líneas que dibuja necesitan más sitio que su altura habitual;
+las filas que no fijan un interlineado ignoran `line-height.body`. Las etiquetas
+y los distintivos pequeños crecen en proporción a su texto. Una fuente
+que no está instalada se sustituye por una fuente del sistema.
+En macOS, los botones de la ventana siguen centrados en la altura predeterminada de la cabecera.
+
+Todas las claves son opcionales. Un valor de tipo incorrecto o fuera de rango se ignora.
+Tu propio ajuste gana al tema: cuando `settings.json` tiene `ui_font_family`,
+`buffer_font_family` o `ui_font_size`, no se usa `font.family.ui`,
+`font.family.mono` ni `font.size.md` del tema, respectivamente. Las listas de
+fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
+predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
+temas conserva estas claves al guardar una copia.
 
 ### Editor de temas
 

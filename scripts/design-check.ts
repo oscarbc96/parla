@@ -42,7 +42,7 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   const groups: [unknown, string][] = [
     [t.space, "SPACE_"],
     [t.radius, "RADIUS_"],
-    [t.font.size, "FONT_SIZE_"],
+    [t.font.size, "font_size_"],
     [t["icon-size"], "ICON_SIZE_"],
     [t.layout, "LAYOUT_"],
   ];
@@ -51,7 +51,13 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
       g as Record<string, { $value?: string }>,
     )) {
       if (k.startsWith("$")) continue;
-      add(px(v.$value), prefix + k.toUpperCase().replaceAll("-", "_"));
+      // Font sizes are functions (a theme can set them), the rest constants.
+      add(
+        px(v.$value),
+        prefix === "font_size_"
+          ? `${prefix}${k}()`
+          : prefix + k.toUpperCase().replaceAll("-", "_"),
+      );
     }
   }
   return scale;

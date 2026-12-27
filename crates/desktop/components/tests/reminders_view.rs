@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::common;
 use components::{RemindersSource, RemindersView, SendLaterConfig};
 use domain::test_support::uid;
 use domain::{FixedNow, RemindPreset, Reminder, ReminderId, ReminderLink, ReminderRepeat};
@@ -621,4 +622,19 @@ fn clicking_the_open_snooze_menus_button_closes_it(cx: &mut TestAppContext) {
         v.read_with(vcx, |v, _| v.snooze_open().cloned()),
         Some(rid("b"))
     );
+}
+
+#[gpui::test]
+fn a_repeat_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = setup(cx, Some(vec![rem("a", Some(NOW + 60), false, false)]), true);
+    focus_view(&v, vcx);
+    v.update_in(vcx, |v, w, cx| v.begin_edit(rid("a"), w, cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("tab tab enter");
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("reminders-repeat-option-0")
+        .expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
 }

@@ -28,6 +28,7 @@ describe("theme coverage rules", () => {
     ["alpha", "let c = faded(colors.text, colors.background(cx), 0.9);"],
     ["alpha", "let c = themes::color::faded(\n    colors.text,\n    ground,\n    0.9,\n);"],
     ["alpha", "const THUMB_DIM: f32 = 0.6;"],
+    ["font", "div().font_family(crate::rich_text::DEFAULT_CODE_FONT)"],
     ["size", "div().w(px(13.0))"],
     ["size", "div().w(px(\n    13.0,\n))"],
     ["size", "div().w(rems(1.5))"],
@@ -51,7 +52,7 @@ describe("theme coverage rules", () => {
 
   test.each([
     "div().bg(theme.colors().background)",
-    "div().p(SPACE_4).rounded(RADIUS_MD).text_size(FONT_SIZE_SM)",
+    "div().p(SPACE_4).rounded(RADIUS_MD).text_size(font_size_sm())",
     "div().w(px(0.)).h(px(1.0)).mt(px(-1.))",
     "div().opacity(0.0).opacity(1.0)",
     "div().size_full().p_0().border_1().flex_1().w_1_2()",
@@ -180,6 +181,11 @@ describe("theme coverage of the repo", () => {
   test("the scan reads the app", () => {
     expect(new Set(gaps.map((g) => g.file)).size).toBeGreaterThan(20);
     expect(count(gaps).get("crates/desktop/themes/src/metrics.rs token")).toBeGreaterThan(0);
+  });
+
+  test("no view names a font family, so the code font setting applies", () => {
+    const named = gaps.filter((g) => g.rule === "font" && g.text.includes("font_family("));
+    expect(named.map((g) => `${g.file}:${g.line}`)).toEqual([]);
   });
 
   test("every colour of the model has a theme key", () => {

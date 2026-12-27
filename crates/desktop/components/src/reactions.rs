@@ -32,7 +32,7 @@ impl Render for TextTooltip {
             .px_2()
             .py_1()
             .rounded_md()
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .border_1()
@@ -115,7 +115,11 @@ pub(crate) fn pills_row<V: 'static>(
             div()
                 .id(("reaction-pill", key * 64 + j))
                 .debug_selector(|| format!("reaction-{}", p.emoji.shortcode))
-                .h(themes::metrics::SPACE_8)
+                .h(themes::metrics::ruled_rows(
+                    themes::metrics::SPACE_8,
+                    &[themes::metrics::font_size_xs()],
+                    2,
+                ))
                 .px(themes::metrics::SPACE_4)
                 .flex()
                 .items_center()
@@ -125,8 +129,8 @@ pub(crate) fn pills_row<V: 'static>(
                 .border_color(edge)
                 .bg(bg)
                 .when_some(text, |d, c| d.text_color(c))
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .child(match (&p.image, media::has_image_cache(cx)) {
                     (Some(image), true) => div()
                         .flex()

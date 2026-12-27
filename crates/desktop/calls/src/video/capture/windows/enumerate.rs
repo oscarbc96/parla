@@ -123,7 +123,7 @@ fn app_name(pid: u32) -> String {
         .unwrap_or_default()
 }
 
-fn is_cloaked(hwnd: HWND) -> bool {
+pub(super) fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     // SAFETY: a u32 out value of the size DWM expects.
     let ok = unsafe {

@@ -46,11 +46,12 @@ impl WebSession {
                     return;
                 }
                 match r {
-                    Ok(join) => {
+                    Ok(mut join) => {
                         s.call_remote = Some(join.call_id.clone());
-                        // In a webinar only the host makes guest links.
-                        s.may_invite =
-                            join.signals.is_none() || join.role == domain::CallRole::Host;
+                        // Only a webinar's join has signals.
+                        s.call_role = join.signals.is_some().then_some(join.role);
+                        s.call_signals =
+                            join.signals.take().map(|sig| s.follow_signals(id, sig, cx));
                         s.handed = true;
                         port.join(&c, join, id);
                     }
@@ -68,6 +69,97 @@ impl WebSession {
             .ok();
         })
         .detach();
+    }
+
+    /// Reads the signals of the webinar joined as `call` until it is over.
+    fn follow_signals(
+        &self,
+        call: CallId,
+        signals: domain::CallSignals,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<()> {
+        let mut signals = signals.0;
+        cx.spawn(async move |this, cx| {
+            while let Some(ev) = signals.next().await {
+                if this
+                    .update(cx, |s, cx| s.call_signal(call, ev, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn call_signal(&mut self, call: CallId, ev: domain::CallSignal, cx: &mut Context<Self>) {
+        if self.call_id != Some(call) {
+            return;
+        }
+        if let domain::CallSignal::Role { user, role, .. } = ev
+            && self.state.self_user.as_ref().is_some_and(|me| me.0 == user)
+        {
+            self.role_changed(role, cx);
+        }
+    }
+
+    /// The server gave the user `role` in the webinar. On stage they start
+    /// muted with the camera off; in the audience they send nothing.
+    fn role_changed(&mut self, role: domain::CallRole, cx: &mut Context<Self>) {
+        let Some(was) = self.call_role else {
+            return;
+        };
+        if was == role {
+            return;
+        }
+        self.call_role = Some(role);
+        if was.on_stage() != role.on_stage() {
+            self.on_stage_note = role.on_stage();
+            if let CallState::InCall { mic, camera, .. } = &mut self.call {
+                (*mic, *camera) = (false, false);
+            }
+        }
+        if role != domain::CallRole::Host {
+            self.guest_link = crate::call::GuestLink::Idle;
+            self.guest_secret = None;
+        }
+        if let Some(p) = &self.port {
+            p.set_role(role);
+        }
+        cx.notify();
+    }
+
+    /// The user's role in the webinar they are in; `None` in a meeting.
+    pub fn call_role(&self) -> Option<domain::CallRole> {
+        self.call_role
+    }
+
+    /// The user is in a webinar's audience: no microphone and no camera.
+    fn in_audience(&self) -> bool {
+        self.call_role.is_some_and(|r| !r.on_stage())
+    }
+
+    /// The line of the call bar about the user's part in a webinar: in the
+    /// audience while they are, on stage until they close it.
+    pub fn role_note(&self, say: &dyn Fn(&str) -> String) -> Option<components::CallRoleNote> {
+        if !matches!(self.call, CallState::InCall { .. }) {
+            return None;
+        }
+        if self.in_audience() {
+            return Some(components::CallRoleNote {
+                text: say("webinar-in-audience").into(),
+                close: None,
+            });
+        }
+        self.on_stage_note.then(|| components::CallRoleNote {
+            text: say("webinar-on-stage").into(),
+            close: Some(say("call-dismiss").into()),
+        })
+    }
+
+    pub fn close_role_note(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.on_stage_note) {
+            cx.notify();
+        }
     }
 
     /// What the call port reports about `call`.
@@ -89,7 +181,8 @@ impl WebSession {
                     self.call = CallState::InCall {
                         conversation: c,
                         since: components::now(cx).as_second(),
-                        mic: true,
+                        // Brought on stage while connecting: still muted.
+                        mic: !self.in_audience() && !self.on_stage_note,
                         camera: false,
                     };
                     cx.notify();
@@ -99,6 +192,7 @@ impl WebSession {
             // port lets go: it is told too (teardown is idempotent).
             CallReport::Ended => self.finish_call(true, cx),
             CallReport::Video(tiles) => self.set_video(tiles, cx),
+            CallReport::Role(role) => self.role_changed(role, cx),
             CallReport::Media { mic, camera } => {
                 if let CallState::InCall {
                     mic: m, camera: c, ..
@@ -244,7 +338,9 @@ impl WebSession {
         self.call_remote = None;
         self.guest_link = crate::call::GuestLink::Idle;
         self.guest_secret = None;
-        self.may_invite = false;
+        self.call_role = None;
+        self.on_stage_note = false;
+        self.call_signals = None;
         self.call_video.clear();
         self.stage_rect = None;
     }
@@ -338,6 +434,9 @@ impl WebSession {
     }
 
     pub fn toggle_mic(&mut self, cx: &mut Context<Self>) {
+        if self.in_audience() {
+            return;
+        }
         if let CallState::InCall { mic, .. } = &mut self.call {
             *mic = !*mic;
             if let Some(p) = &self.port {
@@ -348,6 +447,9 @@ impl WebSession {
     }
 
     pub fn toggle_camera(&mut self, cx: &mut Context<Self>) {
+        if self.in_audience() {
+            return;
+        }
         if let CallState::InCall { camera, .. } = &mut self.call {
             *camera = !*camera;
             if let Some(p) = &self.port {
@@ -400,7 +502,8 @@ impl WebSession {
     /// anyone in a meeting).
     pub fn can_share_guest_link(&self) -> bool {
         self.caps.call_guests
-            && self.may_invite
+            // In a webinar only the host makes guest links.
+            && self.call_role.is_none_or(|r| r == domain::CallRole::Host)
             && self.call_remote.is_some()
             && matches!(self.call, CallState::InCall { .. })
     }
@@ -549,7 +652,9 @@ impl WebSession {
                 conversation,
                 CallBarPhase::Live,
                 Some(*since),
-                if *mic {
+                if self.in_audience() {
+                    MediaState::Unavailable
+                } else if *mic {
                     MediaState::Active
                 } else {
                     MediaState::Muted
@@ -579,7 +684,9 @@ impl WebSession {
             people: Vec::new(),
             devices: None,
             video: Some(components::VideoControls {
-                camera: if matches!(&self.call, CallState::InCall { camera: true, .. }) {
+                camera: if self.in_audience() {
+                    components::VideoControl::Unavailable
+                } else if matches!(&self.call, CallState::InCall { camera: true, .. }) {
                     components::VideoControl::On
                 } else {
                     components::VideoControl::Off

@@ -361,7 +361,7 @@ impl Render for CallVideoView {
             let viewport = window.viewport_size();
             gpui::size(
                 viewport.width,
-                viewport.height - themes::metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+                viewport.height - components::call_mini::bar_height(),
             )
         } else {
             let viewport = window.viewport_size();

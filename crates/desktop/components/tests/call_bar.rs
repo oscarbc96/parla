@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallShortcut, CallShortcutKind,
-    DeviceMenu, DevicePanel, GuestLinkControl, GuestLinkNote, LiveCallAction, LiveCallBar,
-    LiveCallSource, MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
+    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallRoleNote, CallShortcut,
+    CallShortcutKind, DeviceMenu, DevicePanel, GuestLinkControl, GuestLinkNote, LiveCallAction,
+    LiveCallBar, LiveCallSource, MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, LiveCall, LiveCallId, Member, UserId, WorkspaceState};
@@ -109,6 +109,55 @@ fn mute_hidden_when_unsupported(cx: &mut TestAppContext) {
     );
     // The camera is an indicator only.
     assert_eq!(v.camera_on, Some(true));
+}
+
+#[gpui::test]
+fn an_unavailable_microphone_has_no_control_and_no_hint(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.mic = MediaState::Unavailable;
+    m.camera = MediaState::Unavailable;
+    let (b, vcx) = bar(cx, m);
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx));
+    assert_eq!(v.mute, MuteControl::Hidden);
+    assert_eq!(v.camera_on, None);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-mute").is_none());
+    assert!(vcx.debug_bounds("call-bar-mute-hint").is_none());
+}
+
+#[gpui::test]
+fn the_role_line_sits_in_the_bars_box_and_closes(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    let seen = seen_events(&b, vcx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-role").is_none());
+    let note = |close: Option<&str>| {
+        Some(CallRoleNote {
+            text: "You are on stage".into(),
+            close: close.map(|c| c.to_string().into()),
+        })
+    };
+    // Without a label there is no button: the line stays while it holds.
+    b.update(vcx, |b, cx| b.set_role_note(note(None), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-role").is_some());
+    assert!(vcx.debug_bounds("call-bar-role-close").is_none());
+    // Together with the guest link's line, both in the same box.
+    b.update(vcx, |b, cx| {
+        b.set_role_note(note(Some("Close")), cx);
+        b.set_guest_link(Some(guest_link(true, Some(("Copied.", false)))), cx);
+    });
+    vcx.run_until_parked();
+    let frame = vcx.debug_bounds("call-bar-box").expect("the bar's box");
+    let role = vcx.debug_bounds("call-bar-role").expect("the line");
+    let guest = vcx
+        .debug_bounds("call-bar-guest-link-status")
+        .expect("the guest link's line");
+    assert!(frame.contains(&role.center()) && frame.contains(&guest.center()));
+    assert!(guest.origin.y >= role.origin.y + role.size.height);
+    let close = vcx.debug_bounds("call-bar-role-close").expect("the button");
+    vcx.simulate_click(close.center(), gpui::Modifiers::none());
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::CloseRoleNote]);
 }
 
 #[gpui::test]
@@ -1542,4 +1591,27 @@ fn a_camera_the_join_forbids_has_no_camera_chevron(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("call-bar-camera-devices").is_none());
     assert!(vcx.debug_bounds("call-bar-mic-devices").is_some());
+}
+
+/// The bar's title is `font.size.xs` at GPUI's own line height, which the
+/// bar's height always holds: `line-height.body` does not move it.
+#[gpui::test]
+fn the_body_line_height_leaves_the_mini_windows_bar(cx: &mut TestAppContext) {
+    setup(cx);
+    let (_mini, vcx) = cx.add_window_view(move |_, _| components::CallMini::new(model(), None));
+    vcx.update(|_, cx| {
+        common::apply_theme(cx, r#""font.size.xs": 18, "line-height.body": 3"#);
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let bar = vcx.debug_bounds("call-mini-controls").expect("bar drawn");
+    assert_eq!(bar.size.height, gpui::px(50.0));
+}
+
+#[gpui::test]
+fn a_device_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_bar, vcx) = bar(cx, picker_model(true));
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("call-bar-input-0").expect("device row");
+    assert_eq!(row.size.height, gpui::px(32.0));
 }

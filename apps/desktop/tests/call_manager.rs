@@ -2610,6 +2610,32 @@ async fn confirming_a_region_shares_it_and_draws_the_border(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+async fn a_region_share_pauses_its_preview_only_where_it_films_parla(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let _log = region::hook(cx);
+    for films_parla in [true, false] {
+        e.0.display_shows_parla.store(films_parla, Ordering::SeqCst);
+        region::select(cx);
+        region::confirm(region::RECT, cx);
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state: LocalVideoState::On,
+        });
+        cx.run_until_parked();
+        let tile = stage(cx).screen.expect("the share's tile");
+        assert!(tile.own);
+        assert_eq!(tile.camera, !films_parla, "films Parla: {films_parla}");
+        cx.update(CallManager::toggle_screen);
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state: LocalVideoState::Off,
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
 async fn cancelling_the_overlay_shares_nothing(cx: &mut TestAppContext) {
     use parla::call_manager::RegionRequest as R;
     let (r, e) = video_setup(cx);
@@ -2740,6 +2766,40 @@ async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAp
         "nothing was sharing, so nothing stopped"
     );
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
+}
+
+#[gpui::test]
+async fn a_share_that_cannot_hide_parla_ends_and_says_why(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let _log = region::hook(cx);
+    let say = |state, cx: &mut TestAppContext| {
+        e.say(CallEvent::LocalVideo {
+            kind: VideoKind::Screen,
+            state,
+        });
+        cx.run_until_parked();
+    };
+    // At the start, then in the middle of a share.
+    for running in [false, true] {
+        region::select(cx);
+        region::confirm(region::RECT, cx);
+        if running {
+            say(LocalVideoState::On, cx);
+        }
+        say(LocalVideoState::OwnWindows, cx);
+        assert_eq!(region::shared(cx), None);
+        match video_controls(cx).screen {
+            VideoControl::Refused(why) => {
+                assert!(why.contains("could not hide Parla's windows"), "{why}")
+            }
+            other => panic!("expected the reason, got {other:?}"),
+        }
+        assert!(
+            cx.read(crate::support::newest_toast).is_none(),
+            "no word about a display that went away"
+        );
+    }
 }
 
 #[gpui::test]
