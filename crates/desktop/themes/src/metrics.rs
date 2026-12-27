@@ -1027,6 +1027,41 @@ pub const DURATION_SPINNER_TURN: Duration = Duration::from_millis(1000);
 /// Token `motion.duration.typing-pulse`.
 pub const DURATION_TYPING_PULSE: Duration = Duration::from_millis(1200);
 
+// Stubs: a theme file cannot set motion yet.
+pub fn duration_fast() -> Duration {
+    DURATION_FAST
+}
+pub fn duration_base() -> Duration {
+    DURATION_BASE
+}
+pub fn duration_slow() -> Duration {
+    DURATION_SLOW
+}
+pub fn duration_feedback() -> Duration {
+    DURATION_FEEDBACK
+}
+pub fn duration_spinner_delay() -> Duration {
+    DURATION_SPINNER_DELAY
+}
+pub fn duration_spinner_turn() -> Duration {
+    DURATION_SPINNER_TURN
+}
+pub fn duration_typing_pulse() -> Duration {
+    DURATION_TYPING_PULSE
+}
+pub fn easing_standard() -> [f32; 4] {
+    EASING_STANDARD
+}
+pub fn easing_exit() -> [f32; 4] {
+    EASING_EXIT
+}
+pub fn easing_pop() -> [f32; 4] {
+    EASING_POP
+}
+pub fn typing_fade() -> f32 {
+    0.6
+}
+
 /// Token `layout.switcher-width`.
 pub const LAYOUT_SWITCHER_WIDTH: Pixels = px(640.0);
 
