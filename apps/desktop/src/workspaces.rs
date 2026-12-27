@@ -1129,6 +1129,9 @@ impl Workspaces {
         key: &WorkspaceKey,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), RemoveError>> {
+        // First, and kept withdrawn if a later step fails: running AI work
+        // stops sending the workspace, and adding it again starts off.
+        forget_opt_in(key, cx);
         self.stop(key, cx);
         self.clear_popout_count(key);
         Self::close_popouts_later(key, cx);
@@ -1156,9 +1159,6 @@ impl Workspaces {
                 Ok(())
             }
             .await;
-            if result.is_ok() {
-                cx.update(|cx| forget_opt_in(&key, cx));
-            }
             // Also after a failure: the account may still exist and must be listed.
             this.update(cx, |w, cx| {
                 w.accounts = w.registry.account_infos();

@@ -326,6 +326,9 @@ impl VectorIndex for Forgetful {
     ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
         self.0.vectors_stats(ws, scope)
     }
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.0.vectors_stored(ws)
+    }
     fn vectors_nearest(
         &self,
         ws: &WorkspaceKey,

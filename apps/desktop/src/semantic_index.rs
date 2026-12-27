@@ -799,12 +799,10 @@ pub fn refresh_stats(cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
-    let Some(model) = cx
+    let scope = cx
         .try_global::<SettingsStore>()
         .and_then(|s| s.current().ai.embeddings_model.clone())
-    else {
-        return;
-    };
+        .map(VectorScope::new);
     let Some(g) = cx.try_global::<SemanticIndexer>() else {
         return;
     };
@@ -812,10 +810,17 @@ pub fn refresh_stats(cx: &mut App) {
         return;
     }
     let workspaces: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
-    let scope = VectorScope::new(model);
     cx.spawn(async move |cx| {
         for ws in workspaces {
-            let Ok(stats) = store.index.vectors_stats(&ws, &scope).await else {
+            let mut found = None;
+            if let Some(scope) = &scope {
+                found = store.index.vectors_stats(&ws, scope).await.ok();
+            }
+            // Vectors of an earlier model stay on disk until removed.
+            if found.is_none_or(|s| s.bytes == 0) {
+                found = store.index.vectors_stored(&ws).await.ok();
+            }
+            let Some(stats) = found else {
                 continue;
             };
             cx.update(|cx| {
@@ -840,12 +845,6 @@ fn refresh_opted_out(cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;
     };
-    let Some(model) = cx
-        .try_global::<SettingsStore>()
-        .and_then(|s| s.current().ai.embeddings_model.clone())
-    else {
-        return;
-    };
     let Some(g) = cx.try_global::<SemanticIndexer>() else {
         return;
     };
@@ -855,10 +854,9 @@ fn refresh_opted_out(cx: &mut App) {
         .filter(|(k, _)| !g.opted_in.contains(&k.to_string()))
         .map(|(k, _)| k.clone())
         .collect();
-    let scope = VectorScope::new(model);
     cx.spawn(async move |cx| {
         for ws in workspaces {
-            let Ok(stats) = store.index.vectors_stats(&ws, &scope).await else {
+            let Ok(stats) = store.index.vectors_stored(&ws).await else {
                 continue;
             };
             cx.update(|cx| {

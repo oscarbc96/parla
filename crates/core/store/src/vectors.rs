@@ -119,6 +119,9 @@ pub trait VectorIndex: Send + Sync + 'static {
         ws: &WorkspaceKey,
         scope: &VectorScope,
     ) -> BoxFuture<'_, Result<VectorStats, StoreError>>;
+    /// Like [`Self::vectors_stats`], counting the vectors of every model:
+    /// what [`Self::vectors_clear`] would delete.
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>>;
     /// The `limit` vectors of `scope.model` most similar to `query`, best
     /// first. Brute force over the bounded index, on the store's thread.
     fn vectors_nearest(
