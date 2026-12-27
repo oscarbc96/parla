@@ -28,12 +28,13 @@ fn corner(cx: &mut VisualTestContext) -> f32 {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let b = cx.debug_bounds("box").expect("check box drawn");
     let (scale, quads) = cx.update(|w, _| (w.scale_factor(), w.painted_quads()));
+    // A square box is painted as plain strips without border widths, so the
+    // quad is found by its corner alone.
     let quad = quads
         .iter()
         .find(|q| {
             (q.bounds.origin.x.0 - b.origin.x.as_f32() * scale).abs() < 1.0
                 && (q.bounds.origin.y.0 - b.origin.y.as_f32() * scale).abs() < 1.0
-                && q.border_widths.top.0 > 0.0
         })
         .expect("the box's quad");
     quad.corner_radii.top_left.0 / scale
