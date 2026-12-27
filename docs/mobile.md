@@ -897,7 +897,7 @@ encrypted store and the sidebar snapshot come later.
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
   for the capped direct-messages section (`label` is "Show more (3)" or
   "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
-  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label, initials }` is ready to
   draw: `label` is localised (a person nobody could name reads as
   "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
   Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
@@ -908,7 +908,8 @@ encrypted store and the sidebar snapshot come later.
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  accessibility text. `initials` are a direct message peer's, for its avatar
+  (empty for other kinds and unknown peers). `SidebarView.next_expiry` is the earliest end (unix
   seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
   the statuses on show, `None` when none ends: the app waits once until then
   and pulls again, replacing that wait on every pull and dropping it while

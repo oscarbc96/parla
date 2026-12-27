@@ -36,6 +36,7 @@ import com.justparla.parla.Strings
 import com.justparla.parla.core.FirstSyncListView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.SessionFailure
+import com.justparla.parla.core.SyncStepKind
 import com.justparla.parla.core.SyncStepState
 import com.justparla.parla.core.SyncStepView
 import com.justparla.parla.theme.ParlaThemeTokens
@@ -54,6 +55,7 @@ internal fun FirstSyncScreen(
     list: FirstSyncListView?,
     onRetry: () -> Unit,
     onSignInAgain: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     Column(
@@ -65,13 +67,16 @@ internal fun FirstSyncScreen(
             .padding(ParlaTokens.mobileCardMargin),
         verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
     ) {
-        state.view?.let { SyncBody(it, list) }
+        state.view?.let { SyncBody(strings, it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
+        Text(text = strings("mobile-first-sync-note"), color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+        // The workspace keeps setting up from Home, so nobody has to wait here.
+        ActionButton(strings("mobile-first-sync-open"), onOpen)
     }
 }
 
 @Composable
-private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
+private fun SyncBody(strings: Strings, view: FirstSyncView, list: FirstSyncListView?) {
     val colors = ParlaThemeTokens.colors
     Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6)) {
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
@@ -98,7 +103,8 @@ private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
             Text(text = view.percentText, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
         }
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5)) {
-            view.steps.forEach { StepRow(it) }
+            val keystore = strings("mobile-first-sync-store-android")
+            view.steps.forEach { StepRow(it, stepDetail(it, keystore)) }
         }
         if (list != null && list.others.isNotEmpty()) OtherWorkspaces(list)
     }
@@ -129,7 +135,7 @@ private fun OtherWorkspaces(list: FirstSyncListView) {
 }
 
 @Composable
-private fun StepRow(step: SyncStepView) {
+private fun StepRow(step: SyncStepView, detail: String) {
     val colors = ParlaThemeTokens.colors
     val stateText = step.stateText
     Row(
@@ -145,12 +151,16 @@ private fun StepRow(step: SyncStepView) {
                 fontSize = ParlaTokens.mobileFontBody,
                 fontWeight = if (step.state == SyncStepState.NOW) FontWeight.SemiBold else FontWeight.Normal,
             )
-            if (step.detail.isNotEmpty()) {
-                Text(text = step.detail, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+            if (detail.isNotEmpty()) {
+                Text(text = detail, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
             }
         }
     }
 }
+
+/** The core's detail, except the opened store's: Android keeps keys in the Keystore, not a keychain. */
+internal fun stepDetail(step: SyncStepView, keystore: String): String =
+    if (step.kind == SyncStepKind.STORE && step.state == SyncStepState.DONE) keystore else step.detail
 
 /** Todo: empty ring. Now: ring with a dot. Done: filled disc with a tick. */
 @Composable
