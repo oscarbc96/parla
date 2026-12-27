@@ -1025,7 +1025,7 @@ mod tests {
         session.update(cx, |s, cx| {
             assert_eq!(s.files.staged.len(), 1);
             let id = s.files.staged[0].id;
-            s.cancel_staged_file(id, cx);
+            s.unstage_file(id, cx);
             assert!(!s.has_staged_for(&cid("C1")), "the write is over");
         });
     }
