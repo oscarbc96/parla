@@ -11410,6 +11410,7 @@ dependencies = [
  "gpui-base",
  "gpui-fast",
  "serde_json",
+ "serde_json_lenient",
  "settings",
  "tempfile",
  "theme_file",

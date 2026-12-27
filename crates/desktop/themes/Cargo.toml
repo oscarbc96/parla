@@ -23,5 +23,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
+serde_json_lenient.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
