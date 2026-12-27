@@ -668,6 +668,7 @@ plain_tests!(
     sidebar_pinned_scrolled,
     reactions,
     thread_open,
+    thread_file_preview,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,

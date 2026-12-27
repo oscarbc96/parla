@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::anim::{Animation, should_play};
-use super::cache::ImageState;
+use super::cache::{ImageState, fill_min_width};
 use super::caches::{with_image_cache, with_wake_grid};
 
 /// An image fit into a `max_w` x `max_h` box, loaded through the cache of the
@@ -158,10 +158,10 @@ impl RenderOnce for MediaImage {
             ImageState::Ready(image) => {
                 let s = image.size(0);
                 let (iw, ih) = (s.width.0 as f32 / scale, s.height.0 as f32 / scale);
-                // The decode keeps a source at least `max.0` wide at least
-                // that wide, so this judges the source, not the shrunk image.
+                // The decode keeps a source at least this wide at least that
+                // wide, so this judges the source, not the shrunk image.
                 if let Some(cap) = self.fill
-                    && s.width.0 as f32 >= self.max.0
+                    && s.width.0 as u32 >= fill_min_width(px(self.max.0), scale)
                 {
                     let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
                     let anim = animation_of(win, cx, &self.src, boxed, scale, mode, true);
@@ -171,11 +171,17 @@ impl RenderOnce for MediaImage {
                     };
                     return div()
                         .debug_selector(|| "media-fill".into())
+                        .relative()
                         .w(px(self.max.0))
                         .max_w_full()
-                        .h(px((self.max.0 * ih / iw).min(cap)))
+                        // The height follows the width the parent leaves, which
+                        // only layout knows.
+                        .child(div().w_full().aspect_ratio(iw / ih).max_h(px(cap)))
                         .child(
                             picture
+                                .absolute()
+                                .top_0()
+                                .left_0()
                                 .size_full()
                                 .when(self.strength < 1.0, |c| c.opacity(self.strength)),
                         )

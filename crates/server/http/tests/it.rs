@@ -93,6 +93,7 @@ mod sessions;
 mod settings;
 mod setup;
 mod sidebar;
+mod sign_in_records;
 mod subscriptions;
 mod threads;
 mod totp;

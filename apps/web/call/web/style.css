@@ -1,9 +1,10 @@
 /* The guest page. Colours, type and radii are the values of
    docs/design/parla.tokens.json, as on the server's pages. The call itself is a
-   dark room in both appearances. */
+   dark room in both appearances. The variables are guest.* of the tokens file
+   (scripts/guest-palette.test.ts checks). */
 :root{color-scheme:light dark;--bg:#f8f7f5;--fg:#1a1917;--muted:#5a5650;--card:#ffffff;--line:#e5e2dd;--control:#8a857c;--focus:#e44a14;--accent:#211e4c;--accent-fg:#ffffff;--bad:#b5163a;--ok:#1f7a55;--tile:#0e0d1f}
 @media (prefers-color-scheme:dark){:root{--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#18181c;--line:#2a2a33;--control:#6b6b7b;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;--tile:#0e0d1f}}
-main:has(#s-call:not([hidden])){color-scheme:dark;--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#121215;--line:#2a2a33;--control:#6b6b7b;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;width:min(76rem,calc(100vw - 2rem))}
+main:has(#s-call:not([hidden])){color-scheme:dark;--bg:#121215;--fg:#ededf3;--muted:#b4b4c2;--card:#121215;--line:#2a2a33;--control:#6b6b7b;--focus:#ffffff;--accent:#fe6129;--accent-fg:#16151f;--bad:#ff5c7a;--ok:#3dd68c;--caption:#000000a6;--on-tile:#ffffff;--avatar:#2e2a66;width:min(76rem,calc(100vw - 2rem))}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:400 14px/1.5 Inter,system-ui,sans-serif}
@@ -50,10 +51,10 @@ video,canvas{display:block;width:100%;border-radius:8px;background:var(--tile)}
 .tile{margin:0;position:relative;min-height:9rem;border-radius:12px;background:var(--tile)}
 .tile.speaking{outline:2px solid var(--ok)}
 .tile.self video{transform:scaleX(-1)}
-.tile figcaption{position:absolute;left:.5rem;bottom:.5rem;display:flex;align-items:center;gap:.35rem;padding:.1rem .6rem;border-radius:999px;background:rgb(0 0 0/.65);color:#ffffff;font-size:13px}
-.muted-mark{display:grid;color:#ff5c7a}
+.tile figcaption{position:absolute;left:.5rem;bottom:.5rem;display:flex;align-items:center;gap:.35rem;padding:.1rem .6rem;border-radius:999px;background:var(--caption);color:var(--on-tile);font-size:13px}
+.muted-mark{display:grid;color:var(--bad)}
 .muted-mark svg{width:1rem;height:1rem}
-.avatar{position:absolute;inset:0;margin:auto;display:grid;place-items:center;width:4rem;height:4rem;border-radius:999px;background:#2e2a66;color:#ffffff;font-size:1.4rem;font-weight:700}
+.avatar{position:absolute;inset:0;margin:auto;display:grid;place-items:center;width:4rem;height:4rem;border-radius:999px;background:var(--avatar);color:var(--on-tile);font-size:1.4rem;font-weight:700}
 ul{padding-left:1.2rem;margin:.25rem 0}
 #s-wait ul{padding:0;list-style:none}
 .head{align-items:center;margin-bottom:.75rem}
@@ -67,9 +68,9 @@ ul{padding-left:1.2rem;margin:.25rem 0}
 .panel h2{margin-top:.25rem}
 .code{font:1.2rem/1.4 ui-monospace,monospace;letter-spacing:.05em;margin:.25rem 0}
 #safety-emoji{font-size:1.6rem;letter-spacing:.2em}
-.tile-status{position:absolute;left:.5rem;right:.5rem;top:.4rem;margin:0;color:#ffffff;font-size:13px}
+.tile-status{position:absolute;left:.5rem;right:.5rem;top:.4rem;margin:0;color:var(--on-tile);font-size:13px}
 .tile-status:empty{display:none}
-.tile .retry{position:absolute;right:.5rem;bottom:.5rem;margin:0;min-height:2rem;color:#ffffff;border-color:#ffffff}
+.tile .retry{position:absolute;right:.5rem;bottom:.5rem;margin:0;min-height:2rem;color:var(--on-tile);border-color:var(--on-tile)}
 .live{border-color:var(--bad);color:var(--bad)}
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:.75rem;border-color:var(--accent)}
 .notice p{margin:0;flex:1 1 12rem;font-weight:600}

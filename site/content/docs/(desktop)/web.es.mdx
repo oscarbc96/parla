@@ -14,10 +14,25 @@ Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
 ejemplo `https://chat.example.org/app/`. También funciona tras un proxy
 inverso que sirva el servidor bajo una ruta como `/parla/`. Claro u oscuro
 sigue al navegador.
+Mientras la app carga, la página usa los colores de fondo, texto y acento del último tema que mostró en este navegador; la primera visita usa el tema incluido. Si el tema sigue al sistema y el navegador ha cambiado entre claro y oscuro desde entonces, se muestra el tema incluido.
 
 Si el navegador no tiene ni WebGPU ni WebGL2, o la página se abrió con `http`
 desde otro ordenador (los navegadores solo permiten WebGPU en páginas seguras),
 la página lo indica en lugar de cargar.
+
+Si el servidor se actualiza con una pestaña abierta, Parla lo detecta cuando
+vuelve la conexión y ofrece **Recargar** en un aviso. Hasta que recargues, la
+pestaña sigue ejecutando la versión anterior. **Recargar** guarda primero lo que
+hay escrito en la caja de mensajes de la conversación abierta, y no recarga si
+no puede. Un borrador o un mensaje sin enviar que no se pudo guardar antes
+cuenta como texto sin enviar: los borradores se intentan guardar otra vez. Si guardar tarda más de unos
+segundos, Parla avisa igual. Una
+recarga no conserva ese texto, una respuesta sin enviar en un hilo, un mensaje
+que estás editando ni los archivos adjuntados: Parla lo avisa y ofrece
+**Recargar igualmente** o **Seguir aquí**. En una ventana que no guarda nada en
+el dispositivo, lo mismo vale para cualquier mensaje sin enviar. No se ofrece
+recargar mientras entras o estás en una llamada; el aviso llega cuando termina.
+Recargar con el botón del navegador se salta todo esto.
 
 ## Inicia sesión
 
@@ -173,6 +188,8 @@ copiado. Sigue diciendo copiado hasta que termina la llamada, y puedes elegir el
 botón otra vez para copiar de nuevo. Si el servidor lo rechaza, la llamada
 sigue. Sin seminarios web
 en el servidor no aparece Iniciar un seminario web.
+
+La página de invitado usa los colores de Parla Light o Parla Dark, según el navegador del invitado, igual que las páginas de inicio de sesión del servidor. La persona que administra el servidor no puede cambiarlos. La llamada en sí siempre es oscura.
 
 ## En este dispositivo
 

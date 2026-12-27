@@ -299,17 +299,22 @@ The app icon has a **Themed** style that reads the theme's `logo.*` colours.
 
 | Where | Value | What it controls | Proposed token |
 | --- | --- | --- | --- |
-| `apps/web/web/boot.css:7` to `:36` | the variables of `docs/design/tokens.css` | loader colours: the built-in themes only, since it draws before the settings load | `loader.background`, `.text`, `.accent`, kept from the last theme |
+| `apps/web/web/boot.css:7` to `:36` | the variables of `docs/design/tokens.css` | loader colours that are not kept from the last theme: the spinner track, and every colour until the app has run once in the browser | `loader.border` |
 | `apps/web/web/boot.css:9` | Inter, then the system font | loader font | `font.family.ui` |
 | `apps/web/web/boot.css:19` to `:35`, `:56` to `:58` | 16, 480, 14, 24 and 2 px | loader sizes | `space.6`, `layout.loader-width`, `font.size.md`, `layout.loader-spinner` |
 | `apps/web/web/boot.css:38` | 0.9 s | loader spinner | `motion.duration.spin` |
-| `apps/web/call/web/style.css:2`, `:3` | its own light and dark palette | guest call page | `guest.background`, `.text`, `.card`, `.line`, `.accent`, `.on-accent`, `.danger`, `.tile` |
-| `apps/web/call/web/style.css:29`, `:41`, `:43` | white on 55% black | captions and Retry on a video tile | `guest.caption`, `guest.caption-text` |
-| `apps/web/call/web/style.css:6` onwards | rem and px sizes | guest page sizes | `guest.radius`, `guest.space` |
-| `crates/server/http/src/http/pages_ui.rs:12` to `:19` | the same palette, copied | the server's sign-in pages | the `guest.*` tokens |
+| `apps/web/call/web/style.css:5` to `:7` | `guest.light`, `guest.dark` and `guest.tile`, aliases of the built-in themes except `guest.tile.caption` (65% black) | guest call page colours, by the browser's light or dark; the call itself is always dark | none: not settable, see below |
+| `apps/web/call/web/style.css:8` onwards | rem and px sizes | guest page sizes | `guest.radius`, `guest.space` |
+| `crates/server/http/src/http/pages.css:5` to `:8` | the `theme.*` colours, high contrast included | the server's sign-in pages | none: not settable, see below |
+
+The browser app's loader takes the background, text, muted text and accent of
+the last theme the app drew (kept in the browser, checked to be hex colours
+before they reach CSS). When the theme follows the system, they count only for
+the browser colour scheme they were saved under.
 
 The guest call page and the sign-in pages are the server's, so their theme
-would be a server setting and not the user's file.
+would be a server setting and not the user's file. There is no such setting: a
+server admin cannot set these colours, and for now none is planned.
 
 ## Mobile
 

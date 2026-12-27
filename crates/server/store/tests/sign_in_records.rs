@@ -1,0 +1,295 @@
+//! The records of sign-ins and personal access tokens: written with what they
+//! describe, counted instead of repeated, and one per expired token, on SQLite
+//! and on PostgreSQL (when `PARLA_TEST_POSTGRES_URL` is set).
+
+use std::collections::BTreeMap;
+
+use parla_server_ext::{ActionRecord, Actor, NewAction};
+use server_store::*;
+use test_support::new_user;
+
+use crate::actions::backends;
+
+const SEC: u64 = 1_000_000;
+const LIMITS: ThrottleLimits = ThrottleLimits {
+    base_s: 10,
+    max_s: 900,
+    cap: 10,
+};
+
+fn all(s: &SqliteStorage) -> Vec<ActionRecord> {
+    s.read_actions(None, 100).unwrap().records
+}
+
+fn session(id_hash: &str) -> NewWebSession<'_> {
+    NewWebSession {
+        id_hash,
+        csrf: "csrf",
+        user: None,
+        stage: "full",
+        authz: None,
+        extra: Some("password"),
+        expires: 1 << 60,
+    }
+}
+
+/// Stores tokens (id, person, expiry) without the store's own call, as an
+/// older version did.
+fn insert_tokens(s: &SqliteStorage, tokens: &[(String, &str, u64)]) {
+    s.write(|t| {
+        for (id, user, expires) in tokens {
+            t.conn.execute(
+                &format!(
+                    "INSERT INTO pats (id, user, name, prefix, hash, scopes, expires, created)
+                     VALUES ('{id}', '{user}', 'n', 'p', '{id}', 'chat', {expires}, 1)"
+                ),
+                [],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Runs the expiry check until it has nothing left; answers its records.
+fn expired(s: &SqliteStorage) -> Vec<ActionRecord> {
+    let mut out = vec![];
+    loop {
+        let c = s.record_expired_pats().unwrap();
+        out.extend(c.actions);
+        if !c.value {
+            return out;
+        }
+    }
+}
+
+#[test]
+fn a_session_and_its_record_commit_together_or_not_at_all() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let user = s.create_user(new_user("alice")).unwrap().id;
+        s.web_session_new("old", "csrf", None, 1 << 60, None)
+            .unwrap();
+
+        let refused = NewAction::new("sign_in.completed", Actor::System, "account", "Not an id");
+        assert!(
+            s.web_session_replace("old", &session("new"), Some(refused))
+                .is_err()
+        );
+        assert!(s.web_session("old", 1).unwrap().is_some());
+        assert!(s.web_session("new", 1).unwrap().is_none());
+        assert!(all(&s).is_empty());
+
+        let ip = "203.0.113.7".parse().ok();
+        let c = s
+            .web_session_replace(
+                "old",
+                &NewWebSession {
+                    user: Some(&user),
+                    ..session("new")
+                },
+                Some(sign_in_completed(&user, "password", ip)),
+            )
+            .unwrap();
+        assert!(s.web_session("old", 1).unwrap().is_none());
+        let new = s.web_session("new", 1).unwrap().unwrap();
+        assert_eq!((new.user.as_deref(), &*new.stage), (Some(&*user), "full"));
+        assert_eq!(new.extra.as_deref(), Some("password"));
+        assert_eq!(all(&s), c.actions);
+        assert_eq!(c.actions.len(), 1);
+        assert_eq!(c.actions[0].action.source_ip, ip);
+    }
+}
+
+/// Fails from `key` until the throttle refuses it.
+fn lock(s: &SqliteStorage, key: &str, now: u64) {
+    for _ in 0..3 {
+        s.throttle_fail(&LIMITS, key, now, 1).unwrap();
+    }
+}
+
+#[test]
+fn refused_attempts_become_one_record_with_a_count() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let now = 1_000 * SEC;
+        let keys = [
+            ("addr:203.0.113.7".to_owned(), 1),
+            ("acct:someone".to_owned(), 1),
+        ];
+        lock(&s, &keys[0].0, now);
+        for _ in 0..4 {
+            let c = s.throttle_reserve(&LIMITS, &keys, now).unwrap();
+            assert!(c.value.is_some());
+            assert!(c.actions.is_empty());
+        }
+        assert!(all(&s).is_empty());
+
+        // The next attempt let through writes what came before it, once.
+        let later = now + 901 * SEC;
+        let c = s.throttle_reserve(&LIMITS, &keys, later).unwrap();
+        assert_eq!(c.value, None);
+        assert_eq!(c.actions.len(), 1, "{:?}", c.actions);
+        let a = &c.actions[0].action;
+        assert_eq!(a.action, "sign_in.throttled");
+        assert_eq!(a.counts["attempts"], 4);
+        assert_eq!(a.source_ip, "203.0.113.7".parse().ok());
+        assert_eq!(a.target.id, "unknown");
+        assert!(!format!("{a:?}").contains("someone"));
+        assert!(!s.record_throttled().unwrap().value);
+        assert_eq!(all(&s).len(), 1);
+    }
+}
+
+#[test]
+fn past_the_row_limit_refused_attempts_share_one_row_without_an_address() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let now = 1_000 * SEC;
+        let small = ThrottleLimits { cap: 2, ..LIMITS };
+        for n in 1..=5 {
+            let key = format!("addr:203.0.113.{n}");
+            lock(&s, &key, now);
+            for _ in 0..2 {
+                let c = s.throttle_reserve(&small, &[(key.clone(), 1)], now);
+                assert!(c.unwrap().value.is_some());
+            }
+        }
+        let c = s.record_throttled().unwrap();
+        assert!(!c.value);
+        let mut seen: Vec<_> = c
+            .actions
+            .iter()
+            .map(|r| {
+                let ip = r.action.source_ip.map(|a| a.to_string());
+                (ip.unwrap_or_default(), r.action.counts["attempts"])
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                (String::new(), 6),
+                ("203.0.113.1".to_owned(), 2),
+                ("203.0.113.2".to_owned(), 2),
+            ]
+        );
+        assert!(s.record_throttled().unwrap().actions.is_empty());
+    }
+}
+
+#[test]
+fn a_token_is_recorded_when_made_and_once_when_it_expires_with_two_nodes() {
+    for db in backends() {
+        let (one, two) = (db.open(true), db.open(true));
+        one.create_org("Acme").unwrap();
+        let user = one.create_user(new_user("alice")).unwrap().id;
+        let made = one
+            .create_pat(&NewPat {
+                user: &user,
+                name: "typed name",
+                prefix: "shown",
+                hash: "secret_hash",
+                scopes: &["chat".to_owned()],
+                expires: Some(db.clock.now_us() + 60 * SEC),
+                source_ip: None,
+            })
+            .unwrap();
+        assert_eq!(made.actions.len(), 1);
+        assert_eq!(made.actions[0].action.action, "token.created");
+        assert_eq!(made.actions[0].action.target.id, made.value.id);
+
+        assert!(expired(&one).is_empty());
+        db.clock.advance(61 * SEC);
+        let (a, b) = std::thread::scope(|t| {
+            let a = t.spawn(|| expired(&one));
+            let b = t.spawn(|| expired(&two));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        assert_eq!(a.len() + b.len(), 1, "{a:?} {b:?}");
+        let r = a.iter().chain(&b).next().unwrap();
+        assert_eq!(r.action.action, "token.expired");
+        assert_eq!(r.action.actor, Actor::System);
+        assert_eq!(r.action.target.id, made.value.id);
+        assert_eq!(r.action.ids["account"], user);
+
+        // A restart keeps the place.
+        drop((one, two));
+        let s = db.open(true);
+        db.clock.advance(3_600 * SEC);
+        assert!(expired(&s).is_empty());
+        let text = format!("{:?}", all(&s));
+        for secret in ["typed name", "shown", "secret_hash"] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
+}
+
+#[test]
+fn tokens_expired_before_the_first_check_revoked_or_of_a_bot_are_not_reported() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let user = s.create_user(new_user("alice")).unwrap().id;
+        let bot = s.create_user(new_user("robot")).unwrap().id;
+        s.write(|t| {
+            t.conn.execute(
+                &format!(
+                    "INSERT INTO bots (id, workspace, owner, created)
+                     VALUES ('{bot}', 'ws', '{user}', 1)"
+                ),
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let now = db.clock.now_us();
+        let id = |n: u32| format!("pat_{n:032x}");
+        insert_tokens(&s, &[(id(1), &user, now - SEC)]);
+        assert!(expired(&s).is_empty());
+
+        let soon = now + SEC;
+        insert_tokens(
+            &s,
+            &[
+                (id(2), &user, soon),
+                (id(3), &user, soon),
+                (id(4), &bot, soon),
+            ],
+        );
+        s.revoke_pat(&user, &id(3), None).unwrap();
+        db.clock.advance(2 * SEC);
+        let got = expired(&s);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].action.target.id, id(2));
+    }
+}
+
+#[test]
+fn tokens_that_expire_together_are_each_reported_once_across_batches() {
+    for db in backends() {
+        let s = db.open(true);
+        s.create_org("Acme").unwrap();
+        let user = s.create_user(new_user("alice")).unwrap().id;
+        assert!(expired(&s).is_empty());
+        let now = db.clock.now_us();
+        // 1 to 400 one by one, 401 to 1000 at the same moment, then ten more.
+        let tokens: Vec<_> = (1..=1_010_u64)
+            .map(|n| {
+                let at = now + n.min(401) + n.saturating_sub(1_000);
+                (format!("pat_{n:032x}"), &*user, at)
+            })
+            .collect();
+        insert_tokens(&s, &tokens);
+        db.clock.advance(SEC);
+        let mut seen = BTreeMap::new();
+        for r in expired(&s) {
+            *seen.entry(r.action.target.id.clone()).or_insert(0) += 1;
+        }
+        assert_eq!(seen.len(), 1_010);
+        assert!(seen.values().all(|n| *n == 1));
+    }
+}

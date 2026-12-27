@@ -84,6 +84,10 @@ pub enum Input {
     /// and keeps its new-messages marker (`WorkspaceState::opened_marker`),
     /// taken afresh when the main view arrives from another conversation.
     Open(ConversationId),
+    /// As `Open`, by the host itself and not the user: the conversation shown
+    /// when the app last quit. It is no sign that the user still has it, so a
+    /// check whether it is gone goes on (`Effect::ConfirmGone`).
+    Reopen(ConversationId),
     /// As `Open` for a conversation shown beside the main view (a pop-out):
     /// keeps a marker of its own (`WorkspaceState::popout_marker`), the main
     /// view's stays.
@@ -989,7 +993,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Changed(Changed::NotifyPrefs));
             }
         }
-        Input::Open(c) => {
+        Input::Open(c) | Input::Reopen(c) => {
             unread::capture_main_marker(state, &c);
             open(state, c, &mut fx)
         }
@@ -1581,7 +1585,7 @@ fn nominate_unlisted(
 
 /// Any sign the user still has a nominated channel withdraws the nomination:
 /// a live event for it, a membership or metadata change, a join or create
-/// result, a message sent to it.
+/// result, a message sent to it, the user opening it (not `Input::Reopen`).
 fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
     if state.gone_candidates.is_empty() {
         return;
