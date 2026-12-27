@@ -839,7 +839,8 @@ async fn back_from_the_other_host_keeps_the_address(cx: &mut TestAppContext) {
         s.submit(window, cx);
     });
     cx.run_until_parked();
-    click(cx, "sign-in-aside-back");
+    view.update(cx, |o, cx| o.back(cx));
+    cx.run_until_parked();
     assert_eq!(step(&view, cx), OnboardingStep::SignIn);
     assert_eq!(
         screen.read_with(cx, |s, _| s.step().clone()),

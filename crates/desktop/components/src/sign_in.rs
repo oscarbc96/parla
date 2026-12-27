@@ -704,7 +704,7 @@ impl SignInScreen {
                     window.focus_next(cx);
                 }
             }
-            "enter" if self.active_field().is_some() => return self.submit(window, cx),
+            "enter" if self.active_field().is_some() => self.submit(window, cx),
             "escape" if self.active_field().is_some() => {
                 self.step = Step::Options;
                 window.focus(&self.focus, cx);
