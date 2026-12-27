@@ -220,7 +220,9 @@ pub(crate) fn hold_marker(state: &mut WorkspaceState, c: &ConversationId, ts: &M
 
 /// What arrived before the first bootstrap named the user: a marker beyond the
 /// bootstrap's is applied, then the posts are counted, unless the bootstrap row
-/// (`listed`: its `latest` as answered) covers them.
+/// (`listed`: its `latest` as answered) covers them. A held post is counted
+/// here or by that row, so nothing is recounted from the window, which holds it
+/// too.
 pub(crate) fn count_early_posts(
     state: &mut WorkspaceState,
     early: HashMap<ConversationId, PendingUnread>,
@@ -233,8 +235,13 @@ pub(crate) fn count_early_posts(
             && let Some(conv) = state.conversations.get_mut(&c)
             && conv.last_read.as_ref().is_none_or(|r| *r < marker)
         {
+            // A marker that reaches all the row knows of reads it; past
+            // that the row's own counts stand.
+            if covered.is_none_or(|l| *l <= marker) {
+                conv.unread = false;
+                conv.mentions = 0;
+            }
             conv.last_read = Some(marker);
-            recompute(state, &c);
         }
         for m in &p.posts {
             if covered.is_none_or(|l| *l < m.id.ts) {
@@ -649,6 +656,9 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
         conv.unread = true;
     }
     state.unread_hold.insert(c.clone());
+    if let Some(p) = state.conversation_pending.get_mut(&c) {
+        p.marker = None;
+    }
     // The whole row, not a `ReadMarker`: a marker moves the stored `last_read`
     // but never raises the stored `unread`, `mentions` or `latest`, and the
     // stored row is what paints the sidebar after a restart.
