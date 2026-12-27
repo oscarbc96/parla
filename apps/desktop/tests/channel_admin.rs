@@ -465,7 +465,7 @@ async fn leaving_the_open_channel_moves_to_the_next(cx: &mut TestAppContext) {
     let now = s.read_with(cx, |s, _| s.selected().cloned());
     assert_eq!(now, Some(cid("C3")));
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C3"))
     );
 }
@@ -486,7 +486,7 @@ async fn a_live_archive_of_the_last_open_channel_closes_it(cx: &mut TestAppConte
     }
     // C3 went first (to C1), then C1: nothing is left to show.
     assert_eq!(s.read_with(cx, |s, _| s.selected().cloned()), None);
-    assert!(view.read_with(cx, |v, _| v.composer().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.composer(cx).is_none()));
 }
 
 #[gpui::test]

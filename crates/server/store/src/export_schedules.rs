@@ -5,8 +5,10 @@
 //! next run is one job armed at its time: nothing ticks.
 
 use crate::db::{OptionalExtension, params};
+use parla_server_ext::Actor;
 use serde_json::{Value, json};
 
+use super::actions::export_action;
 use super::clock::new_id;
 use super::error::{Result, StoreError};
 use super::jobs;
@@ -290,6 +292,13 @@ fn fire(tx: &mut Tx, id: &str) -> Result<Fired> {
                 id
             ],
         )?;
+        tx.record_export(export_action(
+            "export.requested",
+            Actor::System,
+            &export,
+            &scope,
+            Some(id),
+        ))?;
         jobs::arm(
             tx.conn,
             crate::archive::job::KIND,

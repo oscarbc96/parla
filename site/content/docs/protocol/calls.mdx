@@ -706,9 +706,10 @@ anonymous? }`, `{ "type": "vote", question, on }` and `{ "type":
   twice a second per sender and stream. `MEETING` packets name the stage only,
   a full attendee queue never sends `CONGESTION`, control packets reach the
   stage only, and a role change grants or revokes publish and screen on live
-  sessions at once (freeing camera and screen slots). The stage counts toward
-  `media.max_people`, attendees toward `media.webinar_attendees` (default 500,
-  at most 900); `4021` over either.
+  sessions at once (freeing camera and screen slots). A session opens with the
+  role its person has when it connects, not the one from when its ticket was
+  issued. The stage counts toward `media.max_people`, attendees toward
+  `media.webinar_attendees` (default 500, at most 900); `4021` over either.
 - **End-to-end encryption.** The whole webinar is one MLS group. Attendees are
   passive members: they send key packages, get Welcomes and apply commits,
   and a member attendee's commit is `403`. An attendee's key package goes to

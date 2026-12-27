@@ -131,7 +131,7 @@ impl CallMini {
             face,
             mute: match bar.mute {
                 MuteControl::Button { label, muted } => Some((label, muted)),
-                MuteControl::InCallWindow(_) => None,
+                MuteControl::InCallWindow(_) | MuteControl::Hidden => None,
             },
             camera: bar
                 .video

@@ -114,7 +114,7 @@ async fn toasts_follow_the_composer_as_it_grows_and_stack_upward(cx: &mut TestAp
         cx.debug_bounds("toast-1").unwrap(),
     );
     assert!(first.bottom() <= second.top(), "the newest is lowest");
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     let before = cx.debug_bounds("composer-frame").unwrap().top();
     composer.update(cx, |c, cx| c.set_text("a\nb\nc\nd\ne".into(), cx));
     draw(cx);
@@ -421,7 +421,7 @@ fn push_tall_toasts(cx: &mut VisualTestContext) {
 async fn the_reaction_picker_is_over_the_toasts(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (view, cx, provider) = window_with(cx, dir.path());
-    let timeline = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let timeline = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let id = domain::MessageId {
         conversation: cid("C1"),
         ts: domain::MessageTs("1.000000".into()),

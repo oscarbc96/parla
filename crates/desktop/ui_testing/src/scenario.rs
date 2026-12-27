@@ -525,6 +525,11 @@ pub struct Scenario {
     /// The window at this width and its minimum height, the header with every
     /// button a channel has in the app (with `call`).
     pub call_short: Option<gpui::Pixels>,
+    /// The call bar in the conversation instead of the pill, as in the
+    /// browser app (with `call`).
+    pub call_in_conversation: bool,
+    /// The line about your part in a webinar (with `call_in_conversation`).
+    pub call_role: Option<components::CallRoleNote>,
     /// The call window offers Add people (with `call`).
     pub call_invite: bool,
     /// People the call rang who are not in it (ringing, declined), in the
@@ -612,6 +617,8 @@ pub struct SearchStage {
     pub sort: domain::SearchSort,
     /// The sort menu is open.
     pub sort_open: bool,
+    /// The filter select open under the field (`before:`).
+    pub filter_menu: Option<&'static str>,
     /// The provider's server applies every order itself, so the panel does
     /// not note that only the loaded hits are sorted.
     pub server_sorts: bool,
@@ -754,6 +761,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call_open: false,
         call_wide: false,
         call_short: None,
+        call_in_conversation: false,
+        call_role: None,
         call_invite: false,
         call_pending: Vec::new(),
         video: None,
@@ -1064,6 +1073,58 @@ enum PillShot {
     Devices,
     /// The panel after the microphone was denied and the speaker went away.
     Lost,
+}
+
+/// What a `live_call_web` scenario shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebCallShot {
+    /// A meeting: a microphone and a camera button.
+    Meeting,
+    /// In a webinar's audience: neither button, and the line that says so.
+    Audience,
+    /// Just moved to the stage: both buttons, off, and a line to close.
+    OnStage,
+}
+
+/// A call in the browser app: its bar is under the conversation's header.
+fn live_call_web(name: &'static str, shot: WebCallShot) -> Scenario {
+    use components::{CallRoleNote, MediaState, VideoControl, VideoControls};
+    let mut s = call_pill(name, PillShot::Closed);
+    let audience = shot == WebCallShot::Audience;
+    if let Some(c) = &mut s.call {
+        (c.mic, c.camera) = match shot {
+            WebCallShot::Meeting => (MediaState::Active, MediaState::Inactive),
+            WebCallShot::Audience => (MediaState::Unavailable, MediaState::Unavailable),
+            WebCallShot::OnStage => (MediaState::Muted, MediaState::Inactive),
+        };
+        c.show_window = false;
+        c.people = Vec::new();
+        c.devices = None;
+        c.video = Some(VideoControls {
+            camera: if audience {
+                VideoControl::Unavailable
+            } else {
+                VideoControl::Off
+            },
+            screen: VideoControl::Unavailable,
+            latest: None,
+        });
+    }
+    s.call_me = None;
+    s.call_in_conversation = true;
+    // The browser app's `webinar-in-audience` and `webinar-on-stage`.
+    s.call_role = match shot {
+        WebCallShot::Meeting => None,
+        WebCallShot::Audience => Some(CallRoleNote {
+            text: "You are in the audience. Nobody sees or hears you.".into(),
+            close: None,
+        }),
+        WebCallShot::OnStage => Some(CallRoleNote {
+            text: "You are on stage. Your microphone and camera are off.".into(),
+            close: Some("Close".into()),
+        }),
+    };
+    s
 }
 
 /// The live call's card while you are in that call: "In call" and Open.
@@ -5125,6 +5186,38 @@ fn search_results() -> Scenario {
     s
 }
 
+/// Several filters as pills before the free text.
+fn search_pills() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_pills";
+    if let Some(st) = s.search.as_mut() {
+        let query = "in:#general from:@ana has:link after:2023-11-01 -staging cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+    }
+    s
+}
+
+/// The `before:` select open: the presets and the month calendar.
+fn search_date_menu() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_date_menu";
+    s.jump = None;
+    if let Some(st) = s.search.as_mut() {
+        let query = "before:2023-11-10 cache";
+        st.query = query.into();
+        st.results.query = query.into();
+        st.results.warnings.clear();
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.filter_menu = Some("before:");
+    }
+    s
+}
+
 /// The field is blank and the user has searched before: the recent searches
 /// take the place of the hint, with "Clear".
 fn search_recent() -> Scenario {
@@ -8499,6 +8592,9 @@ fn list() -> Vec<Scenario> {
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
         live_call_card_in_call(),
+        live_call_web("live_call_web_meeting", WebCallShot::Meeting),
+        live_call_web("live_call_web_audience", WebCallShot::Audience),
+        live_call_web("live_call_web_on_stage", WebCallShot::OnStage),
         call_pill("call_pill", PillShot::Closed),
         call_pill("call_pill_open", PillShot::Open),
         call_pill("call_pill_connecting", PillShot::Connecting),
@@ -8757,6 +8853,8 @@ fn list() -> Vec<Scenario> {
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),
+        search_pills(),
+        search_date_menu(),
         search_recent(),
         search_offline(),
         search_preview(),

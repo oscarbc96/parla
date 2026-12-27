@@ -78,8 +78,9 @@ fn forwards(r: &Rig) -> Vec<(domain::ConversationId, String)> {
 }
 
 fn ask(r: &Rig, cx: &mut VisualTestContext) {
-    let tl: Entity<Timeline<WorkspaceSession>> =
-        r.view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl: Entity<Timeline<WorkspaceSession>> = r
+        .view
+        .read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     tl.update_in(cx, |t, window, cx| {
         t.run_action(MessageAction::Forward, mine(), window, cx)
     });

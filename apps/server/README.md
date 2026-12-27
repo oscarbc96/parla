@@ -93,6 +93,11 @@ are rejected with their line number; secrets can be read from files
 | `rate_limits.auth_per_second` | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND` | `30` | Refill of sign-in and token requests, per second. |
 | `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | `true` | Keep the caller's address in action records. |
 | `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | `90` | Days an action record is kept before it is trimmed. |
+| `actions.file_downloads` | `PARLA_SERVER_ACTIONS_FILE_DOWNLOADS` | `true` | Record served file contents, public links included. |
+| `actions.exports` | `PARLA_SERVER_ACTIONS_EXPORTS` | `true` | Record export requests, completions, links and downloads. |
+| `actions.csv_downloads` | `PARLA_SERVER_ACTIONS_CSV_DOWNLOADS` | `true` | Record members and list CSV downloads. |
+| `actions.token_use` | `PARLA_SERVER_ACTIONS_TOKEN_USE` | `true` | Record the use of API tokens. |
+| `actions.token_use_interval_seconds` | `PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS` | `3600` | At most one record per token and address in this time. |
 | `rate_limits.webhook_burst` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST` | `120` | Burst of posts to one incoming webhook (the bucket's size). |
 | `rate_limits.webhook_per_second` | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND` | `20` | Refill of posts to one incoming webhook, per second. |
 | `rate_limits.socket_burst` | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST` | `200` | Burst of frames a client sends on one event socket (the bucket's size). |

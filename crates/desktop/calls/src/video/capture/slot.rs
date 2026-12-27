@@ -101,6 +101,13 @@ impl FramePacer {
         }
     }
 
+    /// Forgets the last frame: it was admitted but not delivered, so the next
+    /// one is not too soon.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn restart(&mut self) {
+        self.last_us = None;
+    }
+
     /// Whether the frame stamped `timestamp_us` is delivered. A timestamp
     /// before the last delivered one (the clock restarted) is delivered and
     /// becomes the new reference.

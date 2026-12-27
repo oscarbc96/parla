@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
-use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q, bearer};
+use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q, SourceIp, bearer};
 use super::pages::ClientAddr;
 use super::recheck::{Checks, Schedule, Subject};
 use crate::ratelimit::Class;
@@ -60,6 +60,7 @@ pub async fn events(
     OrgOnly(org): OrgOnly,
     MaybeAuthed(auth): MaybeAuthed,
     ClientAddr(addr): ClientAddr,
+    SourceIp(ip): SourceIp,
     uri: Uri,
     headers: HeaderMap,
     P(w): P<String>,
@@ -85,7 +86,7 @@ pub async fn events(
                     super::call_guests::limited(json!({ "retry_after_s": l.retry_after_s }))
                 })?;
             let path = uri.path().to_owned();
-            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket, subject)))
+            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket, subject, ip)))
         }
     }
 }
@@ -100,7 +101,7 @@ async fn who_of(
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
     let admin = auth.has_scope("admin");
-    let Authed { org, principal } = auth;
+    let Authed { org, principal, .. } = auth;
     // A guest's membership may end on a date: the socket ends with it.
     let member_expires_us = {
         let (ws, u) = (w.to_owned(), principal.user_id.clone());
@@ -143,6 +144,7 @@ fn charge(st: &AppState, subject: &str) {
 /// for any other refusal, `1013` when the server cannot check the token right
 /// now), then serves it. A failed or timed-out handshake is charged to the
 /// address's bucket; a signed-in socket is not.
+#[allow(clippy::too_many_arguments)]
 async fn framed(
     st: Arc<AppState>,
     org: OrgContext<dyn Storage>,
@@ -151,6 +153,7 @@ async fn framed(
     q: EventsParams,
     mut socket: WebSocket,
     subject: String,
+    ip: Option<std::net::IpAddr>,
 ) {
     let first = tokio::time::timeout(st.config.events_auth_wait, socket.recv()).await;
     let token = match first {
@@ -167,7 +170,8 @@ async fn framed(
         let _ = socket.send(close(1008)).await;
         return;
     };
-    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, None).await;
+    let authed =
+        Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, None, ip).await;
     let who = match authed {
         Ok(a) => who_of(&st, a, token, &w).await,
         Err(e) => Err(e),

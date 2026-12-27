@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use call_crypto::{EpochKeys, SafetyCode};
 
-use crate::engine::{Failure, Input, Phase, RosterDevice};
+use crate::engine::{Failure, Input, Phase, RosterDevice, Seat};
 use crate::port::{Action, Host, Notice, Port, Request};
 
 /// How long a request to the host may stay unanswered.
@@ -90,6 +90,11 @@ pub enum Cmd {
     /// `FrameKeys::install`, then deliver the packets it gives to the media, then tell
     /// [`Driver::keys_installed`].
     InstallKeys(Box<EpochKeys>),
+    /// `FrameKeys::stop_sending`: the person moved to the audience.
+    StopSending,
+    /// The person's role changed: in the audience stop every capture; on the stage the
+    /// microphone and the camera may open again (both are off until the person turns them on).
+    Seat(Seat),
     /// Connect the media over the plan's `n`th transport.
     TryTransport(usize),
     /// The media is up: the tick, the microphone and the camera.
@@ -121,6 +126,8 @@ pub struct View {
     pub link: Link,
     pub mic: bool,
     pub camera: bool,
+    /// In a webinar's audience: nothing is sent and no device is opened.
+    pub attendee: bool,
     pub rejoining: bool,
     pub failure: Option<&'static str>,
     /// When a Retry can work again, on the driver's clock.
@@ -158,6 +165,7 @@ enum Kind {
     KeyPackage,
     Commit,
     Fetch,
+    Audience,
 }
 
 struct Pending {
@@ -285,6 +293,7 @@ impl Driver {
             Kind::KeyPackage => Host::KeyPackageSent { status, body },
             Kind::Commit => Host::CommitPosted { status, body },
             Kind::Fetch => Host::CommitsAfter { status, body },
+            Kind::Audience => Host::Audience { status, body },
         };
         let actions = self.port.handle(now, h);
         self.run(now, actions)
@@ -310,6 +319,7 @@ impl Driver {
                         Request::SendKeyPackage(_) => Kind::KeyPackage,
                         Request::PostCommit(_) => Kind::Commit,
                         Request::FetchCommits { .. } => Kind::Fetch,
+                        Request::FetchAudience => Kind::Audience,
                     };
                     self.pending.push(Pending {
                         id: self.next_id,
@@ -325,6 +335,7 @@ impl Driver {
                     self.keys_failed = false;
                     cmds.push(Cmd::ResetKeys);
                 }
+                Action::StopSending => cmds.push(Cmd::StopSending),
                 Action::NewGroup => cmds.push(Cmd::NewGroup),
                 Action::InstallKeys(k) => cmds.push(Cmd::InstallKeys(k)),
                 Action::Wake(d) => self.wake = d,
@@ -559,11 +570,38 @@ impl Driver {
         cmds
     }
 
+    // ------------------------------------------------------------- seat
+
+    /// The person's role in the webinar changed. The microphone and the camera go off with
+    /// it, whichever way it went: a promotion never opens a device by itself.
+    pub fn set_seat(&mut self, now: Duration, seat: Seat) -> Vec<Cmd> {
+        if self.left || self.port.seat().is_none_or(|old| old == seat) {
+            return Vec::new();
+        }
+        self.mic = false;
+        self.camera = false;
+        self.notify(Notify::Media);
+        self.changed();
+        let mut cmds = vec![Cmd::Seat(seat)];
+        cmds.extend(self.host(now, Host::Seat(seat)));
+        cmds
+    }
+
+    /// An attendee opens no device: both stay off and the host is told.
+    fn refused_in_audience(&mut self, on: bool) -> bool {
+        if !on || self.port.seat() != Some(Seat::Audience) {
+            return false;
+        }
+        self.notify(Notify::Media);
+        self.changed();
+        true
+    }
+
     // ------------------------------------------------- microphone, camera
 
-    /// `false` after a leave.
+    /// `false` after a leave, and when an attendee asks to turn it on.
     pub fn set_mic(&mut self, on: bool) -> bool {
-        if self.left {
+        if self.left || self.refused_in_audience(on) {
             return false;
         }
         self.mic = on;
@@ -571,9 +609,9 @@ impl Driver {
         true
     }
 
-    /// `false` after a leave.
+    /// `false` after a leave, and when an attendee asks to turn it on.
     pub fn set_camera(&mut self, on: bool) -> bool {
-        if self.left {
+        if self.left || self.refused_in_audience(on) {
             return false;
         }
         self.camera = on;
@@ -635,6 +673,7 @@ impl Driver {
             link: self.link,
             mic: self.mic,
             camera: self.camera,
+            attendee: self.port.seat() == Some(Seat::Audience),
             rejoining: self.notes.rejoining && phase != Phase::Active,
             failure: if keys {
                 Some("keys_not_installed")

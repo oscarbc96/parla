@@ -34,6 +34,8 @@ pub struct AppState {
     pub previews: Arc<crate::previews::Previews>,
     /// Logs, metrics, health.
     pub ops: Arc<crate::ops::Ops>,
+    /// Records of data leaving the server, written outside the request.
+    pub reads: Arc<crate::read_records::ReadLog>,
     /// The extension seams in use (E2): hooks, policy, keys, extensions.
     pub seams: crate::seams::Seams,
     /// Calls, email notifications.
@@ -98,6 +100,7 @@ impl AppState {
                         history_max: config.limits.history_page,
                         reactions_per_message: config.limits.reactions_per_message,
                         record_source_address: config.actions.source_address,
+                        record_exports: config.actions.exports,
                     },
                     clock: clock.clone(),
                     migrate: config.migrate,
@@ -315,6 +318,13 @@ impl AppState {
             seams.parts.contains(Part::Media),
         );
         let e2ee = crate::e2ee::Groups::new(clock.clone());
+        let reads = Arc::new(crate::read_records::ReadLog::new(
+            config.actions,
+            clock.clone(),
+            ops.clone(),
+            resolver.clone(),
+            &observers,
+        ));
         let st = Arc::new(Self {
             config,
             resolver,
@@ -328,6 +338,7 @@ impl AppState {
             limiter,
             previews,
             ops,
+            reads,
             seams,
             features,
             guests: Arc::new(crate::guests::GuestHub::default()),
@@ -489,6 +500,35 @@ impl AppState {
         F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
     {
         self.commit_from(org, None, f).await
+    }
+
+    /// [`commit`](Self::commit) of an administrative change by `auth`: its
+    /// records say where the request came from.
+    pub async fn commit_by<T, F>(
+        &self,
+        auth: &crate::http::extract::Authed,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit_as(&auth.org, auth.source(), f).await
+    }
+
+    /// [`commit_by`](Self::commit_by) for a request with no bearer token.
+    pub async fn commit_as<T, F>(
+        &self,
+        org: &OrgContext<dyn Storage>,
+        source: store::RecordSource,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit(org, move |s| store::with_source(source, || f(s)))
+            .await
     }
 
     /// [`commit`](Self::commit) against a storage handle other than the
