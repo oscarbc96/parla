@@ -390,6 +390,9 @@ impl CallWindow {
                 SessionEvent::DraftChanged(d) if d.key == key => composer.update(cx, |c, cx| {
                     c.take_remote_edit(&d.baseline, &d.text, cx);
                 }),
+                SessionEvent::DraftDropped(d) if d.key == key => {
+                    composer.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx))
+                }
                 SessionEvent::LateEditorDraft(d) if d.key == key => {
                     session.update(cx, |s, _| s.claim_late_draft(key.clone()));
                     composer.update(cx, |c, cx| {

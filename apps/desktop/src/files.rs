@@ -24,7 +24,7 @@ pub(crate) enum Adopt {
     /// Waits in the draft until Send.
     Stage,
     /// Goes out at once with the files already attached to the draft,
-    /// `text` as the message (the draft is cleared).
+    /// `text` as the message (the draft's text stays).
     Send { text: Option<String> },
     /// Goes out at once on its own, `text` as the message; the draft's text
     /// and attachments stay (a recorded clip).
@@ -678,7 +678,8 @@ impl WorkspaceSession {
     }
 
     /// Uploads the ready files of a draft as one message, `text` as its comment (the
-    /// text may be empty). Clears the saved draft text. Only while online and signed in.
+    /// text may be empty). The saved draft text is the composer's to clear
+    /// (`draft_sent`): a file can go out on its own. Only while online and signed in.
     pub fn send_staged(
         &mut self,
         c: ConversationId,
@@ -697,7 +698,7 @@ impl WorkspaceSession {
         }
         self.files.next_id += 1;
         let batch = self.files.next_id;
-        let key: StageKey = (c.clone(), thread.clone());
+        let key: StageKey = (c, thread);
         let mut any = false;
         for s in self.files.staged.iter_mut() {
             if s.key == key && s.state == StagedState::Ready {
@@ -708,14 +709,6 @@ impl WorkspaceSession {
         if !any {
             return;
         }
-        self.set_draft(
-            domain::DraftKey {
-                conversation: c,
-                thread,
-            },
-            "",
-            cx,
-        );
         self.files.batches.insert(
             batch,
             Batch {

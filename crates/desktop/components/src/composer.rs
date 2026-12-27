@@ -560,6 +560,17 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// The composer of `c` (or its thread) sent or scheduled its own text:
+    /// the stored draft that text came from is done with. A send that leaves
+    /// the input alone (a GIF, a clip, a file) never says so.
+    fn draft_sent(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _sent: UnsavedDraft,
+        _cx: &mut App,
+    ) {
+    }
     /// Uploads a recorded clip (a temp file the session owns from here on)
     /// as one message, `caption` as its text.
     fn send_clip(
@@ -3757,6 +3768,38 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
+    /// The stored draft was removed, but not by the user emptying it: `sent`
+    /// is the text another window sent, `None` for a cleared cache. An
+    /// untouched composer that shows the very text that was sent empties. Any
+    /// other keeps its text, which counts as unsaved from here on, so leaving
+    /// the composer stores it again.
+    pub fn draft_dropped(&mut self, sent: Option<&ComposedText>, cx: &mut Context<Self>) {
+        let held = self.draft_text(cx);
+        let was_sent = same_draft(&held, &self.filled.shown)
+            && sent.is_some_and(|s| *s == held || *s == self.filled.stored);
+        self.filled = FilledDraft::blank();
+        if !was_sent {
+            return;
+        }
+        if self.editing.is_some() {
+            self.stash = None;
+        } else if self.late.is_none() && self.external.is_none() && self.presend.is_none() {
+            self.set_composed(&ComposedText::plain(""), cx);
+        }
+    }
+
+    /// Tells the session that the text in the input goes out now, before the
+    /// input is reset. What another window stored stays.
+    fn draft_sent(&mut self, cx: &mut Context<Self>) {
+        let sent = UnsavedDraft {
+            text: self.composed(cx),
+            replaces: std::mem::replace(&mut self.filled, FilledDraft::blank()).stored,
+        };
+        let (c, thread) = (self.conversation.clone(), self.thread_ts());
+        self.session
+            .update(cx, |s, cx| s.draft_sent(c, thread, sent, cx));
+    }
+
     /// An editor or pre-send strip ended: a pending late result is taken when
     /// the draft still holds its baseline, otherwise it is dropped.
     fn settle_late(&mut self, cx: &mut Context<Self>) {
@@ -4590,6 +4633,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 if accepted {
                     // The files carry no broadcast; the toggle does not outlive the reply.
                     self.broadcast = false;
+                    self.draft_sent(cx);
                     self.reset(cx);
                 }
                 cx.notify();
@@ -4622,6 +4666,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
             },
             (None, None) => ComposerEvent::Submit { body },
         };
+        // An edit sends the message, not the draft waiting behind it.
+        if self.editing.is_none() {
+            self.draft_sent(cx);
+        }
         self.reset(cx);
         cx.emit(ev);
         cx.notify();
@@ -4672,7 +4720,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Sends the draft as it is, without checks (Send anyway, or after
     /// checks that found nothing).
-    fn send_unchecked(&mut self, cx: &mut Context<Self>) {
+    pub fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
         let Some(body) = self.body(cx) else {
@@ -4963,6 +5011,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.send_later_refused(cx) {
             return;
         }
+        self.draft_sent(cx);
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
         cx.notify();

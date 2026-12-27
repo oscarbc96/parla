@@ -95,6 +95,10 @@ pub enum SessionEvent {
     /// changed it, a load brought it in): composers showing it that the user
     /// did not touch, or that still hold `baseline`, take `text`.
     DraftChanged(LateDraft),
+    /// The stored draft went without the user emptying it: only an untouched
+    /// composer that shows the text that was sent empties; the others keep
+    /// their text and store it again when they are left.
+    DraftDropped(DroppedDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
     LateEditorDraft(LateDraft),
@@ -153,6 +157,23 @@ impl PartialEq for LateDraft {
 }
 
 impl Eq for LateDraft {}
+
+/// A stored draft that was sent, or went with the cleared cache.
+#[derive(Clone, Debug)]
+pub struct DroppedDraft {
+    pub key: DraftKey,
+    /// The text that went out as a message; `None` for a cleared cache.
+    pub sent: Option<domain::ComposedText>,
+}
+
+impl PartialEq for DroppedDraft {
+    fn eq(&self, other: &Self) -> bool {
+        let text = |d: &Self| d.sent.as_ref().map(|t| t.text.clone());
+        self.key == other.key && text(self) == text(other)
+    }
+}
+
+impl Eq for DroppedDraft {}
 
 /// The file a viewer showed: its gallery, and whether the code viewer showed it.
 #[derive(Clone, Debug)]
@@ -1320,7 +1341,11 @@ impl WorkspaceSession {
                     crate::log::error(&format!("cache rebuild failed: {e}"));
                 }
                 if r.is_ok() {
-                    s.drafts.clear();
+                    // Text on a composer's screen is not cache: it stays, and is
+                    // stored again when the composer is left.
+                    for (key, _) in s.drafts.drain() {
+                        cx.emit(SessionEvent::DraftDropped(DroppedDraft { key, sent: None }));
+                    }
                     s.adopt_store(Arc::new(reopened), Stale::default(), cx);
                     s.health = StoreHealth::Ok;
                     s.sidebar_cache.borrow_mut().rows = None;
@@ -1654,6 +1679,50 @@ impl WorkspaceSession {
         {
             body = text.clone();
         }
+        let old = self.draft(&key);
+        let (done, changed) = self.write_draft(key.clone(), body, cx);
+        if changed {
+            // Composers of other windows showing this draft follow it.
+            let blank = || domain::ComposedText::plain("");
+            cx.emit(SessionEvent::DraftChanged(LateDraft {
+                text: self.draft(&key).unwrap_or_else(blank),
+                key,
+                baseline: old.unwrap_or_else(blank),
+            }));
+        }
+        done
+    }
+
+    /// A composer sent `sent.text`. The stored draft goes when it is the one
+    /// that composer was filled with or the very text that was sent; a draft
+    /// another window stored meanwhile was not sent and stays.
+    pub fn draft_sent(
+        &mut self,
+        key: DraftKey,
+        sent: components::UnsavedDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let own = |d: domain::ComposedText| d == sent.replaces || d == sent.text;
+        if !self.draft(&key).is_some_and(own) {
+            return;
+        }
+        let (done, _) = self.write_draft(key.clone(), domain::ComposedText::plain(""), cx);
+        done.detach();
+        cx.emit(SessionEvent::DraftDropped(DroppedDraft {
+            key,
+            sent: Some(sent.text),
+        }));
+    }
+
+    /// Writes a draft to memory, the store and the provider, without telling
+    /// the composers. Returns the task of [`save_draft`](Self::save_draft)
+    /// and whether anything changed.
+    fn write_draft(
+        &mut self,
+        key: DraftKey,
+        body: domain::ComposedText,
+        cx: &mut Context<Self>,
+    ) -> (Task<()>, bool) {
         // A blank body deletes; an unchanged body keeps its edit time.
         let old = self.drafts.get(&key).cloned();
         let w = domain::draft_write(
@@ -1673,13 +1742,6 @@ impl WorkspaceSession {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
             self.push_draft(&key, body.as_ref(), edited, cx);
-            // Composers of other windows showing this draft follow it.
-            let blank = || domain::ComposedText::plain("");
-            cx.emit(SessionEvent::DraftChanged(LateDraft {
-                key: key.clone(),
-                baseline: old.map_or_else(blank, |(b, _)| b),
-                text: body.clone().unwrap_or_else(blank),
-            }));
         }
         let (done, rx) = futures::channel::oneshot::channel();
         self.queue_write(
@@ -1692,9 +1754,10 @@ impl WorkspaceSession {
             },
             cx,
         );
-        cx.background_executor().spawn(async move {
+        let done = cx.background_executor().spawn(async move {
             rx.await.ok();
-        })
+        });
+        (done, changed)
     }
 
     /// Saves what the user changed in a composer; `None` (an untouched one)
@@ -5772,6 +5835,22 @@ impl ComposerSource for WorkspaceSession {
     ) {
         self.defer_to(cx, move |s, cx| {
             WorkspaceSession::send_staged(s, c, thread, text, cx)
+        });
+    }
+
+    fn draft_sent(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        sent: components::UnsavedDraft,
+        cx: &mut App,
+    ) {
+        let key = DraftKey {
+            conversation: c,
+            thread,
+        };
+        self.defer_to(cx, move |s, cx| {
+            WorkspaceSession::draft_sent(s, key, sent, cx)
         });
     }
 

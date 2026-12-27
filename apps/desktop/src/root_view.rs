@@ -2349,6 +2349,11 @@ impl RootView {
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
+                SessionEvent::DraftDropped(d) => {
+                    for c in this.draft_composers(&d.key, cx) {
+                        c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
+                    }
+                }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
@@ -3569,11 +3574,9 @@ impl RootView {
         cx.notify();
     }
 
-    /// A draft deleted from the Drafts view empties every composer showing it
-    /// (the main window's and pop-outs'), so leaving one does not save it back.
-    /// A thread panel can sit beside the Drafts view, so the open thread's
-    /// composer is emptied too when its root matches.
-    fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+    /// The composers this window shows for the draft `key`: the chat's and the
+    /// open thread's. Pop-outs subscribe to their session themselves.
+    fn draft_composers(&self, key: &DraftKey, cx: &App) -> Vec<Entity<Composer<WorkspaceSession>>> {
         let mut composers: Vec<_> = self
             .shown(cx)
             .chat
@@ -3588,6 +3591,15 @@ impl RootView {
                 composers.push(panel.composer().clone());
             }
         }
+        composers
+    }
+
+    /// A draft deleted from the Drafts view empties every composer showing it
+    /// (the main window's and pop-outs'), so leaving one does not save it back.
+    /// A thread panel can sit beside the Drafts view, so the open thread's
+    /// composer is emptied too when its root matches.
+    fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        let mut composers = self.draft_composers(key, cx);
         if let Some(ws) = self.account.clone() {
             composers.extend(crate::popout::composers_for(&ws, key, cx));
         }
@@ -3608,20 +3620,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
-            .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
+        let composers = self.draft_composers(key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
             return;
@@ -3646,20 +3645,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
-            .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
+        let composers = self.draft_composers(key, cx);
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_remote_edit(&late.baseline, &late.text, cx);

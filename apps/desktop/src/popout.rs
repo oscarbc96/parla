@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use components::{BookmarksBar, Composer, ComposerEvent, ThreadPanel, ThreadPanelEvent, Timeline};
+use components::{BookmarksBar, Composer, ThreadPanel, ThreadPanelEvent, Timeline};
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global, IntoElement,
@@ -447,21 +447,11 @@ impl PopoutView {
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
         if let PopoutKind::Conversation {
-            composer,
-            conversation,
-            timeline,
-            ..
+            composer, timeline, ..
         } = &self.kind
         {
-            let body = composer.read(cx).composed(cx);
-            let (session, c) = (self.session.clone(), conversation.clone());
             let timeline = timeline.clone();
-            crate::root_view::chat_pane::handle_composer_event(
-                &session,
-                &c,
-                &ComposerEvent::Submit { body },
-                cx,
-            );
+            composer.update(cx, |c, cx| c.send_unchecked(cx));
             timeline.update(cx, |t, cx| t.follow_latest(cx));
         }
     }
@@ -1179,6 +1169,12 @@ fn build_view(
                     // Another window or device changed the draft: an untouched composer takes it.
                     crate::session::SessionEvent::DraftChanged(late) => {
                         this.take_late_editor_draft(&session, late, false, cx);
+                    }
+                    crate::session::SessionEvent::DraftDropped(d) => {
+                        let (key, composer) = draft_composer(this, cx);
+                        if key == d.key {
+                            composer.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
+                        }
                     }
                     _ => {}
                 }
