@@ -1806,9 +1806,7 @@ fn only_the_stage_is_offered_the_attendee_list(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_host_invites_a_raised_hand_to_speak_and_moves_and_removes_people(
-    cx: &mut TestAppContext,
-) {
+fn the_host_invites_a_raised_hand_to_speak_and_moves_and_removes_people(cx: &mut TestAppContext) {
     let (rig, cx) = moderating(cx, vec![attendee("u3", true), attendee("u4", false)]);
     click(cx, "attendee-invite-u3");
     click(cx, "attendee-more-u4");
