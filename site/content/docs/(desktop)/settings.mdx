@@ -284,6 +284,26 @@ Your own setting wins over the theme: when `settings.json` has `ui_font_family`,
 in Appearance show your setting, or the default when you have none, even while
 a theme sets another. The theme editor keeps these keys when it saves a copy.
 
+#### Layout sizes
+
+A theme file can also set the main sizes of the window, in the same `style` object,
+as numbers of pixels:
+
+| Key                   | Default | Range      | What it sizes                   |
+| --------------------- | ------- | ---------- | ------------------------------- |
+| `layout.titlebar`     | 44      | 36 to 64   | Height of the title bar         |
+| `layout.rail`         | 68      | 56 to 96   | Width of the workspace rail     |
+| `layout.sidebar`      | 264     | 200 to 480 | Width of the sidebar            |
+| `layout.detail-panel` | 400     | 320 to 640 | Width of the panel on the right |
+| `layout.row-compact`  | 28      | 24 to 40   | Row height at Compact density   |
+| `layout.row-cozy`     | 34      | 28 to 48   | Row height at Cozy density      |
+
+Every key is optional. A number outside its range is brought into it, a value that
+is not a number is ignored, and Parla warns about both. A sidebar or panel width
+you set by dragging wins over the theme; double click the edge to go back to the
+theme's width. On macOS, the window buttons follow a new title bar height in
+windows opened afterwards. The theme editor keeps these keys when it saves a copy.
+
 ### Theme editor
 
 **Customise** beside the theme mode opens the theme editor for the theme you

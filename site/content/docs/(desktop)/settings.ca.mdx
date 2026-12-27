@@ -296,6 +296,27 @@ fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
 predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
 de temes conserva aquestes claus quan desa una còpia.
 
+#### Mides de la finestra
+
+Un fitxer de tema també pot fixar les mides principals de la finestra, al mateix
+objecte `style`, com a nombres de píxels:
+
+| Clau                  | Per defecte | Interval  | Què mesura                             |
+| --------------------- | ----------- | --------- | -------------------------------------- |
+| `layout.titlebar`     | 44          | 36 a 64   | Alçada de la barra de títol            |
+| `layout.rail`         | 68          | 56 a 96   | Amplada del carril d'espais de treball |
+| `layout.sidebar`      | 264         | 200 a 480 | Amplada de la barra lateral            |
+| `layout.detail-panel` | 400         | 320 a 640 | Amplada del tauler de la dreta         |
+| `layout.row-compact`  | 28          | 24 a 40   | Alçada de fila amb densitat Compacta   |
+| `layout.row-cozy`     | 34          | 28 a 48   | Alçada de fila amb densitat Còmoda     |
+
+Totes les claus són opcionals. Un nombre fora del seu interval s'hi ajusta, un
+valor que no és un nombre s'ignora, i Parla avisa de tots dos casos. L'amplada de
+la barra lateral o del tauler que fixis arrossegant guanya a la del tema; fes doble
+clic a la vora per tornar a l'amplada del tema. A macOS, els botons de la finestra
+segueixen una nova alçada de la barra de títol a les finestres que s'obrin després.
+L'editor de temes conserva aquestes claus quan desa una còpia.
+
 ### Editor de temes
 
 **Personalitza**, al costat del mode del tema, obre l'editor amb el tema que

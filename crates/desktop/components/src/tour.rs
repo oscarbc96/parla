@@ -25,8 +25,8 @@ impl Default for TourLayout {
     fn default() -> Self {
         Self {
             top: metrics::SPACE_0,
-            rail: metrics::LAYOUT_RAIL,
-            sidebar: metrics::LAYOUT_SIDEBAR,
+            rail: metrics::layout_rail(),
+            sidebar: metrics::layout_sidebar(),
         }
     }
 }

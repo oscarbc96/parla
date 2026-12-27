@@ -131,7 +131,7 @@ pub fn recent_table(
                 .items_center()
                 .gap(metrics::SPACE_4)
                 .h(metrics::ruled_rows(
-                    metrics::LAYOUT_ROW_COMPACT,
+                    metrics::layout_row_compact(),
                     &[metrics::font_size_xs()],
                     1,
                 ))
@@ -491,7 +491,7 @@ impl AuditLogView {
                     .gap(metrics::SPACE_4)
                     .w_full()
                     .h(metrics::ruled_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                         1,
                     ))
@@ -718,7 +718,7 @@ impl Render for AuditLogView {
             .gap(metrics::SPACE_4)
             .w_full()
             .h(metrics::ruled_rows(
-                metrics::LAYOUT_ROW_COMPACT,
+                metrics::layout_row_compact(),
                 &[metrics::font_size_2xs()],
                 1,
             ))

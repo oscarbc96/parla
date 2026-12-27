@@ -17,8 +17,8 @@ use parla::window_state::{SavedSidebar, load_panel_width, load_sidebar, main_pat
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 use themes::metrics::{
-    LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN, LAYOUT_RAIL,
-    LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
+    LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX,
+    LAYOUT_SIDEBAR_MIN, SPACE_6, layout_detail_panel, layout_rail, layout_sidebar,
 };
 
 fn init(cx: &mut TestAppContext, data: &Path) -> tempfile::TempDir {
@@ -94,7 +94,7 @@ async fn dragging_the_handle_changes_the_width(cx: &mut TestAppContext) {
     let data = tempfile::tempdir().unwrap();
     let _d = init(cx, data.path());
     let (view, cx) = open(cx, data.path());
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar()));
     let w = width_after_drag_to(cx, 68.0 + 320.0);
     assert!(near(w, px(320.0)), "{w:?}");
     assert!(near(
@@ -139,7 +139,7 @@ async fn the_width_clamps_at_min_and_max(cx: &mut TestAppContext) {
     let wide = width_after_drag_to(cx, 1100.0);
     assert!(near(wide, LAYOUT_SIDEBAR_MAX), "{wide:?}");
     // Between the collapse threshold and the minimum: the minimum.
-    let x = f32::from(LAYOUT_RAIL + LAYOUT_SIDEBAR_COLLAPSE) + 10.0;
+    let x = f32::from(layout_rail() + LAYOUT_SIDEBAR_COLLAPSE) + 10.0;
     let narrow = width_after_drag_to(cx, x);
     assert!(near(narrow, LAYOUT_SIDEBAR_MIN), "{narrow:?}");
 }
@@ -166,7 +166,7 @@ async fn a_double_click_resets_to_the_default(cx: &mut TestAppContext) {
             click_count: count,
         });
     }
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar()));
 }
 
 #[gpui::test]
@@ -184,7 +184,7 @@ async fn dragging_under_the_threshold_previews_then_closes_and_toggle_reopens(
         MouseButton::Left,
         Modifiers::none(),
     );
-    let low = point(LAYOUT_RAIL + LAYOUT_SIDEBAR_COLLAPSE - px(20.0), from.y);
+    let low = point(layout_rail() + LAYOUT_SIDEBAR_COLLAPSE - px(20.0), from.y);
     cx.simulate_mouse_move(low, MouseButton::Left, Modifiers::none());
     assert!(sidebar_width(cx).is_none(), "the drag previews the close");
     assert!(
@@ -221,9 +221,9 @@ async fn arrow_keys_on_the_focused_handle_step_the_width(cx: &mut TestAppContext
     let at = handle_center(cx);
     cx.simulate_click(at, Modifiers::none());
     cx.simulate_keystrokes("right");
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR + SPACE_6));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar() + SPACE_6));
     cx.simulate_keystrokes("left left");
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR - SPACE_6));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar() - SPACE_6));
     cx.simulate_keystrokes("end");
     assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR_MAX));
     cx.simulate_keystrokes("home");
@@ -236,12 +236,12 @@ async fn the_rail_control_closes_and_reopens(cx: &mut TestAppContext) {
     let _d = init(cx, data.path());
     let (_view, cx) = open(cx, data.path());
     let b = cx.debug_bounds("sidebar-toggle").expect("in the rail");
-    assert!(b.right() <= LAYOUT_RAIL, "inside the rail");
+    assert!(b.right() <= layout_rail(), "inside the rail");
     cx.simulate_click(b.center(), Modifiers::none());
     assert!(sidebar_width(cx).is_none());
     let b = cx.debug_bounds("sidebar-toggle").expect("still there");
     cx.simulate_click(b.center(), Modifiers::none());
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar()));
 }
 
 #[gpui::test]
@@ -256,7 +256,7 @@ async fn width_and_closed_state_survive_a_restart(cx: &mut TestAppContext) {
         assert_eq!(
             saved,
             SavedSidebar {
-                width: 350.0,
+                width: Some(350.0),
                 collapsed: false
             }
         );
@@ -265,7 +265,7 @@ async fn width_and_closed_state_survive_a_restart(cx: &mut TestAppContext) {
         assert_eq!(
             saved,
             SavedSidebar {
-                width: 350.0,
+                width: Some(350.0),
                 collapsed: true
             }
         );
@@ -462,7 +462,7 @@ async fn a_double_click_on_a_closed_sidebar_reopens_it_at_the_default(cx: &mut T
         });
     }
     assert!(!view.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()));
-    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR));
+    assert!(near(sidebar_width(cx).unwrap(), layout_sidebar()));
 }
 
 #[gpui::test]
@@ -501,7 +501,7 @@ async fn dragging_the_panel_edge_resizes_it_clamped_and_persisted(cx: &mut TestA
     let _d = init(cx, data.path());
     let (view, cx) = open(cx, data.path());
     open_details(cx, &view, 1600.0);
-    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL));
+    assert!(near(panel_width(cx), layout_detail_panel()));
     drag_panel_to(cx, 1600.0 - 500.0);
     assert!(near(panel_width(cx), px(500.0)), "{:?}", panel_width(cx));
     drag_panel_to(cx, 100.0);
@@ -528,9 +528,9 @@ async fn the_panel_handle_takes_keys_and_a_double_click(cx: &mut TestAppContext)
     cx.simulate_click(at, Modifiers::none());
     // The edge is on the panel's left: left widens it.
     cx.simulate_keystrokes("left");
-    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL + SPACE_6));
+    assert!(near(panel_width(cx), layout_detail_panel() + SPACE_6));
     cx.simulate_keystrokes("right right");
-    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL - SPACE_6));
+    assert!(near(panel_width(cx), layout_detail_panel() - SPACE_6));
     let at = panel_handle_center(cx);
     for count in [1, 2] {
         cx.simulate_event(MouseDownEvent {
@@ -547,7 +547,7 @@ async fn the_panel_handle_takes_keys_and_a_double_click(cx: &mut TestAppContext)
             click_count: count,
         });
     }
-    assert!(near(panel_width(cx), LAYOUT_DETAIL_PANEL));
+    assert!(near(panel_width(cx), layout_detail_panel()));
 }
 
 fn open_details(cx: &mut VisualTestContext, view: &Entity<RootView>, window_width: f32) {

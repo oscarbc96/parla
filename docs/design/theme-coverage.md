@@ -66,6 +66,23 @@ Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
 that orders families and the interface size; sizes, weights and line heights are
 read through `themes::metrics`.
 
+## Layout keys
+
+Six sizes, read like the typography keys. All are optional; the value is a
+number of pixels.
+
+| Key | Default | Range | What it sizes |
+| --- | --- | --- | --- |
+| `layout.titlebar` | 44 | 36 to 64 | height of the title bar |
+| `layout.rail` | 68 | 56 to 96 | width of the workspace rail |
+| `layout.sidebar` | 264 | 200 to 480 | width of the sidebar until the user drags it |
+| `layout.detail-panel` | 400 | 320 to 640 | width of the right panel until the user drags it |
+| `layout.row-compact` | 28 | 24 to 40 | row height at compact density |
+| `layout.row-cozy` | 34 | 28 to 48 | row height at cozy density |
+
+A number out of range is clamped and a value of another type is dropped; the
+app shows both as theme warnings. A saved copy keeps the keys the theme set.
+
 ## The check
 
 `mise run lint:design` (part of `mise run lint`) scans the whole UI source and
@@ -106,10 +123,10 @@ The web pages and the mobile apps are outside the scan.
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 340 | `token` |
+| [Metrics constants](#metrics-constants) | 43 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **675** | |
+| **Total** | **378** | |
 
 By surface:
 
@@ -353,6 +370,11 @@ crates apps` lists them.
 `crates/desktop/themes/src/metrics.rs`. The proposed key of each is its token:
 `parla.tokens.json` has it already unless the row says "Proposed".
 
+The six public sizes are [layout keys](#layout-keys). The other `LAYOUT_*` rows
+are not gaps in the count above: each constant is the geometry of one surface and
+carries `// design: allow`. They stay here for their token names; their line
+numbers are not kept up to date.
+
 | Line | Constant | Value | Token and what it controls |
 | --- | --- | --- | --- |
 | 11 | `SPACE_0` | 0 px | Token `space.0`. |
@@ -387,19 +409,13 @@ crates apps` lists them.
 | 153 | `ICON_SIZE_LG` | 18 px | Token `icon-size.lg`. |
 | 156 | `ICON_SIZE_XL` | 20 px | Token `icon-size.xl`. |
 | 159 | `ICON_SIZE_2XL` | 26 px | Token `icon-size.2xl`. |
-| 162 | `LAYOUT_TITLEBAR` | 44 px | Token `layout.titlebar`. |
-| 165 | `LAYOUT_RAIL` | 68 px | Token `layout.rail`. |
-| 168 | `LAYOUT_SIDEBAR` | 264 px | Token `layout.sidebar`. |
 | 171 | `LAYOUT_SIDEBAR_MIN` | 200 px | Token `layout.sidebar-min`: narrowest width of the open sidebar. |
 | 174 | `LAYOUT_SIDEBAR_MAX` | 480 px | Token `layout.sidebar-max`: widest width of the sidebar. |
 | 178 | `LAYOUT_SIDEBAR_COLLAPSE` | 120 px | Token `layout.sidebar-collapse`: dragging narrower than this closes the sidebar on release. |
-| 181 | `LAYOUT_DETAIL_PANEL` | 400 px | Token `layout.detail-panel`. |
 | 183 | `LAYOUT_DETAIL_PANEL_MIN` | 320 px | Proposed `layout.detail-panel-min`: Narrowest width of the side panel. |
 | 185 | `LAYOUT_DETAIL_PANEL_MAX` | 640 px | Proposed `layout.detail-panel-max`: Widest width of the side panel. |
 | 188 | `LAYOUT_LOCK_TEXT` | 400 px | Token `layout.lock-text`: the lock screen's explanation width. |
 | 191 | `LAYOUT_COMPOSER_MIN` | 96 px | Token `layout.composer-min`. |
-| 194 | `LAYOUT_ROW_COMPACT` | 28 px | Token `layout.row-compact`. |
-| 197 | `LAYOUT_ROW_COZY` | 34 px | Token `layout.row-cozy`. |
 | 200 | `LAYOUT_TITLEBAR_BUTTON` | 28 px | Token `layout.titlebar-button`. |
 | 203 | `LAYOUT_TITLEBAR_SEARCH` | 520 px | Token `layout.titlebar-search`. |
 | 206 | `LAYOUT_TITLEBAR_SEARCH_MIN` | 240 px | Token `layout.titlebar-search-min`. |

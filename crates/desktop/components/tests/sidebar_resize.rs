@@ -9,7 +9,7 @@ fn w(v: f32) -> gpui::Pixels {
 #[test]
 fn default_is_the_token_width_and_open() {
     let s = SidebarWidth::default();
-    assert_eq!(s.chosen(), LAYOUT_SIDEBAR);
+    assert_eq!(s.chosen(), layout_sidebar());
     assert!(!s.collapsed());
 }
 
@@ -39,10 +39,10 @@ fn drag_below_collapse_closes_and_reopen_restores_chosen() {
     s.end_drag(p);
     assert!(s.collapsed());
     assert_eq!(s.chosen(), w(320.0));
-    assert_eq!(s.shown(w(1600.0), LAYOUT_RAIL), w(0.0));
+    assert_eq!(s.shown(w(1600.0), layout_rail()), w(0.0));
     s.reopen();
     assert!(!s.collapsed());
-    assert_eq!(s.shown(w(1600.0), LAYOUT_RAIL), w(320.0));
+    assert_eq!(s.shown(w(1600.0), layout_rail()), w(320.0));
 }
 
 #[test]
@@ -62,16 +62,16 @@ fn reset_restores_default() {
     let mut s = SidebarWidth::default();
     s.end_drag(s.drag_to(w(400.0)));
     s.reset();
-    assert_eq!(s.chosen(), LAYOUT_SIDEBAR);
+    assert_eq!(s.chosen(), layout_sidebar());
 }
 
 #[test]
 fn step_moves_and_clamps() {
     let mut s = SidebarWidth::default();
     s.step(1);
-    assert_eq!(s.chosen(), LAYOUT_SIDEBAR + STEP);
+    assert_eq!(s.chosen(), layout_sidebar() + STEP);
     s.step(-2);
-    assert_eq!(s.chosen(), LAYOUT_SIDEBAR - STEP);
+    assert_eq!(s.chosen(), layout_sidebar() - STEP);
     s.step(1000);
     assert_eq!(s.chosen(), LAYOUT_SIDEBAR_MAX);
     s.step(-1000);
@@ -93,24 +93,24 @@ fn shown_caps_for_a_narrow_viewport_but_not_under_min() {
     s.end_drag(s.drag_to(w(480.0)));
     let vp = w(800.0);
     assert_eq!(
-        s.shown(vp, LAYOUT_RAIL),
-        vp - LAYOUT_RAIL - LAYOUT_CENTER_MIN
+        s.shown(vp, layout_rail()),
+        vp - layout_rail() - LAYOUT_CENTER_MIN
     );
-    assert_eq!(s.shown(w(300.0), LAYOUT_RAIL), LAYOUT_SIDEBAR_MIN);
-    assert_eq!(s.shown(w(2000.0), LAYOUT_RAIL), LAYOUT_SIDEBAR_MAX);
+    assert_eq!(s.shown(w(300.0), layout_rail()), LAYOUT_SIDEBAR_MIN);
+    assert_eq!(s.shown(w(2000.0), layout_rail()), LAYOUT_SIDEBAR_MAX);
 }
 
 #[test]
 fn shown_gives_way_for_an_open_panel_down_to_the_minimum() {
     let mut s = SidebarWidth::default();
     s.end_drag(s.drag_to(w(480.0)));
-    let reserved = LAYOUT_RAIL + LAYOUT_DETAIL_PANEL;
+    let reserved = layout_rail() + layout_detail_panel();
     // 1000 - 68 - 400 - 400 = 132: under the minimum, so the minimum.
     assert_eq!(s.shown(w(1000.0), reserved), LAYOUT_SIDEBAR_MIN);
     // 1200: 1200 - 68 - 400 - 400 = 332.
     assert_eq!(s.shown(w(1200.0), reserved), w(332.0));
     // No panel open: the full 480 fits.
-    assert_eq!(s.shown(w(1200.0), LAYOUT_RAIL), w(480.0));
+    assert_eq!(s.shown(w(1200.0), layout_rail()), w(480.0));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn commit_shown_makes_the_shown_width_the_chosen_one() {
     let mut c = SidebarWidth::default();
     c.collapse();
     c.commit_shown(w(0.0));
-    assert_eq!(c.chosen(), LAYOUT_SIDEBAR);
+    assert_eq!(c.chosen(), layout_sidebar());
 }
 
 #[test]
@@ -149,11 +149,11 @@ fn restore_clamps_garbage() {
     assert!(SidebarWidth::restore(9999.0, true).collapsed());
     assert_eq!(
         SidebarWidth::restore(f32::NAN, false).chosen(),
-        LAYOUT_SIDEBAR
+        layout_sidebar()
     );
     assert_eq!(
         SidebarWidth::restore(f32::INFINITY, false).chosen(),
-        LAYOUT_SIDEBAR
+        layout_sidebar()
     );
 }
 

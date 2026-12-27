@@ -210,7 +210,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(
                 div()
                     .flex_1()

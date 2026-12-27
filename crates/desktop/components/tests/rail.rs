@@ -332,7 +332,7 @@ impl gpui::Render for ShortRail {
             .flex()
             .flex_col()
             .items_center()
-            .w(themes::metrics::LAYOUT_RAIL)
+            .w(themes::metrics::layout_rail())
             .h_full()
             .pt(themes::metrics::SPACE_5)
             .pb(themes::metrics::SPACE_6)

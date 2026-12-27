@@ -451,7 +451,7 @@ impl SettingsView {
                 .items_center()
                 .gap(metrics::SPACE_4)
                 .h(metrics::text_rows(
-                    metrics::LAYOUT_ROW_COMPACT,
+                    metrics::layout_row_compact(),
                     &[metrics::font_size_sm()],
                 ))
                 .px(metrics::SPACE_4)
@@ -596,7 +596,7 @@ impl SettingsView {
             .items_center()
             .w(metrics::LAYOUT_THEME_EDITOR_HEX)
             .h(metrics::ruled_rows(
-                metrics::LAYOUT_ROW_COMPACT,
+                metrics::layout_row_compact(),
                 &[metrics::font_size_xs()],
                 2,
             ))

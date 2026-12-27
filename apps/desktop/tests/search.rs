@@ -862,7 +862,7 @@ async fn a_hit_without_context_is_asked_for_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn in_narrow_windows_the_search_screen_drops_the_context_pane(cx: &mut TestAppContext) {
-    use themes::metrics::{LAYOUT_RAIL, LAYOUT_SIDEBAR};
+    use themes::metrics::{layout_rail, layout_sidebar};
     let _dir = init(cx);
     cx.executor().allow_parking();
     let data = tempfile::tempdir().unwrap();
@@ -880,8 +880,8 @@ async fn in_narrow_windows_the_search_screen_drops_the_context_pane(cx: &mut Tes
     panel.update(cx, |p, cx| p.set_query("deploy", cx));
     // The default width, then a wider one the user dragged to: the timeline
     // maths reads the sidebar as drawn, not the default.
-    for sidebar in [LAYOUT_SIDEBAR, gpui::px(360.0)] {
-        if sidebar != LAYOUT_SIDEBAR {
+    for sidebar in [layout_sidebar(), gpui::px(360.0)] {
+        if sidebar != layout_sidebar() {
             view.update(cx, |v, cx| {
                 v.set_sidebar_for_test(
                     components::sidebar_resize::SidebarWidth::restore(f32::from(sidebar), false),
@@ -897,7 +897,7 @@ async fn in_narrow_windows_the_search_screen_drops_the_context_pane(cx: &mut Tes
             // The screen takes what the rail and sidebar leave.
             let screen = cx.debug_bounds("search-screen").expect("search open");
             assert!(
-                screen.size.width >= gpui::px(w) - LAYOUT_RAIL - drawn.size.width - gpui::px(8.0),
+                screen.size.width >= gpui::px(w) - layout_rail() - drawn.size.width - gpui::px(8.0),
                 "{w} with a {sidebar:?} sidebar"
             );
             assert!(cx.debug_bounds("search-preview").is_none(), "{w}");

@@ -871,7 +871,7 @@ pub fn render_snippet(
                 .items_center()
                 .justify_center()
                 .gap(metrics::SPACE_3)
-                .h(metrics::LAYOUT_ROW_COZY)
+                .h(metrics::layout_row_cozy())
                 .border_t_1()
                 .border_color(tokens.code_border)
                 .text_color(colors.text_accent)

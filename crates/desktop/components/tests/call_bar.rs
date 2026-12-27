@@ -590,8 +590,8 @@ fn the_title_truncates_and_leave_stays_visible_at_the_narrow_width(cx: &mut Test
     // The `call_video_live` scenario's content column: the 960 px stage less
     // the rail and the sidebar.
     let content = themes::metrics::LAYOUT_CALL_WINDOW_WIDTH
-        - themes::metrics::LAYOUT_RAIL
-        - themes::metrics::LAYOUT_SIDEBAR;
+        - themes::metrics::layout_rail()
+        - themes::metrics::layout_sidebar();
     let mut m = video_model(VideoControl::On, VideoControl::Off);
     m.show_window = true;
     m.people = vec![person("Bob Reyes", true), person("Cleo Diaz", false)];

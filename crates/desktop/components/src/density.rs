@@ -13,8 +13,8 @@ pub fn current(cx: &App) -> Density {
 /// Today's row height: 28 compact, 34 cozy.
 fn base_height(d: Density) -> Pixels {
     match d {
-        Density::Compact => themes::metrics::LAYOUT_ROW_COMPACT,
-        Density::Cozy => themes::metrics::LAYOUT_ROW_COZY,
+        Density::Compact => themes::metrics::layout_row_compact(),
+        Density::Cozy => themes::metrics::layout_row_cozy(),
     }
 }
 
@@ -54,9 +54,12 @@ mod tests {
     fn heights_follow_density() {
         assert_eq!(
             row_height(Density::Compact),
-            themes::metrics::LAYOUT_ROW_COMPACT
+            themes::metrics::layout_row_compact()
         );
-        assert_eq!(row_height(Density::Cozy), themes::metrics::LAYOUT_ROW_COZY);
+        assert_eq!(
+            row_height(Density::Cozy),
+            themes::metrics::layout_row_cozy()
+        );
         assert!(message_pad(Density::Cozy) > message_pad(Density::Compact));
         assert!(message_gap(Density::Cozy) > message_gap(Density::Compact));
     }

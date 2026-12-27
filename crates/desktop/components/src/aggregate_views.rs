@@ -349,7 +349,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             expanded: HashSet::new(),
             later: Vec::new(),
             later_done: false,
-            sidebar_width: themes::metrics::LAYOUT_SIDEBAR,
+            sidebar_width: themes::metrics::layout_sidebar(),
             focus: cx.focus_handle(),
             _observe: observe,
         };
@@ -1616,7 +1616,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         // Beside the call pill a narrow row has no room for All unreads'
         // actions: they take a line of their own under it.
         let pill = crate::header_call_pill(window, cx);
-        let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
+        let pane = window.viewport_size().width - m::layout_rail() - self.sidebar_width;
         let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
         let actions = [
             mentions_chip.map(IntoElement::into_any_element),

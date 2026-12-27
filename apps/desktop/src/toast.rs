@@ -13,6 +13,8 @@ pub(crate) enum WarningSource {
     Theme,
     Keymap,
     Disk,
+    /// Bad values in the theme on screen (it still applies).
+    ThemeValues,
 }
 
 /// A crash report from the previous run: its folder and the newest report's
@@ -45,7 +47,7 @@ pub struct ConfigBanner {
     /// The user closed the banner; shown again on the next new problem.
     pub dismissed: bool,
     /// The warnings per source; `warnings` is rebuilt from all of them.
-    sources: [Vec<String>; 4],
+    sources: [Vec<String>; 5],
 }
 
 impl Global for ConfigBanner {}

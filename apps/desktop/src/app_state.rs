@@ -111,6 +111,7 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
         banner.set_error(error);
         banner.set_warnings(WarningSource::Theme, warnings);
     }
+    theme_value_warnings(cx);
     bind_keymap(cx, &paths);
     register_actions(cx);
     // The real app shows the chosen App icon; tests leave the platform alone.
@@ -233,6 +234,13 @@ fn sync_explicit_themes(cx: &mut App, paths: &settings::ConfigPaths) {
     themes::set_explicit_fonts(cx, explicit_fonts_in(&text));
 }
 
+/// Shows the bad values of the theme that was just applied.
+fn theme_value_warnings(cx: &mut App) {
+    let warnings = themes::value_warnings(cx);
+    cx.global_mut::<ConfigBanner>()
+        .set_warnings(WarningSource::ThemeValues, warnings);
+}
+
 /// The OS "Increase contrast" switch is now `on`: re-applies the theme (the
 /// brand themes become Parla High Contrast) and redraws. A repeat is a no-op.
 pub fn increase_contrast_changed(cx: &mut App, on: bool) {
@@ -245,6 +253,7 @@ pub fn increase_contrast_changed(cx: &mut App, on: bool) {
     };
     let settings = store.current().clone();
     let _ = themes::apply(cx, &settings);
+    theme_value_warnings(cx);
     cx.refresh_windows();
 }
 
@@ -256,7 +265,10 @@ pub fn system_appearance_changed(cx: &mut App, appearance: gpui::WindowAppearanc
         .try_global::<SettingsStore>()
         .map(|store| store.current().clone());
     match settings {
-        Some(settings) => themes::follow_appearance(cx, appearance, &settings),
+        Some(settings) => {
+            themes::follow_appearance(cx, appearance, &settings);
+            theme_value_warnings(cx);
+        }
         // Before the settings exist only the recorded appearance moves.
         None => themes::set_system_appearance(cx, appearance),
     }
@@ -333,6 +345,7 @@ pub fn handle_change(cx: &mut App, file: ChangedFile) {
     if let Some((source, warnings)) = reloaded {
         banner.set_warnings(source, warnings);
     }
+    theme_value_warnings(cx);
     cx.refresh_windows();
 }
 

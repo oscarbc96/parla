@@ -28,9 +28,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, LAYOUT_ROW_COZY,
-    RADIUS_LG, SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm,
-    font_size_xs, font_weight_bold, font_weight_semibold,
+    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, RADIUS_LG,
+    SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6, font_size_lg, font_size_sm, font_size_xs,
+    font_weight_bold, font_weight_semibold, layout_row_cozy,
 };
 
 use crate::controls::ButtonKind;
@@ -589,7 +589,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                 .items_center()
                 .gap(SPACE_4)
                 .w_full()
-                .h(LAYOUT_ROW_COZY)
+                .h(layout_row_cozy())
                 .px(SPACE_4)
                 .rounded(RADIUS_LG)
                 .cursor_pointer()
@@ -654,7 +654,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                             .id("people-groups-rows")
                             .flex()
                             .flex_col()
-                            .max_h(LAYOUT_ROW_COZY * 4.5)
+                            .max_h(layout_row_cozy() * 4.5)
                             .overflow_y_scroll()
                             .children(rows),
                     ),

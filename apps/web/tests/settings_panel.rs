@@ -378,9 +378,9 @@ fn the_settings_button_fits_the_sidebar_in_every_language(cx: &mut TestAppContex
         });
         draw(cx);
         let b = cx.debug_bounds("open-settings").expect("button drawn");
-        let inner = themes::metrics::LAYOUT_SIDEBAR - themes::metrics::SPACE_5 * 2.0;
+        let inner = themes::metrics::layout_sidebar() - themes::metrics::SPACE_5 * 2.0;
         assert!(b.size.width <= inner, "{lang}: {b:?}");
-        assert!(b.right() <= themes::metrics::LAYOUT_SIDEBAR, "{lang}");
+        assert!(b.right() <= themes::metrics::layout_sidebar(), "{lang}");
     }
 }
 

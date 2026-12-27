@@ -794,7 +794,7 @@ fn assert_fits_and_centres(cx: &mut TestAppContext, count: usize, chat: gpui::Pi
 
 #[gpui::test]
 fn a_grid_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
-    assert_fits_and_centres(cx, 4, metrics::LAYOUT_DETAIL_PANEL);
+    assert_fits_and_centres(cx, 4, metrics::layout_detail_panel());
 }
 
 #[gpui::test]
@@ -804,7 +804,7 @@ fn a_grid_with_ten_or_more_people_fits_and_centres(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_grid_with_ten_or_more_people_beside_the_chat_fits_and_centres(cx: &mut TestAppContext) {
-    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, metrics::LAYOUT_DETAIL_PANEL);
+    assert_fits_and_centres(cx, MAX_VIDEO_TILES + 3, metrics::layout_detail_panel());
 }
 
 #[gpui::test]

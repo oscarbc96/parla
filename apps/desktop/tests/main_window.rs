@@ -362,7 +362,10 @@ mod sidebar_file {
     }
 
     fn sb(width: f32, collapsed: bool) -> SavedSidebar {
-        SavedSidebar { width, collapsed }
+        SavedSidebar {
+            width: Some(width),
+            collapsed,
+        }
     }
 
     #[gpui::test]
@@ -378,7 +381,7 @@ mod sidebar_file {
         vcx.simulate_resize(size(px(900.0), px(650.0)));
         vcx.update(|_, cx| set_sidebar(sb(312.0, true), cx));
         let got = load_sidebar(&path).expect("written at once");
-        assert_eq!((got.width, got.collapsed), (312.0, true));
+        assert_eq!((got.width, got.collapsed), (Some(312.0), true));
         assert_eq!(load_mains(&path).len(), 1, "the windows list stays");
     }
 
@@ -416,7 +419,7 @@ mod sidebar_file {
         }
         std::fs::write(&path, file(r#"{"collapsed":true}"#)).unwrap();
         let got = load_sidebar(&path).expect("a missing width is the default");
-        assert_eq!((got.width, got.collapsed), (264.0, true));
+        assert_eq!((got.width, got.collapsed), (None, true));
         assert_eq!(load_mains(&path).len(), 1);
     }
 
@@ -434,7 +437,7 @@ mod sidebar_file {
         vcx.update(|_, cx| set_sidebar(sb(280.0, false), cx));
         save_mains(&path, &[main_at(5.0), main_at(50.0)]).unwrap();
         let got = load_sidebar(&path).expect("kept");
-        assert_eq!((got.width, got.collapsed), (280.0, false));
+        assert_eq!((got.width, got.collapsed), (Some(280.0), false));
         assert_eq!(load_mains(&path).len(), 2);
     }
 
@@ -455,6 +458,6 @@ mod sidebar_file {
         vcx.simulate_resize(size(px(1000.0), px(700.0)));
         vcx.executor().advance_clock(Duration::from_millis(700));
         vcx.run_until_parked();
-        assert_eq!(load_sidebar(&path).map(|s| s.width), Some(400.0));
+        assert_eq!(load_sidebar(&path).and_then(|s| s.width), Some(400.0));
     }
 }

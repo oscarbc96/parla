@@ -37,7 +37,7 @@ pub fn top_inset_for(macos: bool) -> f32 {
 }
 
 /// Titlebar options for a window whose top strip is `strip_height` tall: the
-/// main window passes [`themes::metrics::LAYOUT_TITLEBAR`], the others
+/// main window passes [`themes::metrics::layout_titlebar()`], the others
 /// [`MAC_TOP_INSET`].
 pub fn options(strip_height: Pixels) -> Option<TitlebarOptions> {
     let (x, y) = (MAC_TRAFFIC_LIGHTS_LEFT, traffic_lights_top(strip_height));
@@ -305,7 +305,7 @@ pub fn bar(
         .items_center()
         .gap(themes::metrics::SPACE_3)
         .w_full()
-        .h(themes::metrics::LAYOUT_TITLEBAR)
+        .h(themes::metrics::layout_titlebar())
         .pl(controls.left.max(themes::metrics::SPACE_5))
         .pr(controls.right + themes::metrics::SPACE_5)
         .bg(t.sidebar_rail)
@@ -423,12 +423,12 @@ mod tests {
 
     #[test]
     fn traffic_lights_are_centred_in_their_strip() {
-        for strip in [themes::metrics::LAYOUT_TITLEBAR, MAC_TOP_INSET] {
+        for strip in [themes::metrics::layout_titlebar(), MAC_TOP_INSET] {
             let y = traffic_lights_top(strip);
             let below = strip.as_f32() - (y + MAC_LIGHT_SIZE);
             assert!((y - below).abs() <= 1.0, "strip {strip:?}: {y} vs {below}");
         }
-        assert_eq!(traffic_lights_top(themes::metrics::LAYOUT_TITLEBAR), 15.0);
+        assert_eq!(traffic_lights_top(themes::metrics::layout_titlebar()), 15.0);
         assert_eq!(traffic_lights_top(MAC_TOP_INSET), 9.0);
     }
 }

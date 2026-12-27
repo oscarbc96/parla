@@ -70,7 +70,8 @@ pub fn later_groups(items: Vec<LaterItem>) -> Vec<(WorkspaceTag, Vec<LaterItem>)
 /// drawn.
 pub fn later_aside_fits(window_width: Pixels, sidebar_width: Pixels) -> bool {
     use themes::metrics as m;
-    window_width >= m::LAYOUT_RAIL + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
+    window_width
+        >= m::layout_rail() + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
 }
 
 impl<S: AggregateSource + 'static> AggregateView<S> {

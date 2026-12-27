@@ -1399,7 +1399,7 @@ impl Render for CodeViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_TITLEBAR)
+                .h(m::layout_titlebar())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)

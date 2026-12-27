@@ -104,7 +104,7 @@ pub struct StageOptions {
     /// call and while that call connects, for window controls at the left and
     /// then at the right.
     pub title_bars: Option<gpui::Pixels>,
-    /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
+    /// The sidebar's width in logical pixels (default `layout_sidebar()`),
     /// clamped as the app does.
     pub sidebar_width: Option<f32>,
     /// The sidebar is closed: no column, the handle on the rail's edge.
@@ -1463,7 +1463,7 @@ impl Stage {
             title_bars,
             sidebar: components::sidebar_resize::SidebarWidth::restore(
                 opts.sidebar_width
-                    .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
+                    .unwrap_or(f32::from(themes::metrics::layout_sidebar())),
                 opts.sidebar_collapsed,
             ),
             switcher,
@@ -1679,7 +1679,7 @@ impl Render for Stage {
                                             |t| {
                                                 div()
                                                     .flex_none()
-                                                    .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                                                    .w(themes::metrics::layout_detail_panel())
                                                     .h_full()
                                                     .bg(colors.panel_background)
                                                     .border_l_1()
@@ -1768,7 +1768,7 @@ impl Render for Stage {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .w(themes::metrics::LAYOUT_RAIL)
+                        .w(themes::metrics::layout_rail())
                         .h_full()
                         .pt(themes::metrics::SPACE_5)
                         .pb(themes::metrics::SPACE_6)
@@ -1790,7 +1790,7 @@ impl Render for Stage {
                 let sidebar_w = self.sidebar.shown(
                     window.viewport_size().width,
                     if rail_shown {
-                        themes::metrics::LAYOUT_RAIL
+                        themes::metrics::layout_rail()
                     } else {
                         themes::metrics::SPACE_0
                     },
@@ -1807,7 +1807,7 @@ impl Render for Stage {
                 );
                 // The app tells the pill its header row's width too.
                 let pane_w =
-                    window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
+                    window.viewport_size().width - themes::metrics::layout_rail() - sidebar_w;
                 if components::CALL_PILL_PLACE == components::CallPillPlace::Header
                     && let Some(pill) = &call_pill
                 {
@@ -2030,7 +2030,7 @@ impl Render for Stage {
                             },
                             &labels,
                             components::sidebar_handle::handle_left(
-                                themes::metrics::LAYOUT_RAIL + sidebar_w,
+                                themes::metrics::layout_rail() + sidebar_w,
                             ),
                             cx,
                             |_, _, _| {},
@@ -2039,7 +2039,7 @@ impl Render for Stage {
                 if let Some(v) = profile {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2050,7 +2050,7 @@ impl Render for Stage {
                 if let Some(v) = group {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2061,7 +2061,7 @@ impl Render for Stage {
                 if let Some(v) = details {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2132,7 +2132,7 @@ impl Render for Stage {
                 if let Some(t) = thread {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
@@ -2269,7 +2269,7 @@ pub fn capture_frames(
     // at its minimum size, so the baselines stay small.
     let call_size = if let Some(width) = opts.title_bars {
         // Two sets of three bars.
-        Some((width, themes::metrics::LAYOUT_TITLEBAR * 6.0))
+        Some((width, themes::metrics::layout_titlebar() * 6.0))
     } else if opts.region_overlay {
         Some((gpui::px(REGION_STAGE.0), gpui::px(REGION_STAGE.1)))
     } else if opts.call_mini {

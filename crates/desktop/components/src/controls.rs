@@ -381,7 +381,7 @@ pub fn icon_button_with_glyph(
 
 /// Sizes a [`button`] like the composer Send: compact row height, small type.
 pub fn compact(el: Stateful<Div>) -> Stateful<Div> {
-    el.min_h(metrics::LAYOUT_ROW_COMPACT)
+    el.min_h(metrics::layout_row_compact())
         .py_0()
         .px(metrics::SPACE_5)
         .text_size(metrics::font_size_xs())

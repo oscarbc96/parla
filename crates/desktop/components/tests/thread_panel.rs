@@ -1383,7 +1383,7 @@ fn thread_file_cards_fit_the_panel_width(cx: &mut TestAppContext) {
     });
     for width in [
         themes::metrics::LAYOUT_DETAIL_PANEL_MIN,
-        themes::metrics::LAYOUT_DETAIL_PANEL,
+        themes::metrics::layout_detail_panel(),
     ] {
         vcx.simulate_resize(gpui::size(width, gpui::px(900.0)));
         vcx.run_until_parked();

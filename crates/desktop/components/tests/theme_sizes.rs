@@ -42,3 +42,14 @@ fn a_layout_size_out_of_range_is_clamped(cx: &mut TestAppContext) {
         assert_eq!(SidebarWidth::default().chosen(), px(200.0));
     });
 }
+
+#[gpui::test]
+fn a_width_the_user_set_wins_over_the_theme(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        common::apply_theme(cx, r#""layout.sidebar": 320"#);
+        let mut width = SidebarWidth::restore(250.0, false);
+        assert_eq!(width.chosen(), px(250.0));
+        width.reset();
+        assert_eq!(width.chosen(), px(320.0));
+    });
+}

@@ -65,7 +65,7 @@ async fn composer_stays_inside_a_short_window(cx: &mut TestAppContext) {
 fn every_window_has_a_minimum_size() {
     use themes::metrics::*;
     // The main window fits rail, sidebar and a usable centre.
-    assert!(LAYOUT_WINDOW_MIN_WIDTH >= LAYOUT_RAIL + LAYOUT_SIDEBAR + LAYOUT_CENTER_MIN);
+    assert!(LAYOUT_WINDOW_MIN_WIDTH >= layout_rail() + layout_sidebar() + LAYOUT_CENTER_MIN);
     assert!(LAYOUT_WINDOW_MIN_WIDTH < LAYOUT_WINDOW_WIDTH);
     assert!(LAYOUT_WINDOW_MIN_HEIGHT < LAYOUT_WINDOW_HEIGHT);
     assert!(LAYOUT_SIGN_IN_MIN_WIDTH <= LAYOUT_SIGN_IN_WIDTH);

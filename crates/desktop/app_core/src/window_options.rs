@@ -46,7 +46,7 @@ pub fn main_on(bounds: Bounds<Pixels>, display: Option<gpui::DisplayId>) -> Wind
         ..base(
             bounds,
             size(m::LAYOUT_WINDOW_MIN_WIDTH, m::LAYOUT_WINDOW_MIN_HEIGHT),
-            m::LAYOUT_TITLEBAR,
+            m::layout_titlebar(),
         )
     }
 }
@@ -104,7 +104,7 @@ pub fn code_viewer(bounds: Bounds<Pixels>) -> WindowOptions {
             m::LAYOUT_WINDOW_MEDIA_MIN_WIDTH,
             m::LAYOUT_WINDOW_MEDIA_MIN_HEIGHT,
         ),
-        m::LAYOUT_TITLEBAR,
+        m::layout_titlebar(),
     )
 }
 

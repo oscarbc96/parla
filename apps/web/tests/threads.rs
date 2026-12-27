@@ -456,9 +456,9 @@ fn in_a_narrow_window_the_thread_replaces_the_conversation(cx: &mut TestAppConte
     // The layout switches where the sidebar, the conversation's minimum and
     // the detail panel no longer fit side by side.
     let switch = f32::from(
-        themes::metrics::LAYOUT_SIDEBAR
+        themes::metrics::layout_sidebar()
             + themes::metrics::LAYOUT_TIMELINE_MIN
-            + themes::metrics::LAYOUT_DETAIL_PANEL,
+            + themes::metrics::layout_detail_panel(),
     );
     for w in [360.0_f32, 620.0, switch - 1.0] {
         redraw(cx, w);

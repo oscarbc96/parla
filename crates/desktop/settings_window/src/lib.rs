@@ -1952,7 +1952,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(if offered {
                 Icon::new(IconName::Info)
                     .size(metrics::ICON_SIZE_MD)
@@ -2443,7 +2443,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(
                 div()
                     .flex_1()
@@ -3672,7 +3672,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(ring)
             .child(
                 div()

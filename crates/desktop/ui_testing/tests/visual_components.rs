@@ -2323,7 +2323,7 @@ fn plugin_panel_issue() {
     for v in Variant::defaults("plugin_panel_issue") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -2353,7 +2353,7 @@ fn jira_panel_scenario(
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
