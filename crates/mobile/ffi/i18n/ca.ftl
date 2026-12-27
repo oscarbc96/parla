@@ -71,7 +71,6 @@ mobile-profile-message-opening = Obrint la conversa
 mobile-profile-retry = Torna-ho a provar
 mobile-appearance = Aparença
 mobile-appearance-follows-system = L'aplicació segueix l'aparença clara o fosca del sistema.
-mobile-appearance-done = Fet
 mobile-theme-light = Tema clar
 mobile-theme-dark = Tema fosc
 mobile-theme-default = Parla (predeterminat)

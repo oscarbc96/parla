@@ -208,10 +208,10 @@ impl ParlaCore {
             return self.rejected("mobile-theme-error-save");
         }
         for old in before {
-            if old.family.themes.iter().any(|t| names.contains(&t.name)) {
-                if let Err(e) = std::fs::remove_file(&old.path) {
-                    log::warn!("could not remove a replaced theme file: {e}");
-                }
+            if old.family.themes.iter().any(|t| names.contains(&t.name))
+                && let Err(e) = std::fs::remove_file(&old.path)
+            {
+                log::warn!("could not remove a replaced theme file: {e}");
             }
         }
         ThemeImport::Imported { names }
@@ -453,10 +453,11 @@ fn colors(theme: &RawTheme) -> BTreeMap<&'static str, u32> {
         if let Some(rgba) = sources.iter().find_map(|s| resolve(theme, &out, *s)) {
             out.insert(*token, rgba);
         }
-        if *token == "textOnAccent" && !out.contains_key(token) {
-            if let Some(rgba) = readable_on_accent(theme) {
-                out.insert(*token, rgba);
-            }
+        if *token == "textOnAccent"
+            && !out.contains_key(token)
+            && let Some(rgba) = readable_on_accent(theme)
+        {
+            out.insert(*token, rgba);
         }
     }
     out

@@ -86,7 +86,7 @@ internal fun AppearanceScreen(strings: Strings, model: AppearanceModel, onDone: 
                 fontSize = ParlaTokens.fontSizeXl,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            TextButton(onClick = onDone) { Text(strings("mobile-appearance-done"), color = colors.textLink) }
+            TextButton(onClick = onDone) { Text(strings("first-sync-done"), color = colors.textLink) }
         }
         model.message?.let {
             Text(it, color = colors.statusDanger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

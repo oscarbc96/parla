@@ -38,7 +38,7 @@ struct AppearanceScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(strings("mobile-appearance-done")) { dismiss() }
+                    Button(strings("first-sync-done")) { dismiss() }
                 }
             }
             // The system's own picker: the app gets the one file the person chose.
