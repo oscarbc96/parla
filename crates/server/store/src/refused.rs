@@ -9,7 +9,7 @@
 use std::net::IpAddr;
 
 use parla_server_ext::{NewAction, Outcome};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::actions::{actor_of, admin_action, changed_settings, only_ids, settings_target};
 use super::admin::{self, ROLES};
@@ -92,8 +92,9 @@ pub enum AdminRequest {
     Thing(Thing),
 }
 
-/// Something a workspace has, by the kind of its id: an invite, a request for
-/// one, a new conversation or the workspace itself.
+/// Something a workspace has, by the kind of its id: an invite, a request, an
+/// app, an installation or a grant of one, a bot, a token of a bot, a webhook,
+/// a subscription, a new conversation or the workspace itself.
 pub struct Thing {
     pub action: &'static str,
     pub kind: &'static str,
@@ -101,8 +102,21 @@ pub struct Thing {
     pub ws: Option<String>,
     /// None when the request would have made it.
     pub id: Option<String>,
+    /// The bot of a token, or the conversation of a new webhook.
+    pub of: Option<(&'static str, String)>,
     /// The role of a new invite, or the kind of a new conversation.
     pub word: Option<(&'static str, String)>,
+    /// The values asked for, as [`digest`]s: when it has them all already,
+    /// there is no record.
+    pub asked: Vec<(&'static str, String)>,
+}
+
+/// Enough to tell whether a value would have changed, without keeping it.
+pub fn digest(value: &Value) -> String {
+    match value.as_str() {
+        Some(s) => ops::hash_of(&s.trim().into()),
+        None => ops::hash_of(value),
+    }
 }
 
 /// What a refused request asked of a conversation, its name as a digest.
@@ -122,7 +136,7 @@ impl AskedConversation {
             kind: kind
                 .filter(|k| ["channel", "private"].contains(k))
                 .map(str::to_owned),
-            name: name.map(|n| ops::hash_of(&n.into())),
+            name: name.map(|n| digest(&n.into())),
         }
     }
 }
@@ -445,7 +459,7 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
             }
             let same = |n: &String| {
                 row.as_ref()
-                    .is_some_and(|r| ops::hash_of(&r.2.as_str().into()) == *n)
+                    .is_some_and(|r| digest(&r.2.as_str().into()) == *n)
             };
             if !channel || asked.name.as_ref().is_none_or(same) {
                 return Ok(None);
@@ -464,24 +478,53 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
             };
             let here = |f: &(String, String)| Some(f.0.as_str()) == ws;
             let found = found.as_ref().filter(|f| here(f));
-            // Only a deleted workspace is restored.
-            if asked.action == "workspace.restored" && found.is_some() {
-                return Ok(None);
+            if let (Some(ws), Some((_, id))) = (ws, found)
+                && !asked.asked.is_empty()
+            {
+                let now = values(conn, ws, asked.kind, id)?;
+                if asked.asked.iter().all(|(k, d)| digest(&now[*k]) == *d) {
+                    return Ok(None);
+                }
             }
-            let word = asked.word.as_ref().map(|(k, v)| (*k, v.as_str()));
-            let ids: Vec<_> = word.into_iter().collect();
+            let mut ids: Vec<(&str, &str)> = vec![];
+            ids.extend(asked.word.as_ref().map(|(k, v)| (*k, v.as_str())));
+            if let Some((kind, id)) = &asked.of
+                && place(conn, kind, id)?.as_ref().is_some_and(here)
+            {
+                // A token is of an account, here the bot's.
+                ids.push((if *kind == "bot" { "account" } else { *kind }, id));
+            }
+            let mut kind = asked.kind;
+            if matches!(kind, "installation" | "grant") {
+                // The target is the app: the thing itself goes with it.
+                ids.extend(found.and(asked.id.as_deref()).map(|id| (kind, id)));
+                kind = "app";
+            }
             let id = found.map_or(UNKNOWN, |f| f.1.as_str());
-            action(asked.action, ws, (asked.kind, id), &ids)
+            action(asked.action, ws, (kind, id), &ids)
         }
     }
 }
 
-/// The workspace that has the thing `id`, and its id.
+/// The workspace that has the thing `id`, and the id a record names it by:
+/// its own, or the app's for an installation and a grant.
 fn place(conn: &Connection, kind: &str, id: &str) -> Result<Option<(String, String)>> {
     let from = match kind {
         "workspace" => "id, id FROM workspaces WHERE deleted_at IS NULL AND id = ?1",
+        "conversation" => "workspace, id FROM conversations WHERE id = ?1",
         "invite" => "workspace, id FROM invites WHERE id = ?1",
         "invite_request" => "workspace, id FROM invite_requests WHERE id = ?1",
+        "app" => "workspace, id FROM integration_clients WHERE id = ?1",
+        "app_request" => "workspace, id FROM integration_requests WHERE id = ?1",
+        "installation" => "workspace, client FROM integrations WHERE id = ?1",
+        "grant" => "workspace, client FROM app_grants WHERE id = ?1",
+        "bot" => "workspace, id FROM bots WHERE deleted = 0 AND id = ?1",
+        "token" => "b.workspace, p.id FROM pats p JOIN bots b ON b.id = p.user WHERE p.id = ?1",
+        "subscription" => "workspace, id FROM subscriptions WHERE id = ?1",
+        "webhook" => {
+            "c.workspace, h.id FROM webhooks h JOIN conversations c ON c.id = h.conversation
+             WHERE h.revoked = 0 AND h.id = ?1"
+        }
         _ => return Ok(None),
     };
     Ok(conn
@@ -489,6 +532,28 @@ fn place(conn: &Connection, kind: &str, id: &str) -> Result<Option<(String, Stri
             Ok((r.get(0)?, r.get(1)?))
         })
         .optional()?)
+}
+
+/// The values of a thing that a request can change, by the names it uses.
+fn values(conn: &Connection, ws: &str, kind: &str, id: &str) -> Result<Value> {
+    Ok(match kind {
+        "workspace" => json!({ "deleted": false }),
+        "bot" => {
+            let mut v = super::automation::bot_row(conn, ws, id)?.json();
+            let sql = "SELECT avatar_file FROM bots WHERE id = ?1";
+            let avatar: Option<String> = conn.query_row(sql, [id], |r| r.get(0))?;
+            v["avatar_file"] = avatar.into();
+            v
+        }
+        "app" => super::integrations::client_row(conn, id)?.map_or(Value::Null, |c| c.json()),
+        "webhook" => json!({ "name": super::creds::webhook_row(conn, id)?.name }),
+        "subscription" => {
+            let mut v = super::automation::sub_by_id(conn, id)?.json();
+            v["enabled"] = (v["state"] == "active").into();
+            v
+        }
+        _ => Value::Null,
+    })
 }
 
 /// One record for the whole request: it names the setting when there is one,

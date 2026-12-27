@@ -31,7 +31,7 @@ pub async fn create(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_integration_request(
                 &w,
                 &u,
@@ -88,7 +88,7 @@ async fn decide(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let done = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).decide_integration_request(
                 &w,
                 &u,
