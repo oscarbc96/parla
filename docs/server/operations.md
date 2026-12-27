@@ -179,7 +179,8 @@ A load balancer that drains a process works with the server's close code
 `SIGTERM` and `SIGINT` start a drain: `/readyz` turns to `503` (so a load
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
-and in-flight requests get `server.drain_seconds` to finish. The exit status
+and in-flight requests, and the action records of requests just refused, get
+`server.drain_seconds` to finish. The exit status
 is 0 after a clean stop.
 
 ## Monitoring
@@ -1042,11 +1043,37 @@ viewers read; the subscription event `message_metadata_posted` needs the scope
 options route. Forms hold up to 50 fields, with number, email, URL, file and
 rich text types.
 
+## Extension names
+
+A custom build adds routes with `RouterExt`. Its name is reverse-DNS style, as
+[protocol section 13](../providers/native/protocol.md#13-extensions) says, for
+example `com.example.audit`:
+
+- labels of 1 to 63 lower-case letters, digits and `-`, none starting or ending
+  with `-`, joined by `.`, at least two, starting with a letter, at most 96
+  characters in all;
+- no name of a route extension or job source may be another one followed by
+  `.` and more (`com.example` with `com.example.audit`, or a job source `com`
+  with either), since the shorter could record actions as the longer. The
+  server refuses to start and names both;
+- the routes are under `/v1/ext/<name>` and discovery lists the name in
+  `extensions`. The path is matched as written: no percent-encoded or
+  upper-case form reaches it;
+- a name without a dot is reserved for the core. The server refuses to start
+  with one, as it does with any other bad name.
+
+A build made for an earlier server must rename undotted extensions. Their
+routes and action record names change with them; records already written keep
+the old name.
+
 ## Action records
 
 A durable, typed record of who did what, for programs that observe the server
-through the extension API (`parla_server_ext`). The server itself does not
-write any yet; an extension adds its own, under `ext.<name>.`.
+through the extension API (`parla_server_ext`). The server writes one for each
+[administrative change](#administrative-changes) and each
+[sign-in and token event](#sign-in-and-token-records) listed below; an extension
+adds its own, under
+`ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
@@ -1070,8 +1097,10 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   like an id or a name, passes: keeping content out of a record is the duty of
   the extension that writes it.
 - An extension's job source needs a name that fits an action name: a
-  lower-case letter, then letters, digits, `-` and `_`, at most 32. The server
-  refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  lower-case letter, then letters, digits, `-` and `_` (no `.`), at most 32.
+  The server refuses to start otherwise.
+- What follows `ext.<name>.` is lower-case letters, digits, `_` and `.`, and
+  never an IP address. The whole action name is at most 128 bytes. `ActionLog` holds route extensions and job sources
   to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
   resolvers also hold the storage itself, and are trusted code: what they write
   there is not checked against any prefix.
@@ -1096,3 +1125,111 @@ write any yet; an extension adds its own, under `ext.<name>.`.
   `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
+
+### Administrative changes
+
+| Action | When | Target | Further identifiers |
+| --- | --- | --- | --- |
+| `member.joined` | A person joins a workspace: by an invite, a sign-up or an administrator, or by creating it | `member` | `role` |
+| `member.left` | They leave it themselves | `member` | |
+| `member.removed` | An administrator removes them | `member` | |
+| `member.expired` | The time of a guest is up (actor: the system) | `member` | |
+| `member.deactivated`, `member.reactivated` | An account is closed or opened again | `member` | |
+| `member.role_changed` | A role in the workspace changes | `member` | `old_role`, `new_role` |
+| `workspace.ownership_transferred` | Another person becomes the primary owner | `member`, the new owner | |
+| `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
+| `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
+| `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+
+- The actor is the person who asked, or the app when it was a bot. A record of a
+  deactivation has no workspace when it was done for the whole organisation.
+- Settings give one record for each setting whose value really changed, never the
+  value. `icon_url` stands for the workspace picture. A request that repeats the
+  current role or value, and a profile edit, give no record.
+- These records carry no source address and no device.
+- An id in another form than the server's (an import may keep one) never stops a
+  change: the record has `unknown` in its place.
+- Not recorded yet: imports, changes made with the command line (a person it adds
+  to a workspace does give `member.joined`), deleting and restoring a workspace,
+  signing a member out, a forced password reset and removing a second factor.
+
+### Refused requests
+
+A signed-in caller who asks for one of these changes and is answered `403` gives
+the same action with the outcome `denied`, because they lack the role, their
+token lacks the scope, or a rule protects the target (for example the primary
+owner).
+
+- The record has the caller's device or token id, and their full source address
+  unless `actions.source_address` is off. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
+- The target and the conversation are named only when they exist in a workspace
+  the caller is in, and their ids have the server's form. Otherwise the target
+  id is `unknown`; a workspace the caller is not in is left out too.
+- A refused settings request gives one record. It names the setting when it asked
+  to change one, and has the count `settings` when it asked for more. A request
+  with more than 128 settings gives a record with neither.
+- Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
+  would have changed nothing give none. Closing your own account and accepting an
+  invite give none when they are refused.
+- A refused request whose body never arrives in full, and a `403` because the
+  caller must set up a second factor first, give none.
+- The record is written after the answer, in a transaction of its own, so it can
+  appear a moment later. If that fails, the server logs a warning. At most four
+  are under way at once: a refusal over that gives no record, and one warning
+  says how many (`count`). A shutdown waits for those under way, within
+  `server.drain_seconds`.
+- The `write` rate limit bounds how many a caller can cause, and trimming removes
+  them like any other record.
+
+### Sign-in and token records
+
+| Action | When | Target | Further ids and counts |
+|---|---|---|---|
+| `sign_in.completed` | A browser is signed in | `account` | `method`, `second_factor` |
+| `sign_in.first_factor_passed` | A second factor is asked next | `account` | `method` |
+| `sign_in.failed` | A password, code or passkey was refused | `account` | `method`, `second_factor`, `reason` |
+| `sign_in.throttled` | Attempts were refused without a check | `account`, always `unknown` | count `attempts` |
+| `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
+| `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
+| `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
+| `token.created` | A personal access token was made | `token` | |
+| `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
+| `token.expired` | It ran out | `token` | `account` |
+
+- `method` is `password`, `email_code`, `passkey` or `unknown`. In
+  `token_exchange.failed` it is the grant type. `second_factor` is `code` when
+  an authenticator or recovery code was asked.
+- `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
+  `invalid_code`, `code_mismatch`, `code_reused` or `refresh_reused`. A reused
+  code or refresh token also names the device it signed out, or for an app the
+  `token`.
+- A failure for an account that does not exist has the target `unknown`. What
+  was typed is never recorded. The actor of a failure is the system, because
+  nobody has proved who they are.
+- The record of a sign-in commits with its browser session, and the record of a
+  token exchange with its device.
+- Once the throttle refuses an address, its attempts are counted instead of
+  recorded one by one. One `sign_in.throttled` record with the count follows at
+  the next attempt from there that is let through, or in the hourly
+  housekeeping. It covers every form and endpoint behind that throttle, sign-up
+  and password reset too. Counts are kept for as many addresses as the throttle
+  keeps rows; the rest share one record without an address.
+- The hourly housekeeping writes `token.expired`, once per token also with
+  several nodes on one database. Tokens that expired before the first run of a
+  server with this feature get none.
+- A successful refresh of a device's tokens is not recorded. The security log
+  lines for operators are unchanged.
+
+These records hold personal data: the network address a person signed in from.
+
+- What: `source_ip` is the full address, by the same `trusted_proxies` rule the
+  throttle uses. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  `token.expired`, and a `token.revoked` that ended all of a person's access,
+  hold none.
+- Who can read them: whoever can read the database or its backups, and the
+  extensions built into the server. No route of the API returns them, to
+  members or to admins.
+- How long: `actions.retention_days` (default 90), then the hourly housekeeping
+  deletes them. Backups keep theirs as long as you keep the backup.
+- To store no address, set `actions.source_address = false`.

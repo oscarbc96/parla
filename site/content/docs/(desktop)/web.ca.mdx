@@ -20,6 +20,19 @@ Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
 des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
 segures), la pàgina ho indica en lloc de carregar.
 
+Si el servidor s'actualitza amb una pestanya oberta, Parla ho detecta quan torna
+la connexió i ofereix **Recarrega** en un avís. Fins que no recarreguis, la
+pestanya continua executant la versió anterior. **Recarrega** desa primer el que
+hi ha escrit al quadre de missatges de la conversa oberta, i no recarrega si no
+pot. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
+compta com a text sense enviar: els esborranys es proven de desar una altra
+vegada. Si desar triga més d'uns segons, Parla avisa igual. Una recàrrega no conserva aquest text, una resposta sense enviar en un
+fil, un missatge que estàs editant ni els fitxers adjuntats: Parla ho avisa i
+ofereix **Recarrega igualment** o **Continua aquí**. En una finestra que no desa
+res al dispositiu, això val per a qualsevol missatge sense enviar. No s'ofereix
+recarregar mentre entres o ets en una trucada; l'avís arriba quan s'acaba.
+Recarregar amb el botó del navegador se salta tot això.
+
 ## Inicia la sessió
 
 Iniciar la sessió surt de la pàgina cap a les pàgines d'accés del teu servidor
@@ -27,6 +40,8 @@ i torna a `/app/callback/`. Res del que escrius allà arriba a l'app. El
 navegador guarda la sessió només en aquesta pestanya: en tancar-la en surts, i
 en recarregar continues dins. **Tanca la sessió** revoca la sessió al servidor.
 Si la pàgina no la serveix el teu servidor, escriu-ne abans l'adreça.
+Si les pàgines d'accés són en un altre amfitrió que aquesta adreça, l'app mostra
+l'amfitrió i només surt de la pàgina quan tries **Continua**.
 
 Si en recarregar no es pot connectar amb el servidor, la pàgina ho diu i ofereix
 **Torna-ho a provar**; la teva sessió continua a la pestanya. Quan el servidor

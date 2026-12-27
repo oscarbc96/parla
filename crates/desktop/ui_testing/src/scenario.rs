@@ -419,6 +419,9 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: the provider's page is open, under the browser bar.
     pub sign_in_waiting: bool,
+    /// With `sign_in`: the sign-in page is on another host than the typed
+    /// address, so the screen names it and asks.
+    pub sign_in_other_host: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -700,6 +703,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_waiting: false,
+        sign_in_other_host: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1900,6 +1904,25 @@ fn sign_in_waiting() -> Scenario {
     let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_waiting = true;
+    s
+}
+
+fn sign_in_other_host() -> Scenario {
+    let mut s = scenario("sign_in_other_host", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s
+}
+
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
     s
 }
 
@@ -4946,6 +4969,30 @@ fn thread_open() -> Scenario {
     s
 }
 
+/// A thread open beside the channel, whose root carries a wide picture: the
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
+fn thread_file_preview() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The header alone.");
+    let mut picture = file("F1", "header.png", "image/png", 52_000, FileKind::Image);
+    picture.thumbs = Arc::from([domain::Rendition {
+        url: domain::RemoteUrl(Arc::from("https://avatars.example.test/page-720x200")),
+        width: 720,
+        height: 200,
+    }]);
+    root.files = Arc::from([picture]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_file_preview", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s.images_inline = true;
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -7080,7 +7127,20 @@ fn list_view() -> Scenario {
     );
     s.provider.add_member(member("U1", "Ana Reyes"));
     s.provider.add_member(member("U2", "Ben Okafor"));
-    s.list = Some(domain::test_support::sample_list("L1"));
+    let mut list = domain::test_support::sample_list("L1");
+    // The list is shared in `#general`, so the header names it.
+    list.channels = vec![cid("C1")];
+    // Dates around the frozen clock (2023-11-16): an overdue one, a done one
+    // that is not, today and tomorrow.
+    for (row, date) in [
+        (0, "2023-11-10"),
+        (1, "2023-11-01"),
+        (2, "2023-11-16"),
+        (4, "2023-11-17"),
+    ] {
+        list.rows[row].cells[2] = domain::ListCell::Date(date.into());
+    }
+    s.list = Some(list);
     s
 }
 
@@ -8167,6 +8227,8 @@ pub fn all() -> Vec<Scenario> {
         sign_in_form(),
         sign_in_error(),
         sign_in_waiting(),
+        sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8212,6 +8274,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_file_preview(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
@@ -8509,7 +8572,7 @@ pub fn all() -> Vec<Scenario> {
                 icon: Some(components::icon::IconName::Trash),
                 checklist: &[
                     "Its cached messages and files",
-                    "Its drafts and queued messages that were not sent",
+                    "2 drafts, 1 scheduled message kept on this device, and queued messages that were not sent",
                     "Its saved sign-in",
                 ],
                 optional: &[],
@@ -8527,8 +8590,9 @@ pub fn all() -> Vec<Scenario> {
                 danger: true,
                 icon: Some(components::icon::IconName::Refresh),
                 checklist: &[
-                    "Workspaces and their encrypted stores",
+                    "3 workspaces and their encrypted stores",
                     "Credentials and store keys",
+                    "AI search index",
                     "Plugins and their storage",
                 ],
                 optional: &["Settings, keymap and your themes"],

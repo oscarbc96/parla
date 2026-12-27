@@ -16,6 +16,11 @@ export const en: Ui = {
     getParlaIphone: "Get Parla for iPhone",
     getParlaAndroid: "Get Parla for Android",
     starGithub: "Star us on GitHub",
+    features: "Features",
+    apps: "Apps",
+    providers: "Providers",
+    plugins: "Plugins",
+    selfHost: "Self-host",
   },
   footer: {
     license:
@@ -29,13 +34,13 @@ export const en: Ui = {
   docsTitle: "Documentation",
   language: "Language",
   home: {
-    title: "Parla: a fast, native desktop client for Slack",
+    title: "Parla: a fast, native desktop chat client",
     description:
-      "Unofficial, open-source desktop client for Slack, written in Rust on GPUI. Low memory, many workspaces, keyboard first and a local MCP server.",
-    kicker: "Unofficial desktop client",
-    heading: "Just say it.",
-    headingAccent: "Just parla.",
-    lede: "Parla is a fast, native desktop client for Slack. Written in Rust on GPUI and rendered natively, Parla has no resident webview and no JavaScript runtime. Every workspace stays signed in, everything works from the keyboard, and a local MCP server lets AI agents on your machine read your sessions and write through them only with confirmation.",
+      "Free, open-source desktop chat client that works with Slack and with Parla Server. Low memory, many workspaces, keyboard first and a local MCP server.",
+    kicker: "Open-source desktop chat",
+    heading: "Your team's chat.",
+    headingAccent: "Slack or your own server.",
+    lede: "Parla is a fast, native desktop client written in Rust and rendered natively, with no resident webview and no JavaScript runtime. It works with Slack and with Parla Server, which you can host yourself. Every workspace stays signed in and everything works from the keyboard.",
     docsButton: "Docs",
     sourceButton: "Source on GitHub",
     status: "In development",
@@ -75,17 +80,17 @@ export const en: Ui = {
       },
       {
         title: "Files and previews",
-        text: "Images and video preview in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips open in the app.",
+        text: "Preview images in place, PDFs show the preview image the service supplies, uploads are capped at 1 GB, and clips play in the app on macOS.",
         linkText: "Files and clips",
       },
       {
         title: "Quiet notifications",
-        text: "Pause everything, set a level per conversation and keep muted chats silent. A notification says who and where.",
+        text: "Pause notifications for a workspace, set a level per conversation, and mute chats so only direct mentions notify. A notification says who and where.",
         linkText: "Notification rules",
       },
       {
         title: "Local MCP server",
-        text: "AI agents on the same machine read your sessions and write only with confirmation. Off by default and local only.",
+        text: "AI agents on the same machine read the workspaces you share and write if you allow it, with confirmation by default. Off by default and local only.",
       },
       {
         title: "Open source",
@@ -111,10 +116,10 @@ export const en: Ui = {
     extLabel: "Extend it",
     extTitle: "Extend it without giving away your session.",
     extText:
-      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and never see your session token. A local MCP server lets AI agents on this machine read, and write only after you confirm.",
+      "Plugins run as sandboxed WebAssembly with the capabilities they declare, and the plugin API never hands them your session token. A local MCP server lets AI agents on this machine read, and write if you allow it, after you confirm by default.",
     extPluginsTitle: "Plugins",
     extPluginsText:
-      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards. Install them from Settings. SDK under Apache-2.0 OR MIT.",
+      "Official plugins add GIF search, link previews for GitHub, Linear, Jira and Notion, and Excalidraw whiteboards on macOS. Install them from Settings. SDK under Apache-2.0 OR MIT.",
     extMcpTitle: "Local MCP server",
     extMcpText:
       "Off by default and local only. Every write is confirmed by default and recorded in an audit log.",
@@ -149,21 +154,35 @@ export const en: Ui = {
       },
     ],
     connectLabel: "How it connects",
-    connectHeading: "Your own session. No server in between.",
+    connectHeading: "Direct to the service you use.",
     connectText:
-      "Parla signs in with the token and cookie from your own Slack web session, so one sign-in covers every workspace already open in that session. There is no Slack app to create and no server run by the project. This is an unofficial approach with real risks, so read the sign-in guide first.",
+      "For Slack, Parla signs in with the token and cookie from your own web session and talks to Slack directly. There is no Slack app to create and no server run by the project. This is an unofficial approach with real risks, so read the sign-in guide first. With Parla Server, Parla talks to the server you or your organisation run.",
     connectBullet1: "Encrypted local store, a cache whose size you set",
     connectBullet2: "Credentials in the system keychain",
     connectBullet3: "MPL-2.0, one repository, releases on GitHub",
     connectSignIn: "Read the sign-in guide",
     connectPrivacy: "Privacy notes",
+    providersLabel: "Providers",
+    providersHeading: "Two services today.",
+    providers: [
+      {
+        title: "Slack",
+        text: "Sign in with your own web session. Parla is not made or supported by Slack.",
+        linkText: "Sign-in guide",
+      },
+      {
+        title: "Parla Server",
+        text: "A chat server you host yourself. Sign in on your server's own pages.",
+        linkText: "Self-host",
+      },
+    ],
   },
   changelog: {
     feed: "RSS feed",
     title: "Changelog | Parla",
     description:
       "Release notes for every published version of Parla, from GitHub Releases.",
-    heading: "Changelog",
+    heading: "What's new in Parla.",
     notesNote: "Release notes are published in English on GitHub Releases.",
     empty: "No releases yet",
     emptyText:
@@ -178,6 +197,10 @@ export const en: Ui = {
     newer: "Newer",
     older: "Older",
     dateLocale: "en-US",
+    latestHeading: "Latest releases",
+    productDesktop: "Desktop",
+    productWeb: "Web app",
+    productServer: "Server",
   },
   downloads: {
     title: "Downloads | Parla",
@@ -274,7 +297,18 @@ export const en: Ui = {
       klipy: "KLIPY plugin",
     },
     betaMobileText:
-      "Android betas also go to the Play beta track. iOS betas go to TestFlight only.",
+      "There are no Android or iOS betas to install: neither app is in a store yet.",
+    mobileTitle: "Phones",
+    mobileText:
+      "The iOS and Android apps are not released: there is no store listing and no installable package. You can build them from source.",
+    mobileLink: "Mobile docs",
+    serverWebTitle: "Server and web app",
+    serverText:
+      "Parla Server releases carry Linux archives for x86_64 and aarch64, with the web app built in.",
+    serverLink: "Server releases",
+    webText:
+      "The web app is also released on its own, as an archive to build into a server.",
+    webLink: "Web app releases",
   },
   notFound: {
     title: "Page not found | Parla",

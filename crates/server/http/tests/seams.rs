@@ -508,18 +508,22 @@ async fn a_router_extension_mounts_routes_and_appears_in_discovery() {
     let srv = TestServer::start_built(
         |_| {},
         |b| {
-            b.router_ext(demo("demo", false, &["/demo-fixed"]))
-                .router_ext(demo("open-door", true, &[]))
+            b.router_ext(demo("com.example.demo", false, &["/demo-fixed"]))
+                .router_ext(demo("com.example.open-door", true, &[]))
         },
     )
     .await;
     let alice = srv.client("alice").await;
     // Behind the bearer token, with the caller handed over.
     let anon = alice.without_token();
-    anon.get("/v1/ext/demo/whoami")
+    anon.get("/v1/ext/com.example.demo/whoami")
         .await
         .expect_error(401, ErrorCode::Unauthenticated);
-    let r = alice.get("/v1/ext/demo/whoami").await.expect(200).json();
+    let r = alice
+        .get("/v1/ext/com.example.demo/whoami")
+        .await
+        .expect(200)
+        .json();
     assert_eq!(r["user"], json!(alice.user_id));
     // The fixed prefix answers with the same rule.
     anon.get("/demo-fixed/whoami").await.expect(401);
@@ -527,21 +531,32 @@ async fn a_router_extension_mounts_routes_and_appears_in_discovery() {
     assert_eq!(r["user"], json!(alice.user_id));
     // A public extension takes anonymous callers.
     let r = anon
-        .get("/v1/ext/open-door/whoami")
+        .get("/v1/ext/com.example.open-door/whoami")
         .await
         .expect(200)
         .json();
     assert!(r["user"].is_null());
     assert!(r["org"].is_string());
     // Unknown extension paths are plain 404s.
-    alice.get("/v1/ext/nothing/whoami").await.expect(404);
+    alice
+        .get("/v1/ext/com.example.nothing/whoami")
+        .await
+        .expect(404);
     // Discovery lists them.
     let d = anon.get("/.well-known/parla").await.json();
     let ext = d["extensions"].as_array().unwrap();
-    let demo = ext.iter().find(|e| e["name"] == "demo").unwrap();
+    let demo = ext
+        .iter()
+        .find(|e| e["name"] == "com.example.demo")
+        .unwrap();
     assert_eq!(demo["version"], 3);
-    assert!(demo["url"].as_str().unwrap().ends_with("/v1/ext/demo"));
-    assert!(ext.iter().any(|e| e["name"] == "open-door"));
+    assert!(
+        demo["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/v1/ext/com.example.demo")
+    );
+    assert!(ext.iter().any(|e| e["name"] == "com.example.open-door"));
 }
 
 #[test]
@@ -555,20 +570,182 @@ fn a_bad_extension_is_refused_at_start() {
         b.build().err()
     };
     for (exts, what) in [
-        (vec![demo("x", false, &["/oauth/extra"])], "collides"),
-        (vec![demo("x", false, &["/v1/more"])], "collides"),
-        (vec![demo("Bad Name", false, &[])], "extension name"),
-        (vec![demo("x", false, &[]), demo("x", false, &[])], "twice"),
-        (vec![demo("x", false, &["relative"])], "prefix"),
         (
-            vec![demo("a", false, &["/same"]), demo("b", false, &["/same"])],
+            vec![demo("com.example.x", false, &["/oauth/extra"])],
+            "collides",
+        ),
+        (
+            vec![demo("com.example.x", false, &["/v1/more"])],
+            "collides",
+        ),
+        (vec![demo("Bad Name", false, &[])], "extension name"),
+        (
+            vec![
+                demo("com.example.x", false, &[]),
+                demo("com.example.x", false, &[]),
+            ],
+            "twice",
+        ),
+        (vec![demo("com.example.x", false, &["relative"])], "prefix"),
+        (
+            vec![
+                demo("com.example.a", false, &["/same"]),
+                demo("com.example.b", false, &["/same"]),
+            ],
             "twice",
         ),
     ] {
         let e = try_build(exts).expect("refused");
         assert!(e.contains(what), "{e}");
     }
-    assert!(try_build(vec![demo("fine", false, &["/fine-prefix"])]).is_none());
+    assert!(try_build(vec![demo("com.example.fine", false, &["/fine-prefix"])]).is_none());
+}
+
+/// Why a server with a route extension of this name does not start.
+fn start_error(name: &'static str) -> Option<String> {
+    let d = tempfile::tempdir().unwrap();
+    Server::builder(server_http::Config::new("http://127.0.0.1:1", d.path()))
+        .router_ext(demo(name, false, &[]))
+        .build()
+        .err()
+}
+
+/// A name of exactly `len` characters: `com.`, a label of 63 and the rest.
+fn long_name(len: usize) -> &'static str {
+    let name = format!("com.{}.{}", "a".repeat(63), "b".repeat(len - 68));
+    assert_eq!(name.len(), len);
+    name.leak()
+}
+
+#[test]
+fn an_extension_name_is_reverse_dns() {
+    for good in [
+        "com.example.audit",
+        "com.my-org.audit",
+        "dev.parla.e2ee",
+        "com.example-company.compliance-export",
+        long_name(96),
+    ] {
+        assert_eq!(start_error(good), None, "{good}");
+    }
+    for bad in [
+        "",
+        ".",
+        "com.",
+        ".com.example",
+        "com.example.",
+        "com..example",
+        "Com.example",
+        "com.Example",
+        "com/example",
+        "com.example/audit",
+        "com%2Eexample",
+        "com.example%2faudit",
+        "com.example_audit",
+        "1com.example",
+        "com.-example",
+        "com.example-",
+        "com-.example",
+        format!("com.{}", "a".repeat(64)).leak(),
+        long_name(97),
+    ] {
+        let e = start_error(bad).expect(bad);
+        assert!(e.contains("extension name"), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn an_undotted_extension_name_is_refused_as_reserved() {
+    let e = start_error("audit").expect("refused");
+    assert!(e.contains("reserved for the core"), "{e}");
+}
+
+#[tokio::test]
+async fn a_dotted_extension_is_routed_and_listed() {
+    assert_eq!(start_error("com.example.audit"), None);
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| b.router_ext(demo("com.example.audit", false, &[])),
+    )
+    .await;
+    let alice = srv.client("alice").await;
+    let r = alice
+        .get("/v1/ext/com.example.audit/whoami")
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(r["user"], json!(alice.user_id));
+    for other in [
+        "com%2Eexample%2Eaudit",
+        "com%2eexample%2eaudit",
+        "com%2Fexample%2Faudit",
+        "com/example/audit",
+        "Com.Example.Audit",
+        ".com.example.audit",
+        "com.example.audit.",
+        "com..example.audit",
+    ] {
+        alice
+            .get(&format!("/v1/ext/{other}/whoami"))
+            .await
+            .expect(404);
+    }
+    let d = alice.without_token().get("/.well-known/parla").await.json();
+    let listed = d["extensions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "com.example.audit")
+        .expect("listed");
+    assert!(
+        listed["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/v1/ext/com.example.audit")
+    );
+}
+
+/// The status line of a `GET` sent as written: an HTTP client would resolve
+/// `..` before sending.
+async fn raw_get(base: &str, path: &str, token: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = base.strip_prefix("http://").unwrap();
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = vec![];
+    s.read_to_end(&mut out).await.unwrap();
+    String::from_utf8_lossy(&out)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn dot_segments_in_a_path_do_not_reach_another_extension() {
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| {
+            b.router_ext(demo("com.a", false, &[]))
+                .router_ext(demo("com.d", false, &[]))
+        },
+    )
+    .await;
+    let alice = srv.client("alice").await;
+    let token = alice.token.as_str();
+    let ok = raw_get(&srv.base, "/v1/ext/com.d/whoami", token).await;
+    assert!(ok.contains("200"), "{ok}");
+    for path in [
+        "/v1/ext/com.a/../com.d/whoami",
+        "/v1/ext/com.a/%2e%2e/com.d/whoami",
+    ] {
+        let line = raw_get(&srv.base, path, token).await;
+        assert!(line.contains("404"), "{path}: {line}");
+    }
 }
 
 // ------------------------------------------------------------- KeyProvider

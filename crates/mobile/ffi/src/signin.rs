@@ -1499,7 +1499,12 @@ impl Bridge {
         let result = loop {
             tokio::select! {
                 biased;
-                result = &mut task => break result,
+                result = &mut task => match result {
+                    // The app has no screen that names the other host yet: it
+                    // opens the browser as before.
+                    Ok(SignInResult::ConfirmHost(confirm)) => task = (confirm.proceed)(),
+                    result => break result,
+                },
                 Some(step) = futures::StreamExt::next(&mut progress_rx) => report(step),
             }
         };
@@ -1532,6 +1537,8 @@ impl Bridge {
                     }
                 }
             }
+            // Continued in the loop above.
+            Ok(SignInResult::ConfirmHost(_)) => {}
             Ok(SignInResult::Pick(session)) => {
                 // The picker owns the session (and a web view) from here; the
                 // view is hidden before the app is told.

@@ -1,8 +1,10 @@
 //! The application menu bar (spec 11a: the menu bar relocalises on a language
 //! change). The menus are a pure function of the localizer, so tests read the
 //! model; [`install`] sets it on the platform and rebuilds it on a locale switch.
-//! GPUI has no list of open windows to show in the Window menu; it lists the
-//! workspaces to open in a new main window instead, rebuilt when they change.
+//! The Window menu lists the workspaces to open in a new main window, rebuilt
+//! when they change. The open windows list under it is macOS's own, by window
+//! title (each main window is titled after its workspace). The menu is marked as
+//! the windows menu, so its translated name does not matter.
 
 use gpui::{App, Menu, MenuItem, OsAction, SharedString};
 
@@ -173,7 +175,9 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
         Menu::new(t!(l, "menu-edit").into_owned()).items(edit),
         Menu::new(t!(l, "menu-view").into_owned()).items(view),
         Menu::new(t!(l, "menu-go").into_owned()).items(go),
-        Menu::new(t!(l, "menu-window").into_owned()).items(window),
+        Menu::new(t!(l, "menu-window").into_owned())
+            .windows_menu()
+            .items(window),
         Menu::new(t!(l, "menu-help").into_owned()).items(help),
     ]
 }
@@ -192,11 +196,7 @@ fn menu_workspaces(cx: &App) -> Vec<WindowMenuWorkspace> {
     w.accounts()
         .iter()
         .map(|a| WindowMenuWorkspace {
-            name: if a.name.is_empty() {
-                a.key.id.0.clone().into()
-            } else {
-                a.name.to_string().into()
-            },
+            name: w.display_name(&a.key, cx).unwrap_or_default(),
             open: w.window_showing(&a.key).is_some(),
         })
         .collect()

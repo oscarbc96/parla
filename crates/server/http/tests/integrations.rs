@@ -1951,8 +1951,9 @@ async fn the_code_link_is_made_with_the_grant_and_the_app_revokes_its_token() {
     // The grant itself recorded the code that produced it: redeeming the code
     // again names the grant it issued.
     match sql(&*srv.storage())
-        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]))
+        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]), None)
         .unwrap()
+        .value
     {
         server_http::store::TakeCode::Reused { device, .. } => {
             assert_eq!(device.as_deref(), body["grant"].as_str());

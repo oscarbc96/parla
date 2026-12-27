@@ -22,6 +22,18 @@ If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
 `http` from another computer (browsers only allow WebGPU on secure pages), the
 page says so instead of loading.
 
+If the server is updated while a tab is open, Parla notices when the connection
+comes back and offers **Reload** in a notice. Until you reload, the tab keeps
+running the old version. **Reload** first saves what is written in the open
+conversation's message box, and does not reload if that fails. A draft or
+unsent message that could not be saved earlier counts as unsent text: drafts are
+tried once more first. If saving takes more than a few seconds, Parla warns the
+same way. A reload does not keep that text, a reply you have not
+sent in a thread, a message you are editing or files you attached: Parla says so
+and offers **Reload anyway** or **Keep working**. In a window that keeps nothing
+on the device, that goes for every unsent message too. No reload is offered while you join or are in a call; the notice comes when
+the call ends. Reloading with the browser's own button skips all of this.
+
 ## Sign in
 
 Signing in leaves the page for your server's own sign-in pages and comes back
@@ -29,6 +41,8 @@ to `/app/callback/`. Nothing you type there reaches the app. The browser keeps
 the session in this tab only: closing the tab signs you out of it, and a reload
 keeps you signed in. **Sign out** revokes the session on the server. When the
 page is not served by your server, type the server's address first.
+If the sign-in pages are on another host than that address, the app names the
+host and leaves the page only when you select **Continue**.
 
 If the server cannot be reached when you reload, the page says so and offers
 **Try again**; your session stays in the tab. When the server ends the session

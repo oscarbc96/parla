@@ -135,14 +135,7 @@ impl SignIn for WebSignIn {
         } else {
             self.server.clone().unwrap_or_default()
         };
-        let flow = self.flow.clone();
-        // Leaves the page; it finishes only when the sign-in could not start.
-        Box::pin(async move {
-            match flow.begin(&address).await {
-                Ok(()) => std::future::pending().await,
-                Err(e) => Err(SignInError::Failed(e.text())),
-            }
-        })
+        self.flow.sign_in(address)
     }
 
     fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {

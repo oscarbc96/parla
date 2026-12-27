@@ -11,7 +11,7 @@ struct Hello;
 
 impl RouterExt for Hello {
     fn name(&self) -> &str {
-        "hello"
+        "com.example.hello"
     }
 
     fn router(&self) -> Router {
@@ -58,7 +58,7 @@ async fn serve_runs_the_server_the_caller_customised() {
     ready.await.expect("the server did not start");
 
     let r = client
-        .get(format!("{base}/v1/ext/hello/ping"))
+        .get(format!("{base}/v1/ext/com.example.hello/ping"))
         .bearer_auth("tok-alice")
         .send()
         .await

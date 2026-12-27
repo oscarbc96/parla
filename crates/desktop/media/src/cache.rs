@@ -270,6 +270,13 @@ fn device_px(v: Pixels, scale: f32) -> u32 {
     ((f32::from(v) * scale).ceil().max(1.0)) as u32
 }
 
+/// Least source width, in pixels, of a picture that fills a preview `width`
+/// wide at `scale`: the box's logical width, or its device width when the
+/// display scale is under 1, so a zoomed-out browser still fills.
+pub(crate) fn fill_min_width(width: Pixels, scale: f32) -> u32 {
+    (width.as_f32().round() as u32).min(device_px(width, scale))
+}
+
 impl ImageCache {
     pub fn new(fetcher: Arc<dyn MediaFetcher>, disk: PathBuf, budget_bytes: usize) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -313,7 +320,7 @@ impl ImageCache {
             w: device_px(size.width, scale),
             h: device_px(size.height, scale),
             min_w: if fill {
-                size.width.as_f32().round() as u32
+                fill_min_width(size.width, scale)
             } else {
                 0
             },
