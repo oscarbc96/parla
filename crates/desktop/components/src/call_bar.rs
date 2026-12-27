@@ -1951,7 +1951,10 @@ impl Render for CallBar {
         let bar = div()
             .id("call-bar")
             .debug_selector(|| "call-bar".to_string())
+            // Focused only by Open on a call card: a press on the bar must
+            // not blur the composer. Its buttons take their focus first.
             .track_focus(&self.focus)
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .focus_visible(focus_style(&theme_colors))
             .role(gpui::Role::Group)
             .aria_label(self.model.title.clone())
