@@ -261,11 +261,10 @@ async fn apps_their_installs_and_their_grants_are_recorded() {
             .await
             .expect(200);
     }
-    let r = a.wdelete(&format!(
-        "/integrations/{}",
-        list["items"][0]["id"].as_str().unwrap()
-    ));
-    r.await.expect(204);
+    let install = list["items"][0]["id"].as_str().unwrap();
+    a.wdelete(&format!("/integrations/{install}"))
+        .await
+        .expect(204);
     a.wdelete(&path).await.expect(204);
     let got: Vec<_> = lines(&mut log)
         .into_iter()
@@ -531,8 +530,8 @@ async fn a_request_the_token_may_not_make_is_recorded_as_denied() {
     let a = srv.client("alice").await;
     let mut log = Log::open(&srv, &a);
     let t = things(&srv, &a, &mut log).await;
+    let (weak, _) = pat_client(&srv, &a, &["users_read"]).await;
     lines(&mut log);
-    let weak = pat_client(&srv, "alice", &["users_read"]).await;
     let w = format!("/v1/workspaces/{}", a.ws);
     let clients = format!("{w}/integrations/clients");
     let none = json!({});
