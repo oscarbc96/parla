@@ -1544,3 +1544,143 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
         "live call bar drawn"
     );
 }
+
+// The call card in the timeline.
+
+/// Parses every message as a live call's card.
+struct CardParser;
+
+impl domain::ContentParser for CardParser {
+    fn parse(&self, _: &domain::Message) -> domain::RichText {
+        domain::RichText {
+            blocks: Arc::from(vec![domain::Block::Call(domain::CallCard {
+                kind: domain::CallKind::Live,
+                title: None,
+                join_url: None,
+                started: Some(1),
+                ended: None,
+                participants: Arc::from(vec![uid("u2")]),
+                created_by: Some(uid("u2")),
+            })]),
+        }
+    }
+}
+
+fn here(rig: &Rig, cx: &mut VisualTestContext, c: &str) -> components::LiveCallHere {
+    rig.session.read_with(cx, |s, _| {
+        components::TimelineSource::live_call_here(s, &cid(c))
+    })
+}
+
+fn card_join(rig: &Rig, cx: &mut VisualTestContext, c: &str) {
+    rig.session.update(cx, |s, cx| {
+        components::TimelineSource::join_live_call(s, cid(c), cx)
+    });
+    cx.run_until_parked();
+}
+
+fn relay_joins(rig: &Rig) -> usize {
+    rig.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::RelayCallJoin(_)))
+        .count()
+}
+
+fn bar_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    let bar = rig
+        .shell
+        .read_with(cx, |s, _| s.call_bar().cloned())
+        .expect("a call bar");
+    let handle = bar.read_with(cx, |b, _| b.focus_handle().clone());
+    cx.update(|window, _| handle.is_focused(window))
+}
+
+#[gpui::test]
+fn the_timeline_knows_the_call_you_are_in_and_forgets_it_on_leave(cx: &mut TestAppContext) {
+    use components::LiveCallHere::{Out, Window};
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    live(&rig, cx, "d1");
+    assert!(
+        rig.session
+            .read_with(cx, |s, _| components::TimelineSource::has_live_call(
+                s,
+                &cid("c1")
+            ))
+    );
+    assert_eq!(here(&rig, cx, "c1"), Out);
+    card_join(&rig, cx, "c1");
+    assert_eq!(here(&rig, cx, "c1"), Window, "while joining");
+    report(&rig, cx, CallReport::Connected);
+    assert_eq!(here(&rig, cx, "c1"), Window);
+    assert_eq!(here(&rig, cx, "d1"), Out);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(here(&rig, cx, "c1"), Out);
+}
+
+#[gpui::test]
+fn a_failed_join_gives_the_card_its_join_back(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    rig.fake.fail_next(
+        domain::test_support::Op::RelayCallJoin,
+        domain::ProviderError::Unsupported,
+    );
+    card_join(&rig, cx, "c1");
+    assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
+    assert_eq!(here(&rig, cx, "c1"), components::LiveCallHere::Out);
+}
+
+#[gpui::test]
+fn without_a_call_port_the_card_offers_no_join(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, false);
+    live(&rig, cx, "c1");
+    assert!(
+        !rig.session
+            .read_with(cx, |s, _| components::TimelineSource::has_live_call(
+                s,
+                &cid("c1")
+            ))
+    );
+}
+
+#[gpui::test]
+fn join_on_another_call_leaves_this_one_and_joins_it(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "d1");
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    card_join(&rig, cx, "d1");
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(provider_left(&rig), 1);
+    assert_eq!(state(&rig, cx).active(), Some(&cid("d1")));
+    assert_eq!(rig.port.joins.borrow().last().unwrap().0, "d1");
+}
+
+#[gpui::test]
+fn open_on_the_card_moves_focus_to_the_call_bar(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    rig.session
+        .update(cx, |s, _| s.set_parser(Arc::new(CardParser)));
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    // Still to join: who is there, and Join.
+    assert!(cx.debug_bounds("call-card-people").is_some());
+    click(cx, "call-card-join");
+    report(&rig, cx, CallReport::Connected);
+    cx.run_until_parked();
+    // In it: no avatars, and the button opens the call bar.
+    assert!(cx.debug_bounds("call-card-people").is_none());
+    assert!(!bar_focused(&rig, cx));
+    click(cx, "call-card-join");
+    assert!(bar_focused(&rig, cx));
+    assert_eq!(relay_joins(&rig), 1, "no second join");
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("call-card-people").is_some(),
+        "Join is back"
+    );
+}
