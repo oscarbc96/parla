@@ -575,3 +575,52 @@ fn held_unread_is_exact_for_an_opened_conversation_with_new_live_posts() {
     post(&mut s, "4.000001");
     assert_eq!(held(&s), (3, false));
 }
+
+/// Stored rows painted again (after a jump to the latest or a wake) are
+/// confirmed by the newest page that reaches them.
+#[test]
+fn held_unread_is_exact_once_the_newest_page_reaches_the_stored_rows() {
+    let mut s = cached();
+    history(&mut s, &["1.000001", "2.000001"], true);
+    read_at_one(&mut s);
+    post(&mut s, "3.000001");
+    assert_eq!(held(&s), (2, false));
+}
+
+#[test]
+fn held_unread_is_exact_once_a_newest_page_has_nothing_older_than_stored_rows() {
+    let mut s = cached();
+    history(&mut s, &["5.000001"], false);
+    read_at_one(&mut s);
+    assert_eq!(held(&s), (2, false));
+}
+
+/// Rows may be missing between the stored ones and the page.
+#[test]
+fn held_unread_stays_partial_when_the_newest_page_starts_above_the_stored_rows() {
+    let mut s = cached();
+    history(&mut s, &["5.000001"], true);
+    read_at_one(&mut s);
+    assert_eq!(held(&s), (2, true));
+}
+
+/// The page may have been asked for before the reconnect.
+#[test]
+fn held_unread_keeps_the_reconnect_mark_after_a_newest_page() {
+    let reconnect = |s: &mut WorkspaceState| {
+        reduce(s, Input::Provider(ProviderEvent::Disconnected));
+        reduce(
+            s,
+            Input::Provider(ProviderEvent::Connected { reconnect: true }),
+        );
+    };
+    for (name, mut s) in [
+        ("loaded", loaded(&["2.000001"], false)),
+        ("painted from the store", cached()),
+    ] {
+        reconnect(&mut s);
+        history(&mut s, &["1.000001", "2.000001"], false);
+        read_at_one(&mut s);
+        assert!(held(&s).1, "{name}");
+    }
+}
