@@ -433,6 +433,8 @@ async function openSignedIn(f: Fixture, scheme: "light" | "dark"): Promise<Page>
   };
   page.on(serve);
   await page.at("Page.addScriptToEvaluateOnNewDocument", { source: seedScript(f.entries) });
+  // Headless Linux WebGPU panics on createBuffer: draw with WebGL2.
+  await page.at("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(navigator, "gpu", { value: undefined, configurable: true });` });
   await page.at("Page.navigate", { url: `${f.origin}/app/#/w/${f.workspace}/c/${f.general}` });
 
   const deadline = Date.now() + 90_000;
