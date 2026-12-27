@@ -60,6 +60,8 @@ fn model() -> CallBarModel {
         started: Some(T - 372),
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 

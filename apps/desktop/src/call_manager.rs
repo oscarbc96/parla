@@ -2179,6 +2179,8 @@ impl CallManager {
                 started,
                 channel,
                 in_window: false,
+                mic_lost: None,
+                speaker_lost: None,
                 title: self.title(&n.key, cx).into(),
                 phase: match n.phase {
                     NativePhase::Connecting => CallBarPhase::Loading,
@@ -2252,6 +2254,8 @@ impl CallManager {
             started,
             channel,
             in_window: false,
+            mic_lost: None,
+            speaker_lost: None,
             title: title.into(),
             phase: bar_phase(st.phase),
             mic: media(st.mic),

@@ -850,6 +850,65 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
+/// The microphone and the speaker the pill is told are lost.
+fn lost(cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+    let m = bar(cx).unwrap();
+    (
+        m.mic_lost.map(|r| r.to_string()),
+        m.speaker_lost.map(|r| r.to_string()),
+    )
+}
+
+fn said(cx: &mut TestAppContext, key: &'static str) -> Option<String> {
+    Some(cx.read(|cx| i18n::LocalizedText::new("parla", key).resolve(cx)))
+}
+
+#[gpui::test]
+async fn a_lost_microphone_stays_on_the_pill_until_a_device_is_picked(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureDenied);
+    cx.run_until_parked();
+    let denied = said(cx, "call-native-mic-denied");
+    assert_eq!(lost(cx), (denied, None));
+    cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+    e.say(CallEvent::CaptureUnavailable("no device".into()));
+    cx.run_until_parked();
+    let none = said(cx, "call-native-no-mic");
+    assert_eq!(lost(cx), (none, None));
+}
+
+#[gpui::test]
+async fn a_lost_speaker_stays_on_the_pill_until_the_default_moves(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    // One error past the reopen budget: the speaker is left closed.
+    for _ in 0..10 {
+        e.say(CallEvent::PlaybackError("gone".into()));
+        cx.run_until_parked();
+    }
+    let gone = said(cx, "call-native-no-speaker");
+    assert_eq!(lost(cx), (None, gone));
+    cx.update(|cx| {
+        let manager = cx.global::<CallManagerHandle>().0.clone();
+        manager.update(cx, |m, cx| {
+            let change = DeviceChange {
+                default_output: true,
+                ..Default::default()
+            };
+            m.audio_devices_changed(change, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(lost(cx), (None, None));
+}
+
 #[gpui::test]
 async fn other_settings_and_capability_skip_native(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "window", true);
