@@ -3283,6 +3283,10 @@ impl WorkspaceSession {
             self.drafts.retain(|k, _| &k.conversation != c);
             self.catch_up_from.remove(c);
         }
+        if !dropped.is_empty() {
+            let ws = self.state.workspace.clone();
+            cx.defer(move |cx| crate::popout::close_gone(&ws, &dropped, cx));
+        }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
             && self.selected.as_ref() == Some(&c)
@@ -3687,7 +3691,10 @@ impl WorkspaceSession {
             },
             |s, mut gone, cx| {
                 // Typed or staged while the provider answered.
-                gone.retain(|c| !s.holds_typed_work(c));
+                gone.retain(|c| {
+                    !s.holds_typed_work(c)
+                        && !crate::popout::holds_typed_text(&s.state.workspace, c, cx)
+                });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);
                 }

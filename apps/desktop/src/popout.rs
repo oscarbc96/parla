@@ -1490,6 +1490,67 @@ pub fn open_thread(
     open(PopOutTarget::thread(ws, conversation, root), cx)
 }
 
+impl PopOutTarget {
+    /// Whether this is the conversation or a thread of `c` in `ws`.
+    fn is_in(&self, ws: &WorkspaceKey, c: &ConversationId) -> bool {
+        let id = match self {
+            PopOutTarget::Conversation { id, .. } => id,
+            PopOutTarget::Thread { conversation, .. } => conversation,
+        };
+        self.workspace() == ws && id == c
+    }
+}
+
+/// Whether a pop-out of `c` or of one of its threads holds text not yet saved
+/// as a draft, or an edit in progress. Staged files and drafts are the
+/// session's to know.
+pub(crate) fn holds_typed_text(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
+    let handles: Vec<_> = registry(cx)
+        .map(|r| {
+            r.entries
+                .iter()
+                .filter(|e| e.target.is_in(ws, c))
+                .map(|e| e.handle)
+                .collect()
+        })
+        .unwrap_or_default();
+    handles.into_iter().any(|h| {
+        h.update(cx, |view, _, cx| {
+            let composer = match &view.kind {
+                PopoutKind::Conversation { composer, .. } => composer.clone(),
+                PopoutKind::Thread { panel, .. } => panel.read(cx).composer().clone(),
+            };
+            let composer = composer.read(cx);
+            composer.editing().is_some() || !composer.draft_text(cx).text.trim().is_empty()
+        })
+        .unwrap_or(false)
+    })
+}
+
+/// Closes the pop-outs of channels `ws` no longer has, open, still opening or
+/// waiting to be restored. No window is brought forward.
+pub(crate) fn close_gone(ws: &WorkspaceKey, gone: &[ConversationId], cx: &mut App) {
+    if !cx.has_global::<PopoutRegistry>() {
+        return;
+    }
+    let is_gone = |t: &PopOutTarget| gone.iter().any(|c| t.is_in(ws, c));
+    let reg = cx.global_mut::<PopoutRegistry>();
+    reg.opening.retain(|(t, _)| !is_gone(t));
+    if let Some(pending) = &mut reg.pending {
+        pending.retain(|w| !is_gone(&w.target));
+    }
+    let closing: Vec<_> = reg
+        .entries
+        .iter()
+        .filter(|e| is_gone(&e.target))
+        .map(|e| e.handle)
+        .collect();
+    // Each window's release takes it off the registry and `windows.json`.
+    for handle in closing {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
 /// Closes all pop-outs for `ws`, removing them from the registry and persisted
 /// state. Safe to call from `App` context.
 pub fn close_workspace(ws: &WorkspaceKey, cx: &mut App) {
