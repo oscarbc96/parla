@@ -25,6 +25,7 @@ struct FakePort {
     leaves: RefCell<Vec<String>>,
     mics: RefCell<Vec<bool>>,
     cameras: RefCell<Vec<bool>>,
+    roles: RefCell<Vec<domain::CallRole>>,
     reporter: RefCell<Option<CallReporter>>,
     stages: RefCell<Vec<Option<StageRect>>>,
     described: RefCell<Vec<Described>>,
@@ -47,6 +48,9 @@ impl CallPort for FakePort {
     }
     fn set_camera(&self, on: bool) {
         self.cameras.borrow_mut().push(on);
+    }
+    fn set_role(&self, role: domain::CallRole) {
+        self.roles.borrow_mut().push(role);
     }
     fn place_stage(&self, rect: Option<StageRect>) {
         self.stages.borrow_mut().push(rect);
@@ -1466,6 +1470,145 @@ fn a_non_host_of_a_webinar_is_offered_no_guest_link(cx: &mut TestAppContext) {
     rig.session.update(cx, |s, cx| s.create_guest_link(cx));
     cx.run_until_parked();
     assert_eq!(guest_calls(&rig), 0);
+}
+
+/// In c1's webinar as `role`, media flowing.
+fn in_webinar(cx: &mut TestAppContext, role: domain::CallRole) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    rig.fake.set_relay_role(role);
+    click(cx, "header-live-call");
+    report(&rig, cx, CallReport::Connected);
+    (rig, cx)
+}
+
+fn give_role(rig: &Rig, cx: &mut VisualTestContext, user: &str, role: domain::CallRole) {
+    rig.fake.push_call_signal(domain::CallSignal::Role {
+        user: user.into(),
+        role,
+        by: Some("u2".into()),
+    });
+    cx.run_until_parked();
+}
+
+fn media(rig: &Rig, cx: &mut VisualTestContext) -> (bool, bool) {
+    match state(rig, cx) {
+        CallState::InCall { mic, camera, .. } => (mic, camera),
+        s => panic!("not in the call: {s:?}"),
+    }
+}
+
+#[gpui::test]
+fn an_attendee_is_offered_no_microphone_or_camera(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+    assert!(cx.debug_bounds("call-bar-role-close").is_none());
+    assert!(cx.debug_bounds("call-bar-leave").is_some());
+    for gone in [
+        "call-bar-mute",
+        "call-bar-mute-hint",
+        "call-bar-camera-toggle",
+        "call-bar-screen-toggle",
+    ] {
+        assert!(cx.debug_bounds(gone).is_none(), "{gone}");
+    }
+    assert_eq!(media(&rig, cx), (false, false));
+    // Nor does anything else turn them on.
+    rig.session.update(cx, |s, cx| {
+        s.toggle_mic(cx);
+        s.toggle_camera(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(rig.port.mics.borrow().is_empty());
+    assert!(rig.port.cameras.borrow().is_empty());
+}
+
+#[gpui::test]
+fn a_promoted_attendee_is_on_stage_muted_until_they_unmute(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_some());
+    // Only the host makes guest links.
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    click(cx, "call-bar-mute");
+    assert_eq!(*rig.port.mics.borrow(), [true]);
+    // The line that says so goes when it is closed.
+    click(cx, "call-bar-role-close");
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    assert_eq!(media(&rig, cx), (true, false));
+}
+
+#[gpui::test]
+fn a_demoted_host_stops_sending_and_loses_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    click(cx, "call-bar-camera-toggle");
+    click(cx, "call-bar-guest-link");
+    assert_eq!(media(&rig, cx), (true, true));
+    assert!(rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Attendee]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+    assert!(!rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+}
+
+#[gpui::test]
+fn a_host_who_becomes_a_panelist_keeps_sending(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(media(&rig, cx), (true, false));
+    assert!(cx.debug_bounds("call-bar-role").is_none());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+}
+
+#[gpui::test]
+fn somebody_elses_role_changes_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u2", domain::CallRole::Panelist);
+    assert!(rig.port.roles.borrow().is_empty());
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+}
+
+#[gpui::test]
+fn a_promotion_while_connecting_starts_muted(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    rig.fake.set_relay_role(domain::CallRole::Attendee);
+    click(cx, "header-live-call");
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    report(&rig, cx, CallReport::Connected);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_some());
+}
+
+#[gpui::test]
+fn a_role_the_socket_missed_comes_with_the_next_join(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    report(&rig, cx, CallReport::Role(domain::CallRole::Panelist));
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    // Said again, it changes nothing.
+    report(&rig, cx, CallReport::Role(domain::CallRole::Panelist));
+    assert_eq!(rig.port.roles.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn the_webinars_signals_are_dropped_with_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    assert_eq!(rig.fake.call_signal_listeners(), 1);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(rig.fake.call_signal_listeners(), 0);
+    rig.session
+        .read_with(cx, |s, _| assert_eq!(s.call_role(), None));
 }
 
 #[gpui::test]

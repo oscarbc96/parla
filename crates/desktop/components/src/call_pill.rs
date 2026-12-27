@@ -872,7 +872,7 @@ impl CallPill {
             .map(|(_, text)| (text.to_string(), error))
             .or(match &v.mute {
                 MuteControl::InCallWindow(text) => Some((text.clone(), colors.text_muted)),
-                MuteControl::Button { .. } => None,
+                MuteControl::Button { .. } | MuteControl::Hidden => None,
             });
         let leave_label = t!(l, "call-bar-leave").into_owned();
         let leave = v.controls.then(|| {
