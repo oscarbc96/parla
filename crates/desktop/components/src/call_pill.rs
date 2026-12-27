@@ -991,7 +991,7 @@ impl CallPill {
 /// state, and its name ends with why.
 fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>) -> (String, bool) {
     match lost {
-        Some(why) => (format!("{label}. {why}"), true),
+        Some(why) => ([label, why.as_ref()].join(". "), true),
         None => (label.to_string(), muted),
     }
 }
