@@ -1103,7 +1103,8 @@ adds its own, under `ext.<name>.`.
 
 ### Downloads, exports and token use
 
-Each group has its own setting, all on by default.
+Each group has its own setting, all on by default. As in the records of
+administrative changes, the actor is the person, or the app when it was a bot.
 
 | Action | When | Setting |
 |---|---|---|
@@ -1120,7 +1121,8 @@ Each group has its own setting, all on by default.
   Thumbnails, previews, `HEAD` and "not modified" answers give no record.
   Repeats of a refused request within that minute are one record; every
   failure is recorded. An id from an import that a record may not hold is
-  `unknown`.
+  `unknown`, and so is the file of a refused request when the workspace has no
+  such file: what was typed is not recorded.
 - Export records have the export's id as their target, `scope` (`admin`,
   `member` or `workspace`) and, for a scheduled one, `schedule`. A download
   link has no sign-in, so `export.downloaded` has the `system` actor and `via`

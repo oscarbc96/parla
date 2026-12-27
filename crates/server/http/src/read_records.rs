@@ -71,6 +71,11 @@ impl<K: Hash + Eq> Seen<K> {
         seen.insert(key, now);
         true
     }
+
+    /// The record `key` stood for was dropped: the next one is the first.
+    fn forget(&self, key: &K) {
+        lock(&self.0).remove(key);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -137,10 +142,11 @@ impl ReadLog {
         }
     }
 
-    /// Queues a record of organisation `org`; never waits for storage.
-    pub(crate) fn push(&self, org: &str, action: NewAction) {
+    /// Queues a record of organisation `org`; never waits for storage. `false`
+    /// when it was dropped.
+    pub(crate) fn push(&self, org: &str, action: NewAction) -> bool {
         let Some(action) = admit(action) else {
-            return;
+            return false;
         };
         let mut q = lock(&self.shared.queue);
         if q.closed || q.waiting.len() >= QUEUE {
@@ -157,11 +163,12 @@ impl ReadLog {
                     .log
                     .warn("the read record queue is full: records are dropped", &[]);
             }
-            return;
+            return false;
         }
         q.recovered = true;
         q.waiting.push_back((org.to_owned(), action));
         self.shared.work.notify_one();
+        true
     }
 
     /// Records that a file's content was served (or refused). `range` folds the
@@ -184,7 +191,9 @@ impl ReadLog {
             action.source_ip,
             action.outcome as u8,
         );
-        let new = self.ranges.first(key, self.clock.now_us(), RANGE_WINDOW_US);
+        let new = self
+            .ranges
+            .first(key.clone(), self.clock.now_us(), RANGE_WINDOW_US);
         // A request for the whole file is always a download of its own, and
         // every failure is recorded.
         let folds = match action.outcome {
@@ -196,7 +205,9 @@ impl ReadLog {
         if folds && !new {
             return;
         }
-        self.push(org, action);
+        if !self.push(org, action) && new {
+            self.ranges.forget(&key);
+        }
     }
 
     /// Records that the API token `token` of `user` was used from `ip`, at most
@@ -215,11 +226,9 @@ impl ReadLog {
         let Some(a) = admit(a) else {
             return;
         };
-        if self
-            .tokens
-            .first((token.to_owned(), ip), self.clock.now_us(), window)
-        {
-            self.push(org, a);
+        let key = (token.to_owned(), ip);
+        if self.tokens.first(key.clone(), self.clock.now_us(), window) && !self.push(org, a) {
+            self.tokens.forget(&key);
         }
     }
 
@@ -324,7 +333,7 @@ fn write_loop(
             };
             let written = sql(&*ctx.storage).write(|t| {
                 for a in actions {
-                    t.record(a)?;
+                    t.record_read(a)?;
                 }
                 Ok(())
             });
