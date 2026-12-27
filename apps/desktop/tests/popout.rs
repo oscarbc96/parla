@@ -1918,7 +1918,12 @@ async fn a_popout_with_a_long_paste_waiting_keeps_the_channel(cx: &mut TestAppCo
 /// A recorder that records nothing.
 struct SilentClips;
 
-impl components::clip_recorder::ClipCapture for SilentClips {
+/// Its capture: the events stay open, or the take reads as failed.
+struct SilentCapture {
+    _events: components::clip_recorder::RecorderEvents,
+}
+
+impl components::clip_recorder::ClipCapture for SilentCapture {
     fn stop(&mut self) {}
     fn cancel(&mut self) {}
 }
@@ -1933,10 +1938,10 @@ impl components::clip_recorder::ClipBackend for SilentClips {
     fn start(
         &self,
         _: components::clip_recorder::ClipRequest,
-        _: components::clip_recorder::RecorderEvents,
+        events: components::clip_recorder::RecorderEvents,
         _: &gpui::App,
     ) -> Box<dyn components::clip_recorder::ClipCapture> {
-        Box::new(SilentClips)
+        Box::new(SilentCapture { _events: events })
     }
 }
 
