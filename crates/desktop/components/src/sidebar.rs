@@ -869,6 +869,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let connection = session.read(cx).connection(cx);
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
+        let workspace_menu = session.read(cx).workspace_menu();
+        let row_menu = session.read(cx).row_menu();
         let mut this = Self {
             session,
             rows,
@@ -888,8 +890,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             texts: Vec::new(),
             badges: Vec::new(),
             hovered_section: None,
-            workspace_menu: true,
-            row_menu: true,
+            workspace_menu,
+            row_menu,
             section_focus: SidebarSection::ALL
                 .iter()
                 .map(|s| (*s, cx.focus_handle().tab_stop(true)))
