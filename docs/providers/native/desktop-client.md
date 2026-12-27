@@ -118,11 +118,21 @@ nothing below that names them is built. What is built, and where:
   (`FrameKeys::restart`, which also drops the epoch floor because the new
   group's epochs begin at 0; `clear` still wins). Its `wire` module
   maps the protocol's key frames and bodies, and the HTTP answers, to its
-  inputs. Webinars are not covered yet: the engine adds an attendee's key
-  package only when `Config::webinar` is set, and without a roster entry for the
-  attendee the roster check removes the leaf after five seconds, so the attendee
-  rule below is not implemented in this crate. The desktop call engine will
-  drive it; it does not yet.
+  inputs.
+- Webinars (`Config::webinar`, the person's `Seat`: `Stage` or `Audience`). The
+  roster is the stage only, so the stage adds a device that is not on it when the
+  server vouches for its identity key, and keeps the audience's leaves by the
+  attendee list: `call_audience` makes it fetch the list, and a leaf that neither
+  the roster nor a list asked for since names is removed after `AUDIENCE_GRACE`
+  (0.5 s). The list names people, not devices, so an older device of an attendee
+  who is still listed stays until they leave. An attendee's engine is passive: it
+  follows commits and opens frames, is handed no sending key, and never commits,
+  re-keys or resets. `call_role` changes the seat. A promotion re-keys the leaf
+  at once and gives sending keys of that fresh epoch; a demotion is
+  `StopSending`. This is what a well behaved client does. What an attendee may
+  not do is refused by the server (relay rights per role, `403` for a commit):
+  `crates/server/http/tests/calls_webinar_members.rs` tries it with a tampered
+  attendee. The desktop app does not drive this yet.
 - The member driver seam. `native_call_member::port` is the IO-free adapter a
   host puts around the engine: `Host` is what the host tells it (the HTTP
   answers as `status` and body, event socket frames, wake, retry, leave) and
@@ -137,7 +147,8 @@ nothing below that names them is built. What is built, and where:
 - The browser app drives it in the call module (`apps/web/call/src/web/member.rs`,
   export `memberStart(cfg, host)`). The host (the app) keeps the access token and
   makes every request; the module only sees JSON bodies and `{ status, body }`
-  answers (`claimGroup`, `sendKeyPackage`, `sendCommit`, `commitsAfter`),
+  answers (`claimGroup`, `sendKeyPackage`, `sendCommit`, `commitsAfter`,
+  and in a webinar `audience`, the attendee list),
   asks `rejoin` for fresh media transports (their tickets are single use) and
   reports a JSON state through `onState`. The device key crosses once, as 32
   bytes zeroed after the copy. Keys go to `FrameKeys::install` and the packets
@@ -158,7 +169,11 @@ nothing below that names them is built. What is built, and where:
   wait and, only while the media is up, the one second tick; all end on `leave`,
   and nothing runs while idle. Mic and camera only (no screen
   share); remote video paints into canvases placed by `layout(rects)`. It needs
-  no `SharedArrayBuffer`, so no cross-origin isolation headers.
+  no `SharedArrayBuffer`, so no cross-origin isolation headers. In a webinar
+  `cfg.role` is the role at the join, and the app passes on what the event
+  socket says with `setRole(role)` (`call_role`) and `audienceChanged()`
+  (`call_audience`). An attendee's state is `attendee`; the module then has no
+  microphone or camera to turn on, and both stay off after a promotion.
 
 The app side of that module is `apps/web/src/call_module.rs` (the `CallPort`,
 loaded lazily through `globalThis.parlaCall.load()`, which `boot.js` builds
