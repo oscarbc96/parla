@@ -810,6 +810,9 @@ async fn a_token_without_the_scope_is_not_told_it_may_invite_or_manage() {
     assert_eq!(by_token(&k.pat.bootstrap().await.policies), [""; 0]);
     assert_eq!(by_token(&k.chat.bootstrap().await.policies), BY_TOKEN);
     assert_eq!(by_token(&k.a.bootstrap().await.policies), BY_TOKEN);
+    k.a.patch_json("/v1/admin/org", &json!({ "allow_admin_tokens": true }))
+        .await
+        .expect(200);
     let (admin_pat, _) = pat_client(&k.srv, &k.a, &["admin"]).await;
     assert_eq!(by_token(&admin_pat.bootstrap().await.policies), BY_TOKEN);
     // Nor a member's token where members may invite: the call refuses it too.
