@@ -1472,3 +1472,16 @@ fn the_empty_saved_list_says_hello_reduced(cx: &mut TestAppContext) {
 fn the_empty_saved_list_says_hello_frozen(cx: &mut TestAppContext) {
     saved_hello(cx, Mode::Frozen);
 }
+
+/// The due time field sets no size, so it holds the root text and its border.
+#[gpui::test]
+fn the_due_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = later(cx, true, true);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.md": 24"#));
+    v.update(vcx, |v, cx| v.open_due_menu(mid("2000.000001"), cx));
+    v.update_in(vcx, |v, w, cx| v.choose_due(2, w, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let field = vcx.debug_bounds("saved-due-time").expect("field");
+    assert_eq!(field.size.height, gpui::px(41.0));
+}

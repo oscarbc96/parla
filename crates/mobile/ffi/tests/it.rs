@@ -13,6 +13,7 @@ mod session;
 mod sidebar;
 mod signin;
 mod taps;
+mod themes;
 mod threads;
 mod timeline;
 mod web;

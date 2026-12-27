@@ -512,6 +512,8 @@ fn empty_model() -> components::CallBarModel {
         started: None,
         channel: false,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 
@@ -530,7 +532,7 @@ impl Render for CallWindow {
                 d.items_center().justify_center().child(
                     div()
                         .debug_selector(|| "call-window-empty".to_string())
-                        .text_size(metrics::FONT_SIZE_MD)
+                        .text_size(metrics::font_size_md())
                         .text_color(colors.text_muted)
                         .child(t!(l, "call-window-empty").into_owned()),
                 )

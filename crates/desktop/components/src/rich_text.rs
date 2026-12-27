@@ -12,9 +12,8 @@ pub use domain::rich_view::{Node, Role, Span, TextNode};
 use domain::rich_view::{SpanCx, SpanSource, block_node};
 use domain::{Block, ConversationId, ImageRef, Inline, MessageId, RichText, UserId};
 use gpui::{
-    AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
-    SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px,
-    relative,
+    AnyElement, App, FontStyle, HighlightStyle, Hsla, InteractiveText, IntoElement, SharedString,
+    StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use i18n::Localizer;
 use jiff::tz::TimeZone;
@@ -44,7 +43,7 @@ pub struct RichColors {
     pub raised: Hsla,
     /// Live and join marks (`status.success`).
     pub success: Hsla,
-    /// Readable text on a `success` fill (`text_on_accent`).
+    /// Readable text on a `success` fill (`ParlaTokens::on_success`).
     pub on_success: Hsla,
     /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
@@ -58,6 +57,8 @@ pub struct RichColors {
     pub code_comment: Hsla,
     pub code_number: Hsla,
     pub code_type: Hsla,
+    /// Styles of every syntax class (the theme's `syntax` block).
+    pub syntax: themes::Syntax,
     /// The accent fill of a primary button (`element.background`).
     pub accent: Hsla,
     /// The border of an unticked check box (`border.control`, 3:1).
@@ -86,8 +87,7 @@ impl RichColors {
             mention_text: t.mention_text,
             raised: c.surface_background,
             success: theme.status().success,
-            // Borrows `text_on_accent`: it is white on the accent fill, and both built-in themes keep the success green dark enough for it to read.
-            on_success: c.text_on_accent,
+            on_success: t.on_success,
             subtle: t.text_subtle,
             code_keyword: t.code_keyword,
             code_string: t.code_string,
@@ -95,6 +95,7 @@ impl RichColors {
             code_comment: t.code_comment,
             code_number: t.code_number,
             code_type: t.code_type,
+            syntax: t.syntax,
             accent: c.element_background,
             success_soft: t.success_soft,
             border_control: t.border_control,
@@ -131,6 +132,7 @@ impl RichColors {
             code_comment: fade(self.code_comment),
             code_number: fade(self.code_number),
             code_type: fade(self.code_type),
+            syntax: self.syntax.map_colors(fade),
             accent: fade(self.accent),
             border_control: fade(self.border_control),
             on_accent: fade(self.on_accent),
@@ -485,7 +487,7 @@ fn next_id(cx: &RichTextCx, ids: &Cell<usize>) -> (&'static str, usize) {
 pub fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
     let mut h = role_highlight(span.role.as_ref(), &cx.colors);
     if span.style.bold {
-        h.font_weight = Some(FontWeight::BOLD);
+        h.font_weight = Some(themes::metrics::font_weight_bold());
     }
     if span.style.italic {
         h.font_style = Some(FontStyle::Italic);
@@ -527,7 +529,7 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
         }
         Some(Role::Mention { .. } | Role::Group { .. }) => {
             h.color = Some(colors.mention_text);
-            h.font_weight = Some(FontWeight::SEMIBOLD);
+            h.font_weight = Some(themes::metrics::font_weight_semibold());
             h.background_color = Some(colors.mention_bg);
         }
         Some(Role::Conversation(_)) => h.color = Some(colors.link),
@@ -701,11 +703,11 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
                 ranges.push(s.range.clone());
                 targets.push(Target::Conversation(c.clone()));
             }
-            Some(Role::Mention { user: Some(u), .. }) => {
+            Some(Role::Mention { user: Some(u), .. }) if cx.source.opens_profiles() => {
                 ranges.push(s.range.clone());
                 targets.push(Target::User(u.clone()));
             }
-            Some(Role::Group { id, .. }) => {
+            Some(Role::Group { id, .. }) if cx.source.opens_user_groups() => {
                 ranges.push(s.range.clone());
                 targets.push(Target::Group(id.clone()));
             }
@@ -769,18 +771,17 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
         .into_any_element()
 }
 
-/// The theme colour of a syntax class (`code.*` tokens).
+/// The resolved colours of the six classes every theme colours (`code.*`).
 // design: allow return type, not a colour literal
-pub(crate) fn class_color(class: crate::snippet_highlight::Class, c: &RichColors) -> gpui::Hsla {
-    use crate::snippet_highlight::Class;
-    match class {
-        Class::Keyword => c.code_keyword,
-        Class::String => c.code_string,
-        Class::Function => c.code_function,
-        Class::Comment => c.code_comment,
-        Class::Number => c.code_number,
-        Class::Type => c.code_type,
-    }
+pub(crate) fn class_colors(c: &RichColors) -> [gpui::Hsla; 6] {
+    [
+        c.code_keyword,
+        c.code_string,
+        c.code_function,
+        c.code_comment,
+        c.code_number,
+        c.code_type,
+    ]
 }
 
 /// One line of a code block: its text with the syntax spans coloured.
@@ -789,17 +790,11 @@ fn syntax_line(
     spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
     c: &RichColors,
 ) -> StyledText {
-    use crate::snippet_highlight::Class;
-    StyledText::new(text.clone()).with_highlights(spans.iter().map(|(r, k)| {
-        (
-            r.clone(),
-            gpui::HighlightStyle {
-                color: Some(class_color(*k, c)),
-                font_style: (*k == Class::Comment).then_some(gpui::FontStyle::Italic),
-                ..Default::default()
-            },
-        )
-    }))
+    StyledText::new(text.clone()).with_highlights(crate::snippet::highlights(
+        spans,
+        &c.syntax,
+        class_colors(c),
+    ))
 }
 
 /// One read-only checklist item: a check box (filled with the accent and a
@@ -856,14 +851,14 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     match n {
         Node::Text(t) => text_element(t, cx, ids),
         Node::CardTitle(t) => div()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .font_weight(themes::metrics::font_weight_semibold())
+            .text_size(themes::metrics::font_size_md())
             .text_color(c.link)
             .child(text_element(t, cx, ids))
             .into_any_element(),
         Node::Heading(t) => div()
-            .font_weight(FontWeight::BOLD)
-            .text_lg()
+            .font_weight(themes::metrics::font_weight_bold())
+            .text_size(themes::metrics::text_lg())
             .child(text_element(t, cx, ids))
             .into_any_element(),
         Node::Code { lang, text } => {
@@ -887,8 +882,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .py(themes::metrics::SPACE_4)
                 .px(themes::metrics::SPACE_5)
                 .font_family(cx.code_font.clone())
-                .text_sm()
-                .line_height(relative(1.6))
+                .text_size(themes::metrics::text_sm())
+                .line_height(relative(themes::metrics::line_height_code()))
                 .children(
                     t.lines
                         .iter()
@@ -948,7 +943,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
         Node::Image { source, alt } => match cx.image {
             Some(hook) => hook(source, alt),
             None => div()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 .text_color(c.muted)
                 .child(if alt.is_empty() {
                     t!(cx.localizer, "rich-image").into_owned()
@@ -962,7 +957,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .flex_wrap()
             .gap_2()
             .items_center()
-            .text_xs()
+            .text_size(themes::metrics::text_xs())
             .text_color(c.muted)
             .children(items.iter().map(|n| render_node(n, cx, ids)))
             .into_any_element(),
@@ -1008,14 +1003,14 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .gap(themes::metrics::SPACE_1)
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_size(themes::metrics::font_size_xs())
+                            .font_weight(themes::metrics::font_weight_bold())
                             .text_color(c.muted)
                             .child(text_element(k, cx, ids)),
                     )
                     .child(
                         div()
-                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_size(themes::metrics::font_size_sm())
                             .text_color(c.text)
                             .child(text_element(v, cx, ids)),
                     )
@@ -1050,11 +1045,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 disabled = true;
                 let kind = ctl.kind;
                 let primary = i == 0 && kind == domain::ControlKind::Button;
-                let (fill, border, text) = if primary {
-                    (c.accent, c.accent, c.on_success)
+                let style = if primary {
+                    domain::ControlStyle::Primary
                 } else {
-                    (c.raised, c.border, c.text)
+                    domain::ControlStyle::Default
                 };
+                let (fill, border, text) = crate::app_controls::frame_colors(style, &c);
                 let button = div()
                     .id(next_id(cx, ids))
                     .debug_selector(move || format!("app-control-{i}"))
@@ -1064,15 +1060,19 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .justify_center()
                     .gap(themes::metrics::SPACE_3)
                     .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::ruled_rows(
+                        themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                        &[themes::metrics::font_size_xs()],
+                        2,
+                    ))
                     .px(themes::metrics::SPACE_5)
                     .rounded(themes::metrics::RADIUS_SM)
                     .border_1()
                     .border_color(border)
                     .bg(fill)
                     .text_color(text)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(themes::metrics::font_size_xs())
+                    .font_weight(themes::metrics::font_weight_medium())
                     // The board draws a control that cannot be pressed here at
                     // .55: it opens in the provider.
                     .opacity(0.55)
@@ -1098,8 +1098,8 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(themes::metrics::SPACE_1)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_sm())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(c.link);
             row.child(match open_url {
                 Some(u) => {
@@ -1139,7 +1139,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                     .when(ri > 0, |d| d.border_t_1().border_color(c.border))
                     .when(head, |d| {
                         d.bg(c.code_bg)
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_size(themes::metrics::font_size_xs())
                             .text_color(c.muted)
                     })
                     .children(r.iter().map(|cell| {
@@ -1169,7 +1169,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .border_1()
                 .border_color(c.border)
                 .bg(c.raised)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(c.muted)
                 .debug_selector(|| "rich-card".into())
                 .children(children.iter().map(|n| render_node(n, cx, ids)));

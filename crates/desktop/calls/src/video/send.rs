@@ -351,6 +351,7 @@ impl VideoSender {
         let events: CaptureEvents = Arc::new(move |event| {
             let failure = match event {
                 CaptureEvent::Disconnected => VideoError::Source("the capture stopped".into()),
+                CaptureEvent::OwnWindows => VideoError::OwnWindows,
                 CaptureEvent::Failed(message) => {
                     if looks_like_permission(&message) {
                         VideoError::PermissionDenied(message)

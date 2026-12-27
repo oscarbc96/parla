@@ -2,6 +2,11 @@
 import BookOpen from "@lucide/astro/icons/book-open";
 import ChevronRight from "@lucide/astro/icons/chevron-right";
 import Download from "@lucide/astro/icons/download";
+import Layers from "@lucide/astro/icons/layers";
+import Monitor from "@lucide/astro/icons/monitor";
+import Plug from "@lucide/astro/icons/plug";
+import Server from "@lucide/astro/icons/server";
+import Sparkles from "@lucide/astro/icons/sparkles";
 import Menu from "@lucide/astro/icons/menu";
 import ScrollText from "@lucide/astro/icons/scroll-text";
 import Star from "@lucide/astro/icons/star";
@@ -10,6 +15,7 @@ import LanguagePicker from "@/components/LanguagePicker.astro";
 import ThemeSwitch from "@/components/ThemeSwitch.astro";
 import { getUi, localePath } from "@/i18n";
 import { logoMarkup } from "@/lib/logo";
+import { marketingPath, type MarketingKey } from "@/lib/marketing";
 import { repoUrl } from "@/lib/seo";
 
 /**
@@ -18,7 +24,7 @@ import { repoUrl } from "@/lib/seo";
  * Fumadocs layout; the theme switch and language picker mirror its markup so
  * both look alike.
  *
- * Under 900 px the links, language picker and theme switch move into a
+ * Under 1200 px the links, language picker and theme switch move into a
  * full-screen menu behind a menu button (`.site-menu*` in global.css). One
  * inline script runs the theme switch, the language picker, the menu (focus
  * trap, Escape, scroll lock), the scrolled bar and the platform download link.
@@ -29,7 +35,7 @@ interface Props {
   path: string;
   stars?: string;
   /** Current section, for `aria-current`. */
-  section?: "home" | "docs" | "downloads" | "changelog";
+  section?: "home" | "docs" | "downloads" | "changelog" | MarketingKey;
 }
 
 const { locale, path, stars, section } = Astro.props;
@@ -42,17 +48,29 @@ const platformHrefs = {
   "data-href-ios": localePath(locale, "/docs/mobile/ios/"),
   "data-href-android": localePath(locale, "/docs/mobile/android/"),
 };
+const page = (key: MarketingKey, icon: typeof BookOpen) => ({
+  href: localePath(locale, marketingPath(key)),
+  label: ui.nav[key],
+  icon,
+  current: section === key,
+});
+const providers = { href: `${localePath(locale, "/")}#providers`, label: ui.nav.providers, icon: Layers, current: false };
+const docs = { href: localePath(locale, "/docs/"), label: ui.nav.docs, icon: BookOpen, current: section === "docs" };
+const product = [page("features", Sparkles), page("apps", Monitor), providers, page("plugins", Plug)];
 const groups = [
-  { id: "site-menu-product", label: ui.nav.product, items: [{ href: downloads, label: ui.nav.download, icon: Download, current: section === "downloads" }] },
+  { id: "site-menu-product", label: ui.nav.product, items: [...product, { href: downloads, label: ui.nav.download, icon: Download, current: section === "downloads" }] },
   {
     id: "site-menu-more",
     label: ui.nav.more,
     items: [
-      { href: localePath(locale, "/docs/"), label: ui.nav.docs, icon: BookOpen, current: section === "docs" },
+      page("selfHost", Server),
+      docs,
       { href: localePath(locale, "/changelog/"), label: ui.nav.changelog, icon: ScrollText, current: section === "changelog" },
     ],
   },
 ];
+// The bar: the board's six links. Downloads is the button at its end.
+const bar = [...product, page("selfHost", Server), docs];
 ---
 
 <div class="site-top-sentinel" data-scroll-sentinel aria-hidden="true"></div>
@@ -64,8 +82,7 @@ const groups = [
       aria-label="Parla"><span class="site-logo size-[30px]" set:html={logoMarkup} />Parla</a
     >
     <nav class="site-desktop-only flex flex-wrap items-center gap-0.5" aria-label={ui.nav.main}>
-      <a class={link} href={localePath(locale, "/docs/")} aria-current={section === "docs" ? "page" : undefined}>{ui.nav.docs}</a>
-      <a class={link} href={localePath(locale, "/changelog/")} aria-current={section === "changelog" ? "page" : undefined}>{ui.nav.changelog}</a>
+      {bar.map((item) => <a class={link} href={item.href} aria-current={item.current ? "page" : undefined}>{item.label}</a>)}
     </nav>
     <div class="ml-auto flex items-center gap-1.5">
       <a
@@ -237,7 +254,7 @@ const groups = [
           }
         }
       });
-      matchMedia("(min-width: 900px)").addEventListener("change", function (q) {
+      matchMedia("(min-width: 1200px)").addEventListener("change", function (q) {
         if (q.matches && !m.hidden) setOpen(false, false);
       });
       // A page restored from the back-forward cache comes back closed.

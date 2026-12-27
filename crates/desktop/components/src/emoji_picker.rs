@@ -644,7 +644,12 @@ impl EmojiPicker {
 
 /// Height of one grid row: a cell and the gap under it.
 fn row_height() -> gpui::Pixels {
-    metrics::LAYOUT_EMOJI_CELL + metrics::SPACE_1
+    cell_height() + metrics::SPACE_1
+}
+
+/// Height of a cell: 34 px, taller when the theme's emoji size needs it.
+fn cell_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_EMOJI_CELL, &[metrics::font_size_2xl()])
 }
 
 /// A row of grid cells with the board's 2 px gaps.
@@ -656,7 +661,7 @@ fn grid_line(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
         .gap(metrics::SPACE_1)
 }
 
-/// One emoji cell: 34 px tall, the selected one on the soft accent with an
+/// One emoji cell: [`cell_height`] tall, the selected one on the soft accent with an
 /// inset accent ring (the board's `.em-grid span.on`).
 fn grid_cell(
     d: gpui::Stateful<gpui::Div>,
@@ -670,13 +675,13 @@ fn grid_cell(
     );
     d.flex_1()
         .min_w_0()
-        .h(metrics::LAYOUT_EMOJI_CELL)
+        .h(cell_height())
         .flex()
         .items_center()
         .justify_center()
         .rounded(metrics::RADIUS_CHROME)
         .overflow_hidden()
-        .text_size(metrics::FONT_SIZE_2XL)
+        .text_size(metrics::font_size_2xl())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when(selected, |d| {
@@ -798,7 +803,7 @@ impl Render for EmojiPicker {
             .border_2()
             .border_color(colors.border_focused)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .child(
                 Icon::new(IconName::Search)
                     .size(metrics::ICON_SIZE_BASE)
@@ -835,8 +840,8 @@ impl Render for EmojiPicker {
             div()
                 .debug_selector(move || sel.into())
                 .flex_none()
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(tokens.text_subtle)
                 .child(label.to_uppercase())
         };
@@ -888,8 +893,8 @@ impl Render for EmojiPicker {
                         d.child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .child(code),
                         )
                     })
@@ -897,7 +902,7 @@ impl Render for EmojiPicker {
                         d.child(
                             div()
                                 .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(tokens.text_subtle)
                                 .child(name),
                         )
@@ -906,7 +911,7 @@ impl Render for EmojiPicker {
             .child(
                 div()
                     .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(tone_label.clone()),
             )

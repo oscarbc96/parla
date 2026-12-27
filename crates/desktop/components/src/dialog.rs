@@ -294,15 +294,15 @@ impl RenderOnce for Dialog {
             .when_some(self.title, |this, title| {
                 this.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_XL)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_xl())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(title),
                 )
             })
             .when_some(self.description, |this, description| {
                 this.child(
                     div()
-                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_size(metrics::font_size_sm())
                         .text_color(colors.text_muted)
                         .child(description),
                 )

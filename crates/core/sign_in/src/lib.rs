@@ -346,6 +346,24 @@ pub enum SignInResult {
     /// Workspaces to restart or open immediately, with no picker step.
     Restart(Vec<Candidate>),
     Pick(WorkspacePickerSession),
+    /// The page that signs the person in is on another host than the address
+    /// they typed: nothing was opened yet, and nothing is until they agree.
+    ConfirmHost(HostConfirm),
+}
+
+/// What a confirmed sign-in runs.
+pub type Proceed = Box<dyn FnOnce() -> HostTask<Result<SignInResult, SignInError>>>;
+
+/// A sign-in that stopped before it opened a page on a host the person did not
+/// type. Dropping it ends the sign-in.
+pub struct HostConfirm {
+    /// The host of the typed address, in ASCII (punycode) form.
+    pub typed: String,
+    /// The host that signs the person in, in the same form, so a look-alike
+    /// name shows.
+    pub host: String,
+    /// Opens the page and finishes the sign-in.
+    pub proceed: Proceed,
 }
 
 /// The mark a provider's picker card shows.

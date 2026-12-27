@@ -92,11 +92,12 @@ pub fn recent_table(
     let colors = theme.colors();
     let tokens = parla_tokens(theme);
     let l = i18n::gpui::localizer(cx);
+    let code = crate::live_settings::code_font(cx);
     let mut table = div()
         .debug_selector(|| "audit-recent".into())
         .flex()
         .flex_col()
-        .text_size(metrics::FONT_SIZE_XS);
+        .text_size(metrics::font_size_xs());
     if rows.is_empty() {
         return table.child(
             div()
@@ -129,7 +130,11 @@ pub fn recent_table(
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
+                .h(metrics::ruled_rows(
+                    metrics::LAYOUT_ROW_COMPACT,
+                    &[metrics::font_size_xs()],
+                    1,
+                ))
                 .when(ix > 0, |d| {
                     d.border_t_1().border_color(tokens.border_subtle)
                 })
@@ -137,7 +142,7 @@ pub fn recent_table(
                     div()
                         .flex_none()
                         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
-                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .font_family(code.clone())
                         .text_color(tokens.text_subtle)
                         .child(time),
                 )
@@ -146,7 +151,7 @@ pub fn recent_table(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .font_family(code.clone())
                         .child(r.tool.to_string()),
                 )
                 // The client, and the workspace when the call named one.
@@ -169,7 +174,7 @@ pub fn recent_table(
                         .rounded(metrics::RADIUS_FULL)
                         .bg(ground)
                         .text_color(fg)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                         .child(outcome_label(&l, r.outcome)),
                 ),
         );
@@ -462,6 +467,7 @@ impl AuditLogView {
         let tokens = parla_tokens(cx.theme());
         let l = i18n::gpui::localizer(cx);
         let workspaces = self.names.workspaces(cx);
+        let code = crate::live_settings::code_font(cx);
         range
             .filter_map(|ix| self.rows.get(ix).map(|r| (ix, r)))
             .map(|(ix, row)| {
@@ -484,9 +490,13 @@ impl AuditLogView {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .w_full()
-                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .h(metrics::ruled_rows(
+                        metrics::LAYOUT_ROW_COMPACT,
+                        &[metrics::font_size_xs()],
+                        1,
+                    ))
                     .px(metrics::SPACE_6)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .cursor_pointer()
@@ -504,10 +514,10 @@ impl AuditLogView {
                     let cell = match i {
                         0 => div()
                             .truncate()
-                            .font_family("JetBrains Mono")
+                            .font_family(code.clone())
                             .text_color(colors.text_muted)
                             .child(text),
-                        2 => div().truncate().font_family("JetBrains Mono").child(text),
+                        2 => div().truncate().font_family(code.clone()).child(text),
                         // The soft fill sits on the app ground, so the text keeps
                         // its contrast on a hovered or selected row too.
                         5 => div().flex().child(
@@ -518,14 +528,17 @@ impl AuditLogView {
                                     div()
                                         .truncate()
                                         .px(metrics::SPACE_4)
-                                        .h(metrics::SPACE_7)
+                                        .h(metrics::text_rows(
+                                            metrics::SPACE_7,
+                                            &[metrics::font_size_2xs()],
+                                        ))
                                         .flex()
                                         .items_center()
                                         .rounded(metrics::RADIUS_FULL)
                                         .bg(pill_bg)
                                         .text_color(pill_fg)
-                                        .text_size(metrics::FONT_SIZE_2XS)
-                                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .text_size(metrics::font_size_2xs())
+                                        .font_weight(metrics::font_weight_semibold())
                                         .child(text),
                                 ),
                         ),
@@ -567,8 +580,8 @@ impl AuditLogView {
             .when(active, |d| {
                 d.bg(colors.accent_soft).text_color(tokens.accent_soft_text)
             })
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .cursor_pointer()
             .when(!active, |d| d.hover(|d| d.bg(colors.element_hover)))
             .child(label)
@@ -617,8 +630,8 @@ impl Render for AuditLogView {
             .child(
                 div()
                     .flex_1()
-                    .text_size(metrics::FONT_SIZE_XL)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_xl())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(l, "audit-title").into_owned()),
             )
             .child(self.pill(
@@ -704,10 +717,14 @@ impl Render for AuditLogView {
             .items_center()
             .gap(metrics::SPACE_4)
             .w_full()
-            .h(metrics::LAYOUT_ROW_COMPACT)
+            .h(metrics::ruled_rows(
+                metrics::LAYOUT_ROW_COMPACT,
+                &[metrics::font_size_2xs()],
+                1,
+            ))
             .px(metrics::SPACE_6)
-            .text_size(metrics::FONT_SIZE_2XS)
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(metrics::font_size_2xs())
+            .font_weight(metrics::font_weight_semibold())
             .text_color(parla_tokens(cx.theme()).text_subtle)
             .bg(colors.background)
             .border_b_1()
@@ -751,7 +768,7 @@ impl Render for AuditLogView {
             div()
                 .flex_1()
                 .p(metrics::SPACE_6)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(t!(l, "audit-empty").into_owned())
                 .into_any_element()
@@ -777,7 +794,7 @@ impl Render for AuditLogView {
                 .p(metrics::SPACE_6)
                 .border_t_1()
                 .border_color(colors.border)
-                .text_size(metrics::FONT_SIZE_SM);
+                .text_size(metrics::font_size_sm());
             if let Some(why) = row.detail.as_deref() {
                 d = d.child(t!(l, "audit-detail-reason", reason = why.to_string()).into_owned());
             }
@@ -799,7 +816,7 @@ impl Render for AuditLogView {
                             .bg(colors.background)
                             .border_1()
                             .border_color(colors.border)
-                            .font_family("JetBrains Mono")
+                            .font_family(crate::live_settings::code_font(cx))
                             .child(crate::confirm_write::escape_text(content)),
                     );
             }

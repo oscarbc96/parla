@@ -464,6 +464,11 @@ fn sign_in_en_xa() {
 }
 
 #[test]
+fn sign_in_other_host_en_xa() {
+    pseudo("sign_in_other_host_long");
+}
+
+#[test]
 fn sign_in_form_en_xa() {
     pseudo("sign_in_form_long");
 }
@@ -611,6 +616,8 @@ plain_tests!(
     sign_in_form,
     sign_in_error,
     sign_in_waiting,
+    sign_in_other_host,
+    sign_in_other_host_long,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
@@ -668,6 +675,8 @@ plain_tests!(
     sidebar_pinned_scrolled,
     reactions,
     thread_open,
+    thread_file_preview,
+    thread_file_rows,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,
@@ -747,14 +756,17 @@ plain_tests!(
     live_call_awareness,
     live_call_self_in,
     live_call_card_in_call,
-    call_bar_live,
-    call_bar_connecting,
-    call_bar_people,
-    call_bar_devices,
-    call_bar_cameras,
-    call_video_grid,
-    call_video_screen,
-    call_video_live,
+    live_call_web_meeting,
+    live_call_web_audience,
+    live_call_web_on_stage,
+    call_pill,
+    call_pill_open,
+    call_pill_connecting,
+    call_pill_devices,
+    call_pill_devices_short,
+    call_pill_lost,
+    call_pill_narrow,
+    call_pill_narrow_960,
     live_call_start,
     status_dialog,
     status_dialog_custom,
@@ -826,6 +838,8 @@ plain_tests!(
     files_upload_progress,
     files_upload_failed,
     search_results,
+    search_pills,
+    search_date_menu,
     search_recent,
     search_offline,
     search_preview,
@@ -956,6 +970,23 @@ fn call_share_picker_window_short() {
 fn call_share_picker_region() {
     run("call_share_picker_region", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+/// The search field stays in the middle of the window beside the call pill.
+#[test]
+fn titlebar_call_wide() {
+    run("titlebar_call_wide", || StageOptions {
+        title_bars: Some(gpui::px(ui_testing::stage::CALL_STAGE_WIDTH)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn titlebar_call_narrow() {
+    run("titlebar_call_narrow", || StageOptions {
+        title_bars: Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH),
         ..Default::default()
     });
 }

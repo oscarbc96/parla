@@ -8,9 +8,11 @@ description: "OAuth amb PKCE al navegador del sistema, testimonis, àmbits, sess
 Codi d'autorització OAuth 2 amb PKCE per a un client natiu públic (RFC 6749,
 RFC 7636 amb `S256`, redirecció de bucle local RFC 8252, pràctica segons RFC 9700).
 
-0. El client obté les metadades de l'emissor (RFC 8414). Si l'amfitrió de
-   l'emissor difereix de l'adreça del servidor que l'usuari ha escrit, la
-   pantalla d'inici de sessió mostra aquest amfitrió abans que s'obri el navegador.
+0. El client obté les metadades de l'emissor (RFC 8414). Si l'amfitrió del seu
+   `authorization_endpoint`, la pàgina que obre el navegador, difereix de
+   l'adreça del servidor que l'usuari ha escrit, la pantalla d'inici de sessió
+   mostra aquest amfitrió abans que s'obri el navegador. L'amfitrió del mateix
+   emissor no compta.
 1. El client escolta a `http://127.0.0.1:{random port}/callback` i obre
    el navegador del sistema a l'`authorization_endpoint` de l'emissor amb `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -99,6 +101,32 @@ d'autorització amb PKCE `S256`, `state` i `iss` a la redirecció, codis d'un so
 
 El client d'escriptori demana `chat admin`; el servidor atorga el que permet el
 rol de l'usuari i retorna l'àmbit atorgat.
+
+Una crida d'administració necessita el rol i també l'àmbit `admin`, amb qualsevol
+mena de testimoni. Una sessió sense aquest àmbit (la d'un navegador és `chat`) rep
+`403 forbidden` amb `detail.scope` `admin`, sigui quin sigui el rol de l'usuari. A
+més de [§11](/ca/docs/protocol/administration/), són administració: decidir
+sol·licituds d'invitació i d'aplicacions, els clients d'aplicacions, la llista de
+permisos concedits a aplicacions pels membres i el registre d'integracions, els
+inicis de sessió d'un altre membre, les previsualitzacions i els dominis
+d'enllaços, els grups de converses, eliminar una conversa, les respostes
+automàtiques, assumir un bot o un flux de treball, `GET /storage` i, per a una
+persona, les subscripcions a esdeveniments. Un testimoni d'accés
+personal amb l'àmbit `subscriptions` i sense `admin` només arriba a les subscripcions
+dels bots que són del seu administrador ([§9.9.3](/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)). On un membre pot fer el mateix amb el
+que és seu (bots i els seus testimonis, ordres, dreceres, passos de fluxos de
+treball i dominis d'enllaços, fluxos de treball i les seves execucions, webhooks,
+adreces de publicació, sol·licituds d'invitació, aplicacions instal·lades,
+sol·licituds d'aplicacions, revocar un permís d'aplicació, crear un espai de
+treball, grups d'usuaris o fixar la retenció d'una conversa), un administrador
+sense l'àmbit compta com un membre: les llistes contenen només el que és seu, i el
+que és d'un altre membre se li respon com a un membre que no n'és el propietari. Moderar una conversa on s'és (treure'n un membre, un missatge o algú d'una trucada) només necessita el rol,
+igual que les polítiques del que un membre pot fer (arxivar, emojis
+personalitzats, crear bots). La pàgina de consentiment no porta cap àmbit, de manera
+que allà un administrador compta com un membre davant d'una aplicació que va
+instal·lar un altre membre ([§9.13](/ca/docs/protocol/apps/#installable-integrations)). Un membre a qui la política `invite_workspace` deixa
+convidar ho fa amb qualsevol sessió; un administrador necessita l'àmbit per
+fer-ho.
 
 ### 5.3.1 Àmbits amb nom (capacitat `named_scopes`) [#named-scopes]
 
@@ -247,7 +275,7 @@ token }`. `token` (`parla_pat_` i 43 caràcters aleatoris) es mostra un cop i
   que una sessió a punt d'acabar no pugui deixar un testimoni que sobrevisqui al límit. Els testimonis de bot i
   d'integració els creen els administradors a les seves pròpies rutes i no s'hi veuen
   afectats.
-- **Testimonis d'administrador.** `admin` necessita un creador que sigui propietari o administrador d'algun
+- **Testimonis d'administrador.** `admin` necessita una sessió amb l'àmbit `admin` i un creador que sigui propietari o administrador d'algun
   espai de treball (`403`, `detail.scope` `admin`) i la configuració de l'organització
   `allow_admin_tokens`, desactivada per defecte (`403`, `detail.policy`
   `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (propietaris de l'organització,
@@ -301,7 +329,8 @@ avatar_file?, can_broadcast? }` i retorna `201` amb `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) es mostra un cop,
   en crear-lo i en rotar-lo. `GET` llista `{ items }` sense l'URL (un administrador
-  veu tots els webhooks de l'espai de treball, un membre els seus); `PATCH
+  amb l'àmbit `admin` veu tots els webhooks de l'espai de treball, la resta només
+  els seus); `PATCH
 .../{id}` reanomena; `DELETE .../{id}` revoca (`204`); `POST
 .../{id}/rotate` emet un secret nou i l'URL antic deixa de funcionar de seguida.
 - Crear-ne necessita `policies.can.create_webhooks` (els administradors per defecte;
@@ -391,7 +420,18 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   temps de resposta.
 - **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
   obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
-  sense que el client hagi d'enviar res. Quan el servidor força un tancament
+  sense que el client hagi d'enviar res. El servidor també torna a comprovar
+  l'accés de cada sòcol obert, normalment en un termini de 60 segons, i el tanca amb `4003`
+  quan la sessió, el compte o la pertinença s'han acabat, de manera que una
+  revocació feta en un altre lloc també acaba el sòcol; mentre la comprovació no
+  es pugui respondre (una fallada d'emmagatzematge), el sòcol continua obert i
+  el servidor torna a preguntar aviat. Un sòcol l'accés del qual s'ha acabat pot
+  així continuar obert mentre duri una caiguda de la base de dades del servidor,
+  com a màxim fins que caduqui el seu testimoni, i es tanca en uns 20 segons
+  després d'aquesta. Un servidor amb un validador de testimonis propi que sigui
+  lent pot trigar més de 60 segons. Un sòcol que espera una comprovació no rep esdeveniments
+  mentrestant, durant 5 segons com a màxim. Aquesta comprovació no compta com a
+  ús de la sessió. Quan el servidor força un tancament
   (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
   sol·licita el tancament s'envien primer, en la mesura del possible dins del
   temps màxim d'escriptura; les que s'encuen després no, perquè el servidor deixa
@@ -494,3 +534,13 @@ de passar-lo. `auth.methods` llista `email_code` només quan el mètode està
 disponible; el servidor pot afegir altres valors per a mètodes que proporciona una extensió. El restabliment de contrasenya per enllaç enviat per correu
 (`{issuer}/reset`) només existeix quan el servidor pot enviar correu; un restabliment
 tanca la sessió de l'usuari a tot arreu, testimonis d'accés personal inclosos.
+
+Una extensió del servidor pot afegir **mètodes d'inici de sessió que
+redirigeixen el navegador**. La pàgina d'inici de sessió té llavors un botó per a
+cadascun (`{issuer}/signin/with/{name}`) que porta a un altre lloc i torna. El
+client no necessita res per a això: el navegador acaba a l'adreça de redirecció
+del client amb un codi, com després d'una contrasenya. L'inici de sessió pertany
+al navegador que l'ha començat, funciona una vegada i caduca al cap de 10 minuts,
+i un compte amb un segon factor encara ha de passar-lo. Un mètode així pot
+desactivar les contrasenyes i els codis per correu per a alguns comptes; la
+pàgina respon com amb credencials incorrectes, així que no revela quins.
