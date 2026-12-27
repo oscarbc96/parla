@@ -21,6 +21,7 @@ mod calls_guest_page;
 mod calls_guests;
 mod calls_media;
 mod calls_security;
+mod calls_webinar_members;
 mod calls_webinars;
 mod commands;
 mod conformance;
