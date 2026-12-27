@@ -62,6 +62,12 @@ in again. If the app goes to the background before setup finishes, setup starts 
 when you come back. Back skips to the next workspace you added; a skipped workspace
 stays added. When it finishes, Home opens.
 
+## Appearance
+
+The palette button in the Home header opens **Appearance**: a Light theme and a Dark theme choice. The app keeps following the system's light or dark appearance and draws with the theme picked for it. **Import a theme file** opens the system file picker and takes a Parla theme file, the same file the desktop app reads; the app keeps its own copy, so nothing syncs between devices and nothing is downloaded from an address. **Remove** next to an imported theme deletes it.
+
+Only colours apply; other keys in the file are ignored, and colours it does not set stay Parla's. A picked theme also wins over increased contrast, as on the desktop. A file larger than 256 KB, or one that is not a theme file, is refused with a message and changes nothing. Importing a theme with the name of one you already have replaces that file. The launch screen keeps Parla's colours.
+
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core

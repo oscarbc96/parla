@@ -103,6 +103,12 @@ A link or a mention that points to another workspace you are signed in to switch
 
 Tapping a person (a mention, or a person in a profile field) opens their profile: name, the real name when it differs, title and pronouns, then whether they are active, away, in do not disturb or offline (shown as a shape and a word, never colour alone), their status with when it ends, their local time when it differs from yours, "In a call" while they are in one, and their custom fields, whose links and people you can tap. A profile that is still loading says so, and one that failed has a Try again button. A Message button opens your direct message with them (it is hidden on your own profile and dimmed when you cannot message them); if the conversation has to be created first, the profile shows a spinner on the button, waits and opens it when it exists, and says what went wrong if it cannot. Times and statuses update by themselves when they change, without polling. VoiceOver reads the header as one phrase: name, real name, title, pronouns, presence and status. It announces a message that could not be opened, and each custom field is one item whose links and people are actions.
 
+## Appearance
+
+The palette button in the Home header opens **Appearance**: a Light theme and a Dark theme choice. The app keeps following the system's light or dark appearance and draws with the theme picked for it. **Import a theme file** opens the system file picker and takes a Parla theme file, the same file the desktop app reads; the app keeps its own copy, so nothing syncs between devices and nothing is downloaded from an address. Swipe an imported theme to remove it.
+
+Only colours apply; other keys in the file are ignored, and colours it does not set stay Parla's. A picked theme also wins over increased contrast, as on the desktop. A file larger than 256 KB, or one that is not a theme file, is refused with a message and changes nothing. Importing a theme with the name of one you already have replaces that file. The launch screen keeps Parla's colours.
+
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core

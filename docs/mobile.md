@@ -37,6 +37,21 @@ platforms (camelCase token paths: `space6`, `mobileWelcomeTopPadding`,
 `opacityDimmed`); `ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
 `parla_background` resources must equal the light and dark `bg.app` tokens.
 
+## Theme files
+
+Appearance (opened from the Home header on both apps) imports a theme file
+through the system file picker, and picks a Light and a Dark theme as the
+desktop does (`/theme/light`, `/theme/dark`). The bridge
+(`crates/mobile/ffi/src/themes.rs`) does the work: it reads the file with the
+desktop's format crate (`crates/core/theme_file`), refuses one over 256 KiB,
+with more than 32 themes, an empty or over-long name or a built-in name, stores
+it under the data directory's `themes/`, and gives `theme_colors(dark)`: the
+overrides of the generated tokens, by token name, as ARGB. The fallback table
+there mirrors the desktop's; a test checks that a full theme reaches every
+mobile colour token, so a new token needs a row. Native code only applies the
+map: `ThemeOverrides` behind the Swift `ParlaTokens` colours and
+`ParlaColors.withOverrides` in Compose. Launch screens never change.
+
 ## Layout
 
 ```
