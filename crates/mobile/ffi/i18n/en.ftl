@@ -6,7 +6,9 @@ mobile-welcome-subtitle = An independent, open-source app for the chat services 
 mobile-welcome-battery-title = Light on battery
 mobile-welcome-battery-text = Native rendering, no web view in the app, nothing running while you are idle.
 # PAR-395: phones keep messages in memory only. Restore the encrypted-store claim
-# (and the first sync store step) when the persistent store lands.
+# when the persistent store lands, with the first sync store step: that needs
+# mobile-first-sync-key and `phone_key_text` back (else the desktop's
+# "SQLCipher" detail shows), and a true mobile-first-sync-note if wanted.
 mobile-welcome-encrypted-title = Your sign-in stays on your device
 mobile-welcome-encrypted-text = Your sign-in is protected by the { $keystore }. Messages are only kept in memory and are gone when the app closes.
 mobile-welcome-workspaces-text = Every workspace stays signed in, with one combined inbox.
@@ -83,7 +85,9 @@ mobile-channel-intro-line = Messages in this channel show up here.
 mobile-thread-heading = Thread
 mobile-first-sync-body = Fetching only what you need to start. Your sign-in is protected by the { $keystore }. Messages are only kept in memory and are gone when the app closes.
 mobile-first-sync-failed = { $workspace } did not finish setting up. Try again.
-mobile-loading-history = Loading history from this phone, then the server
+# PAR-395: nothing is stored on the phone. When the persistent store lands, say
+# it loads from this phone first, then the server.
+mobile-loading-history = Loading history from the server
 mobile-workspaces-add = Add a workspace
 mobile-first-sync-open = Open Parla
 mobile-appearance = Appearance

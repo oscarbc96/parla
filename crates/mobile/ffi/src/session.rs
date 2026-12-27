@@ -415,7 +415,8 @@ impl Shared {
                 .steps()
                 .into_iter()
                 // PAR-395: nothing is saved on the phone yet, so no store step.
-                // Restore it when the persistent store lands.
+                // Restore it when the persistent store lands, with the deleted
+                // `mobile-first-sync-key` text and `phone_key_text`.
                 .filter(|(kind, _)| *kind != fs::SyncStepKind::Store)
                 .map(|(kind, state)| SyncStepView {
                     kind: step_kind(kind),
