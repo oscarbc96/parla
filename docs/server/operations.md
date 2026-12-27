@@ -260,6 +260,30 @@ The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
 before it starts a runtime; `apps/server/examples/custom.rs` is a complete
 program that does both.
 
+### Sign-in methods that redirect the browser
+
+`Server::builder(config).redirect_sign_in(method)` adds a button to the sign-in
+page for a method that sends the browser to another site (the
+`RedirectSignIn` trait of `parla_server_ext`). The method also needs a callback
+route, from a public `RouterExt`:
+
+1. `start` gets a one-time `state` and answers with the address to go to
+   (`https`, or `http` on a loopback host) and up to 4096 bytes to keep. What is
+   kept stays on the server.
+2. The other site sends the browser to the callback with that `state`. It has to
+   be a top-level `GET`: the session cookie is `SameSite=Lax`, so it is missing
+   from a form posted by another site.
+3. The callback calls `take(parts, state)` on the handle from `attach`. That works
+   once, within 10 minutes, and only in the browser that started.
+4. It checks the answer, finds the user or makes one with `create_account`, and
+   returns what `complete(user_id)` or `fail(reason)` gives.
+
+The server asks for the second factor, changes the session, records the method
+and goes on to the app. `password_allowed` turns off passwords and emailed codes
+for a user; the page answers as for wrong credentials. It is only asked while the
+method is offered to the organisation. It does not turn off passkeys, reset links
+or personal access tokens.
+
 ## Several organisations in one process
 
 An embedding that serves several organisations through the resolver seam
@@ -1163,7 +1187,7 @@ owner).
 |---|---|---|---|
 | `sign_in.completed` | A browser is signed in | `account` | `method`, `second_factor` |
 | `sign_in.first_factor_passed` | A second factor is asked next | `account` | `method` |
-| `sign_in.failed` | A password, code or passkey was refused | `account` | `method`, `second_factor`, `reason` |
+| `sign_in.failed` | A password, code, passkey or added method was refused | `account` | `method`, `second_factor`, `reason` |
 | `sign_in.throttled` | Attempts were refused without a check | `account`, always `unknown` | count `attempts` |
 | `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
 | `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
@@ -1172,13 +1196,17 @@ owner).
 | `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
 | `token.expired` | It ran out | `token` | `account` |
 
-- `method` is `password`, `email_code`, `passkey` or `unknown`. In
-  `token_exchange.failed` it is the grant type. `second_factor` is `code` when
-  an authenticator or recovery code was asked.
+- `method` is `password`, `email_code`, `passkey`, the name of a sign-in method
+  an extension adds, or `unknown`. In `token_exchange.failed` it is the grant
+  type. `second_factor` is `code` when an authenticator or recovery code was
+  asked.
 - `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
   `invalid_code`, `code_mismatch`, `code_reused` or `refresh_reused`. A reused
   code or refresh token also names the device it signed out, or for an app the
-  `token`.
+  `token`. `password_off` is a right password or code for an account that a
+  sign-in method does not let use them. An added method gives its own word, or
+  `no_account`, `deactivated` or `bot` when it named an account that cannot sign
+  in.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.

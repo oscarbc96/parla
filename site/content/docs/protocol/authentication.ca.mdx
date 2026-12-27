@@ -521,3 +521,13 @@ de passar-lo. `auth.methods` llista `email_code` només quan el mètode està
 disponible; el servidor pot afegir altres valors per a mètodes que proporciona una extensió. El restabliment de contrasenya per enllaç enviat per correu
 (`{issuer}/reset`) només existeix quan el servidor pot enviar correu; un restabliment
 tanca la sessió de l'usuari a tot arreu, testimonis d'accés personal inclosos.
+
+Una extensió del servidor pot afegir **mètodes d'inici de sessió que
+redirigeixen el navegador**. La pàgina d'inici de sessió té llavors un botó per a
+cadascun (`{issuer}/signin/with/{name}`) que porta a un altre lloc i torna. El
+client no necessita res per a això: el navegador acaba a l'adreça de redirecció
+del client amb un codi, com després d'una contrasenya. L'inici de sessió pertany
+al navegador que l'ha començat, funciona una vegada i caduca al cap de 10 minuts,
+i un compte amb un segon factor encara ha de passar-lo. Un mètode així pot
+desactivar les contrasenyes i els codis per correu per a alguns comptes; la
+pàgina respon com amb credencials incorrectes, així que no revela quins.

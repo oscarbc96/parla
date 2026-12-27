@@ -85,10 +85,11 @@ pub trait RedirectSignIn<S: ?Sized>: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<RedirectTo, StartFailed>>;
 
     /// Whether a user may sign in with a password or an emailed code. One
-    /// method that says no is enough. Asked for every attempt, with `None` when
-    /// what was typed names no account (that answer is ignored), and it should
-    /// take about the same time for both. The person sees the message for wrong
-    /// credentials, so the page never says which accounts exist.
+    /// offered method that says no is enough. Asked for every attempt, with
+    /// `None` when what was typed names no account (that answer is ignored),
+    /// and it should take about the same time for both. The person sees the
+    /// message for wrong credentials, so the page never says which accounts
+    /// exist.
     fn password_allowed<'a>(
         &'a self,
         _org: &'a OrgContext<S>,

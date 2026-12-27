@@ -167,6 +167,10 @@ impl Seams {
             (true, Some(org)) => Some(Arc::new(Sealer::new(keys.clone(), org))),
             _ => None,
         };
+        let authenticator = parts
+            .authenticator
+            .unwrap_or_else(|| Arc::new(PasswordAuthenticator::new(auth.clone())));
+        validate_redirect_sign_ins(&parts.redirect_sign_ins, &authenticator.methods())?;
         // The password pepper and sealed fields: one sealer per organisation,
         // made from the keys when the organisation is served.
         if keys.enabled() {
@@ -177,9 +181,7 @@ impl Seams {
             conversation_home: parts
                 .conversation_home
                 .unwrap_or_else(|| Arc::new(LocalHome)),
-            authenticator: parts
-                .authenticator
-                .unwrap_or_else(|| Arc::new(PasswordAuthenticator::new(auth.clone()))),
+            authenticator,
             redirect_sign_ins: parts.redirect_sign_ins,
             policy: parts.policy.unwrap_or_else(|| Arc::new(RolePolicies)),
             hooks: parts.hooks,
@@ -190,6 +192,26 @@ impl Seams {
             media: parts.media.unwrap_or_else(|| Arc::new(NoMedia)),
             job_sources: parts.job_sources,
         })
+    }
+
+    /// The methods that redirect the browser which `org_id` has.
+    pub(crate) fn offered_redirects(
+        &self,
+        org_id: &str,
+    ) -> Vec<Arc<dyn RedirectSignIn<dyn Storage>>> {
+        let offered = |m: &&Arc<dyn RedirectSignIn<dyn Storage>>| m.offered(org_id);
+        self.redirect_sign_ins
+            .iter()
+            .filter(offered)
+            .cloned()
+            .collect()
+    }
+
+    /// The method a sign-in through the form is recorded with: the first one
+    /// the authenticator names.
+    pub(crate) fn form_method(&self) -> String {
+        let first = self.authenticator.methods().into_iter().next();
+        first.unwrap_or_else(|| "password".to_owned())
     }
 }
 
@@ -576,6 +598,44 @@ fn valid_name(n: &str) -> bool {
         && n.starts_with(|c: char| c.is_ascii_lowercase())
         && n.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Words the records and sessions use for something else.
+const RESERVED_METHODS: &[&str] = &[
+    "password",
+    "email_code",
+    "passkey",
+    "token",
+    "link",
+    "unknown",
+    "authorization_code",
+    "refresh_token",
+];
+
+/// A method's name is a path segment, a word in the records (32 bytes) and,
+/// with `+second_factor` after it, a session's method (40 bytes).
+fn validate_redirect_sign_ins(
+    methods: &[Arc<dyn RedirectSignIn<dyn Storage>>],
+    form_methods: &[String],
+) -> Result<(), String> {
+    let mut names = std::collections::BTreeSet::new();
+    for m in methods {
+        let n = m.name();
+        let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
+        if n.len() > 26 || !n.split('_').all(word) {
+            return Err(format!(
+                "sign-in method name `{n}` must be lower-case words joined by `_`, at most 26 \
+                 characters"
+            ));
+        }
+        if RESERVED_METHODS.contains(&n) || form_methods.iter().any(|f| f == n) {
+            return Err(format!("sign-in method name `{n}` is in use by the server"));
+        }
+        if !names.insert(n.to_owned()) {
+            return Err(format!("sign-in method `{n}` is installed twice"));
+        }
+    }
+    Ok(())
 }
 
 /// A job source records actions under `ext.{name}.`, so its name must fit one.

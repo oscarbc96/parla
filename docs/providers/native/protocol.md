@@ -131,7 +131,9 @@ of at least 300) and looks like:
 - `auth.methods` is informational, for the sign-in screen's wording only
   (for example "Sign in with your company account" when it contains `sso`).
   The client MUST NOT change its flow because of it. Known values:
-  `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
+  `password`, `email_code`, `passkey`, `sso`, `token`. A method that an
+  extension of the server adds is listed under its own name. Unknown values are
+  shown generically.
 - `auth.dev_tokens: true` means the server accepts static bearer tokens for
   development (§5.5). Production servers MUST send `false`.
 - `capabilities` here are server-wide. Bootstrap returns the effective set
@@ -657,6 +659,15 @@ to pass it. `auth.methods` lists `email_code` only when the method is
 available; the server may add other values for methods an extension provides. Password reset by emailed link
 (`{issuer}/reset`) exists only when the server can send email; a reset
 signs the user out everywhere, personal access tokens included.
+
+An extension of the server can add **sign-in methods that redirect the browser**.
+The sign-in page then has a button for each (`{issuer}/signin/with/{name}`) that
+leads to another site and back. The client needs nothing for this: the browser
+ends at the client's redirect address with a code, as after a password. The
+sign-in belongs to the browser that started it, works once and ends after 10
+minutes, and an account with a second factor still has to pass it. Such a method
+can turn off passwords and emailed codes for some accounts; the page answers as
+for wrong credentials, so it does not reveal which.
 
 ## 6. Conventions
 
