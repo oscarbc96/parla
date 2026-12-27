@@ -262,6 +262,8 @@ pub struct WorkspaceSession {
     store: Arc<dyn Store>,
     pub(crate) state: WorkspaceState,
     selected: Option<ConversationId>,
+    /// Conversations the user opened so far (see [`Self::opens`]).
+    opens: u64,
     /// The opened conversation that was unread, kept in "Unreads" while open.
     pinned_unread: Option<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
@@ -682,6 +684,7 @@ impl WorkspaceSession {
             store,
             state,
             selected: None,
+            opens: 0,
             pinned_unread: None,
             persist_tx: None,
             sections_sync: Default::default(),
@@ -2333,6 +2336,12 @@ impl WorkspaceSession {
         self.selected.as_ref()
     }
 
+    /// Grows with every open of a conversation, also of the selected one: an
+    /// empty split pane takes what was opened while it had the focus.
+    pub(crate) fn opens(&self) -> u64 {
+        self.opens
+    }
+
     /// Sets how composed text becomes the provider's markup before it is sent.
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
@@ -2465,6 +2474,7 @@ impl WorkspaceSession {
         input: fn(ConversationId) -> Input,
         cx: &mut Context<Self>,
     ) {
+        self.opens += 1;
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
@@ -2693,6 +2703,7 @@ impl WorkspaceSession {
     /// without loading the conversation's newest page first (that would
     /// race the detached window the jump opens).
     pub fn open_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.opens += 1;
         if self.mark_opened(&id.conversation) {
             self.save_last_open(Some(id.conversation.clone()), cx);
             self.persist_opened(&id.conversation, cx);

@@ -1,5 +1,6 @@
 ## Keyboard shortcuts (the sheet and the Settings Keymap page)
 shortcuts-area-navigation = Navegación
+shortcuts-area-panes = Paneles
 shortcuts-area-messages = Mensajes
 shortcuts-area-composer = Redactor
 shortcuts-area-calls = Llamadas

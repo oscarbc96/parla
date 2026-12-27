@@ -655,6 +655,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     focus: FocusHandle,
     /// Last `(conversation, at_bottom, window_active)` sent to the source.
     reported: Option<(ConversationId, bool, bool)>,
+    /// In a split pane without the focus ([`Self::set_pane_focused`]).
+    pane_unfocused: bool,
     window_active: bool,
     activation: Option<gpui::Subscription>,
     /// Where the open menu was right-clicked, in window coordinates. `None`
@@ -868,6 +870,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             status_scans: 0,
             focus: cx.focus_handle(),
             reported: None,
+            pane_unfocused: false,
             window_active: true,
             activation: None,
             menu: None,
@@ -913,7 +916,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Tells the source about a change of conversation, scroll position
     /// (bottom or not) or window activation; unchanged state is not repeated.
+    /// Whether the timeline's split pane has the focus. Only the focused one
+    /// reports what is being read.
+    pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        self.pane_unfocused = !focused;
+        self.reported = None;
+        if focused {
+            self.report_focus(cx);
+        }
+    }
+
     fn report_focus(&mut self, cx: &mut Context<Self>) {
+        if self.pane_unfocused {
+            return;
+        }
         let now = (
             self.conversation.clone(),
             self.list.is_following_tail(),

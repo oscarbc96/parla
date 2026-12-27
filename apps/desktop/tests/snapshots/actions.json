@@ -34,24 +34,9 @@
   {
     "action": "app::CloseWindow",
     "defaults": {
-      "linux": [
-        {
-          "context": null,
-          "keys": "ctrl-w"
-        }
-      ],
-      "macos": [
-        {
-          "context": null,
-          "keys": "cmd-w"
-        }
-      ],
-      "windows": [
-        {
-          "context": null,
-          "keys": "ctrl-w"
-        }
-      ]
+      "linux": [],
+      "macos": [],
+      "windows": []
     }
   },
   {
@@ -923,6 +908,167 @@
       "linux": [],
       "macos": [],
       "windows": []
+    }
+  },
+  {
+    "action": "pane::Close",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-w"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-w"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-w"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::FocusDown",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-down"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-down"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-down"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::FocusLeft",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-left"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-left"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-left"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::FocusRight",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-right"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-right"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-right"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::FocusUp",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-up"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-alt-up"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-up"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::SplitDown",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-d"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-shift-d"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-shift-d"
+        }
+      ]
+    }
+  },
+  {
+    "action": "pane::SplitRight",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-d"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-d"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-alt-d"
+        }
+      ]
     }
   },
   {
@@ -2754,7 +2900,7 @@
       "macos": [
         {
           "context": null,
-          "keys": "cmd-shift-d"
+          "keys": "cmd-alt-shift-d"
         }
       ],
       "windows": [

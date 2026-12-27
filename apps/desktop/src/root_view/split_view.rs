@@ -1,0 +1,596 @@
+//! The split window (`docs/design/split-panes.md`): split, close, focus and
+//! the grid of panes. With one pane nothing here runs while drawing.
+//!
+//! The focused pane follows the session's selected conversation; the others
+//! keep theirs as unfocused opens, so their messages stay loaded and nothing
+//! in them is reported as read.
+
+use components::SwitchItem;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, Div, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, relative,
+};
+use themes::ActiveTheme as _;
+use themes::metrics as m;
+
+use super::{Pane, RightPanel, RootView, replace_collection, thread_key};
+use crate::split::pane::{PaneContent, PaneView};
+use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
+
+/// The most conversations an empty pane lists.
+const RECENT_ROWS: usize = 6;
+
+impl RootView {
+    /// The window is split into two panes or more.
+    pub(super) fn is_split(&self) -> bool {
+        self.panes.len() > 1
+    }
+
+    /// The space the panes share: the window without the rail and the sidebar.
+    pub(super) fn panes_area(&self, window: &Window, cx: &App) -> Rect {
+        let viewport = window.viewport_size();
+        let sidebar = self
+            .sidebar_now(cx)
+            .shown(viewport.width, self.sidebar_reserved(cx));
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: f32::from(viewport.width - m::LAYOUT_RAIL - sidebar),
+            height: f32::from(viewport.height),
+        }
+    }
+
+    pub(super) fn pane_rects(&self, window: &Window, cx: &App) -> Rects {
+        self.tree.layout(self.panes_area(window, cx))
+    }
+
+    /// The other pane that shows conversation `c`.
+    pub(super) fn pane_showing(&self, c: &domain::ConversationId, cx: &App) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            let shown = pane.read(cx).chat.as_ref()?;
+            (*id != self.tree.focused() && shown.conversation == *c).then_some(*id)
+        })
+    }
+
+    fn notice(&self, text: String, cx: &mut Context<Self>) {
+        components::Toasts::push(
+            cx,
+            components::Toast::new(components::ToastKind::Info, text),
+        );
+    }
+
+    /// Splits the focused pane: an empty one with the switcher opens beside or
+    /// below it.
+    pub(super) fn split_pane(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        if self.aggregate.is_some() {
+            return;
+        }
+        let session = ready.session.clone();
+        if self.panes.len() >= MAX_PANES {
+            let text = t!(cx, "pane-limit", count = MAX_PANES).into_owned();
+            self.notice(text, cx);
+            return;
+        }
+        let room = self
+            .pane_rects(window, cx)
+            .get(&self.tree.focused())
+            .is_some_and(|r| match axis {
+                Axis::Row => r.width / 2.0 >= f32::from(m::LAYOUT_TIMELINE_MIN),
+                Axis::Column => r.height / 2.0 >= f32::from(m::LAYOUT_SPLIT_MIN_HEIGHT),
+            });
+        if !room {
+            let text = t!(cx, "pane-no-room").into_owned();
+            self.notice(text, cx);
+            return;
+        }
+        if self.switcher.is_some() {
+            self.close_quick_switcher(window, cx);
+        }
+        self.watch_pane(self.tree.focused(), window, cx);
+        let left = self
+            .shown(cx)
+            .chat
+            .as_ref()
+            .map(|c| (c.conversation.clone(), c.timeline.clone()));
+        let Ok(id) = self.tree.split(axis) else {
+            return;
+        };
+        if let Some((conversation, timeline)) = left {
+            timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
+            session.update(cx, |s, cx| s.open_unfocused(conversation, cx));
+        }
+        let opens = session.read(cx).opens();
+        let pane = cx.new(|cx| {
+            let mut pane = PaneView::new(cx);
+            pane.show_session(session);
+            pane.content = PaneContent::Empty {
+                opens,
+                recent: Vec::new(),
+            };
+            pane
+        });
+        let focus = pane.read(cx).focus.clone();
+        self.panes.insert(id, pane);
+        self.watch_pane(id, window, cx);
+        window.focus(&focus, cx);
+        self.open_quick_switcher(window, cx);
+        self.remember_recent(cx);
+        cx.notify();
+    }
+
+    /// Keeps what the switcher offers first on the empty pane it opened for.
+    fn remember_recent(&mut self, cx: &mut Context<Self>) {
+        let items = self.scoped_switch_items(components::SwitchScope::All, cx);
+        let first: Vec<SwitchItem> =
+            components::quick_switcher::rank(&items, "", &self.nav.recent())
+                .into_iter()
+                .filter_map(|i| items.get(i))
+                .filter(|i| matches!(i.target, components::SwitchTarget::Conversation(_)))
+                .take(RECENT_ROWS)
+                .cloned()
+                .collect();
+        self.in_pane(cx, |p, _| {
+            if let PaneContent::Empty { recent, .. } = &mut p.content {
+                *recent = first;
+            }
+        });
+    }
+
+    /// Follows the keyboard into pane `id`.
+    fn watch_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(&id).cloned() else {
+            return;
+        };
+        if pane.read(cx).focus_in.is_some() {
+            return;
+        }
+        let focus = pane.read(cx).focus.clone();
+        let sub = cx.on_focus_in(&focus, window, move |this, window, cx| {
+            this.focus_split(id, window, cx)
+        });
+        pane.update(cx, |p, _| p.focus_in = Some(sub));
+    }
+
+    /// Makes `id` the focused pane, without moving the keyboard.
+    pub(super) fn focus_split(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if id == self.tree.focused() || !self.panes.contains_key(&id) {
+            return;
+        }
+        let left = self.shown(cx).chat.as_ref().map(|c| c.timeline.clone());
+        self.tree.focus(id);
+        if let Some(timeline) = left {
+            timeline.update(cx, |t, cx| t.set_pane_focused(false, cx));
+        }
+        self.enter_pane(window, cx);
+    }
+
+    /// The focused pane changed: its conversation becomes the selected one and
+    /// the other panes' stay loaded.
+    fn enter_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        let entered = self
+            .shown(cx)
+            .chat
+            .as_ref()
+            .map(|c| (c.conversation.clone(), c.timeline.clone()));
+        let others: Vec<domain::ConversationId> = self
+            .panes
+            .iter()
+            .filter(|(id, _)| **id != self.tree.focused())
+            .filter_map(|(_, p)| Some(p.read(cx).chat.as_ref()?.conversation.clone()))
+            .collect();
+        if let Some((conversation, timeline)) = entered {
+            session.update(cx, |s, cx| s.open(conversation.clone(), cx));
+            timeline.update(cx, |t, cx| t.set_pane_focused(true, cx));
+        }
+        let selected = session.read(cx).selected().cloned();
+        for c in others {
+            if selected.as_ref() != Some(&c) {
+                session.update(cx, |s, cx| s.open_unfocused(c, cx));
+            }
+        }
+        let opens = session.read(cx).opens();
+        self.in_pane(cx, |p, _| {
+            if let PaneContent::Empty { opens: seen, .. } = &mut p.content {
+                *seen = opens;
+            }
+        });
+        self.sync_chat(window, cx);
+        cx.notify();
+    }
+
+    /// Moves the keyboard into the focused pane: its screen, composer or, with
+    /// neither, the pane itself.
+    pub(super) fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown(cx).collection.is_some() {
+            self.focus_collection(window, cx);
+            return;
+        }
+        let focus = match &self.shown(cx).chat {
+            Some(chat) => chat.composer.read(cx).focus_handle(cx),
+            None => self.shown(cx).focus.clone(),
+        };
+        window.focus(&focus, cx);
+    }
+
+    /// `pane::Focus*`: the pane facing the focused one in `dir`.
+    pub(super) fn focus_towards(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
+        let rects = self.pane_rects(window, cx);
+        let Some(id) = self.tree.neighbour(self.tree.focused(), dir, &rects) else {
+            return;
+        };
+        self.focus_split(id, window, cx);
+        self.focus_shown(window, cx);
+    }
+
+    /// Empties a pane that is about to go: drafts are kept, panels closed.
+    fn release_pane(&mut self, pane: &Entity<PaneView>, cx: &mut Context<Self>) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        if let Some(chat) = &pane.read(cx).chat
+            && chat.composer.read(cx).editing().is_none()
+        {
+            let key = domain::DraftKey {
+                conversation: chat.conversation.clone(),
+                thread: None,
+            };
+            let composer = chat.composer.clone();
+            let text = composer.update(cx, |c, cx| c.release_draft(cx));
+            ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
+        }
+        pane.update(cx, |p, cx| {
+            p.close_right(cx);
+            replace_collection(&mut p.collection, &ready.session, &ready.sidebar, None, cx);
+        });
+    }
+
+    /// Drops pane `id` from the tree and returns the conversation it showed.
+    fn remove_pane(
+        &mut self,
+        id: PaneId,
+        cx: &mut Context<Self>,
+    ) -> Option<domain::ConversationId> {
+        let pane = self.panes.get(&id)?.clone();
+        self.release_pane(&pane, cx);
+        let shown = pane.read(cx).chat.as_ref().map(|c| c.conversation.clone());
+        if matches!(self.tree.close(id), Closed::Pane { .. }) {
+            self.panes.remove(&id);
+        }
+        shown
+    }
+
+    /// `pane::Close`: the focused pane, or the window when it is the only one.
+    pub(super) fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_split() {
+            crate::menus::close_window(cx);
+            return;
+        }
+        if self.switcher.is_some() {
+            self.close_quick_switcher(window, cx);
+        }
+        let closed = self.remove_pane(self.tree.focused(), cx);
+        self.enter_pane(window, cx);
+        if let Some(c) = closed
+            && self.shown_conversation(cx) != Some(&c)
+            && self.pane_showing(&c, cx).is_none()
+            && let Some(ready) = &self.ready
+        {
+            ready.session.clone().update(cx, |s, cx| {
+                s.close_unfocused(c, cx);
+            });
+        }
+        self.focus_shown(window, cx);
+        cx.notify();
+    }
+
+    /// Back to one pane, the focused one: the workspace changes or goes.
+    pub(super) fn collapse_panes(&mut self, cx: &mut Context<Self>) {
+        while self.is_split() {
+            let Some(other) = self.tree.leaves().find(|id| *id != self.tree.focused()) else {
+                return;
+            };
+            if let Some(c) = self.remove_pane(other, cx)
+                && let Some(ready) = &self.ready
+            {
+                ready.session.clone().update(cx, |s, cx| {
+                    s.close_unfocused(c, cx);
+                });
+            }
+        }
+    }
+
+    /// What a screen reader calls pane `id`: its place and what it shows.
+    fn pane_label(&self, id: PaneId, index: usize, cx: &App) -> String {
+        let pane = self.panes[&id].read(cx);
+        let name = pane
+            .chat
+            .as_ref()
+            .filter(|_| pane.collection.is_none())
+            .and_then(|chat| {
+                let state = self.ready.as_ref()?.session.read(cx).state();
+                Some(
+                    state
+                        .conversations
+                        .get(&chat.conversation)?
+                        .name
+                        .to_string(),
+                )
+            })
+            .filter(|name| !name.is_empty());
+        let name = name.unwrap_or_else(|| {
+            if pane.collection.is_some() {
+                t!(cx, "pane-screen").into_owned()
+            } else if pane.chat.is_some() {
+                t!(cx, "pane-conversation").into_owned()
+            } else {
+                t!(cx, "pane-empty").into_owned()
+            }
+        });
+        t!(
+            cx,
+            "pane-label",
+            index = index + 1,
+            count = self.panes.len(),
+            name = name
+        )
+        .into_owned()
+    }
+
+    /// The live region that says which pane took the focus.
+    pub(super) fn pane_announcement(&self, cx: &App) -> Option<AnyElement> {
+        if !self.is_split() {
+            return None;
+        }
+        let focused = self.tree.focused();
+        let index = self.tree.leaves().position(|id| id == focused)?;
+        Some(
+            div()
+                .id("pane-announcement")
+                .role(Role::Status)
+                .aria_label(self.pane_label(focused, index, cx))
+                .a11y_synthetic_children(components::a11y::polite_live_region)
+                .absolute()
+                .size(px(1.0))
+                .overflow_hidden()
+                .into_any_element(),
+        )
+    }
+
+    /// The panes of a split window, laid out as the tree says. `offline` goes
+    /// above the focused pane's composer.
+    pub(super) fn pane_grid(
+        &self,
+        offline: Option<Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rects = self.pane_rects(window, cx);
+        let mut offline = offline;
+        let mut index = 0;
+        self.grid_node(
+            self.tree.root(),
+            &rects,
+            &mut index,
+            &mut offline,
+            window,
+            cx,
+        )
+    }
+
+    fn grid_node(
+        &self,
+        node: &Node,
+        rects: &Rects,
+        index: &mut usize,
+        offline: &mut Option<Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match node {
+            Node::Leaf(id) => {
+                let at = *index;
+                *index += 1;
+                let width = rects.get(id).map_or(0.0, |r| r.width);
+                self.pane_cell(*id, at, px(width), offline, window, cx)
+            }
+            Node::Split {
+                axis,
+                ratio,
+                first,
+                second,
+            } => {
+                let border = cx.theme().colors().border;
+                let first = self.grid_node(first, rects, index, offline, window, cx);
+                let second = self.grid_node(second, rects, index, offline, window, cx);
+                let row = matches!(axis, Axis::Row);
+                let half = div()
+                    .flex()
+                    .flex_none()
+                    .flex_basis(relative(*ratio))
+                    .min_w_0()
+                    .min_h_0()
+                    .child(first);
+                let divider = div().flex_none().bg(border);
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .map(|d| if row { d.flex_row() } else { d.flex_col() })
+                    .child(half)
+                    .child(if row {
+                        divider.w(px(1.0)).h_full()
+                    } else {
+                        divider.h(px(1.0)).w_full()
+                    })
+                    .child(div().flex().flex_1().min_w_0().min_h_0().child(second))
+                    .into_any_element()
+            }
+        }
+    }
+
+    fn pane_cell(
+        &self,
+        id: PaneId,
+        index: usize,
+        width: gpui::Pixels,
+        offline: &mut Option<Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focused = id == self.tree.focused();
+        let colors = *cx.theme().colors();
+        let label = self.pane_label(id, index, cx);
+        let pane = self.panes[&id].read(cx);
+        let focus = pane.focus.clone();
+        let right: Option<AnyElement> = pane.right.as_ref().map(|p| match p {
+            RightPanel::Profile(p) => p.panel.clone().into_any_element(),
+            RightPanel::Group(p) => p.panel.clone().into_any_element(),
+            RightPanel::Details(p) => p.panel.clone().into_any_element(),
+            RightPanel::Thread(p) => p.panel.clone().into_any_element(),
+            RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
+        });
+        // Too narrow for both: the panel covers the conversation.
+        let covers = width < m::LAYOUT_CENTER_MIN + m::LAYOUT_DETAIL_PANEL;
+        let body_width = match (&right, covers) {
+            (Some(_), false) => width - m::LAYOUT_DETAIL_PANEL,
+            _ => width,
+        };
+        let body = (right.is_none() || !covers).then(|| {
+            let col = div().flex().flex_col().flex_1().min_w_0().h_full();
+            let offline = if focused { offline.take() } else { None };
+            self.pane_body(col, id, body_width, offline, window, cx)
+        });
+        let panel = right.map(|p| {
+            div()
+                .h_full()
+                .bg(colors.panel_background)
+                .border_l_1()
+                .border_color(colors.border)
+                .map(|d| {
+                    if covers {
+                        d.flex_1().min_w_0()
+                    } else {
+                        d.flex_none().w(m::LAYOUT_DETAIL_PANEL)
+                    }
+                })
+                .child(div().size_full().child(p))
+        });
+        div()
+            .id(("pane", id.number() as usize))
+            .debug_selector(move || format!("pane-{index}"))
+            .role(Role::Group)
+            .aria_label(label)
+            .track_focus(&focus)
+            .relative()
+            .flex()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .border_1()
+            .border_color(if focused {
+                colors.border_focused
+            } else {
+                gpui::transparent_black()
+            })
+            .children(body)
+            .children(panel)
+            // A shape, not only a colour, says which pane has the focus.
+            .children(focused.then(|| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(m::LAYOUT_SELECTION_RING)
+                    .h(m::SPACE_9)
+                    .bg(colors.border_focused)
+            }))
+            .into_any_element()
+    }
+
+    /// A pane nothing was opened in yet.
+    pub(super) fn empty_pane(&self, id: PaneId, cx: &mut Context<Self>) -> AnyElement {
+        let colors = *cx.theme().colors();
+        let recent = match &self.panes[&id].read(cx).content {
+            PaneContent::Empty { recent, .. } => recent.clone(),
+            PaneContent::Filled => Vec::new(),
+        };
+        let keys = if cfg!(target_os = "macos") {
+            "⌘K"
+        } else {
+            "Ctrl+K"
+        };
+        let root = cx.entity().downgrade();
+        div()
+            .debug_selector(|| "empty-pane".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap(m::SPACE_3)
+            .child(
+                div()
+                    .text_color(colors.text_muted)
+                    .pb(m::SPACE_5)
+                    .child(t!(cx, "pane-empty-hint", keys = keys).into_owned()),
+            )
+            .children(recent.into_iter().enumerate().map(|(i, item)| {
+                let root = root.clone();
+                components::controls::on_activate_app(
+                    components::controls::compact(components::controls::button(
+                        ("pane-recent", i),
+                        item.label.clone(),
+                        components::controls::ButtonKind::Secondary,
+                        true,
+                        &colors,
+                    )),
+                    move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.focus_split(id, window, cx);
+                            this.pick(item.clone(), window, cx);
+                        })
+                        .ok();
+                    },
+                )
+            }))
+            .into_any_element()
+    }
+
+    /// F6's stops: the rail, the sidebar, then each pane in reading order.
+    pub(super) fn focus_stops(&self, cx: &App) -> Vec<(PaneId, Pane)> {
+        let focused = self.tree.focused();
+        let mut stops = vec![(focused, Pane::Rail)];
+        if self.ready.is_some() {
+            stops.push((focused, Pane::Sidebar));
+        }
+        if self.aggregate.is_some() {
+            stops.push((focused, Pane::Timeline));
+            return stops;
+        }
+        for id in self.tree.leaves() {
+            let pane = self.panes[&id].read(cx);
+            if pane.collection.is_some() {
+                stops.push((id, Pane::Timeline));
+            } else if pane.chat.is_some() {
+                stops.push((id, Pane::Timeline));
+                stops.push((id, Pane::Composer));
+            } else if self.is_split() {
+                stops.push((id, Pane::Timeline));
+            }
+            if pane.right.is_some() {
+                stops.push((id, Pane::RightPanel));
+            }
+        }
+        stops
+    }
+}

@@ -40,7 +40,7 @@ filtrar por nombre o teclas. **Editar mapa de teclas** abre Ajustes, Teclas.
 | Enfocar el panel siguiente              | `f6`              | `f6`                |
 | Enfocar el panel anterior               | `shift-f6`        | `shift-f6`          |
 | Alternar modo claro y oscuro            | `cmd-shift-l`     | `ctrl-shift-l`      |
-| Pausar notificaciones                   | `cmd-shift-d`     | `ctrl-shift-d`      |
+| Pausar notificaciones                   | `cmd-alt-shift-d` | `ctrl-shift-d`      |
 | Silenciar o activar una llamada         | `cmd-shift-m`     | `ctrl-shift-m`      |
 
 Con la barra lateral enfocada, Arriba y Abajo mueven la selección e Intro abre la
@@ -104,15 +104,18 @@ En Linux y Windows, usa `ctrl` en lugar de `cmd`.
 
 ## Aplicación y ventanas
 
-| Acción                            | macOS         | Linux y Windows |
-| --------------------------------- | ------------- | --------------- |
-| Cerrar la ventana en primer plano | `cmd-w`       | `ctrl-w`        |
-| Salir de Parla                    | `cmd-q`       | `ctrl-q`        |
-| Ocultar Parla                     | `cmd-h`       | -               |
-| Ocultar otras apps                | `cmd-alt-h`   | -               |
-| Minimizar                         | `cmd-m`       | -               |
-| Recargar ajustes y mapa de teclas | `cmd-shift-r` | `ctrl-shift-r`  |
-| Abrir `keymap.json`               | `cmd-alt-,`   | `ctrl-alt-,`    |
+| Acción                                        | macOS            | Linux y Windows    |
+| --------------------------------------------- | ---------------- | ------------------ |
+| Dividir el panel a la derecha                 | `cmd-d`          | `ctrl-alt-d`       |
+| Dividir el panel hacia abajo                  | `cmd-shift-d`    | `ctrl-alt-shift-d` |
+| Cerrar el panel, o la ventana si solo hay uno | `cmd-w`          | `ctrl-w`           |
+| Enfocar el panel en una dirección             | `cmd-alt-arrows` | `ctrl-alt-arrows`  |
+| Salir de Parla                                | `cmd-q`          | `ctrl-q`           |
+| Ocultar Parla                                 | `cmd-h`          | -                  |
+| Ocultar otras apps                            | `cmd-alt-h`      | -                  |
+| Minimizar                                     | `cmd-m`          | -                  |
+| Recargar ajustes y mapa de teclas             | `cmd-shift-r`    | `ctrl-shift-r`     |
+| Abrir `keymap.json`                           | `cmd-alt-,`      | `ctrl-alt-,`       |
 
 En Windows y Linux, `ctrl-w` cierra la ventana principal como su botón de cerrar.
 Con el icono de la barra de menús desactivado, eso cierra Parla.
@@ -184,7 +187,14 @@ un guion significa que la acción no tiene tecla predeterminada.
 | `app::About`                      | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::BringAllToFront`            | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::CheckForUpdates`            | -                                                                                                         | -                                                                     | -                                                                     |
-| `app::CloseWindow`                | `cmd-w`                                                                                                   | `ctrl-w`                                                              | `ctrl-w`                                                              |
+| `app::CloseWindow`                | none                                                                                                      | none                                                                  | `ctrl-w`                                                              |
+| `pane::SplitRight`                | `cmd-d`                                                                                                   | `ctrl-alt-d`                                                          |
+| `pane::SplitDown`                 | `cmd-shift-d`                                                                                             | `ctrl-alt-shift-d`                                                    |
+| `pane::Close`                     | `cmd-w`                                                                                                   | `ctrl-w`                                                              |
+| `pane::FocusLeft`                 | `cmd-alt-left`                                                                                            | `ctrl-alt-left`                                                       |
+| `pane::FocusRight`                | `cmd-alt-right`                                                                                           | `ctrl-alt-right`                                                      |
+| `pane::FocusUp`                   | `cmd-alt-up`                                                                                              | `ctrl-alt-up`                                                         |
+| `pane::FocusDown`                 | `cmd-alt-down`                                                                                            | `ctrl-alt-down`                                                       |
 | `app::CommandPalette`             | `cmd-shift-p`                                                                                             | `ctrl-shift-p`                                                        | `ctrl-shift-p`                                                        |
 | `app::DeleteAllData`              | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::Hide`                       | `cmd-h`                                                                                                   | -                                                                     | -                                                                     |
@@ -318,7 +328,7 @@ un guion significa que la acción no tiene tecla predeterminada.
 | `workspace::MarkConversationRead` | `escape`                                                                                                  | `escape`                                                              | `escape`                                                              |
 | `workspace::NewWindow`            | `cmd-shift-n` (`Timeline && !TextInput`)                                                                  | `ctrl-shift-n` (`Timeline && !TextInput`)                             | `ctrl-shift-n` (`Timeline && !TextInput`)                             |
 | `workspace::NextWorkspace`        | `cmd-shift-]`                                                                                             | `ctrl-shift-]`                                                        | `ctrl-shift-]`                                                        |
-| `workspace::PauseNotifications`   | `cmd-shift-d`                                                                                             | `ctrl-shift-d`                                                        | `ctrl-shift-d`                                                        |
+| `workspace::PauseNotifications`   | `cmd-alt-shift-d`                                                                                         | `ctrl-shift-d`                                                        | `ctrl-shift-d`                                                        |
 | `workspace::PopOutConversation`   | `cmd-shift-o` (`Timeline && !TextInput`)                                                                  | `ctrl-shift-o` (`Timeline && !TextInput`)                             | `ctrl-shift-o` (`Timeline && !TextInput`)                             |
 | `workspace::PopOutThread`         | `cmd-shift-o` (`Workspace`)                                                                               | `ctrl-shift-o` (`Workspace`)                                          | `ctrl-shift-o` (`Workspace`)                                          |
 | `workspace::PreviousWorkspace`    | `cmd-shift-[`                                                                                             | `ctrl-shift-[`                                                        | `ctrl-shift-[`                                                        |

@@ -21,3 +21,10 @@ action-app-delete-all-data = Borrar todos los datos de Parla
 
 ## Errores al quitar un espacio de trabajo
 error-removal-running = el espacio de trabajo sigue activo
+action-pane-split-right = Dividir a la derecha
+action-pane-split-down = Dividir hacia abajo
+action-pane-close = Cerrar panel
+action-pane-focus-left = Enfocar el panel de la izquierda
+action-pane-focus-right = Enfocar el panel de la derecha
+action-pane-focus-up = Enfocar el panel de arriba
+action-pane-focus-down = Enfocar el panel de abajo

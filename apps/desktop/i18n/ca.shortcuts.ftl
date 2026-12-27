@@ -1,5 +1,6 @@
 ## Keyboard shortcuts (the sheet and the Settings Keymap page)
 shortcuts-area-navigation = Navegació
+shortcuts-area-panes = Taulers
 shortcuts-area-messages = Missatges
 shortcuts-area-composer = Redactor
 shortcuts-area-calls = Trucades

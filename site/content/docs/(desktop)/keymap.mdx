@@ -40,7 +40,7 @@ filter by name or keys. **Edit keymap** opens Settings, Keymap.
 | Focus next pane                   | `f6`               | `f6`                 |
 | Focus previous pane               | `shift-f6`         | `shift-f6`           |
 | Toggle light and dark mode        | `cmd-shift-l`      | `ctrl-shift-l`       |
-| Pause notifications               | `cmd-shift-d`      | `ctrl-shift-d`       |
+| Pause notifications               | `cmd-alt-shift-d`  | `ctrl-shift-d`       |
 | Mute or unmute a call             | `cmd-shift-m`      | `ctrl-shift-m`       |
 
 With the sidebar focused, Up and Down move the selection and Enter opens the
@@ -104,15 +104,18 @@ On Linux and Windows, use `ctrl` in place of `cmd`.
 
 ## App and windows
 
-| Action                     | macOS         | Linux and Windows |
-| -------------------------- | ------------- | ----------------- |
-| Close the window in front  | `cmd-w`       | `ctrl-w`          |
-| Quit Parla                 | `cmd-q`       | `ctrl-q`          |
-| Hide Parla                 | `cmd-h`       | -                 |
-| Hide other apps            | `cmd-alt-h`   | -                 |
-| Minimize                   | `cmd-m`       | -                 |
-| Reload settings and keymap | `cmd-shift-r` | `ctrl-shift-r`    |
-| Open `keymap.json`         | `cmd-alt-,`   | `ctrl-alt-,`      |
+| Action                                        | macOS            | Linux and Windows  |
+| --------------------------------------------- | ---------------- | ------------------ |
+| Split the pane to the right                   | `cmd-d`          | `ctrl-alt-d`       |
+| Split the pane downwards                      | `cmd-shift-d`    | `ctrl-alt-shift-d` |
+| Close the pane, or the window when it has one | `cmd-w`          | `ctrl-w`           |
+| Focus the pane in a direction                 | `cmd-alt-arrows` | `ctrl-alt-arrows`  |
+| Quit Parla                                    | `cmd-q`          | `ctrl-q`           |
+| Hide Parla                                    | `cmd-h`          | -                  |
+| Hide other apps                               | `cmd-alt-h`      | -                  |
+| Minimize                                      | `cmd-m`          | -                  |
+| Reload settings and keymap                    | `cmd-shift-r`    | `ctrl-shift-r`     |
+| Open `keymap.json`                            | `cmd-alt-,`      | `ctrl-alt-,`       |
 
 On Windows and Linux, `ctrl-w` closes the main window like its close button.
 With the menu-bar icon off, that quits Parla.
@@ -180,7 +183,14 @@ binding applies in, and a dash means the action has no default key.
 | `app::About`                      | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::BringAllToFront`            | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::CheckForUpdates`            | -                                                                                                         | -                                                                     | -                                                                     |
-| `app::CloseWindow`                | `cmd-w`                                                                                                   | `ctrl-w`                                                              | `ctrl-w`                                                              |
+| `app::CloseWindow`                | none                                                                                                      | none                                                                  | `ctrl-w`                                                              |
+| `pane::SplitRight`                | `cmd-d`                                                                                                   | `ctrl-alt-d`                                                          |
+| `pane::SplitDown`                 | `cmd-shift-d`                                                                                             | `ctrl-alt-shift-d`                                                    |
+| `pane::Close`                     | `cmd-w`                                                                                                   | `ctrl-w`                                                              |
+| `pane::FocusLeft`                 | `cmd-alt-left`                                                                                            | `ctrl-alt-left`                                                       |
+| `pane::FocusRight`                | `cmd-alt-right`                                                                                           | `ctrl-alt-right`                                                      |
+| `pane::FocusUp`                   | `cmd-alt-up`                                                                                              | `ctrl-alt-up`                                                         |
+| `pane::FocusDown`                 | `cmd-alt-down`                                                                                            | `ctrl-alt-down`                                                       |
 | `app::CommandPalette`             | `cmd-shift-p`                                                                                             | `ctrl-shift-p`                                                        | `ctrl-shift-p`                                                        |
 | `app::DeleteAllData`              | -                                                                                                         | -                                                                     | -                                                                     |
 | `app::Hide`                       | `cmd-h`                                                                                                   | -                                                                     | -                                                                     |
@@ -314,7 +324,7 @@ binding applies in, and a dash means the action has no default key.
 | `workspace::MarkConversationRead` | `escape`                                                                                                  | `escape`                                                              | `escape`                                                              |
 | `workspace::NewWindow`            | `cmd-shift-n` (`Timeline && !TextInput`)                                                                  | `ctrl-shift-n` (`Timeline && !TextInput`)                             | `ctrl-shift-n` (`Timeline && !TextInput`)                             |
 | `workspace::NextWorkspace`        | `cmd-shift-]`                                                                                             | `ctrl-shift-]`                                                        | `ctrl-shift-]`                                                        |
-| `workspace::PauseNotifications`   | `cmd-shift-d`                                                                                             | `ctrl-shift-d`                                                        | `ctrl-shift-d`                                                        |
+| `workspace::PauseNotifications`   | `cmd-alt-shift-d`                                                                                         | `ctrl-shift-d`                                                        | `ctrl-shift-d`                                                        |
 | `workspace::PopOutConversation`   | `cmd-shift-o` (`Timeline && !TextInput`)                                                                  | `ctrl-shift-o` (`Timeline && !TextInput`)                             | `ctrl-shift-o` (`Timeline && !TextInput`)                             |
 | `workspace::PopOutThread`         | `cmd-shift-o` (`Workspace`)                                                                               | `ctrl-shift-o` (`Workspace`)                                          | `ctrl-shift-o` (`Workspace`)                                          |
 | `workspace::PreviousWorkspace`    | `cmd-shift-[`                                                                                             | `ctrl-shift-[`                                                        | `ctrl-shift-[`                                                        |

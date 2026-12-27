@@ -444,6 +444,9 @@ pub const LAYOUT_SELECTION_RING: Pixels = px(3.0);
 /// Token `layout.timeline-min`.
 pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 
+/// Token `layout.split-min-height`.
+pub const LAYOUT_SPLIT_MIN_HEIGHT: Pixels = px(240.0);
+
 /// Token `layout.context-pane-min`.
 pub const LAYOUT_CONTEXT_PANE_MIN: Pixels = px(280.0);
 

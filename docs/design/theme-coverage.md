@@ -106,7 +106,7 @@ The web pages and the mobile apps are outside the scan.
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 340 | `token` |
+| [Metrics constants](#metrics-constants) | 341 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
 | **Total** | **675** | |
@@ -432,6 +432,7 @@ crates apps` lists them.
 | 287 | `LAYOUT_GROUP_HEADER` | 44 px | Token `layout.group-header`. |
 | 290 | `LAYOUT_SELECTION_RING` | 3 px | Token `layout.selection-ring`. |
 | 293 | `LAYOUT_TIMELINE_MIN` | 320 px | Token `layout.timeline-min`. |
+| 448 | `LAYOUT_SPLIT_MIN_HEIGHT` | 240 px | Token `layout.split-min-height`. |
 | 296 | `LAYOUT_CONTEXT_PANE_MIN` | 280 px | Token `layout.context-pane-min`. |
 | 299 | `LAYOUT_PANE_DEFAULT` | 220 px | Token `layout.pane-default`. |
 | 302 | `LAYOUT_PANE_MAIN_MIN` | 280 px | Token `layout.pane-main-min`. |

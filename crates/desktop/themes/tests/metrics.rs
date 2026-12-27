@@ -222,6 +222,7 @@ fn layout_matches_tokens() {
             ("group-header", LAYOUT_GROUP_HEADER),
             ("selection-ring", LAYOUT_SELECTION_RING),
             ("timeline-min", LAYOUT_TIMELINE_MIN),
+            ("split-min-height", LAYOUT_SPLIT_MIN_HEIGHT),
             ("context-pane-min", LAYOUT_CONTEXT_PANE_MIN),
             ("pane-default", LAYOUT_PANE_DEFAULT),
             ("pane-main-min", LAYOUT_PANE_MAIN_MIN),

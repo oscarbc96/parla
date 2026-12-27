@@ -427,6 +427,9 @@ pub struct Scenario {
     /// Show the native workspace picker instead of a workspace.
     pub workspace_picker: Option<Vec<components::workspace_picker::WorkspaceChoice>>,
     pub open: Option<ConversationId>,
+    /// The window is split in two: this conversation sits right of `open`,
+    /// focused.
+    pub split: Option<ConversationId>,
     pub banner: Option<Banner>,
     /// Root of the open thread panel.
     pub thread: Option<MessageTs>,
@@ -740,6 +743,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sidebar_settings: false,
         section_menu: None,
         date_menu: None,
+        split: None,
         collections: None,
         search: None,
         jump: None,
@@ -7901,6 +7905,19 @@ fn rail_multi() -> Scenario {
     s
 }
 
+/// Two conversations side by side, the right pane focused (split-panes.md,
+/// mockup 2).
+fn split_two() -> Scenario {
+    let mut s = rail_and_header();
+    s.name = "split_two";
+    s.provider.add_messages(
+        &cid("C2"),
+        vec![from("C2", &at(T0, 2), "u3", "Can you review the notes?")],
+    );
+    s.split = Some(cid("C2"));
+    s
+}
+
 /// The same rail in the second of two main windows (board MultiWindow): its
 /// own workspace pinned, the one the other window shows dimmed.
 fn rail_multi_window() -> Scenario {
@@ -8877,6 +8894,7 @@ fn list() -> Vec<Scenario> {
         rail_self(),
         rail_scroll(),
         rail_multi(),
+        split_two(),
         rail_multi_window(),
         rail_org(),
         notify_controls(),

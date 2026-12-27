@@ -33,6 +33,7 @@ pub enum Source {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Area {
     Navigation,
+    Panes,
     Messages,
     Composer,
     Calls,
@@ -41,8 +42,9 @@ pub enum Area {
 }
 
 impl Area {
-    pub const ALL: [Area; 6] = [
+    pub const ALL: [Area; 7] = [
         Area::Navigation,
+        Area::Panes,
         Area::Messages,
         Area::Composer,
         Area::Calls,
@@ -54,6 +56,7 @@ impl Area {
     pub fn title_id(self) -> &'static str {
         match self {
             Area::Navigation => "shortcuts-area-navigation",
+            Area::Panes => "shortcuts-area-panes",
             Area::Messages => "shortcuts-area-messages",
             Area::Composer => "shortcuts-area-composer",
             Area::Calls => "shortcuts-area-calls",
@@ -76,6 +79,7 @@ pub struct Shortcut {
 pub fn area(name: &str) -> Area {
     match name.split("::").next().unwrap_or_default() {
         "workspace" | "sidebar" | "picker" => Area::Navigation,
+        "pane" => Area::Panes,
         "timeline" => Area::Messages,
         "composer" => Area::Composer,
         "text_input" => Area::Text,

@@ -202,6 +202,17 @@ impl ScenarioSession {
                 drafts.insert(open.clone());
             }
         }
+        if let Some(other) = &s.split {
+            let page = block_on(p.history(other, None, PAGE)).expect("fake history");
+            let fx = reduce(
+                &mut state,
+                Input::HistoryLoaded {
+                    conversation: other.clone(),
+                    page,
+                },
+            );
+            settle_lookups(&mut state, p.as_ref(), fx);
+        }
         if let (Some(open), Some(root)) = (&s.open, &s.thread) {
             let root = MessageId {
                 conversation: open.clone(),
