@@ -70,7 +70,7 @@ pub(crate) struct Together(Mutex<HashMap<String, Vec<Waiting>>>);
 
 impl Together {
     /// Whether the store calls the session plainly open. `false` also when it
-    /// gave no answer.
+    /// gave no answer within [`SHARED_LIMIT`].
     async fn open(
         self: &Arc<Self>,
         org: &str,
@@ -101,7 +101,7 @@ impl Together {
                 }
             });
         }
-        rx.await.unwrap_or(false)
+        matches!(tokio::time::timeout(SHARED_LIMIT, rx).await, Ok(Ok(true)))
     }
 }
 
@@ -192,13 +192,10 @@ impl Subject<'_> {
             user: self.user.to_owned(),
             workspace: self.ws.to_owned(),
         };
-        let asked = self
-            .st
+        self.st
             .rechecks
-            .open(&self.org.org_id, &self.org.storage, s);
-        tokio::time::timeout(SHARED_LIMIT, asked)
+            .open(&self.org.org_id, &self.org.storage, s)
             .await
-            .unwrap_or(false)
     }
 
     async fn ask(&self) -> Access {
@@ -277,5 +274,34 @@ impl Subject<'_> {
                 .close_user(org, self.user, CLOSE_TOKEN_REVOKED);
         }
         Access::Ended(CLOSE_TOKEN_REVOKED)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{OpenOptions, SqliteStorage};
+
+    /// Then the socket asks alone, well within the limit of its own check.
+    #[tokio::test]
+    async fn a_shared_answer_that_never_comes_holds_nobody_up() {
+        let session = || SocketSession {
+            access_hash: "h".into(),
+            device: "d".into(),
+            user: "u".into(),
+            workspace: "w".into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let storage: Arc<dyn Storage> = Arc::new(
+            SqliteStorage::open(dir.path().join("org.db"), OpenOptions::default()).unwrap(),
+        );
+        let together = Arc::new(Together::default());
+        // Someone is first already, and their read never ends.
+        let (tx, _rx) = oneshot::channel();
+        let stuck = HashMap::from([("org".to_owned(), vec![(session(), tx)])]);
+        *together.0.lock().unwrap() = stuck;
+        let asked = together.open("org", &storage, session());
+        let open = tokio::time::timeout(LIMIT / 2, asked).await;
+        assert_eq!(open, Ok(false));
     }
 }

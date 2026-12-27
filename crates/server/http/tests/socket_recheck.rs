@@ -323,6 +323,28 @@ async fn one_revoked_session_among_many_ends_alone() {
     }
 }
 
+/// Without the organisation's row the shared read fails, and a socket's own
+/// check does not: nobody is kept or signed out because of the others.
+#[tokio::test]
+async fn when_the_shared_read_fails_every_socket_is_still_checked() {
+    let srv = quick().await;
+    let one = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let two = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let mut w1 = one.client(&srv).await.live().await;
+    let mut w2 = two.client(&srv).await.live().await;
+    let storage = srv.storage();
+    sql(&*storage)
+        .write(|t| {
+            t.conn.execute("DELETE FROM org", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(sql(&*storage).sessions_open(&[]).is_err());
+    sql(&*storage).revoke_device(&two.device_id).unwrap();
+    assert_eq!(ended(&mut w2, WAIT).await, Some(Some(4003)));
+    assert_eq!(ended(&mut w1, SEVERAL).await, None);
+}
+
 /// The store's own answer is only for tokens the server's validator looks at.
 #[tokio::test]
 async fn a_custom_validator_is_asked_even_for_a_session_the_store_calls_open() {
