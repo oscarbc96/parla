@@ -119,7 +119,7 @@ async fn a_run_counts_messages_per_conversation_and_files_per_workspace() {
                 .job_due_of("hk_retention")
                 .unwrap()
                 .unwrap_or(0);
-            let now = srv.storage().now_us();
+            let now = sql(&*srv.storage()).now_us();
             async move { (due > now).then_some(()) }
         })
         .await;
