@@ -1738,7 +1738,7 @@ async fn integration_grant(
         );
     }
     if !row.user_scopes.is_empty() {
-        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref()).await;
+        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref(), ip).await;
     }
     // Never wider than granted.
     let granted: Vec<&str> = row.scope.split_whitespace().collect();
@@ -1818,6 +1818,7 @@ async fn user_grant(
     row: &crate::store::CodeRow,
     code_hash: &str,
     want: Option<&str>,
+    ip: Option<IpAddr>,
 ) -> Response {
     let approved: Vec<String> = row
         .user_scopes
