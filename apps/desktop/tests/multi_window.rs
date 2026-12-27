@@ -294,3 +294,56 @@ async fn the_first_window_opened_before_the_start_keeps_its_workspace_awake(
         assert!(!w.session(&key("w1")).unwrap().read(cx).is_lean());
     });
 }
+
+/// macOS lists open windows in the Window menu by their titles, so each main
+/// window is titled after the workspace it shows.
+#[gpui::test]
+async fn a_main_window_is_titled_after_the_workspace_it_shows(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    // The server's name, which the sidebar header shows too.
+    let (n1, n2, n3) = ("Acme", "Beta", "Gamma");
+    for (p, name) in e.providers.iter().zip([n1, n2, n3]) {
+        p.set_workspace_name(name);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    init(cx, &dir, &w);
+    let one = main_window(cx, &e, None);
+    let two = main_window(cx, &e, Some(key("w2")));
+    let title = |cx: &mut TestAppContext, h: WindowHandle<RootView>| {
+        VisualTestContext::from_window(h.into(), cx)
+            .window_title()
+            .unwrap_or_default()
+    };
+    assert_eq!(title(cx, one), n1);
+    assert_eq!(title(cx, two), n2);
+    w.update(cx, |w, cx| {
+        w.activate_in(Some(one.window_id()), &key("w3"), cx)
+    });
+    settle(cx);
+    assert_eq!(title(cx, one), n3);
+    assert_eq!(title(cx, two), n2);
+}
+
+/// A rename from the server reaches the title, which names the workspace as
+/// the sidebar header does.
+#[gpui::test]
+async fn a_renamed_workspace_retitles_its_window(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    init(cx, &dir, &w);
+    let one = main_window(cx, &e, None);
+    e.providers[0].push(domain::ProviderEvent::WorkspaceRenamed {
+        name: "Acme Renamed".into(),
+    });
+    settle_until(cx, |cx| {
+        w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .is_some_and(|s| &*s.read(cx).state().name == "Acme Renamed")
+        })
+    });
+    settle(cx);
+    let title = VisualTestContext::from_window(one.into(), cx).window_title();
+    assert_eq!(title.as_deref(), Some("Acme Renamed"));
+}

@@ -16,6 +16,11 @@ export const ca: Ui = {
     getParlaIphone: "Aconsegueix Parla per a iPhone",
     getParlaAndroid: "Aconsegueix Parla per a Android",
     starGithub: "Dona'ns una estrella a GitHub",
+    features: "Funcions",
+    apps: "Aplicacions",
+    providers: "Serveis",
+    plugins: "Connectors",
+    selfHost: "Allotjament propi",
   },
   footer: {
     license:
@@ -29,13 +34,13 @@ export const ca: Ui = {
   docsTitle: "Documentació",
   language: "Llengua",
   home: {
-    title: "Parla: un client d'escriptori natiu i ràpid per a Slack",
+    title: "Parla: un client de xat d'escriptori natiu i ràpid",
     description:
-      "Client d'escriptori no oficial i de codi obert per a Slack, escrit en Rust sobre GPUI. Poca memòria, diversos espais de treball, teclat primer i servidor MCP local.",
-    kicker: "Client d'escriptori no oficial",
-    heading: "Digues-ho i prou.",
-    headingAccent: "Just parla.",
-    lede: "Parla és un client d'escriptori natiu i ràpid per a Slack. Escrit en Rust sobre GPUI i dibuixat de manera nativa, Parla no porta cap webview resident ni entorn d'execució de JavaScript. Tots els espais de treball continuen amb la sessió iniciada, tot es fa amb el teclat i un servidor MCP local permet que els agents d'IA de la teva màquina llegeixin les teves sessions i hi escriguin només amb confirmació.",
+      "Client de xat d'escriptori lliure i de codi obert que funciona amb Slack i amb Parla Server. Poca memòria, diversos espais, teclat primer i servidor MCP local.",
+    kicker: "Xat d'escriptori de codi obert",
+    heading: "El xat del teu equip.",
+    headingAccent: "Slack o el teu servidor.",
+    lede: "Parla és un client d'escriptori natiu i ràpid, escrit en Rust i dibuixat de manera nativa, sense webview resident ni entorn d'execució de JavaScript. Funciona amb Slack i amb Parla Server, que pots allotjar tu. Tots els espais continuen amb la sessió iniciada i tot es fa amb el teclat.",
     docsButton: "Documentació",
     sourceButton: "Codi a GitHub",
     status: "En desenvolupament",
@@ -75,17 +80,17 @@ export const ca: Ui = {
       },
       {
         title: "Fitxers i vistes prèvies",
-        text: "Les imatges i el vídeo es previsualitzen al xat, els PDF mostren la imatge de vista prèvia que aporta el servei, els enviaments admeten fitxers de fins a 1 GB i els clips s'obren a l'app.",
+        text: "Les imatges es previsualitzen al xat, els PDF mostren la imatge de vista prèvia que aporta el servei, els enviaments admeten fitxers de fins a 1 GB i a macOS els clips es reprodueixen a l'aplicació.",
         linkText: "Fitxers i clips",
       },
       {
         title: "Notificacions discretes",
-        text: "Pausa-ho tot, tria un nivell per conversa i mantén en silenci els xats silenciats. La notificació diu qui i on.",
+        text: "Atura les notificacions d'un espai, tria un nivell per conversa i silencia xats perquè només avisin les mencions directes. La notificació diu qui i on.",
         linkText: "Regles de notificació",
       },
       {
         title: "Servidor MCP local",
-        text: "Els agents d'IA de la mateixa màquina llegeixen les teves sessions i escriuen només amb confirmació. Desactivat per defecte i només local.",
+        text: "Els agents d'IA de la mateixa màquina llegeixen els espais que comparteixis i escriuen si ho permets, amb confirmació per defecte. Desactivat per defecte i només local.",
       },
       {
         title: "Codi obert",
@@ -111,10 +116,10 @@ export const ca: Ui = {
     extLabel: "Amplia'l",
     extTitle: "Amplia'l sense lliurar la teva sessió.",
     extText:
-      "Els connectors s'executen com a WebAssembly en un entorn aïllat amb els permisos que declaren i mai veuen el token de la teva sessió. Un servidor MCP local permet que els agents d'IA d'aquest equip llegeixin, i escriguin només després que ho confirmis.",
+      "Els connectors s'executen com a WebAssembly en un entorn aïllat amb els permisos que declaren i l'API de connectors no els lliura mai el token de la teva sessió. Un servidor MCP local permet que els agents d'IA d'aquest equip llegeixin i, si ho permets, escriguin, amb la teva confirmació per defecte.",
     extPluginsTitle: "Connectors",
     extPluginsText:
-      "Els connectors oficials afegeixen cerca de GIF, previsualitzacions d'enllaços de GitHub, Linear, Jira i Notion, i pissarres d'Excalidraw. Instal·la'ls des de la configuració. SDK sota Apache-2.0 OR MIT.",
+      "Els connectors oficials afegeixen cerca de GIF, previsualitzacions d'enllaços de GitHub, Linear, Jira i Notion, i pissarres d'Excalidraw a macOS. Instal·la'ls des de la configuració. SDK sota Apache-2.0 OR MIT.",
     extMcpTitle: "Servidor MCP local",
     extMcpText:
       "Desactivat per defecte i només local. Cada escriptura es confirma per defecte i queda registrada en un registre d'auditoria.",
@@ -149,22 +154,36 @@ export const ca: Ui = {
       },
     ],
     connectLabel: "Com es connecta",
-    connectHeading: "La teva pròpia sessió. Sense servidor al mig.",
+    connectHeading: "Directe al servei que fas servir.",
     connectText:
-      "Parla inicia la sessió amb el testimoni i la galeta de la teva pròpia sessió web de Slack, així que un sol inici de sessió cobreix tots els espais que ja tinguis oberts en aquella sessió. No cal crear cap app de Slack ni s'executa cap servidor del projecte. És un enfocament no oficial amb riscos reals, així que llegeix abans la guia d'inici de sessió.",
+      "Amb Slack, Parla inicia la sessió amb el token i la galeta de la teva sessió web i parla directament amb Slack. No cal crear cap app de Slack i el projecte no té cap servidor. És un mètode no oficial amb riscos reals, així que llegeix abans la guia d'inici de sessió. Amb Parla Server, Parla parla amb el servidor que gestiones tu o la teva organització.",
     connectBullet1:
       "Magatzem local xifrat i una memòria cau amb la mida que triïs",
     connectBullet2: "Credencials al clauer del sistema",
     connectBullet3: "MPL-2.0, un sol repositori i versions a GitHub",
     connectSignIn: "Llegeix la guia d'inici de sessió",
     connectPrivacy: "Notes de privadesa",
+    providersLabel: "Serveis",
+    providersHeading: "Dos serveis ara mateix.",
+    providers: [
+      {
+        title: "Slack",
+        text: "Inicia la sessió amb la teva sessió web. Slack no fa Parla ni li dona suport.",
+        linkText: "Guia d'inici de sessió",
+      },
+      {
+        title: "Parla Server",
+        text: "Un servidor de xat que allotges tu. Inicies la sessió a les pàgines del teu servidor.",
+        linkText: "Allotjament propi",
+      },
+    ],
   },
   changelog: {
     feed: "Canal RSS",
     title: "Novetats | Parla",
     description:
       "Notes de cada versió publicada de Parla, preses de les versions de GitHub.",
-    heading: "Novetats",
+    heading: "Novetats de Parla.",
     notesNote:
       "Les notes de cada versió es publiquen en anglès a les versions de GitHub.",
     empty: "Encara no hi ha versions",
@@ -180,6 +199,10 @@ export const ca: Ui = {
     newer: "Més recents",
     older: "Anteriors",
     dateLocale: "ca",
+    latestHeading: "Últimes versions",
+    productDesktop: "Escriptori",
+    productWeb: "Aplicació web",
+    productServer: "Servidor",
   },
   downloads: {
     title: "Baixades | Parla",
@@ -277,7 +300,18 @@ export const ca: Ui = {
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "Les betes d'Android també van a la pista beta de Play. Les d'iOS van només a TestFlight.",
+      "No hi ha betes d'Android ni d'iOS per instal·lar: cap de les dues aplicacions no és encara a cap botiga.",
+    mobileTitle: "Mòbils",
+    mobileText:
+      "Les aplicacions d'iOS i Android no estan publicades: no són a cap botiga ni hi ha cap paquet instal·lable. Les pots compilar des del codi.",
+    mobileLink: "Documentació mòbil",
+    serverWebTitle: "Servidor i aplicació web",
+    serverText:
+      "Les versions de Parla Server inclouen arxius de Linux per a x86_64 i aarch64, amb l'aplicació web incorporada.",
+    serverLink: "Versions del servidor",
+    webText:
+      "L'aplicació web també es publica a part, com a arxiu per incorporar a un servidor.",
+    webLink: "Versions de l'aplicació web",
   },
   notFound: {
     title: "Pàgina no trobada | Parla",

@@ -76,7 +76,9 @@ of at least 300) and looks like:
 - `auth.methods` is informational, for the sign-in screen's wording only
   (for example "Sign in with your company account" when it contains `sso`).
   The client MUST NOT change its flow because of it. Known values:
-  `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
+  `password`, `email_code`, `passkey`, `sso`, `token`. A method that an
+  extension of the server adds is listed under its own name. Unknown values are
+  shown generically.
 - `auth.dev_tokens: true` means the server accepts static bearer tokens for
   development ([§5.5](/docs/protocol/authentication/#other-credentials)). Production servers MUST send `false`.
 - `capabilities` here are server-wide. Bootstrap returns the effective set

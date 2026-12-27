@@ -177,6 +177,14 @@ const SCOPED_PERMISSIONS: [&str; 3] = [
     "set_conversation_retention",
 ];
 
+/// What a personal or app token without the `admin` scope is told it may not
+/// do, whatever the role: the calls ask it for the scope.
+pub fn narrow_token_policies(p: &mut Policies) {
+    for key in ["invite_workspace", "manage_workspace"] {
+        p.can.insert(key.into(), false);
+    }
+}
+
 /// [`policies_in`] for a session or token: `can` says what the calls answer to
 /// it, so without the `admin` scope (`admin`) an administrator is told a
 /// member's right for [`SCOPED_PERMISSIONS`].
@@ -1712,16 +1720,21 @@ impl SqliteStorage {
 
     /// Makes the `policies_changed` events of `viewer` say what
     /// [`policies_of`](Self::policies_of) says to a session without the
-    /// `admin` scope.
+    /// `admin` scope, or, for a `token`, what
+    /// [`narrow_token_policies`] leaves of it.
     pub fn unscoped_policies(
         &self,
         ws: &str,
         viewer: &str,
+        token: bool,
         events: &mut [protocol::DurableEvent],
     ) -> Result<()> {
         for e in events {
             if let protocol::Event::PoliciesChanged { policies } = &mut e.event {
                 *policies = self.policies_of(ws, viewer, false)?;
+                if token {
+                    narrow_token_policies(policies);
+                }
             }
         }
         Ok(())

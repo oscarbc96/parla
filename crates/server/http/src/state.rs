@@ -48,6 +48,8 @@ pub struct AppState {
     pub webinars: Arc<crate::webinars::Webinars>,
     /// The records of refused administrative requests being written.
     pub refused: crate::http::refused::Writes,
+    /// The checks of open sockets that fall due together.
+    pub(crate) rechecks: Arc<crate::http::recheck::Together>,
     started: std::sync::Once,
 }
 
@@ -343,9 +345,14 @@ impl AppState {
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
             refused: Default::default(),
+            rechecks: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());
+        for m in &st.seams.redirect_sign_ins {
+            let handle = crate::http::redirect_sign_in::Handle::new(Arc::downgrade(&st), m.name());
+            m.attach(Arc::new(handle));
+        }
         if let Some(m) = smtp {
             m.attach(Arc::downgrade(&st));
         }

@@ -17,14 +17,24 @@ struct ConversationScreen: View {
             if let view = model.view {
                 TimelineList(strings: strings, model: model, view: view, onTap: onTap, onThread: onThread)
             } else {
-                ProgressView().tint(ParlaTokens.accentDefault)
-                    .accessibilityLabel(strings("mobile-home-loading"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                SkeletonRows(
+                    label: strings("mobile-home-loading"), caption: strings("mobile-loading-history"))
             }
         }
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let header = model.view?.header {
+                ToolbarItem(placement: .principal) {
+                    // A channel's "#" or lock; a person or a group has none.
+                    ConversationTitle(
+                        glyph: header.kind == .channel || header.kind == .privateChannel
+                            ? SidebarRowText.glyph(header.kind) : nil,
+                        title: model.title, subtitle: header.subtitle)
+                }
+            }
+        }
         .task { model.start() }
     }
 }
@@ -61,7 +71,8 @@ private struct TimelineList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    TopEdge(strings: strings, edge: view.top, model: model)
+                    TopEdge(
+                        strings: strings, edge: view.top, kind: view.header?.kind, model: model)
                     ForEach(view.items, id: \.key) { item in
                         ItemView(strings: strings, item: item, composer: model.composer, onTap: onTap, onThread: onThread)
                     }
@@ -142,20 +153,16 @@ extension View {
 private struct TopEdge: View {
     let strings: Strings
     let edge: TopEdgeView
+    let kind: SidebarKind?
     @ObservedObject var model: ConversationModel
+    @ScaledMetric private var introTile = ParlaTokens.mobileProviderTile
 
     var body: some View {
         switch edge {
         case .none:
             EmptyView()
         case .loading(let text):
-            HStack(spacing: ParlaTokens.space4) {
-                // The text beside it is the announcement.
-                ProgressView().tint(ParlaTokens.accentDefault).accessibilityHidden(true)
-                note(text)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(ParlaTokens.mobileCardMargin)
+            SkeletonRows(label: text, caption: strings("mobile-loading-history"))
         case .failed(let title, let hint, let retry):
             VStack(spacing: ParlaTokens.space4) {
                 Text(title)
@@ -196,9 +203,20 @@ private struct TopEdge: View {
                 .frame(maxWidth: .infinity)
                 .padding(ParlaTokens.space6)
         case .intro(let title, let line):
-            VStack(alignment: .leading, spacing: ParlaTokens.space2) {
+            VStack(alignment: .leading, spacing: ParlaTokens.space4) {
+                if let kind {
+                    Image(systemName: SidebarRowText.glyph(kind))
+                        .parlaFont(ParlaTokens.fontSize2xl, .semibold)
+                        .foregroundStyle(ParlaTokens.textMuted)
+                        .frame(width: introTile, height: introTile)
+                        .background(
+                            ParlaTokens.bgSunken,
+                            in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
+                        )
+                        .accessibilityHidden(true)
+                }
                 Text(title)
-                    .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title2)
+                    .parlaFont(ParlaTokens.mobileFontIntroTitle, .bold, relativeTo: .title)
                     .foregroundStyle(ParlaTokens.textDefault)
                 Text(line)
                     .parlaFont(ParlaTokens.mobileFontBody)
@@ -271,6 +289,11 @@ private struct FailedActions: View {
 /// The message field and its send button. The core words the hint, decides what
 /// can be sent and says why a send was refused.
 struct ComposerBar: View {
+    /// The send button appears once there is something to send.
+    nonisolated static func showsSend(text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     let strings: Strings
     @ObservedObject var composer: ComposerModel
     let send: () -> Void
@@ -306,30 +329,31 @@ struct ComposerBar: View {
                 .disabled(!composer.ready)
                 .padding(.horizontal, ParlaTokens.space5)
                 .padding(.vertical, ParlaTokens.space4)
-                .background(ParlaTokens.bgSunken, in: RoundedRectangle(cornerRadius: ParlaTokens.radiusXl))
-                .overlay(
-                    RoundedRectangle(cornerRadius: ParlaTokens.radiusXl)
-                        .strokeBorder(ParlaTokens.borderDefault, lineWidth: ParlaTokens.mobileBorderWidth)
-                )
+                .parlaGlass(in: RoundedRectangle(cornerRadius: ParlaTokens.radiusXl, style: .continuous))
                 .accessibilityIdentifier("mobile-composer-field")
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .parlaFont(ParlaTokens.fontSize3xl)
-                        .foregroundStyle(composer.canSend ? ParlaTokens.accentDefault : ParlaTokens.textSubtle)
-                        .frame(minWidth: ParlaTokens.mobileTapTarget, minHeight: ParlaTokens.mobileTapTarget)
+                if Self.showsSend(text: composer.text) {
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .parlaFont(ParlaTokens.fontSize3xl)
+                            .foregroundStyle(composer.canSend ? ParlaTokens.accentDefault : ParlaTokens.textSubtle)
+                            .frame(minWidth: ParlaTokens.mobileTapTarget, minHeight: ParlaTokens.mobileTapTarget)
+                    }
+                    .disabled(!composer.canSend)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityLabel(strings("mobile-composer-send"))
+                    .accessibilityIdentifier("mobile-composer-send")
                 }
-                .disabled(!composer.canSend)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel(strings("mobile-composer-send"))
-                .accessibilityIdentifier("mobile-composer-send")
             }
         }
         .padding(.horizontal, ParlaTokens.space5)
         .padding(.vertical, ParlaTokens.space4)
-        .background(ParlaTokens.bgSurface)
-        .overlay(alignment: .top) {
-            Rectangle().fill(ParlaTokens.borderDefault).frame(height: ParlaTokens.mobileBorderWidth)
-        }
+        // The messages fade out under the floating field.
+        .background(
+            LinearGradient(
+                colors: [ParlaTokens.bgApp.opacity(0), ParlaTokens.bgApp],
+                startPoint: .top, endPoint: .center
+            )
+            .ignoresSafeArea(edges: .bottom))
         .onChange(of: composer.rejection) { line in
             // The line appears under the field: say it too.
             if let line { UIAccessibility.post(notification: .announcement, argument: line) }

@@ -41,8 +41,8 @@ pub use providers::{
 pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
-    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, profile_affected,
-    sidebar_affected, thread_affected, timeline_affected,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, header_affected,
+    profile_affected, sidebar_affected, thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
@@ -63,9 +63,9 @@ pub use signin::{
 pub use taps::TapAction;
 pub use thread::{ThreadRequest, ThreadView};
 pub use timeline::{
-    BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
-    RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
-    TimelineRequest, TimelineView, TopEdgeView,
+    BroadcastContext, ConversationHeader, Delivery, FilePart, FilePartKind, MessageRow,
+    ReactionView, RunBlock, RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView,
+    TimelineItem, TimelineItemKind, TimelineRequest, TimelineView, TopEdgeView,
 };
 pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 pub use welcome::{MobilePlatform, WelcomeFeature};

@@ -38,6 +38,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/signin", post(signin))
         .route("/signin/code", post(signin_code))
         .route("/signin/email", post(signin_email))
+        .route("/signin/with/{m}", post(super::redirect_sign_in::start))
         .route("/setup", get(setup_get).post(setup_post))
         .route("/invite/{token}", get(invite_get).post(invite_post))
         .route("/reset", get(reset_get).post(reset_post))
@@ -103,7 +104,7 @@ fn cookie_of(h: &HeaderMap) -> Option<String> {
         .find(|v| !v.is_empty())
 }
 
-fn loopback_http(url: &str) -> bool {
+pub(super) fn loopback_http(url: &str) -> bool {
     ["http://127.0.0.1", "http://localhost", "http://[::1]"]
         .iter()
         .any(|p| {
@@ -201,7 +202,7 @@ pub(super) fn redirect(status: StatusCode, to: &str, cookie: Option<HeaderValue>
     r
 }
 
-fn throttled(lock: super::auth::Lock) -> Response {
+pub(super) fn throttled(lock: super::auth::Lock) -> Response {
     let (status, page, secs) = match lock {
         super::auth::Lock::Wait(secs) => (StatusCode::TOO_MANY_REQUESTS, ui::too_many(secs), secs),
         // The counters cannot be written: no attempt is let through.
@@ -224,7 +225,11 @@ pub(super) fn server_error() -> Response {
 }
 
 pub(super) async fn load(st: &AppState, org: &Org, h: &HeaderMap) -> Option<Sess> {
-    let hash = sha256_hex(&cookie_of(h)?);
+    load_hash(st, org, sha256_hex(&cookie_of(h)?)).await
+}
+
+/// The live session whose cookie hashes to `hash`.
+pub(super) async fn load_hash(st: &AppState, org: &Org, hash: String) -> Option<Sess> {
     let (hh, now) = (hash.clone(), st.auth.now_us());
     let s = st
         .read(org, move |s| sql(s).web_session(&hh, now))
@@ -372,17 +377,19 @@ pub(super) async fn rotate(
     Ok((cookie_header(st, org, &value, ttl), csrf))
 }
 
-struct Flags {
+pub(super) struct Flags {
     prefix: String,
     reset: bool,
     signup: bool,
     password: bool,
     passkey: bool,
     email_code: bool,
+    /// Offered redirect methods: name and button text.
+    methods: Vec<(String, String)>,
 }
 
 impl Flags {
-    fn ctx(&self) -> Ctx<'_> {
+    pub(super) fn ctx(&self) -> Ctx<'_> {
         Ctx {
             prefix: &self.prefix,
             reset: self.reset,
@@ -390,11 +397,12 @@ impl Flags {
             password: self.password,
             passkey: self.passkey,
             email_code: self.email_code,
+            methods: &self.methods,
         }
     }
 }
 
-async fn flags(st: &AppState, org: &Org) -> Flags {
+pub(super) async fn flags(st: &AppState, org: &Org) -> Flags {
     let open = signup_policy(st, org).await.0;
     Flags {
         prefix: st.config.prefix(),
@@ -403,7 +411,27 @@ async fn flags(st: &AppState, org: &Org) -> Flags {
         password: st.auth.cfg.password_login,
         passkey: crate::auth::passkey::allowed_for_url(&st.public_url(&org.org_id)),
         email_code: email_code_offered(st, org).await,
+        methods: st
+            .seams
+            .offered_redirects(&org.org_id)
+            .iter()
+            .map(|m| {
+                let label = m.label(&org.org_id, crate::lang::current().code());
+                (m.name().to_owned(), label)
+            })
+            .collect(),
     }
+}
+
+/// Whether the redirect methods let this account use the built-in sign-in (a
+/// password or an emailed code). `None` is a name with no account: the methods
+/// are asked all the same, so the time does not say which accounts exist.
+pub(super) async fn password_allowed(st: &AppState, org: &Org, user: Option<&str>) -> bool {
+    let mut allowed = true;
+    for m in st.seams.offered_redirects(&org.org_id) {
+        allowed &= m.password_allowed(org, user).await;
+    }
+    allowed || user.is_none()
 }
 
 /// Whether emailed sign-in codes are offered and accepted: mail is set up,
@@ -449,7 +477,7 @@ async fn signup_policy(st: &AppState, org: &Org) -> (bool, Vec<String>) {
     })
 }
 
-fn valid_handle(h: &str) -> Option<String> {
+pub(super) fn valid_handle(h: &str) -> Option<String> {
     let h = h.trim().to_lowercase();
     let ok = (1..=32).contains(&h.len())
         && h.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -759,7 +787,8 @@ pub(super) fn stored_authz(s: &Sess) -> Option<Authz> {
 
 /// The reset form an account an admin marked for a password reset goes to
 /// (a one-time link, like the emailed one): `None` when it is not marked,
-/// `Some(Err)` when the link could not be made.
+/// `Some(Err)` when the link could not be made. An account that may not use a
+/// password is not asked for a new one: the mark stays until it may.
 pub(super) async fn forced_reset_path(
     st: &AppState,
     org: &Org,
@@ -771,7 +800,7 @@ pub(super) async fn forced_reset_path(
         .read(org, move |s| sql(s).must_reset_password(&u))
         .await
         .unwrap_or(false);
-    if !marked {
+    if !marked || !password_allowed(st, org, Some(user)).await {
         return None;
     }
     let token = random_token(32);
@@ -797,6 +826,60 @@ async fn forced_reset(st: &AppState, org: &Org, fl: &Flags, user: &str) -> Optio
     match forced_reset_path(st, org, &fl.prefix, user).await? {
         Ok(path) => Some(redirect(StatusCode::SEE_OTHER, &path, None)),
         Err(()) => Some(server_error()),
+    }
+}
+
+/// A first factor that was accepted.
+pub(super) struct FirstFactor<'a> {
+    pub(super) user: &'a str,
+    /// The account has a second factor, which is asked next.
+    pub(super) mfa: bool,
+    /// The sign-in method, for the session and the records.
+    pub(super) method: &'a str,
+    /// The security log's word for it when a second factor follows.
+    pub(super) log: &'a str,
+    pub(super) ip: Option<std::net::IpAddr>,
+}
+
+/// What follows every accepted first factor: a forced reset, or a new session
+/// and then the second factor or the rest of the authorisation.
+pub(super) async fn first_factor(
+    st: &AppState,
+    org: &Org,
+    fl: &Flags,
+    session: &str,
+    authz: &str,
+    f: FirstFactor<'_>,
+) -> Response {
+    if !f.mfa
+        && let Some(r) = forced_reset(st, org, fl, f.user).await
+    {
+        return r;
+    }
+    let (stage, label) = if f.mfa {
+        ("mfa", f.log)
+    } else {
+        ("full", "web_sign_in")
+    };
+    st.auth.log(label, &[("user", f.user)]);
+    let entry = Entry::SignIn(f.method, f.ip);
+    let rotated = rotate(st, org, session, Some(f.user), stage, Some(authz), entry).await;
+    let (cookie, csrf) = match rotated {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if f.mfa {
+        respond(
+            StatusCode::OK,
+            ui::second_factor(&fl.ctx(), &csrf, None),
+            Some(cookie),
+        )
+    } else {
+        redirect(
+            StatusCode::SEE_OTHER,
+            &format!("{}/oauth/continue", fl.prefix),
+            Some(cookie),
+        )
     }
 }
 
@@ -829,14 +912,17 @@ pub async fn signin(
     // same place, so a known and an unknown account cost the same number of
     // write transactions (one to reserve, one to confirm) and the time does
     // not say which exists.
-    let uid_key = {
+    let named = {
         let id2 = ident.clone();
         st.read(&org, move |s| sql(s).find_signin_user(&id2))
             .await
             .ok()
             .flatten()
-            .map(|u| format!("acct:{}", u.id))
-            .unwrap_or_else(|| format!("acct:~{}", crate::auth::tokens::random_token(12)))
+            .map(|u| u.id)
+    };
+    let uid_key = match &named {
+        Some(id) => format!("acct:{id}"),
+        None => format!("acct:~{}", random_token(12)),
     };
     if let Some(s) = locked(
         &st,
@@ -851,78 +937,61 @@ pub async fn signin(
     // (the sign-in method decides; the built-in one checks a password).
     let form: std::collections::BTreeMap<String, String> =
         f.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    match st.seams.authenticator.authenticate(&org, &form).await {
+    // Whether the account may use a password is asked before the password is
+    // checked and told after, with the answer for a wrong one.
+    let allowed = password_allowed(&st, &org, named.as_deref()).await;
+    let method = st.seams.form_method();
+    let (user_id, reason) = match st.seams.authenticator.authenticate(&org, &form).await {
         parla_server_ext::SignIn::Accepted {
             user_id,
             second_factor: mfa,
         } => {
-            st.auth
-                .in_org(&org)
-                .throttle_succeed_many(&[key.clone(), uid_key.clone()])
-                .await;
-            if !mfa && let Some(r) = forced_reset(&st, &org, &fl, &user_id).await {
-                return r;
-            }
-            let (stage, label) = if mfa {
-                ("mfa", "password_ok")
+            // An authenticator may know the account by another name.
+            let allowed = if named.as_deref() == Some(user_id.as_str()) {
+                allowed
             } else {
-                ("full", "web_sign_in")
+                password_allowed(&st, &org, Some(&user_id)).await
             };
-            st.auth.log(label, &[("user", &user_id)]);
-            let (cookie, csrf) = match rotate(
-                &st,
-                &org,
-                &sess.hash,
-                Some(&user_id),
-                stage,
-                Some(&authz),
-                Entry::SignIn("password", addr.ip),
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(r) => return r,
-            };
-            if mfa {
-                respond(
-                    StatusCode::OK,
-                    ui::second_factor(&fl.ctx(), &csrf, None),
-                    Some(cookie),
-                )
-            } else {
-                redirect(
-                    StatusCode::SEE_OTHER,
-                    &format!("{}/oauth/continue", fl.prefix),
-                    Some(cookie),
-                )
+            if allowed {
+                st.auth
+                    .in_org(&org)
+                    .throttle_succeed_many(&[key.clone(), uid_key.clone()])
+                    .await;
+                let passed = FirstFactor {
+                    user: &user_id,
+                    mfa,
+                    method: &method,
+                    log: "password_ok",
+                    ip: addr.ip,
+                };
+                return first_factor(&st, &org, &fl, &sess.hash, &authz, passed).await;
             }
+            (Some(user_id), "password_off")
         }
-        parla_server_ext::SignIn::Rejected { user_id } => {
-            let record =
-                sign_in_failed(user_id.as_deref(), "password", "wrong_credentials", addr.ip);
-            fail_sign_in(
-                &st,
-                &org,
-                vec![key, format!("addr:{addr}"), uid_key],
-                Some(record),
-            )
-            .await;
-            st.auth.log(
-                "sign_in_failed",
-                &[("user", user_id.as_deref().unwrap_or("-"))],
-            );
-            respond(
-                StatusCode::UNAUTHORIZED,
-                ui::sign_in(
-                    &fl.ctx(),
-                    &sess.s.csrf,
-                    Some(crate::lang::t("p.signin.bad_credentials")),
-                    &ident,
-                ),
-                None,
-            )
-        }
-    }
+        parla_server_ext::SignIn::Rejected { user_id } => (user_id, "wrong_credentials"),
+    };
+    let record = sign_in_failed(user_id.as_deref(), &method, reason, addr.ip);
+    fail_sign_in(
+        &st,
+        &org,
+        vec![key, format!("addr:{addr}"), uid_key],
+        Some(record),
+    )
+    .await;
+    st.auth.log(
+        "sign_in_failed",
+        &[("user", user_id.as_deref().unwrap_or("-"))],
+    );
+    respond(
+        StatusCode::UNAUTHORIZED,
+        ui::sign_in(
+            &fl.ctx(),
+            &sess.s.csrf,
+            Some(crate::lang::t("p.signin.bad_credentials")),
+            &ident,
+        ),
+        None,
+    )
 }
 
 pub async fn signin_code(
@@ -1967,7 +2036,8 @@ pub async fn signin_email(
                 .ok()
                 .flatten()
                 .filter(|u| !u.deactivated);
-            if let Some(u) = user {
+            let allowed = password_allowed(&st, &org, user.as_ref().map(|u| u.id.as_str())).await;
+            if let Some(u) = user.filter(|_| allowed) {
                 let code = random_digits(6);
                 let expires = st.auth.now_us() + EMAIL_CODE_TTL_S * 1_000_000;
                 let h = sha256_hex(&format!("signincode:{email}:{code}"));
@@ -1994,7 +2064,16 @@ pub async fn signin_email(
     let taken = st
         .read(&org, move |s| sql(s).auth_token_take(&h, "signin_code"))
         .await;
-    let Ok(Some((Some(user_id), _))) = taken else {
+    let user_id = match taken {
+        Ok(Some((Some(u), _))) => Some(u),
+        _ => None,
+    };
+    // Turned off for the account since the code was sent: like a wrong code.
+    let off = match &user_id {
+        Some(u) => !password_allowed(&st, &org, Some(u)).await,
+        None => false,
+    };
+    let Some(user_id) = user_id.filter(|_| !off) else {
         // Looked up for every address typed, so a known and an unknown one
         // cost the same.
         let e = email.clone();
@@ -2004,7 +2083,8 @@ pub async fn signin_email(
             .ok()
             .flatten()
             .map(|u| u.id);
-        let record = sign_in_failed(user.as_deref(), "email_code", "wrong_code", addr.ip);
+        let reason = if off { "password_off" } else { "wrong_code" };
+        let record = sign_in_failed(user.as_deref(), "email_code", reason, addr.ip);
         let keys = vec![guess_key.clone(), format!("addr:{addr}")];
         fail_sign_in(&st, &org, keys, Some(record)).await;
         if st.auth.in_org(&org).throttle_fails(&guess_key).await >= EMAIL_CODE_GUESSES {
@@ -2034,40 +2114,12 @@ pub async fn signin_email(
         .await
         // Fail closed: when the lookup fails the second step is asked.
         .unwrap_or(true);
-    if !mfa && let Some(r) = forced_reset(&st, &org, &fl, &user_id).await {
-        return r;
-    }
-    let (stage, label) = if mfa {
-        ("mfa", "email_code_ok")
-    } else {
-        ("full", "web_sign_in")
+    let passed = FirstFactor {
+        user: &user_id,
+        mfa,
+        method: "email_code",
+        log: "email_code_ok",
+        ip: addr.ip,
     };
-    st.auth.log(label, &[("user", &user_id)]);
-    let (cookie, csrf) = match rotate(
-        &st,
-        &org,
-        &sess.hash,
-        Some(&user_id),
-        stage,
-        Some(&authz),
-        Entry::SignIn("email_code", addr.ip),
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    if mfa {
-        respond(
-            StatusCode::OK,
-            ui::second_factor(&fl.ctx(), &csrf, None),
-            Some(cookie),
-        )
-    } else {
-        redirect(
-            StatusCode::SEE_OTHER,
-            &format!("{}/oauth/continue", fl.prefix),
-            Some(cookie),
-        )
-    }
+    first_factor(&st, &org, &fl, &sess.hash, &authz, passed).await
 }

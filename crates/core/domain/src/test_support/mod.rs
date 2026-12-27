@@ -39,11 +39,13 @@ use crate::{
 /// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
 /// and six rows with varied values, some empty.
 pub fn sample_list(id: &str) -> crate::ListDoc {
-    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    use crate::{ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow};
     let col = |id: &str, name: &str, kind| ListColumn {
         id: Arc::from(id),
         name: Arc::from(name),
         kind,
+        role: ColumnRole::Plain,
+        tones: Vec::new(),
     };
     let t = |s: &str| ListCell::Text(Arc::from(s));
     let d = |s: &str| ListCell::Date(Arc::from(s));
@@ -60,9 +62,23 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
         columns: vec![
             col("c1", "Task", ColumnKind::Text),
             col("c2", "Owner", ColumnKind::People),
-            col("c3", "Due", ColumnKind::Date),
-            col("c4", "Status", ColumnKind::Choice),
-            col("c5", "Done", ColumnKind::Checkbox),
+            ListColumn {
+                role: ColumnRole::Due,
+                ..col("c3", "Due", ColumnKind::Date)
+            },
+            ListColumn {
+                tones: vec![
+                    (Arc::from("In progress"), ChoiceTone::Info),
+                    (Arc::from("Done"), ChoiceTone::Success),
+                    (Arc::from("Blocked"), ChoiceTone::Danger),
+                    (Arc::from("Urgent"), ChoiceTone::Warning),
+                ],
+                ..col("c4", "Status", ColumnKind::Choice)
+            },
+            ListColumn {
+                role: ColumnRole::Done,
+                ..col("c5", "Done", ColumnKind::Checkbox)
+            },
             col("c6", "Estimate", ColumnKind::Number),
             col("c7", "Link", ColumnKind::Link),
         ],
@@ -129,6 +145,7 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
                 ],
             ),
         ],
+        channels: Vec::new(),
         web_url: Some(Arc::from("https://example.test/lists/launch")),
         truncated: false,
     }
