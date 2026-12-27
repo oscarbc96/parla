@@ -8180,6 +8180,13 @@ fn all_activity() -> Scenario {
     s
 }
 
+/// "All unreads" at the window's minimum width: the header actions wrap.
+fn all_unreads_narrow() -> Scenario {
+    let mut s = aggregate("all_unreads_narrow", components::AggregateKind::Unreads);
+    s.call_short = Some(themes::metrics::LAYOUT_WINDOW_MIN_WIDTH);
+    s
+}
+
 /// "All unreads" in a wide window: the Later aside beside it, with every
 /// workspace's saved items grouped by workspace, due ones first.
 fn all_unreads_later() -> Scenario {
@@ -8802,6 +8809,7 @@ fn list() -> Vec<Scenario> {
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
         all_unreads_later(),
+        all_unreads_narrow(),
         all_activity(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);

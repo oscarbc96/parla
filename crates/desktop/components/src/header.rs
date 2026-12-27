@@ -257,9 +257,15 @@ pub struct HeaderActions {
     /// The running call's pill, at the row's right end where the pill sits in
     /// the header (see [`crate::CALL_PILL_PLACE`]).
     pub call: Option<gpui::Entity<crate::CallPill>>,
+    /// The pill shows two marks (see [`crate::CallPill::two_marks`]), so it
+    /// needs more of a narrow row.
+    pub call_two_marks: bool,
     /// The row's width, from a host that knows it: with the pill in a narrow
     /// row the rest makes room, so its Mute and Leave never clip.
     pub width: Option<gpui::Pixels>,
+    /// The user is in a call, wherever its pill sits: in a tight row the
+    /// header's buttons make room for the channel name.
+    pub in_call: bool,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -530,6 +536,7 @@ fn title_name(
         })
         .child(
             div()
+                .debug_selector(|| "header-name".into())
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -592,6 +599,62 @@ fn title_name(
     track_bounds(button, anchor).into_any_element()
 }
 
+/// What the header of `c` gives up beside the call pill.
+struct PillRow {
+    pill_row: Option<gpui::Pixels>,
+    narrow: bool,
+    tight: bool,
+    /// The people, the star and a live call's button go: the row is tight, or
+    /// it is narrow and also has another call to join.
+    crowded: bool,
+    bare: bool,
+}
+
+impl PillRow {
+    fn of(state: &WorkspaceState, c: &Conversation, actions: &HeaderActions) -> Self {
+        // With the pill in the title bar, a tight row of a call drops the same
+        // buttons, so the name stays.
+        let pill_row = actions.width.filter(|&w| {
+            actions.call.is_some() || (actions.in_call && crate::call_pill::header_is_tight(w))
+        });
+        let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
+        let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
+        let other_call = actions.live_call.is_some() && state.live_calls.contains_key(&c.id);
+        Self {
+            pill_row,
+            narrow,
+            tight,
+            crowded: tight || (narrow && other_call),
+            bare: actions.title_menu.is_some()
+                && pill_row.is_some_and(crate::call_pill::header_is_bare),
+        }
+    }
+}
+
+/// The buttons a narrow header leaves out, for More to offer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeaderDropped {
+    pub star: bool,
+    pub members: bool,
+    pub live_call: bool,
+    pub profile: bool,
+}
+
+/// What [`conversation_header`] leaves out of `c`'s row with these `actions`.
+pub fn header_dropped(
+    state: &WorkspaceState,
+    c: &Conversation,
+    actions: &HeaderActions,
+) -> HeaderDropped {
+    let row = PillRow::of(state, c, actions);
+    HeaderDropped {
+        star: row.crowded && actions.star.is_some(),
+        members: row.crowded && actions.members.is_some() && c.member_count.is_some(),
+        live_call: row.crowded && actions.live_call.is_some(),
+        profile: row.tight && actions.user.is_some() && c.peer.is_some(),
+    }
+}
+
 /// The header element for `c`.
 pub fn conversation_header(
     source: &dyn TimelineSource,
@@ -647,15 +710,18 @@ pub fn conversation_header(
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
     // The room the pill leaves. Narrow: the badge, which says the call again,
-    // goes. Tight: so do the people, the star, another call's button and a
-    // direct message's avatar and profile button. Beside a side panel, under the
+    // goes, and with another call to join so do the people, the star and its
+    // button. Tight: those go anyway, and a direct message's avatar and
+    // profile button. More offers what went. Beside a side panel, under the
     // centre pane's minimum, only the name, More and the pill stay: the two
     // menus open the rest.
-    let pill_row = actions.width.filter(|_| actions.call.is_some());
-    let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
-    let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
-    let bare =
-        actions.title_menu.is_some() && pill_row.is_some_and(crate::call_pill::header_is_bare);
+    let PillRow {
+        pill_row,
+        narrow,
+        tight,
+        crowded,
+        bare,
+    } = PillRow::of(state, c, actions);
     let mut title = div()
         .flex()
         .items_center()
@@ -685,7 +751,7 @@ pub fn conversation_header(
                     .child(org),
             )
         });
-    if let Some(toggle) = actions.star.clone().filter(|_| !tight) {
+    if let Some(toggle) = actions.star.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = if actions.starred {
             t!(&l, "header-unstar")
@@ -705,11 +771,20 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
+    // Beside the pill the column asks for the width of its name, not of the
+    // lines under it: the pill gives way before the name is cut, and the topic
+    // and a status still cut at the column's edge.
+    let under = || {
+        div()
+            .flex()
+            .when(pill_row.is_some(), |d| d.w_0().min_w_full())
+    };
     let mut left = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
+        .when(pill_row.is_some(), |d| d.flex_auto())
         // Its icon and chevron, and the star while it shows: the pill's label
         // gives way before them.
         .when(pill_row.is_some(), |d| {
@@ -722,7 +797,7 @@ pub fn conversation_header(
         .child(title)
         .when_some(subtitle, |d, line| {
             d.child(
-                div().flex().child(
+                under().child(
                     div()
                         .debug_selector(|| "header-dm-subtitle".into())
                         .flex_1()
@@ -740,14 +815,12 @@ pub fn conversation_header(
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
             d.child(guard(
-                div()
-                    .flex()
-                    .child(topic_element(source, &info.topic, theme, actions, cx)),
+                under().child(topic_element(source, &info.topic, theme, actions, cx)),
                 in_titlebar,
             ))
         });
     left = left.debug_selector(|| "conversation-title".into());
-    let edge = if bare {
+    let edge = if tight || bare {
         themes::metrics::SPACE_4
     } else {
         themes::metrics::SPACE_7
@@ -757,7 +830,11 @@ pub fn conversation_header(
         .flex()
         .flex_none()
         .items_center()
-        .gap(themes::metrics::SPACE_5)
+        .gap(if tight || bare {
+            themes::metrics::SPACE_3
+        } else {
+            themes::metrics::SPACE_5
+        })
         .w_full()
         .h(strip_height(c))
         .pr(edge)
@@ -791,7 +868,7 @@ pub fn conversation_header(
     // Signed out: what shows is the local copy and nothing can be sent (board
     // States, "Session expired"). The workspace's rail tile and the composer say
     // it too, so a row with the pill leaves it out.
-    if state.session == domain::Session::Expired && pill_row.is_none() {
+    if state.session == domain::Session::Expired && actions.call.is_none() {
         row = row.child(
             div()
                 .debug_selector(|| "header-read-only".into())
@@ -820,7 +897,7 @@ pub fn conversation_header(
                 .child(t!(&l, "header-read-only").into_owned()),
         );
     }
-    if let Some(n) = info.member_count.filter(|_| !tight) {
+    if let Some(n) = info.member_count.filter(|_| !crowded) {
         let (people, recent) = people_for_stack(state, c);
         let count = t!(&l, "header-members", count = n).into_owned();
         let tip = if recent {
@@ -893,7 +970,7 @@ pub fn conversation_header(
             .debug_selector(|| "header-live-call-live".into()),
         );
     }
-    if let Some(join) = actions.live_call.clone().filter(|_| !tight) {
+    if let Some(join) = actions.live_call.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
         // A live call draws the success-filled "Join" (board
@@ -1072,7 +1149,17 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    row = row.children(actions.call.clone());
+    // A narrow pill with two marks gives the chevron's place to the second.
+    let chevron = !actions.width.is_some_and(|w| {
+        crate::call_pill::header_is_bare(w)
+            || (actions.call_two_marks && crate::call_pill::header_is_narrow(w))
+    });
+    row = row.children(
+        actions
+            .call
+            .clone()
+            .map(|pill| crate::call_pill::header_row_slot(pill, chevron, actions.call_two_marks)),
+    );
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {
         let on = actions.tab == which;
         let text = if on { colors.text } else { colors.text_muted };

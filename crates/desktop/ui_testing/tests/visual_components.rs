@@ -801,6 +801,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_unreads_narrow,
     all_activity,
     composer_mention_picker,
     composer_mention_groups,

@@ -517,7 +517,7 @@ impl Render for ToastStack {
             .w(metrics::LAYOUT_TOAST_WIDTH)
             .max_w_full();
         if self.shown.is_empty() {
-            return col;
+            return col.into_any_element();
         }
         for i in 0..self.shown.len() {
             if self.shown[i].subs.is_empty() {
@@ -701,7 +701,14 @@ impl Render for ToastStack {
                     .when(s.toast.closable, |d| d.child(close)),
             );
         }
-        col
+        // The call panel is deferred and drawn earlier in the window, so a
+        // deferred stack paints over it. A press outside closes the panel, so
+        // no picker or dialog opens under the toasts that way.
+        if Toasts::call_panel(window, cx) {
+            gpui::deferred(col).into_any_element()
+        } else {
+            col.into_any_element()
+        }
     }
 }
 
@@ -713,6 +720,8 @@ struct Registry {
     /// Where each window's floating card was last drawn (the update-ready
     /// card): that window's toasts stack above it.
     cards: Vec<(WindowId, Bounds<Pixels>)>,
+    /// The windows whose call panel is open: their toasts paint over it.
+    call_panels: Vec<WindowId>,
 }
 
 impl Global for Registry {}
@@ -842,6 +851,7 @@ impl Toasts {
             let reg = registry(cx);
             reg.stacks.retain(|(k, _)| *k != Some(wid));
             reg.cards.retain(|(k, _)| *k != wid);
+            reg.call_panels.retain(|k| *k != wid);
         }
     }
 
@@ -857,6 +867,26 @@ impl Toasts {
         cards.retain(|(k, _)| *k != wid);
         cards.extend(card.map(|c| (wid, c)));
         cx.defer(|cx| cx.refresh_windows());
+    }
+
+    /// Whether `window`'s call panel is open, told on every frame. While it
+    /// is, the toasts are deferred so they paint over it; otherwise they are
+    /// not, and pickers, menus and dialogs paint over them.
+    pub fn set_call_panel(window: &Window, open: bool, cx: &mut App) {
+        if open == Self::call_panel(window, cx) {
+            return;
+        }
+        let wid = window.window_handle().window_id();
+        let panels = &mut registry(cx).call_panels;
+        panels.retain(|k| *k != wid);
+        panels.extend(open.then_some(wid));
+        cx.defer(|cx| cx.refresh_windows());
+    }
+
+    fn call_panel(window: &Window, cx: &App) -> bool {
+        let wid = window.window_handle().window_id();
+        cx.try_global::<Registry>()
+            .is_some_and(|r| r.call_panels.contains(&wid))
     }
 
     fn floating_card(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {

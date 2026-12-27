@@ -542,6 +542,8 @@ pub struct RootView {
     titlebar_cache: Option<TitlebarCache>,
     /// The header's callbacks for the shown session, built once per session.
     header_fns: std::cell::RefCell<Option<(gpui::EntityId, components::HeaderActions)>>,
+    /// What the header's row left out when it was last drawn, for More.
+    header_dropped: std::cell::Cell<components::HeaderDropped>,
     /// The workspace name and whether it was online when the icon was last read:
     /// the icon is read again when either changes (the provider refreshes the
     /// row in the background after it connects), not on every frame.
@@ -696,6 +698,7 @@ impl RootView {
             rail_actions: None,
             titlebar_cache: None,
             header_fns: Default::default(),
+            header_dropped: Default::default(),
             rail_probe: None,
             rail_subs: Vec::new(),
             rail_marks: Default::default(),
@@ -5695,6 +5698,7 @@ impl RootView {
                 }),
             });
         }
+        extra.extend(self.dropped_actions(&session, &c, cx));
         self.open_menu(
             session,
             components::MenuKind::Actions(c),
@@ -5703,6 +5707,91 @@ impl RootView {
             window,
             cx,
         );
+    }
+
+    /// More's entries for the buttons the narrow header of `c` left out.
+    fn dropped_actions(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        c: &ConversationId,
+        cx: &mut Context<Self>,
+    ) -> Vec<components::MenuExtra> {
+        let dropped = self.header_dropped.get();
+        let l = i18n::gpui::localizer(cx);
+        let Some(conv) = session.read(cx).state().conversations.get(c).cloned() else {
+            return Vec::new();
+        };
+        let mut extra = Vec::new();
+        if dropped.star {
+            let starred = session.read(cx).is_starred(c);
+            let channel = components::NotifyControls::is_channel(session.read(cx), c);
+            let (id, s) = (c.clone(), session.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    match (starred, channel) {
+                        (true, true) => t!(l, "menu-unstar-channel"),
+                        (true, false) => t!(l, "menu-unstar"),
+                        (false, true) => t!(l, "menu-star-channel"),
+                        (false, false) => t!(l, "menu-star"),
+                    }
+                    .into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s.update(cx, |s, cx| s.set_starred(id.clone(), !starred, cx));
+                    }),
+                )
+                .icon(components::IconName::Star),
+            );
+        }
+        if let Some(count) = conv.member_count.filter(|_| dropped.members) {
+            let root = cx.entity().downgrade();
+            let mut args = i18n::FluentArgs::new();
+            args.set("count", count);
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-members", Some(&args))
+                        .into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.show_details(components::DetailsTab::Members, window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        if dropped.live_call {
+            let join = header_live_call(session);
+            let id = c.clone();
+            let label = if session.read(cx).state().live_calls.contains_key(c) {
+                "header-join-live-call"
+            } else {
+                "header-live-call"
+            };
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", label, None).into_owned(),
+                    std::rc::Rc::new(move |window, cx| join(&id, window, cx)),
+                )
+                .icon(components::IconName::Phone),
+            );
+        }
+        if let Some(peer) = conv.peer.filter(|_| dropped.profile) {
+            let s = session.clone();
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-profile", None).into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        let peer = peer.clone();
+                        s.update(cx, |s, cx| {
+                            components::TimelineSource::open_profile(s, peer, cx)
+                        });
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        extra
     }
 
     /// The shared menu is open and toggling button `b` opened it.
@@ -6868,7 +6957,12 @@ impl RootView {
                                     cx,
                                 );
                                 actions.call = components::header_call_pill(window, cx);
+                                actions.call_two_marks = actions
+                                    .call
+                                    .as_ref()
+                                    .is_some_and(|p| p.read_untracked(cx).two_marks());
                                 actions.width = Some(self.pane_width(window, cx));
+                                actions.in_call = self.call_pill.is_some();
                                 actions.canvas = chat.canvas.is_some();
                                 actions.tab = if chat.files.is_some() {
                                     components::ConversationTab::Files
@@ -6902,6 +6996,8 @@ impl RootView {
                                     actions.bookmarks = Some(draw);
                                 }
                                 state.conversations.get(&chat.conversation).map(|c| {
+                                    self.header_dropped
+                                        .set(components::header_dropped(state, c, &actions));
                                     components::conversation_header(
                                         sess,
                                         state,
@@ -6990,8 +7086,9 @@ impl RootView {
     }
 
     /// The call manager changed: the pill takes the new model itself (it
-    /// repaints only when the model differs); only a pill that appears or goes
-    /// repaints the window, once, with the cached header rows in it.
+    /// repaints only when the model differs); only a pill that appears, goes or
+    /// changes how many marks its slot holds repaints the window, once, with
+    /// the cached header rows in it.
     fn call_changed(&mut self, cx: &mut Context<Self>) {
         if self.sync_call_pill(None, cx) {
             if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
@@ -7002,7 +7099,7 @@ impl RootView {
     }
 
     /// Creates, updates or drops the pill from the call manager's model. True
-    /// when it appeared or went. `row` is the width of the header row it sits
+    /// when it appeared or went, or its two marks did. `row` is the width of the header row it sits
     /// in, known at render.
     fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
@@ -7012,13 +7109,14 @@ impl RootView {
         });
         match (call, &self.call_pill) {
             (Some((model, me)), Some(h)) => {
+                let two_marks = h.pill.read(cx).two_marks();
                 h.pill.update(cx, |p, cx| {
                     p.set_call(model, me, cx);
                     if let Some(row) = row {
                         p.set_row(row, cx);
                     }
                 });
-                return false;
+                return h.pill.read(cx).two_marks() != two_marks;
             }
             (None, None) => return false,
             (Some((model, me)), None) => {
@@ -7357,6 +7455,11 @@ impl Render for RootView {
                 .border_color(colors.border)
                 .child(titlebar::body(div().size_full().child(p)))
         });
+
+        let call_panel = self
+            .call_pill()
+            .is_some_and(|p| p.read_untracked(cx).is_open());
+        components::Toasts::set_call_panel(window, call_panel, cx);
 
         // The one leaf of the tree.
         let pane = div()
@@ -8123,7 +8226,9 @@ fn header_actions(
         })),
         live_call: Some(header_live_call(&session)),
         call: None,
+        call_two_marks: false,
         width: None,
+        in_call: false,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {

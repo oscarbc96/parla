@@ -1098,3 +1098,120 @@ fn the_workspace_menu_items_are_named(cx: &mut TestAppContext) {
         ["All workspaces", "Alpha", "Beta"]
     );
 }
+
+/// The view's width in a window at its minimum width, beside the rail and
+/// the sidebar.
+fn narrow_view() -> gpui::Size<gpui::Pixels> {
+    let m = themes::metrics::LAYOUT_WINDOW_MIN_WIDTH;
+    gpui::size(
+        m - themes::metrics::LAYOUT_RAIL - themes::metrics::LAYOUT_SIDEBAR,
+        gpui::px(700.0),
+    )
+}
+
+const LONG_WORKSPACE: &str = "Example Workspace for International Launch Operations";
+
+fn long_workspace_src() -> Src {
+    Src {
+        unreads: vec![
+            unread(LONG_WORKSPACE, LONG_WORKSPACE, "general", 3, "1.000000"),
+            unread(LONG_WORKSPACE, LONG_WORKSPACE, "launch", 0, "2.000000"),
+        ],
+        ..Src::default()
+    }
+}
+
+fn resize(vcx: &mut VisualTestContext, size: gpui::Size<gpui::Pixels>) {
+    vcx.simulate_resize(size);
+    vcx.run_until_parked();
+}
+
+fn width(vcx: &mut VisualTestContext, selector: &'static str) -> gpui::Pixels {
+    vcx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .size
+        .width
+}
+
+fn in_locale(vcx: &mut VisualTestContext, code: &str) {
+    let pref = i18n::LocalePref::Code(code.parse().expect("language tag"));
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, pref));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn narrow_rows_cut_the_workspace_before_the_channel(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, long_workspace_src());
+    for code in ["en", "es", "ca"] {
+        in_locale(vcx, code);
+        resize(vcx, gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+        let names = [
+            width(vcx, "aggregate-name-0"),
+            width(vcx, "aggregate-name-1"),
+        ];
+        let tag = width(vcx, "aggregate-tag-0");
+        let badge = width(vcx, "aggregate-badge-0");
+        resize(vcx, narrow_view());
+        assert_eq!(width(vcx, "aggregate-name-0"), names[0], "{code}: general");
+        assert_eq!(width(vcx, "aggregate-name-1"), names[1], "{code}: launch");
+        assert!(
+            width(vcx, "aggregate-tag-0") < tag,
+            "{code}: the tag gives way"
+        );
+        assert_eq!(width(vcx, "aggregate-badge-0"), badge, "{code}: the count");
+        let row = vcx.debug_bounds("aggregate-row-0").expect("row");
+        let mark = vcx.debug_bounds("aggregate-mark-read-0").expect("mark");
+        assert!(mark.right() <= row.right(), "{code}: {mark:?} in {row:?}");
+    }
+}
+
+#[gpui::test]
+fn a_cut_workspace_tag_keeps_its_full_name(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, long_workspace_src());
+    resize(vcx, narrow_view());
+    let nodes = common::a11y_nodes(vcx);
+    assert!(
+        common::has_node(&nodes, "Label", LONG_WORKSPACE),
+        "{nodes:?}"
+    );
+}
+
+#[gpui::test]
+fn a_tighter_row_drops_the_words_of_open_channel(cx: &mut TestAppContext) {
+    let (_s, _v, events, vcx) = setup(cx, AggregateKind::Unreads, long_workspace_src());
+    resize(vcx, gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    let name = width(vcx, "aggregate-name-0");
+    let words = width(vcx, "aggregate-open-channel-0");
+    resize(vcx, gpui::size(gpui::px(390.0), gpui::px(700.0)));
+    let open = vcx
+        .debug_bounds("aggregate-open-channel-0")
+        .expect("open channel");
+    assert!(
+        open.size.width < words,
+        "{open:?} is narrower than {words:?}"
+    );
+    assert_eq!(open.size.width, themes::metrics::LAYOUT_ICON_BUTTON_SM);
+    assert_eq!(width(vcx, "aggregate-name-0"), name, "the name is whole");
+    let buttons = common::a11y_buttons(vcx);
+    assert!(
+        buttons
+            .iter()
+            .any(|(l, press)| l == "Open channel" && *press),
+        "{buttons:?}"
+    );
+    vcx.simulate_click(open.center(), gpui::Modifiers::none());
+    assert_eq!(events.borrow().len(), 1, "{:?}", events.borrow());
+}
+
+#[gpui::test]
+fn the_wrapped_header_keeps_its_padding(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, long_workspace_src());
+    for code in ["en", "es", "ca"] {
+        in_locale(vcx, code);
+        resize(vcx, narrow_view());
+        let header = vcx.debug_bounds("aggregate-header").expect("header");
+        let title = vcx.debug_bounds("aggregate-title").expect("title");
+        let pad = title.top() - header.top();
+        assert!(pad >= themes::metrics::SPACE_5, "{code}: {pad:?} above");
+    }
+}
