@@ -12,6 +12,7 @@ use common::http::{Client, Events, Got, TestServer};
 use parla_server_ext::{
     AuthDescription, AuthError, BoxFuture, MediaJoinRequest, MediaRights, Principal, TokenValidator,
 };
+use protocol::{DurableEvent, Event, ServerFrame};
 use serde_json::json;
 use server_http::config::Config;
 use server_http::media::RelayConfig;
@@ -118,6 +119,24 @@ async fn a_person_removed_from_the_workspace_loses_the_socket_when_the_notice_is
     let mut ws = bob.live().await;
     sql(&*srv.storage())
         .remove_from_workspace(&bob.ws, &uid(&srv, "alice"), &uid(&srv, "bob"))
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+#[tokio::test]
+async fn a_second_factor_newly_required_ends_the_socket_when_the_notice_is_lost() {
+    let srv = quick().await;
+    let s = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let mut ws = s.client(&srv).await.live().await;
+    assert_eq!(ended(&mut ws, SEVERAL).await, None);
+    sql(&*srv.storage())
+        .write(|t| {
+            t.conn.execute(
+                "UPDATE org SET settings_json = '{\"require_two_factor\":true}'",
+                [],
+            )?;
+            Ok(())
+        })
         .unwrap();
     assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
 }
@@ -246,11 +265,14 @@ enum Say {
     No(AuthError),
     /// Refuses once, then answers yes again (a storage hiccup).
     Hiccup,
+    /// Gives no answer until it is told another.
+    Hang,
 }
 
 struct Gate {
     who: Mutex<Option<Principal>>,
     say: Mutex<Say>,
+    told: tokio::sync::Notify,
     asked: AtomicUsize,
 }
 
@@ -259,12 +281,14 @@ impl Gate {
         Arc::new(Self {
             who: Mutex::new(None),
             say: Mutex::new(Say::Yes),
+            told: tokio::sync::Notify::new(),
             asked: AtomicUsize::new(0),
         })
     }
 
     fn say(&self, s: Say) {
         *self.say.lock().unwrap() = s;
+        self.told.notify_waiters();
     }
 }
 
@@ -279,8 +303,16 @@ impl TokenValidator for Gate {
             if bearer != "open-sesame" {
                 return Err(AuthError::Invalid);
             }
+            loop {
+                let told = self.told.notified();
+                if *self.say.lock().unwrap() != Say::Hang {
+                    break;
+                }
+                told.await;
+            }
             let mut say = self.say.lock().unwrap();
             match *say {
+                Say::Hang => Err(AuthError::Invalid),
                 Say::Yes => self.who.lock().unwrap().clone().ok_or(AuthError::Invalid),
                 Say::No(e) => Err(e),
                 Say::Hiccup => {
@@ -444,6 +476,198 @@ async fn a_token_that_now_stands_for_someone_else_ends_the_open_socket() {
     let mut ws = c.live().await;
     gate.who.lock().unwrap().as_mut().unwrap().user_id = uid(&srv, "carol");
     assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+// --------------------------------------------------- the server cannot answer
+
+/// The most checks of one organisation that ask on their own at once.
+const AT_ONCE: usize = 32;
+
+#[tokio::test]
+async fn a_validator_that_hangs_is_asked_a_fixed_number_of_times_and_then_again() {
+    const SOCKETS: usize = 60;
+    let gate = Gate::new();
+    let (srv, c) = gated(&gate).await;
+    let mut open = vec![];
+    for _ in 0..SOCKETS {
+        open.push(c.live().await);
+    }
+    gate.say(Say::Hang);
+    // The checks that were being answered are done by now.
+    tokio::time::sleep(EVERY / 6).await;
+    let before = gate.asked.load(Ordering::SeqCst);
+    // Longer than the limit of one check, so that each is tried again.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let started = gate.asked.load(Ordering::SeqCst) - before;
+    assert!(started > 0, "nobody asked");
+    assert!(started <= AT_ONCE, "{started} calls wait for an answer");
+    // No answer signs nobody out.
+    assert_eq!(srv.state.fanout.socket_count(), SOCKETS);
+    // It answers again: every socket is checked.
+    gate.say(Say::No(AuthError::Revoked));
+    for ws in &mut open {
+        assert_eq!(ended(ws, WAIT).await, Some(Some(4003)));
+    }
+}
+
+async fn rename(srv: &TestServer, from: &str, to: &str) {
+    let (storage, change) = (srv.storage(), format!("ALTER TABLE {from} RENAME TO {to}"));
+    tokio::task::spawn_blocking(move || {
+        sql(&*storage)
+            .write(|t| {
+                t.conn.execute(&change, [])?;
+                Ok(())
+            })
+            .unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// The store knows the token and cannot say whose it is: that is no answer,
+/// although the validator says "invalid" each time.
+#[tokio::test]
+async fn a_store_that_fails_signs_out_no_session() {
+    let srv = quick().await;
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let mut ws = s.client(&srv).await.live().await;
+    rename(&srv, "users", "users_away").await;
+    assert_eq!(ended(&mut ws, SEVERAL).await, None, "signed out");
+    rename(&srv, "users_away", "users").await;
+    assert_eq!(ended(&mut ws, SEVERAL).await, None, "signed out");
+    sql(&*srv.storage()).revoke_device(&s.device_id).unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+#[tokio::test]
+async fn a_store_that_fails_signs_out_no_personal_token() {
+    let srv = quick().await;
+    let owner = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let (bot, made) = pat_client(
+        &srv,
+        &owner.client(&srv).await,
+        &common::sc::of(&[common::sc::READS]),
+    )
+    .await;
+    let mut ws = bot.live().await;
+    rename(&srv, "pats", "pats_away").await;
+    assert_eq!(ended(&mut ws, SEVERAL).await, None, "signed out");
+    rename(&srv, "pats_away", "pats").await;
+    sql(&*srv.storage())
+        .revoke_pat(&owner.user_id, made["id"].as_str().unwrap(), None)
+        .unwrap();
+    assert_eq!(ended(&mut ws, WAIT).await, Some(Some(4003)));
+}
+
+// ------------------------------------------------------------ a slow reader
+
+/// Longer than the limit of one check.
+const PAUSE: Duration = Duration::from_secs(6);
+/// The frames of a backlog, and the size of each: far more than the buffers
+/// of a connection hold.
+const BACKLOG: usize = 24;
+const LARGE: usize = 1_500_000;
+
+async fn quick_large() -> TestServer {
+    let srv = start_with(|c| {
+        c.events_recheck = EVERY;
+        c.limits.message_bytes = 2_000_000;
+    })
+    .await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    srv
+}
+
+/// Posts the backlog as someone else, in a conversation alice hears.
+async fn backlog(srv: &TestServer) -> Vec<u64> {
+    let bob = srv.client("bob").await;
+    let g = bob.conversation("general").await;
+    let text = "y".repeat(LARGE);
+    let mut ts = vec![];
+    for _ in 0..BACKLOG {
+        ts.push(bob.post(&g.id, &text).await.ts);
+    }
+    ts
+}
+
+/// How long the server keeps the only socket, while its reader takes one
+/// frame per [`PAUSE`].
+async fn let_go(srv: &TestServer, ws: &mut Events, rounds: usize) -> Option<Duration> {
+    let from = Instant::now();
+    for _ in 0..rounds {
+        let next = Instant::now() + PAUSE;
+        while Instant::now() < next {
+            if srv.state.fanout.socket_count() == 0 {
+                return Some(from.elapsed());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = ws.next(Duration::from_millis(500)).await;
+    }
+    None
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revoked_session_that_reads_in_bursts_loses_its_socket() {
+    let srv = quick_large().await;
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let mut ws = s.client(&srv).await.live().await;
+    backlog(&srv).await;
+    assert_eq!(srv.state.fanout.socket_count(), 1);
+    sql(&*srv.storage()).revoke_device(&s.device_id).unwrap();
+    let gone = let_go(&srv, &mut ws, 4).await;
+    assert!(
+        gone.is_some_and(|g| g < PAUSE),
+        "the server kept the socket: {gone:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revoked_session_that_stops_reading_a_replay_loses_its_socket() {
+    let srv = quick_large().await;
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let c = s.client(&srv).await;
+    let head = c.bootstrap().await.seq;
+    backlog(&srv).await;
+    let mut ws = c.events(Some(head), None).await;
+    ws.hello().await;
+    // The replay fills the connection.
+    tokio::time::sleep(EVERY).await;
+    assert_eq!(srv.state.fanout.socket_count(), 1);
+    sql(&*srv.storage()).revoke_device(&s.device_id).unwrap();
+    let gone = let_go(&srv, &mut ws, 1).await;
+    assert!(gone.is_some(), "the server kept the socket");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_valid_session_that_reads_in_bursts_keeps_its_socket_and_loses_nothing() {
+    let srv = quick_large().await;
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let mut ws = s.client(&srv).await.live().await;
+    let sent = backlog(&srv).await;
+    let mut got = vec![];
+    while got.len() < BACKLOG {
+        if got.len() < 2 {
+            tokio::time::sleep(PAUSE).await;
+        }
+        match ws.next(WAIT).await {
+            Got::Frame(f) => got.extend(posted(&f)),
+            Got::Ping => {}
+            other => panic!("the socket ended after {} frames: {other:?}", got.len()),
+        }
+    }
+    assert_eq!(got, sent);
+}
+
+/// The timestamp of a posted message.
+fn posted(f: &ServerFrame) -> Option<u64> {
+    match f {
+        ServerFrame::Event(DurableEvent {
+            event: Event::MessagePosted { message },
+            ..
+        }) => Some(message.ts),
+        _ => None,
+    }
 }
 
 // ------------------------------------------------------- the notice arrives
