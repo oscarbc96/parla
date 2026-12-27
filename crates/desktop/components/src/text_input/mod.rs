@@ -227,6 +227,8 @@ pub struct TextInput {
     drag: Option<Point<Pixels>>,
     /// The host shows a popup that owns Down: the input leaves that key to it.
     intercept_down: bool,
+    /// The next paste gets a space after it (a search filter before a word).
+    pub(crate) space_after_paste: bool,
     /// Shown as bullets; copy, cut and IME reads of the value are refused.
     masked: bool,
     /// One line: newlines in pasted or committed text become spaces.
@@ -317,6 +319,7 @@ impl TextInput {
             selecting: false,
             drag: None,
             intercept_down: false,
+            space_after_paste: false,
             masked: false,
             single_line: false,
             aria_label: None,
@@ -662,6 +665,8 @@ impl TextInput {
         };
         self.buf.set_selection(moved(sel.anchor), moved(sel.head));
         self.history.strip(r);
+        let now = self.snapshot();
+        self.history.drop_unchanged(&now);
         self.vertical_x = None;
         self.upstream_at = None;
         self.last_typed = None;
@@ -1210,11 +1215,14 @@ impl TextInput {
             return;
         };
         if let Some(t) = item.text() {
-            let t = if self.single_line {
+            let mut t = if self.single_line {
                 self.one_line(t.trim())
             } else {
                 t.replace("\r\n", "\n").replace('\r', "\n")
             };
+            if std::mem::take(&mut self.space_after_paste) {
+                t.push(' ');
+            }
             self.replace_selection(&t, cx);
         }
     }

@@ -146,6 +146,12 @@ fn line_end(text: &str, i: usize) -> usize {
 }
 
 impl Styles {
+    /// The heap memory the ranges take.
+    pub(crate) fn bytes(&self) -> usize {
+        let ranges: usize = self.by_kind.iter().map(Vec::len).sum();
+        ranges * std::mem::size_of::<Range<usize>>() + std::mem::size_of_val(self.langs.as_slice())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.by_kind.iter().all(Vec::is_empty)
     }

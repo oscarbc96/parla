@@ -1,5 +1,5 @@
 //! Undo and redo for the text input: whole-text snapshots (composer text is small),
-//! typing runs coalesced into one step, at most [`CAP`] steps.
+//! typing runs coalesced into one step, at most [`CAP`] steps and [`MAX_BYTES`].
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -11,6 +11,10 @@ use crate::live_format::Styles;
 
 /// The most undo steps kept.
 pub const CAP: usize = 100;
+
+/// The most memory the undo steps hold, except that the newest one always stays:
+/// 1 MiB, some two hundred snapshots of a long (5 KB) message.
+pub const MAX_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -28,6 +32,14 @@ struct Step {
 }
 
 impl Step {
+    /// The memory the step holds.
+    fn bytes(&self) -> usize {
+        self.before.text.len()
+            + std::mem::size_of_val(self.before.spans.as_slice())
+            + self.before.styles.bytes()
+            + std::mem::size_of_val(self.after.as_slice())
+    }
+
     /// Takes `range` out of the recorded state; `false` when it held none of it.
     fn cut(&mut self, range: &Range<usize>) -> bool {
         let s = &mut self.before;
@@ -99,8 +111,9 @@ impl History {
             before,
             after: Vec::new(),
         });
-        if self.undo.len() > CAP {
-            self.undo.pop_front();
+        let mut bytes: usize = self.undo.iter().map(Step::bytes).sum();
+        while self.undo.len() > 1 && (self.undo.len() > CAP || bytes > MAX_BYTES) {
+            bytes -= self.undo.pop_front().map_or(0, |s| s.bytes());
         }
         self.redo.clear();
         self.run = typing;
@@ -133,8 +146,31 @@ impl History {
 
     /// Notes changes made to the text since the last step was recorded.
     pub fn edited(&mut self, splices: Vec<Splice>) {
-        if let Some(step) = self.undo.back_mut() {
-            step.after.extend(splices);
+        let Some(step) = self.undo.back_mut() else {
+            return;
+        };
+        for s in splices {
+            // Insertions that follow on are one, so a long typing run stays small.
+            match step.after.last_mut() {
+                Some(l) if l.old == 0 && s.old == 0 && s.at == l.at + l.new => l.new += s.new,
+                _ => step.after.push(s),
+            }
+        }
+    }
+
+    /// Drops the newest steps that would restore what `current` already shows,
+    /// so the next undo makes a visible change.
+    pub fn drop_unchanged(&mut self, current: &Snapshot) {
+        let shown = |s: &Step| {
+            let b = &s.before;
+            b.text == current.text && b.spans == current.spans && b.styles == current.styles
+        };
+        while self.undo.back().is_some_and(shown) {
+            let Some(step) = self.undo.pop_back() else {
+                break;
+            };
+            // Its changes still lead to the current text, for a later `strip`.
+            self.edited(step.after);
         }
     }
 

@@ -26,7 +26,7 @@ use themes::{ActiveTheme, parla_tokens};
 
 use crate::icon::{Icon, IconName};
 use crate::message_row::PreviewLine;
-use crate::search_pills::{Pill, PillText, next_pill};
+use crate::search_pills::{Pill, PillText, joins_next_word, next_pill};
 use crate::text_input::{
     Backspace, Copy as CopyText, Delete, Left, Paste, Right, TextInput, TextInputEvent,
 };
@@ -1145,10 +1145,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn note_paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        self.pasted = cx
+        let pasted = cx
             .read_from_clipboard()
             .and_then(|c| c.text())
-            .is_some_and(|t| !t.is_empty());
+            .unwrap_or_default();
+        self.pasted = !pasted.is_empty();
+        self.input.update(cx, |i, _| {
+            i.space_after_paste = joins_next_word(i.text(), i.selection().range(), &pasted);
+        });
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
