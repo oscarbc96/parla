@@ -4,13 +4,11 @@
 //! removes every row and blob after a grace period. Restoring within the
 //! grace period brings the memberships back.
 
-use parla_server_ext::Actor;
 use serde_json::{Value, json};
 
 use crate::db::{Connection, OptionalExtension, params};
 
 use super::account_controls::{OPERATOR, end_access_if_unplaced};
-use super::actions::{admin_action, only_ids};
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
 use super::sqlite::SqliteStorage;
@@ -169,14 +167,6 @@ fn purge_key(ws: &str) -> String {
     format!("{KIND_PURGE}:{ws}")
 }
 
-/// Records what the command line did to the workspace.
-fn record_operator(tx: &mut Tx, action: &str, ws: &str) -> Result<()> {
-    let target = ("workspace", ws);
-    let done = admin_action(action, Actor::Operator, Some(ws), target, &[]);
-    tx.record(only_ids(done))?;
-    Ok(())
-}
-
 /// The organisation owner, or the primary owner of the workspace; `None`
 /// (the command line) is the operator.
 fn may_manage(conn: &Connection, ws: &str, actor: Option<&str>) -> Result<bool> {
@@ -257,6 +247,8 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
         "UPDATE workspaces SET deleted_at = ?2, deleted_by = ?3 WHERE id = ?1",
         params![ws, i(tx.now), actor],
     )?;
+    let by = actor.unwrap_or(OPERATOR);
+    tx.record_admin("workspace.deleted", by, Some(ws), ("workspace", ws), &[])?;
     let purge_at = tx.now + GRACE_US;
     jobs::arm(
         tx.conn,
@@ -266,9 +258,6 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
         &purge_key(ws),
     )?;
     tx.job_armed.set(true);
-    if actor.is_none() {
-        record_operator(tx, "workspace.deleted", ws)?;
-    }
     // People left in no workspace lose their sessions and tokens, as after a
     // removal (bots keep their tokens: the workspace refuses them, and a
     // restore revives them).
@@ -279,7 +268,7 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
             .optional()?
             .unwrap_or(false);
         if !is_bot {
-            end_access_if_unplaced(tx, m, actor.unwrap_or(OPERATOR))?;
+            end_access_if_unplaced(tx, m, by)?;
         }
     }
     Ok(Deleted {
@@ -317,9 +306,8 @@ pub(crate) fn restore_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> R
         [ws],
     )?;
     jobs::disarm(tx.conn, &purge_key(ws))?;
-    if actor.is_none() {
-        record_operator(tx, "workspace.restored", ws)?;
-    }
+    let by = actor.unwrap_or(OPERATOR);
+    tx.record_admin("workspace.restored", by, Some(ws), ("workspace", ws), &[])?;
     Ok(())
 }
 
@@ -640,6 +628,10 @@ fn purge_step(tx: &mut Tx, ws: &str) -> Result<PurgeProgress> {
         .conn
         .execute("DELETE FROM workspaces WHERE id = ?1", [ws])?;
     b.take(job + workspace);
+    if workspace > 0 {
+        let target = ("workspace", ws);
+        tx.record_admin("workspace.purged", "system", Some(ws), target, &[])?;
+    }
     Ok(PurgeProgress {
         removed: b.removed,
         done: true,

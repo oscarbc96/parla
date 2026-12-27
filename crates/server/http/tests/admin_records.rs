@@ -85,20 +85,20 @@ impl<'a> Log<'a> {
     }
 
     /// Checks that `r` refused its request and waits for its record, if any.
-    async fn refused(&self, r: Resp) {
+    pub(crate) async fn refused(&self, r: Resp) {
         r.expect(403);
         self.settle().await;
     }
 
     /// Waits for the records written after their answer.
-    async fn settle(&self) {
+    pub(crate) async fn settle(&self) {
         let idle = tokio::time::timeout(WAIT, self.srv.state.refused.idle());
         idle.await.expect("the records of refusals are written");
     }
 
     /// `action outcome actor -> kind:target @workspace key=value ..`, one
     /// line per record since the last call.
-    fn lines(&mut self) -> Vec<String> {
+    pub(crate) fn lines(&mut self) -> Vec<String> {
         let records = self.records();
         records.iter().map(|r| self.line(r)).collect()
     }
@@ -239,6 +239,8 @@ async fn joining_leaving_and_removal_are_recorded() {
     let mut log = Log::open(&srv, &a);
     log.name(&labs.ws, "labs");
     let token = invite_token(&labs, json!({ "role": "member" })).await;
+    let invites = labs.wget("/admin/invites").await.expect(200).json();
+    log.name(invites["items"][0]["id"].as_str().unwrap(), "invite");
     b.post_json("/v1/invites/accept", &json!({ "token": token }))
         .await
         .expect(200);
@@ -250,7 +252,9 @@ async fn joining_leaving_and_removal_are_recorded() {
     assert_eq!(
         lines,
         [
+            "invite.created ok alice -> invite:invite @labs role=member",
             "member.joined ok bob -> member:bob @labs role=member",
+            "invite.accepted ok bob -> invite:invite @labs",
             "member.left ok bob -> member:bob @labs",
             "member.removed ok alice -> member:carol @ws",
         ]

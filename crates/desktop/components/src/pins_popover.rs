@@ -212,8 +212,8 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(themes::metrics::FONT_SIZE_LG)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_lg())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .child(title),
                     )
                     .child(

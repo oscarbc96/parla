@@ -1795,6 +1795,10 @@ impl Render for Stage {
                 }
                 let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
+                let header_height = session.read(cx).state().conversations.get(open).map_or(
+                    components::header::TOTAL_HEIGHT,
+                    components::header::total_height,
+                );
                 // The app tells the pill its header row's width too.
                 let pane_w =
                     window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
@@ -1997,10 +2001,7 @@ impl Render for Stage {
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()
-                                            .top(
-                                                components::header::TOTAL_HEIGHT
-                                                    + themes::metrics::SPACE_2,
-                                            )
+                                            .top(header_height + themes::metrics::SPACE_2)
                                             .right(px(12.0))
                                             .child(p)
                                             .into_any_element()

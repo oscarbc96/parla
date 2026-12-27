@@ -5,10 +5,14 @@ use parla_server_ext::{
     ActionCursor, ActionError, ActionPage, ActionRecord, Actor, NewAction, Outcome, Target,
 };
 
+use std::cell::RefCell;
+use std::net::IpAddr;
+
 use serde_json::Value;
 
 use crate::db::{Connection, Row, params};
 
+use super::account_controls::OPERATOR;
 use super::clock::new_id;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -20,6 +24,35 @@ const PAGE_MAX: u32 = 1000;
 const COLUMNS: &str = "seq, id, time, workspace, action, actor_kind, actor_id, target_kind, \
                        target_id, source_ip, device_id, outcome, ids_json, \
                        counts_json";
+
+/// Where a request came from, for the records of what it changes.
+#[derive(Clone, Default)]
+pub struct RecordSource {
+    pub device: Option<String>,
+    pub source_ip: Option<IpAddr>,
+}
+
+thread_local! {
+    static SOURCE: RefCell<RecordSource> = RefCell::default();
+}
+
+/// Runs `f` with `source` as the origin of the administrative records it
+/// writes on this thread.
+pub fn with_source<T>(source: RecordSource, f: impl FnOnce() -> T) -> T {
+    /// Puts the former origin back, also when `f` panics: the thread is reused.
+    struct Restore(RecordSource);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SOURCE.set(std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(SOURCE.replace(source));
+    f()
+}
+
+pub(crate) fn source() -> RecordSource {
+    SOURCE.with_borrow(Clone::clone)
+}
 
 impl Tx<'_> {
     /// Writes a record with this transaction: it commits or rolls back with
@@ -159,7 +192,8 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Writes the record of an administrative change by `actor`, a user id.
+    /// Writes the record of an administrative change by `actor`: a user id,
+    /// `system` or the operator.
     /// `target` is a kind and an id, `ids` further identifiers: names and
     /// ids only, never a value someone typed. An id in another form than the
     /// server's (an import may keep one) never stops the change: it is
@@ -172,8 +206,15 @@ impl Tx<'_> {
         target: (&str, &str),
         ids: &[(&str, &str)],
     ) -> Result<()> {
-        let actor = actor_of(self.conn, actor)?;
-        self.record(only_ids(admin_action(name, actor, ws, target, ids)))?;
+        let actor = match actor {
+            "system" => Actor::System,
+            a if a == OPERATOR => Actor::Operator,
+            a => actor_of(self.conn, a)?,
+        };
+        let mut a = admin_action(name, actor, ws, target, ids);
+        a.source_ip = self.source.source_ip;
+        a.device = self.source.device.clone();
+        self.record(only_ids(a))?;
         Ok(())
     }
 

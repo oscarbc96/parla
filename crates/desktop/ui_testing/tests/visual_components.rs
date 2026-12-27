@@ -676,6 +676,7 @@ plain_tests!(
     reactions,
     thread_open,
     thread_file_preview,
+    thread_file_rows,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,

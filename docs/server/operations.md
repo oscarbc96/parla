@@ -1256,10 +1256,22 @@ administrative changes, the actor is the person, or the app when it was a bot.
 | `member.role_changed` | A role in the workspace changes | `member` | `old_role`, `new_role` |
 | `workspace.ownership_transferred` | Another person becomes the primary owner | `member`, the new owner | |
 | `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
+| `member.guest_expiry_changed` | The end date of a guest is set, moved or removed | `member` | |
+| `member.guest_kind_changed` | A guest is limited to one conversation, or no longer | `member` | `old_kind`, `new_kind` (`single`, `multi`) |
+| `workspace.created` | A workspace is created | `workspace` | |
+| `workspace.deleted`, `workspace.restored` | It is deleted, or brought back within its grace period | `workspace` | |
+| `workspace.purged` | Its grace period is over and its data is gone (actor: the system) | `workspace` | |
+| `conversation.created` | A channel is created, public or private | `conversation` | `kind` (`channel`, `private`) |
+| `conversation.renamed` | Its name changes | `conversation` | |
+| `conversation.archived`, `conversation.unarchived` | It is archived or opened again | `conversation` | |
+| `conversation.converted` | A channel becomes private or public, or a group conversation a private channel | `conversation` | `old_kind`, `new_kind` |
+| `conversation.deleted` | It is deleted | `conversation` | `kind` |
+| `invite.created` | An invite link is made or an invite is mailed | `invite` | `role` |
+| `invite.resent`, `invite.revoked` | It is sent again with a new link, or withdrawn | `invite` | |
+| `invite.accepted` | A person joins with it | `invite` | |
+| `invite_request.approved`, `invite_request.denied` | A member's request to invite someone is decided | `invite_request` | `invite`, the one an approval made |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
-| `workspace.deleted`, `workspace.restored` | The command line deletes a workspace or brings it back | `workspace` | |
-| `invite.created` | The command line makes an invite | `invite` | `role` |
 | `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
 | `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
 
@@ -1269,14 +1281,33 @@ administrative changes, the actor is the person, or the app when it was a bot.
   change gives one record, stored with it. `list-users`, `test-mail` and a
   command that changes nothing give none, but each `rotate-key` gives one. An
   invite's link, token and address, and the keys, are never in a record.
+  `create-owner` also gives the `member.joined` of the new owner and, on a new
+  server, the `conversation.created` of the first channel; the actor of both is
+  that owner.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
-- These records carry no source address and no device.
+- The person who creates a channel becomes its first manager. That has no record
+  of its own: the actor of `conversation.created` is that manager. Starting a
+  direct or group conversation gives no record.
+- A channel a workflow creates has the owner of the workflow as its actor, and
+  neither an address nor a device: the workflow runs later, without a request.
+- The built-in commands `rename` and `archive` give the same records as the
+  settings of the channel, also when they are refused.
+- The first workspace of a server has no `workspace.created`: `setup.completed`
+  names it.
+- No record holds a name, an invite link, the email address of an invite or the
+  end date of a guest.
+- A record has the caller's device or token id and their full source address,
+  unless `actions.source_address` is off. A page opened without a token, such as
+  an invite link, gives no device; housekeeping gives neither. The address is
+  personal data: what is said of it [below](#sign-in-and-token-records) holds here
+  too.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: imports, and workspaces deleted or restored and invites made
-  through the API.
+- Not recorded yet: apps (creation, approval, installation, scopes, secrets,
+  requests for one and the access members grant them), bots and their tokens,
+  webhooks and event subscriptions; and imports.
 
 ### Retention runs
 
@@ -1306,7 +1337,8 @@ owner).
   said of it [below](#sign-in-and-token-records) holds here too.
 - The target and the conversation are named only when they exist in a workspace
   the caller is in, and their ids have the server's form. Otherwise the target
-  id is `unknown`; a workspace the caller is not in is left out too.
+  id is `unknown`; a workspace the caller is not in is left out too. What the
+  request would have created has no id yet, so its target is `unknown` as well.
 - A refused settings request gives one record. It names the setting when it asked
   to change one, and has the count `settings` when it asked for more. A request
   with more than 128 settings gives a record with neither.
@@ -1353,7 +1385,8 @@ owner).
 - `devices` counts the signed-in devices that ended, not browser sessions or
   tokens.
 - `account.created` has the `method` the person signs in with. By a method an
-  extension adds, it has no address; the `sign_in.completed` that follows does.
+  extension adds, neither it nor its `member.joined` has an address; the
+  `sign_in.completed` that follows does.
 - A passkey is never named: neither its id nor the name the person gave it.
 - A request that changed nothing gives none, such as signing out a device that
   was signed out already. A wrong current password or code gives none either;

@@ -25,7 +25,7 @@ pub fn expiring_banner(
         .py(metrics::SPACE_5)
         .bg(soft)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .child(
             components::icon::Icon::new(components::icon::IconName::Clock)
                 .size(metrics::ICON_SIZE_MD)
@@ -38,7 +38,11 @@ pub fn expiring_banner(
                 .flex()
                 .flex_wrap()
                 .gap_x(metrics::SPACE_2)
-                .child(div().font_weight(metrics::FONT_WEIGHT_BOLD).child(message))
+                .child(
+                    div()
+                        .font_weight(metrics::font_weight_bold())
+                        .child(message),
+                )
                 .child(detail),
         )
         .child(components::controls::on_activate_app(

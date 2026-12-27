@@ -197,6 +197,13 @@ pub(crate) fn decide(
             json!({ "id": id, "user": v }),
         )?;
     }
+    let name = if approve {
+        "invite_request.approved"
+    } else {
+        "invite_request.denied"
+    };
+    let invite: Vec<_> = invite_id.iter().map(|i| ("invite", *i)).collect();
+    tx.record_admin(name, actor, Some(ws), ("invite_request", id), &invite)?;
     get(tx.conn, ws, id)
 }
 

@@ -1595,8 +1595,20 @@ impl SqliteStorage {
 
     // ---- invites ----
 
-    pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
-        self.write(|t| insert_invite(t, n)).map(|c| c.value)
+    pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<Committed<InviteRow>> {
+        self.write(|t| {
+            let invite = insert_invite(t, n)?;
+            let target = ("invite", &*invite.id);
+            let ids = [("role", n.role)];
+            t.record_admin(
+                "invite.created",
+                n.created_by,
+                Some(n.workspace),
+                target,
+                &ids,
+            )?;
+            Ok(invite)
+        })
     }
 
     /// Operator: [`Self::create_invite`] from the command line, recorded.
@@ -1626,7 +1638,7 @@ impl SqliteStorage {
         })
     }
 
-    pub fn revoke_invite(&self, ws: &str, id: &str) -> Result<()> {
+    pub fn revoke_invite(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
         self.write(|t| {
             let n = t.conn.execute(
                 "UPDATE invites SET revoked = 1 WHERE id = ?1 AND workspace = ?2 AND revoked = 0",
@@ -1635,9 +1647,8 @@ impl SqliteStorage {
             if n == 0 {
                 return Err(StoreError::NotFound("invite".into()));
             }
-            Ok(())
+            t.record_admin("invite.revoked", actor, Some(ws), ("invite", id), &[])
         })
-        .map(|c| c.value)
     }
 
     /// The invite `id` of any workspace, whatever its state.
@@ -1658,7 +1669,12 @@ impl SqliteStorage {
     /// so repeated resends never grow it). Refused (`Conflict`) for a revoked,
     /// used-up or expired invite; a second resend within
     /// [`RESEND_COOLDOWN_S`] seconds answers [`Resent::Wait`].
-    pub fn resend_invite(&self, id: &str, token_hash: &str) -> Result<Resent> {
+    pub fn resend_invite(
+        &self,
+        id: &str,
+        actor: &str,
+        token_hash: &str,
+    ) -> Result<Committed<Resent>> {
         self.write(|t| {
             let inv = t
                 .conn
@@ -1697,13 +1713,14 @@ impl SqliteStorage {
                     i(lifetime)
                 ],
             )?;
+            let ws = Some(&*inv.workspace);
+            t.record_admin("invite.resent", actor, ws, ("invite", id), &[])?;
             Ok(Resent::Sent(Box::new(t.conn.query_row(
                 &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
                 [id],
                 invite_row,
             )?)))
         })
-        .map(|c| c.value)
     }
 
     /// The invite behind a token hash: `NotFound` when unknown, `Gone` when
@@ -1770,6 +1787,8 @@ impl SqliteStorage {
                 "UPDATE invites SET uses = uses + 1, used_by = ?2 WHERE id = ?1",
                 [&inv.id, &user.id],
             )?;
+            let ws = Some(&*inv.workspace);
+            t.record_admin("invite.accepted", &user.id, ws, ("invite", &inv.id), &[])?;
             Ok((user, inv.workspace))
         })
     }

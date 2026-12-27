@@ -404,8 +404,8 @@ pub fn share_picker(
         .child(
             div()
                 .flex_1()
-                .text_size(metrics::FONT_SIZE_LG)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_lg())
+                .font_weight(metrics::font_weight_semibold())
                 .child(title.clone()),
         )
         .child(
@@ -518,17 +518,17 @@ pub fn share_picker(
             .gap(metrics::SPACE_3)
             .min_w_0()
             .text_size(if tall {
-                metrics::FONT_SIZE_MD
+                metrics::font_size_md()
             } else {
-                metrics::FONT_SIZE_XS
+                metrics::font_size_xs()
             })
-            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .font_weight(metrics::font_weight_semibold())
             .child(div().min_w_0().truncate().child(name.clone()))
             .children(detail.map(|d| {
                 div()
                     .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_xs())
+                    .font_weight(metrics::font_weight_medium())
                     .text_color(tokens.text_subtle)
                     .child(d)
             }))
@@ -580,7 +580,7 @@ pub fn share_picker(
     let note = |text: String| {
         div()
             .py(metrics::SPACE_8)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(colors.text_muted)
             .child(text)
     };
@@ -648,13 +648,13 @@ pub fn share_picker(
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_sm())
+                            .font_weight(metrics::font_weight_semibold())
                             .child(label.clone()),
                     )
                     .children(hint.map(|h| {
                         div()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(colors.text_muted)
                             .child(h)
                     })),
@@ -741,7 +741,7 @@ pub fn share_picker(
                 .min_w_0()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(
                     Icon::new(IconName::Shield)
@@ -903,8 +903,8 @@ fn pill(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .child(text),
         )
         .children(on_change.map(|f| {
@@ -920,7 +920,7 @@ fn pill(
                 .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_0)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .rounded(metrics::RADIUS_FULL),
                 f,
             )
