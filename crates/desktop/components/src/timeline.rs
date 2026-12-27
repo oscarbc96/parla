@@ -3206,7 +3206,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let mut sample = |part| self.motion.run(key, part).map(|r| r.sample(window, cx));
         let enter = sample(RowPart::Enter).unwrap_or(1.0);
         let confirm = sample(RowPart::Confirm).unwrap_or(1.0);
-        let dimmed = crate::message_row::PENDING_OPACITY;
+        let dimmed = crate::message_row::row_opacity(&DeliveryState::Pending, false);
         let row = self.render_row(ix, window, cx);
         let row = div()
             .w_full()

@@ -560,14 +560,11 @@ impl RenderOnce for AvatarFace {
     }
 }
 
-/// The strength a pending row is drawn at (`opacity.dimmed`).
-pub const PENDING_OPACITY: f32 = 0.5;
-
 /// Strength of a row's colours: only a plain pending row is dimmed. A queued
 /// row stays at full strength so its "Queued" label keeps AA contrast.
 pub fn row_opacity(state: &DeliveryState, queued: bool) -> f32 {
     if *state == DeliveryState::Pending && !queued {
-        PENDING_OPACITY
+        0.5
     } else {
         1.0
     }
