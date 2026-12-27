@@ -187,6 +187,13 @@ root `Cargo.toml` pins `=9.0.0` and points `[patch.crates-io]` at it, and
 Renovate leaves it alone. Bump it by hand as `third_party/notify/README.md`
 describes.
 
+## Vendored gpui-base
+
+`gpui-base` 1.0.0 lives in `third_party/gpui-base` with one patch (`ashpd` 0.14
+instead of 0.13, so the lockfile holds no zbus with RUSTSEC-2026-0724); the root
+`Cargo.toml` pins `=1.0.0` and points `[patch.crates-io]` at it. The copy goes
+away with the next GPUI Fast bump: `third_party/gpui-base/README.md` says how.
+
 ## Browser app (preview)
 
 `apps/web` is the browser app (GPUI on wasm32), served by Parla Server at
