@@ -1073,7 +1073,8 @@ async fn spanish_cuts_nothing_while_connecting(cx: &mut TestAppContext) {
     sweep(cx, Shown::Connecting, "es");
 }
 
-/// All unreads' own actions are whole at every width, with a call running.
+/// All unreads' own actions are whole at every width, with a call running or
+/// not. A tight row may turn "Open channel" into its arrow, never cut it.
 fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) {
     use components::AggregateKind;
     use themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
@@ -1104,6 +1105,7 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) 
         "aggregate-mark-all",
         "aggregate-mark-read-0",
         "aggregate-open-channel-0",
+        "aggregate-name-0",
     ];
     let at = |width: i32, vcx: &mut VisualTestContext| {
         vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
@@ -1119,10 +1121,14 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) 
     for width in (800..=1500).step_by(10) {
         for ((id, whole), now) in ids.iter().zip(&whole).zip(at(width, vcx)) {
             let Some(whole) = whole else { continue };
+            let arrow = |b: &gpui::Bounds<gpui::Pixels>| {
+                *id == "aggregate-open-channel-0"
+                    && b.size.width == themes::metrics::LAYOUT_ICON_BUTTON_SM
+            };
             match now {
                 Some(b)
                     if b.right() <= gpui::px(width as f32)
-                        && b.size.width + gpui::px(0.5) >= whole.size.width => {}
+                        && (arrow(&b) || b.size.width + gpui::px(0.5) >= whole.size.width) => {}
                 b => bad.push(format!("{id} at {width}: {b:?} of {:?}", whole.size.width)),
             }
         }
