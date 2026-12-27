@@ -10,7 +10,6 @@ use domain::{ConversationId, FileId, FileRef, Message, MessageId, RemoteUrl};
 use gpui::{
     App, Context, Entity, FocusHandle, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
-use i18n::Translate as _;
 use jiff::tz::TimeZone;
 use settings::{Clock, InlineImages};
 

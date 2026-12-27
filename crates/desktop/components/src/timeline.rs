@@ -22,7 +22,6 @@ use themes::parla_tokens;
 use crate::broadcast_context::BroadcastCache;
 use crate::clip::ClipController;
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
-use crate::icon::IconName;
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
@@ -3264,6 +3263,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     }
                 }),
             );
+        // All that reads the session comes before the file cards, which need the
+        // view mutably.
+        let row_key = rcx.id;
+        // Read while `m` is still borrowed from the session. Kept between
+        // frames: a redraw builds no label, name or relative time again.
+        let summary = if session.capabilities().threads {
+            self.summaries
+                .get_or_build(m, |u| session.member(u), crate::now_secs(cx), &l)
+        } else {
+            None
+        };
+        let pills = has_reactions.then(|| self.reaction_pills_of(m, cx));
         if !msg_files.is_empty() {
             let cards = div()
                 .pl(crate::message_row::body_indent())
@@ -3279,7 +3290,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     id: &id_for_pills,
                     files: &msg_files,
                     ix,
-                    row_key: rcx.id,
+                    row_key,
                     delivered,
                 },
                 window,
@@ -3342,7 +3353,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 let chip = div()
                     .id((
                         "timeline-remind-preset",
-                        rcx.id.wrapping_mul(8).wrapping_add(i),
+                        row_key.wrapping_mul(8).wrapping_add(i),
                     ))
                     .debug_selector(move || format!("message-remind-preset-{i}"))
                     .px(themes::metrics::SPACE_4)
@@ -3384,16 +3395,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             );
             el = el.child(strip);
         }
-        // Read while `m` is still borrowed from the session. Kept between
-        // frames: a redraw builds no label, name or relative time again.
-        let summary = if session.capabilities().threads {
-            self.summaries
-                .get_or_build(m, |u| session.member(u), crate::now_secs(cx), &l)
-        } else {
-            None
-        };
-        if has_reactions {
-            let pills = self.reaction_pills_of(m, cx);
+        if let Some(pills) = pills {
             el = el.child(pills_row(
                 ix,
                 &id_for_pills,
