@@ -796,6 +796,58 @@ async fn a_live_policy_change_says_what_the_calls_do_without_the_scope() {
     assert_eq!(scoped(policies), [""; 0], "replayed, without the scope");
 }
 
+/// Inviting and managing the workspace: a token also needs the `admin` scope,
+/// a browser session is told what the role allows.
+const BY_TOKEN: [&str; 2] = ["invite_workspace", "manage_workspace"];
+
+fn by_token(p: &Policies) -> Vec<&'static str> {
+    BY_TOKEN.into_iter().filter(|k| p.can(k)).collect()
+}
+
+#[tokio::test]
+async fn a_token_without_the_scope_is_not_told_it_may_invite_or_manage() {
+    let k = Cast::new().await;
+    assert_eq!(by_token(&k.pat.bootstrap().await.policies), [""; 0]);
+    assert_eq!(by_token(&k.chat.bootstrap().await.policies), BY_TOKEN);
+    assert_eq!(by_token(&k.a.bootstrap().await.policies), BY_TOKEN);
+    let (admin_pat, _) = pat_client(&k.srv, &k.a, &["admin"]).await;
+    assert_eq!(by_token(&admin_pat.bootstrap().await.policies), BY_TOKEN);
+    // Nor a member's token where members may invite: the call refuses it too.
+    k.a.set_perm("invite_workspace", "members").await;
+    let (bob_pat, _) = pat_client(&k.srv, &k.b, &protocol::scopes::NAMED).await;
+    assert_eq!(by_token(&bob_pat.bootstrap().await.policies), [""; 0]);
+    assert_eq!(
+        by_token(&k.b.bootstrap().await.policies),
+        ["invite_workspace"]
+    );
+}
+
+#[tokio::test]
+async fn a_live_policy_change_tells_a_token_and_a_browser_apart() {
+    let k = Cast::new().await;
+    let start = k.a.bootstrap().await.seq;
+    let (mut token, mut browser) = (k.pat.live().await, k.chat.live().await);
+    k.a.set_perm("create_webhooks", "admins").await;
+    let changed = |e: &[protocol::DurableEvent]| has(e, "policies_changed");
+    for (who, socket, want) in [
+        ("token", &mut token, &[][..]),
+        ("browser", &mut browser, &BY_TOKEN[..]),
+    ] {
+        let seen = collect_events(socket, changed).await;
+        let Event::PoliciesChanged { policies } = of(&seen, "policies_changed")[0] else {
+            unreachable!()
+        };
+        assert_eq!(by_token(policies), want, "live, {who}");
+    }
+    let mut again = k.pat.events(Some(start), None).await;
+    again.hello().await;
+    let seen = collect_events(&mut again, changed).await;
+    let Event::PoliciesChanged { policies } = of(&seen, "policies_changed")[0] else {
+        unreachable!()
+    };
+    assert_eq!(by_token(policies), [""; 0], "replayed, token");
+}
+
 // ---------------------------------------------------------------- moderation needs the role alone
 
 #[tokio::test]
