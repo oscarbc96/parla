@@ -41,7 +41,8 @@ use store::{MemoryStore, Store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::composer::{
-    self, Composer, ComposerRequest, ComposerState, ComposerView, SendOutcome, draft_key,
+    self, Composer, ComposerRequest, ComposerState, ComposerView, DraftOwner, SendOutcome,
+    draft_key,
 };
 use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::sidebar::{self, SidebarRequest, SidebarView};
@@ -577,6 +578,7 @@ struct Run {
     shared: Arc<Shared>,
     cmds: UnboundedReceiver<SessionCmd>,
     state: SharedState,
+    composer: Arc<Composer>,
     timeout: Duration,
     debounce: Duration,
     last: Arc<LastOpened>,
@@ -612,16 +614,16 @@ fn close_drafts(composer: &Composer, state: &Mutex<WorkspaceState>) {
     composer.flush_all();
     let unsent = {
         let mut st = locked(state);
-        if st.session != SessionState::Expired {
-            return;
-        }
-        let unsent = st.outbox().to_vec();
+        let unsent = match st.session {
+            SessionState::Expired => st.outbox().to_vec(),
+            _ => Vec::new(),
+        };
         for item in &unsent {
             reduce(&mut st, Input::Discard(item.id.clone()));
         }
         unsent
     };
-    composer.restore(&unsent);
+    composer.close(&unsent);
 }
 
 /// Forgets the origin of `key` when `gate`'s session is the one that set it.
@@ -680,6 +682,9 @@ pub struct Workspaces {
     /// What the sessions keep between opens (the drafts). In memory for now;
     /// the persistent store replaces it here.
     store: Arc<dyn Store>,
+    /// Who the drafts of each workspace belong to (one entry per workspace
+    /// opened).
+    draft_owners: Mutex<HashMap<WorkspaceKey, DraftOwner>>,
 }
 
 impl Workspaces {
@@ -742,6 +747,7 @@ impl Workspaces {
             last: Arc::new(LastOpened::new(state_dir)),
             settings,
             store: Arc::new(MemoryStore::default()),
+            draft_owners: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -900,7 +906,18 @@ impl Workspaces {
             message_pending: Arc::new(Mutex::new(None)),
         });
         let seen = sidebar_settings(self.settings.as_ref(), &parsed);
+        let owner = locked(&self.draft_owners)
+            .entry(parsed.clone())
+            .or_default()
+            .clone();
+        let composer = Arc::new(Composer::new(
+            self.store.clone(),
+            parsed.clone(),
+            encoder,
+            owner,
+        ));
         let run = Box::new(Run {
+            composer: composer.clone(),
             settings: self.settings.clone(),
             seen,
             factory,
@@ -919,7 +936,6 @@ impl Workspaces {
         });
         // The old entry is released before it is cancelled: cancelling waits
         // for a callback in flight, which may call back into `open`.
-        let composer = Arc::new(Composer::new(self.store.clone(), parsed.clone(), encoder));
         let old = locked(&self.current).insert(
             key.clone(),
             (
@@ -2757,6 +2773,7 @@ async fn run_session(mut r: Run) {
                             // A bootstrap that answers is a session that works.
                             st.session = SessionState::Valid;
                         }
+                        r.composer.claim(&started.boot.self_user);
                         apply(&r.state, Input::Bootstrapped(started.boot), &mut kinds, &mut drv);
                         watch_people(&r.state, &provider, &visible, focus.as_ref(), &mut kinds, &mut drv);
                         if ready {
