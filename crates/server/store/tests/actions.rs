@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use parla_server_ext::{ActionCursor, ActionError, Actor, NewAction};
 use pg::TempDb;
+use server_store::crypt::{MasterKeyProvider, SecretKey};
 use server_store::*;
 use test_support::pg;
 
@@ -30,6 +31,16 @@ impl Db {
             Some(db) => SqliteStorage::open_pg(&db.cfg, opts).expect("open pg"),
             None => SqliteStorage::open(self._dir.path().join("org.db"), opts).expect("open"),
         }
+    }
+
+    /// The data keys of this database.
+    pub(crate) fn keys(&self, master: &SecretKey, previous: &[SecretKey]) -> MasterKeyProvider {
+        let (master, previous) = (master.clone(), previous.to_vec());
+        match &self.pg {
+            Some(db) => MasterKeyProvider::open_pg(db.cfg.clone(), master, previous),
+            None => MasterKeyProvider::open(self._dir.path().join("org.db"), master, previous),
+        }
+        .expect("open the data keys")
     }
 }
 

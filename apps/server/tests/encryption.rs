@@ -653,10 +653,12 @@ async fn rotating_the_master_key_rewraps_keys_and_rewrites_no_content() {
     assert_eq!(p.status().unwrap().under_previous_master, 1);
     let seen = crypt::inspect(&d.path().join("org.db"), &key(&b), &[key(&a)]).unwrap();
     assert_eq!(seen.under_previous_master, 1);
-    assert_eq!(p.rewrap().unwrap(), 1);
-    assert_eq!(p.rewrap().unwrap(), 0, "nothing left to re-wrap");
+    let db = SqliteStorage::open(d.path().join("org.db"), OpenOptions::default()).unwrap();
+    let rotate = || db.operator_rotate_keys(&p, false).unwrap();
+    assert_eq!(rotate(), (1, None));
+    assert_eq!(rotate(), (0, None), "nothing left to re-wrap");
     assert_eq!(p.status().unwrap().under_previous_master, 0);
-    drop(p);
+    drop((db, p));
 
     // Now the old key is not needed, and is no longer enough.
     assert!(MasterKeyProvider::open(d.path().join("org.db"), key(&a), vec![]).is_err());

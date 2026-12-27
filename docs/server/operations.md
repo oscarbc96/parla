@@ -213,8 +213,8 @@ A load balancer that drains a process works with the server's close code
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
 and in-flight requests, and the action records of requests just refused, get
-`server.drain_seconds` to finish. The exit status
-is 0 after a clean stop.
+`server.drain_seconds` to finish. Records still waiting then are lost, with one
+warning that has their number. The exit status is 0 after a clean stop.
 
 ## Monitoring
 
@@ -1220,18 +1220,40 @@ adds its own, under `ext.<name>.`.
 | `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+| `workspace.deleted`, `workspace.restored` | The command line deletes a workspace or brings it back | `workspace` | |
+| `invite.created` | The command line makes an invite | `invite` | `role` |
+| `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
+| `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
 
 - The actor is the person who asked, or the app when it was a bot. A record of a
   deactivation has no workspace when it was done for the whole organisation.
+- For a change made with `parla-server admin` the actor is the operator. Each
+  change gives one record, stored with it. `list-users`, `test-mail` and a
+  command that changes nothing give none, but each `rotate-key` gives one. An
+  invite's link, token and address, and the keys, are never in a record.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
 - These records carry no source address and no device.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: imports, administrative changes made with the command line (a
-  person it adds to a workspace does give `member.joined`), and deleting and
-  restoring a workspace.
+- Not recorded yet: imports, and workspaces deleted or restored and invites made
+  through the API.
+
+### Retention runs
+
+The hourly retention job leaves `retention.applied` records when it removed
+something, and none when it did not. The actor is the system.
+
+- One record for each conversation, with how many `messages` and old document
+  `revisions` were removed from it.
+- One record for each workspace with how many `files` were removed. A file can be
+  in several conversations, so it is counted once, for the workspace.
+- They hold numbers only: no text, name or file name. A message its author had
+  already deleted is not counted.
+- They are written at the end of the run, one for each target however much there
+  was to remove. If the server stops during a run, what was removed until then is
+  counted in the record of the next run.
 
 ### Refused requests
 
@@ -1259,7 +1281,9 @@ owner).
   appear a moment later. If that fails, the server logs a warning. At most four
   are under way at once: a refusal over that gives no record, and one warning
   says how many (`count`). A shutdown waits for those under way, within
-  `server.drain_seconds`.
+  `server.drain_seconds`. Those still waiting when it ends are lost, and one
+  warning says how many (`count`).
+- A client that disconnects before it gets its `403` may leave no record.
 - The `write` rate limit bounds how many a caller can cause, and trimming removes
   them like any other record.
 
@@ -1296,8 +1320,8 @@ owner).
 - A request that changed nothing gives none, such as signing out a device that
   was signed out already. A wrong current password or code gives none either;
   the security log has it.
-- Not recorded yet: asking for a reset link, a new email address itself (its
-  sign-outs are), and accounts the command line makes other than owners.
+- Not recorded yet: asking for a reset link, and a new email address itself (its
+  sign-outs are).
 - The record commits with the change. An id in another form than the server's
   becomes `unknown`, and never stops the change.
 

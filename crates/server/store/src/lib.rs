@@ -102,6 +102,7 @@ mod public_links;
 mod push;
 mod reactions;
 mod refused;
+mod retention_records;
 mod sealed;
 mod search;
 mod seed;

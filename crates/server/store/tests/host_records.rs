@@ -3,6 +3,7 @@
 //! change, by the operator, in the transaction of the change.
 
 use parla_server_ext::{ActionRecord, Actor, Outcome};
+use server_store::crypt::SecretKey;
 use server_store::*;
 use test_support::new_user;
 
@@ -139,5 +140,68 @@ fn deleting_and_restoring_a_workspace_on_the_host_is_recorded() {
             w.recorded(|s| drop(s.restore_workspace(&w.labs, None).unwrap())),
             ["workspace.restored workspace:labs @labs"]
         );
+    }
+}
+
+#[test]
+fn an_invite_made_on_the_host_is_recorded_without_its_address_or_token() {
+    for db in backends() {
+        let w = World::new(&db);
+        let boss = w.s.find_user_by_login("boss").unwrap().unwrap().id;
+        let token_hash = "f".repeat(64);
+        let new = NewInvite {
+            workspace: &w.ws,
+            email: Some("guest@example.org"),
+            role: "guest",
+            token_hash: &token_hash,
+            expires: 1 << 60,
+            max_uses: 1,
+            created_by: &boss,
+            ..NewInvite::default()
+        };
+        w.unrecorded(|s| s.operator_create_invite(&new));
+        assert!(w.s.list_invites(&w.ws).unwrap().is_empty());
+        assert_eq!(
+            w.recorded(|s| drop(s.operator_create_invite(&new).unwrap())),
+            ["invite.created invite:inv @main role=guest"]
+        );
+        let all = format!("{:?}", w.all());
+        assert!(!all.contains("example.org") && !all.contains(&token_hash));
+    }
+}
+
+#[test]
+fn a_key_rotation_is_one_record_with_its_change() {
+    for db in backends() {
+        let w = World::new(&db);
+        let key = || SecretKey::parse(&SecretKey::generate()).unwrap();
+        let (old, new) = (key(), key());
+        drop(db.keys(&old, &[]));
+        let keys = db.keys(&new, &[old]);
+        let state = || {
+            let st = keys.status().unwrap();
+            (st.generations, st.under_previous_master)
+        };
+        w.unrecorded(|s| s.operator_rotate_keys(&keys, true));
+        assert_eq!(state(), (1, 1));
+        let rotate = |new_data_key: bool, expected: (usize, Option<u32>)| {
+            w.recorded(|s| {
+                let done = s.operator_rotate_keys(&keys, new_data_key).unwrap();
+                assert_eq!(done, expected);
+            })
+        };
+        assert_eq!(
+            rotate(true, (1, Some(2))),
+            ["encryption.key_rotated org:o new_data_keys=1 rewrapped=1"]
+        );
+        assert_eq!(state(), (2, 0));
+        assert_eq!(
+            rotate(false, (0, None)),
+            ["encryption.key_rotated org:o rewrapped=0"]
+        );
+        // Opened again with the new key alone, the records are still there.
+        assert_eq!(db.keys(&new, &[]).status().unwrap().generations, 2);
+        let last = db.open(true).read_actions(None, 1000).unwrap().records;
+        assert_eq!(last.len(), w.all().len());
     }
 }

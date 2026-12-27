@@ -117,7 +117,10 @@ pub async fn serve_with_shutdown(
     };
     let r = tokio::select! {
         r = served => r,
-        () = deadline_passed => Ok(()),
+        () = deadline_passed => {
+            drained.refused.abandon(&drained.ops.log);
+            Ok(())
+        }
     };
     // A reading that was still going when the server stopped was cut short by
     // the shutdown, not by its file: its marker must not count as a strike.

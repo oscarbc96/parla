@@ -13,9 +13,10 @@ use parla_server_ext::{Actor, NewAction};
 use protocol::Id;
 
 use super::account_records::{self, AccountCaller};
+use super::actions::{admin_action, only_ids};
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
-use super::ops::{self, i, u};
+use super::ops::{self, Tx, i, u};
 use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Committed, NewUser, User};
@@ -398,6 +399,46 @@ fn record_sign_up(
 fn by_operator(action: &str, user: &str) -> NewAction {
     let id = sign_in_records::known(user);
     NewAction::new(action, Actor::Operator, "account", id)
+}
+
+fn insert_invite(t: &mut Tx, n: &NewInvite<'_>) -> Result<InviteRow> {
+    ops::workspace_info(t.conn, n.workspace)?;
+    check_invite_conversations(t, n)?;
+    let id = new_id("inv_");
+    let email = n
+        .email
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty());
+    t.conn.execute(
+        "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
+                              uses, revoked, created_by, created, conversations_json,
+                              guest_kind, message, guest_expires)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            id,
+            n.workspace,
+            email,
+            n.role,
+            n.token_hash,
+            i(n.expires),
+            n.max_uses,
+            n.created_by,
+            i(t.now),
+            serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
+            if n.guest_kind == "single" {
+                "single"
+            } else {
+                "multi"
+            },
+            n.message.filter(|m| !m.is_empty()),
+            n.guest_expires.map(i)
+        ],
+    )?;
+    Ok(t.conn.query_row(
+        &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
+        [&id],
+        invite_row,
+    )?)
 }
 
 /// The conversations an invite names: each must exist, be a channel or a
@@ -1555,44 +1596,21 @@ impl SqliteStorage {
     // ---- invites ----
 
     pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
+        self.write(|t| insert_invite(t, n)).map(|c| c.value)
+    }
+
+    /// Operator: [`Self::create_invite`] from the command line, recorded.
+    pub fn operator_create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
         self.write(|t| {
-            ops::workspace_info(t.conn, n.workspace)?;
-            check_invite_conversations(t, n)?;
-            let id = new_id("inv_");
-            let email = n
-                .email
-                .map(|e| e.trim().to_lowercase())
-                .filter(|e| !e.is_empty());
-            t.conn.execute(
-                "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
-                                      uses, revoked, created_by, created, conversations_json,
-                                      guest_kind, message, guest_expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    id,
-                    n.workspace,
-                    email,
-                    n.role,
-                    n.token_hash,
-                    i(n.expires),
-                    n.max_uses,
-                    n.created_by,
-                    i(t.now),
-                    serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
-                    if n.guest_kind == "single" {
-                        "single"
-                    } else {
-                        "multi"
-                    },
-                    n.message.filter(|m| !m.is_empty()),
-                    n.guest_expires.map(i)
-                ],
-            )?;
-            Ok(t.conn.query_row(
-                &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
-                [&id],
-                invite_row,
-            )?)
+            let invite = insert_invite(t, n)?;
+            t.record(only_ids(admin_action(
+                "invite.created",
+                Actor::Operator,
+                Some(n.workspace),
+                ("invite", &invite.id),
+                &[("role", n.role)],
+            )))?;
+            Ok(invite)
         })
         .map(|c| c.value)
     }
