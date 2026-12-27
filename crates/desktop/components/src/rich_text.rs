@@ -708,7 +708,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
                 ranges.push(s.range.clone());
                 targets.push(Target::User(u.clone()));
             }
-            Some(Role::Group { id, .. }) => {
+            Some(Role::Group { id, .. }) if cx.source.opens_user_groups() => {
                 ranges.push(s.range.clone());
                 targets.push(Target::Group(id.clone()));
             }

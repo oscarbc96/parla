@@ -626,6 +626,9 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     rows: Vec<SidebarRow>,
     /// The workspace on screen, shown at the top when set.
     workspace_name: Option<SharedString>,
+    /// What the host has a menu for: the workspace name and a row.
+    workspace_menu: bool,
+    row_menu: bool,
     /// The "Scheduled" entry's count, or `None` when it is hidden.
     entry: Option<usize>,
     /// The "Reminders" entry's count, or `None` when it is hidden.
@@ -885,6 +888,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             texts: Vec::new(),
             badges: Vec::new(),
             hovered_section: None,
+            workspace_menu: true,
+            row_menu: true,
             section_focus: SidebarSection::ALL
                 .iter()
                 .map(|s| (*s, cx.focus_handle().tab_stop(true)))
@@ -1265,6 +1270,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // Read here, never in `render`: a read while rendering would repaint the
         // sidebar on every session notification.
         let workspace_name = self.session.read(cx).workspace_name(cx);
+        // What a host has does not change while it runs.
+        self.workspace_menu = self.session.read(cx).workspace_menu();
+        self.row_menu = self.session.read(cx).row_menu();
         let entry = self.session.read(cx).scheduled_entry();
         let reminders = self.session.read(cx).reminders_entry();
         let threads = self.session.read(cx).threads_entry();
@@ -2163,15 +2171,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         this.cursor_section = None;
                         this.session.update(cx, |s, cx| s.open(id.clone(), cx));
                     }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
-                            cx.emit(SidebarEvent::ContextMenu {
-                                conversation: menu_id.clone(),
-                                position: ev.position,
-                            });
-                        }),
-                    )
+                    .when(self.row_menu, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
+                                cx.emit(SidebarEvent::ContextMenu {
+                                    conversation: menu_id.clone(),
+                                    position: ev.position,
+                                });
+                            }),
+                        )
+                    })
                     .into_any_element()
                 }
             })
@@ -2209,23 +2219,25 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .gap(themes::metrics::SPACE_4)
                 .border_b_1()
                 .border_color(tokens.sidebar_border)
-                .child(
-                    // The name opens the workspace menu.
+                .child({
+                    let menu = self.workspace_menu;
+                    // The name opens the workspace menu, where the host has one.
                     div()
                         .id("sidebar-workspace-name")
                         .debug_selector(|| "sidebar-workspace-name".to_string())
                         .when(a11y, |d| {
-                            d.role(gpui::Role::Button).aria_label(name.clone())
+                            d.role(if menu {
+                                gpui::Role::Button
+                            } else {
+                                gpui::Role::Heading
+                            })
+                            .aria_label(name.clone())
                         })
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
-                        .cursor_pointer()
-                        .tab_stop(true)
-                        .focusable()
-                        .focus_visible(crate::controls::focus_style(&colors))
                         .text_size(themes::metrics::FONT_SIZE_XL)
                         .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                         .text_color(tokens.sidebar_text_strong)
@@ -2237,17 +2249,23 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                 .text_ellipsis()
                                 .child(name),
                         )
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::ChevDown)
-                                .size(themes::metrics::ICON_SIZE_MD)
-                                .color(tokens.sidebar_muted),
-                        )
-                        .on_click(cx.listener(|_, ev: &gpui::ClickEvent, _, cx| {
-                            cx.emit(SidebarEvent::WorkspaceMenu {
-                                position: ev.position(),
-                            });
-                        })),
-                )
+                        .when(menu, |d| {
+                            d.cursor_pointer()
+                                .tab_stop(true)
+                                .focusable()
+                                .focus_visible(crate::controls::focus_style(&colors))
+                                .child(
+                                    crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                                        .size(themes::metrics::ICON_SIZE_MD)
+                                        .color(tokens.sidebar_muted),
+                                )
+                                .on_click(cx.listener(|_, ev: &gpui::ClickEvent, _, cx| {
+                                    cx.emit(SidebarEvent::WorkspaceMenu {
+                                        position: ev.position(),
+                                    });
+                                }))
+                        })
+                })
                 .when(self.organising, |d| {
                     let done: SharedString = t!(cx, "sidebar-done").into_owned().into();
                     // On the sidebar ground like New message (an accent fill

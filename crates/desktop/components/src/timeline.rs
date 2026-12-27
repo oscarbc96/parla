@@ -2571,6 +2571,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             is_own(&m, s.self_user()),
             s.web_url(id).is_some(),
         );
+        if !s.can_open_window() {
+            out.retain(|a| *a != MessageAction::OpenInNewWindow);
+        }
         if s.can_remind() && !out.is_empty() {
             // After Save for later, as in the board's menu.
             let at = out
