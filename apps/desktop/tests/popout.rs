@@ -1655,3 +1655,195 @@ async fn a_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppC
         assert!(s.state().conversations.contains_key(&cid("C2")));
     });
 }
+
+type Popout = gpui::WindowHandle<parla::popout::PopoutView>;
+
+fn open_popout(cx: &mut TestAppContext, target: &PopOutTarget) -> Popout {
+    cx.update(|cx| parla::popout::open(target.clone(), cx));
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(target, cx).is_some())
+    });
+    cx.update(|cx| parla::popout::find(target, cx).unwrap())
+}
+
+#[gpui::test]
+async fn popouts_of_a_dropped_channel_close_and_are_not_restored(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let other = PopOutTarget::conversation(ws.clone(), cid("C1"));
+    let gone = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    let root = domain::MessageTs("1.000000".into());
+    let gone_thread = PopOutTarget::thread(ws.clone(), cid("C2"), root);
+    let path = window_state::path_in(&e.data);
+    let saved: Vec<SavedWindow> = [&other, &gone, &gone_thread]
+        .into_iter()
+        .map(|target| SavedWindow {
+            target: target.clone(),
+            bounds: None,
+        })
+        .collect();
+    window_state::save(&path, &saved).unwrap();
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 3);
+    settle_until(cx, |cx| {
+        cx.update(|cx| {
+            saved
+                .iter()
+                .all(|s| parla::popout::find(&s.target, cx).is_some())
+        })
+    });
+    let kept = cx.update(|cx| parla::popout::find(&other, cx).unwrap());
+    cx.update(|cx| kept.update(cx, |_, window, _| window.activate_window()))
+        .unwrap();
+    cx.run_until_parked();
+
+    e.providers[0].release();
+    settle_until(cx, |cx| {
+        cx.update(|cx| {
+            parla::popout::find(&gone, cx).is_none()
+                && parla::popout::find(&gone_thread, cx).is_none()
+        })
+    });
+    settle(cx);
+    assert!(cx.update(|cx| parla::popout::find(&other, cx).is_some()));
+    assert_eq!(
+        cx.update(|cx| cx.active_window().map(|w| w.window_id())),
+        Some(kept.window_id()),
+        "focus stays where it was"
+    );
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    let left: Vec<_> = window_state::load(&path)
+        .into_iter()
+        .map(|w| w.target)
+        .collect();
+    assert_eq!(left, vec![other]);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(!s.state().conversations.contains_key(&cid("C2")));
+    });
+}
+
+/// `prepare` puts something of the user's in a pop-out of the channel under
+/// check; the provider then says the channel is gone.
+fn assert_popout_with_work_stays(
+    cx: &mut TestAppContext,
+    thread: bool,
+    prepare: impl FnOnce(&mut TestAppContext, &Env, Popout),
+) -> (Popout, gpui::Entity<Workspaces>) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let target = if thread {
+        let root = domain::MessageTs("1.000000".into());
+        PopOutTarget::thread(ws.clone(), cid("C2"), root)
+    } else {
+        PopOutTarget::conversation(ws.clone(), cid("C2"))
+    };
+    let path = window_state::path_in(&e.data);
+    let saved = SavedWindow {
+        target: target.clone(),
+        bounds: None,
+    };
+    window_state::save(&path, &[saved]).unwrap();
+    assert_eq!(cx.update(|cx| parla::popout::restore(&path, cx)), 1);
+    settle_until(cx, |cx| {
+        cx.update(|cx| parla::popout::find(&target, cx).is_some())
+    });
+    let handle = cx.update(|cx| parla::popout::find(&target, cx).unwrap());
+    prepare(cx, &e, handle);
+    e.providers[0].release();
+    settle(cx);
+    settle(cx);
+    assert!(cx.update(|cx| parla::popout::find(&target, cx).is_some()));
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
+    (handle, w)
+}
+
+fn composer_of(
+    v: &parla::popout::PopoutView,
+    cx: &gpui::App,
+) -> gpui::Entity<components::Composer<parla::session::WorkspaceSession>> {
+    v.composer()
+        .unwrap_or_else(|| v.thread_panel().unwrap().read(cx).composer().clone())
+}
+
+fn type_text(cx: &mut TestAppContext, handle: Popout) {
+    cx.update(|cx| {
+        handle.update(cx, |v, _, cx| {
+            composer_of(v, cx).update(cx, |c, cx| c.set_text("wip".into(), cx));
+        })
+    })
+    .unwrap();
+}
+
+fn text_in(cx: &mut TestAppContext, handle: Popout) -> String {
+    cx.update(|cx| {
+        handle.update(cx, |v, _, cx| {
+            composer_of(v, cx).read(cx).composed(cx).text.to_string()
+        })
+    })
+    .unwrap()
+}
+
+#[gpui::test]
+async fn a_popout_with_typed_text_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| type_text(cx, h));
+    assert_eq!(text_in(cx, handle), "wip");
+}
+
+#[gpui::test]
+async fn a_thread_popout_with_typed_text_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, true, |cx, _, h| type_text(cx, h));
+    assert_eq!(text_in(cx, handle), "wip");
+}
+
+#[gpui::test]
+async fn a_popout_with_an_edit_in_progress_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                let id = domain::MessageId {
+                    conversation: cid("C2"),
+                    ts: domain::MessageTs("1.000000".into()),
+                };
+                composer_of(v, cx).update(cx, |c, cx| c.begin_edit(id, "old".into(), cx));
+            })
+        })
+        .unwrap();
+    });
+    assert_eq!(text_in(cx, handle), "old");
+    let editing = cx
+        .update(|cx| {
+            handle.update(cx, |v, _, cx| {
+                composer_of(v, cx).read(cx).editing().is_some()
+            })
+        })
+        .unwrap();
+    assert!(editing);
+}
+
+#[gpui::test]
+async fn a_popout_with_staged_files_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        let file = e.data.join("note.txt");
+        std::fs::write(&file, "x").unwrap();
+        cx.update(|cx| {
+            h.update(cx, |v, _, cx| {
+                v.session()
+                    .clone()
+                    .update(cx, |s, cx| s.stage_files(cid("C2"), None, vec![file], cx));
+            })
+        })
+        .unwrap();
+        settle(cx);
+    });
+    let staged = cx
+        .update(|cx| {
+            handle.update(cx, |v, _, cx| {
+                v.session().read(cx).staged_files(&cid("C2"), None).len()
+            })
+        })
+        .unwrap();
+    assert_eq!(staged, 1);
+}
