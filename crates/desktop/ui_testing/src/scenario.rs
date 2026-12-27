@@ -8227,6 +8227,20 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    // The list is one array of every scenario, built on the stack before it
+    // moves to the heap: in a debug build it does not fit the 1 MiB main
+    // thread of Windows, which the retention oracle calls this from.
+    std::thread::Builder::new()
+        .stack_size(LIST_STACK_BYTES)
+        .spawn(list)
+        .expect("a thread to list the scenarios")
+        .join()
+        .expect("every scenario builds")
+}
+
+const LIST_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn list() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
