@@ -7,6 +7,7 @@ import { localePath } from "@/i18n";
 import { getMarketing } from "@/i18n/marketing";
 import { getStars } from "@/lib/github";
 import { localeHash, marketingLinks, marketingPath, type MarketingKey } from "@/lib/marketing";
+import { nextDocsLinks } from "@/lib/next-links";
 import { absoluteUrl, siteName } from "@/lib/seo";
 
 interface Props {
@@ -18,7 +19,9 @@ const { locale, pageKey } = Astro.props;
 const t = getMarketing(locale)[pageKey];
 const path = marketingPath(pageKey);
 const stars = await getStars();
-const href = (link: string) => (link.startsWith("/") ? localePath(locale, localeHash(locale, link)) : link);
+// A docs page that no released line has yet is linked in `next`.
+const docs = nextDocsLinks(process.cwd());
+const href = (link: string) => (link.startsWith("/") ? localePath(locale, localeHash(locale, docs.link(link))) : link);
 ---
 
 <Layout

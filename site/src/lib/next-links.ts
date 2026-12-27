@@ -2,7 +2,8 @@
  * The working docs link to each other with the usual URLs (`/docs/...`), which
  * serve the newest released line. A page that line does not have yet exists
  * only under `next`, so inside `next` a link to it goes there: in the rendered
- * pages by the mdast plugin, and in the Markdown outputs by `markdown`.
+ * pages by the mdast plugin, and in the Markdown outputs by `markdown`. The
+ * marketing pages use `link`, so their cards reach such a page too.
  */
 import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -40,21 +41,25 @@ export function nextDocsLinks(
     return section !== undefined && released(section) !== undefined;
   };
 
-  /** The target of a link written in `file`. */
-  function url(link: string, file: string): string {
-    const match = DOCS_LINK.exec(link);
-    if (!match || !inNext(file)) return link;
+  /** The target of a site link from outside the released docs. */
+  function link(target: string): string {
+    const match = DOCS_LINK.exec(target);
+    if (!match) return target;
     const [, locale = "", path = "", suffix = ""] = match;
     const slugs = path.split("/").filter(Boolean);
     const section = sectionOf(slugs, sections);
     const line = released(section);
-    if (!line) return link;
-    if (isVersionSegment(slugs[section.prefix === null ? 0 : 1])) return link;
+    if (!line) return target;
+    if (isVersionSegment(slugs[section.prefix === null ? 0 : 1])) return target;
     if (has(line.dir, section, slugs) || !has(WORKING_DIR, section, slugs)) {
-      return link;
+      return target;
     }
     return `${locale}${docsPath(slugs, section, "next")}${suffix}`;
   }
+
+  /** The target of a link written in `file`. */
+  const url = (target: string, file: string) =>
+    inNext(file) ? link(target) : target;
 
   const plugin: MdastPluginDefinition = {
     name: "parla-next-docs-links",
@@ -67,13 +72,13 @@ export function nextDocsLinks(
 
   return {
     url,
-    link: (link: string) => link, // stub: the test fails first
+    link,
     plugin,
     /** Rewrites the link targets of the Markdown of `file`. */
     markdown: (markdown: string, file: string) =>
       markdown.replace(
         /\]\((\/[^)\s]*)\)/g,
-        (_, link: string) => `](${url(link, file)})`,
+        (_, target: string) => `](${url(target, file)})`,
       ),
   };
 }
