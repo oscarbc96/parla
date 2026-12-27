@@ -1349,9 +1349,10 @@ channel".
 
 Stable store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
-Play track. The store jobs use the approved `release-ios` and `release-android`
-environments, which hold the store secrets and admit only `ios-v*` and
-`android-v*` tags (deployment tag rules). The store jobs also run only when
+Play track. The store jobs use the `release-ios` and `release-android`
+environments, which are where the store secrets go (none are set yet, so a store
+dispatch cannot upload today) and admit only `ios-v*` and `android-v*` tags
+(deployment tag rules, no required reviewers). The store jobs also run only when
 `store` is set and the run's ref is such a tag, and they check out that ref, so
 a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 
