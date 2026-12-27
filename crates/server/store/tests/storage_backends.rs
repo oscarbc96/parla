@@ -641,6 +641,7 @@ fn a_stale_claim_moves_nothing(s: &SqliteStorage, clock: &ManualClock) {
     const LEASE: u64 = 60_000_000;
     const HOUR: u64 = 3_600_000_000;
     const KEY: &str = "hk_file_text";
+    s.create_org("Acme").unwrap();
     let ws = s.create_workspace("Main").unwrap().id;
     let admin = s.create_user(user("alice")).unwrap().id;
     s.add_workspace_member(&ws, &admin, "admin").unwrap();
