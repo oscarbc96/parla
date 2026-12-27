@@ -61,6 +61,9 @@ pub struct Config {
     /// How long an event socket without an `Authorization` header has to send
     /// its `auth` frame.
     pub events_auth_wait: std::time::Duration,
+    /// How long an open event socket goes at most between two checks that its
+    /// token and its person still have access.
+    pub events_recheck: std::time::Duration,
     /// The push relay (9.60.3); `None` switches push off.
     pub push: Option<crate::push::PushConfig>,
     /// Outgoing mail over SMTP; `None` sends nothing.
@@ -173,6 +176,7 @@ impl Config {
             relay: None,
             web_client: crate::web_client::WebClient::embedded(),
             events_auth_wait: std::time::Duration::from_secs(10),
+            events_recheck: std::time::Duration::from_secs(50),
             push: None,
             mail: None,
             inbound_mail: None,
