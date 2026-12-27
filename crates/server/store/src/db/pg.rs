@@ -175,7 +175,7 @@ impl PgConn<'_> {
             .map(|r| {
                 let mut vals = Vec::with_capacity(r.len());
                 for i in 0..r.len() {
-                    let c: Cell_ = r.try_get(i).map_err(to_sqlite_error)?;
+                    let c: Cell_ = r.try_get(i).map_err(|e| to_sqlite_error(PgError::Db(e)))?;
                     vals.push(c.0);
                 }
                 Ok(Row { vals })
