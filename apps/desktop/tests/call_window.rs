@@ -1005,8 +1005,9 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) 
     use themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
     let mut channel = conv("C1", "general");
     channel.unread = true;
+    // A group offers Mark read for the newest message it knows of.
+    channel.latest = Some(domain::MessageTs("1.000000".into()));
     let app = boot_locale(cx, native_caps(), channel, locale);
-    // A group only offers Mark read for a message it shows as unread.
     let mut unread = msg("C1", "1.000000", "hello there");
     unread.author = Some(uid("u2"));
     app.provider.add_message(unread);
