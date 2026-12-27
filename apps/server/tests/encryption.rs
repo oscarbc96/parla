@@ -797,6 +797,393 @@ async fn the_admin_command_rotates_seals_and_encrypts_in_one_go() {
     );
 }
 
+/// An organisation in PostgreSQL that ran with encryption on, then got a secret
+/// and a file in the clear (as from before the key existed).
+struct PgInstall {
+    d: tempfile::TempDir,
+    db: common::pg::TempDb,
+    master: String,
+    /// Has a sealed secret; `newcomer` has one in the clear.
+    user: String,
+    newcomer: String,
+    old_file: String,
+    plain_file: String,
+}
+
+const OLD_SECRET: &str = "JBSWY3DPEHPK3PXP";
+const PLAIN_SECRET: &str = "KRSXG5CTMVRXEZLU";
+
+fn totp(secret: &str) -> String {
+    json!({ "secret": secret, "confirmed": true }).to_string()
+}
+
+fn blobs_of(state: &parla_server::AppState) -> Arc<dyn BlobStore> {
+    let org = state.resolver.resolve(None, "/").unwrap();
+    parla_server::store::files_of(&*org.storage)
+        .unwrap()
+        .blobs()
+        .unwrap()
+}
+
+impl PgInstall {
+    /// `None` when there is no PostgreSQL to test against.
+    async fn new() -> Option<Self> {
+        let mut i = Self {
+            d: tempfile::tempdir().unwrap(),
+            db: common::pg::TempDb::create()?,
+            master: new_key(),
+            user: String::new(),
+            newcomer: String::new(),
+            old_file: String::new(),
+            plain_file: String::new(),
+        };
+        let state = parla_server::AppState::open(i.config(&i.master, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let s = sql(&*org.storage);
+        i.user = s.create_user(common::new_user("zed")).unwrap().id;
+        i.newcomer = s.create_user(common::new_user("yan")).unwrap().id;
+        s.set_credential(&i.user, "totp", &totp(OLD_SECRET))
+            .unwrap();
+        let blobs = blobs_of(&state);
+        let put = blobs.put(body(pattern(70_000)), u64::MAX, None);
+        i.old_file = put.await.unwrap().key;
+        drop((org, blobs, state));
+
+        i.bare()
+            .set_credential(&i.newcomer, "totp", &totp(PLAIN_SECRET))
+            .unwrap();
+        let plain = DiskBlobStore::open(i.d.path().join("files")).unwrap();
+        let put = plain.put(body(CANARY.repeat(50).into_bytes()), u64::MAX, None);
+        i.plain_file = put.await.unwrap().key;
+        assert_eq!(i.bare().sealed_census().unwrap(), (1, 1));
+        Some(i)
+    }
+
+    /// The database without the keys.
+    fn bare(&self) -> SqliteStorage {
+        SqliteStorage::open_pg(&self.db.cfg, OpenOptions::default()).unwrap()
+    }
+
+    fn config(&self, master: &str, previous: &[&str]) -> Config {
+        let mut cfg = Config::new("http://127.0.0.1:1", self.d.path());
+        cfg.storage.backend = parla_server::store::StorageBackend::Postgres;
+        cfg.storage.postgres = Some(self.db.cfg.clone());
+        cfg.encryption.master_key = Some(key(master));
+        cfg.encryption.previous_master_keys = previous.iter().map(|k| key(k)).collect();
+        cfg
+    }
+
+    /// Leaves an `org.db` whose key 1 is another one under the same master key,
+    /// as an organisation that moved to PostgreSQL has.
+    fn leave_org_db(&self) {
+        drop(db_in(self.d.path()));
+        provider(self.d.path(), &self.master, &[]);
+    }
+
+    /// Whether a server started with `master` alone reads every secret and file.
+    async fn assert_all_read(&self, master: &str) {
+        let state = parla_server::AppState::open(self.config(master, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        for (user, secret) in [(&self.user, OLD_SECRET), (&self.newcomer, PLAIN_SECRET)] {
+            let c = sql(&*org.storage).credential(user, "totp").unwrap();
+            assert!(c.unwrap().contains(secret));
+        }
+        let blobs = blobs_of(&state);
+        let old = read(&*blobs, &self.old_file, None).await.unwrap();
+        assert_eq!(old, pattern(70_000));
+        let plain = read(&*blobs, &self.plain_file, None).await.unwrap();
+        assert_eq!(plain, CANARY.repeat(50).into_bytes());
+    }
+
+    /// Rotates to a new master key and checks PostgreSQL, the files and a server
+    /// that has the new key only.
+    async fn rotate_and_check(&self, new_data_key: bool) {
+        let next = new_key();
+        parla_server::cli::admin::run(
+            &self.config(&next, &[&self.master]),
+            AdminCmd::RotateKey { new_data_key },
+        )
+        .unwrap();
+        let st = crypt::inspect_pg(&self.db.cfg, &key(&next), &[]).unwrap();
+        let generations = if new_data_key { 2 } else { 1 };
+        assert_eq!(
+            (st.generations, st.current, st.under_previous_master),
+            (generations, generations as u32, 0)
+        );
+        assert_eq!(self.bare().sealed_census().unwrap(), (2, 0));
+        let census = DiskBlobStore::census(self.d.path().join("files")).unwrap();
+        assert_eq!((census.encrypted, census.plain), (2, 0));
+        for f in all_files(&self.d.path().join("files")) {
+            assert!(!contains(&std::fs::read(f).unwrap(), CANARY.as_bytes()));
+        }
+        self.assert_all_read(&next).await;
+
+        // What the server writes from now on is read after a restart too.
+        let later = pattern(9_000);
+        let state = parla_server::AppState::open(self.config(&next, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let s = sql(&*org.storage);
+        let user = s.create_user(common::new_user("xia")).unwrap().id;
+        s.set_credential(&user, "totp", &totp("MFRGGZDFMZTWQ2LK"))
+            .unwrap();
+        let blobs = blobs_of(&state);
+        let put = blobs.put(body(later.clone()), u64::MAX, None);
+        let k = put.await.unwrap().key;
+        drop((org, blobs, state));
+        let state = parla_server::AppState::open(self.config(&next, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let c = sql(&*org.storage).credential(&user, "totp").unwrap();
+        assert!(c.unwrap().contains("MFRGGZDFMZTWQ2LK"));
+        let blobs = blobs_of(&state);
+        assert_eq!(read(&*blobs, &k, None).await.unwrap(), later);
+    }
+
+    async fn rotate_without_org_db(new_data_key: bool) {
+        let Some(i) = Self::new().await else { return };
+        i.rotate_and_check(new_data_key).await;
+        assert!(db_bytes(i.d.path()).is_empty() && !i.d.path().join("org.db").exists());
+    }
+
+    async fn rotate_beside_org_db(new_data_key: bool) {
+        let Some(i) = Self::new().await else { return };
+        i.leave_org_db();
+        let before = db_bytes(i.d.path());
+        i.rotate_and_check(new_data_key).await;
+        assert!(before == db_bytes(i.d.path()), "org.db was written to");
+    }
+}
+
+/// The recovery of `docs/server/operations.md` ("After a rotation with an older
+/// version"): what goes with the keys of the old `org.db` in the scratch copy.
+/// A picture made from a file is not in an export of its own, so it gets a row.
+const EXPORT_DERIVED: &str = "INSERT INTO files (id, name, state, created, sha256)
+    SELECT 'recover-' || k, k, 'attached', 0, k
+    FROM (SELECT thumb_key AS k FROM file_thumbs
+          UNION SELECT blob_key FROM file_previews
+          UNION SELECT sha256 FROM preview_images) AS derived";
+
+/// The same recovery: prints the key rows of `org.db` for the scratch copy.
+const ORG_DB_KEYS: &str = "SELECT 'INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES ('
+    || id || ', decode(''' || hex(wrapped) || ''', ''hex''), ''' || master_id || ''', '
+    || created || ') ON CONFLICT (id) DO UPDATE SET wrapped = excluded.wrapped,
+    master_id = excluded.master_id, created = excluded.created;' FROM enc_keys";
+
+/// The two ways `rotate-key` got a PostgreSQL install wrong.
+#[derive(Clone, Copy, PartialEq)]
+enum OldForm {
+    /// Re-wrapped the keys and added the new one in `org.db`, not in PostgreSQL.
+    OrgDbOnly,
+    /// Did that in PostgreSQL, then encrypted with the keys of `org.db`.
+    MixedKeys,
+}
+
+impl PgInstall {
+    fn sql(&self, statements: &str) {
+        parla_server::store::pg_off_runtime(|| {
+            let mut c = self.db.cfg.connect().unwrap();
+            c.batch_execute(statements).unwrap();
+        });
+    }
+
+    /// What `rotate-key` did before it read its keys from PostgreSQL.
+    fn old_rotation(&self, form: OldForm, next: &str, new_data_key: bool) {
+        let st = self.bare();
+        let org = st.get_org().unwrap().id;
+        let keys = provider(self.d.path(), next, &[&self.master]);
+        let org_db = self.d.path().join("org.db");
+        let (_, printed) = match form {
+            OldForm::MixedKeys => st.operator_rotate_keys(&keys, new_data_key),
+            OldForm::OrgDbOnly => SqliteStorage::open(org_db, OpenOptions::default())
+                .unwrap()
+                .operator_rotate_keys(&keys, new_data_key),
+        }
+        .unwrap();
+        assert_eq!(printed, new_data_key.then_some(2));
+        st.configure_sealer(Arc::new(Sealer::new(keys.clone(), org.clone())));
+        assert_eq!(st.seal_existing().unwrap(), 1);
+        let files = self.d.path().join("files");
+        DiskBlobStore::open_encrypted(files, BlobCrypto::new(keys, org))
+            .unwrap()
+            .encrypt_plain()
+            .unwrap();
+    }
+
+    /// The statements that `ORG_DB_KEYS` prints, less the row of `except`.
+    fn org_db_keys(&self, except: Option<u32>) -> String {
+        let c = rusqlite::Connection::open(self.d.path().join("org.db")).unwrap();
+        let filter = except.map_or(String::new(), |id| format!(" WHERE id <> {id}"));
+        let mut q = c.prepare(&format!("{ORG_DB_KEYS}{filter}")).unwrap();
+        let rows = q.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join("\n")
+    }
+
+    /// PostgreSQL still has its one key under the old master key: without that
+    /// one no server starts, with it the fixed command moves the key over.
+    async fn put_the_old_master_key_back(&self, next: &str) {
+        let st = crypt::inspect_pg(&self.db.cfg, &key(&self.master), &[]).unwrap();
+        assert_eq!((st.generations, st.under_previous_master), (1, 0));
+        let e = parla_server::AppState::open(self.config(next, &[]))
+            .err()
+            .expect("refused");
+        assert!(e.contains("no configured master key opens"), "{e}");
+        assert!(!e.contains(next) && !e.contains(&self.master));
+
+        let cfg = self.config(next, &[&self.master]);
+        let state = parla_server::AppState::open(cfg.clone()).unwrap();
+        let old = read(&*blobs_of(&state), &self.old_file, None).await;
+        assert_eq!(old.unwrap(), pattern(70_000));
+        drop(state);
+        let again = AdminCmd::RotateKey {
+            new_data_key: false,
+        };
+        parla_server::cli::admin::run(&cfg, again).unwrap();
+        let st = crypt::inspect_pg(&self.db.cfg, &key(next), &[]).unwrap();
+        assert_eq!((st.generations, st.under_previous_master), (1, 0));
+    }
+
+    async fn recover(form: OldForm, new_data_key: bool) {
+        let Some(i) = Self::new().await else { return };
+        i.leave_org_db();
+        let thumb = DiskBlobStore::open(i.d.path().join("files")).unwrap();
+        let thumb = thumb.put(body(pattern(3_000)), u64::MAX, None).await;
+        let thumb = thumb.unwrap().key;
+        i.sql(&format!(
+            "INSERT INTO files (id, name, state, created, sha256) VALUES
+                 ('f_1', 'old', 'attached', 1, '{}'), ('f_2', 'plain', 'attached', 1, '{}');
+             INSERT INTO file_thumbs (sha256, width, thumb_key, out_w, out_h, mime)
+                 VALUES ('{}', 360, '{thumb}', 1, 1, 'image/png')",
+            i.old_file, i.plain_file, i.plain_file
+        ));
+        let next = new_key();
+        i.old_rotation(form, &next, new_data_key);
+        if form == OldForm::OrgDbOnly {
+            i.put_the_old_master_key_back(&next).await;
+        }
+
+        // The damage: what was in the clear is lost to the server.
+        let state = parla_server::AppState::open(i.config(&next, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let secret = sql(&*org.storage).credential(&i.newcomer, "totp");
+        // Only a new key that is in PostgreSQL too opens what it sealed.
+        let new_in_both = form == OldForm::MixedKeys && new_data_key;
+        assert_eq!(secret.is_ok(), new_in_both);
+        for k in [&i.plain_file, &thumb] {
+            assert!(read(&*blobs_of(&state), k, None).await.is_err());
+        }
+        drop((org, state));
+
+        // In a scratch copy (here the same database, put back afterwards), the
+        // keys of org.db open the files, and the export has them in the clear.
+        i.sql("CREATE TABLE kept AS SELECT * FROM enc_keys");
+        i.sql(&i.org_db_keys(new_in_both.then_some(2)));
+        i.sql(EXPORT_DERIVED);
+        let state = parla_server::AppState::open(i.config(&next, &[&i.master])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let out = i.d.path().join("recovered");
+        let opts = parla_server::archive::ExportOptions {
+            workspace: None,
+            since: None,
+            no_files: false,
+            user: None,
+            public_only: false,
+        };
+        let m = parla_server::archive::export::export(org.storage.clone(), opts, out.clone());
+        let m = m.await.unwrap();
+        assert_eq!((m.blobs, &m.scope["missing_blobs"]), (2, &json!(1)));
+        drop((org, state));
+        i.sql(
+            "DELETE FROM enc_keys; INSERT INTO enc_keys SELECT * FROM kept; DROP TABLE kept;
+             DELETE FROM files WHERE id LIKE 'recover-%'",
+        );
+
+        // Back in the real one, the fixed command encrypts them with its keys.
+        for f in all_files(&out.join("blobs")) {
+            let name = f.file_name().unwrap().to_str().unwrap();
+            let to = i.d.path().join("files/blobs").join(&name[..2]);
+            std::fs::create_dir_all(&to).unwrap();
+            std::fs::copy(&f, to.join(name)).unwrap();
+        }
+        let cfg = i.config(&next, &[]);
+        parla_server::cli::admin::run(
+            &cfg,
+            AdminCmd::RotateKey {
+                new_data_key: false,
+            },
+        )
+        .unwrap();
+        let state = parla_server::AppState::open(cfg.clone()).unwrap();
+        let blobs = blobs_of(&state);
+        let plain = read(&*blobs, &i.plain_file, None).await.unwrap();
+        assert_eq!(plain, CANARY.repeat(50).into_bytes());
+        for (k, len) in [(&i.old_file, 70_000), (&thumb, 3_000)] {
+            assert_eq!(read(&*blobs, k, None).await.unwrap(), pattern(len));
+        }
+        drop((blobs, state));
+        let census = DiskBlobStore::census(i.d.path().join("files")).unwrap();
+        assert_eq!(census.plain, 0);
+
+        // A secret sealed with the wrong key is set up again by its owner.
+        let login = "yan".to_owned();
+        parla_server::cli::admin::run(&cfg, AdminCmd::ResetSecondFactor { login }).unwrap();
+        let state = parla_server::AppState::open(cfg).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let s = sql(&*org.storage);
+        assert_eq!(s.credential(&i.newcomer, "totp").unwrap(), None);
+        let kept = s.credential(&i.user, "totp").unwrap().unwrap();
+        assert!(kept.contains(OLD_SECRET));
+    }
+}
+
+#[tokio::test]
+async fn a_rotation_that_changed_only_org_db_is_recovered() {
+    PgInstall::recover(OldForm::OrgDbOnly, false).await;
+}
+
+#[tokio::test]
+async fn a_rotation_that_changed_only_org_db_is_recovered_with_its_new_data_key() {
+    PgInstall::recover(OldForm::OrgDbOnly, true).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_mixed_keys_is_recovered() {
+    PgInstall::recover(OldForm::MixedKeys, false).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_mixed_keys_and_a_new_data_key_is_recovered() {
+    PgInstall::recover(OldForm::MixedKeys, true).await;
+}
+
+#[test]
+fn the_recovery_statements_are_the_documented_ones() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/server/operations.md");
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let docs = words(&std::fs::read_to_string(docs).unwrap());
+    for sql in [EXPORT_DERIVED, ORG_DB_KEYS] {
+        assert!(docs.contains(&words(sql)), "not in the docs: {sql}");
+    }
+}
+
+#[tokio::test]
+async fn a_rotation_on_postgres_creates_no_org_db() {
+    PgInstall::rotate_without_org_db(false).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_a_new_data_key_on_postgres_creates_no_org_db() {
+    PgInstall::rotate_without_org_db(true).await;
+}
+
+#[tokio::test]
+async fn a_rotation_on_postgres_ignores_the_keys_of_an_old_org_db() {
+    PgInstall::rotate_beside_org_db(false).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_a_new_data_key_on_postgres_ignores_the_keys_of_an_old_org_db() {
+    PgInstall::rotate_beside_org_db(true).await;
+}
+
 #[tokio::test]
 async fn a_server_with_a_wrong_master_key_does_not_start() {
     let d = tempfile::tempdir().unwrap();

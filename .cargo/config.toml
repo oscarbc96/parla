@@ -1,0 +1,6 @@
+# The vendored gpui-fast publishes its own folder as `DEP_GPUI_ROOT`. With one
+# CARGO_TARGET_DIR for several checkouts Cargo would reuse the build script's
+# output from another one; the script reruns when this value (the folder, made
+# absolute for this checkout) changes. Checked by scripts/gpui-root.test.ts.
+[env]
+PARLA_GPUI_FAST_DIR = { value = "third_party/gpui/gpui-fast", relative = true }

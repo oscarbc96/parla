@@ -56,10 +56,14 @@ Android y se almacenan en los archivos privados de la app. Después de iniciar
 sesión eliges qué espacios de trabajo añadir: marca los que quieras y
 confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
 omitir, y Cancelar te devuelve al formulario sin añadir nada más.
+Si al volver a iniciar sesión se renueva un espacio que ya tenías, Inicio lo
+vuelve a abrir con el inicio de sesión nuevo, aunque salgas sin añadir ninguno.
+Los borradores se conservan.
 
-Con un servidor Parla, la app todavía no muestra el host de la página de inicio
-de sesión cuando es distinto de la dirección que escribiste, como sí hacen las de
-escritorio y web.
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
 
 Cada espacio de trabajo añadido muestra después una pantalla de preparación:
 una barra de progreso y una lista de pasos, cada uno marcado como pendiente, en

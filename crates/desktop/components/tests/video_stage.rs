@@ -2,16 +2,14 @@
 //! ring, the self view), the large view of a shared screen, and which tiles
 //! are shown (only those get frames).
 
-use std::sync::Arc;
-
 use components::{
-    MAX_VIDEO_TILES, StageLayout, VideoStageModel, VideoTileModel, video_grid, video_stage,
-    video_strip,
+    MAX_VIDEO_TILES, StageLayout, VideoPicture, VideoStageModel, VideoTileModel, video_grid,
+    video_stage, video_strip,
 };
 use gpui::px;
 use gpui::{
-    Context, IntoElement, ParentElement as _, Render, RenderImage, SharedString, Styled as _,
-    TestAppContext, Window,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, TestAppContext,
+    Window,
 };
 use themes::metrics;
 
@@ -83,7 +81,7 @@ fn a_shared_screen_takes_the_large_video_view_and_cameras_a_strip() {
 
 struct Host {
     model: VideoStageModel,
-    image: Arc<RenderImage>,
+    image: VideoPicture,
 }
 
 impl Render for Host {
@@ -105,8 +103,7 @@ fn the_video_stage_paints_tiles_with_and_without_a_frame(cx: &mut TestAppContext
         themes::init_default(cx);
         components::init(cx);
     });
-    let frame = image::RgbaImage::from_raw(2, 2, vec![255; 16]).unwrap();
-    let image = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
+    let image = VideoPicture::bgra(2, 2, vec![255; 16]).unwrap();
     let model = VideoStageModel {
         cameras: vec![tile("a", true), tile("b", false), own()],
         screen: Some(tile("s", false)),
@@ -200,6 +197,57 @@ fn a_filled_stage_gives_the_shared_screen_the_height_left(cx: &mut TestAppContex
         tile.top() > screen.bottom(),
         "the cameras sit in a strip under the screen"
     );
+}
+
+struct SharedScreen {
+    model: VideoStageModel,
+    image: VideoPicture,
+}
+
+impl Render for SharedScreen {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let image = self.image.clone();
+        let content = self.model.content(cx);
+        video_stage(
+            content,
+            move |id| (id.as_ref() == "s").then(|| image.clone()),
+            gpui::size(gpui::px(600.0), gpui::px(500.0)),
+            cx,
+        )
+    }
+}
+
+#[gpui::test]
+fn a_shared_screen_picture_stays_inside_its_view(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    for fill in [true, false] {
+        let image = VideoPicture::bgra(64, 36, vec![255; 64 * 36 * 4]).unwrap();
+        let model = VideoStageModel {
+            cameras: vec![tile("a", false), own()],
+            screen: Some(tile("s", true)),
+            fill,
+            focus: None,
+            mode: StageLayout::Grid,
+        };
+        let (_v, vcx) = cx.add_window_view(move |_, _| SharedScreen { model, image });
+        // Wide and low, like a small call window: a picture as wide as the
+        // view would be taller than it.
+        vcx.simulate_resize(gpui::size(px(480.0), px(260.0)));
+        vcx.run_until_parked();
+        let screen = vcx.debug_bounds("video-screen").expect("the screen");
+        let picture = vcx.debug_bounds("video-screen-image").expect("its picture");
+        assert!(
+            picture.top() >= screen.top() && picture.bottom() <= screen.bottom(),
+            "fill {fill}: the picture {picture:?} is cut by its view {screen:?}"
+        );
+        assert!(
+            picture.size.height > px(0.0),
+            "fill {fill}: it has a height"
+        );
+    }
 }
 
 #[gpui::test]
