@@ -1044,8 +1044,18 @@ mod relay {
         rows.push(Row {
             name: "Webinar relay: idle CPU over 5 s, 501 sessions open",
             value: format!("{idle_cpu} ms of CPU time"),
-            budget: "no budget (no timers)".into(),
+            budget: "no budget (no timer but one access check a minute per session)".into(),
             ok: None,
+        });
+        // A full interval: every session's access is checked again once.
+        let c0 = cpu_ms(pid);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let idle_cpu = cpu_ms(pid).saturating_sub(c0);
+        rows.push(Row {
+            name: "Webinar relay: idle CPU over 60 s, 501 sessions open (one access check each)",
+            value: format!("{idle_cpu} ms of CPU time"),
+            budget: "<= 60 ms (as an event socket: 120 ms for 1 000)".into(),
+            ok: Some(idle_cpu <= 60),
         });
         // One speaker, a microphone and a camera, for ten seconds.
         let c0 = cpu_ms(pid);
@@ -1146,7 +1156,7 @@ mod relay {
         rows.push(Row {
             name: "Relay: idle CPU over 5 s, 50 media sessions open, no packets",
             value: format!("{idle_cpu} ms of CPU time"),
-            budget: "no budget (the relay has no timers)".into(),
+            budget: "no budget (no timer but one access check a minute per session)".into(),
             ok: None,
         });
 
@@ -1208,6 +1218,12 @@ mod relay {
             AUDIO_EVERY.as_millis()
         ));
         drop(members);
+        // The webinar row starts its own call in the same conversation.
+        for i in 0..PEOPLE {
+            let path = ctx.w(&format!("/calls/{call}/leave"));
+            let r = ctx.post(i, &path, json!({})).await.unwrap();
+            assert!(r.status < 300, "leave: {}", r.text());
+        }
         drop(ctx);
         drop(server);
     }

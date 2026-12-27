@@ -419,7 +419,8 @@ no-referrer`, and contain no script and no third-party asset.
   database lasts, at most until its token expires, and closes within about 20
   seconds after it. A server with a slow token validator of its own can take
   longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
-  for 5 seconds at most. This check does not count as use of the session. When
+  for 5 seconds at most. Call media is checked the same way
+  ([§9.5.1](/docs/protocol/calls/#the-media-relay)). This check does not count as use of the session. When
   the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames

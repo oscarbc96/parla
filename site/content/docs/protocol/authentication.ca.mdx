@@ -430,7 +430,8 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   com a màxim fins que caduqui el seu testimoni, i es tanca en uns 20 segons
   després d'aquesta. Un servidor amb un validador de testimonis propi que sigui
   lent pot trigar més de 60 segons. Un sòcol que espera una comprovació no rep esdeveniments
-  mentrestant, durant 5 segons com a màxim. Aquesta comprovació no compta com a
+  mentrestant, durant 5 segons com a màxim. Els mitjans de les trucades es
+  comproven igual ([§9.5.1](/ca/docs/protocol/calls/#the-media-relay)). Aquesta comprovació no compta com a
   ús de la sessió. Quan el servidor força un tancament
   (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
   sol·licita el tancament s'envien primer, en la mesura del possible dins del

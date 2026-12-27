@@ -1216,6 +1216,21 @@ impl SqliteStorage {
         })
     }
 
+    /// Whether `user` is still signed in on `device`: nobody revoked it, and it
+    /// has an access token that stands or a refresh token to get one with.
+    pub fn device_signed_in(&self, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                    WHERE d.id = ?1 AND d.user = ?2 AND d.revoked = 0
+                      AND k.used = 0 AND (k.expires IS NULL OR k.expires > ?3))",
+                params![device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+    }
+
     /// Records activity, at most once per [`LAST_SEEN_GRAIN`].
     pub fn touch_device(&self, device: &str) -> Result<()> {
         self.write(|t| {

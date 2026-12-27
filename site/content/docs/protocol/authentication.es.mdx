@@ -429,6 +429,7 @@ no-referrer`, y no contienen scripts ni recursos de terceros.
   cierra en unos 20 segundos después de ella. Un servidor con un validador de
   tokens propio que sea lento puede tardar más de 60 segundos. Un socket que espera una
   comprobación no recibe eventos mientras tanto, durante 5 segundos como máximo.
+  Los medios de las llamadas se comprueban igual ([§9.5.1](/es/docs/protocol/calls/#the-media-relay)).
   Esta comprobación no cuenta como uso de la sesión. Cuando el servidor fuerza
   un cierre
   (como `4003`), las tramas que ya estaban en cola para ese socket cuando se

@@ -66,6 +66,26 @@ answers can take a check past the 60 seconds when it is slow: with calls of 2
 seconds the 32 places serve about 64 sockets before the others give up and ask
 again 10 to 13 seconds later.
 
+Call media on the built-in relay is checked the same way, by the same check, so
+a device in a call without an event socket is covered too: when the session, the
+account or the membership ended, the media connection closes with `4003`,
+normally within 60 seconds, and nothing still queued for it is sent. Media
+packets never wait for a check. A device with both connections is asked for once:
+the media connection checks itself only when no event socket of the same device
+has found the access open in the interval. Two things differ from event sockets:
+
+- Call media does not end because an access token expired, so a long call goes
+  on. The check then goes by the session: it stands while its device is signed
+  in and can still get a new token. With a custom `TokenValidator` whose
+  sessions are not in the server's store, a revocation made after the token
+  expired cannot be seen that way; the deactivated account, the ended membership
+  and a revoked device still end the call.
+- During an outage of the store or the validator the call goes on without a time
+  limit. The checks go on too, and close the connections whose access ended
+  within about 20 seconds after it.
+
+Guests who joined with a call link have no account and are not checked.
+
 ## Data directory layout
 
 ```text

@@ -566,7 +566,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   database lasts, at most until its token expires, and closes within about 20
   seconds after it. A server with a slow token validator of its own can take
   longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
-  for 5 seconds at most. This check does not count as use of the session. When
+  for 5 seconds at most. Call media is checked the same way
+  (§9.5.1). This check does not count as use of the session. When
   the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
@@ -2181,7 +2182,13 @@ No media is stored.
   conversation, the end of the call, deactivation of the account and the end
   of the session or token the media was opened with close the media sessions
   at once, with `4023` (left, removed or ended) or `4003` (account or
-  session ended). The relay does not enforce the `muted` flag: mute is a
+  session ended). The server also checks the access behind each open media
+  connection again, normally within 60 seconds, and closes it with `4003` when
+  the session, the account or the membership has ended, so a revocation made
+  elsewhere ends the media of a device without an event socket too. While the
+  check cannot be answered (a storage failure) the call goes on; the connection
+  closes within about 20 seconds after it. An access token that only expired
+  does not end a call. Guests from a link are not part of this check. The relay does not enforce the `muted` flag: mute is a
   request the clients honour.
 - **Reactions stay on the event socket.** The wire format of `videocall-types`
   7.0.0 has no reaction or emoji packet (the packet types are media, key
