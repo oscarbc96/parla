@@ -238,6 +238,128 @@ async fn token_use_is_recorded_once_per_token_address_and_interval() {
     assert_eq!(got.len(), 2, "{got:?}");
 }
 
+#[tokio::test]
+async fn a_failed_read_is_recorded_and_hides_no_later_download() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let f = a
+        .upload("n.txt", "text/plain", b"hello world".to_vec())
+        .await;
+    let blobs = srv.dir.path().join("blobs");
+    let aside = srv.dir.path().join("blobs-aside");
+    std::fs::rename(&blobs, &aside).unwrap();
+    let range = [("range", "bytes=0-3")];
+    assert_ne!(a.content_resp(&f.id, "", &range).await.status, 206);
+    let r = wait_for(&srv, "file.downloaded", 1).await.remove(0);
+    assert_eq!(r.action.outcome, Outcome::Failed);
+
+    std::fs::rename(&aside, &blobs).unwrap();
+    a.content_resp(&f.id, "", &range).await.expect(206);
+    let got = wait_for(&srv, "file.downloaded", 2).await;
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[1].action.outcome, Outcome::Ok);
+}
+
+#[tokio::test]
+async fn a_refused_request_is_recorded_once_and_hides_no_later_download() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let b = srv.client("bob").await;
+    let f = a
+        .upload("n.txt", "text/plain", b"hello world".to_vec())
+        .await;
+    let range = [("range", "bytes=0-3")];
+    b.content_resp(&f.id, "", &range).await.expect(404);
+    b.content_resp(&f.id, "", &range).await.expect(404);
+    let ch = a.create_channel("files", "channel", &[&b.user_id]).await;
+    a.post_resp(&ch.id, &json!({ "text": "see", "files": [f.id] }))
+        .await
+        .expect(201);
+    b.content_resp(&f.id, "", &range).await.expect(206);
+    let got = wait_for(&srv, "file.downloaded", 2).await;
+    let outcomes: Vec<_> = got.iter().map(|r| r.action.outcome).collect();
+    assert_eq!(outcomes, [Outcome::Denied, Outcome::Ok], "{got:?}");
+}
+
+#[tokio::test]
+async fn an_export_of_a_workspace_with_an_odd_id_works_by_hand_and_by_schedule() {
+    // The store test covers PostgreSQL; this one edits the SQLite file.
+    if common::pg::sqlite_only("renames a workspace with SQL") {
+        return;
+    }
+    let srv = TestServer::start().await;
+    let mut a = srv.client("alice").await;
+    let alice = uid(&srv, "alice");
+    // Imports keep the source's ids.
+    common::db::sql_exec(
+        &srv,
+        &format!(
+            "CREATE TEMP TABLE w AS SELECT * FROM workspaces WHERE id = '{ws}';
+             UPDATE w SET id = 'acme-1', name = 'Imported';
+             INSERT INTO workspaces SELECT * FROM w;
+             CREATE TEMP TABLE m AS SELECT * FROM memberships
+                 WHERE workspace = '{ws}' AND user = '{alice}';
+             UPDATE m SET workspace = 'acme-1';
+             INSERT INTO memberships SELECT * FROM m;",
+            ws = a.ws
+        ),
+    );
+    a.ws = "acme-1".into();
+    let made = a
+        .wpost(
+            "/export-schedules",
+            &json!({ "frequency": "daily", "no_files": true }),
+        )
+        .await;
+    made.expect(201);
+    let schedule = made.json()["id"].as_str().unwrap().to_owned();
+    let storage = srv.storage();
+    sql(&*storage).fire_export_schedule(&schedule).unwrap();
+    srv.state.jobs.wake_org(&storage.get_org().unwrap().id);
+    wait_for(&srv, "export.completed", 1).await;
+    a.wpost("/exports", &json!({ "no_files": true }))
+        .await
+        .expect(202);
+    for r in wait_for(&srv, "export.requested", 2).await {
+        assert_eq!(r.action.workspace.as_deref(), Some("unknown"), "{r:?}");
+    }
+}
+
+#[tokio::test]
+async fn head_on_a_csv_records_nothing() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let list = new_list(&a, "L", json!([{ "name": "Title", "type": "text" }])).await;
+    let list = list["id"].as_str().unwrap().to_owned();
+    for path in [
+        "/admin/members.csv".to_owned(),
+        format!("/lists/{list}/rows.csv"),
+    ] {
+        let got = a.send(reqwest::Method::HEAD, &a.wpath(&path), None).await;
+        got.expect(200);
+    }
+    // Records are written in order: this one comes after any the HEADs made.
+    a.wget("/admin/members.csv").await.expect(200);
+    wait_for(&srv, "members.csv_downloaded", 1).await;
+    assert_eq!(all(&srv).len(), 1, "{:?}", all(&srv));
+}
+
+#[tokio::test]
+async fn the_token_use_interval_is_configurable() {
+    let clk = clock();
+    let srv = TestServer::start_built(
+        |c| c.actions.token_use_interval_seconds = 10,
+        |b| b.clock(clk.clone()),
+    )
+    .await;
+    let a = srv.client("alice").await;
+    let (p, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    p.get("/v1/session").await.expect(200);
+    clk.advance(11 * SEC);
+    p.get("/v1/session").await.expect(200);
+    wait_for(&srv, "token.used", 2).await;
+}
+
 /// Blocks on every `file.downloaded` record until released.
 #[derive(Default)]
 struct Stall {

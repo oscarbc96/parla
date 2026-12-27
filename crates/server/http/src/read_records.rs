@@ -303,3 +303,35 @@ fn write_loop(
         lock(&shared.queue).writing = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoOrgs;
+
+    impl OrgResolver<dyn Storage> for NoOrgs {
+        fn resolve(
+            &self,
+            _: Option<&str>,
+            _: &str,
+        ) -> Option<parla_server_ext::OrgContext<dyn Storage>> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_record_that_does_not_validate_is_not_remembered() {
+        let log = ReadLog::new(
+            ActionsConfig::default(),
+            Arc::new(crate::store::SystemClock),
+            Arc::new(Ops::new(&crate::ops::OpsConfig::default())),
+            Arc::new(NoOrgs),
+            &Arc::new(Vec::new()),
+        );
+        let id = "x ".repeat(40_000);
+        let a = NewAction::new("file.downloaded", Actor::System, "file", &id);
+        log.file("o", a, false);
+        assert!(lock(&log.ranges.0).is_empty());
+    }
+}
