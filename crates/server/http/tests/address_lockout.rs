@@ -360,6 +360,9 @@ async fn many_people_reset_their_password_from_one_address() {
         let fields = [("csrf", &*csrf), ("password", "a brand new passphrase")];
         assert_eq!(b.post(path, &fields).await.status, 200, "{who}");
     }
+    // None of the requests is left as a failure: a wrong password is only the
+    // first one, and starts no delay.
+    assert_eq!(guess(&srv, 0).await, 401);
     assert_eq!(password(&srv, "alice", GOOD_PASSWORD).await, 303);
     assert_eq!(refresh(&srv, &s.refresh).await.status, 200);
 }
