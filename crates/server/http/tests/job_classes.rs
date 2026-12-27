@@ -13,7 +13,7 @@ use common::http::TestServer;
 use parla_server_ext::{BoxFuture, JobSchedule};
 use serde_json::json;
 use server_http::services::jobs::{JobClass, Probe};
-use server_http::store::sql;
+use server_http::store::{KindFilter, LEASE_US, sql};
 use tokio::sync::Notify;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -124,67 +124,34 @@ async fn a_running_job_renews_its_lease_and_is_not_claimed_twice() {
             clk.set(target);
             srv.state.wake_timers();
             tokio::time::sleep(Duration::from_millis(25)).await;
-            // The lease must reach beyond the clock by most of a lease.
-            let due = sql(&*st).next_job_due().unwrap().unwrap();
-            if due > target + 30 * SEC {
+            // The export's lease (no other job's) starts again at the clock.
+            let lapses = sql(&*st)
+                .next_job_due_in(&KindFilter::In(&["export"]))
+                .unwrap();
+            if lapses == Some(target + LEASE_US) {
                 renewed = true;
                 break;
             }
         }
         assert!(renewed, "the lease was not renewed at step {step}");
-        // Another job falls due between the look above and the claim below, as
-        // the housekeeping jobs do when the server queues them late.
+        // Another job falls due before the second worker looks, as the
+        // housekeeping jobs do when the server queues them late.
         sql(&*st)
             .enqueue_job("poll_close", target, &json!({"id": "p_none"}), None)
             .unwrap();
-        let second = sql(&*st).lease_job("other", 60 * SEC).unwrap();
-        eprintln!("LAB forced step {step}: export {export}, second lease {second:?}");
+        // The second worker takes every job it can get: never the export.
+        let mut taken = vec![];
+        while let Some(job) = sql(&*st).lease_job("other", LEASE_US).unwrap() {
+            taken.push(job.id);
+        }
         assert!(
-            second.is_none(),
+            !taken.contains(&export),
             "a second worker claimed the running job at step {step}"
         );
     }
     assert_eq!(started.load(Ordering::SeqCst), 1, "claimed a second time");
     release.notify_waiters();
     assert!(until(|| count(&srv, "export") == 0).await);
-}
-
-/// LAB (temporary): the test as it was on main, printing what was leased.
-#[tokio::test]
-async fn lab_original() {
-    let clk = clock();
-    let srv = TestServer::start_clocked(clk.clone()).await;
-    let release = Arc::new(Notify::new());
-    let started = Arc::new(AtomicU64::new(0));
-    srv.state
-        .jobs
-        .set_probe(hold("export", release.clone(), started.clone()));
-    let st = srv.storage();
-    let export = sql(&*st)
-        .enqueue_job("export", T0 - 1, &json!({"id": "x_none"}), None)
-        .unwrap();
-    srv.state.wake_timers();
-    assert!(until(|| started.load(Ordering::SeqCst) == 1).await);
-    for step in 1..=4u64 {
-        let target = T0 + step * 25 * SEC;
-        for _ in 0..200 {
-            clk.set(target);
-            srv.state.wake_timers();
-            tokio::time::sleep(Duration::from_millis(25)).await;
-            let hk = sql(&*st).jobs_of_kind("hk_events").unwrap();
-            let due = sql(&*st).next_job_due().unwrap().unwrap();
-            if due > target + 30 * SEC {
-                let second = sql(&*st).lease_job("other", 60 * SEC).unwrap();
-                assert!(
-                    second.is_none(),
-                    "LAB step {step}: export {export}; hk_events rows before the look: {hk}; due - T0 = {} s; second lease {second:?}",
-                    (due - T0) / SEC
-                );
-                break;
-            }
-        }
-    }
-    release.notify_waiters();
 }
 
 // ------------------------------------------------------------- the seam

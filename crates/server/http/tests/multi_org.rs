@@ -245,14 +245,21 @@ impl World {
         }
     }
 
-    /// The setup token printed for `site`'s organisation.
+    /// The setup token printed for `site`'s organisation, once it is printed:
+    /// the setup page may answer first.
     async fn setup_token(&self, site: &Site) -> String {
-        let lines = self.console.borrow().clone();
-        let line = lines
-            .iter()
-            .rev()
-            .find(|l| l.contains(&site.org_id))
-            .unwrap_or_else(|| panic!("no setup token printed for {}: {lines:?}", site.name));
+        let mut console = self.console.subscribe();
+        let names = |l: &String| l.contains(&site.org_id);
+        let printed = console.wait_for(|lines| lines.iter().any(names));
+        let lines = match tokio::time::timeout(Duration::from_secs(10), printed).await {
+            Ok(lines) => lines.expect("the console is open").clone(),
+            Err(_) => panic!(
+                "no setup token printed for {}: {:?}",
+                site.name,
+                self.console.borrow()
+            ),
+        };
+        let line = lines.iter().rev().find(|l| names(l)).expect("just seen");
         line.rsplit(": ").next().unwrap().trim().to_owned()
     }
 }
@@ -1030,7 +1037,6 @@ async fn the_configured_setup_token_claims_no_other_organisation(backend: Backen
         cfg.auth.setup_token = Some(c2);
     })
     .await;
-    assert!(until(|| w.console.borrow().len() >= 2).await);
     let (ta, tb) = (w.setup_token(&w.a).await, w.setup_token(&w.b).await);
     assert_ne!(ta, configured);
     assert_ne!(tb, configured);

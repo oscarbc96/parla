@@ -89,28 +89,12 @@ jobs:
           # Only apps/server builds here: no root workspace entry (281 MB).
           rust-cache: "false"
           rust-cache-server: "true"
-      - name: LAB
-        working-directory: crates/server/http
-        run: |
-          set -u
-          build() { (cd ../../../apps/server && cargo test -p "$1" --test it --no-run --message-format=json) | jq -r 'select(.executable != null and .target.name == "it") | .executable'; }
-          BIN=$(build server_http); STORE=$(build server_store); echo "$BIN $STORE"
-          export BIN
-          one() { timeout 90 "$BIN" --exact "$1" > "$RUNNER_TEMP/$2.$3.log" 2>&1 && echo ok || echo "RED $1"; }
-          export -f one
-          forced="job_classes::a_running_job_renews_its_lease_and_is_not_claimed_twice multi_org::the_setup_page_can_answer_before_the_token_is_printed::sqlite multi_org::the_setup_page_can_answer_before_the_token_is_printed::postgres"
-          for backend in sqlite postgres; do
-            export PARLA_TEST_BACKEND=$backend
-            echo "=== $backend: claims"; (cd ../store && timeout 300 "$STORE" a_due_job_is_claimed_once) 2>&1 | tail -8
-            for t in $forced; do
-              echo "=== $backend: forced $t"
-              timeout 90 "$BIN" --exact "$t" 2>&1 | grep -E 'LAB|panicked|claimed|no setup|test result' | head -8
-              seq 60 | xargs -P 8 -I{} bash -c "one $t forced {}" | sort | uniq -c
-            done
-            for t in job_classes::lab_original multi_org::an_email_code_is_issued_and_spent_in_its_organisation::sqlite multi_org::an_email_code_is_issued_and_spent_in_its_organisation::postgres; do
-              echo "=== $backend: natural $t"
-              rm -f "$RUNNER_TEMP"/natural.*.log
-              seq 300 | xargs -P 10 -I{} bash -c "one $t natural {}" | sort | uniq -c
-              grep -hE 'LAB|no setup token|panicked' "$RUNNER_TEMP"/natural.*.log | head -12
-            done
-          done
+      - name: Lint
+        run: mise run server:lint
+      - name: Test
+        run: mise run server:test
+      # The same suite with every server on its own PostgreSQL database.
+      - name: Test on PostgreSQL
+        env:
+          PARLA_TEST_BACKEND: postgres
+        run: mise run server:test
