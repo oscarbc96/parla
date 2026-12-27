@@ -167,30 +167,23 @@ struct RootView: View {
     }
 
     /// Carries out a step: the address goes to the system; a conversation selects
-    /// its row, is told how to pop itself, takes the new stack and jumps to its
-    /// message. Returns the stack. The replaced conversation is closed by the
+    /// its row, takes the new stack and jumps to its message. Returns the stack. The replaced conversation is closed by the
     /// stack's change, after the new model took the session's focus, so it does
     /// not blur.
-    static func perform(
-        _ step: TapStep, path: [Route], openURL: (URL) -> Void, dismiss: @escaping (SessionModel) -> Void
-    ) -> [Route] {
+    static func perform(_ step: TapStep, path: [Route], openURL: (URL) -> Void) -> [Route] {
         switch step {
         case .openURL(let url):
             openURL(url)
             return path
         case .show(let owner, let conversation, let next, let jump):
             owner.select(id: conversation.id)
-            owner.dismissConversation = { [owner] in dismiss(owner) }
             if let jump { conversation.jump(to: jump) }
             return next
         case .showThread(let owner, let conversation, let thread, let next, let jump):
             owner.select(id: conversation.id)
-            owner.dismissConversation = { [owner] in dismiss(owner) }
             if let jump { thread.jump(to: jump) }
             return next
-        case .showProfile(let owner, _, let next):
-            // A session failure pops the profile with the rest of its stack.
-            owner.dismissConversation = { [owner] in dismiss(owner) }
+        case .showProfile(_, _, let next):
             return next
         case .switchTo, .none:
             return path
@@ -234,9 +227,7 @@ struct RootView: View {
         let generation = tapGeneration
         let step = RootView.follow(action, shown: shown, path: path, entry: { sessions?.entry(key: $0) })
         guard case .switchTo(let entry, let replay) = step, let sessions else {
-            path = RootView.perform(step, path: path, openURL: { openURL($0) }) { owner in
-                path = RootView.removingConversations(of: owner, from: path)
-            }
+            path = RootView.perform(step, path: path, openURL: { openURL($0) })
             return
         }
         let model = sessions.model(for: entry)
@@ -248,9 +239,7 @@ struct RootView: View {
                     generation: generation, current: tapGeneration, path: path, session: model, entry: entry)
             else { return }
             let next = RootView.follow(replay, shown: RootView.sessions(in: path), path: path)
-            path = RootView.perform(next, path: path, openURL: { openURL($0) }) { owner in
-                path = RootView.removingConversations(of: owner, from: path)
-            }
+            path = RootView.perform(next, path: path, openURL: { openURL($0) })
         }
     }
 
@@ -384,9 +373,6 @@ struct RootView: View {
     /// A tapped sidebar row: its conversation goes on the stack (once).
     private func open(_ row: SidebarRowView, in session: SessionModel) {
         guard let conversation = session.conversation(for: row) else { return }
-        session.dismissConversation = { [session] in
-            path = RootView.removingConversations(of: session, from: path)
-        }
         if case .conversation(_, let last)? = path.last, last === conversation { return }
         path.append(.conversation(session, conversation))
     }
@@ -444,19 +430,25 @@ struct RootView: View {
                             strings: strings, model: model, signInAgain: { path = [.service] },
                             onOpen: { open($0, in: model) }, appearance: appearance)
                     case .conversation(let session, let conversation):
-                        ConversationScreen(
-                            strings: strings, model: conversation,
-                            onTap: { tapped($0, in: session) },
-                            onThread: { openThread($0, of: conversation, in: session) })
+                        SessionBanner(strings: strings, session: session, signInAgain: { path = [.service] }) {
+                            ConversationScreen(
+                                strings: strings, model: conversation, offline: $0,
+                                onTap: { tapped($0, in: session) },
+                                onThread: { openThread($0, of: conversation, in: session) })
+                        }
                     case .thread(let session, let thread):
-                        ThreadScreen(
-                            strings: strings, model: thread,
-                            onTap: { tapped($0, in: session) })
+                        SessionBanner(strings: strings, session: session, signInAgain: { path = [.service] }) { _ in
+                            ThreadScreen(
+                                strings: strings, model: thread,
+                                onTap: { tapped($0, in: session) })
+                        }
                     case .profile(let session, let profile):
-                        ProfileScreen(
-                            strings: strings, model: profile,
-                            onTap: { tapped($0, in: session) },
-                            onOpenConversation: { openConversation($0, in: session) })
+                        SessionBanner(strings: strings, session: session, signInAgain: { path = [.service] }) { _ in
+                            ProfileScreen(
+                                strings: strings, model: profile,
+                                onTap: { tapped($0, in: session) },
+                                onOpenConversation: { openConversation($0, in: session) })
+                        }
                     case .signedIn(let names):
                         SignInResultView(strings: strings, names: names)
                     }
@@ -535,9 +527,6 @@ struct RootView: View {
                         let session = demo.model(for: entry)
                         await session.opened()
                         if let profile = session.profile(user: StartRoute.defaultPerson) {
-                            session.dismissConversation = { [session] in
-                                path = RootView.removingConversations(of: session, from: path)
-                            }
                             path = [.session(session), .profile(session, profile)]
                         }
                     }

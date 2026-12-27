@@ -21,8 +21,9 @@ final class SessionModel: ObservableObject, Hashable {
     @Published private(set) var sidebar: SidebarView?
     @Published private(set) var request = SidebarRequest(
         selected: nil, pinned: nil, dmsExpanded: false, collapsed: [], now: nil)
-    /// A failure after the sidebar was shown: a banner over it, which keeps
-    /// pulling (the data is still good, just maybe stale).
+    /// A failure after the sidebar was shown: a banner over it and over the
+    /// open conversation, thread or profile, which keep pulling (the data is
+    /// still good, just maybe stale).
     @Published private(set) var banner: SessionFailure?
     /// The workspace's name, for the screen title.
     let title: String
@@ -47,10 +48,6 @@ final class SessionModel: ObservableObject, Hashable {
     private weak var currentThread: ThreadModel?
     /// The profile on screen, if any (the screen holds it).
     private weak var currentProfile: ProfileModel?
-    /// Set by the screen that owns the route stack: pops this session's
-    /// conversation when a failure arrives after the sidebar was shown, so the
-    /// sidebar with its banner is what the person sees (as on Android).
-    var dismissConversation: (() -> Void)?
     /// The one pending re-pull, for the earliest status that ends on screen.
     private let expiry = OneShotTimer()
     private let now: @Sendable () -> Date
@@ -352,7 +349,6 @@ final class SessionModel: ObservableObject, Hashable {
         guard !ended else { return }
         if case .ready = phase {
             banner = failure
-            dismissConversation?()
         } else {
             phase = .failed(failure)
         }

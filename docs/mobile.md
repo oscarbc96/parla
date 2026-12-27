@@ -195,9 +195,11 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   stack holds it as `Route.conversation`. Popping the screen calls
   `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
   still the current one (a conversation opened meanwhile keeps the focus). Ending
-  the session ends it too, and a session failure after the sidebar was shown pops
-  the conversation (`SessionModel.dismissConversation`, as on Android) so the
-  sidebar shows its banner.
+  the session ends it too. A session failure after the sidebar was shown keeps
+  the conversation, thread or profile open over what it has loaded: `SessionBanner`
+  draws the failure banner (Retry now, or Sign in again) on top of it and the
+  conversation's subtitle says it shows cached messages. Android still pops it,
+  until it has a persistent store.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then
   `focus(conversation, at_bottom)`, then pulls, but only once the session called
   `on_ready` (`open` is ignored before it): a model made earlier waits for
