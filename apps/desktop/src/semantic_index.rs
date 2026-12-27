@@ -796,7 +796,14 @@ fn start(
                     g.remove_failed.insert(r.workspace.clone());
                     state = IndexState::Paused;
                 }
-                g.progress.insert(r.workspace, (r.stats, state));
+                // All zero is what a closed database reads as: unknown, so
+                // the sizes already known stay.
+                let known = g.progress.get(&r.workspace).map(|(s, _)| *s);
+                let stats = match known {
+                    Some(known) if r.stats == VectorStats::default() => known,
+                    _ => r.stats,
+                };
+                g.progress.insert(r.workspace, (stats, state));
             });
         }
     })
