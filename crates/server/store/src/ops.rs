@@ -1565,6 +1565,18 @@ fn fill_reply_users(conn: &Connection, msgs: &mut [Message]) -> Result<()> {
 
 const REACTION_USERS_MAX: i64 = 20;
 
+// `COLLATE BINARY`: emoji and ids of the same time compare by byte on both
+// back ends.
+const REACTION_COUNTS_SQL: &str = "SELECT ts, emoji, COUNT(*), MAX(user = ?4) FROM reactions
+     WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3
+     GROUP BY ts, emoji ORDER BY ts, MIN(created), emoji COLLATE BINARY";
+const REACTION_USERS_SQL: &str = "SELECT ts, emoji, user FROM (
+       SELECT ts, emoji, user,
+              ROW_NUMBER() OVER (PARTITION BY ts, emoji
+                                 ORDER BY created, user COLLATE BINARY) AS rn
+       FROM reactions WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3) ranked
+     WHERE rn <= ?4 ORDER BY ts, emoji, rn";
+
 /// Fills `reactions` of the live messages of `msgs` (all in `conv`) as
 /// `viewer` sees them: entries in order of first use, `users` the first 20,
 /// `count` and `me` over everyone. Two statements for any number of messages.
@@ -1580,11 +1592,7 @@ pub(crate) fn fill_reactions(
     };
     let mut by_ts: std::collections::HashMap<u64, Vec<Reaction>> = Default::default();
     {
-        let mut st = conn.prepare_cached(
-            "SELECT ts, emoji, COUNT(*), MAX(user = ?4) FROM reactions
-             WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3
-             GROUP BY ts, emoji ORDER BY ts, MIN(created), emoji",
-        )?;
+        let mut st = conn.prepare_cached(REACTION_COUNTS_SQL)?;
         let rows = st.query_map(params![conv, i(lo), i(hi), viewer], |r| {
             Ok((
                 u(r.get::<_, i64>(0)?),
@@ -1605,13 +1613,7 @@ pub(crate) fn fill_reactions(
         return Ok(());
     }
     {
-        let mut st = conn.prepare_cached(
-            "SELECT ts, emoji, user FROM (
-               SELECT ts, emoji, user,
-                      ROW_NUMBER() OVER (PARTITION BY ts, emoji ORDER BY created, user) AS rn
-               FROM reactions WHERE conversation = ?1 AND ts BETWEEN ?2 AND ?3) ranked
-             WHERE rn <= ?4",
-        )?;
+        let mut st = conn.prepare_cached(REACTION_USERS_SQL)?;
         let rows = st.query_map(params![conv, i(lo), i(hi), REACTION_USERS_MAX], |r| {
             Ok((
                 u(r.get::<_, i64>(0)?),
@@ -1619,9 +1621,8 @@ pub(crate) fn fill_reactions(
                 r.get::<_, String>(2)?,
             ))
         })?;
-        let mut users: Vec<(u64, String, String)> = rows.collect::<std::result::Result<_, _>>()?;
-        users.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        for (ts, emoji, user) in users {
+        for row in rows {
+            let (ts, emoji, user) = row?;
             if let Some(entry) = by_ts
                 .get_mut(&ts)
                 .and_then(|v| v.iter_mut().find(|e| e.emoji == emoji))
@@ -2730,4 +2731,66 @@ pub(crate) fn trim_events(tx: &mut Tx, ws: &str, policy: &TrimPolicy) -> Result<
     Ok(TrimStats {
         removed: removed as u64,
     })
+}
+
+#[cfg(test)]
+mod reaction_plan_tests {
+    use super::{REACTION_COUNTS_SQL, REACTION_USERS_SQL};
+    use crate::db::dialect::translate;
+    use crate::{OpenOptions, PostgresConfig, SqlStorage};
+
+    const SQL: [&str; 2] = [REACTION_COUNTS_SQL, REACTION_USERS_SQL];
+
+    #[test]
+    fn sqlite_reads_reactions_through_the_primary_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("org.db");
+        drop(SqlStorage::open(&path, OpenOptions::default()).unwrap());
+        let db = rusqlite::Connection::open(&path).unwrap();
+        for sql in SQL {
+            let mut st = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let plan = st
+                .query_map(rusqlite::params!["c", 0, 1, 20], |r| r.get::<_, String>(3))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .join("\n");
+            assert!(plan.contains("SEARCH reactions USING"), "{plan}");
+            assert!(!plan.contains("SCAN reactions"), "{plan}");
+        }
+    }
+
+    /// With sequential scans off the planner still takes one when no index
+    /// serves the query.
+    #[test]
+    fn postgres_reads_reactions_through_the_primary_key() {
+        let Some(temp) = test_support::pg::TempDb::create() else {
+            return;
+        };
+        let url = std::env::var("PARLA_TEST_POSTGRES_URL").unwrap();
+        let cfg = PostgresConfig::new(&url, 8, false)
+            .unwrap()
+            .with_database(&temp.name)
+            .unwrap();
+        drop(SqlStorage::open_pg(&cfg, OpenOptions::default()).unwrap());
+        let mut c = cfg.connect().unwrap();
+        c.batch_execute("SET enable_seqscan = off").unwrap();
+        for (n, sql) in SQL.into_iter().enumerate() {
+            let sql = translate(sql).unwrap();
+            c.batch_execute(&format!("PREPARE q{n} AS {sql}")).unwrap();
+            let last = if n == 0 { "'u'" } else { "20" };
+            let plan = c
+                .simple_query(&format!("EXPLAIN EXECUTE q{n}('c', 0, 1, {last})"))
+                .unwrap()
+                .iter()
+                .filter_map(|m| match m {
+                    postgres::SimpleQueryMessage::Row(r) => r.get(0).map(str::to_owned),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(plan.contains("reactions_pkey"), "{plan}");
+            assert!(!plan.contains("Seq Scan"), "{plan}");
+        }
+    }
 }
