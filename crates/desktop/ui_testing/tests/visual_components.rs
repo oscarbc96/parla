@@ -5886,7 +5886,7 @@ fn settings_ai_semantic() {
         let paths = settings::ConfigPaths::at(dir.path());
         std::fs::write(
             &paths.settings,
-            r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1:latest",
+            r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1", "fake/W2", "fake/W3"], "model": "llama3.1:latest",
                 "embeddings_model": "nomic-embed-text:latest", "semantic_search": true } }"#,
         )
         .unwrap();
