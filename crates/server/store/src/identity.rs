@@ -1624,6 +1624,7 @@ impl SqliteStorage {
             )))?;
             Ok(invite)
         })
+        .map(|c| c.value)
     }
 
     pub fn list_invites(&self, ws: &str) -> Result<Vec<InviteRow>> {
