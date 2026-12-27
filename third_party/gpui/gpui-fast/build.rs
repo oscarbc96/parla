@@ -1,3 +1,4 @@
+// Modified by the Parla contributors: reruns when this folder changes.
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
 fn main() {
@@ -8,6 +9,9 @@ fn main() {
     // crate's sources and reads this directory as `DEP_GPUI_ROOT`.
     let manifest_dir =
         std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR");
+    // Parla's `.cargo/config.toml` sets this to this folder, so that with a
+    // shared target folder another checkout reruns this script.
+    println!("cargo::rerun-if-env-changed=PARLA_GPUI_FAST_DIR");
     println!(
         "cargo::metadata=root={}",
         std::path::Path::new(&manifest_dir).display()

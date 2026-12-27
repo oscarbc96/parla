@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ignoredTests } from "./ignored-tests";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -73,9 +74,10 @@ describe("test:perf selection", () => {
   // what puts a test in test:perf, and the perf profile's filter must list
   // exactly those.
   const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
-  const sources = ["apps/desktop", "crates/{core,desktop,plugins,mobile,tools,providers}"].flatMap((dir) => [
-    ...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root }),
-  ]);
+  const sources = ["apps/desktop", "apps/web", "crates/{core,desktop,plugins,mobile,tools,providers}"]
+    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root })])
+    .filter((file) => !file.split(/[\\/]/).includes("target"));
+  const ignored = sources.flatMap((file) => ignoredTests(read(file)).map((t) => ({ ...t, file })));
 
   const packageOf = (file: string): string => {
     let dir = dirname(file);
@@ -83,12 +85,12 @@ describe("test:perf selection", () => {
     return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
   };
 
+  test("every ignored test says why", () => {
+    expect(ignored.filter((t) => t.reason === null).map((t) => `${t.file}:${t.line}`)).toEqual([]);
+  });
+
   test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
-    const marked = sources.flatMap((file) =>
-      [...read(file).matchAll(/#\[ignore\s*=\s*"perf:[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub )?(?:async )?fn (\w+)/g)].map(
-        (m) => `${packageOf(file)} ${m[1]}`,
-      ),
-    );
+    const marked = ignored.filter((t) => t.reason?.startsWith("perf:")).map((t) => `${packageOf(t.file)} ${t.fn}`);
     const filter = String(cfg.profile.perf["default-filter"]);
     const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
     const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
@@ -1018,6 +1020,7 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
+    expect(attrs).toContain("third_party/gpui-base/gpui-base/** -text");
   });
 });
 

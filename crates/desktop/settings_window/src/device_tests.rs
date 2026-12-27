@@ -12,14 +12,14 @@
 use components::a11y::Named as _;
 use std::sync::Arc;
 
-use calls::frames::{TileKey, VideoFrames};
+use calls::frames::{FramePixels, TileKey, VideoFrame, VideoFrames};
+use components::VideoPicture;
 use components::controls::{ButtonKind, on_activate_app, small_button_with_icon};
-use components::frame_image;
 use components::icon::{Icon, IconName};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
-    App, Context, IntoElement, ObjectFit, Render, RenderImage, Task, Window, div, img, prelude::*,
+    App, Context, IntoElement, ObjectFit, Render, RenderImage, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme as _, metrics};
 
@@ -95,12 +95,21 @@ fn open_settings_button(
     )
 }
 
+/// A received or captured frame as the window paints it, moved: no copy.
+pub fn video_picture(frame: VideoFrame) -> Option<VideoPicture> {
+    match frame.pixels {
+        FramePixels::Bgra(bgra) => VideoPicture::bgra(frame.width, frame.height, bgra),
+        #[cfg(target_os = "macos")]
+        FramePixels::Surface(surface) => Some(VideoPicture::Surface(surface.into_buffer())),
+    }
+}
+
 /// The camera preview beside the Calls page.
 pub struct CameraPreview {
     state: TestState,
     camera: Option<String>,
     running: Option<Box<dyn Send>>,
-    image: Option<Arc<RenderImage>>,
+    picture: Option<VideoPicture>,
     /// Images replaced since the last paint, to drop from the atlas.
     retired: Vec<Arc<RenderImage>>,
     tasks: Vec<Task<()>>,
@@ -110,7 +119,8 @@ impl CameraPreview {
     pub fn new(camera: Option<String>, cx: &mut Context<Self>) -> Self {
         cx.on_release(|p, cx| {
             release(p.running.take(), cx);
-            for image in p.retired.drain(..).chain(p.image.take()) {
+            let last = p.picture.take().and_then(VideoPicture::into_image);
+            for image in p.retired.drain(..).chain(last) {
                 cx.drop_image(image, None);
             }
         })
@@ -119,7 +129,7 @@ impl CameraPreview {
             state: TestState::Off,
             camera,
             running: None,
-            image: None,
+            picture: None,
             retired: Vec::new(),
             tasks: Vec::new(),
         }
@@ -170,8 +180,8 @@ impl CameraPreview {
                     let Some(frame) = frames.take(&own) else {
                         continue;
                     };
-                    let image = frame_image(frame.width, frame.height, frame.bgra);
-                    if this.update(cx, |p, cx| p.show(image, cx)).is_err() {
+                    let picture = video_picture(frame);
+                    if this.update(cx, |p, cx| p.show(picture, cx)).is_err() {
                         break;
                     }
                 }
@@ -198,14 +208,16 @@ impl CameraPreview {
     fn halt(&mut self, cx: &mut Context<Self>) {
         self.tasks.clear();
         release(self.running.take(), cx);
-        self.retired.extend(self.image.take());
+        let last = self.picture.take().and_then(VideoPicture::into_image);
+        self.retired.extend(last);
     }
 
-    fn show(&mut self, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
-        let Some(image) = image else {
+    fn show(&mut self, picture: Option<VideoPicture>, cx: &mut Context<Self>) {
+        let Some(picture) = picture else {
             return;
         };
-        self.retired.extend(self.image.replace(image));
+        let old = self.picture.replace(picture);
+        self.retired.extend(old.and_then(VideoPicture::into_image));
         self.state = TestState::On;
         cx.notify();
     }
@@ -228,11 +240,11 @@ impl Render for CameraPreview {
         let tokens = themes::parla_tokens(cx.theme());
         let status = *cx.theme().status();
         let subtle = tokens.text_subtle;
-        let frame = match (&self.image, self.state) {
-            (Some(image), TestState::On) => div()
+        let frame = match (&self.picture, self.state) {
+            (Some(picture), TestState::On) => div()
                 .debug_selector(|| "settings-calls-preview-frame".into())
                 .size_full()
-                .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                .child(picture.clone().element(ObjectFit::Cover))
                 .into_any_element(),
             (_, state) => {
                 let (icon, color, key) = match state {
