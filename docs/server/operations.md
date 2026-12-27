@@ -1049,8 +1049,13 @@ A custom build adds routes with `RouterExt`. Its name is reverse-DNS style, as
 [protocol section 13](../providers/native/protocol.md#13-extensions) says, for
 example `com.example.audit`:
 
-- labels of lower-case letters, digits and `-`, joined by `.`, at least two,
-  starting with a letter, at most 32 characters in all;
+- labels of 1 to 63 lower-case letters, digits and `-`, none starting or ending
+  with `-`, joined by `.`, at least two, starting with a letter, at most 96
+  characters in all;
+- no name of a route extension or job source may be another one followed by
+  `.` and more (`com.example` with `com.example.audit`, or a job source `com`
+  with either), since the shorter could record actions as the longer. The
+  server refuses to start and names both;
 - the routes are under `/v1/ext/<name>` and discovery lists the name in
   `extensions`. The path is matched as written: no percent-encoded or
   upper-case form reaches it;
@@ -1084,8 +1089,7 @@ adds its own, under
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
   token validator or storage must use the same form. Action names are
-  lower-case letters, digits, `_` and `.` (in an `ext.` action also `-` before
-  the last `.`, for the extension name), and
+  lower-case letters, digits, `_` and `.` (`-` only in the extension name), and
   never an IP address. Target kinds and the names of further identifiers and
   counts are lower-case letters, digits and `_`, without a `.`. Each of these
   names is at most 128 bytes.
@@ -1094,7 +1098,9 @@ adds its own, under
   the extension that writes it.
 - An extension's job source needs a name that fits an action name: a
   lower-case letter, then letters, digits, `-` and `_` (no `.`), at most 32.
-  The server refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  The server refuses to start otherwise.
+- What follows `ext.<name>.` is lower-case letters, digits, `_` and `.`, and
+  never an IP address. The whole action name is at most 128 bytes. `ActionLog` holds route extensions and job sources
   to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
   resolvers also hold the storage itself, and are trusted code: what they write
   there is not checked against any prefix.

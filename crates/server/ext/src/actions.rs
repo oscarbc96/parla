@@ -103,8 +103,7 @@ impl NewAction {
     /// So anything with a `.`, `-`, `:`, `/`, `@`, a space, an upper-case
     /// letter or other digits is refused: file names, IP and email addresses,
     /// URLs, tokens and sentences. `action` is a lower-case name of letters,
-    /// digits, `_` and `.` (in an `ext.{name}.` action also `-` before the last
-    /// `.`, for the extension name),
+    /// digits, `_` and `.` (and `-` in the extension name of `ext.{name}.`),
     /// never an IP address. `target.kind` and the keys of `ids` and `counts`
     /// are names of lower-case letters, digits and `_`. `ids` and `counts`
     /// each hold at most eight entries.
@@ -129,7 +128,13 @@ impl NewAction {
             // The extension name holds dots itself, so it ends at the last one.
             match s.strip_prefix("ext.").and_then(|r| r.rsplit_once('.')) {
                 Some((ext, last)) => {
-                    s.len() <= MAX_LEN && ext.split('.').all(|l| chars(l, b"_-")) && name(last)
+                    s.len() <= MAX_LEN
+                        && ext.split('.').all(|l| chars(l, b"_-"))
+                        && name(last)
+                        // No address after any `.`.
+                        && !s
+                            .match_indices('.')
+                            .any(|(i, _)| s[i + 1..].parse::<IpAddr>().is_ok())
                 }
                 None => name(s),
             }

@@ -5540,7 +5540,9 @@ reference server reach clients.
 
 - **Name.** Reverse-DNS style, owned by whoever controls the domain, for
   example `com.example.wiki`. Names without a dot are
-  reserved for the core.
+  reserved for the core. Each label is 1 to 63 lower-case letters, digits and
+  `-`, with no `-` at its start or end; the whole name is at most 96
+  characters.
 - **Discovery.** Listed in `extensions` as `{ name, version, url }`. `url`
   is the base for the extension's HTTP endpoints and MAY be on another host.
   Conventionally it is `{api_url}/v1/ext/{name}`.

@@ -1,6 +1,7 @@
 //! The record log the server hands to observers, route extensions and job
 //! sources, and the delivery of committed records to observers.
 
+use std::net::IpAddr;
 use std::sync::{Arc, Weak};
 
 use parla_server_ext::{
@@ -21,6 +22,13 @@ pub(crate) fn deliver(observers: &Observers, records: &[ActionRecord]) {
             o.action(r);
         }
     }
+}
+
+/// Lower-case letters, digits and the bytes of `extra`.
+fn is_name(s: &str, extra: &[u8]) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || extra.contains(&b))
 }
 
 struct ServerLog {
@@ -47,11 +55,20 @@ impl ActionLog for ServerLog {
         mut action: NewAction,
     ) -> BoxFuture<'a, Result<ActionRecord, ActionError>> {
         Box::pin(async move {
-            if !action.action.starts_with(&self.prefix) {
+            let Some(rest) = action.action.strip_prefix(&self.prefix) else {
                 return Err(ActionError::Invalid(format!(
                     "the action name must start with {}",
                     self.prefix
                 )));
+            };
+            // Observers share `ext.`: the first part may name an extension,
+            // and so hold `-`.
+            let rest = match rest.split_once('.') {
+                Some((name, rest)) if self.prefix == "ext." && is_name(name, b"_-") => rest,
+                _ => rest,
+            };
+            if !is_name(rest, b"_.") || rest.parse::<IpAddr>().is_ok() {
+                return Err(ActionError::Invalid("action".into()));
             }
             if !self.source_address {
                 action.source_ip = None;
