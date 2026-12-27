@@ -824,6 +824,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                     w.set_has_more_before(true);
+                    // The store may stop short of what was posted since.
+                    w.mark_unconfirmed();
                     fx.push(Effect::Changed(Changed::Timeline(c)));
                 }
             }

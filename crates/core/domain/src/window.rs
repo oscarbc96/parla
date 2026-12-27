@@ -304,7 +304,8 @@ impl MessageWindow {
         }
     }
 
-    /// Since a reconnect, nothing has said that no message was missed.
+    /// Since a reconnect, or since the rows came from the store, nothing has
+    /// said that no message was missed.
     pub fn may_have_hole(&self) -> bool {
         self.unconfirmed_after.is_some()
     }

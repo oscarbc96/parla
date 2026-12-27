@@ -152,7 +152,17 @@ pub struct HeldUnread {
 
 /// How many unread messages of `conversation` are held; `None` when there are
 /// none to count. Providers give no unread message count, so it counts what is
-/// in memory and says so when history not held could add to it.
+/// in memory. The count is exact only when all of this is proven, and partial
+/// (more may exist) otherwise:
+///
+/// - nothing unread is older than the held rows: older history is known to
+///   exist and the oldest held row is at or before the read marker, or a
+///   history page was loaded and nothing older exists;
+/// - the window is attached to the newest messages;
+/// - it is not painted from the store awaiting its newest page;
+/// - it carries no "maybe missed" mark (a reconnect, or rows from the store,
+///   that no answer has confirmed since);
+/// - the latest message of the conversation is known and held.
 pub fn held_unread(state: &WorkspaceState, conversation: &ConversationId) -> Option<HeldUnread> {
     let count = unread_newest_first(state, conversation).count();
     if count == 0 {
@@ -161,21 +171,22 @@ pub fn held_unread(state: &WorkspaceState, conversation: &ConversationId) -> Opt
     let w = state.windows.get(conversation)?;
     let conv = state.conversations.get(conversation)?;
     let read = conv.last_read.as_ref();
-    let behind_latest = conv
+    let older_covered = if w.has_more_before() {
+        w.messages()
+            .first()
+            .is_some_and(|m| read.is_some_and(|t| m.id.ts <= *t))
+    } else {
+        w.is_loaded()
+    };
+    let holds_latest = conv
         .latest
         .as_ref()
-        .is_some_and(|l| w.newest_delivered_ts().is_none_or(|n| n < l));
-    let gap_before = w.has_more_before()
-        && w.messages()
-            .first()
-            .is_some_and(|m| read.is_none_or(|t| m.id.ts > *t));
+        .is_some_and(|l| w.newest_delivered_ts().is_some_and(|n| n >= l));
+    let exact =
+        older_covered && w.is_live() && !w.is_painted() && !w.may_have_hole() && holds_latest;
     Some(HeldUnread {
         count: u32::try_from(count).unwrap_or(u32::MAX),
-        partial: w.has_more_after()
-            || w.is_painted()
-            || w.may_have_hole()
-            || behind_latest
-            || gap_before,
+        partial: !exact,
     })
 }
 
