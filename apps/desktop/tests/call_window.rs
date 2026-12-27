@@ -849,6 +849,12 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
         for id in ["header-star", "header-pins", "header-more"] {
             assert!(vcx.debug_bounds(id).is_some(), "{shown:?}: {id}");
         }
+        // Connecting is a shape of its own, not only the dot's colour.
+        assert_eq!(
+            vcx.debug_bounds("call-pill-connecting").is_some(),
+            shown == Shown::Connecting,
+            "{shown:?}: the connecting mark"
+        );
         if shown == Shown::OtherCall {
             assert!(vcx.debug_bounds("header-live-call").is_some(), "Join");
         }
@@ -908,6 +914,16 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
                 {
                     over.push(format!("{id} by {:?}", b.right() - main.right()));
                 }
+            }
+            // The pill's words are whole or gone, never cut: what does not
+            // fit wraps below the line they are clipped to.
+            if let (Some(time), Some(line)) = (
+                vcx.debug_bounds("call-pill-time"),
+                vcx.debug_bounds("call-pill-words"),
+            ) && time.top() < line.bottom()
+                && time.right() > line.right() + gpui::px(0.5)
+            {
+                over.push(format!("words cut by {:?}", time.right() - line.right()));
             }
             for &(id, whole) in &whole {
                 // Beside a side panel the name may shorten under the centre
@@ -2125,4 +2141,77 @@ async fn all_unreads_actions_are_whole_without_a_call_in_spanish(cx: &mut TestAp
 #[gpui::test]
 async fn all_unreads_actions_are_whole_without_a_call_in_catalan(cx: &mut TestAppContext) {
     unreads_actions_are_whole(cx, "ca", false);
+}
+
+/// What the header drops beside the pill in a narrow row, More offers: the
+/// star, the people and another channel's live call.
+#[gpui::test]
+async fn more_offers_what_a_narrow_header_drops(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let mut channel = conv("C1", "general");
+    channel.member_count = Some(128);
+    let app = boot_locale(cx, native_caps(), channel, "en");
+    let mut other = conv("C2", "design");
+    other.member_count = Some(128);
+    app.provider.add_conversation(other);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    app.provider
+        .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+            id: LiveCallId(Arc::from("H-C2")),
+            conversation: cid("C2"),
+            participants: vec![uid("u3")].into(),
+            started: 0,
+            created_by: Some(uid("u3")),
+            is_dm: false,
+            webinar: None,
+            thread: None,
+            invited: Default::default(),
+            declined: Default::default(),
+        }));
+    session.update(vcx, |s, cx| s.open(cid("C2"), cx));
+    vcx.run_until_parked();
+
+    // Wide: the header has them, and More does not repeat them.
+    vcx.simulate_resize(gpui::size(gpui::px(1500.0), LAYOUT_WINDOW_MIN_HEIGHT));
+    draw(vcx);
+    click(vcx, "header-more");
+    draw(vcx);
+    assert!(vcx.debug_bounds("notify-extra-1").is_some(), "pop out");
+    assert!(vcx.debug_bounds("notify-extra-2").is_none(), "no repeats");
+    vcx.simulate_keystrokes("escape");
+
+    vcx.simulate_resize(gpui::size(
+        LAYOUT_WINDOW_MIN_WIDTH,
+        LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+    draw(vcx);
+    for id in ["header-star", "header-members", "header-live-call"] {
+        assert!(vcx.debug_bounds(id).is_none(), "{id} is dropped");
+    }
+    // Details, pop out, then star, members and Join.
+    click(vcx, "header-more");
+    draw(vcx);
+    assert!(vcx.debug_bounds("notify-extra-4").is_some(), "Join");
+    click(vcx, "notify-extra-2");
+    assert!(
+        session.read_with(vcx, |s, _| s.is_starred(&cid("C2"))),
+        "star"
+    );
+    draw(vcx);
+    click(vcx, "header-more");
+    draw(vcx);
+    click(vcx, "notify-extra-3");
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("details-members-search").is_some(),
+        "members"
+    );
 }
