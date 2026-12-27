@@ -7082,7 +7082,7 @@ fn list_view() -> Scenario {
     s.provider.add_member(member("U2", "Ben Okafor"));
     let mut list = domain::test_support::sample_list("L1");
     // The list is shared in `#general`, so the header names it.
-    list.channel = Some(cid("C1"));
+    list.channels = vec![cid("C1")];
     // Dates around the frozen clock (2023-11-16): an overdue one, a done one
     // that is not, today and tomorrow.
     for (row, date) in [

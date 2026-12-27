@@ -145,7 +145,7 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
                 ],
             ),
         ],
-        channel: None,
+        channels: Vec::new(),
         web_url: Some(Arc::from("https://example.test/lists/launch")),
         truncated: false,
     }

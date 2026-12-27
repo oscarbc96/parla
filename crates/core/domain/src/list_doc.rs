@@ -17,8 +17,8 @@ pub struct ListDoc {
     pub title: Arc<str>,
     pub columns: Vec<ListColumn>,
     pub rows: Vec<ListRow>,
-    /// The channel the list is shared in, when the provider says.
-    pub channel: Option<ConversationId>,
+    /// The channels the list is shared in, when the provider says.
+    pub channels: Vec<ConversationId>,
     /// Link to it in the provider's own client.
     pub web_url: Option<Arc<str>>,
     /// More rows existed than `MAX_LIST_ROWS`; only the first are here.
@@ -151,6 +151,7 @@ impl ListDoc {
         sort: Option<(usize, SortDir)>,
         query: &str,
         name: &dyn Fn(&UserId) -> Option<Arc<str>>,
+        _drawn: &dyn Fn(usize, usize) -> Option<Arc<str>>,
     ) -> Vec<usize> {
         let q = query.trim().to_lowercase();
         let mut out: Vec<usize> = (0..self.rows.len())

@@ -355,7 +355,7 @@ async fn a_list_without_a_title_has_an_empty_title() {
 async fn due_done_choice_colours_and_channel_come_through() {
     let info = json!({"ok": true, "file": {
         "title": "Tasks",
-        "groups": ["C2"],
+        "channels": ["C2"], "groups": ["G3"],
         "list_metadata": {"schema": [
             {"id": "a", "name": "Due", "type": "todo_due_date"},
             {"id": "b", "name": "Done", "type": "todo_completed"},
@@ -382,5 +382,8 @@ async fn due_done_choice_colours_and_channel_come_through() {
         doc.columns[3].tones,
         [(Arc::from("Late"), ChoiceTone::Danger)]
     );
-    assert_eq!(doc.channel, Some(ConversationId("C2".into())));
+    assert_eq!(
+        doc.channels,
+        [ConversationId("C2".into()), ConversationId("G3".into())]
+    );
 }

@@ -306,7 +306,11 @@ pub(crate) fn map_list(
             })
             .collect(),
         rows: records.iter().map(|r| row(&cols, r)).collect(),
-        channel: info.channel.as_deref().map(|c| ConversationId(c.into())),
+        channels: info
+            .channel
+            .iter()
+            .map(|c| ConversationId(c.as_str().into()))
+            .collect(),
         web_url: info.permalink.as_deref().map(Arc::from),
         truncated,
     }

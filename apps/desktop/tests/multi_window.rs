@@ -330,3 +330,26 @@ async fn a_main_window_is_titled_after_the_workspace_it_shows(cx: &mut TestAppCo
     assert_eq!(title(cx, one), n3);
     assert_eq!(title(cx, two), n2);
 }
+
+/// A rename from the server reaches the title, which names the workspace as
+/// the sidebar header does.
+#[gpui::test]
+async fn a_renamed_workspace_retitles_its_window(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    init(cx, &dir, &w);
+    let one = main_window(cx, &e, None);
+    e.providers[0].push(domain::ProviderEvent::WorkspaceRenamed {
+        name: "Acme Renamed".into(),
+    });
+    settle_until(cx, |cx| {
+        w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .is_some_and(|s| &*s.read(cx).state().name == "Acme Renamed")
+        })
+    });
+    settle(cx);
+    let title = VisualTestContext::from_window(one.into(), cx).window_title();
+    assert_eq!(title.as_deref(), Some("Acme Renamed"));
+}

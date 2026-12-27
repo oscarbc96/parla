@@ -268,7 +268,41 @@ fn a_past_due_date_is_overdue_until_the_row_is_done(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_list_shared_in_a_channel_names_it(cx: &mut TestAppContext) {
     let mut l = sample_list("F1");
-    l.channel = Some(ConversationId("C1".into()));
+    l.channels = vec![ConversationId("C1".into())];
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
+}
+
+#[gpui::test]
+fn the_filter_matches_dates_as_drawn_in_the_language(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+    });
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
+        .to_string();
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    l.rows[0].cells[2] = domain::ListCell::Date(today.as_str().into());
+    let (view, _, vcx) = open(cx, vec![Ok(l)]);
+    let input = view.read_with(vcx, |v, _| v.filter_input().clone());
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.shown_rows().len());
+    for (query, rows) in [("Today", 1), (today.as_str(), 1), ("Hoy", 0)] {
+        input.update(vcx, |i, cx| i.set_text(query, cx));
+        redraw(vcx);
+        assert_eq!(shown(vcx), rows, "{query}");
+    }
+    // The typed filter is applied again to what the new language draws.
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("es".parse().unwrap())));
+    redraw(vcx);
+    assert_eq!(shown(vcx), 1);
+}
+
+#[gpui::test]
+fn a_list_names_the_first_shared_channel_the_user_knows(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channels = vec![ConversationId("C9".into()), ConversationId("C1".into())];
     let (_, _, vcx) = open(cx, vec![Ok(l)]);
     assert!(vcx.debug_bounds("list-channel").is_some());
 }

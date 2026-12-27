@@ -430,7 +430,7 @@ impl<S: ListSource> ListView<S> {
         if let Some(list) = &self.list {
             let s = self.session.read(cx);
             let name = member_name(s);
-            self.shown = list.visible_rows(self.sort, &self.query, &name);
+            self.shown = list.visible_rows(self.sort, &self.query, &name, &|_, _| None);
             if !self.shown.is_empty() {
                 self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
@@ -461,7 +461,7 @@ impl<S: ListSource> ListView<S> {
         } else {
             SharedString::from(list.title.to_string())
         };
-        let channel = list.channel.as_ref().and_then(|id| {
+        let channel = list.channels.first().and_then(|id| {
             let c = self.session.read(cx).conversation(id)?;
             matches!(
                 c.kind,
