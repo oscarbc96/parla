@@ -5123,7 +5123,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .left_0()
                     .w_full()
                     .h(row_height)
-                    .rounded_sm()
+                    .rounded(themes::metrics::RADIUS_XS)
                     .bg(colors.accent_soft),
             )
         });
