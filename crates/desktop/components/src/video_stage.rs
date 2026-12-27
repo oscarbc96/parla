@@ -9,6 +9,7 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
