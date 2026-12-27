@@ -778,6 +778,41 @@ struct TypingShown {
     leaving: Option<gpui::Task<()>>,
 }
 
+/// A draft the user changed in a composer since it was filled, for the host to
+/// store (see [`Composer::unsaved_draft`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedDraft {
+    pub text: ComposedText,
+    /// The stored draft the composer was filled with (blank: none). A blank
+    /// `text` deletes this one only, not a newer one from another window.
+    pub replaces: ComposedText,
+}
+
+/// The stored draft a composer was last filled with.
+struct FilledDraft {
+    stored: ComposedText,
+    /// The composer's text right after: markup may not read back the same.
+    shown: ComposedText,
+}
+
+impl FilledDraft {
+    fn blank() -> Self {
+        Self {
+            stored: ComposedText::plain(""),
+            shown: ComposedText::plain(""),
+        }
+    }
+}
+
+fn blank_draft(t: &ComposedText) -> bool {
+    t.text.trim().is_empty()
+}
+
+/// The same draft: equal, or both blank (a blank draft is no draft).
+fn same_draft(a: &ComposedText, b: &ComposedText) -> bool {
+    a == b || (blank_draft(a) && blank_draft(b))
+}
+
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
@@ -789,6 +824,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The draft that was in the input when the edit began; it comes back
     /// when the edit ends, and it is what a host stores meanwhile.
     stash: Option<ComposedText>,
+    /// What the draft was filled with: a draft that still equals it was not
+    /// touched, so there is nothing to store.
+    filled: FilledDraft,
     /// Set in reply mode: the thread root replies go to.
     reply_root: Option<MessageId>,
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
@@ -1120,6 +1158,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             input,
             editing: None,
             stash: None,
+            filled: FilledDraft::blank(),
             reply_root: None,
             app_ground: true,
             placeholder: None,
@@ -3517,8 +3556,49 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// what the host must store.
     pub fn release_draft(&mut self, cx: &mut Context<Self>) -> ComposedText {
         let text = self.draft_text(cx);
-        self.detach_external(text.clone(), cx);
+        self.leave_external(text.clone(), cx);
         text
+    }
+
+    /// Shows the stored draft `d`. Until the user changes it there is nothing
+    /// to store ([`Self::unsaved_draft`]).
+    pub fn fill_draft(&mut self, d: &ComposedText, cx: &mut Context<Self>) {
+        self.set_composed(d, cx);
+        self.filled = FilledDraft {
+            stored: d.clone(),
+            shown: self.composed(cx),
+        };
+    }
+
+    /// The draft (see [`Self::draft_text`]) when the user changed it since the
+    /// composer was filled; `None` for an untouched one, which must not
+    /// overwrite what another window stored.
+    pub fn unsaved_draft(&self, cx: &App) -> Option<UnsavedDraft> {
+        let text = self.draft_text(cx);
+        (!same_draft(&text, &self.filled.shown)).then(|| UnsavedDraft {
+            text,
+            replaces: self.filled.stored.clone(),
+        })
+    }
+
+    /// [`Self::unsaved_draft`] for a host that is about to replace or close
+    /// this composer (see [`Self::release_draft`]).
+    pub fn release_unsaved(&mut self, cx: &mut Context<Self>) -> Option<UnsavedDraft> {
+        let unsaved = self.unsaved_draft(cx);
+        let stored = unsaved.as_ref().map_or(&self.filled.stored, |u| &u.text);
+        let baseline = stored.clone();
+        self.leave_external(baseline, cx);
+        unsaved
+    }
+
+    /// An editor still open for the draft being left is kept, not dropped;
+    /// editing a message has no draft to return to.
+    fn leave_external(&mut self, baseline: ComposedText, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.external = None;
+        } else {
+            self.detach_external(baseline, cx);
+        }
     }
 
     /// Lets go of an editor session that is still open (Wait mode) and waits
@@ -3626,9 +3706,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx: &mut Context<Self>,
     ) -> bool {
         self.late = None;
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+        if self.editing.is_some() || !same_draft(&self.composed(cx), baseline) {
             return false;
         }
         if self.external.is_some() || self.presend.is_some() {
@@ -3639,8 +3717,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         true
     }
 
-    /// Another device changed the draft: the composer takes `new` while it
-    /// still shows `baseline` (blank equals blank). Unlike
+    /// The stored draft changed from `baseline` to `new` (another window,
+    /// another device, a late load): the composer takes `new` while the user
+    /// did not touch it or it still shows `baseline` (blank equals blank). A
+    /// draft waiting behind a message edit is replaced there. Unlike
     /// [`Self::take_late_edit`] it leaves a pending late editor result alone
     /// and takes nothing while that result, an editor or the pre-send strip
     /// is in the way. `true` when taken.
@@ -3650,15 +3730,30 @@ impl<S: ComposerSource + 'static> Composer<S> {
         new: &ComposedText,
         cx: &mut Context<Self>,
     ) -> bool {
+        let held = self.draft_text(cx);
+        if same_draft(&held, new) {
+            // This composer's own save, or the same text: it is stored now.
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: held,
+            };
+            return false;
+        }
+        if !same_draft(&held, &self.filled.shown) && !same_draft(&held, baseline) {
+            return false;
+        }
+        if self.editing.is_some() {
+            self.stash = (!blank_draft(new)).then(|| new.clone());
+            self.filled = FilledDraft {
+                stored: new.clone(),
+                shown: new.clone(),
+            };
+            return true;
+        }
         if self.late.is_some() || self.external.is_some() || self.presend.is_some() {
             return false;
         }
-        let held = self.composed(cx);
-        let blank = |t: &ComposedText| t.text.trim().is_empty();
-        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
-            return false;
-        }
-        self.set_composed(new, cx);
+        self.fill_draft(new, cx);
         true
     }
 
@@ -3671,11 +3766,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// The draft was deleted elsewhere: the composer empties and any editor
-    /// session for it ends, so nothing brings the text back.
+    /// session for it ends, so nothing brings the text back. A message being
+    /// edited stays; the draft waiting behind it goes.
     pub fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        self.external = None;
         self.late = None;
-        self.set_composed(&ComposedText::plain(""), cx);
+        if self.editing.is_some() {
+            self.stash = None;
+            self.filled = FilledDraft::blank();
+            return;
+        }
+        self.external = None;
+        self.fill_draft(&ComposedText::plain(""), cx);
     }
 
     /// Takes a save of the watched file into the draft; the session stays.
@@ -3818,14 +3919,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if c != self.conversation {
-            // An editor still open for the draft being left is kept, not
-            // dropped; editing a message has no draft to return to.
-            if self.editing.is_some() {
-                self.external = None;
-            } else {
-                let left = self.draft_text(cx);
-                self.detach_external(left, cx);
-            }
+            let left = self.draft_text(cx);
+            self.leave_external(left, cx);
             self.conversation = c;
             // The line was about the conversation that was left.
             self.typing = None;
@@ -3833,6 +3928,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             // stash (see `draft_text`); it must not surface in the new one.
             self.stash = None;
             self.reset(cx);
+            self.filled = FilledDraft::blank();
             // Menus and notices belong to the conversation that was left.
             self.link = None;
             self.send_later = None;

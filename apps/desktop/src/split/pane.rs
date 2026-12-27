@@ -80,11 +80,8 @@ impl PaneView {
                 let panel = t.panel.read(cx);
                 let root = panel.root().clone();
                 let composer = panel.composer().clone();
-                let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                session.update(cx, |s, cx| {
-                    s.set_draft(thread_key(&root), text, cx);
-                    s.close_thread(root, cx)
-                });
+                crate::root_view::leave_composer(session, &composer, thread_key(&root), cx);
+                session.update(cx, |s, cx| s.close_thread(root, cx));
             }
             // The member list on the session goes with the panel.
             Some(RightPanel::Group(_)) => session.update(cx, |s, cx| s.hide_user_group(cx)),

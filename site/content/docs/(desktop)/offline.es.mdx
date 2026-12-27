@@ -54,7 +54,13 @@ canal si la comprobación falla o no es clara (por ejemplo, sin conexión).
 
 Parla guarda el texto del compositor como borrador de cada conversación y de cada
 hilo. El borrador se guarda al cambiar de conversación, cerrar un hilo o salir,
-no con un temporizador. Vaciar el compositor borra el borrador.
+no con un temporizador. Vaciar el compositor borra el borrador. El chat de la
+ventana de llamada es un hilo como los demás: su texto se conserva al ocultar el
+chat o cerrar la ventana.
+
+La misma conversación puede estar abierta en varias ventanas. Solo guarda su
+texto el compositor en el que has escrito. Uno que no has tocado muestra el
+borrador que guardó otra ventana, y nunca lo borra ni lo sustituye.
 
 Los borradores se quedan en este ordenador, en la caché cifrada. Con un servicio
 que guarda borradores, además te siguen a tus otros dispositivos: Parla envía un

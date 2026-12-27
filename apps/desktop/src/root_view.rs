@@ -113,8 +113,21 @@ pub(crate) fn restore_draft_for(
     cx: &mut App,
 ) {
     if let Some(d) = session.read(cx).draft(key) {
-        composer.update(cx, |c, cx| c.set_composed(&d, cx));
+        composer.update(cx, |c, cx| c.fill_draft(&d, cx));
     }
+}
+
+/// Saves what the user changed in `composer`, which is about to close or show
+/// another draft. An editor still open for it is handed on (see
+/// `Composer::release_draft`).
+pub(crate) fn leave_composer(
+    session: &Entity<WorkspaceSession>,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    key: DraftKey,
+    cx: &mut App,
+) {
+    let unsaved = composer.update(cx, |c, cx| c.release_unsaved(cx));
+    session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
 }
 
 /// "Could not load the workspace: <why>" in the active language.
@@ -2382,11 +2395,9 @@ impl RootView {
             self.save_drafts(cx).detach();
             // The chat is dropped below: an editor still open for its
             // composer is handed on, its file kept until the editor exits.
-            if let Some(composer) = self.composer(cx).cloned()
-                && composer.read(cx).editing().is_none()
-            {
+            if let Some(composer) = self.composer(cx).cloned() {
                 composer.update(cx, |c, cx| {
-                    c.release_draft(cx);
+                    c.release_unsaved(cx);
                 });
             }
             self.close_right(cx);
@@ -2545,7 +2556,12 @@ impl RootView {
         let Some(selected) = ready.session.read(cx).selected().cloned() else {
             // The open conversation went away (left, archived) with nothing
             // to show next: no composer stays on it.
-            if self.in_pane(cx, |p, _| p.chat.take()).is_some() {
+            if let Some(chat) = self.in_pane(cx, |p, _| p.chat.take()) {
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                leave_composer(&ready.session, &chat.composer, key, cx);
                 window.focus(&self.focus, cx);
             }
             return;
@@ -2554,14 +2570,11 @@ impl RootView {
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
                 // Save the draft of the conversation being left, restore the new one.
-                if chat.composer.read(cx).editing().is_none() {
-                    let key = DraftKey {
-                        conversation: chat.conversation.clone(),
-                        thread: None,
-                    };
-                    let text = chat.composer.update(cx, |c, cx| c.release_draft(cx));
-                    ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
-                }
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                leave_composer(&ready.session, &chat.composer, key, cx);
                 chat.conversation = selected.clone();
                 // The canvas belongs to the conversation left.
                 chat.canvas = None;
@@ -2720,51 +2733,52 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.composer)
     }
 
-    /// Saves the conversation and thread composer texts as drafts (blank
-    /// deletes). The task resolves once the store has them; quit awaits it.
+    /// Saves what the user changed in the conversation and thread composers as
+    /// drafts (an emptied one deletes its draft). The task resolves once the
+    /// store has them and what other windows saved before; quit awaits it.
     pub fn save_drafts(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let Some(ready) = &self.ready else {
             return Task::ready(());
         };
         let session = ready.session.clone();
-        let pending: Vec<_> = self
-            .composer_texts(cx)
-            .into_iter()
-            .map(|(key, text)| session.update(cx, |s, cx| s.save_draft(key, text, cx)))
-            .collect();
-        cx.background_executor().spawn(async move {
-            futures::future::join_all(pending).await;
-        })
+        for (key, composer) in self.draft_composers(cx) {
+            let unsaved = composer.read(cx).unsaved_draft(cx);
+            session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
+        }
+        session.update(cx, |s, cx| s.writes_done(cx))
     }
 
-    /// What the conversation and thread composers on screen hold.
+    /// What the conversation and thread composers on screen hold as drafts,
+    /// one waiting behind a message edit included.
     fn composer_texts(&self, cx: &App) -> Vec<(DraftKey, domain::ComposedText)> {
+        self.draft_composers(cx)
+            .into_iter()
+            .map(|(key, c)| (key, c.read(cx).draft_text(cx)))
+            .collect()
+    }
+
+    /// The conversation and thread composers on screen, by draft.
+    fn draft_composers(&self, cx: &App) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
         if self.ready.is_none() {
             return Vec::new();
         }
-        let mut texts = Vec::new();
+        let mut open = Vec::new();
         if let Some(chat) = &self.shown(cx).chat {
-            let c = chat.composer.read(cx);
-            if c.editing().is_none() {
-                let key = DraftKey {
-                    conversation: chat.conversation.clone(),
-                    thread: None,
-                };
-                texts.push((key, c.draft_text(cx)));
-            }
+            let key = DraftKey {
+                conversation: chat.conversation.clone(),
+                thread: None,
+            };
+            open.push((key, chat.composer.clone()));
         }
         if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
             let panel = t.panel.read(cx);
-            texts.push((
-                thread_key(panel.root()),
-                panel.composer().read(cx).draft_text(cx),
-            ));
+            open.push((thread_key(panel.root()), panel.composer().clone()));
         }
-        texts
+        open
     }
 
-    /// The drafts a composer of `session` holds text for, in any main window
-    /// or pop-out. Only reads: counting must change no draft.
+    /// The drafts a composer of `session` holds text for, in any main window,
+    /// pop-out or the call window's chat. Only reads: counting must change no draft.
     fn composing_drafts(
         &self,
         session: &Entity<WorkspaceSession>,
@@ -2790,6 +2804,9 @@ impl RootView {
                     }
                 });
                 texts.extend(theirs.unwrap_or_default());
+            } else if let Some(call) = other.downcast::<crate::call_window::CallWindow>() {
+                let chat = call.update(cx, |v, _, cx| v.chat_text(session, cx));
+                texts.extend(chat.ok().flatten());
             }
         }
         texts.extend(crate::popout::composer_texts_of(session, cx));
@@ -3619,9 +3636,9 @@ impl RootView {
         }
     }
 
-    /// Another device changed a draft: the composer on screen for it (the
-    /// conversation's, the open thread's) takes the new text only while it
-    /// still holds the old draft; one typed in since wins and is saved when
+    /// Another window or device changed a draft: the composer on screen for it
+    /// (the conversation's, the open thread's) takes the new text only while
+    /// it still holds the old draft; one typed in since wins and is saved when
     /// left. Pop-outs subscribe to the session themselves.
     fn apply_remote_draft_change(
         &mut self,
@@ -6605,12 +6622,8 @@ impl RootView {
             ThreadPanelEvent::Close(root) => {
                 if let Some(session) = this.session().cloned() {
                     let composer = panel.read(cx).composer().clone();
-                    let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                    let key = thread_key(root);
-                    session.update(cx, |s, cx| {
-                        s.set_draft(key, text, cx);
-                        s.close_thread(root.clone(), cx);
-                    });
+                    leave_composer(&session, &composer, thread_key(root), cx);
+                    session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
                     if this.thread_panel(cx).is_some() {
                         this.in_pane(cx, |p, _| p.right = None);
                     }

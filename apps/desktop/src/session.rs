@@ -91,8 +91,9 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
-    /// The provider changed a draft (another device): composers showing it
-    /// and still holding `baseline` take `text`.
+    /// The stored draft changed (another window saved it, another device
+    /// changed it, a load brought it in): composers showing it that the user
+    /// did not touch, or that still hold `baseline`, take `text`.
     DraftChanged(LateDraft),
     /// An external editor that outlived its composer exited: composers showing
     /// the draft take its text (`WorkspaceSession::claim_late_draft`).
@@ -1049,7 +1050,7 @@ impl WorkspaceSession {
                 if let Some(drafts) = drafts {
                     s.disk.drafts |= s.real_store();
                     if want_drafts {
-                        s.merge_loaded_drafts(drafts);
+                        s.merge_loaded_drafts(drafts, cx);
                     }
                 }
                 s.sidebar_cache.borrow_mut().rows = None;
@@ -1654,8 +1655,9 @@ impl WorkspaceSession {
             body = text.clone();
         }
         // A blank body deletes; an unchanged body keeps its edit time.
+        let old = self.drafts.get(&key).cloned();
         let w = domain::draft_write(
-            self.drafts.get(&key).map(|(b, at)| (b, *at)),
+            old.as_ref().map(|(b, at)| (b, *at)),
             body,
             components::now_secs(cx),
         );
@@ -1671,6 +1673,13 @@ impl WorkspaceSession {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
             self.push_draft(&key, body.as_ref(), edited, cx);
+            // Composers of other windows showing this draft follow it.
+            let blank = || domain::ComposedText::plain("");
+            cx.emit(SessionEvent::DraftChanged(LateDraft {
+                key: key.clone(),
+                baseline: old.map_or_else(blank, |(b, _)| b),
+                text: body.clone().unwrap_or_else(blank),
+            }));
         }
         let (done, rx) = futures::channel::oneshot::channel();
         self.queue_write(
@@ -1683,6 +1692,36 @@ impl WorkspaceSession {
             },
             cx,
         );
+        cx.background_executor().spawn(async move {
+            rx.await.ok();
+        })
+    }
+
+    /// Saves what the user changed in a composer; `None` (an untouched one)
+    /// writes nothing. An emptied composer deletes the draft it was filled
+    /// with, never a newer one another window stored meanwhile.
+    pub fn save_unsaved(
+        &mut self,
+        key: DraftKey,
+        unsaved: Option<components::UnsavedDraft>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(unsaved) = unsaved else { return };
+        let newer = || self.draft(&key).is_some_and(|d| d != unsaved.replaces);
+        if !domain::can_send(&unsaved.text.text) && newer() {
+            return;
+        }
+        self.set_draft(key, unsaved.text, cx);
+    }
+
+    /// Resolves once the store has every write queued so far (awaited on
+    /// quit: another window may have saved a draft just before).
+    pub fn writes_done(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if self.lean_closed || self.writes_tx.is_none() {
+            return Task::ready(());
+        }
+        let (done, rx) = futures::channel::oneshot::channel();
+        self.queue_write(StoreWrite::Flush { done }, cx);
         cx.background_executor().spawn(async move {
             rx.await.ok();
         })
@@ -1709,7 +1748,12 @@ impl WorkspaceSession {
                 // order; the futures only wait for the results.
                 loop {
                     futures::select_biased! {
-                        w = rx.select_next_some() => inflight.push(w.start(&*store)),
+                        w = rx.select_next_some() => {
+                            if matches!(w, StoreWrite::Flush { .. }) {
+                                while inflight.next().await.is_some() {}
+                            }
+                            inflight.push(w.start(&*store));
+                        }
                         () = inflight.select_next_some() => {}
                         complete => break,
                     }
@@ -6741,6 +6785,10 @@ pub(crate) enum StoreWrite {
         ws: settings::WorkspaceKey,
         conversation: Option<ConversationId>,
     },
+    /// Writes nothing: signalled once every write queued before it is done.
+    Flush {
+        done: futures::channel::oneshot::Sender<()>,
+    },
 }
 
 impl StoreWrite {
@@ -6785,6 +6833,10 @@ impl StoreWrite {
                 }
                 .boxed()
             }
+            StoreWrite::Flush { done } => async move {
+                let _ = done.send(());
+            }
+            .boxed(),
             StoreWrite::Outbox { ws, op } => {
                 let kind = match &op {
                     OutboxOp::Put(_) => "put",
