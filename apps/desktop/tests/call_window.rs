@@ -758,6 +758,10 @@ enum Shown {
     Connecting,
     /// The call's own channel after the workspace signed out.
     SignedOut,
+    /// The call's own channel with the microphone and the speaker lost.
+    Lost,
+    /// The same, lost while the call still connects.
+    ConnectingLost,
 }
 
 /// Everything the header can carry: at no width do Mute and Leave leave the
@@ -772,7 +776,11 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
     channel.member_count = Some(128);
     let app = boot_locale(cx, caps, channel, locale);
     let open = match shown {
-        Shown::Call | Shown::Connecting | Shown::SignedOut => cid("C1"),
+        Shown::Call
+        | Shown::Connecting
+        | Shown::SignedOut
+        | Shown::Lost
+        | Shown::ConnectingLost => cid("C1"),
         Shown::Direct => {
             let mut dm = conv("D1", "Ada");
             dm.kind = domain::ConversationKind::Direct;
@@ -807,10 +815,17 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
     session.update(vcx, |s, cx| s.open(cid("C1"), cx));
     draw(vcx);
-    if shown == Shown::Connecting {
+    let connecting = matches!(shown, Shown::Connecting | Shown::ConnectingLost);
+    let lost = matches!(shown, Shown::Lost | Shown::ConnectingLost);
+    if connecting {
         dial_session(&app.provider, &session, None, vcx);
     } else {
         join_session(&app.provider, &session, &app.engine, None, vcx);
+    }
+    if lost {
+        app.engine.say(CallEvent::CaptureDenied);
+        app.engine.say(CallEvent::PlaybackError("gone".into()));
+        vcx.run_until_parked();
     }
     if shown == Shown::SignedOut {
         app.provider
@@ -852,7 +867,7 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
         // Connecting is a shape of its own, not only the dot's colour.
         assert_eq!(
             vcx.debug_bounds("call-pill-connecting").is_some(),
-            shown == Shown::Connecting,
+            connecting,
             "{shown:?}: the connecting mark"
         );
         if shown == Shown::OtherCall {
@@ -908,11 +923,27 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
             }
             // The pill's own parts do not paint over Mute.
             let main = vcx.debug_bounds("call-pill-main").expect("the pill");
-            for id in ["call-pill-words", "call-pill-avatars", "call-pill-chevron"] {
+            for id in [
+                "call-pill-lost",
+                "call-pill-connecting",
+                "call-pill-words",
+                "call-pill-avatars",
+                "call-pill-chevron",
+            ] {
                 if let Some(b) = vcx.debug_bounds(id)
                     && b.right() > main.right()
                 {
                     over.push(format!("{id} by {:?}", b.right() - main.right()));
+                }
+            }
+            // A lost device and connecting keep their shapes at every width.
+            for (id, shows) in [
+                ("call-pill-lost", lost),
+                ("call-pill-connecting", connecting),
+            ] {
+                let width = vcx.debug_bounds(id).map(|b| b.size.width);
+                if shows && width.is_none_or(|w| w < themes::metrics::ICON_SIZE_SM) {
+                    over.push(format!("{id} is {width:?}"));
                 }
             }
             // The pill's words are whole or gone, never cut: what does not
@@ -2219,4 +2250,14 @@ async fn more_offers_what_a_narrow_header_drops(cx: &mut TestAppContext) {
         vcx.debug_bounds("details-members-search").is_some(),
         "members"
     );
+}
+
+#[gpui::test]
+async fn a_lost_device_shows_at_every_width(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Lost, "es");
+}
+
+#[gpui::test]
+async fn a_lost_device_while_connecting_shows_at_every_width(cx: &mut TestAppContext) {
+    sweep(cx, Shown::ConnectingLost, "ca");
 }
