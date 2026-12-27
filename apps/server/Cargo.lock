@@ -3914,6 +3914,7 @@ dependencies = [
  "test_support",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-postgres",
  "tokio-postgres-rustls",
  "url",
  "uuid",

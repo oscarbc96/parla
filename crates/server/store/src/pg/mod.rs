@@ -35,12 +35,15 @@
 //! This repository is single node: the bus is in process and PostgreSQL is a
 //! storage option, not a way to run several servers.
 
+pub(crate) mod client;
 mod config;
 pub mod doctor;
 
 pub use config::{PostgresConfig, StorageBackend, StorageConfig};
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+
+use client::{Client, PgError};
 
 use super::db::pg::{Handle, PgConn, StmtCache, to_sqlite_error};
 use super::error::{Result, StoreError};
@@ -65,7 +68,7 @@ pub fn off_runtime<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 pub(crate) const WRITE_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('parla:write', 0))";
 
-fn pg(e: postgres::Error) -> StoreError {
+fn pg(e: PgError) -> StoreError {
     StoreError::from(to_sqlite_error(e))
 }
 
@@ -85,8 +88,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A bounded set of connections: at most `max` are open, a caller waits
-/// (blocked, not polling) when all are in use, a broken connection is
-/// dropped and replaced on demand.
+/// (blocked, not polling) when all are in use, a broken connection (closed, or
+/// given up on after a timeout) is dropped and replaced on demand.
 struct Pool {
     cfg: PostgresConfig,
     state: Mutex<PoolState>,
@@ -100,7 +103,7 @@ struct PoolState {
 
 /// A connection and the statements prepared on it.
 pub(crate) struct PgClient {
-    client: postgres::Client,
+    client: Client,
     cache: StmtCache,
 }
 
@@ -110,14 +113,14 @@ pub(crate) struct Lease<'a> {
 }
 
 impl Lease<'_> {
-    pub(crate) fn parts(&mut self) -> (&mut postgres::Client, &mut StmtCache) {
+    pub(crate) fn parts(&mut self) -> (&mut Client, &mut StmtCache) {
         let c = self.client.as_mut().expect("held until drop");
         (&mut c.client, &mut c.cache)
     }
 }
 
 impl std::ops::Deref for Lease<'_> {
-    type Target = postgres::Client;
+    type Target = Client;
     fn deref(&self) -> &Self::Target {
         &self.client.as_ref().expect("held until drop").client
     }
@@ -169,7 +172,7 @@ impl Pool {
             if st.open < self.cfg.pool {
                 st.open += 1;
                 drop(st);
-                return match self.cfg.connect() {
+                return match self.cfg.client() {
                     Ok(c) => Ok(Lease {
                         pool: self,
                         client: Some(PgClient {
@@ -201,7 +204,14 @@ impl PgPool {
         let pool = Pool::new(cfg.clone());
         let schema = {
             let mut c = pool.get()?;
-            migrate(&mut c, migrate_now)?
+            if migrate_now {
+                c.unlimit().map_err(pg)?;
+            }
+            let schema = migrate(&mut c, migrate_now);
+            if migrate_now {
+                c.discard();
+            }
+            schema?
         };
         Ok((Self { pool }, schema))
     }
@@ -218,12 +228,7 @@ impl PgPool {
     ) -> Result<T> {
         let mut lease = self.pool.get()?;
         let (client, cache) = lease.parts();
-        let t = client
-            .build_transaction()
-            .isolation_level(postgres::IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .map_err(pg)?;
+        let t = client.snapshot().map_err(pg)?;
         let conn = PgConn::new(Handle::Tx(t), cache, now);
         let v = f(&conn)?;
         if let Some(t) = conn.into_tx() {
@@ -258,7 +263,7 @@ impl Drop for PgPool {
     }
 }
 
-fn migrate(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
+fn migrate(c: &mut Client, migrate: bool) -> Result<SchemaInfo> {
     debug_assert_eq!(latest_pg_version(), latest_version());
     // The schema is migrated under a session lock, so a second starter that
     // runs at the same moment waits here and then finds nothing to do.
@@ -269,7 +274,7 @@ fn migrate(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
     r
 }
 
-fn migrate_locked(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
+fn migrate_locked(c: &mut Client, migrate: bool) -> Result<SchemaInfo> {
     c.batch_execute(
         "CREATE TABLE IF NOT EXISTS schema_meta (
            id BIGINT PRIMARY KEY CHECK (id = 1), version BIGINT NOT NULL, min_binary BIGINT NOT NULL);

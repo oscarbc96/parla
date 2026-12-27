@@ -270,6 +270,40 @@ The server runs as one process per organisation; two processes on one
 database, and two SQLite instances on one file, are not supported. A process
 still drains with close code `4010` (see Shutdown).
 
+### PostgreSQL time limits
+
+A database that stops answering, for example behind a network that drops packets
+without closing connections, fails the calls that wait for it instead of holding
+them for ever. A call that times out is a server error, never a refusal or an
+ended session; a write whose commit got no answer is reported as failed, never
+as saved (the database may still have committed it, as after any lost
+connection). The connection is closed and the next call opens a new one.
+
+| Limit | Default | What it covers | Set your own in `storage.postgres_url` |
+|---|---|---|---|
+| connect | 10 s per host | the TCP connection, TLS and sign in | `connect_timeout` (seconds) |
+| statement (server) | 2 min | a slow or blocked statement, including the wait for the write lock | `options=-c%20statement_timeout%3D300000` (milliseconds) |
+| answer (server's statement limit plus as much again, at most 30 s) | 2 min 30 s | a silent database or pooler, which the server limit cannot see | follows `statement_timeout` |
+| idle in transaction | 2 min | a session the server still holds for a client that is gone, with its locks | `options=-c%20idle_in_transaction_session_timeout%3D300000` |
+| TCP user timeout | 30 s | data the other host never acknowledged (not on every system, not on Unix sockets) | `tcp_user_timeout` (milliseconds) |
+| TCP keepalive | 30 s idle, every 10 s, 3 probes | a dead host while nothing is being sent | `keepalives_idle`, `keepalives_interval`, `keepalives_retries` |
+
+The server applies the two statement limits with `SET` after it connects. A
+value you set in the connection string, or on the role or the database
+(`ALTER ROLE ... SET`), is kept, and so is a non-zero one from the server's
+configuration file. `statement_timeout = 0` in the connection string, role or
+database removes both the server limit and the answer limit.
+
+Migrations (`serve` without `--no-migrate`, and `parla-server migrate`) have no
+statement, answer or idle limit: they may wait for another server that is
+migrating, and may build tables and indexes over much data. The connect and TCP
+limits still apply. Every other statement fits well within two minutes:
+retention and workspace deletion remove rows in batches, search indexes are
+maintained as rows are written, and exports and imports run many short
+statements. If a very large organisation makes one statement or the queue for
+the write lock exceed it, raise `statement_timeout`. `pg_dump` and other tools
+of your own are not affected. SQLite has none of these settings.
+
 ## Link previews
 
 The server fetches the links users post, so it has outbound network access by

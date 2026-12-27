@@ -11,6 +11,7 @@ use postgres::types::{FromSql, IsNull, ToSql, Type, to_sql_checked};
 
 use super::dialect::translate;
 use super::{Conn, Dialect, Result, Row, Value};
+use crate::pg::client::{Client, PgError, Transaction};
 
 const STMT_CACHE_MAX: usize = 512;
 
@@ -20,8 +21,8 @@ pub(crate) struct StmtCache(HashMap<String, Statement>);
 
 /// What a [`PgConn`] runs on.
 pub(crate) enum Handle<'a> {
-    Client(&'a mut postgres::Client),
-    Tx(postgres::Transaction<'a>),
+    Client(&'a mut Client),
+    Tx(Transaction<'a>),
 }
 
 pub(crate) struct PgConn<'a> {
@@ -42,7 +43,7 @@ impl<'a> PgConn<'a> {
     }
 
     /// The open transaction, to commit it (or `None` for a plain client).
-    pub(crate) fn into_tx(self) -> Option<postgres::Transaction<'a>> {
+    pub(crate) fn into_tx(self) -> Option<Transaction<'a>> {
         match self.h.into_inner() {
             Handle::Tx(t) => Some(t),
             Handle::Client(_) => None,
@@ -392,7 +393,7 @@ fn numeric(raw: &[u8]) -> std::result::Result<Value, Box<dyn StdError + Sync + S
 }
 
 /// Maps a PostgreSQL error onto the SQLite error the store code matches on.
-pub(crate) fn to_sqlite_error(e: postgres::Error) -> rusqlite::Error {
+pub(crate) fn to_sqlite_error(e: PgError) -> rusqlite::Error {
     use postgres::error::SqlState;
     let (code, msg) = match e.as_db_error() {
         Some(d) => {
@@ -410,13 +411,7 @@ pub(crate) fn to_sqlite_error(e: postgres::Error) -> rusqlite::Error {
             };
             (code, format!("postgres: {}", d.message()))
         }
-        None => (
-            1,
-            match e.source() {
-                Some(s) => format!("postgres: {s}"),
-                None => "postgres: the connection failed".to_owned(),
-            },
-        ),
+        None => (1, format!("postgres: {e}")),
     };
     rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), Some(msg))
 }
