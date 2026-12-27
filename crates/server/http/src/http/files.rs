@@ -473,6 +473,7 @@ pub async fn content(
     let blob = match found {
         Ok(b) => b,
         Err(e) => {
+            let e = ApiError::from(e);
             if let Some(mut a) = record
                 && matches!(
                     e.status,
