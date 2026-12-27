@@ -826,9 +826,6 @@ pub const LAYOUT_SETTINGS_MENU_STRIP: Pixels = px(22.0);
 /// Token `layout.settings-keymap-table-max`.
 pub const LAYOUT_SETTINGS_KEYMAP_TABLE_MAX: Pixels = px(440.0);
 
-/// Token `layout.theme-card-height`.
-pub const LAYOUT_THEME_CARD_HEIGHT: Pixels = px(108.0);
-
 /// Token `layout.switch-width`.
 pub const LAYOUT_SWITCH_WIDTH: Pixels = px(34.0);
 

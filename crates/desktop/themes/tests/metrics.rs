@@ -468,7 +468,6 @@ fn layout_matches_tokens() {
                 "settings-keymap-table-max",
                 LAYOUT_SETTINGS_KEYMAP_TABLE_MAX,
             ),
-            ("theme-card-height", LAYOUT_THEME_CARD_HEIGHT),
             ("switch-width", LAYOUT_SWITCH_WIDTH),
             ("day-tile", LAYOUT_DAY_TILE),
             ("stepper-value", LAYOUT_STEPPER_VALUE),

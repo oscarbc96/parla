@@ -93,7 +93,7 @@ they keep opening in your browser. Copy one and paste it into the quick switcher
 | Control                  | What it does                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------- |
 | Theme mode               | System (follows the OS light or dark switch while Parla runs), Light or Dark |
-| Theme cards              | Choose the light theme and the dark theme separately                         |
+| Theme cards              | A scrolling row of light themes and one of dark themes; pick one in each     |
 | Accent                   | Brand, Ember, Amber, Coral or Ink                                            |
 | Density                  | Compact or Cozy                                                              |
 | App icon                 | Auto, Light, Dark or Themed                                                  |
@@ -163,10 +163,14 @@ object with colour keys. Comments and trailing commas are allowed.
 
 To make one, copy a theme from the built-in `parla.json`, change its name and
 colours, and save it in `themes/`. User themes load at startup and reload when
-you save. **Import theme…** after the theme cards copies a theme file you choose
-into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
-them in Settings, Appearance, or set `theme.light` and `theme.dark` in
-`settings.json` to the theme's `name`.
+you save. **Import theme…** below the two rows copies a theme file you choose
+into `themes/` and loads it. A theme goes to the **Light mode** or **Dark mode**
+row by how light its `background` is, whatever its `appearance` says. Each row
+lists **Default**, **Built-in** and **Yours**, scrolls sideways (trackpad, Shift
+and wheel, or the left and right arrow keys, which also move the focus), and the
+row in use says **Active**. **New** beside a row opens the theme editor on a
+copy of that row's theme. Choose themes in Settings, Appearance, or set
+`theme.light` and `theme.dark` in `settings.json` to the theme's `name`.
 
 A theme file can also set the accent presets. These keys sit in `style`, beside
 the colour keys:

@@ -274,6 +274,7 @@ impl Render for Cards {
             sidebar_text: colors.text_muted,
             text: colors.text,
             accent: colors.element_background,
+            swatches: [colors.text_accent; 6],
         };
         let pick = |id: &'static str, el: gpui::Stateful<gpui::Div>| {
             let this = this.clone();
@@ -310,11 +311,9 @@ impl Render for Cards {
                 theme_card(
                     "theme",
                     "Parla Light",
-                    "Light",
                     self.picked == "theme",
                     preview,
                     &colors,
-                    colors.text_muted,
                 ),
             ))
             .child(pick(

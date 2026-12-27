@@ -117,4 +117,4 @@ crates/desktop/settings_window/src/keymap_page.rs helper 1
 crates/desktop/settings_window/src/lib.rs alpha 1
 crates/desktop/settings_window/src/lib.rs shadow 1
 crates/desktop/settings_window/src/theme_editor_page.rs shadow 1
-crates/desktop/themes/src/metrics.rs token 340
+crates/desktop/themes/src/metrics.rs token 339

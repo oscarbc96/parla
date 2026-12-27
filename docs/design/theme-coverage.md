@@ -270,14 +270,13 @@ nothing else is fixed.
 | `components/call_card.rs:358` | 0.9 | hover of Join on the call card: fill and label of the solid button, border and label of the outline one | `parla.success_hover`, `parla.link_hover` |
 | `components/ring_banner.rs:56`, `:57` | 0.55, 0.22 | inner and outer presence ring around the caller | `parla.call_ring_inner`, `parla.call_ring_outer` |
 | `components/typing_dots.rs:81`, `:83` | 1.0, 0.6, 0.3 | the three typing dots when still (reduced motion) and in the first frame | `opacity.typing-rest` for the last; the middle one is derived from it |
-| `components/settings_controls.rs:1490`, `:1491`, `:1493` | 0.55 | sidebar bars of the theme card preview | none: see below |
-| `components/settings_controls.rs:1501`, `:1502` | 0.4 | message bars of the theme card preview | none: see below |
+| `components/settings_controls.rs:1555` | 0.55 | sidebar bars of the theme card preview | none: see below |
 | `components/audit_log.rs:446` to `:449`, `:452`, `:453` | 150, 110, 130, 110, 80 and 60 px | column widths of the audit log | `layout.audit-column-*` |
 | `components/rich_text.rs:923` | 16 px a level | indent of a list in a message | `space.6` |
 | `components/files.rs:17`, `:535`, `:546` | 360 by 240 px | largest picture or PDF preview of a file card | `layout.media-width`, `layout.media-height` |
 | `media/element.rs:105` | 120 by 80 px | box of a picture that has not loaded | `layout.media-placeholder-width`, `-height` |
 | `components/text_input/element.rs:1077` | 1.25 of the font size | largest custom emoji in a field | none: follows the text size |
-| `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs:1500` to `:1502`, `:1860` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
+| `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
 | `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
 | `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
 | `gpui-base` 1.0.0, `src/scrollbar.rs:1119` onwards | 0.35, 0.55 hovered or dragged, of the text colour | scrollbar thumb | `parla.scrollbar_thumb`, `parla.scrollbar_thumb_hover` |
@@ -286,8 +285,8 @@ nothing else is fixed.
 | `app_core/titlebar.rs:20`, `:22` | platform values | room for the macOS window buttons | none: set by the system |
 
 The theme card preview is a small drawing of a theme. Its colours are already
-those of the theme it shows; the strengths only make bars read as plain or
-strong text, so a key would change the drawing and nothing in the app.
+those of the theme it shows; the strength only makes bars read as sidebar
+text, so a key would change the drawing and nothing in the app.
 
 `themes/parla_tokens.rs:173` onwards derives a colour at a fixed strength when a
 theme leaves its key out. Those are defaults: the theme can set each key.
@@ -561,7 +560,6 @@ crates apps` lists them.
 | 669 | `LAYOUT_SETTINGS_SLIDER_WIDTH` | 180 px | Token `layout.settings-slider-width`. |
 | 672 | `LAYOUT_SETTINGS_MENU_STRIP` | 22 px | Token `layout.settings-menu-strip`. |
 | 675 | `LAYOUT_SETTINGS_KEYMAP_TABLE_MAX` | 440 px | Token `layout.settings-keymap-table-max`. |
-| 678 | `LAYOUT_THEME_CARD_HEIGHT` | 108 px | Token `layout.theme-card-height`. |
 | 681 | `LAYOUT_SWITCH_WIDTH` | 34 px | Token `layout.switch-width`. |
 | 684 | `LAYOUT_DAY_TILE` | 30 px | Token `layout.day-tile`. |
 | 687 | `LAYOUT_STEPPER_VALUE` | 56 px | Token `layout.stepper-value`. |

@@ -393,7 +393,6 @@
     "settings-slider-width": { "$value": "180px", "$description": "Width of a Settings slider track." },
     "settings-menu-strip": { "$value": "22px", "$description": "Height of the menu-bar illustration on a Dock card." },
     "settings-keymap-table-max": { "$value": "440px", "$description": "Tallest the Keymap table grows before it scrolls, keeping its footer hint visible." },
-    "theme-card-height": { "$value": "108px", "$description": "Height of the Import theme card, matching a theme card." },
     "switch-width": { "$value": "34px", "$description": "Width of a switch track (height is a 20px space, the thumb 16px)." },
     "stepper-value": { "$value": "56px", "$description": "Minimum width of a settings stepper's number and unit, so stacked steppers line up." },
     "day-tile": { "$value": "30px", "$description": "Side of a weekday tile on the Notifications page (quiet hours days)." },

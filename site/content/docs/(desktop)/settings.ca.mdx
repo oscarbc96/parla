@@ -99,7 +99,7 @@ ràpid (`cmd-k`, `ctrl-k` a Linux i Windows) per obrir-lo a Parla.
 | Control                      | Què fa                                                                                 |
 | ---------------------------- | -------------------------------------------------------------------------------------- |
 | Mode de tema                 | Sistema (segueix el canvi clar o fosc del sistema mentre Parla és oberta), Clar o Fosc |
-| Targetes de tema             | Tria el tema clar i el fosc per separat                                                |
+| Targetes de tema             | Una fila desplaçable de temes clars i una de foscos; tria'n un a cada una              |
 | Accent                       | Brand, Ember, Amber, Coral o Ink                                                       |
 | Densitat                     | Compacta o Còmoda                                                                      |
 | Icona de l'app               | Automàtic, Clar, Fosc o Amb tema                                                       |
@@ -171,9 +171,14 @@ un objecte `style` amb claus de color. Es permeten comentaris i comes finals.
 
 Per crear-ne un, copia un tema del `parla.json` inclòs, canvia'n el nom i els
 colors, i desa'l a `themes/`. Els temes d'usuari es carreguen en iniciar i es
-recarreguen quan deses. **Importa un tema…**, després de les targetes de tema,
-copia a `themes/` el fitxer de tema que triïs i el carrega. Les targetes diuen
-**Integrat** o **Teu**. Tria'ls a Paràmetres, Aparença, o defineix `theme.light`
+recarreguen quan deses. **Importa un tema…**, sota les dues files, copia a
+`themes/` el fitxer de tema que triïs i el carrega. Un tema va a la fila **Mode
+clar** o **Mode fosc** segons com de clar és el seu `background`, digui el que
+digui el seu `appearance`. Cada fila mostra **Per defecte**, **Integrat** i
+**Teu**, es desplaça en horitzontal (trackpad, Maj i roda, o les fletxes
+esquerra i dreta, que també mouen el focus), i la fila en ús diu **En ús**.
+**Nou**, al costat d'una fila, obre l'editor de temes amb una còpia del tema
+d'aquella fila. Tria els temes a Paràmetres, Aparença, o defineix `theme.light`
 i `theme.dark` a `settings.json` amb el `name` del tema.
 
 Un fitxer de tema també pot definir els accents. Aquestes claus van a `style`,
