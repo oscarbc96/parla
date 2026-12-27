@@ -229,6 +229,11 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         self.editing.as_ref()
     }
 
+    /// The add or edit form is open, with what the user typed in it.
+    pub fn form_open(&self) -> bool {
+        self.adding || self.editing.is_some()
+    }
+
     pub fn add_invalid(&self) -> bool {
         self.invalid
     }

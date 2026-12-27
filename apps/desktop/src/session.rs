@@ -3699,7 +3699,7 @@ impl WorkspaceSession {
                 // Typed or staged while the provider answered.
                 gone.retain(|c| {
                     !s.holds_typed_work(c)
-                        && !crate::popout::holds_composer_content(&s.state.workspace, c, cx)
+                        && !crate::popout::holds_unsent_content(&s.state.workspace, c, cx)
                 });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);
@@ -6145,7 +6145,9 @@ impl WorkspaceSession {
     ) {
         let dir = self.upload_temp_dir();
         let ext = gif_extension(&url);
-        self.run(
+        self.file_making(&c);
+        let lost = c.clone();
+        self.run_or(
             cx,
             async move {
                 let bytes = crate::media::fetch_web_bytes(&url, GIF_UPLOAD_MAX_BYTES).await?;
@@ -6157,24 +6159,28 @@ impl WorkspaceSession {
                 std::fs::write(&path, &bytes).map_err(|_| GifFetchError::Write)?;
                 Ok(path)
             },
-            move |s, result, cx| match result {
-                Ok(path) => {
-                    let then = if send {
-                        crate::files::Adopt::Send { text: None }
-                    } else {
-                        crate::files::Adopt::Stage
-                    };
-                    s.adopt_upload(c, thread, path, name, then, cx)
-                }
-                Err(e) => {
-                    crate::log::warn(match e {
-                        GifFetchError::TooLarge => "gif upload: over the size limit",
-                        GifFetchError::Network => "gif upload: download failed",
-                        GifFetchError::Write => "gif upload: cannot write the temp file",
-                    });
-                    s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+            move |s, result, cx| {
+                s.file_made(&c);
+                match result {
+                    Ok(path) => {
+                        let then = if send {
+                            crate::files::Adopt::Send { text: None }
+                        } else {
+                            crate::files::Adopt::Stage
+                        };
+                        s.adopt_upload(c, thread, path, name, then, cx)
+                    }
+                    Err(e) => {
+                        crate::log::warn(match e {
+                            GifFetchError::TooLarge => "gif upload: over the size limit",
+                            GifFetchError::Network => "gif upload: download failed",
+                            GifFetchError::Write => "gif upload: cannot write the temp file",
+                        });
+                        s.file_error(i18n::LocalizedText::new("parla", "gif-upload-failed"), cx);
+                    }
                 }
             },
+            move |s, _| s.file_made(&lost),
         );
     }
 }

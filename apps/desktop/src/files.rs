@@ -104,6 +104,9 @@ pub(crate) struct FileState {
     upload_dir: Option<PathBuf>,
     reserved: HashSet<PathBuf>,
     staged: Vec<Staged>,
+    /// One entry per file still being made (a snippet written, a GIF
+    /// downloaded) that is staged when it is ready.
+    making: Vec<ConversationId>,
     batches: HashMap<u64, Batch>,
     /// Comments of removed failed uploads, waiting to go back into their draft.
     restored: HashMap<StageKey, String>,
@@ -489,6 +492,7 @@ impl WorkspaceSession {
             as_file,
             ..
         } = snippet;
+        self.file_making(&c);
         let write = cx.background_spawn({
             let dir = dir.clone();
             async move {
@@ -500,6 +504,7 @@ impl WorkspaceSession {
         cx.spawn(async move |this, cx| {
             let written = write.await;
             this.update(cx, |s, cx| {
+                s.file_made(&c);
                 let (path, mut planned) = match written {
                     Ok(w) => w,
                     Err(e) => {
@@ -546,6 +551,16 @@ impl WorkspaceSession {
     }
 
     /// Files staged on a draft, oldest first.
+    pub(crate) fn file_making(&mut self, c: &ConversationId) {
+        self.files.making.push(c.clone());
+    }
+
+    pub(crate) fn file_made(&mut self, c: &ConversationId) {
+        if let Some(i) = self.files.making.iter().position(|m| m == c) {
+            self.files.making.swap_remove(i);
+        }
+    }
+
     pub fn staged_files(&self, c: &ConversationId, thread: Option<&MessageTs>) -> Vec<StagedFile> {
         self.files.staged_in(c, thread)
     }
@@ -649,6 +664,7 @@ impl WorkspaceSession {
     pub(crate) fn has_staged_for(&self, c: &ConversationId) -> bool {
         self.files.staged.iter().any(|s| &s.key.0 == c)
             || self.files.restored.keys().any(|k| &k.0 == c)
+            || self.files.making.contains(c)
     }
 
     pub(crate) fn prune_conversation(&mut self, c: &ConversationId, cx: &mut Context<Self>) {

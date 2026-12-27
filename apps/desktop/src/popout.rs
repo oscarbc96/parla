@@ -1513,10 +1513,10 @@ impl PopOutTarget {
     }
 }
 
-/// Whether the composer of a pop-out of `c` or of one of its threads holds
-/// something of the user's (`Composer::holds_user_content`). Staged files and
-/// drafts are the session's to know.
-pub(crate) fn holds_composer_content(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
+/// Whether a pop-out of `c` or of one of its threads holds something of the
+/// user's: in its composer (`Composer::holds_user_content`), its forward dialog
+/// or its bookmark form. Staged files and drafts are the session's to know.
+pub(crate) fn holds_unsent_content(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
     let handles: Vec<_> = registry(cx)
         .map(|r| {
             r.entries
@@ -1532,7 +1532,9 @@ pub(crate) fn holds_composer_content(ws: &WorkspaceKey, c: &ConversationId, cx: 
                 PopoutKind::Conversation { composer, .. } => composer.clone(),
                 PopoutKind::Thread { panel, .. } => panel.read(cx).composer().clone(),
             };
-            composer.read(cx).holds_user_content(cx)
+            view.forward.is_some()
+                || view.bookmarks().is_some_and(|b| b.read(cx).form_open())
+                || composer.read(cx).holds_user_content(cx)
         })
         .unwrap_or(false)
     })
