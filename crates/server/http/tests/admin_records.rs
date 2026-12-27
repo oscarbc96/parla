@@ -38,6 +38,12 @@ fn hold_writes(srv: &TestServer) -> mpsc::Sender<()> {
     release
 }
 
+/// A server for [`hold_writes`], with token use not recorded: that writer would
+/// wait for the held store too, on a connection of the small test pool.
+async fn start_to_hold() -> TestServer {
+    start_with(|c| c.actions.token_use = false).await
+}
+
 /// Without the records of token use, which the tokens here also leave
 /// (`read_records` checks those).
 fn administrative(records: Vec<ActionRecord>) -> Vec<ActionRecord> {
@@ -469,7 +475,7 @@ async fn a_denied_record_has_the_full_address_of_the_caller() {
 
 #[tokio::test]
 async fn a_refusal_is_answered_before_its_record_is_written() {
-    let srv = start().await;
+    let srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
@@ -512,7 +518,7 @@ async fn a_refused_settings_request_names_the_picture_and_never_compares_too_man
 
 #[tokio::test]
 async fn refusals_over_the_bound_are_dropped_with_one_warning() {
-    let srv = start().await;
+    let srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
@@ -546,7 +552,7 @@ async fn refusals_over_the_bound_are_dropped_with_one_warning() {
 
 #[tokio::test]
 async fn a_shutdown_waits_for_the_records_of_refusals() {
-    let mut srv = start().await;
+    let mut srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
