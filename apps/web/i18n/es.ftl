@@ -102,3 +102,11 @@ notification-title-channel = { $author } en #{ $channel }
 notification-body-file = Envió un archivo: { $name }
 notification-body-files = Envió { $count } archivos
 search = Buscar
+webinar-raise-hand = Levantar la mano
+webinar-hand-raised = Mano levantada
+webinar-attendees = Asistentes
+webinar-attendees-hands = { $count ->
+    [one] Asistentes · 1 mano
+   *[other] Asistentes · { $count } manos
+}
+webinar-leave-stage = Bajar del escenario

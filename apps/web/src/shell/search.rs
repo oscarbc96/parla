@@ -67,6 +67,7 @@ impl Shell {
         }
         // The side slot holds one panel.
         self.drop_thread(cx);
+        self.drop_attendees(cx);
         let session = self.session.clone();
         let panel = cx.new(|cx| {
             let mut p = SearchPanel::new(session, cx);

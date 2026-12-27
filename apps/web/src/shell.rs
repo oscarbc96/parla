@@ -88,6 +88,8 @@ pub struct Shell {
     thread: Option<ThreadPane>,
     /// The open search; it takes the side slot (the thread's place).
     search: Option<SearchPane>,
+    /// The open attendee list; it takes the side slot too.
+    attendees: Option<call::AttendeePane>,
     /// A view over the whole window (a switcher, a dialog); none yet.
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
@@ -131,6 +133,7 @@ impl Shell {
             this.leave_message_address(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
+            this.sync_attendees(window, cx);
             // A click on an image asked for the viewer: open it here, not in a draw.
             if this.session.read(cx).media_requested() {
                 this.with_window(cx, |s, window, cx| s.take_viewer_request(window, cx));
@@ -188,6 +191,7 @@ impl Shell {
             unconfirmed: None,
             call_bar: None,
             side: None,
+            attendees: None,
             reload_wait: None,
             reload_stalled: false,
             thread: None,
@@ -210,6 +214,7 @@ impl Shell {
 
     /// Shows `view` beside the conversation, or closes the panel.
     pub fn set_side(&mut self, view: Option<AnyView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_attendees(cx);
         self.side = view;
         self.take_focus(window, cx);
         cx.notify();
@@ -352,7 +357,10 @@ impl Shell {
             self.set_overlay(None, window, cx);
             return true;
         }
-        if self.close_search(window, cx) || self.close_thread(window, cx) {
+        if self.close_search(window, cx)
+            || self.close_thread(window, cx)
+            || self.close_attendee_panel(window, cx)
+        {
             return true;
         }
         if self.side.take().is_none() {

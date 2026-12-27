@@ -103,3 +103,11 @@ notification-title-channel = { $author } in #{ $channel }
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
 search = Search
+webinar-raise-hand = Raise hand
+webinar-hand-raised = Hand raised
+webinar-attendees = Attendees
+webinar-attendees-hands = { $count ->
+    [one] Attendees · 1 hand
+   *[other] Attendees · { $count } hands
+}
+webinar-leave-stage = Leave the stage

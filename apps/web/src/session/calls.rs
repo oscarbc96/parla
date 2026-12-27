@@ -95,10 +95,13 @@ impl WebSession {
         if self.call_id != Some(call) {
             return;
         }
-        if let domain::CallSignal::Role { user, role, .. } = ev
-            && self.state.self_user.as_ref().is_some_and(|me| me.0 == user)
-        {
-            self.role_changed(role, cx);
+        match ev {
+            domain::CallSignal::Role { user, role, .. } => {
+                if self.state.self_user.as_ref().is_some_and(|me| me.0 == user) {
+                    self.role_changed(role, cx);
+                }
+            }
+            other => self.webinar_signal(other, cx),
         }
     }
 
@@ -122,6 +125,7 @@ impl WebSession {
             self.guest_link = crate::call::GuestLink::Idle;
             self.guest_secret = None;
         }
+        self.webinar_role_changed();
         if let Some(p) = &self.port {
             p.set_role(role);
         }
@@ -134,7 +138,7 @@ impl WebSession {
     }
 
     /// The user is in a webinar's audience: no microphone and no camera.
-    fn in_audience(&self) -> bool {
+    pub(super) fn in_audience(&self) -> bool {
         self.call_role.is_some_and(|r| !r.on_stage())
     }
 
@@ -341,6 +345,7 @@ impl WebSession {
         self.call_role = None;
         self.on_stage_note = false;
         self.call_signals = None;
+        self.webinar = Default::default();
         self.call_video.clear();
         self.stage_rect = None;
     }

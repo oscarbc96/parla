@@ -1,6 +1,7 @@
 //! The call surfaces of the window: bar, ring banner, failure note, video room.
 
 use super::*;
+use components::{AttendeePanel, AttendeePanelEvent};
 
 impl Shell {
     /// Keeps the call bar in step with the session's call: made when a call
@@ -16,17 +17,20 @@ impl Shell {
                 .guest_link_control(&p.conversation, &say)
         });
         let role = self.session.read(cx).role_note(&say);
+        let webinar = self.webinar_buttons(cx);
         match (model, &self.call_bar) {
             (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| {
                 b.set_model(m, cx);
                 b.set_guest_link(link, cx);
                 b.set_role_note(role, cx);
+                b.set_webinar(webinar, cx);
             }),
             (Some(m), None) => {
                 let bar = cx.new(|cx| {
                     let mut b = CallBar::new(m, cx);
                     b.set_guest_link(link, cx);
                     b.set_role_note(role, cx);
+                    b.set_webinar(webinar, cx);
                     b
                 });
                 let session = self.session.clone();
@@ -37,6 +41,9 @@ impl Shell {
                         CallBarEvent::ToggleCamera => s.toggle_camera(cx),
                         CallBarEvent::GuestLink => s.press_guest_link(cx),
                         CallBarEvent::CloseRoleNote => s.close_role_note(cx),
+                        CallBarEvent::ToggleHand => s.toggle_hand(cx),
+                        CallBarEvent::ToggleAttendees => s.toggle_attendees(cx),
+                        CallBarEvent::LeaveStage => s.leave_stage(cx),
                         // No devices, window or screen share in the browser yet.
                         _ => {}
                     });
@@ -54,6 +61,47 @@ impl Shell {
 }
 
 impl Shell {
+    /// The webinar's buttons for this person's part in it.
+    fn webinar_buttons(&self, cx: &App) -> components::CallBarWebinar {
+        let s = self.session.read(cx);
+        let l = i18n::gpui::localizer(cx);
+        let say = |id: &str| -> SharedString {
+            l.text(&i18n::LocalizedText::new("web", id))
+                .into_owned()
+                .into()
+        };
+        let Some(role) = s.call_role() else {
+            return Default::default();
+        };
+        if !matches!(s.call_state(), CallState::InCall { .. }) {
+            return Default::default();
+        }
+        if role == domain::CallRole::Attendee {
+            let up = s.hand_raised();
+            let label = say(if up {
+                "webinar-hand-raised"
+            } else {
+                "webinar-raise-hand"
+            });
+            return components::CallBarWebinar {
+                hand: Some((label, up)),
+                ..Default::default()
+            };
+        }
+        let label = match s.hands_raised() {
+            0 => say("webinar-attendees"),
+            n => l
+                .text(&i18n::LocalizedText::new("web", "webinar-attendees-hands").with("count", n))
+                .into_owned()
+                .into(),
+        };
+        components::CallBarWebinar {
+            attendees: Some((label, s.attendees_open())),
+            leave_stage: (role == domain::CallRole::Panelist).then(|| say("webinar-leave-stage")),
+            ..Default::default()
+        }
+    }
+
     /// The incoming ring, from the session's state: who calls, Join, Decline.
     pub(super) fn ring_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let caller = {
@@ -197,5 +245,111 @@ impl Shell {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+/// The attendee list in the side slot.
+pub(super) struct AttendeePane {
+    panel: Entity<AttendeePanel>,
+    _sub: Subscription,
+}
+
+impl Shell {
+    /// The attendee list's panel, while it is open.
+    pub fn attendee_panel(&self) -> Option<&Entity<AttendeePanel>> {
+        self.attendees.as_ref().map(|a| &a.panel)
+    }
+
+    /// Keeps the panel in step with the session: opened by the bar's button,
+    /// updated as the webinar changes, dropped when it may no longer show.
+    pub(super) fn sync_attendees(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        let say = |id: &str| -> SharedString {
+            l.text(&i18n::LocalizedText::new("web", id))
+                .into_owned()
+                .into()
+        };
+        let s = self.session.read(cx);
+        let link = s.can_share_guest_link().then(|| {
+            say(match s.guest_link() {
+                crate::call::GuestLink::Copied => "guest-link-copied",
+                crate::call::GuestLink::Ready => "guest-link",
+                _ => "guest-link-create",
+            })
+        });
+        let model = s.attendee_model(link);
+        match (model, &self.attendees) {
+            (Some(m), Some(a)) => a.panel.update(cx, |p, cx| p.set_model(m, cx)),
+            (Some(m), None) => self.open_attendee_panel(m, window, cx),
+            (None, Some(_)) => {
+                self.drop_attendees(cx);
+                self.focus_pane(window, cx);
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn open_attendee_panel(
+        &mut self,
+        model: components::AttendeePanelModel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The side slot holds one panel.
+        self.drop_thread(cx);
+        self.drop_search(cx);
+        let panel = cx.new(|cx| AttendeePanel::new(model, cx));
+        let sub = cx.subscribe_in(
+            &panel,
+            window,
+            |this, _, ev: &AttendeePanelEvent, window, cx| {
+                use AttendeePanelEvent as E;
+                if *ev == E::Close {
+                    this.close_attendee_panel(window, cx);
+                    return;
+                }
+                this.session.update(cx, |s, cx| match ev {
+                    E::Invite(u) => {
+                        s.set_person_role(u.to_string(), domain::CallRole::Panelist, cx)
+                    }
+                    E::MakeHost(u) => s.set_person_role(u.to_string(), domain::CallRole::Host, cx),
+                    E::ToAudience(u) => {
+                        s.set_person_role(u.to_string(), domain::CallRole::Attendee, cx)
+                    }
+                    E::Remove(u) => s.remove_person(u.to_string(), cx),
+                    E::CopyLink => s.press_guest_link(cx),
+                    E::Close => {}
+                });
+            },
+        );
+        let focus = panel.read(cx).focus_handle(cx);
+        self.side = Some(panel.clone().into());
+        self.attendees = Some(AttendeePane { panel, _sub: sub });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Takes the panel down without touching the keyboard; false where none
+    /// was open.
+    pub(super) fn drop_attendees(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.attendees.take().is_none() {
+            return false;
+        }
+        self.side = None;
+        self.session.update(cx, |s, cx| s.close_attendees(cx));
+        cx.notify();
+        true
+    }
+
+    pub(super) fn close_attendee_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.drop_attendees(cx) {
+            return false;
+        }
+        self.focus_pane(window, cx);
+        true
     }
 }

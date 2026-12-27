@@ -156,7 +156,7 @@ to it.
 | Reactions and raise hand | done `D/call_video.rs` | missing: `set_gestures` never called `W/session/calls.rs` | missing | missing |
 | Call card shows In call | done `C/call_card.rs` | partial: PAR-342 open `W/session/live_calls.rs` (browser) | missing | missing |
 | Call window, mini window, ringing | done `D/call_window.rs`, `D/ringer.rs` | partial: ring banner with Join and Decline, no call or mini window `W/shell/call.rs` | missing: no CallKit `I/` | missing: no call notification `A/` |
-| Webinars | missing: PAR-249, PAR-373 | partial: host and guest link; members cannot join as audience (PAR-374) `W/session/calls.rs` | missing | missing |
+| Webinars | missing: PAR-249, PAR-373 | partial: host and guest link; members join on stage or in the audience; raise hand, attendee list, promote, demote and remove; no questions, votes or summed reactions `W/session/calls.rs`, `W/session/webinar.rs`, `C/webinar_panel.rs` | missing | missing |
 
 ## Notifications, offline, settings
 
