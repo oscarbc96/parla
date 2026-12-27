@@ -66,6 +66,21 @@ fn org_of(storage: &Arc<dyn Storage>) -> String {
     storage.get_org().unwrap().id
 }
 
+#[test]
+fn an_app_id_of_the_old_form_fits_and_nothing_close_to_it() {
+    let fits = |id: &str| action("probe", id).validate().is_ok();
+    assert!(fits("ic_AbCdEfGh-_012345"));
+    for bad in [
+        "ics_AbCdEfGh-_012345",
+        "ic_AbCdEfGh-_01234",
+        "ic_AbCdEfGh-_0123456",
+        "ic_AbCdEfGh.0123456",
+        "wh_AbCdEfGh-_012345",
+    ] {
+        assert!(!fits(bad), "{bad}");
+    }
+}
+
 #[tokio::test]
 async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
     let watcher = Arc::new(Watcher::default());

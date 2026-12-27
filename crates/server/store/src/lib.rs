@@ -174,7 +174,9 @@ pub use push::{
     ACTIVE_GRAIN_US, HOLD_LIMIT_US, IDLE_AWAY_US, KIND_IDLE_AWAY, KIND_PUSH, PushGate, PushPlan,
     bump_hold_epoch, hold_epoch,
 };
-pub use refused::{AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing};
+pub use refused::{
+    AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing, digest as refused_digest,
+};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
 pub use sign_in_records::{

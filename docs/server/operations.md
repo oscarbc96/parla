@@ -1166,6 +1166,8 @@ adds its own, under `ext.<name>.`.
 - The target id, actor id, workspace, device and each further identifier must
   be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
   digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
+  The only other form is the id of an app made by an earlier server: `ic_` and
+  16 letters, digits, `_` or `-`.
   Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
@@ -1270,6 +1272,19 @@ administrative changes, the actor is the person, or the app when it was a bot.
 | `invite.resent`, `invite.revoked` | It is sent again with a new link, or withdrawn | `invite` | |
 | `invite.accepted` | A person joins with it | `invite` | |
 | `invite_request.approved`, `invite_request.denied` | A member's request to invite someone is decided | `invite_request` | `invite`, the one an approval made |
+| `app.created`, `app.deleted` | An app is registered or deleted | `app` | |
+| `app.scopes_narrowed`, `app.secret_rotated` | It loses scopes, or gets a new client secret | `app` | |
+| `app.approved`, `app.unapproved` | An admin lets members install it, or no longer | `app` | |
+| `app.installed`, `app.uninstalled` | It is installed or removed | `app` | `bot`, `installation` |
+| `app.access_granted`, `app.access_revoked` | It may act for a member, or no longer | `app` | `account`, `grant` |
+| `app_request.approved`, `app_request.denied` | A member's request for an app is decided | `app_request` | `app` |
+| `bot.created`, `bot.updated`, `bot.deleted` | A bot is made, its profile changes, or it is deleted | `bot` | |
+| `bot.scopes_narrowed`, `bot.taken_over` | Its tokens lose scopes, or an admin becomes its owner | `bot` | |
+| `token.created`, `token.revoked` | A token of a bot is made or revoked; a rotation gives both | `token` | `account`, the bot |
+| `webhook.created` | An incoming webhook is made | `webhook` | `conversation` |
+| `webhook.renamed`, `webhook.secret_rotated`, `webhook.revoked` | Its name or address changes, or it is revoked | `webhook` | |
+| `subscription.created`, `subscription.changed` | An event subscription is made, or its events, address or state change | `subscription` | `bot` |
+| `subscription.secret_rotated`, `subscription.deleted` | It gets a new signing secret, or is deleted | `subscription` | `bot` |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
 
@@ -1283,8 +1298,9 @@ administrative changes, the actor is the person, or the app when it was a bot.
   direct or group conversation gives no record.
 - The first workspace of a server has no `workspace.created`: `setup.completed`
   names it.
-- No record holds a name, an invite link, the email address of an invite or the
-  end date of a guest.
+- No record holds a name, a secret, the address of a webhook or a subscription,
+  an invite link, the email address of an invite or the end date of a guest.
+- A refused rotation of a bot token gives one record, `token.revoked`.
 - A record has the caller's device or token id and their full source address,
   unless `actions.source_address` is off. A page opened without a token, such as
   an invite link, gives no device; housekeeping gives neither. The address is
@@ -1292,10 +1308,10 @@ administrative changes, the actor is the person, or the app when it was a bot.
   too.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: apps (creation, approval, installation, scopes, secrets,
-  requests for one and the access members grant them), bots and their tokens,
-  webhooks and event subscriptions; imports; and administrative changes made with
-  the command line. The last still give the `member.joined` of a person they add,
+- An app made by an earlier server has a shorter id, `ic_` and 16 characters.
+  Records name it as it is.
+- Not recorded yet: imports, and administrative changes made with the command
+  line. The last still give the `member.joined` of a person they add,
   the `conversation.created` of a channel and the `invite.created` of an invite,
   whose actor is then the owner of the workspace.
 

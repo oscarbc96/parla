@@ -248,6 +248,13 @@ pub(crate) fn decide(
             json!({ "id": id, "user": v }),
         )?;
     }
+    let name = if approve {
+        "app_request.approved"
+    } else {
+        "app_request.denied"
+    };
+    let ids = [("app", &*client)];
+    tx.record_admin(name, actor, Some(ws), ("app_request", id), &ids)?;
     get(tx.conn, ws, id)
 }
 
