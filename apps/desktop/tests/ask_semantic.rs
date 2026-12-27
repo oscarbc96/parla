@@ -15,7 +15,7 @@ use ai::{
 use components::ask::{AskEvent, AskState};
 use components::index_progress::IndexRowState;
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
-use domain::{Message, PersistOp, SecretText};
+use domain::{ConversationKind, Message, PersistOp, SecretText};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
@@ -51,6 +51,8 @@ struct Model2 {
     /// The held `embed` call started, and it returned.
     embed_started: Arc<std::sync::atomic::AtomicBool>,
     embed_returned: Arc<std::sync::atomic::AtomicBool>,
+    /// Every text sent to `embed`.
+    embedded: Arc<Mutex<Vec<String>>>,
 }
 
 fn topic(text: &str) -> Vec<f32> {
@@ -78,6 +80,7 @@ impl AiClient for Model2 {
         let gate = self.hold.lock().unwrap().take();
         let started = self.embed_started.clone();
         let returned = self.embed_returned.clone();
+        self.embedded.lock().unwrap().extend(inputs.iter().cloned());
         async move {
             if let Some(gate) = gate {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -158,6 +161,11 @@ const LOCAL: &str = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "mode
     "embeddings_model": "nomic-embed-text", "semantic_search": true } }"#;
 
 fn open(cx: &mut TestAppContext, settings: &str, embed_fails: bool) -> T {
+    open_with(cx, settings, embed_fails, None)
+}
+
+/// [`open`], with a direct message holding `dm` in the store as well.
+fn open_with(cx: &mut TestAppContext, settings: &str, embed_fails: bool, dm: Option<&str>) -> T {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     std::fs::write(&paths.settings, settings).unwrap();
@@ -184,6 +192,26 @@ fn open(cx: &mut TestAppContext, settings: &str, embed_fails: bool) -> T {
         },
     ))
     .unwrap();
+    let mut conversations = vec![conv("C1", "design")];
+    if let Some(text) = dm {
+        let mut direct = conv("D1", "alice");
+        direct.kind = ConversationKind::Direct;
+        conversations.push(direct);
+        futures::executor::block_on(store.apply(
+            &w(),
+            PersistOp::Messages {
+                conversation: cid("D1"),
+                messages: vec![Message::new(
+                    mid("D1", &ts(9)),
+                    Some(uid("u2")),
+                    Arc::from(text),
+                )],
+            },
+        ))
+        .unwrap();
+    }
+    futures::executor::block_on(store.apply(&w(), PersistOp::Conversations(conversations)))
+        .unwrap();
     {
         let model = model.clone();
         let store = store.clone();
@@ -513,4 +541,23 @@ fn semantic_search_stays_off_with_nothing_done_or_work_pending(cx: &mut TestAppC
         scope_with(&mut t, IndexState::Done, IndexState::Waiting),
         None
     );
+}
+
+#[gpui::test]
+fn the_index_never_sends_dm_text_to_a_remote_endpoint(cx: &mut TestAppContext) {
+    let settings = LOCAL.replace(
+        "\"enabled\": true,",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\",",
+    );
+    let mut t = open_with(cx, &settings, false, Some("dm secret about the release"));
+    t.settle("the index", |t| {
+        t.indexer(|g| {
+            g.rows()
+                .first()
+                .is_some_and(|r| matches!(r.state, IndexState::Done))
+        })
+    });
+    let sent = t.model.embedded.lock().unwrap().clone();
+    assert!(sent.iter().any(|s| s.contains("rollback")), "{sent:?}");
+    assert!(sent.iter().all(|s| !s.contains("secret")), "{sent:?}");
 }
