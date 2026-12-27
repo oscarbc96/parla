@@ -255,7 +255,7 @@ fn a_bad_file_is_refused_with_a_message_and_changes_nothing() {
     for name in ["", "  ", &"x".repeat(101)] {
         assert_eq!(
             rejected(&core, family(&[(name, "light", json!({}))])),
-            "A theme in the file has no name, or one that is too long."
+            "A theme in the file has no name, one that is too long, or one with control characters."
         );
     }
     for name in ["Parla Light", "Parla High Contrast Dark"] {
