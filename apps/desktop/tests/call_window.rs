@@ -17,6 +17,7 @@ use parla::call_manager::{
     CallDevices, CallManager, CallManagerHandle, NativeEngine, NativeHandle,
 };
 use parla::call_video::CallVideoView;
+use parla::call_window::CallWindow;
 use parla::notifications::{GpuiNotifier, Notifications};
 use parla::providers::ProviderRegistry;
 use parla::ringer::Ringer;
@@ -1013,10 +1014,10 @@ async fn the_pill_stays_when_no_conversation_shows(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("call-pill-leave").is_some());
 }
 
-/// Paints the stage only while `drawn`: a window another app covers gets no
-/// frames from the system, so its views stop rendering while video goes on.
+/// Paints the call window only while `drawn`: a window another app covers gets
+/// no frames from the system, so its views stop rendering while video goes on.
 struct Covered {
-    video: Entity<CallVideoView>,
+    shell: Entity<CallWindow>,
     drawn: bool,
 }
 
@@ -1026,12 +1027,14 @@ impl gpui::Render for Covered {
         _: &mut gpui::Window,
         _: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
-        use gpui::ParentElement as _;
-        gpui::div().children(self.drawn.then(|| self.video.clone()))
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .children(self.drawn.then(|| self.shell.clone()))
     }
 }
 
-/// The call window over one camera, with its stage in a [`Covered`] root.
+/// The call window over one camera, in a [`Covered`] root.
 struct CoveredCall {
     rig: Rig,
     host: Entity<Covered>,
@@ -1051,14 +1054,12 @@ impl CoveredCall {
             let manager = &cx.global::<CallManagerHandle>().0;
             manager.read(cx).video_window().expect("the call window")
         });
-        let (stage, any) = (video.clone(), gpui::AnyWindowHandle::from(window));
+        let any = gpui::AnyWindowHandle::from(window);
         let host = cx
             .update(|cx| {
-                any.update(cx, |_, window, cx| {
-                    window.replace_root(cx, |_, _| Covered {
-                        video: stage,
-                        drawn: true,
-                    })
+                any.update(cx, |root, window, cx| {
+                    let shell = root.downcast::<CallWindow>().expect("its root");
+                    window.replace_root(cx, |_, _| Covered { shell, drawn: true })
                 })
             })
             .expect("the call window");
