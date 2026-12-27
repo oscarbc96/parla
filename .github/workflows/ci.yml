@@ -228,10 +228,6 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
-      - name: PAR-381 repeat (temporary, removed before merge)
-        if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
-        shell: bash
-        run: mise exec -- cargo nextest run --workspace --profile ci-windows --locked --stress-count 50 -E 'package(parla) & (test(/^workspaces::clicking_a_message_notification/) | test(/^workspaces::a_late_first_sync/))'
       # macOS renders here, in one job: it compiles the tree once and macOS
       # runners are scarce. Linux and Windows render in the ui job, beside this
       # one. Each OS compares with its own baselines. `!cancelled()` runs them even
