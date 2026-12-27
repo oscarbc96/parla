@@ -412,9 +412,10 @@ jobs:
         working-directory: site
         run: bun run t:ci
       # What `mise run site:verify` runs: format and type check, `astro check`
-      # and linkinator over the build above (a Turborepo hit; external links
-      # are skipped, see linkinator.config.json). A step of its own, so it does
-      # not compete with the Lighthouse runs for the CPU.
+      # and linkinator over the build above (only that build is a Turborepo
+      # hit: `verify` itself always runs; external links are skipped, see
+      # linkinator.config.json). A step of its own, so it does not compete with
+      # the Lighthouse runs for the CPU.
       - name: Verify
         working-directory: site
         run: bun run t:verify
