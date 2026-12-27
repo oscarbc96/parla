@@ -199,7 +199,7 @@ fn a_group_thread_is_subtitled_with_its_people() {
         p.add_member(member("U3", "Cy"));
         p.add_conversation(domain::Conversation {
             kind: domain::ConversationKind::Group,
-            member_ids: vec![uid("U1"), uid("U2"), uid("U3")],
+            member_ids: vec![uid("U1"), uid("U2"), uid("U3")].into(),
             ..conv("G1", "mpdm-ann--bo--cy-1")
         });
     });
