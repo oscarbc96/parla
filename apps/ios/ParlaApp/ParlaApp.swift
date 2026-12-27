@@ -167,9 +167,9 @@ struct RootView: View {
     }
 
     /// Carries out a step: the address goes to the system; a conversation selects
-    /// its row, takes the new stack and jumps to its message. Returns the stack. The replaced conversation is closed by the
-    /// stack's change, after the new model took the session's focus, so it does
-    /// not blur.
+    /// its row, takes the new stack and jumps to its message. Returns the stack.
+    /// The replaced conversation is closed by the stack's change, after the new
+    /// model took the session's focus, so it does not blur.
     static func perform(_ step: TapStep, path: [Route], openURL: (URL) -> Void) -> [Route] {
         switch step {
         case .openURL(let url):

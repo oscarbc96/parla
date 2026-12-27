@@ -54,6 +54,7 @@ mobile-composer-placeholder = Escriu un missatge
 mobile-composer-placeholder-conversation = Missatge a { $conversation }
 mobile-composer-blank = Escriu primer un missatge
 mobile-composer-not-connected = Encara no hi ha connexió. Torna-ho a provar d'aquí a un moment.
+mobile-composer-session-expired = La sessió ha caducat. Torna a iniciar la sessió per enviar.
 mobile-composer-slash-unsupported = /{ $name } no és compatible amb Parla
 mobile-composer-send = Envia el missatge
 mobile-composer-retry = Torna a provar l'enviament

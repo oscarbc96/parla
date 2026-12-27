@@ -75,7 +75,13 @@ conversation, thread or profile stays on screen with the messages already loaded
 and the same banner on top, and the conversation's bar says "Offline, showing
 cached messages". If the sign-in has expired, the banner (or, before the first
 sync ends, the whole screen) offers "Sign in again", which takes you back to
-choosing a service.
+choosing a service. A dropped network connection on its own shows no banner:
+Parla reconnects by itself.
+
+While the sign-in is expired nothing is sent: what you type stays as a draft and
+the composer says why. Messages that had not been sent yet come back as drafts
+when you sign in again. They are not sent for you, so check the conversation
+first in case one had already arrived.
 
 ## Conversations
 

@@ -596,8 +596,33 @@ struct Run {
 /// the session (its gate) that started it.
 pub(crate) type Origins = Arc<Mutex<HashMap<String, (Arc<RunGate>, String)>>>;
 
-/// An open session's callback gate and command channel, by key.
-pub(crate) type OpenSession = (Arc<RunGate>, UnboundedSender<SessionCmd>, Arc<Composer>);
+/// An open session's callback gate, command channel, drafts and state, by key.
+pub(crate) type OpenSession = (
+    Arc<RunGate>,
+    UnboundedSender<SessionCmd>,
+    Arc<Composer>,
+    Arc<Mutex<WorkspaceState>>,
+);
+
+/// Saves the drafts of a session that closes. One whose sign-in expired also
+/// turns its unsent messages into drafts: they would be lost with its outbox,
+/// and signing in again does not send them. They leave the outbox, so closing
+/// twice restores once.
+fn close_drafts(composer: &Composer, state: &Mutex<WorkspaceState>) {
+    composer.flush_all();
+    let unsent = {
+        let mut st = locked(state);
+        if st.session != SessionState::Expired {
+            return;
+        }
+        let unsent = st.outbox().to_vec();
+        for item in &unsent {
+            reduce(&mut st, Input::Discard(item.id.clone()));
+        }
+        unsent
+    };
+    composer.restore(&unsent);
+}
 
 /// Forgets the origin of `key` when `gate`'s session is the one that set it.
 fn drop_origin(origins: &Origins, key: &str, gate: &Arc<RunGate>) {
@@ -617,7 +642,7 @@ fn release(
 ) {
     let removed = {
         let mut c = locked(current);
-        if c.get(key).is_some_and(|(g, _, _)| Arc::ptr_eq(g, gate)) {
+        if c.get(key).is_some_and(|(g, ..)| Arc::ptr_eq(g, gate)) {
             c.remove(key)
         } else {
             None
@@ -722,7 +747,7 @@ impl Workspaces {
 
     /// Tells every session to look at its settings again.
     pub(crate) fn settings_changed(&self) {
-        for (_, tx, _) in locked(&self.current).values() {
+        for (_, tx, ..) in locked(&self.current).values() {
             let _ = tx.send(SessionCmd::Settings);
         }
     }
@@ -897,11 +922,16 @@ impl Workspaces {
         let composer = Arc::new(Composer::new(self.store.clone(), parsed.clone(), encoder));
         let old = locked(&self.current).insert(
             key.clone(),
-            (gate.clone(), cmd_tx.clone(), composer.clone()),
+            (
+                gate.clone(),
+                cmd_tx.clone(),
+                composer.clone(),
+                shared_state.clone(),
+            ),
         );
-        if let Some((old_gate, old_tx, old_composer)) = old {
-            // The old session's unsaved drafts reach the store before it goes.
-            old_composer.flush_all();
+        if let Some((old_gate, old_tx, old_composer, old_state)) = old {
+            // The old session's drafts reach the store before it goes.
+            close_drafts(&old_composer, &old_state);
             old_gate.cancel(self.on_bridge_thread());
             let _ = old_tx.send(SessionCmd::Close);
         }
@@ -1352,11 +1382,17 @@ impl Session {
     /// message outside a thread. `/shrug [text]` sends the text with a shrug
     /// after it, as on the desktop. A blank text, any other slash command (the
     /// bridge runs none yet) and a session that is not connected (not ready
-    /// yet, or ended) are `Rejected` with a line to show, and the draft stays.
+    /// yet, or ended) or whose sign-in expired are `Rejected` with a line to
+    /// show, and the draft stays. Messages still unsent when an expired
+    /// session closes (`end`, or `open` of the same workspace) become drafts.
     /// Call it after `on_ready`, off the main thread.
     pub fn send(&self, request: ComposerRequest, text: String, broadcast: bool) -> SendOutcome {
         let key = draft_key(&request);
+        let expired = locked(&self.state).session == SessionState::Expired;
         match self.composer.input(&key, &text, broadcast) {
+            Ok(_) if expired => SendOutcome::Rejected {
+                text: composer::refusal_text(&composer::Refusal::Expired, &self.shared.localizer()),
+            },
             Ok((input, client_id)) => {
                 let accepted = self.shared.connected.load(Ordering::SeqCst)
                     && self.cmds.send(SessionCmd::Apply(Box::new(input))).is_ok();
@@ -1768,7 +1804,7 @@ impl Session {
             return;
         }
         self.shared.connected.store(false, Ordering::SeqCst);
-        self.composer.flush_all();
+        close_drafts(&self.composer, &self.state);
         for (id, n) in locked(&self.viewers).drain() {
             for _ in 0..n {
                 self.send_cmd(SessionCmd::CloseThread(id.clone()));

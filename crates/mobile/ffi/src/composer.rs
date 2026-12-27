@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use domain::{
     ClientMsgId, ComposedText, ContentEncoder, ConversationId, DraftKey, Input, MessageId,
-    MessageTs, WorkspaceState, can_send, draft_write, expand_shrug, parse_slash,
+    MessageTs, OutboxItem, WorkspaceState, can_send, draft_write, expand_shrug, parse_slash,
     placeholder_conversation,
 };
 use settings::WorkspaceKey;
@@ -207,6 +207,34 @@ impl Composer {
         ));
     }
 
+    /// Puts the text of messages that will never go out (their session
+    /// expired) back as drafts: per conversation and thread, in the order
+    /// given (oldest first), ahead of whatever was typed since.
+    pub(crate) fn restore(&self, unsent: &[OutboxItem]) {
+        let mut texts: Vec<(DraftKey, Vec<String>)> = Vec::new();
+        for item in unsent {
+            let key = DraftKey {
+                conversation: item.conversation.clone(),
+                thread: item.thread.clone(),
+            };
+            let text = self.encoder.decode(&item.text).text.to_string();
+            match texts.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, all)) => all.push(text),
+                None => texts.push((key, vec![text])),
+            }
+        }
+        let mut inner = locked(&self.inner);
+        for (key, mut all) in texts {
+            let newer = self.draft_in(&inner, &key);
+            if !newer.trim().is_empty() {
+                all.push(newer);
+            }
+            inner.pending.remove(&key);
+            inner.sent.remove(&key);
+            self.write(&key, &all.join("\n"));
+        }
+    }
+
     /// The input that sends `text` under `key`, or why it cannot be sent.
     /// `text` is trimmed and encoded as the provider writes messages.
     /// `broadcast` also posts a thread reply to the conversation; it is
@@ -277,6 +305,8 @@ pub(crate) enum Refusal {
     Slash(String),
     /// The session is not ready, or it ended: the input would be dropped.
     NotConnected,
+    /// The session expired: nothing goes out until the user signs in again.
+    Expired,
 }
 
 /// The placeholder of the composer `key`.
@@ -333,6 +363,9 @@ pub(crate) fn refusal_text(refusal: &Refusal, l: &i18n::Localizer) -> String {
             .into_owned(),
         Refusal::NotConnected => l
             .format("mobile", "mobile-composer-not-connected", None)
+            .into_owned(),
+        Refusal::Expired => l
+            .format("mobile", "mobile-composer-session-expired", None)
             .into_owned(),
         Refusal::Slash(name) => {
             let mut a = i18n::FluentArgs::new();

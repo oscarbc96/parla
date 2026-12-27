@@ -199,7 +199,11 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   the conversation, thread or profile open over what it has loaded: `SessionBanner`
   draws the failure banner (Retry now, or Sign in again) on top of it and the
   conversation's subtitle says it shows cached messages. Android still pops it,
-  until it has a persistent store.
+  until it has a persistent store. A lost connection alone shows no banner.
+  While the sign-in is expired `send` is `Rejected` and keeps the draft; when an
+  expired session closes (`end`, or `open` of the same workspace) its unsent
+  outbox messages leave the outbox and become drafts, older first, ahead of a
+  newer draft. Nothing is resent.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then
   `focus(conversation, at_bottom)`, then pulls, but only once the session called
   `on_ready` (`open` is ignored before it): a model made earlier waits for

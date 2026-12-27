@@ -17,6 +17,9 @@ struct SessionBanner<Content: View>: View {
                     FailureBanner(
                         strings: strings, failure: banner, retry: session.retry,
                         signInAgain: signInAgain)
+                    .onAppear {
+                        UIAccessibility.post(notification: .announcement, argument: banner.text)
+                    }
                 }
             }
     }

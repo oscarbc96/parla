@@ -497,3 +497,87 @@ fn a_network_failure_while_online_is_retried_without_a_resume() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+fn expire(u: &Up) {
+    u.p.push_event(ProviderEvent::SessionExpired);
+    std::thread::sleep(QUIET);
+}
+
+/// What "Sign in again" does to the workspace: the same one is opened anew.
+fn sign_in_again(u: &Up) -> Arc<Session> {
+    let ready = Arc::new(Ready::default());
+    let s =
+        u.ws.open("fake/acme".into(), Arc::new(L(ready.clone())))
+            .unwrap();
+    wait_ready(&ready);
+    s
+}
+
+#[test]
+fn an_expired_session_refuses_a_send_and_keeps_the_text() {
+    let u = start();
+    expire(&u);
+    for request in [chan(), thread()] {
+        u.s.set_draft(request.clone(), "keep me".into());
+        assert_eq!(
+            u.s.send(request.clone(), "keep me".into(), false),
+            SendOutcome::Rejected {
+                text: "Your session expired. Sign in again to send.".into()
+            }
+        );
+        assert_eq!(u.s.composer(request).draft, "keep me");
+    }
+    assert!(rows(&u).iter().all(|r| r.client_id.is_none()));
+}
+
+#[test]
+fn unsent_messages_of_an_expired_session_come_back_as_drafts() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    for (request, text) in [(chan(), "a < b"), (chan(), "second"), (thread(), "reply")] {
+        assert!(matches!(
+            u.s.send(request, text.into(), false),
+            SendOutcome::Sent { .. }
+        ));
+    }
+    std::thread::sleep(QUIET);
+    // Typed after those sends: newer, so it comes last.
+    u.s.set_draft(chan(), "newer".into());
+    expire(&u);
+    let again = sign_in_again(&u);
+    u.s.end();
+    assert_eq!(again.composer(chan()).draft, "a < b\nsecond\nnewer");
+    assert_eq!(again.composer(thread()).draft, "reply");
+    std::thread::sleep(QUIET);
+    assert!(
+        !calls(&u)
+            .iter()
+            .any(|c| matches!(c, Call::Send { .. } | Call::Reply { .. })),
+        "nothing is resent by itself"
+    );
+}
+
+#[test]
+fn ending_an_expired_session_saves_its_unsent_message() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    std::thread::sleep(QUIET);
+    expire(&u);
+    u.s.end();
+    u.s.end();
+    assert_eq!(stored(&u, &chan()).unwrap().0.text.as_ref(), "pending");
+}
+
+#[test]
+fn ending_a_live_session_makes_no_draft_of_a_pending_message() {
+    let u = start();
+    u.p.push_event(ProviderEvent::Disconnected);
+    std::thread::sleep(QUIET);
+    u.s.send(chan(), "pending".into(), false);
+    std::thread::sleep(QUIET);
+    u.s.end();
+    assert_eq!(stored(&u, &chan()), None);
+}
