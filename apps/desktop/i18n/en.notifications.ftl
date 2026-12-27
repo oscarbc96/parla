@@ -57,6 +57,7 @@ call-video-unavailable = The camera could not be turned on
 call-screen-unavailable = The screen could not be shared
 call-video-permission = Parla may not use the camera: allow it in System Settings, Privacy & Security, Camera
 call-screen-permission = Parla may not record the screen: allow it in System Settings, Privacy & Security, Screen Recording, then restart Parla
+call-screen-own-windows = Nothing is shared: Windows could not hide Parla's windows. To share anyway, turn off Hide Parla windows from the share
 action-call-toggle-mute = Toggle microphone mute
 action-call-leave = Leave the call
 action-call-show-window = Show the call window

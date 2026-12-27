@@ -400,7 +400,25 @@ Behind the authorisation endpoint, the built-in `Authenticator` offers:
 
 An admin can require a second factor for a workspace. Development tokens
 exist only when enabled in configuration (P§5.5). Other ways of proving
-identity are supplied through the `Authenticator` seam (§11).
+identity are supplied through two seams (§11): `Authenticator` judges the
+form, and `RedirectSignIn` adds methods that send the browser to another site.
+
+A `RedirectSignIn` method adds a button to the sign-in page
+(`POST /signin/with/{name}`) and a callback route of its own, from a public
+`RouterExt`. The server makes a one-time `state`, stores only a hash over the
+method, the browser session and the state, and voids it after 10 minutes, on
+use, or when the same browser starts again. The callback calls `take` with its
+request and the state: another browser, a used or an expired state gets the
+"expired" page and is recorded as a failed sign-in. Any web page can cause that,
+so it is charged to a counter per address that only limits such callbacks, never
+to the one of the other sign-ins. It then names the user (`complete`) or gives a reason (`fail`),
+and the server does the rest as for a password: second factor, a new session
+and `/oauth/continue`. A method can make an account without a password
+(`create_account`, which the sign-up setting does not limit) and can turn off passwords and emailed codes for a user
+(`password_allowed`): the person sees the answer for wrong credentials, whoever
+the account belongs to. Passkeys, reset links and personal access tokens are not
+affected by that. The session cookie is `SameSite=Lax`, so the other site has to
+come back with a top-level `GET`, not a cross-site form post.
 
 ### 8.2 Messaging
 
@@ -798,21 +816,16 @@ queues.
   `videocall-codecs`. Order: audio first (pure Rust), then video, then
   screen sharing. Native VP9 decoding upstream uses libvpx, a C dependency;
   whether to accept it or wait for a pure-Rust decoder is a client decision.
-  Status (2026-11-27, C-4): desktop audio over the relay is built
-  (`crates/desktop/calls/src/relay/`): WebSocket and WebTransport with the two
-  second fallback, upstream's audio packet layout, heartbeats with the
-  speaking flag, congestion steps on the Opus bitrate, rejoin with fresh
-  tickets within fifteen seconds. Receiving uses the client's own jitter
-  buffer and Opus decoder (one stream per sender, mixed), not `neteq`.
-  Status (2026-11-28, C-5c): video and screen sharing in desktop relay calls
-  are wired behind the app's `video` feature (off by default; libvpx
-  decodes): camera and screen asked of the server first (`PUT
-  /calls/{id}/state`, a `409` shown as a full call), one encode-only pipeline
-  each, one receive pipeline owning every remote stream, keyframe requests
-  both ways, heartbeat video and screen flags, congestion stepping video down
-  before audio, and the call window's tiles (grid, shared screen, self view)
-  fed by one latest-frame slot per tile. On macOS the default camera and
-  the main display are sent; elsewhere a synthetic pattern.
+  Status: not in this tree. The desktop app cannot hold a call through the relay:
+  it has no relay transport (WebSocket or WebTransport), no videocall-rs
+  packet layout and no VP9 decoder, and `crates/desktop/calls` has no
+  `relay` module. A call that uses the built-in relay, webinars included,
+  cannot be joined from the desktop app, whose call window needs a join URL
+  that the relay does not give. What exists today: the provider asks for a
+  relay join and starts webinars; a member engine for the calls' encryption
+  groups (`crates/providers/native/call_member`), which only the browser app
+  drives; and in `crates/desktop/calls`, device audio, camera and screen
+  capture and an H.264 video pipeline, none of them connected to the relay.
 - **Guest page.** A WebAssembly bundle built from the upstream browser
   library by a build task and embedded in the server binary behind a cargo
   feature, so a build without the toolchain still produces a server (without
@@ -897,8 +910,8 @@ then the binary hardens the account pages:
 | C-1 (spike) | Relay over WebSocket with tickets, two upstream command-line clients in a call; licences and advisories of the new dependencies through `cargo deny`; first numbers for §8.6.9 |
 | C-2 | Relay complete (filter, limits, departure rule, end-of-access), WebTransport, protocol and conformance |
 | C-3 | Guest links, admission, the join page bundle |
-| C-4 | Desktop client audio (built 2026-11-27: WebSocket tested end to end against the relay; WebTransport client built, only its fallback tested) |
-| C-5 | Desktop client video and screen sharing (VP9 decoding through libvpx, accepted by the owner, §17). Pipeline built 2026-11-27 (C-5a); macOS camera and screen capture 2026-11-28 (C-5b); wired into relay calls with the UI 2026-11-28 (C-5c, behind the app's `video` feature) |
+| C-4 | Desktop client audio over the relay (not in this tree, §8.6.10) |
+| C-5 | Desktop client video and screen sharing over the relay (not in this tree, §8.6.10; VP9 decoding through libvpx accepted by the owner, §17) |
 | C-E | End-to-end media encryption (§8.6.8): design document, desktop client, guest page. Calls are released only after C-E |
 
 ### 8.7 Retention (workspace-wide)
@@ -1157,6 +1170,7 @@ implementation of each.
 | `OrgResolver<S>` | Which organisation a request belongs to, and its storage handle (`resolve(host, path) -> Option<OrgContext<S>>`). For work that is not a request it also answers `resolve_id(org_id)` (a job, a queued mail or a timer names its organisation by id; `None` when the resolver no longer serves it), `org_ids()` (the organisations to visit: timers, seeding of recurring jobs, readiness) and `public_url(org_id)` (links in mail, the issuer, the passkey relying party; `None` means `server.public_url`). The three have defaults built on `resolve(None, "/")`, so a resolver that implements only `resolve` keeps working and serves one organisation | One organisation from the data directory |
 | `ConversationHome<S>` | Where a conversation's messages live: `home(org_id, conversation_id) -> Option<Arc<S>>`, `None` (the built-in answer) for the organisation's own storage, `Some(storage)` for another storage handle (a shared conversation database, §8.11 option 2). The services that read or write the conversation's messages use that handle instead. The request's workspace role, policy and hook checks stay in the organisation's own storage; the store calls on the other handle check conversation membership against its rows, so an implementation keeps the shared conversation's members there | Every conversation in its organisation's own storage |
 | `Authenticator<S>` | Who a browser user is at the authorisation endpoint (`authenticate(org, form) -> SignIn`) and what `auth.methods` adds (`methods()`) | Password, with a second-factor flag |
+| `RedirectSignIn<S>` | Sign-in methods that send the browser to another site (§8.1): `name`, `label` and `offered(org)` for the button and `auth.methods`, `start(org, start) -> RedirectTo`, `password_allowed(org, user)`, and `attach(server)`, which hands over the `SignInServer<S>` a callback uses (`take`, `create_account`). Names are validated at start: words of lower-case letters joined by `_`, without digits, at most 26 characters, none of a built-in method | None |
 | `TokenValidator` | Whether a bearer token is valid, and for whom (`validate(org, bearer) -> Result<Principal, AuthError>`, `describe()`) | Database lookup |
 | `PolicyProvider` | Adjusts the `policies` object of a user (`adjust(ctx, policies)`) and vetoes actions (`check(ctx, action) -> Option<reason>`) | Workspace settings and the four roles (no change) |
 | `MessageHook` | `before_post`, `before_edit` (may transform; an `Err(Rejection)` is the error the author sees), `before_delete` (content still present; may veto), `after_commit` | Pass-through |

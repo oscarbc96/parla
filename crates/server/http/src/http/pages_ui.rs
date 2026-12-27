@@ -64,6 +64,8 @@ pub struct Ctx<'a> {
     pub passkey: bool,
     /// Sign-in with a code sent by email is offered.
     pub email_code: bool,
+    /// The sign-in methods that redirect the browser: name and button text.
+    pub methods: &'a [(String, String)],
 }
 
 /// The escaped catalog text of `key` in the page language.
@@ -384,15 +386,17 @@ pub fn server_error_page() -> String {
 
 pub fn sign_in(ctx: &Ctx<'_>, csrf: &str, err: Option<&str>, identifier: &str) -> String {
     if !ctx.password {
-        if ctx.passkey {
-            return page(
-                t("p.signin.title"),
-                &format!(
+        if ctx.passkey || !ctx.methods.is_empty() {
+            let mut out = error(err);
+            if ctx.passkey {
+                out += &format!(
                     "<form><input type=\"hidden\" name=\"csrf\" value=\"{}\"></form>{}",
                     esc(csrf),
                     passkey_block(ctx, false)
-                ),
-            );
+                );
+            }
+            out += &method_buttons(ctx, csrf);
+            return page(t("p.signin.title"), &out);
         }
         return note(
             ("info", icon::INFO),
@@ -450,7 +454,35 @@ pub fn sign_in(ctx: &Ctx<'_>, csrf: &str, err: Option<&str>, identifier: &str) -
         out +=
             &form(ctx, "/signin/email", csrf, &inner).replacen("<form", "<form class=\"alt\"", 1);
     }
+    out += &method_buttons(ctx, csrf).replacen("<form", "<form class=\"alt\"", 1);
     page(t("p.signin.title"), &out)
+}
+
+/// One form with one button per method that redirects the browser.
+fn method_buttons(ctx: &Ctx<'_>, csrf: &str) -> String {
+    ctx.methods
+        .iter()
+        .map(|(name, label)| {
+            let button = format!(
+                "<button type=\"submit\" class=\"plain\">{}</button>",
+                esc(label)
+            );
+            form(ctx, &format!("/signin/with/{name}"), csrf, &button)
+        })
+        .collect()
+}
+
+/// The page shown while the browser goes to another site to sign in.
+pub fn leaving(url: &str) -> String {
+    page(
+        t("p.leaving.title"),
+        &format!(
+            "<p class=\"muted\">{}</p><p><a href=\"{}\">{}</a></p>",
+            et("p.leaving.text"),
+            esc(url),
+            et("p.leaving.link")
+        ),
+    )
 }
 
 /// The page that asks for the code emailed to `email`.
@@ -535,11 +567,12 @@ fn scope_words(scope: &str) -> String {
 }
 
 /// Scopes that reach further than their sentence may suggest: speaking as the
-/// member, searching all they can read, hearing of events, seeing email
-/// addresses, or changing who is where.
+/// member, searching all they can read, seeing which conversations they are
+/// in, hearing of events, seeing email addresses, or changing who is where.
 const SENSITIVE: &[&str] = &[
     "admin",
     "channels_manage",
+    "conversations_read",
     "post_as_user",
     "search_read",
     "subscriptions",
@@ -617,6 +650,36 @@ pub fn consent_page(
         true,
         "",
         &consent_form(ctx, csrf, who, text, list, String::new(), req),
+    )
+}
+
+/// Instead of the consent page when another member holds the install: what to
+/// do next, with nothing to approve. It does not name that member.
+pub fn installed_page(
+    ctx: &Ctx<'_>,
+    csrf: &str,
+    who: &str,
+    client: &str,
+    workspace: &str,
+    req: &str,
+) -> String {
+    let text = rich(
+        "p.installed.text",
+        &[("client", strong(client)), ("workspace", strong(workspace))],
+    );
+    let inner = format!(
+        "<input type=\"hidden\" name=\"req\" value=\"{}\">{}<p>{text}</p><p>{}</p>\
+         <div class=\"acts\">{}</div>",
+        esc(req),
+        who_row(who, &action("switch", "quiet", "p.switch")),
+        et("p.installed.next"),
+        action("deny", "plain", "p.cancel")
+    );
+    page_with(
+        t("p.consent.title"),
+        true,
+        "",
+        &form(ctx, "/oauth/continue", csrf, &inner),
     )
 }
 

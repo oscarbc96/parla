@@ -35,6 +35,7 @@ pub const SCENARIOS: &[&str] = &[
     "type",
     "switch",
     "browse",
+    "call-video",
     "start",
     "start-cold",
     "soak",
@@ -186,12 +187,12 @@ impl Env {
     /// The session's state through `f`.
     fn read<R>(
         &mut self,
-        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession) -> R,
+        f: impl FnOnce(&RootView, &crate::session::WorkspaceSession, &gpui::App) -> R,
     ) -> Option<R> {
         self.window
             .update(&mut self.cx, |root, _, cx| {
                 let s = root.session()?;
-                Some(f(root, s.read(cx)))
+                Some(f(root, s.read(cx), cx))
             })
             .ok()
             .flatten()
@@ -262,8 +263,8 @@ impl Env {
             })
             .map_err(|e| e.to_string())?;
         self.wait_for("the conversation", move |e| {
-            e.read(|root, s| {
-                root.shown_conversation() == Some(&id3)
+            e.read(|root, s, cx| {
+                root.shown_conversation(cx) == Some(&id3)
                     && s.state()
                         .windows
                         .get(&id3)
@@ -505,6 +506,40 @@ async fn emoji(env: &mut Env, opts: &Options, hidden: bool) -> Result<Report, St
             ("cpu_pct", cpu_pct(a, b, dt)),
             ("wakeups_per_s", (b.wakeups - a.wakeups) / dt),
             ("frames_per_s", (f1 - f0) as f64 / dt),
+        ],
+    ))
+}
+
+/// The video of a two-person call ([`crate::perf::call_video`]).
+async fn call_video(env: &mut Env, opts: &Options) -> Result<Report, String> {
+    let call = crate::perf::call_video::CallVideo::start(&mut env.cx).await?;
+    // The first pictures, the codecs' warm-up and the window's animation.
+    env.sleep(Duration::from_secs(3)).await;
+    let (a, c0, t0) = (
+        sample().ok_or("no process sampler on this OS")?,
+        call.counts(&mut env.cx),
+        Instant::now(),
+    );
+    env.sleep(Duration::from_secs(opts.seconds)).await;
+    let (b, c1, dt) = (
+        sample().ok_or("sampler")?,
+        call.counts(&mut env.cx),
+        t0.elapsed().as_secs_f64(),
+    );
+    if c1.decoded == c0.decoded || c1.renders == c0.renders {
+        return Err("no video was drawn: is the window covered or the display asleep?".into());
+    }
+    Ok(report(
+        opts,
+        "call-video",
+        dt,
+        &[
+            ("mem_mb", b.memory_mb),
+            ("cpu_pct", cpu_pct(a, b, dt)),
+            ("wakeups_per_s", (b.wakeups - a.wakeups) / dt),
+            ("decoded_per_s", (c1.decoded - c0.decoded) as f64 / dt),
+            ("pictures_per_s", (c1.pictures - c0.pictures) as f64 / dt),
+            ("frames_per_s", (c1.renders - c0.renders) as f64 / dt),
         ],
     ))
 }
@@ -773,7 +808,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let shown = env
-                .read(|root, _| root.shown_conversation() == Some(&id))
+                .read(|root, _, cx| root.shown_conversation(cx) == Some(&id))
                 .unwrap_or(false);
             if shown {
                 switch_ms.push(t.duration_since(t0).as_secs_f64() * 1e3);
@@ -791,7 +826,7 @@ async fn switch(env: &mut Env, opts: &Options) -> Result<Report, String> {
         loop {
             let t = env.next_frame().await?;
             let seen = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(shown.as_str())))
@@ -868,7 +903,7 @@ impl Env {
         self.sleep(Duration::from_secs(3)).await;
         let _ = self.next_frame().await;
         let (windows, threads) = self
-            .read(|_, s| (s.state().windows.len(), s.state().threads.len()))
+            .read(|_, s, _| (s.state().windows.len(), s.state().threads.len()))
             .unwrap_or_default();
         let images_mb = self.cx.update(|cx| {
             cx.try_global::<media::ImageCaches>()
@@ -931,7 +966,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         env.open(&first).await?;
         if step("thread") {
             let root = env
-                .read(|_, s| {
+                .read(|_, s, _| {
                     s.state()
                         .windows
                         .get(&ConversationId(Arc::from(first.as_str())))
@@ -966,7 +1001,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
             env.window
                 .update(&mut env.cx, |root_view, window, cx| {
                     root_view.open_search(window, cx);
-                    if let Some(p) = root_view.search_panel().cloned() {
+                    if let Some(p) = root_view.search_panel(cx).cloned() {
                         p.update(cx, |p, cx| p.set_query("deploy", cx));
                     }
                 })
@@ -976,7 +1011,7 @@ async fn browse(env: &mut Env, opts: &Options) -> Result<Report, String> {
         }
         if step("popout") {
             let ws = env
-                .read(|_, s| s.state().workspace.clone())
+                .read(|_, s, _| s.state().workspace.clone())
                 .ok_or("no session")?;
             let pop = ConversationId(Arc::from(conversation_id(1).as_str()));
             env.cx
@@ -1025,7 +1060,7 @@ async fn start(env: &mut Env, opts: &Options) -> Result<Report, String> {
         .map(|t| t.duration_since(t0).as_secs_f64() * 1e3)
         .ok_or("no frame drawn yet")?;
     env.wait_for("cached content", |e| {
-        e.read(|_, s| s.state().windows.values().any(|w| !w.messages().is_empty()))
+        e.read(|_, s, _| s.state().windows.values().any(|w| !w.messages().is_empty()))
             .unwrap_or(false)
     })
     .await?;
@@ -1103,6 +1138,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
                 "type" => typing(&mut env, &opts).await,
                 "switch" => switch(&mut env, &opts).await,
                 "browse" => browse(&mut env, &opts).await,
+                "call-video" => call_video(&mut env, &opts).await,
                 "start" | "start-cold" => start(&mut env, &opts).await,
                 "warm" => warm(&mut env, &opts).await,
                 "soak" => soak(&mut env, &opts).await,

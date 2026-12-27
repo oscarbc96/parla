@@ -233,10 +233,10 @@ async fn expired_shows_banner_and_reauth_restarts_keeping_conversation(cx: &mut 
     screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
     cx.run_until_parked();
     assert_eq!(*f.runs.borrow(), 1);
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(*v.phase(), Phase::Ready);
         assert!(v.sign_in_screen().is_none());
-        assert_eq!(v.shown_conversation(), Some(&cid("C1")));
+        assert_eq!(v.shown_conversation(cx), Some(&cid("C1")));
     });
     assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
 }

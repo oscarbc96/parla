@@ -8,9 +8,11 @@ description: "OAuth con PKCE en el navegador del sistema, tokens, ámbitos, sesi
 OAuth 2 código de autorización con PKCE para un cliente nativo público (RFC 6749,
 RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 9700).
 
-0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host del emisor
-   difiere de la dirección del servidor que escribió el usuario, la pantalla de
-   inicio de sesión muestra ese host antes de que se abra el navegador.
+0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host de su
+   `authorization_endpoint`, la página que abre el navegador, difiere de la
+   dirección del servidor que escribió el usuario, la pantalla de inicio de
+   sesión muestra ese host antes de que se abra el navegador. El host del propio
+   emisor no cuenta.
 1. El cliente escucha en `http://127.0.0.1:{random port}/callback` y abre
    el navegador del sistema en el `authorization_endpoint` del emisor con `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -110,17 +112,22 @@ la lista de permisos concedidos a aplicaciones por los miembros y el registro de
 integración, los inicios de sesión de otro miembro, las vistas previas y los
 dominios de enlaces, los grupos de conversaciones, eliminar una conversación, las
 respuestas automáticas, asumir el control de un bot o un flujo de trabajo,
-`GET /storage` y, para una persona, las suscripciones a eventos. Donde un miembro
-puede hacer lo mismo con lo suyo (webhooks, aplicaciones instaladas, solicitudes de aplicaciones,
-revocar un permiso de aplicación, crear un espacio de trabajo, fijar los dominios de
-enlaces de una aplicación o la retención de una conversación), un administrador
-sin el ámbito cuenta como un miembro. Moderar una conversación en la que se está
+`GET /storage` y, para una persona, las suscripciones a eventos. Un token de
+acceso personal con el ámbito `subscriptions` y sin `admin` solo alcanza las suscripciones
+de los bots que son de su administrador ([§9.9.3](/es/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)). Donde un miembro
+puede hacer lo mismo con lo suyo (bots y sus tokens, comandos, atajos, pasos de flujos de
+trabajo y dominios de enlaces, flujos de trabajo y sus ejecuciones, webhooks,
+direcciones de publicación, solicitudes de invitación, aplicaciones instaladas,
+solicitudes de aplicaciones, revocar un permiso de aplicación, crear un espacio de
+trabajo, grupos de usuarios o fijar la retención de una conversación), un
+administrador sin el ámbito cuenta como un miembro: las listas contienen solo lo
+suyo, y lo de otro miembro se le responde como a un miembro que no es su
+propietario. Moderar una conversación en la que se está
 (quitar a un miembro, un mensaje o a alguien de una llamada) solo necesita el
 rol, igual que las políticas de lo que un miembro puede hacer (archivar, emojis
-personalizados, crear bots). Límites conocidos: gestionar los bots, tokens de bot,
-comandos y flujos de trabajo de otro miembro, las listas de webhooks, solicitudes
-de invitación y direcciones de publicación, y una instalación desde la página de
-consentimiento todavía comprueban solo el rol. Un miembro al que la política
+personalizados, crear bots). La página de consentimiento no lleva ámbito, así
+que en ella un administrador cuenta como un miembro ante una aplicación que instaló
+otro miembro ([§9.13](/es/docs/protocol/apps/#installable-integrations)). Un miembro al que la política
 `invite_workspace` deja invitar lo hace con cualquier sesión; un administrador
 necesita el ámbito para ello.
 
@@ -320,7 +327,8 @@ avatar_file?, can_broadcast? }` y devuelve `201` con `{ id,
 conversation, name, avatar_url, can_broadcast, created_by, created,
 last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) se muestra una vez,
   al crear y al rotar. `GET` lista `{ items }` sin ella (un administrador
-  ve todos los webhooks del espacio de trabajo, un miembro los suyos); `PATCH
+  con el ámbito `admin` ve todos los webhooks del espacio de trabajo, los demás solo
+  los suyos); `PATCH
 .../{id}` renombra; `DELETE .../{id}` revoca (`204`); `POST
 .../{id}/rotate` emite un secreto nuevo y la URL antigua deja de funcionar de inmediato.
 - Crear necesita `policies.can.create_webhooks` (los administradores por defecto;
@@ -410,7 +418,19 @@ no-referrer`, y no contienen scripts ni recursos de terceros.
   tiempo.
 - **Sockets.** Revocar un dispositivo cierra sus sockets con `4003`. Un socket
   abierto con un token de acceso se cierra con `4001` cuando ese token caduca,
-  sin que el cliente tenga que enviar nada. Cuando el servidor fuerza un cierre
+  sin que el cliente tenga que enviar nada. El servidor también vuelve a
+  comprobar el acceso de cada socket abierto, normalmente en un plazo de 60 segundos, y lo
+  cierra con `4003` cuando la sesión, la cuenta o la membresía han terminado, de
+  modo que una revocación hecha en otro lugar también termina el socket;
+  mientras la comprobación no se pueda responder (un fallo de almacenamiento),
+  el socket sigue abierto y el servidor vuelve a preguntar pronto. Un socket
+  cuyo acceso ha terminado puede así seguir abierto mientras dure una caída de
+  la base de datos del servidor, como máximo hasta que caduque su token, y se
+  cierra en unos 20 segundos después de ella. Un servidor con un validador de
+  tokens propio que sea lento puede tardar más de 60 segundos. Un socket que espera una
+  comprobación no recibe eventos mientras tanto, durante 5 segundos como máximo.
+  Esta comprobación no cuenta como uso de la sesión. Cuando el servidor fuerza
+  un cierre
   (como `4003`), las tramas que ya estaban en cola para ese socket cuando se
   pide el cierre se envían primero, en la medida de lo posible dentro del
   tiempo máximo de escritura; las que se encolan después no, porque el servidor deja de
@@ -514,3 +534,14 @@ superarlo. `auth.methods` lista `email_code` solo cuando el método está
 disponible; el servidor puede añadir otros valores para métodos que aporta una extensión. El restablecimiento de contraseña mediante enlace enviado por correo
 (`{issuer}/reset`) existe solo cuando el servidor puede enviar correo; un restablecimiento
 cierra la sesión del usuario en todas partes, incluidos los tokens de acceso personal.
+
+Una extensión del servidor puede añadir **métodos de inicio de sesión que
+redirigen el navegador**. La página de inicio de sesión tiene entonces un botón
+para cada uno (`{issuer}/signin/with/{name}`) que lleva a otro sitio y vuelve. El
+cliente no necesita nada para esto: el navegador acaba en la dirección de
+redirección del cliente con un código, como tras una contraseña. El inicio de
+sesión pertenece al navegador que lo empezó, funciona una vez y caduca a los 10
+minutos, y una cuenta con un segundo factor todavía tiene que superarlo. Un método
+así puede desactivar las contraseñas y los códigos por correo para algunas
+cuentas; la página responde como con credenciales incorrectas, así que no revela
+cuáles.

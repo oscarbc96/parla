@@ -168,7 +168,9 @@ Each main window shows one workspace and switches on its own: the rail and
 `cmd-1` to `cmd-9` change only the window you are in. **Window > New window**
 (`cmd-shift-n`) opens another main window on a workspace no window shows yet,
 and **Window > Open workspace in new window** opens the one you pick; a tick
-marks the workspaces a window already shows. A workspace's right-click menu on
+marks the workspaces a window already shows. Each main window is titled with the
+name of its workspace, so on macOS the **Window** menu lists the open windows by
+name, with a tick on the front one. A workspace's right-click menu on
 the rail has **Open in new window** too.
 
 With more than one main window open, the rail pins a small badge to the
@@ -571,7 +573,12 @@ so; choose it again to retry. While the next page loads the button reads
 **Loading more results** and keeps the keyboard focus; after the last page the
 focus returns to the search field.
 
-Filters work as words in the field:
+Filters work as words in the field. A complete filter becomes a pill when you
+type a space after it, pick it from a button or paste it. An unfinished or
+wrong filter, quoted text and `-word` stay text. Each pill has a remove button;
+with the caret at the start of the text, Backspace selects the last pill and
+again removes it, Left and Right move between pills and the text, and Delete
+removes the selected pill. Copying all the text copies the whole query.
 
 - `in:#channel` and `from:@name`.
 - `to:@name` finds messages sent to that person in a direct conversation (not
@@ -589,8 +596,10 @@ the start date and `has:`) each open a list with a search field. Type to narrow
 it, move with the arrow keys and press Enter or click to tick a value; Enter in
 the field ticks the first match, and Escape closes. `in:`, `from:` and `has:`
 take several values. The date lists offer today, the last 7 or 30 days and this
-year, or any date you type as `2026-11-01`. A filter in use shows its values on
-its button. The **x** in the field clears it. The count above the results says
+year, or any date you type as `2026-11-01`. Under them a calendar shows a month: the
+arrows change the month, and clicking a day sets the filter and closes the list
+(Tab walks into it from the list). A filter in use shows its values on
+its button. The **x** in the field clears pills and text. The count above the results says
 how many came from the server and how many from this device.
 
 **Sort** at the end of that row orders message and file results by **Most
@@ -798,15 +807,16 @@ button); once the call ends it says how long it lasted and how many people joine
 Where no call runs, the header's **Call** button starts one; a pop-out
 window has it in its header too.
 
-By default Parla joins with its own audio: the call bar shows **Connecting...**,
-then the number of people, with **Mute** and **Leave**. If the microphone is
-unavailable you can still listen. If native audio cannot connect, Parla tries
-the call window on macOS, then the browser, then the service's own app.
+By default Parla joins with its own audio: a small call pill at the top right of
+the window shows how long the call has been running and who is in it, with
+**Mute** and **Leave**. Press the pill for the full list of people and the other
+controls. If the microphone is unavailable you can still listen. If native audio
+cannot connect, Parla tries the call window on macOS, then the browser, then the
+service's own app.
 
-The small arrow beside **Mute** in the call bar picks the microphone and
-speaker, and the one beside the camera button picks the camera; each list also
-has the system default. The change applies to the running call at once. Parla can also show
-cameras and a shared screen under the call bar or in a window of its own; see
+**Devices** in the call pill's panel picks the microphone, speaker and camera,
+or the system default for each. The change applies to the running call at once.
+Parla can also show cameras and a shared screen in a window of its own; see
 [Calls](/docs/calls/) for video, sharing and permissions.
 
 When someone rings you in a direct-message call, Parla shows a notification

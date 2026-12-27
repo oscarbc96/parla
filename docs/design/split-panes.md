@@ -134,7 +134,7 @@ pub(crate) struct PaneView {
 
 `Ready` keeps what is window chrome: the sidebar, the session the sidebar
 shows, the window-level overlays (switcher, command palette, menus, dialogs)
-and the call bar. `RootView` gains `tree: Tree` and
+and the call pill. `RootView` gains `tree: Tree` and
 `panes: HashMap<PaneId, Entity<PaneView>>`.
 
 ### The focused pane is the window's "current"
@@ -548,7 +548,7 @@ refactor and deserves a reviewer before anything builds on it.
 | Keymap change | ⌘⇧D was Pause notifications on macOS | decision 1: it moves to ⌘⌥⇧D in T4, noted in the keymap docs and release note |
 | Memory budget | each pane costs a pop-out's worth | cap of 4, lazy creation, `mem.split` budget measured in T10 |
 | Focus bugs | many focus handles per pane; overlays (switcher, palette, dialogs) return focus to "previous focus" | overlays stay window-level and already store `previous_focus`; add a test per overlay that focus returns to the pane it came from |
-| Window-level things inside panes | plugin web view, call bar, pins popover anchored to the header | plugin: one per window; call bar: stays window-level; pins: per pane, anchored to its header |
+| Window-level things inside panes | plugin web view, call pill, pins popover anchored to the header | plugin: one per window; call pill: stays window-level; pins: per pane, anchored to its header |
 | User confusion about where things open | the focused pane is a new concept | the ring and header marker, the announcement on focus change, and "Open in Split" as the only way to add a pane from a click |
 
 ## Decisions

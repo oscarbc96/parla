@@ -74,7 +74,7 @@ where
         .max_w(metrics::LAYOUT_DIALOG_MD)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_4)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::font_size_md())
         .text_color(colors.text)
         .bg(colors.elevated_surface_background)
         .border_1()
@@ -92,8 +92,8 @@ where
                     div()
                         .debug_selector(|| "ring-title".to_string())
                         .truncate()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
-                        .text_size(metrics::FONT_SIZE_LG)
+                        .font_weight(metrics::font_weight_bold())
+                        .text_size(metrics::font_size_lg())
                         .child(
                             t!(l, "ring-banner-text", caller = data.caller.to_string())
                                 .into_owned(),
@@ -106,7 +106,7 @@ where
                         .items_center()
                         .gap(metrics::SPACE_3)
                         .min_w_0()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(
                             Icon::new(IconName::Phone)
@@ -156,14 +156,14 @@ where
                 .px(metrics::SPACE_6)
                 .rounded(metrics::RADIUS_FULL)
                 .bg(theme.status().success)
-                .text_color(colors.text_on_accent)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_color(tokens.on_success)
+                .font_weight(metrics::font_weight_medium())
                 .cursor_pointer()
                 .hover(move |s| crate::controls::hover_fill(s, tokens.custom_success_hover()))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_MD)
-                        .color(colors.text_on_accent),
+                        .color(tokens.on_success),
                 )
                 .child(t!(l, "ring-banner-join").into_owned())
                 .on_click(on_join),

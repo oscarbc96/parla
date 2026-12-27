@@ -51,8 +51,8 @@ async fn account_starts_and_selection_shows_timeline(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.shown_conversation(), Some(&cid("C1")))
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.shown_conversation(cx), Some(&cid("C1")))
     });
 }
 
@@ -175,15 +175,15 @@ async fn the_header_details_button_opens_the_panel_and_escape_closes_it(cx: &mut
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     draw(cx);
-    assert!(view.read_with(cx, |v, _| v.details_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.details_panel(cx).is_none()));
     let button = cx.debug_bounds("header-details").expect("details button");
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     draw(cx);
-    assert!(view.read_with(cx, |v, _| v.details_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.details_panel(cx).is_some()));
     assert!(cx.debug_bounds("channel-details").is_some());
     cx.simulate_keystrokes("escape");
     draw(cx);
-    assert!(view.read_with(cx, |v, _| v.details_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.details_panel(cx).is_none()));
 }
 
 #[gpui::test]
@@ -210,7 +210,7 @@ async fn the_member_count_opens_the_members_tab_and_never_closes_the_panel(
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     draw(cx);
     let tab = |view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext| {
-        view.read_with(cx, |v, cx| v.details_panel().map(|p| p.read(cx).tab()))
+        view.read_with(cx, |v, cx| v.details_panel(cx).map(|p| p.read(cx).tab()))
     };
     assert_eq!(tab(&view, cx), None);
     // Closed: opens on Members.

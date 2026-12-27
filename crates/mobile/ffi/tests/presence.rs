@@ -8,7 +8,7 @@ use domain::test_support::{Call, FakeFactory, FakeProvider, conv, member, uid};
 use domain::{AccountInfo, Capabilities, Conversation, ConversationKind, ProviderEvent};
 use parla_ffi::{
     ChangeKind, FirstSyncView, Session, SessionFailure, SessionListener, SessionProviders,
-    Workspaces,
+    Workspaces, header_affected, timeline_affected,
 };
 use settings::WorkspaceKey;
 
@@ -162,6 +162,71 @@ fn a_presence_event_for_a_watched_person_fires_presence() {
         active: true,
     });
     rec.wait("presence", |k, _| k.contains(&ChangeKind::Presence));
+}
+
+fn subtitle(s: &Session) -> String {
+    s.header("D2".into())
+        .map(|h| h.subtitle)
+        .unwrap_or_default()
+}
+
+fn presence(p: &FakeProvider, user: &str, active: bool) {
+    p.push_event(ProviderEvent::Presence {
+        user: uid(user),
+        active,
+    });
+}
+
+fn header_changes(kinds: &[ChangeKind]) -> usize {
+    kinds
+        .iter()
+        .filter(|k| header_affected(vec![(*k).clone()], "D2".into()))
+        .count()
+}
+
+/// I-07: the open direct message watches its peer, and only the bar is told.
+#[test]
+fn an_open_direct_message_header_follows_its_peer() {
+    let Up { p, s, rec, _ws } = start(true);
+    s.focus("D2".into(), true);
+    wait_watches(&p, 1);
+    assert_eq!(watches(&p), vec![vec![uid("U2")]]);
+    presence(&p, "U2", true);
+    rec.wait("header", |k, _| header_changes(k) == 1);
+    assert_eq!(subtitle(&s), "Active");
+    rec.kinds.lock().unwrap().clear();
+    presence(&p, "U2", false);
+    rec.wait("header", |k, _| header_changes(k) == 1);
+    assert_eq!(subtitle(&s), "Away");
+    // Nothing here asks for the timeline to be built again.
+    let kinds = rec.kinds.lock().unwrap().clone();
+    assert!(!timeline_affected(kinds, "D2".into()));
+}
+
+#[test]
+fn another_persons_presence_leaves_the_header_alone() {
+    let Up { p, s, rec, _ws } = start(true);
+    s.watch_visible(vec!["D3".into()]);
+    s.focus("D2".into(), true);
+    wait_watches(&p, 1);
+    // The sidebar's people stay watched beside the open conversation's.
+    assert_eq!(watches(&p).last(), Some(&vec![uid("U2"), uid("U3")]));
+    rec.kinds.lock().unwrap().clear();
+    presence(&p, "U3", true);
+    rec.wait("presence", |k, _| k.contains(&ChangeKind::Presence));
+    std::thread::sleep(QUIET);
+    assert_eq!(header_changes(&rec.kinds.lock().unwrap()), 0);
+}
+
+#[test]
+fn closing_the_conversation_stops_watching_its_peer() {
+    let Up { p, s, _ws, .. } = start(true);
+    s.watch_visible(vec!["D3".into()]);
+    s.focus("D2".into(), true);
+    wait_watches(&p, 1);
+    s.blur();
+    wait_watches(&p, 2);
+    assert_eq!(watches(&p)[1], vec![uid("U3")]);
 }
 
 #[test]

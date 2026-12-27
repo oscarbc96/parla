@@ -131,7 +131,9 @@ of at least 300) and looks like:
 - `auth.methods` is informational, for the sign-in screen's wording only
   (for example "Sign in with your company account" when it contains `sso`).
   The client MUST NOT change its flow because of it. Known values:
-  `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
+  `password`, `email_code`, `passkey`, `sso`, `token`. A method that an
+  extension of the server adds is listed under its own name. Unknown values are
+  shown generically.
 - `auth.dev_tokens: true` means the server accepts static bearer tokens for
   development (§5.5). Production servers MUST send `false`.
 - `capabilities` here are server-wide. Bootstrap returns the effective set
@@ -163,9 +165,10 @@ offers nothing else. There is no fallback guess.
 OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
 RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 
-0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
-   differs from the server address the user typed, the sign-in screen shows
-   that host before the browser opens.
+0. The client fetches the issuer's metadata (RFC 8414). If the host of its
+   `authorization_endpoint`, the page the browser opens, differs from the
+   server address the user typed, the sign-in screen shows that host before the
+   browser opens. The issuer's own host does not count.
 1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
    the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -257,15 +260,19 @@ administration: deciding invite and app requests, app clients, the list of
 members' app grants and the integration log, another member's sign-ins, link
 previews and link domains, conversation groups, deleting a conversation,
 automatic replies, taking over a bot or a workflow, `GET /storage` and, for a
-person, event subscriptions. Where a member may do the same for what is theirs
-(webhooks, installed apps, app requests, revoking an app grant, creating a
-workspace, setting an app's link domains, setting a conversation's retention),
-an administrator without the scope counts as a member. Moderating a conversation
+person, event subscriptions. A personal access token with the `subscriptions`
+scope and no `admin` reaches only the subscriptions of bots its administrator
+owns (§9.9.3). Where a member may do the same for what is theirs
+(bots and their tokens, commands, shortcuts, workflow steps and link domains,
+workflows and their runs, webhooks, posting addresses, invite requests,
+installed apps, app requests, revoking an app grant, creating a workspace, user
+groups, setting a conversation's retention), an administrator without the scope
+counts as a member: lists hold only their own items, and another member's item
+is answered as it is to a member who does not own it. Moderating a conversation
 one is in (removing a member, a message or somebody in a call) needs the role alone, and
 so do the policies of what a member may do (archiving, custom emoji, creating
-bots). Known limits: managing another member's bots, bot tokens, commands and
-workflows, the lists of webhooks, invite requests and posting addresses, and an
-install through the consent page still check the role alone. A member the
+bots). The consent page carries no scope, so there an administrator
+counts as a member toward an app another member installed (§9.13). A member the
 `invite_workspace` policy lets invite does so with any session; an administrator
 needs the scope for it.
 
@@ -459,7 +466,8 @@ base64url without padding. Not available to personal access tokens.
   conversation, name, avatar_url, can_broadcast, created_by, created,
   last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) is shown once,
   at creation and at rotation. `GET` lists `{ items }` without it (an admin
-  sees every webhook of the workspace, a member their own); `PATCH
+  with the `admin` scope sees every webhook of the workspace, anyone else their
+  own); `PATCH
   .../{id}` renames; `DELETE .../{id}` revokes (`204`); `POST
   .../{id}/rotate` issues a new secret and the old URL stops at once.
 - Creating needs `policies.can.create_webhooks` (admins by default;
@@ -549,7 +557,17 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   timing.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
-  without the client having to send anything. When the server forces a close
+  without the client having to send anything. The server also checks each open
+  socket's access again, normally within 60 seconds, and closes it with `4003` when the
+  session, the account or the membership has ended, so a revocation made
+  elsewhere ends the socket too; while the check cannot be answered (a storage
+  failure) the socket stays open and the server asks again soon. A socket whose
+  access ended can so stay open for as long as an outage of the server's
+  database lasts, at most until its token expires, and closes within about 20
+  seconds after it. A server with a slow token validator of its own can take
+  longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
+  for 5 seconds at most. This check does not count as use of the session. When
+  the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
   queued later are not, because the server stops queueing for the socket as
@@ -652,6 +670,15 @@ to pass it. `auth.methods` lists `email_code` only when the method is
 available; the server may add other values for methods an extension provides. Password reset by emailed link
 (`{issuer}/reset`) exists only when the server can send email; a reset
 signs the user out everywhere, personal access tokens included.
+
+An extension of the server can add **sign-in methods that redirect the browser**.
+The sign-in page then has a button for each (`{issuer}/signin/with/{name}`) that
+leads to another site and back. The client needs nothing for this: the browser
+ends at the client's redirect address with a code, as after a password. The
+sign-in belongs to the browser that started it, works once and ends after 10
+minutes, and an account with a second factor still has to pass it. Such a method
+can turn off passwords and emailed codes for some accounts; the page answers as
+for wrong credentials, so it does not reveal which.
 
 ## 6. Conventions
 
@@ -1475,7 +1502,9 @@ People rules.
 - **User groups.** `GET /user-groups` and `GET /user-groups/{id}` are open to
   members. `POST` (`handle`, `name`, `member_ids`), `PATCH` (a given
   `member_ids` replaces the set), `DELETE`, `POST .../members` (`user_ids`)
-  and `DELETE .../members/{u}` are for owners and admins. A handle follows the
+  and `DELETE .../members/{u}` are for whoever the
+  `manage_user_groups` permission allows (`policies.can`; by default owners and
+  admins, who need the `admin` scope for it). A handle follows the
   profile handle rules, is unique in the workspace and is not `here`,
   `channel` or `everyone` (`409` when taken). Every change sends
   `user_groups_changed`; mentions of a group resolve to its members at the
@@ -2921,10 +2950,11 @@ person.
   not. A taken handle is `409 conflict`. At most 100 live bots per workspace
   (`413 too_large`).
 - **Reading and changing.** `GET /bots` pages the bots the caller manages
-  (`{ items, next_cursor }`; admins see all, a member sees the ones they
-  own); `GET /bots/{id}`; `PATCH /bots/{id}` with `display_name`,
+  (`{ items, next_cursor }`; admins with the `admin` scope see all, anyone
+  else the ones they own); `GET /bots/{id}`; `PATCH /bots/{id}` with `display_name`,
   `description`, `avatar_file` (`null` clears). The owner and workspace
-  admins manage a bot; anyone else gets `404`. `DELETE /bots/{id}` removes
+  admins with the `admin` scope manage a bot; anyone else, an admin without the
+  scope included, gets `404`. `DELETE /bots/{id}` removes
   it (`204`): its tokens are revoked and its sockets closed with `4003`,
   its commands and subscriptions are removed, it leaves every conversation,
   and the member becomes deactivated (`member_updated`). Its old messages
@@ -2942,7 +2972,7 @@ person.
   never carries `admin` (`400`). At most 10 live tokens per bot. Only the bot's
   **owner** mints or rotates tokens (an admin who is not the owner gets `403`):
   an admin could otherwise read private conversations through the bot. Admins
-  may list and revoke tokens, deactivate or delete the bot, or take it over.
+  with the `admin` scope may list and revoke tokens, deactivate or delete the bot, or take it over.
 - **Owner leaves.** When a bot's owner is deactivated or removed from the
   workspace, the bot's tokens are revoked, its subscriptions are disabled, its
   sockets are closed (`4003`) and the bot member is deactivated (`deactivated:
@@ -2974,13 +3004,13 @@ person.
 
 - **Registering.** `POST /commands` with `{ name, description, usage?, bot? }`
   returns `201` with `{ name, description, usage, builtin: false, bot,
-  created }`. A bot token registers for itself; an owner or admin names the
-  `bot`. `name` is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`, starting
+  created }`. A bot token registers for itself; its owner, or an admin
+  with the `admin` scope, names the `bot`. `name` is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`, starting
   with a letter or digit, case-folded to lower case, and unique in the
   workspace (`409 conflict`; a built-in name is always `409`). `description`
   is 1 to 200 characters, `usage` at most 100 (for example `<when> <text>`).
   At most 50 commands per bot. `DELETE /commands/{name}` (`204`) is for the
-  bot that owns it and for admins. Registering or removing sends
+  bot that owns it, the bot's owner and admins with the `admin` scope. Registering or removing sends
   `commands_changed` to the workspace.
 - **Listing.** `GET /commands` returns `{ items }` of `{ name, description,
   usage, builtin, bot? }`, built-ins included, sorted by name, for client
@@ -3069,12 +3099,14 @@ A bot learns what happens in two ways, which it may combine.
      subscription `{ id, bot, url, events, state: "active", failures, dropped,
      created, secret }`; `secret` (`whsec_` and 43 random characters) is shown
      only now and on rotation.
-   - **Managing.** `GET /subscriptions` (the bot's own, or all for admins),
+   - **Managing.** `GET /subscriptions` (the bot's own; for an
+     administrator all of them with the `admin` scope, without it those of the
+     bots they own, and any other subscription is `404 not_found`),
      `PATCH /subscriptions/{id}` with `events`, `url` (verified again) or
      `enabled: true` (re-enables a disabled subscription, resets `failures`) or
      `enabled: false` (disables it and empties its queue; any workspace admin
-     or the bot itself may, while editing or enabling stays with the bot's
-     owner and the bot),
+     with the `admin` scope, the bot's owner or the bot itself may, while
+     editing or enabling stays with the bot's owner and the bot),
      `DELETE /subscriptions/{id}` (`204`) and `POST /subscriptions/{id}/rotate`
      (new secret, old one invalid at once). `state` is `active` or `disabled`.
    - **Delivery.** One request per event: `POST` with `Content-Type:
@@ -3261,11 +3293,12 @@ deliveries use the queue, retries, signing and budgets of §9.9.3.
 An app asks to unfurl links on domains an admin approved.
 
 - `PUT /bots/{id}/link-domains` with `{ domains }` replaces the app's domains
-  (the bot itself, its owner or an admin; at most 10, else `413`). A domain is
+  (the bot itself, its owner or an admin with the `admin` scope; at most 10, else
+  `413`). A domain is
   a plain lower-case host name of two or more labels (`docs.example.com`; no
   wildcard, port, scheme or address, else `400`). A new domain is
   `approved` at once when an admin whose token has the `admin` scope writes the
-  list; any other (an admin's `chat` session included) waits as `pending` until
+  list; any other (the owner's `chat` session, an admin's included) waits as `pending` until
   an admin calls `POST /bots/{id}/link-domains/{domain}/approve` (`403` for
   anyone else, and without the scope). A domain already in the list keeps its
   state.
@@ -3986,8 +4019,9 @@ New durable events: `list_updated`, `list_removed`, `list_row_comment`, `templat
   the workflow does not fire and is unpublished (`state: draft`, `reason:
   owner_lost_access`).
 - Only the owner changes the definition (trigger, steps, `allow_automated`),
-  publishes and rotates the webhook secret (`403` for anyone else). Admins may
-  read, unpublish, delete and take over. A takeover cancels queued, running and
+  publishes and rotates the webhook secret (`403` for anyone else). Admins
+  with the `admin` scope may read, unpublish, delete and take over; without it
+  another member's workflow is `404` for them too. A takeover cancels queued, running and
   waiting runs and open forms of the old owner and clears the inbound webhook
   secret (a new one is issued by the next publish or rotation).
 - A manual run needs a `conversation` (`400` without) that the workflow lists
@@ -4031,7 +4065,7 @@ rights of the workflow's **owner** at the moment a step runs.
   workspace admins list, read, change, publish, unpublish, run and delete a
   workflow; anyone else gets `404`.
 - **Calls.** `POST /workflows` (`201`), `GET /workflows` (`{ items }`: all for
-  admins, the caller's own for a member), `GET /workflows/{id}`, `PATCH
+  admins with the `admin` scope, the caller's own for anyone else), `GET /workflows/{id}`, `PATCH
   /workflows/{id}` with `name`, `description`, `trigger`, `steps`,
   `allow_automated` (a change of the definition raises `version` by one and
   returns a published workflow to `draft`), `DELETE /workflows/{id}` (`204`),
@@ -4192,7 +4226,7 @@ rights of the workflow's **owner** at the moment a step runs.
 - **Runs.** `GET /workflows/{id}/runs` (newest first, `{ items, next_cursor }`)
   and `GET /workflows/{id}/runs/{run}` show `{ id, workflow, version, status,
   trigger, depth, steps: [{ index, type, status, error?, at, path?, branch? }], started,
-  finished? }` to the owner and admins. `status` is `queued`, `running`,
+  finished? }` to the owner and admins with the `admin` scope. `status` is `queued`, `running`,
   `waiting`, `completed`, `failed` or `stopped`; a step is `ok`, `skipped`,
   `failed` or `waiting`. `path` is the step's place in the definition (`2`,
   `2.then.0`, `2.else.1`; `index` counts the steps in the order the run laid
@@ -4407,7 +4441,8 @@ side of these paths (`403`/`404`).
 - **Shortcuts (`bot_shortcuts`).** A bot registers with `POST /shortcuts` `{
   id, kind, name, description?, bot? }` (`kind` `global` or `message`; `id` 1
   to 64 of `a-z`, `0-9`, `_`, `-`, `.`; `name` at most 40; `description` at most
-  100; scope `commands`; an owner or admin names `bot`; at most 20 per bot;
+  100; scope `commands`; the bot's owner, or an admin with the `admin`
+  scope, names `bot`; at most 20 per bot;
   `409` for a duplicate id), removes with `DELETE /shortcuts/{bot}/{id}`
   (`204`), and everyone lists with `GET /shortcuts` (`{ items: [{ bot, id,
   kind, name, description }] }`). The event `shortcuts_changed` (to the
@@ -4425,8 +4460,9 @@ side of these paths (`403`/`404`).
 
 **Security rules (additive, round three).** An integration's bot gets tokens
 only through the OAuth exchange, with scopes never wider than were granted:
-people cannot mint or rotate its tokens (`403`). Only an admin or the original
-installer reinstalls an integration, and only an admin widens its scopes. A code
+people cannot mint or rotate its tokens (`403`). Only the
+person who installed an integration reinstalls it, and only an admin widens the
+scopes of theirs. A code
 redeemed twice revokes the token it issued. `/workspaces/{w}/integrations/...`
 needs the `admin` scope on a personal access token, and a session needs it for
 what is not its member's own (§5.3) (and so does approving or
@@ -4463,6 +4499,12 @@ an OAuth consent. The first-party client flow (§5.3) is unchanged.
   is refused). Approval is by a workspace administrator, or by any member when
   the permission `install_integrations` (§11, default `admins`) is `members`;
   a person who may not sees the refusal and the redirect carries `error=access_denied`.
+  An app that another member installed is not approved here, whatever the person's
+  role: the page (`403`) says so without naming that member. Either the person who
+  installed it reinstalls it, or an administrator uninstalls it with the `admin`
+  scope (`DELETE /integrations/{id}`) and installs it again. A new install is a
+  new bot, with a new id: the old bot has left its conversations, and its
+  commands, shortcuts and subscriptions are gone.
   Approval redirects with `code`, `state` and `iss`; denial with
   `error=access_denied`.
 - **Install.** `POST /oauth/token` with `grant_type=authorization_code`,
@@ -4473,7 +4515,7 @@ an OAuth consent. The first-party client flow (§5.3) is unchanged.
   the granted scopes and the row of the installation. The secret is compared
   in constant time; a wrong secret is `401 invalid_client`. The answer is `{
   access_token, token_type: "Bearer", scope, workspace, bot, installation }`
-  without a refresh token. A second approval by the same client replaces the
+  without a refresh token. A second approval by the same person replaces the
   token and scopes of the same bot.
 - **Managing.** `GET /integrations` lists `{ items: [{ id, client, name, bot,
   scopes, installed_by, created }] }` for administrators (a member sees the
@@ -4746,11 +4788,11 @@ member who is not allowed to invite may ask: `POST /invite-requests` with
 `{ email, reason?, channels?: [ids] }` answers `201 { id, email, reason,
 channels, requester, state: "pending", created }` (a given email is a single
 pending request per requester; `409` on a repeat, `429` past 10 a day).
-Admins `GET /invite-requests?state=` (`pending` by default; `approved`,
+Admins with the `admin` scope `GET /invite-requests?state=` (`pending` by default; `approved`,
 `denied`, `all`) to list, `POST /invite-requests/{id}/approve` to create the
 invite (§5.8, emailed when the server can send email; the answer is the
 request with `invite_id`) and `POST /invite-requests/{id}/deny` (`{ note? }`).
-Members list only their own. A token without `users_email_read` is listed the
+Anyone else lists only their own. A token without `users_email_read` is listed the
 requests without `email`. The requester gets `invite_request_decided { id,
 state }` (durable, to that user); admins get `invite_request_added { id }` and
 `invite_request_decided`. Members who are allowed to invite directly get `409`.
@@ -4884,11 +4926,12 @@ dropped and the address turned off.
   50 live addresses and may create ten in a burst, then ten an hour (`429
   rate_limited`).
 - `GET /email-addresses?conversation=` lists `{ items }` without the address:
-  an admin sees every live address of the workspace, a member their own.
+  an admin with the `admin` scope sees every live address of the workspace,
+  anyone else their own.
   `disabled` is `true` after the creator lost the right to post (below); a
   disabled address stays until revoked.
-- `DELETE /email-addresses/{id}` revokes (`204`): the creator or an admin;
-  anyone else, and a revoked or unknown id, gets `404`. A revoked address
+- `DELETE /email-addresses/{id}` revokes (`204`): the creator or an admin with
+  the `admin` scope; anyone else, and a revoked or unknown id, gets `404`. A revoked address
   stops working at once and its slot is free again; the server deletes its
   record and the Message-IDs it remembered.
 
@@ -5420,8 +5463,11 @@ administrator, scope `admin`) work on one object; absent fields stay,
 
 Each `policies.can` key of §7.2 is the person's role compared with the level
 of its permission (plus the fixed `post`, `upload`, `delete_any`,
-`manage_workspace` and `edit_own`). A change to a rule sends `policies_changed`
-to every member, carrying that member's policies. Every route enforces its
+`manage_workspace` and `edit_own`). For `create_webhooks`, `manage_user_groups` and
+`set_conversation_retention` an administrator whose token has no `admin` scope
+counts as a member, so the key says what the call will do. A change to a rule sends
+`policies_changed` to every member, carrying that member's policies as the
+connection's token sees them. Every route enforces its
 policy: `403 forbidden` with `detail.policy` naming the key (`edit_own` and
 `delete_own` for messages). A policy a server sets for other reasons is
 unaffected.
@@ -5516,7 +5562,9 @@ reference server reach clients.
 
 - **Name.** Reverse-DNS style, owned by whoever controls the domain, for
   example `com.example.wiki`. Names without a dot are
-  reserved for the core.
+  reserved for the core. Each label is 1 to 63 lower-case letters, digits and
+  `-`, with no `-` at its start or end; the whole name is at most 96
+  characters.
 - **Discovery.** Listed in `extensions` as `{ name, version, url }`. `url`
   is the base for the extension's HTTP endpoints and MAY be on another host.
   Conventionally it is `{api_url}/v1/ext/{name}`.

@@ -200,6 +200,7 @@ fn values_are_validated() {
         ("PARLA_SERVER_PREVIEWS_ALLOW_PORTS", "99999"),
         ("PARLA_SERVER_METRICS_LISTEN", "nope"),
         ("PARLA_SERVER_DEV_TOKENS", "alice"),
+        ("PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS", "0"),
     ] {
         let r = resolve_all(None, &env_of(&[(k, v)]));
         let e = r.and_then(|r| build(&r).map(|_| ())).unwrap_err();

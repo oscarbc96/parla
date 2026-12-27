@@ -59,6 +59,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macro
 wiremock.workspace = true
 serde_json.workspace = true
 protocol = { path = "../../../core/protocol" }
+# The sign-in tests' fake window.
+raw-window-handle = "0.6"
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
 # Browser tests (tests/browser.rs), run by `mise run web:test-browser`. The

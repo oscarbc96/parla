@@ -1,0 +1,63 @@
+diff --git a/src/platform/app_menu.rs b/src/platform/app_menu.rs
+index 9bfb3f445..5b68a0b1b 100644
+--- a/src/platform/app_menu.rs
++++ b/src/platform/app_menu.rs
+@@ -1,3 +1,4 @@
++// Modified by the Parla contributors (the windows menu mark).
+ use crate::{Action, App, Platform, SharedString};
+ 
+ /// A menu of the application, either a main menu or a submenu
+@@ -10,6 +11,10 @@ pub struct Menu {
+ 
+     /// Whether this menu is disabled
+     pub disabled: bool,
++
++    /// Whether this is the menu the platform lists open windows in (macOS),
++    /// whatever its name says.
++    pub windows_menu: bool,
+ }
+ 
+ impl Menu {
+@@ -19,9 +24,16 @@ impl Menu {
+             name: name.into(),
+             items: vec![],
+             disabled: false,
++            windows_menu: false,
+         }
+     }
+ 
++    /// Mark this menu as the one the platform lists open windows in.
++    pub fn windows_menu(mut self) -> Self {
++        self.windows_menu = true;
++        self
++    }
++
+     /// Set items to be in this menu
+     pub fn items(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+         self.items = items.into_iter().collect();
+@@ -40,6 +52,7 @@ impl Menu {
+             name: self.name.to_string().into(),
+             items: self.items.into_iter().map(|item| item.owned()).collect(),
+             disabled: self.disabled,
++            windows_menu: self.windows_menu,
+         }
+     }
+ }
+@@ -244,6 +257,9 @@ pub struct OwnedMenu {
+ 
+     /// Whether this menu is disabled
+     pub disabled: bool,
++
++    /// Whether this is the menu the platform lists open windows in (macOS)
++    pub windows_menu: bool,
+ }
+ 
+ /// The different kinds of items that can be in a menu
+@@ -412,6 +428,7 @@ mod tests {
+             name: "Submenu".into(),
+             items: vec![],
+             disabled: true,
++            windows_menu: false,
+         });
+         assert_eq!(
+             match &submenu {

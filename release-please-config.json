@@ -66,6 +66,7 @@
         "docs",
         ".github",
         ".agents",
+        ".cargo",
         ".claude",
         ".config",
         "scripts",

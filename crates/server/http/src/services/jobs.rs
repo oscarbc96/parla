@@ -1005,8 +1005,14 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
                 s.trim_actions(actions_older)?;
                 s.trim_idempotency(older)
             })
-            .await
-            .map(|_| ())
+            .await?;
+            while st.commit(org, |s| sql(s).record_throttled()).await?.value {}
+            while st
+                .commit(org, |s| sql(s).record_expired_pats())
+                .await?
+                .value
+            {}
+            Ok(())
         }
         "hk_orphans" => store::blocking(&org.storage, move |s| files_of(s)?.cleanup_orphans(now))
             .await
@@ -1015,25 +1021,19 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
             let r = st.commit(org, |s| sql(s).purge_retention()).await?;
             if r.value < store::PURGE_BATCH {
                 // Old revisions of channel documents follow the same period.
-                st.commit(org, |s| {
-                    let n = sql(s).purge_document_revisions_all()?;
-                    Ok(store::Committed {
-                        value: n,
-                        events: vec![],
-                        replayed: false,
-                        job_armed: false,
-                        ended_access: vec![],
-                        audience: vec![],
-                        actions: vec![],
-                    })
-                })
-                .await?;
+                st.commit(org, |s| sql(s).purge_document_revisions_all())
+                    .await?;
                 // Files have their own period.
                 while st
                     .commit(org, |s| sql(s).purge_file_retention())
                     .await?
                     .value
                     >= store::PURGE_BATCH
+                {}
+                while st
+                    .commit(org, |s| sql(s).record_retention_run())
+                    .await?
+                    .value
                 {}
                 return Ok(());
             }

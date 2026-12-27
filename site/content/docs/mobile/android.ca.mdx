@@ -1,10 +1,9 @@
 ---
 title: Android
-description: L'app de Parla per a Android a la versió 0.0.1, com compilar-la, què fa avui i què falta.
+description: L'app de Parla per a Android, com compilar-la, què fa avui i què falta.
 ---
 
-Aquesta pàgina descriu l'app d'Android a la **versió 0.0.1**
-(`apps/android/version.txt`; consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Aquesta pàgina descriu l'app d'Android (consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Llegeix primer l'[estat a la visió general](/ca/docs/mobile/): l'app és una
 base inicial.
 
@@ -56,6 +55,14 @@ s'emmagatzemen als fitxers privats de l'app. Després d'iniciar
 sessió tries quins espais de treball afegir: marca els que vulguis i
 confirma. Un espai que necessita que tornis a iniciar sessió es pot ometre, i
 Cancel·lar et porta de nou al formulari sense afegir res més.
+Si en tornar a iniciar sessió es renova un espai que ja tenies, Inici el torna
+a obrir amb l'inici de sessió nou, encara que surtis sense afegir-ne cap. Els
+esborranys es conserven.
+
+Un servidor Parla pot deixar l'inici de sessió a un altre amfitrió. En aquest
+cas, abans d'obrir el navegador, l'app mostra aquest amfitrió al costat de
+l'adreça que has escrit i espera que triïs **Continua** o **Cancel·la**. Continua
+només si hi confies. Cancel·la no obre res i conserva l'adreça que has escrit.
 
 Cada espai de treball afegit mostra després una pantalla de preparació: una
 barra de progrés i una llista de passos, cadascun marcat com a pendent, en curs
@@ -64,7 +71,20 @@ fets. Si la preparació s'atura, la pantalla diu per què i Torna-ho a provar la
 reprèn; si la sessió ha caducat, ofereix tornar a iniciar sessió. Si l'app passa
 a segon pla abans que acabi la preparació, aquesta torna a començar en
 tornar. Enrere passa al següent espai de treball afegit; el que
-saltes continua afegit. En acabar s'obre Inici.
+saltes continua afegit. Obre Parla surt d'aquesta pantalla en qualsevol moment i
+obre Inici a l'espai de treball que es veu, on la seva preparació torna a
+començar. Els altres espais pendents es preparen quan els obres. En acabar la
+preparació, Inici s'obre sol.
+
+Per afegir un altre espai de treball més endavant, toca el nom de l'espai a
+Inici i tria Afegeix un espai de treball. Passa per les mateixes pantalles de
+servei, inici de sessió i preparació, i Enrere torna a la llista d'espais.
+
+## Aparença
+
+El botó de la paleta a la capçalera d'inici obre **Aparença**: una tria de tema clar i una altra de tema fosc. L'aplicació segueix l'aparença clara o fosca del sistema i es dibuixa amb el tema triat per a aquesta. **Importa un fitxer de tema** obre el selector de fitxers del sistema i accepta un fitxer de tema de Parla, el mateix que llegeix l'aplicació d'escriptori; l'aplicació en desa una còpia pròpia, de manera que no se sincronitza res entre dispositius ni es baixa res d'una adreça. **Elimina**, al costat d'un tema importat, l'esborra. Els altres temes del mateix fitxer es conserven.
+
+Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors que no defineix continuen sent els de Parla. Un tema triat també passa per davant del contrast augmentat, com a l'escriptori. Un fitxer de més de 256 KB, o que no sigui un fitxer de tema, es rebutja amb un missatge i no canvia res. Importar un tema amb el nom d'un que ja tens substitueix aquell fitxer. La pantalla d'arrencada manté els colors de Parla.
 
 ## Què funciona
 
@@ -84,8 +104,7 @@ saltes continua afegit. En acabar s'obre Inici.
   pantalla d'inici de sessió; la fletxa de tornar retorna a la pantalla
   anterior.
 - Inici llista les converses de l'espai de treball actual tal com les dona el
-  nucli: seccions plegables, insígnies de no llegits i mencions, silenciat,
-  presència, trucada en curs i estat, i cada fila es llegeix com una sola frase.
+  nucli: seccions plegables, insígnies de no llegits i mencions, silenciat (una campana ratllada), presència (els missatges directes mostren les inicials de la persona), trucada en curs i estat, i cada fila es llegeix com una sola frase.
   Les teves seccions, l'ordre i si apareix Sense llegir surten de la
   configuració de la barra lateral desada al telèfon; l'app encara no té cap
   pantalla per canviar-la i no se sincronitza des de l'escriptori.

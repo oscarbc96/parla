@@ -16,6 +16,12 @@ enter your password and any second step; Parla never sees them. A loopback
 address such as `127.0.0.1:8085` may be plain `http`; every other address must
 be `https`.
 
+A server can leave signing in to another host, for example `id.example.net`.
+Before anything opens, Parla then shows that host next to the address you typed
+and asks you to **Continue** or **Cancel**. Continue only if you trust it. Names
+with letters outside plain ASCII show in their `xn--` form, so a look-alike name
+stands out.
+
 Parla Server is source-available under the Elastic License 2.0. The [wire
 protocol](/docs/protocol/) is open, so anyone may write clients and servers for it.
 

@@ -1,10 +1,9 @@
 ---
 title: iOS
-description: La app de Parla para iOS en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+description: La app de Parla para iOS, cómo compilarla, qué hace hoy y qué falta.
 ---
 
-Esta página describe la app de iOS en la **versión 0.0.1**
-(`apps/ios/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
+Esta página describe la app de iOS (consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
 Lee primero el [estado en la vista general](/es/docs/mobile/): la app es una
 base inicial.
 
@@ -33,8 +32,7 @@ partir de `apps/ios/project.yml`, así que no está incluido en el repositorio.
 ## Iniciar sesión
 
 Tras la presentación, la app muestra una pantalla de bienvenida y otra, "Elige
-dónde chateas", con los servicios compatibles con Parla; los que aún no están
-listos aparecen atenuados. Continuar abre la pantalla de inicio de sesión del
+dónde chateas", con los servicios compatibles con Parla; los que aún no están listos van debajo en una lista más discreta. Continuar abre la pantalla de inicio de sesión del
 servicio elegido. Muestra los pasos numerados, los campos que hay que rellenar
 y, cuando un servicio ofrece más de una forma de entrar, un selector entre
 ellas. Los campos se comprueban mientras escribes y el botón Iniciar sesión
@@ -53,11 +51,16 @@ inicia sesión ahí como en un navegador y se cierra sola cuando la app tiene lo
 que necesita. Si la cierras tú, se cancela. Nada de esa ventana se conserva al
 terminar el inicio de sesión.
 
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
+
 ## Tus espacios de trabajo
 
 Tras iniciar sesión, la app abre el espacio de trabajo que acabas de añadir.
-Cuando abres la app más tarde, abre el primero que sigue con la sesión iniciada.
-Una pantalla de progreso sencilla muestra la primera sincronización y después la
+Cuando abres la app más tarde, abre el espacio de trabajo que usaste por última vez (si su sesión ha caducado, te pide iniciarla de nuevo).
+Una pantalla de progreso con las iniciales del espacio de trabajo muestra la primera sincronización y después la
 barra lateral: Sin leer, Destacados, tus propias secciones, Canales y Mensajes
 directos, en el orden y con los nombres de la app de escritorio. Tus secciones,
 el orden de las conversaciones y si aparece Sin leer salen de los ajustes de la
@@ -85,21 +88,19 @@ Tocar una fila abre los mensajes de la conversación. Los días se
 separan con un divisor (Hoy, Ayer o la fecha) y un divisor "Nuevo" marca dónde
 empiezan los mensajes sin leer. El mensaje más reciente está abajo y la lista
 empieza ahí; al subir hasta el principio carga la página anterior, y si la primera
-página falla ofrece "Reintentar". El inicio de una conversación muestra su
-introducción. Cada mensaje muestra las iniciales, el nombre y la hora del autor, y
+página falla ofrece "Reintentar". La barra superior muestra el nombre de la conversación con su número de miembros, o si una persona está activa. El inicio de una conversación muestra su introducción, y un canal vacío también. Mientras cargan los mensajes, unas filas de relleno ocupan su lugar. Cada mensaje muestra las iniciales, el nombre y la hora del autor, y
 después el texto con negrita, cursiva, tachado, código, citas, listas, enlaces y
 menciones como los redacta el núcleo; los mensajes seguidos de la misma persona
 comparten una cabecera. Las imágenes y los archivos son marcadores con su nombre y
 tipo (no se descarga nada), y las reacciones se muestran pero
-aún no se abren. Todavía no se puede reaccionar desde el móvil. Tocar un resumen de hilo («3 respuestas») abre el hilo: su título, el mensaje raíz y después las respuestas, con un campo para responder debajo. Un hilo que aún carga lo dice, y uno que falló tiene un botón para reintentar. Cuando el hilo lo permite, un interruptor «Enviar también a #canal» sobre el campo publica además tu respuesta en la conversación; vuelve a quedar apagado tras cada envío. Un enlace a una respuesta abre el hilo en esa respuesta. Tocar un enlace lo abre en el sistema (solo enlaces web y de correo); tocar el nombre de un canal o un enlace a un mensaje del mismo espacio de trabajo abre esa conversación, desplazada al mensaje cuando el enlace lo indica. Tocar a una persona abre su perfil (ver abajo), y los enlaces de otras apps todavía no abren Parla. Un mensaje que se está enviando o no se pudo enviar lo
+aún no se abren. Todavía no se puede reaccionar desde el móvil. Tocar un resumen de hilo («3 respuestas») abre el hilo: «Hilo» con el nombre de la conversación, el mensaje raíz, el número de respuestas y después las respuestas, con un campo para responder debajo. Un hilo que aún carga lo dice, y uno que falló tiene un botón para reintentar. Cuando el hilo lo permite, un interruptor «Enviar también a #canal» sobre el campo publica además tu respuesta en la conversación; vuelve a quedar apagado tras cada envío. Un enlace a una respuesta abre el hilo en esa respuesta. Tocar un enlace lo abre en el sistema (solo enlaces web y de correo); tocar el nombre de un canal o un enlace a un mensaje del mismo espacio de trabajo abre esa conversación, desplazada al mensaje cuando el enlace lo indica. Tocar a una persona abre su perfil (ver abajo), y los enlaces de otras apps todavía no abren Parla. Un mensaje que se está enviando o no se pudo enviar lo
 indica. Los tiempos relativos ("hace 2 minutos") y "Hoy" se actualizan solos, sin
 sondeo. VoiceOver lee cada mensaje como una sola frase: autor, hora, texto,
 adjuntos, reacciones y respuestas, y ofrece cada enlace y mención del mensaje como una
 acción. Un botón "Cargar mensajes anteriores" arriba hace lo mismo que llegar
 ahí desplazándose, para quien usa VoiceOver.
 
-Abajo, un campo te deja escribir un mensaje (el botón de enviar lo envía, y
-también Comando-Intro con un teclado; el campo crece hasta cinco líneas): su texto
+Abajo, un campo te deja escribir un mensaje (el botón de enviar aparece cuando escribes y lo envía, y también Comando-Intro con un teclado; el campo crece hasta cinco líneas): su texto
 de ayuda dice a dónde va, el borrador se guarda por conversación (también al
 volver atrás o cambiar de app), y un mensaje que no se puede enviar conserva tu
 texto y dice por qué. Un mensaje cuyo envío falló muestra debajo Reintentar el
@@ -110,6 +111,12 @@ Un enlace o una mención que apunta a otro espacio de trabajo con sesión inicia
 ## Perfil
 
 Tocar a una persona (una mención, o una persona en un campo del perfil) abre su perfil: nombre, el nombre real si es distinto, cargo y pronombres, y si está activa, ausente, en no molestar o desconectada (con una forma y una palabra, nunca solo con color), su estado con cuándo termina, su hora local si difiere de la tuya, "En una llamada" mientras lo está, y sus campos personalizados, cuyos enlaces y personas puedes tocar. Un perfil que aún se está cargando lo indica, y uno que falló tiene un botón Reintentar. El botón Mensaje abre tu mensaje directo con ella (no aparece en tu propio perfil y se atenúa si no puedes escribirle); si hay que crear antes la conversación, el perfil muestra un indicador de progreso en el botón, espera y la abre cuando existe, y dice qué falló si no puede. Las horas y los estados se actualizan solos cuando cambian, sin sondeo. VoiceOver lee la cabecera como una frase: nombre, nombre real, cargo, pronombres, presencia y estado. Anuncia un mensaje que no se pudo abrir, y cada campo personalizado es un solo elemento cuyos enlaces y personas son acciones.
+
+## Apariencia
+
+El botón de la paleta en la cabecera de inicio abre **Apariencia**: una elección de tema claro y otra de tema oscuro. La aplicación sigue la apariencia clara u oscura del sistema y se dibuja con el tema elegido para ella. **Importar un archivo de tema** abre el selector de archivos del sistema y acepta un archivo de tema de Parla, el mismo que lee la aplicación de escritorio; la aplicación guarda su propia copia, así que no se sincroniza nada entre dispositivos ni se descarga nada de una dirección. Desliza un tema importado para eliminarlo. Los demás temas del mismo archivo se conservan.
+
+Solo se aplican los colores; las demás claves del archivo se ignoran y los colores que no define siguen siendo los de Parla. Un tema elegido también manda sobre el contraste aumentado, como en el escritorio. Un archivo de más de 256 KB, o que no sea un archivo de tema, se rechaza con un mensaje y no cambia nada. Importar un tema con el nombre de uno que ya tienes sustituye ese archivo. La pantalla de arranque mantiene los colores de Parla.
 
 ## Qué funciona
 
@@ -125,8 +132,7 @@ Tocar a una persona (una mención, o una persona en un campo del perfil) abre su
   y un botón Empezar.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
-  (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) aparecen atenuados
-  y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
+  (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) son filas cortas marcadas como «Previsto» y no se pueden elegir. Continuar con el servicio elegido abre la pantalla de inicio de
   sesión, en la que eliges los espacios de trabajo que añadir cuando funciona.
 
 ## Límites

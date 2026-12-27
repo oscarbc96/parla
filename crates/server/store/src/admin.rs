@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::{Connection, OptionalExtension, params};
+use parla_server_ext::Actor;
 use protocol::{
     ConversationKind, CreateConversation, Member, Policies, WebhookAuthor, WorkspaceInfo,
 };
@@ -166,6 +167,42 @@ pub fn compute_policies(role: &str, s: &Value, retention_days: Option<u32>) -> P
         external_links: Some("allow".into()),
         extra: BTreeMap::new(),
     }
+}
+
+/// The permissions of `can` that administer what belongs to others: the calls
+/// count an administrator without the `admin` scope as a member.
+const SCOPED_PERMISSIONS: [&str; 3] = [
+    "create_webhooks",
+    "manage_user_groups",
+    "set_conversation_retention",
+];
+
+/// What a personal or app token without the `admin` scope is told it may not
+/// do, whatever the role: the calls ask it for the scope.
+pub fn narrow_token_policies(p: &mut Policies) {
+    for key in ["invite_workspace", "manage_workspace"] {
+        p.can.insert(key.into(), false);
+    }
+}
+
+/// [`policies_in`] for a session or token: `can` says what the calls answer to
+/// it, so without the `admin` scope (`admin`) an administrator is told a
+/// member's right for [`SCOPED_PERMISSIONS`].
+pub(crate) fn policies_for(
+    conn: &Connection,
+    ws: &str,
+    role: &str,
+    admin: bool,
+) -> Result<Policies> {
+    let mut p = policies_in(conn, ws, role)?;
+    if !admin && is_admin_role(role) {
+        let s = settings_value(conn, ws)?;
+        for key in SCOPED_PERMISSIONS {
+            let member = rank("member") >= level_rank(&level_of(&s, key));
+            p.can.insert(key.to_owned(), member);
+        }
+    }
+    Ok(p)
 }
 
 /// The policies of a user with `role` in `ws`, from the stored settings.
@@ -435,6 +472,7 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
         return Err(bad("the body must be an object"));
     };
     let events_before = tx.events.len();
+    let view_before = settings(tx.conn, ws, actor)?;
     // Name and profile fields keep their own rules.
     let name = match obj.get("name") {
         None => None,
@@ -713,7 +751,9 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
     if before != after {
         tx.emit(ws, None, Audience::Workspace, "policies_changed", json!({}))?;
     }
-    settings(tx.conn, ws, actor)
+    let view = settings(tx.conn, ws, actor)?;
+    tx.record_settings(actor, Some(ws), &view_before, &view)?;
+    Ok(view)
 }
 
 // ---------------------------------------------------------------- primary owner and roles
@@ -871,6 +911,7 @@ pub(crate) fn change_member(
              WHERE workspace = ?1 AND user = ?2",
             params![ws, target, new_role],
         )?;
+        record_role(tx, ws, actor, target, &target_role, new_role)?;
         if new_role == "guest" {
             // A guest manages nothing.
             let managed: Vec<(String, String)> = {
@@ -888,6 +929,7 @@ pub(crate) fn change_member(
                     params![conv, target],
                 )?;
                 super::convs::changed_conversation(tx, ws, &conv, &kind)?;
+                super::convs::record_role(tx, ws, actor, &conv, target, "manager", "member")?;
             }
         }
     }
@@ -901,11 +943,20 @@ pub(crate) fn change_member(
                 return Err(bad("guest_expires must be in the future"));
             }
         }
+        let old: Option<i64> = tx.conn.query_row(
+            "SELECT expires FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET expires = ?3 WHERE workspace = ?1 AND user = ?2",
             params![ws, target, exp.map(i)],
         )?;
         arm_guest_expiry(tx, ws, target, exp)?;
+        if old != exp.map(i) {
+            let member = ("member", target);
+            tx.record_admin("member.guest_expiry_changed", actor, Some(ws), member, &[])?;
+        }
     }
     if let Some(kind) = &ch.guest_kind {
         let role = ops::workspace_role(tx.conn, ws, target)?.unwrap_or_default();
@@ -934,11 +985,25 @@ pub(crate) fn change_member(
         } else {
             None
         };
+        let old: String = tx.conn.query_row(
+            "SELECT guest_kind FROM memberships WHERE workspace = ?1 AND user = ?2",
+            [ws, target],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE memberships SET guest_kind = ?3, guest_conv = ?4
              WHERE workspace = ?1 AND user = ?2",
             params![ws, target, kind, conv],
         )?;
+        if old != *kind {
+            tx.record_admin(
+                "member.guest_kind_changed",
+                actor,
+                Some(ws),
+                ("member", target),
+                &[("old_kind", &old), ("new_kind", kind)],
+            )?;
+        }
     }
     if edits_profile {
         let plain = |r: &str| matches!(r, "member" | "guest");
@@ -1014,6 +1079,24 @@ pub(crate) fn change_member(
     ops::member(tx.conn, ws, target)?.ok_or_else(|| StoreError::NotFound("member".into()))
 }
 
+/// The record of a member whose workspace role changed.
+fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "member.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("old_role", old), ("new_role", new)],
+    )
+}
+
 pub(crate) fn transfer_ownership(tx: &mut Tx, ws: &str, actor: &str, target: &str) -> Result<()> {
     let role = ops::require_ws_member(tx.conn, ws, actor)?;
     if role != "owner" || primary_owner(tx.conn, ws)?.as_deref() != Some(actor) {
@@ -1037,7 +1120,16 @@ pub(crate) fn transfer_ownership(tx: &mut Tx, ws: &str, actor: &str, target: &st
     )?;
     changed_member(tx, ws, target, true)?;
     changed_member(tx, ws, actor, false)?;
-    Ok(())
+    if trole != "owner" {
+        record_role(tx, ws, actor, target, &trole, "owner")?;
+    }
+    tx.record_admin(
+        "workspace.ownership_transferred",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[],
+    )
 }
 
 /// Drops `target` from the workspace: conversations, user groups, membership.
@@ -1150,7 +1242,7 @@ pub(crate) fn remove_from_workspace(
     // Someone removed from their last workspace has no use for their
     // sessions and tokens: they end here, the account itself stays.
     super::account_controls::end_access_if_unplaced(tx, target, actor)?;
-    Ok(())
+    tx.record_admin("member.removed", actor, Some(ws), ("member", target), &[])
 }
 
 pub(crate) fn leave_workspace(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
@@ -1175,7 +1267,7 @@ pub(crate) fn leave_workspace(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
     drop_from_workspace(tx, ws, user)?;
     // Leaving the last workspace ends sessions and tokens like a removal.
     super::account_controls::end_access_if_unplaced(tx, user, user)?;
-    Ok(())
+    tx.record_admin("member.left", user, Some(ws), ("member", user), &[])
 }
 
 /// The job kind that ends a guest account at its end date.
@@ -1205,6 +1297,20 @@ pub(crate) fn arm_guest_expiry(tx: &mut Tx, ws: &str, user: &str, end: Option<u6
     Ok(())
 }
 
+/// Drops a guest whose end date has come, and records it as the server's own
+/// doing.
+fn expire_guest(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
+    drop_from_workspace(tx, ws, user)?;
+    tx.record(super::actions::only_ids(super::actions::admin_action(
+        "member.expired",
+        Actor::System,
+        Some(ws),
+        ("member", user),
+        &[],
+    )))?;
+    Ok(())
+}
+
 /// The job: removes the guest from the workspace when their end date has come
 /// (a stale job, for a person who was made a member or got a later date, does
 /// nothing).
@@ -1218,7 +1324,7 @@ pub(crate) fn fire_guest_expiry(tx: &mut Tx, ws: &str, user: &str) -> Result<boo
     if !due {
         return Ok(false);
     }
-    drop_from_workspace(tx, ws, user)?;
+    expire_guest(tx, ws, user)?;
     super::account_controls::end_access_if_unplaced(tx, user, "system")?;
     Ok(true)
 }
@@ -1234,7 +1340,7 @@ pub(crate) fn sweep_guests(tx: &mut Tx, ws: &str) -> Result<usize> {
             .collect::<std::result::Result<_, _>>()?
     };
     for id in &ids {
-        drop_from_workspace(tx, ws, id)?;
+        expire_guest(tx, ws, id)?;
         super::account_controls::end_access_if_unplaced(tx, id, "system")?;
     }
     Ok(ids.len())
@@ -1253,7 +1359,7 @@ pub(crate) fn sweep_guest_of(tx: &mut Tx, user: &str) -> Result<bool> {
             .collect::<std::result::Result<_, _>>()?
     };
     for ws in &spaces {
-        drop_from_workspace(tx, ws, user)?;
+        expire_guest(tx, ws, user)?;
     }
     super::account_controls::end_access_if_unplaced(tx, user, "system")
 }
@@ -1458,7 +1564,7 @@ pub(crate) fn is_org_owner(conn: &Connection, user: &str) -> Result<bool> {
         .is_some_and(|r| r == "owner"))
 }
 
-fn org_view(conn: &Connection) -> Result<Value> {
+pub(crate) fn org_view(conn: &Connection) -> Result<Value> {
     Ok(json!({
         "name": ops::org(conn)?.name,
         "members_create_workspaces": org_flag(conn, "members_create_workspaces"),
@@ -1492,6 +1598,8 @@ fn create_workspace_as(
         });
     }
     let info = ops::create_workspace(tx, name.trim())?;
+    let target = ("workspace", &*info.id);
+    tx.record_admin("workspace.created", actor, Some(&info.id), target, &[])?;
     ops::add_workspace_member(tx, &info.id, actor, "owner")?;
     tx.conn.execute(
         "UPDATE workspaces SET primary_owner = ?2 WHERE id = ?1",
@@ -1570,6 +1678,7 @@ fn accept_invite_as(tx: &mut Tx, user: &str, token_hash: &str) -> Result<(Worksp
         "UPDATE invites SET uses = uses + 1, used_by = ?2 WHERE id = ?1",
         [&id, user],
     )?;
+    tx.record_admin("invite.accepted", user, Some(&ws), ("invite", &id), &[])?;
     Ok((ops::workspace_info(tx.conn, &ws)?, role))
 }
 
@@ -1626,12 +1735,35 @@ impl SqliteStorage {
         self.write(|t| patch_settings(t, ws, actor, patch))
     }
 
-    /// The `policies` object of `user` in `ws`.
-    pub fn policies_of(&self, ws: &str, user: &str) -> Result<Policies> {
+    /// The `policies` object of `user` in `ws`, for a session or token with
+    /// the `admin` scope or without it (`admin`).
+    pub fn policies_of(&self, ws: &str, user: &str, admin: bool) -> Result<Policies> {
         self.read(|c| {
             let role = ops::require_ws_member(c, ws, user)?;
-            policies_in(c, ws, &role)
+            policies_for(c, ws, &role, admin)
         })
+    }
+
+    /// Makes the `policies_changed` events of `viewer` say what
+    /// [`policies_of`](Self::policies_of) says to a session without the
+    /// `admin` scope, or, for a `token`, what
+    /// [`narrow_token_policies`] leaves of it.
+    pub fn unscoped_policies(
+        &self,
+        ws: &str,
+        viewer: &str,
+        token: bool,
+        events: &mut [protocol::DurableEvent],
+    ) -> Result<()> {
+        for e in events {
+            if let protocol::Event::PoliciesChanged { policies } = &mut e.event {
+                *policies = self.policies_of(ws, viewer, false)?;
+                if token {
+                    narrow_token_policies(policies);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn change_member(
@@ -1716,6 +1848,7 @@ impl SqliteStorage {
                     "enrol a second factor yourself before requiring it".into(),
                 ));
             }
+            let before = org_view(t.conn)?;
             let mut v = org_settings_value(t.conn)?;
             if !v.is_object() {
                 v = json!({});
@@ -1750,7 +1883,9 @@ impl SqliteStorage {
             }
             t.conn
                 .execute("UPDATE org SET settings_json = ?1", [v.to_string()])?;
-            org_view(t.conn)
+            let view = org_view(t.conn)?;
+            t.record_settings(actor, None, &before, &view)?;
+            Ok(view)
         })
     }
 

@@ -70,6 +70,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("signin", "-", "public"),
     ("signin/code", "-", "public"),
     ("signin/email", "-", "public"),
+    ("signin/with/{m}", "-", "public"),
     ("setup", "public", "public"),
     ("invite/{t}", "public", "public"),
     ("reset", "public", "public"),

@@ -15,8 +15,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use parla_server::auth::tokens::sha256_hex;
 use parla_server::store::{
-    NewUser, OpenOptions, SqliteStorage, Storage, statements_on_this_thread,
+    NewSession, NewUser, OpenOptions, SqliteStorage, Storage, statements_on_this_thread,
 };
 use protocol::{ConversationKind, CreateConversation, PostMessage};
 use serde_json::json;
@@ -32,6 +33,12 @@ const POSTS: usize = 200;
 
 fn token(i: usize) -> String {
     format!("tok-{i:04}")
+}
+
+/// The access token of user `i`'s signed-in session: what a real client's
+/// socket carries, looked up in the database (a development token is not).
+fn session_token(i: usize) -> String {
+    format!("session-{i:04}")
 }
 
 fn handle(i: usize) -> String {
@@ -72,6 +79,24 @@ fn seed() -> Seeded {
         s.add_workspace_member(&ws, &u.id, if i == 0 { "owner" } else { "member" })
             .unwrap();
         ids.push(u.id);
+    }
+    let in_a_day = s.now_us() + 86_400_000_000;
+    for (i, user) in ids.iter().enumerate().take(SOCKETS) {
+        s.issue_session(&NewSession {
+            user,
+            device_name: "perf",
+            device_kind: "desktop",
+            scope: "chat",
+            access_hash: &sha256_hex(&session_token(i)),
+            access_expires: in_a_day,
+            refresh_hash: &sha256_hex(&format!("refresh-{i:04}")),
+            refresh_expires: in_a_day,
+            code_hash: None,
+            address: "",
+            method: "password",
+            source_ip: None,
+        })
+        .unwrap();
     }
     let chan = |name: &str, members: Vec<String>| CreateConversation {
         kind: Some(ConversationKind::Channel),
@@ -235,8 +260,21 @@ fn rss_kb(pid: u32) -> u64 {
         .unwrap_or(0)
 }
 
-/// CPU time of a process in milliseconds, from `ps` (10 ms resolution).
+/// CPU time of a process in milliseconds, 10 ms resolution: from `ps`, or from
+/// `/proc` on Linux, where `ps` rounds to a second.
 fn cpu_ms(pid: u32) -> u64 {
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // After the name in brackets, `utime` and `stime` are the 12th and
+        // 13th fields, in ticks of 10 ms.
+        let rest = stat.rsplit(')').next().unwrap_or("");
+        let ticks: u64 = rest
+            .split_whitespace()
+            .skip(11)
+            .take(2)
+            .filter_map(|t| t.parse::<u64>().ok())
+            .sum();
+        return ticks * 10;
+    }
     let out = Command::new("ps")
         .args(["-o", "time=", "-p", &pid.to_string()])
         .output()
@@ -306,7 +344,7 @@ async fn server_performance_budgets() {
     // ---- idle RSS with 50 users connected, then per idle socket
     let mut socks: Vec<Sock> = vec![];
     for i in 0..IDLE_USERS {
-        let mut s = ctx.connect_token(&token(i), None).await.unwrap();
+        let mut s = ctx.connect_token(&session_token(i), None).await.unwrap();
         s.hello().await.unwrap();
         socks.push(s);
     }
@@ -323,7 +361,7 @@ async fn server_performance_budgets() {
         ok: Some(rss50 <= 64 * 1024),
     });
     for i in IDLE_USERS..SOCKETS {
-        let mut s = ctx.connect_token(&token(i), None).await.unwrap();
+        let mut s = ctx.connect_token(&session_token(i), None).await.unwrap();
         s.hello().await.unwrap();
         socks.push(s);
     }
@@ -481,6 +519,17 @@ async fn server_performance_budgets() {
         value: format!("{} ms of CPU time", c1.saturating_sub(c0)),
         budget: "0 wake-ups/s (<= 10 ms measured, ps resolution)".into(),
         ok: Some(c1.saturating_sub(c0) <= 10),
+    });
+    // A full interval: every socket's access is checked again once, and every
+    // socket is pinged at most once.
+    let c0 = cpu_ms(pid);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let c1 = cpu_ms(pid);
+    rows.push(Row {
+        name: "Idle CPU over 60 s with 1 000 idle sockets (one access check each)",
+        value: format!("{} ms of CPU time", c1.saturating_sub(c0)),
+        budget: "<= 120 ms (10 ms per 5 s, pings included)".into(),
+        ok: Some(c1.saturating_sub(c0) <= 120),
     });
     for r in readers {
         r.abort();

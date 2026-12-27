@@ -7,23 +7,26 @@ impl Shell {
     /// starts, updated while it runs, dropped when it ends.
     pub(super) fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
         let model = self.session.read(cx).call_bar_model();
+        let l = i18n::gpui::localizer(cx);
+        let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
         // The guest link shows only in the conversation of the call.
         let link = self.pane.as_ref().and_then(|p| {
-            let l = i18n::gpui::localizer(cx);
-            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
             self.session
                 .read(cx)
                 .guest_link_control(&p.conversation, &say)
         });
+        let role = self.session.read(cx).role_note(&say);
         match (model, &self.call_bar) {
             (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| {
                 b.set_model(m, cx);
                 b.set_guest_link(link, cx);
+                b.set_role_note(role, cx);
             }),
             (Some(m), None) => {
                 let bar = cx.new(|cx| {
                     let mut b = CallBar::new(m, cx);
                     b.set_guest_link(link, cx);
+                    b.set_role_note(role, cx);
                     b
                 });
                 let session = self.session.clone();
@@ -33,6 +36,7 @@ impl Shell {
                         CallBarEvent::ToggleMute => s.toggle_mic(cx),
                         CallBarEvent::ToggleCamera => s.toggle_camera(cx),
                         CallBarEvent::GuestLink => s.press_guest_link(cx),
+                        CallBarEvent::CloseRoleNote => s.close_role_note(cx),
                         // No devices, window or screen share in the browser yet.
                         _ => {}
                     });
@@ -121,7 +125,7 @@ impl Shell {
                 .gap(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .py(themes::metrics::SPACE_3)
-                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_size(themes::metrics::font_size_sm())
                 .text_color(colors.text)
                 .child(div().flex_1().child(say(if interrupted {
                     "call-interrupted"

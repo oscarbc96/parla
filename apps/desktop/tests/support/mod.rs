@@ -192,7 +192,9 @@ pub fn settle(cx: &mut TestAppContext) {
 /// Run the executor until `done` holds. The store and the fake providers
 /// answer from their own threads, so how long that takes depends on machine
 /// load: wait for the condition itself, bounded only by a generous deadline
-/// that a hung test hits instead of hanging the suite.
+/// that a hung test hits instead of hanging the suite. The panic names the
+/// caller, so a log says which wait of a test it was.
+#[track_caller]
 pub fn settle_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext) -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -209,6 +211,7 @@ pub fn settle_until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppCo
 }
 
 /// `settle_until` for a window's `VisualTestContext`.
+#[track_caller]
 pub fn settle_visual_until(
     cx: &mut gpui::VisualTestContext,
     mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,

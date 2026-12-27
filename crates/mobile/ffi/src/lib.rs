@@ -26,6 +26,7 @@ mod session;
 mod sidebar;
 mod signin;
 mod taps;
+mod themes;
 mod thread;
 mod timeline;
 mod web;
@@ -41,8 +42,8 @@ pub use providers::{
 pub use session::{
     ChangeKind, FirstSyncList, FirstSyncListView, FirstSyncPhase, FirstSyncRowView, FirstSyncView,
     Session, SessionFailure, SessionListener, SessionProviders, SessionSource, SyncStepKind,
-    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, profile_affected,
-    sidebar_affected, thread_affected, timeline_affected,
+    SyncStepState, SyncStepView, WorkspaceEntry, WorkspaceStatus, Workspaces, header_affected,
+    profile_affected, sidebar_affected, thread_affected, timeline_affected,
 };
 pub use sidebar::{
     SidebarKind, SidebarLevel, SidebarPresence, SidebarRequest, SidebarRowView, SidebarSectionKey,
@@ -56,16 +57,17 @@ pub use sign_in::{
 };
 pub use signin::{AddStateView, PickerListener, WorkspacePicker, WorkspaceRowView};
 pub use signin::{
-    CandidateView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost, PlatformKeychain,
-    ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm, SignInFormField,
-    SignInListener, SignInService, SignInSession,
+    CandidateView, HostConfirmView, KeychainAdapter, KeychainEntry, KeychainFailure, PlatformHost,
+    PlatformKeychain, ProviderEntry, ProviderFactory, SignInChoice, SignInFieldKind, SignInForm,
+    SignInFormField, SignInListener, SignInService, SignInSession,
 };
 pub use taps::TapAction;
+pub use themes::{ThemeChoice, ThemeChoices, ThemeImport};
 pub use thread::{ThreadRequest, ThreadView};
 pub use timeline::{
-    BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
-    RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
-    TimelineRequest, TimelineView, TopEdgeView,
+    BroadcastContext, ConversationHeader, Delivery, FilePart, FilePartKind, MessageRow,
+    ReactionView, RunBlock, RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView,
+    TimelineItem, TimelineItemKind, TimelineRequest, TimelineView, TopEdgeView,
 };
 pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 pub use welcome::{MobilePlatform, WelcomeFeature};

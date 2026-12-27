@@ -303,6 +303,7 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
             parser: Arc::new(domain::PlainParser),
             port: None,
             store: Arc::new(store::MemoryStore::default()),
+            durable: true,
         }))
     });
     let (root, cx) = cx.add_window_view(|window, cx| {

@@ -1,6 +1,6 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-other-host mobile-signin-other-host-label mobile-signin-other-host-hint mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-workspaces-add mobile-first-sync-open mobile-first-sync-note
 mobile-welcome-title = Tu chat de equipo, ligero en el móvil.
 mobile-welcome-subtitle = Una aplicación independiente y de código abierto para los servicios de chat que ya usas.
 mobile-welcome-battery-title = Ligera con la batería
@@ -8,7 +8,6 @@ mobile-welcome-battery-text = Dibujo nativo, sin vista web en la aplicación y s
 mobile-welcome-encrypted-text = Los mensajes se guardan en un almacén cifrado. Las claves se quedan en { $keystore }.
 mobile-welcome-workspaces-text = Cada espacio de trabajo mantiene la sesión iniciada, con una única bandeja combinada.
 mobile-service-planned = Previstos
-mobile-signin-placeholder = El inicio de sesión en { $name } llegará pronto.
 mobile-signin-method = Método de inicio de sesión
 mobile-signin-result-body = Espacios de trabajo encontrados
 mobile-keystore-ios = el llavero de iOS
@@ -18,6 +17,9 @@ mobile-keystore-android = el Keystore de Android
 mobile-signin-retry = Reintentar
 mobile-signin-done = Sesión iniciada
 mobile-signin-copy-label = Copiar el fragmento de configuración
+mobile-signin-other-host = Has escrito { $typed }. La página de inicio de sesión de este servidor está en otro host:
+mobile-signin-other-host-label = Has escrito { $typed }. La página de inicio de sesión de este servidor está en otro host: { $host }
+mobile-signin-other-host-hint = Continúa solo si confías en este host. Hasta entonces no se abre nada.
 mobile-sidebar-expanded = Desplegada
 mobile-sidebar-collapsed = Plegada
 mobile-session-sign-in-again = Iniciar sesión de nuevo
@@ -70,3 +72,28 @@ mobile-profile-deactivated = Desactivado
 mobile-profile-message = Mensaje
 mobile-profile-message-opening = Abriendo la conversación
 mobile-profile-retry = Reintentar
+mobile-header-members = { $total ->
+    [one] 1 miembro
+   *[other] { $total } miembros
+  }
+mobile-channel-intro-line = Los mensajes de este canal aparecen aquí.
+mobile-thread-heading = Hilo
+mobile-first-sync-key = Clave guardada en { $keystore }
+mobile-first-sync-failed = { $workspace } no terminó de configurarse. Vuelve a intentarlo.
+mobile-loading-history = Cargando el historial de este teléfono y luego del servidor
+mobile-workspaces-add = Añadir un espacio de trabajo
+mobile-first-sync-open = Abrir Parla
+mobile-first-sync-note = La caché tiene un límite por espacio de trabajo.
+mobile-appearance = Apariencia
+mobile-appearance-follows-system = La aplicación sigue la apariencia clara u oscura del sistema.
+mobile-theme-light = Tema claro
+mobile-theme-dark = Tema oscuro
+mobile-theme-default = Parla (predeterminado)
+mobile-theme-import = Importar un archivo de tema
+mobile-theme-remove = Eliminar
+mobile-theme-error-too-large = El archivo de tema ocupa más de 256 KB.
+mobile-theme-error-invalid = Este archivo no es un tema de Parla.
+mobile-theme-error-empty = El archivo no contiene ningún tema.
+mobile-theme-error-name = Un tema del archivo no tiene nombre, es demasiado largo o tiene caracteres de control.
+mobile-theme-error-built-in = Un tema del archivo usa el nombre de un tema de Parla.
+mobile-theme-error-save = No se ha podido guardar ni leer el tema.

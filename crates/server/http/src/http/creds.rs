@@ -12,12 +12,13 @@ use protocol::{Content, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::auth::ClientIp;
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as Body_, OrgOnly, P};
 use crate::auth::pat;
 use crate::auth::tokens::{ct_eq_str, random_token, sha256_hex};
 use crate::state::AppState;
-use crate::store::{PatRow, Perms, WebhookRow, sql};
+use crate::store::{NewPat, PatRow, Perms, WebhookRow, sql};
 
 const SEC: u64 = 1_000_000;
 
@@ -54,6 +55,7 @@ pub struct NewToken {
 pub async fn create_token(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     Body_(req): Body_<NewToken>,
 ) -> Result<(StatusCode, Json<Value>), Response> {
     if auth.principal.device_id.starts_with(pat::ID_PREFIX) {
@@ -95,7 +97,7 @@ pub async fn create_token(
         super::auth::require_reauth(&st, &auth, req.password.as_deref(), req.code.as_deref())
             .await?;
     }
-    mint_token(&st, &auth, req)
+    mint_token(&st, &auth, req, ip)
         .await
         .map_err(IntoResponse::into_response)
 }
@@ -104,6 +106,7 @@ async fn mint_token(
     st: &Arc<AppState>,
     auth: &Authed,
     req: NewToken,
+    source_ip: Option<std::net::IpAddr>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let name = req.name.trim().to_owned();
     if name.is_empty() || name.chars().count() > 100 {
@@ -153,10 +156,19 @@ async fn mint_token(
     let shown = token[..pat::SHOWN_PREFIX].to_owned();
     let hash = sha256_hex(&token);
     let row = st
-        .read(&auth.org, move |s| {
-            sql(s).create_pat(&u, &name, &shown, &hash, &scopes, expires)
+        .commit(&auth.org, move |s| {
+            sql(s).create_pat(&NewPat {
+                user: &u,
+                name: &name,
+                prefix: &shown,
+                hash: &hash,
+                scopes: &scopes,
+                expires,
+                source_ip,
+            })
         })
-        .await?;
+        .await?
+        .value;
     let mut body = pat_json(&row);
     body["token"] = json!(token);
     Ok((StatusCode::CREATED, Json(body)))
@@ -165,6 +177,7 @@ async fn mint_token(
 pub async fn revoke_token(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(id): P<String>,
 ) -> ApiResult<StatusCode> {
     if auth.principal.device_id.starts_with(pat::ID_PREFIX) {
@@ -176,7 +189,7 @@ pub async fn revoke_token(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let id2 = id.clone();
-    st.read(&auth.org, move |s| sql(s).revoke_pat(&u, &id2))
+    st.commit(&auth.org, move |s| sql(s).revoke_pat(&u, &id2, ip))
         .await?;
     st.fanout
         .close_device(&auth.org.org_id, &id, protocol::CLOSE_TOKEN_REVOKED);
@@ -241,9 +254,10 @@ pub async fn list_hooks(
     auth: Authed,
     P(w): P<String>,
 ) -> ApiResult<Json<Value>> {
+    let admin = auth.has_scope("admin");
     let u = auth.user().to_owned();
     let rows = st
-        .read(&auth.org, move |s| sql(s).list_webhooks(&w, &u))
+        .read(&auth.org, move |s| sql(s).list_webhooks(&w, &u, admin))
         .await?;
     Ok(Json(
         json!({ "items": rows.iter().map(hook_json).collect::<Vec<_>>() }),
