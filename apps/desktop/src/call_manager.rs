@@ -3997,8 +3997,8 @@ impl CallManager {
             E::AddPeople => {}
             E::ToggleHand => Self::toggle_hand(cx),
             E::React(shortcode) => Self::send_reaction(&shortcode, cx),
-            // Only the browser app offers a guest link.
-            E::GuestLink => {}
+            // Only the browser app offers a guest link and shows a webinar role.
+            E::GuestLink | E::CloseRoleNote => {}
         }
     }
 

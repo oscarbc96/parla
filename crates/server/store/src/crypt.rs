@@ -16,11 +16,15 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use parla_server_ext::{DataKey, KeyError, KeyProvider};
+use parla_server_ext::{Actor, DataKey, KeyError, KeyProvider};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::actions::{admin_action, only_ids};
 use crate::auth::tokens::random_bytes;
+use crate::db::params;
+use crate::error::StoreError;
+use crate::sqlite::SqliteStorage;
 
 /// A 32 byte master key. Never printed.
 #[derive(Clone)]
@@ -357,57 +361,6 @@ impl MasterKeyProvider {
         Ok(next)
     }
 
-    /// Re-wraps every data key under the current master key. Returns how
-    /// many rows changed. Content is not touched.
-    pub fn rewrap(&self) -> Result<usize, KeyError> {
-        if let Some(cfg) = &self.pg {
-            let rows = Self::pg_rows(cfg)?;
-            let mut changes: Vec<(i64, Vec<u8>)> = vec![];
-            for (id, wrapped, master_id) in rows {
-                if master_id == self.master.id() {
-                    continue;
-                }
-                let dek = self
-                    .unwrap_dek(id, &wrapped, &master_id)
-                    .ok_or_else(|| KeyError::Failed("a data key does not unwrap".into()))?;
-                changes.push((i64::from(id), self.wrap_dek(id, &Zeroizing::new(dek))));
-            }
-            let master_id = self.master.id().to_owned();
-            let n = changes.len();
-            Self::with_pg(cfg, move |c| {
-                let mut t = c.transaction()?;
-                for (id, wrapped) in &changes {
-                    t.execute(
-                        "UPDATE enc_keys SET wrapped = $2, master_id = $3 WHERE id = $1",
-                        &[id, wrapped, &master_id],
-                    )?;
-                }
-                t.commit()
-            })?;
-            return Ok(n);
-        }
-        let conn = self.conn()?;
-        let tx = conn.unchecked_transaction().map_err(db_err)?;
-        let mut n = 0;
-        for (id, wrapped, master_id) in Self::rows(&tx)? {
-            if master_id == self.master.id() {
-                continue;
-            }
-            let dek = self
-                .unwrap_dek(id, &wrapped, &master_id)
-                .ok_or_else(|| KeyError::Failed("a data key does not unwrap".into()))?;
-            let dek = Zeroizing::new(dek);
-            tx.execute(
-                "UPDATE enc_keys SET wrapped = ?2, master_id = ?3 WHERE id = ?1",
-                rusqlite::params![id, self.wrap_dek(id, &dek), self.master.id()],
-            )
-            .map_err(db_err)?;
-            n += 1;
-        }
-        tx.commit().map_err(db_err)?;
-        Ok(n)
-    }
-
     pub fn status(&self) -> Result<KeyStatus, KeyError> {
         let rows = match &self.pg {
             Some(cfg) => Self::pg_rows(cfg)?,
@@ -419,6 +372,71 @@ impl MasterKeyProvider {
             current: rows.iter().map(|r| r.0).max().unwrap_or(0),
             under_previous_master: rows.iter().filter(|r| r.2 != mine).count(),
         })
+    }
+}
+
+impl SqliteStorage {
+    /// Operator: re-wraps every data key of this database under the current
+    /// master key of `keys` and, when asked, adds a data key generation and
+    /// makes it current. One transaction with its record; content is not
+    /// touched. Returns how many keys were re-wrapped and the new generation.
+    pub fn operator_rotate_keys(
+        &self,
+        keys: &MasterKeyProvider,
+        new_data_key: bool,
+    ) -> Result<(usize, Option<u32>), StoreError> {
+        let fresh = new_data_key.then(|| {
+            let mut dek = Zeroizing::new([0u8; 32]);
+            dek.copy_from_slice(&random_bytes(32));
+            dek
+        });
+        let master = keys.master.id();
+        let done = self.write(|t| {
+            let rows: Vec<(u32, Vec<u8>, String)> = {
+                let mut st = t
+                    .conn
+                    .prepare("SELECT id, wrapped, master_id FROM enc_keys ORDER BY id")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?
+            };
+            let next = rows.last().map_or(0, |r| r.0) + 1;
+            let mut rewrapped = 0;
+            for (id, wrapped, by) in rows {
+                if by == master {
+                    continue;
+                }
+                let dek = keys
+                    .unwrap_dek(id, &wrapped, &by)
+                    .map(Zeroizing::new)
+                    .ok_or_else(|| StoreError::Internal("a data key does not unwrap".into()))?;
+                t.conn.execute(
+                    "UPDATE enc_keys SET wrapped = ?2, master_id = ?3 WHERE id = ?1",
+                    params![id, keys.wrap_dek(id, &dek), master],
+                )?;
+                rewrapped += 1;
+            }
+            if let Some(dek) = &fresh {
+                t.conn.execute(
+                    "INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES (?1, ?2, ?3, ?4)",
+                    params![next, keys.wrap_dek(next, dek), master, now_us()],
+                )?;
+            }
+            let org: String = t.conn.query_row("SELECT id FROM org", [], |r| r.get(0))?;
+            let name = "encryption.key_rotated";
+            let mut done = admin_action(name, Actor::Operator, None, ("org", &org), &[]);
+            done.counts.insert("rewrapped".into(), rewrapped as u64);
+            if fresh.is_some() {
+                done.counts.insert("new_data_keys".into(), 1);
+            }
+            t.record(only_ids(done))?;
+            Ok((rewrapped, next))
+        })?;
+        let (rewrapped, next) = done.value;
+        let generation = fresh.map(|dek| {
+            keys.lock().deks.insert(next, dek);
+            next
+        });
+        Ok((rewrapped, generation))
     }
 }
 

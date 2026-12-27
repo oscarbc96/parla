@@ -1045,16 +1045,19 @@ impl Stage {
             None => (None, None, None),
         };
         // As the app: the main window shows the pill, the call window the bar.
-        let call_pill = s.call.clone().filter(|_| !call_window).map(|m| {
+        // The browser app has no call window: its bar is in the conversation.
+        let bar_shown = call_window || s.call_in_conversation;
+        let call_pill = s.call.clone().filter(|_| !bar_shown).map(|m| {
             cx.new(|cx| {
                 let mut pill = components::CallPill::new(m, s.call_me.clone(), cx);
                 pill.set_open(s.call_open, cx);
                 pill
             })
         });
-        let call_bar = s.call.clone().filter(|_| call_window).map(|m| {
+        let call_bar = s.call.clone().filter(|_| bar_shown).map(|m| {
             cx.new(|cx| {
                 let mut bar = components::CallBar::new(m, cx);
+                bar.set_role_note(s.call_role.clone(), cx);
                 // The default keymap's mute binding, as `parla::call_window`
                 // reads it from the keymap.
                 if call_window {
@@ -1957,6 +1960,15 @@ impl Render for Stage {
                                 ],
                                 (None, None, None) => header
                                     .into_iter()
+                                    // As the browser app's shell places it.
+                                    .chain(call_bar.clone().map(|b| {
+                                        div()
+                                            .flex_none()
+                                            .px(themes::metrics::SPACE_5)
+                                            .py(themes::metrics::SPACE_3)
+                                            .child(b)
+                                            .into_any_element()
+                                    }))
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
                                     .chain(
                                         match files.clone().map(|f| f.into_any_element()).or_else(

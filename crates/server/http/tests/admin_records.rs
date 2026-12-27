@@ -581,6 +581,40 @@ async fn a_shutdown_waits_for_the_records_of_refusals() {
 }
 
 #[tokio::test]
+async fn a_drain_that_ends_first_warns_once_how_many_refusals_were_not_recorded() {
+    let mut srv = start_with(|c| c.ops.drain_seconds = 1).await;
+    let a = srv.client("alice").await;
+    let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let token = token.on(&a.ws);
+    let (bob, role) = (uid(&srv, "bob"), json!({ "role": "admin" }));
+    let (warned, mut warning) = tokio::sync::mpsc::unbounded_channel();
+    srv.state.ops.log.set_sink(move |line| {
+        if line.contains("refused_administrative") {
+            let _ = warned.send(line.to_owned());
+        }
+    });
+    let writes = hold_writes(&srv);
+    // Four wait for the store, and two more have no place to wait.
+    for _ in 0..6 {
+        token.patch_member(&bob, &role).await.expect(403);
+    }
+    let release = tokio::spawn(async move {
+        let first = tokio::time::timeout(Duration::from_secs(10), warning.recv()).await;
+        drop(writes);
+        (first, warning)
+    });
+    srv.stop().await;
+    let (first, mut warning) = release.await.unwrap();
+    let first = first.expect("a warning").unwrap();
+    assert!(first.contains("count=6"), "{first}");
+    assert!(!first.contains(&bob) && !first.contains("admin/members"));
+    // Those that waited end at last, and add no second warning.
+    let idle = tokio::time::timeout(WAIT, srv.state.refused.idle());
+    idle.await.expect("the writes end");
+    assert!(warning.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn a_denied_record_names_only_a_target_the_caller_shares_a_workspace_with() {
     let srv = start().await;
     let a = srv.client("alice").await;

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::db::{Connection, OptionalExtension, params};
 
+use super::account_controls::{OPERATOR, end_access_if_unplaced};
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
 use super::sqlite::SqliteStorage;
@@ -246,9 +247,8 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
         "UPDATE workspaces SET deleted_at = ?2, deleted_by = ?3 WHERE id = ?1",
         params![ws, i(tx.now), actor],
     )?;
-    if let Some(by) = actor {
-        tx.record_admin("workspace.deleted", by, Some(ws), ("workspace", ws), &[])?;
-    }
+    let by = actor.unwrap_or(OPERATOR);
+    tx.record_admin("workspace.deleted", by, Some(ws), ("workspace", ws), &[])?;
     let purge_at = tx.now + GRACE_US;
     jobs::arm(
         tx.conn,
@@ -268,7 +268,7 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
             .optional()?
             .unwrap_or(false);
         if !is_bot {
-            super::account_controls::end_access_if_unplaced(tx, m, actor.unwrap_or(m))?;
+            end_access_if_unplaced(tx, m, by)?;
         }
     }
     Ok(Deleted {
@@ -306,9 +306,8 @@ pub(crate) fn restore_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> R
         [ws],
     )?;
     jobs::disarm(tx.conn, &purge_key(ws))?;
-    if let Some(by) = actor {
-        tx.record_admin("workspace.restored", by, Some(ws), ("workspace", ws), &[])?;
-    }
+    let by = actor.unwrap_or(OPERATOR);
+    tx.record_admin("workspace.restored", by, Some(ws), ("workspace", ws), &[])?;
     Ok(())
 }
 

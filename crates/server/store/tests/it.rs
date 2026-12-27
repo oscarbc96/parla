@@ -2,6 +2,7 @@
 
 mod account_records;
 mod actions;
+mod host_records;
 mod pg_writes;
 mod reaction_order;
 mod schema_dump;

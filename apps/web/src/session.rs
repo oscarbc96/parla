@@ -115,9 +115,13 @@ pub struct WebSession {
     /// The made guest link, held for the copy click (a secret: never logged,
     /// wiped on drop, dropped with the call).
     guest_secret: Option<domain::SecretText>,
-    /// The user may make guest links in the call: not an attendee of a
-    /// webinar (only its host does).
-    may_invite: bool,
+    /// The user's role in the webinar they are in; `None` in a meeting. An
+    /// attendee has no microphone or camera, and only a host makes guest links.
+    call_role: Option<domain::CallRole>,
+    /// The user was brought on stage and did not close the line that says so.
+    on_stage_note: bool,
+    /// Follows the webinar's signals; dropped with the call.
+    call_signals: Option<gpui::Task<()>>,
     /// The live_call of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenLiveCall` runs).
     answered_ring: Option<domain::LiveCallId>,
@@ -325,7 +329,9 @@ impl WebSession {
             call_remote: None,
             guest_link: crate::call::GuestLink::Idle,
             guest_secret: None,
-            may_invite: false,
+            call_role: None,
+            on_stage_note: false,
+            call_signals: None,
             answered_ring: None,
             mark_read: domain::MarkReadQueue::default(),
             typing_wake: timers::TypingWake::default(),

@@ -322,7 +322,7 @@ pub fn run(cfg: &Config, cmd: AdminCmd) -> Result<(), String> {
             let token = random_token(32);
             let hash = sha256_hex(&token);
             let expires = st.now_us() + days.clamp(1, 90) * 86_400 * 1_000_000;
-            st.create_invite(&NewInvite {
+            st.operator_create_invite(&NewInvite {
                 workspace: &ws,
                 email: email.as_deref(),
                 role: &role,
@@ -359,12 +359,9 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
         master,
         cfg.encryption.previous_master_keys.clone(),
     )?;
-    let rewrapped = provider.rewrap().map_err(|e| e.to_string())?;
-    let generation = if new_data_key {
-        Some(provider.add_generation().map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
+    let (rewrapped, generation) = st
+        .operator_rotate_keys(&provider, new_data_key)
+        .map_err(err)?;
     let provider = Arc::new(provider);
     st.configure_sealer(Arc::new(Sealer::new(provider.clone(), org.id.clone())));
     let sealed = st.seal_existing().map_err(err)?;

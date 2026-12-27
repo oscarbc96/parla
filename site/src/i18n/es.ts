@@ -287,7 +287,7 @@ export const es: Ui = {
     betaDocsLink: "Cómo unirte al canal beta",
     betaOthersTitle: "Otros componentes",
     betaOthersText:
-      "Las betas del servidor, de la app web, de Android y de los plugins también son versiones preliminares de GitHub, y se compilan solo cuando ese componente cambió. Las betas de plugins no están en el índice de plugins: instálalas a mano desde la versión preliminar.",
+      "Las betas del servidor, de la app web y de los plugins también son versiones preliminares de GitHub, y se compilan solo cuando ese componente cambió. Las betas de plugins no están en el índice de plugins: instálalas a mano desde la versión preliminar.",
     betaOthersOpen: "Versión preliminar",
     betaComponentNames: {
       server: "Servidor",

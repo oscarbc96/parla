@@ -3,12 +3,15 @@
 //! reset, the session lifetime) and ending a person's access.
 
 use crate::db::{Connection, OptionalExtension, params};
+use parla_server_ext::Actor;
 use serde_json::{Value, json};
 
 use super::account_records::{AccountCaller, on_account};
+use super::actions::{admin_action, only_ids};
 use super::admin;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx};
+use super::retention_records::count_removed;
 use super::sign_in_records::known;
 use super::sqlite::SqliteStorage;
 
@@ -261,6 +264,7 @@ impl SqliteStorage {
                 for id in &ids {
                     super::files::expire_file(t, &ws, id)?;
                 }
+                count_removed(t, &ws, &ws, "files", ids.len())?;
                 left -= ids.len();
                 n += ids.len();
             }
@@ -685,6 +689,13 @@ impl SqliteStorage {
                     super::automation::retire_bots_of(t, None, target)?;
                 }
                 super::people::member_changed(t, target)?;
+                let action = if deactivated {
+                    "member.deactivated"
+                } else {
+                    "member.reactivated"
+                };
+                let done = admin_action(action, Actor::Operator, None, ("member", target), &[]);
+                t.record(only_ids(done))?;
             }
             if deactivated {
                 end_all_access(t, target, OPERATOR)?;
