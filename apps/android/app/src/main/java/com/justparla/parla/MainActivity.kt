@@ -190,17 +190,17 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads the saved workspaces and opens Home on one, or lands on Welcome ([onEmpty] when none are saved). */
-    fun resolveRoute(onEmpty: () -> Unit = {}) {
-        home.launch {
+    fun resolveRoute(preferred: String? = null, onEmpty: () -> Unit = {}) {
+        home.launch(preferred) {
             route = it
             if (it is Launch.Welcome) onEmpty()
         }
     }
 
     /** The first sync is over: Home (already showing, loading) opens on the workspaces now saved. */
-    fun enterHome(onEmpty: () -> Unit) {
+    fun enterHome(preferred: String?, onEmpty: () -> Unit) {
         leaveFirstSync()
-        resolveRoute(onEmpty)
+        resolveRoute(preferred, onEmpty)
     }
 
     /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
@@ -365,8 +365,6 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private enum class Screen { WELCOME, SERVICE, SIGN_IN, FIRST_SYNC, HOME, WORKSPACES }
-
 @Composable
 private fun ParlaApp(model: AppModel) {
     // Whether the app is in the foreground, for a Home that opens while it is stopped.
@@ -422,21 +420,20 @@ private fun ParlaApp(model: AppModel) {
 @Composable
 private fun FirstScreens(data: StartData, model: AppModel) {
     var screen by rememberSaveable { mutableStateOf(if (model.route?.opensHome == true) Screen.HOME else Screen.WELCOME) }
-    // Sign-in opened from Home for an expired workspace: Back returns to Home.
-    var signInFromHome by rememberSaveable { mutableStateOf(false) }
+    var origin by rememberSaveable { mutableStateOf(Origin.START) }
     var selectedId by rememberSaveable { mutableStateOf(data.sections.defaultId) }
     val selection = ServiceSelection(data.sections, selectedId)
-    if (screen == Screen.HOME || screen == Screen.WORKSPACES) HomeLifecycle(model)
+    if (homeSessionShown(screen, origin)) HomeLifecycle(model)
     when (screen) {
         Screen.HOME -> HomeRoute(
             data, model,
             onSwitcher = { model.home.reload(); screen = Screen.WORKSPACES },
             onSignInAgain = { entry ->
                 selectedId = entry.provider
-                signInFromHome = true
+                origin = Origin.HOME_EXPIRED
                 model.signInAgainFromHome(entry) {
                     // The core refused the key: back on Home, which shows its error and Try again.
-                    signInFromHome = false
+                    origin = Origin.START
                     screen = Screen.HOME
                 }
                 screen = Screen.SIGN_IN
@@ -451,16 +448,25 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 currentKey = model.home.current?.key,
                 onBack = { screen = Screen.HOME },
                 onChoose = { model.home.switchTo(it.key); screen = Screen.HOME },
+                onAdd = { origin = Origin.ADD; screen = Screen.SERVICE },
             )
         }
         Screen.WELCOME -> WelcomeScreen(data.strings, data.features) { screen = Screen.SERVICE }
         Screen.SERVICE -> {
-            BackHandler { screen = Screen.WELCOME }
+            val back = {
+                screen = backFromService(origin)
+                if (origin == Origin.ADD) {
+                    origin = Origin.START
+                    // Ended by a sign-in that brought workspaces: open it again.
+                    if (model.home.current == null) model.resolveRoute(onEmpty = { screen = Screen.WELCOME })
+                }
+            }
+            BackHandler(onBack = back)
             ServiceScreen(
                 strings = data.strings,
                 selection = selection,
                 onSelect = { selectedId = selection.select(it).selectedId },
-                onBack = { screen = Screen.WELCOME },
+                onBack = back,
                 onContinue = { screen = Screen.SIGN_IN },
             )
         }
@@ -472,17 +478,17 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 SignInRoute(
                     data, model, provider.id, provider.name,
                     onBack = {
-                        if (signInFromHome) {
+                        screen = backFromSignIn(origin)
+                        if (origin == Origin.HOME_EXPIRED) {
                             // Nothing was signed in: Home opens again on the saved workspaces.
-                            signInFromHome = false
-                            screen = Screen.HOME
+                            origin = Origin.START
                             model.resolveRoute(onEmpty = { screen = Screen.WELCOME })
-                        } else {
-                            screen = Screen.SERVICE
                         }
                     },
                     onAdded = {
-                        signInFromHome = false
+                        if (origin == Origin.HOME_EXPIRED) origin = Origin.START
+                        // Home's session ends; it opens again after the first sync.
+                        if (origin == Origin.ADD) model.home.end()
                         screen = Screen.FIRST_SYNC
                     },
                 )
@@ -495,12 +501,16 @@ private fun FirstScreens(data: StartData, model: AppModel) {
                 // Every way out ends the session.
                 LaunchedEffect(Unit) {
                     model.leaveFirstSync()
-                    screen = Screen.SERVICE
+                    screen = afterNothingSynced(origin)
+                    if (screen == Screen.HOME) {
+                        origin = Origin.START
+                        model.resolveRoute(onEmpty = { screen = Screen.WELCOME })
+                    }
                 }
             } else {
                 FirstSyncRoute(
                     data, model, provider.name, listView,
-                    onHome = { screen = Screen.HOME },
+                    onHome = { origin = Origin.START; screen = Screen.HOME },
                     onNoWorkspaces = { screen = Screen.WELCOME },
                     onSignInAgain = { screen = Screen.SIGN_IN },
                 )
@@ -553,14 +563,15 @@ private fun FirstSyncRoute(
     onNoWorkspaces: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
+    val openHome = { preferred: String? ->
+        onHome()
+        model.enterHome(preferred, onNoWorkspaces)
+    }
     val current = list.current
     if (current == null || list.finished) {
         // Nothing left to set up and at least one is ready: Home opens its own session.
         // Home shows (loading) first; the queue is dropped after, so no other screen flashes.
-        LaunchedEffect(Unit) {
-            onHome()
-            model.enterHome(onNoWorkspaces)
-        }
+        LaunchedEffect(Unit) { openHome(null) }
         return
     }
     val controller = remember(current) { model.firstSyncController(current) }
@@ -590,6 +601,7 @@ private fun FirstSyncRoute(
         state = state,
         list = list,
         onRetry = controller::retry,
+        onOpen = { openHome(current) },
         onSignInAgain = {
             model.signInAgain()
             onSignInAgain()
