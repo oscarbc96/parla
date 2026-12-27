@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use client_plugin_view::{HeaderSpec, Node, NodeKind, ViewTree};
 use ui_testing::scenario;
 
 fn root() -> PathBuf {
@@ -110,39 +111,226 @@ fn every_golden_image_has_a_scenario() {
     );
 }
 
+/// The messages of the GitHub plugin's English catalog, by key.
+fn github_catalog() -> Vec<(String, String)> {
+    read("plugins/client/github/i18n/en.ftl")
+        .lines()
+        .filter_map(|l| l.split_once(" = "))
+        .map(|(key, message)| (key.to_string(), message.to_string()))
+        .collect()
+}
+
 /// The value of `key` in the GitHub plugin's English catalog.
 fn github_text(key: &str) -> String {
-    let ftl = read("plugins/client/github/i18n/en.ftl");
-    let prefix = format!("{key} = ");
-    ftl.lines()
-        .find_map(|l| l.strip_prefix(&prefix))
+    github_catalog()
+        .into_iter()
+        .find_map(|(k, message)| (k == key).then_some(message))
         .unwrap_or_else(|| panic!("no {key} in the GitHub catalog"))
-        .to_string()
+}
+
+/// Whether `text` is `message`, where `{ $n }` stands for a number. A message
+/// with any other placeable matches nothing: no fixture draws one yet.
+fn is_message(message: &str, text: &str) -> bool {
+    match message.split_once("{ $n }") {
+        None => message == text,
+        Some((head, tail)) => text
+            .strip_prefix(head)
+            .and_then(|rest| rest.strip_suffix(tail))
+            .is_some_and(is_number),
+    }
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A tree entry's line counts, as the plugin writes them: `+12 \u{2212}3`.
+fn is_line_counts(text: &str) -> bool {
+    text.strip_prefix('+')
+        .and_then(|rest| rest.split_once(" \u{2212}"))
+        .is_some_and(|(added, removed)| is_number(added) && is_number(removed))
+}
+
+/// A tab label without its count.
+fn tab_name(label: &str) -> &str {
+    label
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end()
 }
 
 /// The tab labels of a tree, without their counts.
-fn tab_names(tree: &client_plugin_view::ViewTree) -> Vec<String> {
+fn tab_names(tree: &ViewTree) -> Vec<String> {
     tree.nodes
         .iter()
         .find_map(|n| match &n.kind {
-            client_plugin_view::NodeKind::Tabs(labels) => Some(labels),
+            NodeKind::Tabs(labels) => Some(labels),
             _ => None,
         })
-        .map(|labels| {
-            labels
-                .iter()
-                .map(|l| {
-                    l.trim_end_matches(|c: char| c.is_ascii_digit())
-                        .trim_end()
-                        .to_string()
-                })
-                .collect()
-        })
+        .map(|labels| labels.iter().map(|l| tab_name(l).to_string()).collect())
         .unwrap_or_default()
 }
 
-/// The GitHub panel and window fixtures show the tabs and the text the
-/// plugin draws today.
+/// The words a tree and its header draw. Left out, being data wherever the
+/// plugin draws them: code, diffs and their notes' author and body, file
+/// paths, avatar names (checked apart) and code spans.
+fn drawn_text<'a>(nodes: &'a [Node], header: Option<&'a HeaderSpec>) -> Vec<&'a str> {
+    fn spans<'a>(out: &mut Vec<&'a str>, spans: &'a [client_plugin_view::Span]) {
+        out.extend(spans.iter().filter(|s| !s.code).map(|s| s.text.as_str()));
+    }
+    let mut out = Vec::new();
+    for node in nodes {
+        match &node.kind {
+            NodeKind::Heading(text)
+            | NodeKind::Label(text)
+            | NodeKind::Caption(text)
+            | NodeKind::Chip(text) => out.push(text.as_str()),
+            NodeKind::Text(text) => spans(&mut out, text),
+            NodeKind::Tabs(labels) => out.extend(labels.iter().map(|l| tab_name(l))),
+            NodeKind::Table(table) => {
+                out.extend(table.columns.iter().map(String::as_str));
+                out.extend(table.rows.iter().flatten().map(String::as_str));
+            }
+            NodeKind::Tree(files) => {
+                out.extend(files.filter.as_deref());
+                out.extend(files.entries.iter().filter_map(|e| e.note.as_deref()));
+            }
+            NodeKind::Diff(diff) => out.extend(
+                diff.hunks
+                    .iter()
+                    .flat_map(|h| &h.notes)
+                    .map(|n| n.when.as_str()),
+            ),
+            NodeKind::Stat(stat) => {
+                out.push(&stat.label);
+                out.push(&stat.value);
+                out.extend(stat.note.as_deref());
+            }
+            NodeKind::Progress(progress) => out.extend(progress.label.as_deref()),
+            NodeKind::Badge(badge) => out.push(&badge.text),
+            NodeKind::Image(image) => out.push(&image.alt),
+            NodeKind::Icon(icon) => out.push(&icon.label),
+            NodeKind::Input(input) | NodeKind::Textarea(input) => {
+                out.push(&input.label);
+                out.extend(input.placeholder.as_deref());
+            }
+            NodeKind::Select(select) | NodeKind::Segmented(select) => {
+                out.push(&select.label);
+                out.extend(select.options.iter().map(|o| o.label.as_str()));
+            }
+            NodeKind::Checkbox(toggle) | NodeKind::Switch(toggle) => out.push(&toggle.label),
+            NodeKind::Button(button) => out.push(&button.label),
+            NodeKind::ConversationPicker(picker) | NodeKind::UserPicker(picker) => {
+                out.push(&picker.label);
+            }
+            NodeKind::Callout(callout) => {
+                out.extend(callout.title.as_deref());
+                out.push(&callout.text);
+            }
+            NodeKind::Empty(empty) => {
+                out.push(&empty.title);
+                out.extend(empty.text.as_deref());
+            }
+            NodeKind::Column
+            | NodeKind::Row
+            | NodeKind::Grid(_)
+            | NodeKind::Card
+            | NodeKind::Divider
+            | NodeKind::Spacer
+            | NodeKind::Split(_)
+            | NodeKind::Code(_)
+            | NodeKind::List(_)
+            | NodeKind::Avatar(_)
+            | NodeKind::Form
+            | NodeKind::Spinner
+            | NodeKind::Skeleton => {}
+        }
+    }
+    if let Some(header) = header {
+        out.extend(header.badge.iter().map(|b| b.text.as_str()));
+        spans(&mut out, &header.subtitle);
+        out.extend(header.actions.iter().map(|a| a.label.as_str()));
+        for item in &header.menu {
+            out.push(&item.label);
+            out.extend(item.note.as_deref());
+        }
+    }
+    out
+}
+
+/// What the Conversation tab's description draws: the nodes before its
+/// divider.
+fn markdown_text(tree: &ViewTree) -> Vec<&str> {
+    let tabs = tree
+        .nodes
+        .iter()
+        .position(|n| matches!(n.kind, NodeKind::Tabs(_)));
+    let conversation = tree
+        .nodes
+        .iter()
+        .position(|n| n.parent.map(|p| p as usize) == tabs)
+        .expect("a Conversation tab");
+    let end = tree
+        .nodes
+        .iter()
+        .position(|n| {
+            n.parent.map(|p| p as usize) == Some(conversation)
+                && matches!(n.kind, NodeKind::Divider)
+        })
+        .expect("a divider under the description");
+    drawn_text(&tree.nodes[conversation..end], None)
+}
+
+/// The accounts of the fixtures: the plugin names people by login.
+const GITHUB_LOGINS: &[&str] = &["atanaka", "mvidal"];
+
+/// What the fixtures draw that the plugin would read from GitHub.
+const GITHUB_DATA: &[&str] = &[
+    // The pull request.
+    "Parla Light and Parla Dark as defaults",
+    "northwind/parla",
+    "northwind/infra",
+    "#385 \u{b7} ",
+    " \u{2192} ",
+    "design, themes",
+    "0.7",
+    // Its description and comments.
+    "Moves the defaults to Parla Light and Parla Dark.",
+    "Darker than the brand orange, but it passes 3:1. Fine by me.",
+    "Please update the docs first.",
+    // Commits, under their day.
+    "2026-03-03",
+    "Tune the dark theme contrast",
+    "Raise the stacked pane width",
+    // Checks, their workflow and steps.
+    "clippy",
+    "build",
+    "lint",
+    "test (ubuntu-latest)",
+    "CI \u{b7} 2m 10s",
+    "CI \u{b7} 1m 4s",
+    "Set up job",
+    "Run cargo nextest",
+    "Upload report",
+    // Files.
+    "assets/themes/parla.json",
+    "crates/settings/src/model.rs",
+    "docs/design/README.md",
+];
+
+/// The side panel draws "{verb} {when}" beside a name; the window does not.
+fn is_panel_remark(catalog: &[(String, String)], text: &str) -> bool {
+    catalog
+        .iter()
+        .filter(|(key, _)| key == "review-commented" || key.ends_with("-verb"))
+        .filter_map(|(_, verb)| text.strip_prefix(verb.as_str())?.strip_prefix(' '))
+        .any(|when| catalog.iter().any(|(_, m)| is_message(m, when)))
+}
+
+/// Every word a GitHub panel or window fixture draws is a message of the
+/// plugin's `en.ftl` or listed sample data, so one the plugin does not say
+/// fails here. Structure is not checked: what is drawn where, in which order,
+/// and what is missing still needs reading the plugin's source. The link
+/// preview cards are not covered.
 #[test]
 fn github_fixtures_match_the_plugin() {
     let tabs = |keys: &[&str]| keys.iter().map(|k| github_text(k)).collect::<Vec<_>>();
@@ -166,34 +354,72 @@ fn github_fixtures_match_the_plugin() {
         trees.push((s.name, tree));
     }
     assert!(!trees.is_empty());
-    for (name, tree) in [
-        ("plugin_window", scenario::plugin_window_tree()),
-        ("plugin_issue_form", scenario::plugin_issue_form_tree()),
-    ] {
-        if name == "plugin_window" {
-            assert_eq!(tab_names(&tree), panel, "{name}");
-        }
-        trees.push((name, tree));
-    }
+    trees.push(("plugin_issue_form", scenario::plugin_issue_form_tree()));
     for (name, tree) in [
         (
             "plugin_window_pr_files",
             scenario::plugin_pr_files_tree(false, false),
         ),
-        ("github_pr_window", scenario::github_pr_window_files_tree()),
+        (
+            "github_pr_window_conversation",
+            scenario::github_pr_window_conversation_tree(),
+        ),
+        (
+            "github_pr_window_files",
+            scenario::github_pr_window_files_tree(),
+        ),
     ] {
         assert_eq!(tab_names(&tree), window, "{name}");
         trees.push((name, tree));
     }
 
+    let catalog = github_catalog();
+    let mut unknown = Vec::new();
     for (name, tree) in &trees {
-        let text = format!("{:?}", tree.nodes);
-        for gone in ["through gh", "Overview", "Reply on GitHub"] {
-            assert!(!text.contains(gone), "{name} still says {gone:?}");
+        let drawn = drawn_text(&tree.nodes, tree.header.as_ref());
+        // `plugin_panel_markdown` shows a description, which is data as a whole.
+        let description = if *name == "plugin_panel_markdown" {
+            markdown_text(tree)
+        } else {
+            Vec::new()
+        };
+        for text in &drawn {
+            let known = catalog.iter().any(|(_, m)| is_message(m, text))
+                || GITHUB_DATA.contains(text)
+                || description.contains(text)
+                || GITHUB_LOGINS.contains(text)
+                || is_line_counts(text)
+                || name.starts_with("plugin_panel") && is_panel_remark(&catalog, text);
+            if !known {
+                unknown.push(format!("{name}: {text:?}"));
+            }
+        }
+        for node in &tree.nodes {
+            if let NodeKind::Avatar(avatar) = &node.kind
+                && !GITHUB_LOGINS.contains(&avatar.name.as_str())
+            {
+                unknown.push(format!("{name}: avatar {:?}", avatar.name));
+            }
+        }
+        // A reply form says who posts.
+        let reply = github_text("reply-label");
+        if tree
+            .nodes
+            .iter()
+            .any(|n| matches!(&n.kind, NodeKind::Input(i) if i.label == reply))
+            && !drawn.contains(&github_text("posted-as-you").as_str())
+        {
+            unknown.push(format!("{name}: a reply form without posted-as-you"));
         }
     }
-    let all = format!("{trees:?}");
-    for key in ["posted-as-you", "issue-intro"] {
-        assert!(all.contains(&github_text(key)), "no fixture shows {key}");
-    }
+    assert!(
+        unknown.is_empty(),
+        "text the plugin does not draw:\n{}",
+        unknown.join("\n")
+    );
+    assert!(
+        trees
+            .iter()
+            .any(|(_, t)| drawn_text(&t.nodes, None).contains(&github_text("issue-intro").as_str()))
+    );
 }

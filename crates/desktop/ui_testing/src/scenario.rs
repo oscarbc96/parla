@@ -2510,15 +2510,13 @@ fn github_panel_tree(markdown: bool) -> Arc<ViewTree> {
         );
     }
     t.add(conversation, ViewNodeKind::Divider);
-    for (name, login, when, body) in [
+    for (login, when, body) in [
         (
-            "Aiko Tanaka",
             "atanaka",
             "commented 1 hour ago",
             "Darker than the brand orange, but it passes 3:1. Fine by me.",
         ),
         (
-            "Marc Vidal",
             "mvidal",
             "requested changes 19 minutes ago",
             "Please update the docs first.",
@@ -2528,7 +2526,7 @@ fn github_panel_tree(markdown: bool) -> Arc<ViewTree> {
         t.add(
             who,
             ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
+                name: login.into(),
                 url: None,
             }),
         );
@@ -4019,16 +4017,12 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.arc()
 }
 
-pub fn plugin_window_tree() -> Arc<ViewTree> {
-    github_panel_tree(false)
-}
-
-/// The pull-request window of the 0.2 API: a header with an Open badge, a
-/// Merge action and a More menu, and the Files tab as a split. The file
-/// tree is the side pane (with a filter, check boxes and change counts),
-/// the main pane stacks one titled diff per file with a Viewed box and an
-/// inline review note. `split_diff` draws the diffs side by side;
-/// `tree_collapsed` folds the folders of the tree.
+/// A generic plugin window with a file review, to cover what the component
+/// draws: a tree with folders, hidden lines and an inline review note. This
+/// is not the GitHub window (that is `github_pr_window_tree`), which lists
+/// flat paths and hides no lines; it borrows its header and tabs.
+/// `split_diff` draws the diffs side by side; `tree_collapsed` folds the
+/// folders of the tree.
 pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewTree> {
     let (mut t, tabs) = github_window_builder("Files 3");
     for id in ["conversation", "commits", "checks"] {
@@ -4042,6 +4036,8 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             resizable: true,
         }),
     );
+    // One Viewed mark per file, shown by the tree and its diff alike.
+    let viewed_file = |name: &str| name == "parla.tokens.json";
     let entry =
         |label: &str, depth: u16, expandable: bool, expanded: bool, selected: bool| TreeEntry {
             label: label.into(),
@@ -4049,8 +4045,8 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             expandable,
             expanded,
             selected,
-            checked: (!expandable).then_some(selected),
-            note: (!expandable).then(|| "+12 -3".to_owned()),
+            checked: (!expandable).then(|| viewed_file(label)),
+            note: (!expandable).then(|| "+12 \u{2212}3".to_owned()),
         };
     // Main pane first, then the side pane (the tree, drawn at the start).
     let main = t.add(files, ViewNodeKind::Column);
@@ -4105,16 +4101,11 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
         line: 2,
         author: "ana".into(),
         body: "Is 720 enough for a split with a 480 side pane?".into(),
-        when: "2 h ago".into(),
+        when: "2 hours ago".into(),
     };
-    for (ix, (path, viewed, hidden, notes)) in [
-        (
-            "crates/desktop/themes/src/metrics.rs",
-            Some(false),
-            24,
-            vec![note],
-        ),
-        ("docs/design/parla.tokens.json", Some(true), 0, vec![]),
+    for (ix, (path, hidden, notes)) in [
+        ("crates/desktop/themes/src/metrics.rs", 24, vec![note]),
+        ("docs/design/parla.tokens.json", 0, vec![]),
     ]
     .into_iter()
     .enumerate()
@@ -4126,10 +4117,11 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                 split: split_diff,
                 hunks: vec![hunk("@@ -10,4 +10,5 @@ pub const LAYOUT", hidden, notes)],
                 title: Some(path.into()),
-                viewed,
+                viewed: Some(path.rsplit('/').next().is_some_and(viewed_file)),
             }),
         );
     }
+    github_diff_mode(&mut t, tabs, split_diff);
     t.arc_with_header(github_pr_window_header())
 }
 
@@ -4177,11 +4169,34 @@ fn github_window_builder(files: &str) -> (TreeBuilder, u32) {
     (t, tabs)
 }
 
-/// A labelled row of the Conversation side column.
+/// The Unified or Split control of the Files tab, drawn at the right end of
+/// the tab row.
+fn github_diff_mode(t: &mut TreeBuilder, tabs: u32, split_diff: bool) {
+    t.id(
+        tabs,
+        "diff-mode",
+        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+            label: "Diff view".into(),
+            options: vec![
+                client_plugin_view::Choice {
+                    value: "unified".into(),
+                    label: "Unified".into(),
+                },
+                client_plugin_view::Choice {
+                    value: "split".into(),
+                    label: "Split".into(),
+                },
+            ],
+            value: Some(if split_diff { "split" } else { "unified" }.into()),
+        }),
+    );
+}
+
+/// A value of the Conversation side column, its name above it.
 fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str) {
-    let row = t.add(parent, ViewNodeKind::Row);
-    t.add(row, vcaption(name));
-    t.add(row, vlabel(value));
+    let column = t.add(parent, ViewNodeKind::Column);
+    t.add(column, vcaption(name));
+    t.add(column, vlabel(value));
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
@@ -4190,14 +4205,14 @@ fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str
 fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     let (mut t, tabs) = github_window_builder("Files 2");
 
-    // Conversation: description and comments beside the sidebar.
+    // Conversation: description and timeline beside the sidebar.
     let conversation = t.id(tabs, "conversation", ViewNodeKind::Column);
     let split = t.id(
         conversation,
         "conversation-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: false,
-            resizable: true,
+            resizable: false,
         }),
     );
     let main = t.add(split, ViewNodeKind::Column);
@@ -4207,15 +4222,17 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         vtext("Moves the defaults to Parla Light and Parla Dark."),
     );
     t.add(main, ViewNodeKind::Divider);
-    for (name, when, body) in [
+    for (login, review, when, body) in [
         (
-            "Aiko Tanaka",
-            "commented 1 hour ago",
+            "atanaka",
+            None,
+            "1 hour ago",
             "Darker than the brand orange, but it passes 3:1. Fine by me.",
         ),
         (
-            "Marc Vidal",
-            "requested changes 19 minutes ago",
+            "mvidal",
+            Some(("Changes requested", Tone::Danger)),
+            "19 minutes ago",
             "Please update the docs first.",
         ),
     ] {
@@ -4223,11 +4240,14 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         t.add(
             who,
             ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
+                name: login.into(),
                 url: None,
             }),
         );
-        t.add(who, vlabel(name));
+        t.add(who, vlabel(login));
+        if let Some((text, tone)) = review {
+            t.add(who, vbadge(text, tone));
+        }
         t.add(who, vcaption(when));
         t.add(main, vtext(body));
     }
@@ -4237,7 +4257,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         ViewNodeKind::Callout(CalloutBlock {
             tone: Tone::Warning,
             title: Some("Merging is blocked".into()),
-            text: "Required reviews or checks are still pending.".into(),
+            text: "Not ready to merge".into(),
         }),
     );
     t.id(
@@ -4250,7 +4270,8 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         }),
     );
     t.add(main, ViewNodeKind::Divider);
-    let form = t.id(main, "compose-form", ViewNodeKind::Form);
+    let compose = t.id(main, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
         form,
         "body",
@@ -4262,13 +4283,23 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     );
     let buttons = t.add(form, ViewNodeKind::Row);
     t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
-    github_pr_value_row(&mut t, side, "Reviewers", "Marc Vidal");
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
+    t.id(
+        buttons,
+        "request-changes",
+        vbutton("Request changes", ButtonLook::Default),
+    );
+    t.add(
+        compose,
+        vcaption("Posted as you through GitHub. Parla asks before each post."),
+    );
+    github_pr_value_row(&mut t, side, "Reviewers", "mvidal");
     github_pr_value_row(&mut t, side, "Labels", "design, themes");
     github_pr_value_row(&mut t, side, "Milestone", "0.7");
 
     // Commits: a heading per day, then a row per commit.
     let commits = t.id(tabs, "commits", ViewNodeKind::Column);
-    t.add(commits, vlabel("Mar 3, 2026"));
+    t.add(commits, vlabel("2026-03-03"));
     for (status, tone, message, author, sha) in [
         (
             "Passed",
@@ -4312,7 +4343,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         "checks-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
-            resizable: true,
+            resizable: false,
         }),
     );
     let cmain = t.add(csplit, ViewNodeKind::Column);
@@ -4370,8 +4401,9 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     // Files: the tree beside one diff per file.
+    let files_column = t.id(tabs, "files-column", ViewNodeKind::Column);
     let files = t.id(
-        tabs,
+        files_column,
         "files",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
@@ -4386,7 +4418,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         expanded: false,
         selected,
         checked: Some(viewed),
-        note: Some("+12 -3".to_owned()),
+        note: Some("+12 \u{2212}3".to_owned()),
     };
     t.id(
         files,
@@ -4438,27 +4470,15 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     if files_tab {
-        // The diff view control, drawn at the right end of the tab row.
-        t.id(
-            tabs,
-            "diff-mode",
-            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-                label: "Diff view".into(),
-                options: vec![
-                    client_plugin_view::Choice {
-                        value: "unified".into(),
-                        label: "Unified".into(),
-                    },
-                    client_plugin_view::Choice {
-                        value: "split".into(),
-                        label: "Split".into(),
-                    },
-                ],
-                value: Some(if split_diff { "split" } else { "unified" }.into()),
-            }),
-        );
+        github_diff_mode(&mut t, tabs, split_diff);
     }
-    t.arc_with_header(github_pr_window_header())
+    // The window's Merge is off while the banner says why.
+    let mut header = github_pr_window_header();
+    for item in header.menu.iter_mut().filter(|item| item.id == "merge") {
+        item.disabled = true;
+        item.note = Some("Not ready to merge".into());
+    }
+    t.arc_with_header(header)
 }
 
 /// The window's Files tab (tab 3).

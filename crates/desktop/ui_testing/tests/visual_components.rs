@@ -2117,46 +2117,6 @@ fn confirm_write_plugin_command() {
     }
 }
 
-/// A plugin view popped out into a window of its own, at that window's
-/// size: the panel's header as the window's title bar (the plugin's tag and
-/// the workspace, clear of the window's buttons), the view, the footer.
-#[test]
-fn plugin_window() {
-    use gpui::AppContext as _;
-    for v in Variant::defaults("plugin_window") {
-        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(
-            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
-            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
-            move |_, app| {
-                app.new(|cx| {
-                    let mut panel = components::PluginPanel::new(
-                        "pull-request".into(),
-                        "GitHub".into(),
-                        "Parla Light and Parla Dark as defaults".into(),
-                        cx,
-                    );
-                    panel.set_tree(scenario::plugin_window_tree(), cx);
-                    panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
-                        url.starts_with("https://github.com/")
-                    }));
-                    panel.ui().select_tab("tabs", 2);
-                    panel.set_window_chrome(
-                        Some(components::plugin_panel::WindowChrome {
-                            workspace: "Example Workspace".into(),
-                            lights: true,
-                        }),
-                        cx,
-                    );
-                    panel
-                })
-            },
-        );
-        let img = h.capture(w.into()).unwrap();
-        assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
-    }
-}
-
 /// A plugin's window (API 0.2) at `width`: the pull-request Files tab with
 /// the header actions and, when `menu`, the More menu open. Window chrome
 /// and traffic lights as a window a plugin opened.
