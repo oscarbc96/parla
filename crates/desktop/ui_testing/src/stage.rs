@@ -354,6 +354,13 @@ impl WorkspaceAdder for ExampleAdder {
     }
 }
 
+/// The timeline and composer of a split window's second pane, and what they show.
+type SecondPane = (
+    Entity<Timeline<ScenarioSession>>,
+    Entity<Composer<ScenarioSession>>,
+    ConversationId,
+);
+
 // One short-lived stage per scenario: boxing the workspace variant buys nothing.
 #[allow(clippy::large_enum_variant)]
 enum Body {
@@ -369,11 +376,7 @@ enum Body {
         composer: Entity<Composer<ScenarioSession>>,
         thread: Option<Entity<ThreadPanel<ScenarioSession>>>,
         /// The second pane of a split window, drawn right of the first.
-        split: Option<(
-            Entity<Timeline<ScenarioSession>>,
-            Entity<Composer<ScenarioSession>>,
-            ConversationId,
-        )>,
+        split: Option<SecondPane>,
         scheduled: Option<Entity<components::ScheduledView<ScenarioSession>>>,
         reminders: Option<Entity<components::RemindersView<ScenarioSession>>>,
         drafts: Option<Entity<components::DraftsView<ScenarioSession>>>,
