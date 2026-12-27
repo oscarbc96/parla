@@ -165,11 +165,14 @@ describe("hk globs", () => {
     expect(stepGlob("recon_check")).toContain("docs/providers/");
     expect(stepGlob("visual_baselines")).toContain("crates/desktop/ui_testing/baselines/**");
   });
-  test("the baseline size step sees PNGs", () => {
+  test("the image steps see PNGs", () => {
     // hk drops binary files unless a step allows them, so without this a change
-    // that only touches baselines skips the size limits.
-    const step = hk.slice(hk.indexOf('["visual_baselines"]'), hk.indexOf('["taplo"]'));
-    expect(step).toContain("allow_binary = true");
+    // that only touches PNGs skips the size and freshness checks.
+    for (const name of ["site_shots", "visual_baselines"]) {
+      const from = hk.indexOf(`["${name}"]`);
+      const step = hk.slice(from, hk.indexOf("\n  }", from));
+      expect(step, name).toContain("allow_binary = true");
+    }
   });
   test("pre-push goes through the change mapping, not a blanket test run", () => {
     const pre = hk.slice(hk.indexOf('["pre-push"]'), hk.indexOf('["check"]'));
