@@ -1708,7 +1708,7 @@ fn a_press_on_the_call_bar_keeps_the_composer_focus(cx: &mut TestAppContext) {
     }
 
     // A button still works, and takes the focus.
-    click(cx, "call-bar-camera");
+    click(cx, "call-bar-camera-toggle");
     assert_eq!(rig.port.cameras.borrow().len(), 1);
     assert!(!cx.update(|window, _| handle.is_focused(window)));
 }
