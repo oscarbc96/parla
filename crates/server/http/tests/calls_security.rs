@@ -391,6 +391,87 @@ async fn a_removal_between_the_check_and_the_session_still_removes() {
     assert_eq!(r.room_members(ORG, ROOM), vec!["u_bob".to_owned()]);
 }
 
+/// The signalling side's answers, in turn; the last one stays.
+struct RoleAnswers {
+    answers: Vec<MediaRights>,
+    asked: AtomicUsize,
+}
+
+impl MediaSink for RoleAnswers {
+    fn media_left(&self, _: &str, _: &str, _: &str) {}
+    fn media_empty(&self, _: &str, _: &str) {}
+    fn is_participant<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+    fn rights<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        let n = self.asked.fetch_add(1, Ordering::SeqCst);
+        let now = self.answers[n.min(self.answers.len() - 1)];
+        Box::pin(async move { Some(now) })
+    }
+}
+
+/// A connection that sends one packet and goes away.
+struct OnePacketWire(Option<Vec<u8>>);
+
+impl Wire for OnePacketWire {
+    async fn recv(&mut self) -> Option<Inbound> {
+        self.0.take().map(|p| Inbound::Packet(p.into()))
+    }
+    async fn send(&mut self, _: bytes::Bytes) -> bool {
+        true
+    }
+    async fn close(&mut self, _: u16) {}
+}
+
+/// A role changed between the check and the session start, when the change
+/// finds no session to reach, still decides what the session may send.
+#[tokio::test]
+async fn a_role_change_between_the_check_and_the_session_still_counts() {
+    use parla_server_ext::MediaServer as _;
+    let stage = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let audience = MediaRights {
+        publish: false,
+        screen: false,
+        audience: true,
+    };
+    for (before, after) in [(stage, audience), (audience, stage)] {
+        let (r, _) = relay_with(|_| {});
+        let sink = Arc::new(RoleAnswers {
+            answers: vec![before, after],
+            asked: AtomicUsize::new(0),
+        });
+        r.attach(sink.clone());
+        let mut b = open_ok(&r, "u_bob");
+        queued(&mut b);
+        let mut req = request(ORG, ROOM, "u_alice", "dev_a");
+        req.rights = before;
+        let t = r.issue(&req).unwrap().0;
+        let wire = OnePacketWire(Some(media(MediaType::AUDIO, b"hello")));
+        let served = tokio::time::timeout(
+            Duration::from_secs(5),
+            serve(&r, None, ROOM, wire, Some(t), None),
+        )
+        .await;
+        assert!(served.is_ok(), "the role settles");
+        let got = queued(&mut b);
+        let heard = got.iter().filter(|w| is_media(w)).count();
+        assert_eq!(heard, usize::from(!after.audience), "{after:?}");
+        assert_eq!(
+            stage_events(&got).last(),
+            Some(&("u_alice".to_owned(), !after.audience))
+        );
+        // Asked when the ticket is spent, after the session opened, and once
+        // more because the role had changed; never for a packet.
+        assert_eq!(sink.asked.load(Ordering::SeqCst), 3);
+    }
+}
+
 // ------------------------------------------------------ the whole server
 
 struct Certs {
