@@ -1600,6 +1600,49 @@ fn a_role_the_socket_missed_comes_with_the_next_join(cx: &mut TestAppContext) {
     assert_eq!(rig.port.roles.borrow().len(), 1);
 }
 
+/// What the provider says after the event socket came back: the role it read
+/// from the call, with nobody named as having given it.
+fn role_read_again(rig: &Rig, cx: &mut VisualTestContext, role: domain::CallRole) {
+    rig.fake.push_call_signal(domain::CallSignal::Role {
+        user: "u1".into(),
+        role,
+        by: None,
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_demotion_missed_by_the_event_socket_stops_the_microphone_and_camera(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    click(cx, "call-bar-camera-toggle");
+    assert_eq!(media(&rig, cx), (true, true));
+    // The media link never went down: no new join, the call goes on.
+    role_read_again(&rig, cx, domain::CallRole::Attendee);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Attendee]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(cx.debug_bounds("call-bar-role").is_some());
+}
+
+#[gpui::test]
+fn a_promotion_missed_by_the_event_socket_shows_the_buttons_off(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    role_read_again(&rig, cx, domain::CallRole::Panelist);
+    assert_eq!(*rig.port.roles.borrow(), [domain::CallRole::Panelist]);
+    assert_eq!(media(&rig, cx), (false, false));
+    assert!(cx.debug_bounds("call-bar-mute").is_some());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_some());
+}
+
+#[gpui::test]
+fn the_same_role_read_again_leaves_the_microphone_on(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    role_read_again(&rig, cx, domain::CallRole::Host);
+    assert!(rig.port.roles.borrow().is_empty());
+    assert_eq!(media(&rig, cx), (true, false));
+}
+
 #[gpui::test]
 fn the_webinars_signals_are_dropped_with_the_call(cx: &mut TestAppContext) {
     let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);

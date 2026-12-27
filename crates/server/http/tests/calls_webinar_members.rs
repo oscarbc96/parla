@@ -360,6 +360,16 @@ async fn give_role(host: &Member, member: &mut Member, role: &str) {
         .expect(204);
     let f = frame(&mut member.who.events, "call_role").await;
     assert_eq!(f["role"], role);
+    // A client whose event socket missed that frame reads the role from the call.
+    let v: Value = member
+        .who
+        .client
+        .wget(&member.path(""))
+        .await
+        .expect(200)
+        .json();
+    let on_stage = v["webinar"]["roles"][member.user()].as_str();
+    assert_eq!(on_stage.unwrap_or("attendee"), role);
 }
 
 /// The attendee sends well sealed audio anyway: the relay counts it as refused, and the
