@@ -251,9 +251,5 @@ fn shared_screen() -> Option<VideoFrame> {
     for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    Some(VideoFrame {
-        width,
-        height,
-        bgra,
-    })
+    Some(VideoFrame::bgra(width, height, bgra))
 }

@@ -1795,6 +1795,10 @@ impl Render for Stage {
                 }
                 let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
+                let header_height = session.read(cx).state().conversations.get(open).map_or(
+                    components::header::TOTAL_HEIGHT,
+                    components::header::total_height,
+                );
                 // The app tells the pill its header row's width too.
                 let pane_w =
                     window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
@@ -1997,10 +2001,7 @@ impl Render for Stage {
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()
-                                            .top(
-                                                components::header::TOTAL_HEIGHT
-                                                    + themes::metrics::SPACE_2,
-                                            )
+                                            .top(header_height + themes::metrics::SPACE_2)
                                             .right(px(12.0))
                                             .child(p)
                                             .into_any_element()
@@ -2608,7 +2609,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 /// pattern (a tile whose id starts with `pending:` has none yet).
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
-    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    images: std::collections::HashMap<gpui::SharedString, components::VideoPicture>,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
 }
@@ -2637,7 +2638,7 @@ impl StageVideo {
                     bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
                 }
             }
-            if let Some(img) = components::frame_image(w, h, bgra) {
+            if let Some(img) = components::VideoPicture::bgra(w, h, bgra) {
                 images.insert(t.id.clone(), img);
             }
         }

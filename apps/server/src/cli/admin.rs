@@ -354,8 +354,9 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
         .ok_or("encryption.master_key is not set")?;
     let (_lock, st) = open(cfg)?;
     let org = st.get_org().map_err(err)?;
-    let provider = MasterKeyProvider::open(
-        cfg.data_dir.join("org.db"),
+    let provider = MasterKeyProvider::open_configured(
+        &cfg.storage,
+        &cfg.data_dir,
         master,
         cfg.encryption.previous_master_keys.clone(),
     )?;

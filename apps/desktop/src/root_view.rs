@@ -215,7 +215,7 @@ pub fn error_strip(
         .py(themes::metrics::SPACE_5)
         .bg(soft)
         .text_color(colors.text)
-        .text_size(themes::metrics::FONT_SIZE_MD)
+        .text_size(themes::metrics::font_size_md())
         .child(
             div()
                 .flex_1()
@@ -225,7 +225,7 @@ pub fn error_strip(
                 .gap_x(themes::metrics::SPACE_2)
                 .child(
                     div()
-                        .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(themes::metrics::font_weight_bold())
                         .child(title),
                 )
                 .children(rest),
@@ -6722,7 +6722,7 @@ impl RootView {
                             .py(themes::metrics::SPACE_5)
                             .bg(parla_tokens(cx.theme()).warning_soft)
                             .text_color(colors.text)
-                            .text_size(themes::metrics::FONT_SIZE_MD)
+                            .text_size(themes::metrics::font_size_md())
                             .child(t!(cx, "shell-still-connecting").to_string()),
                     );
                 }

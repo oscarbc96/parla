@@ -563,6 +563,11 @@ pub(crate) fn until_next_second(cx: &App) -> Duration {
     Duration::from_millis(1000 - into + 10)
 }
 
+/// The height of a device picker's row, which grows with its text.
+pub(crate) fn device_row_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_MENU_ROW, &[metrics::font_size_sm()])
+}
+
 /// A row of a device picker: the device's name and a check when it is the
 /// choice. The caller makes it a tab stop and gives it its press.
 pub(crate) fn device_row(
@@ -579,10 +584,10 @@ pub(crate) fn device_row(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_MENU_ROW)
+        .h(device_row_height())
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .cursor_pointer()
         .hover(move |h| h.bg(colors.element_hover))
@@ -654,8 +659,8 @@ pub fn call_title_strip(
         .items_center()
         .w_full()
         .h(metrics::LAYOUT_MAC_TOP_INSET)
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text);
     let text = div().min_w_0().truncate().child(title);
     match tools {
@@ -1153,8 +1158,8 @@ impl CallBar {
                 .px(metrics::SPACE_4)
                 .pt(metrics::SPACE_3)
                 .pb(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -1301,9 +1306,12 @@ impl CallBar {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::LAYOUT_CALL_BUTTON)
+                .size(metrics::text_rows(
+                    metrics::LAYOUT_CALL_BUTTON,
+                    &[metrics::font_size_2xl()],
+                ))
                 .rounded(metrics::RADIUS_MD)
-                .text_size(metrics::FONT_SIZE_2XL)
+                .text_size(metrics::font_size_2xl())
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
                 .focus_visible(focus_style(&colors))
@@ -1534,14 +1542,14 @@ impl Render for CallBar {
                 div()
                     .debug_selector(move || id.to_string())
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(error)
                     .child(text.clone())
             }
             None => div()
                 .debug_selector(|| "call-bar-status".to_string())
                 .truncate()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_muted)
                 .font_features(tabular)
                 .child(status.clone()),
@@ -1567,7 +1575,7 @@ impl Render for CallBar {
                 d.child(
                     div()
                         .truncate()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(metrics::font_weight_bold())
                         .text_color(tokens.sidebar_text_strong)
                         .child(v.title.clone()),
                 )
@@ -1652,8 +1660,8 @@ impl Render for CallBar {
                         })
                         .bg(tokens.sidebar_active)
                         .text_color(tokens.sidebar_text_strong)
-                        .text_size(metrics::FONT_SIZE_3XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_3xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(a.initials.clone())
                         .children(muted),
                 );
@@ -1662,7 +1670,7 @@ impl Render for CallBar {
                 stack = stack.child(
                     div()
                         .ml(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.sidebar_muted)
                         .child(t!(l, "call-bar-more", count = v.more).into_owned()),
                 );
@@ -1687,7 +1695,7 @@ impl Render for CallBar {
             .gap(metrics::SPACE_5)
             .min_w_0()
             .overflow_hidden()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(tokens.sidebar_muted);
         let mut has_hints = false;
         if let Some(on) = v.camera_on {
@@ -1922,8 +1930,8 @@ impl Render for CallBar {
                     .h(control)
                     .px(metrics::SPACE_5)
                     .rounded(radius)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .bg(tokens.sidebar_hover)
                     .when(enabled, |d| {
                         d.text_color(tokens.sidebar_text_strong)
@@ -1961,7 +1969,7 @@ impl Render for CallBar {
                         metrics::SPACE_5
                     })
                     .rounded(radius)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -1983,7 +1991,7 @@ impl Render for CallBar {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(tokens.sidebar_text)
             .bg(tokens.sidebar_background);
         if in_window {
@@ -1999,7 +2007,7 @@ impl Render for CallBar {
                     .gap(metrics::SPACE_5)
                     .min_w_0()
                     .overflow_hidden()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .children(self.shortcuts.iter().map(|s| {
                         let selector = s.kind.selector();
@@ -2033,7 +2041,7 @@ impl Render for CallBar {
                     .px(metrics::SPACE_5)
                     .h(metrics::LAYOUT_CALL_PENDING_HEIGHT)
                     .overflow_x_scroll()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .bg(tokens.sidebar_background)
                     .children(self.pending_rows.iter().enumerate().map(|(i, p)| {
@@ -2048,7 +2056,7 @@ impl Render for CallBar {
                             .child(
                                 div()
                                     .flex_none()
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(metrics::font_weight_semibold())
                                     .text_color(tokens.sidebar_text_strong)
                                     .child(p.name.clone()),
                             )
@@ -2122,7 +2130,7 @@ impl Render for CallBar {
                     .pb(metrics::SPACE_4)
                     .rounded_b(metrics::RADIUS_LG)
                     .bg(tokens.sidebar_background)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(if n.failed {
                         guest_link_failure_color(&tokens, error_colour)
                     } else {
@@ -2144,7 +2152,7 @@ impl Render for CallBar {
                 .pb(metrics::SPACE_4)
                 .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
                 .bg(tokens.sidebar_background)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_text)
                 .child(div().min_w_0().child(n.text.clone()))
                 .children(n.close.clone().map(|label| {
@@ -2156,7 +2164,7 @@ impl Render for CallBar {
                         .flex_none()
                         .px(metrics::SPACE_3)
                         .rounded(metrics::RADIUS_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                         .text_color(tokens.sidebar_text_strong)
                         .cursor_pointer()
                         .tab_stop(true)

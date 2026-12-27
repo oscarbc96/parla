@@ -260,6 +260,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
             post = { main.post(it) },
             background = data.signInThread,
             webRun = if (webSupported) ({ WebSignInHost(getApplication<Application>()) { main.post(it) } }) else null,
+            onRefreshed = { home.refreshed(it) },
         )
         controller = created
         controllerProvider = providerId
