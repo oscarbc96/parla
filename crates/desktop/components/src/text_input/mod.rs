@@ -1627,14 +1627,15 @@ mod extract_tests {
     }
 
     /// Types `text`, then `filter` over `over`, extracts the filter and undoes
-    /// once. Returns the text after the extraction and after the undo.
+    /// once and redoes. Returns the text after the extraction, after the undo
+    /// and after the redo.
     fn extracted(
         cx: &mut TestAppContext,
         text: &str,
         over: Range<usize>,
         filter: &str,
         paste: bool,
-    ) -> (String, String) {
+    ) -> (String, String, String) {
         cx.update(|cx| {
             themes::init_default(cx);
             crate::init(cx);
@@ -1651,14 +1652,18 @@ mod extract_tests {
         i.update(vcx, |t, cx| t.extract(at..at + filter.len(), cx));
         let now = i.read_with(vcx, |t, _| t.text().to_string());
         i.update(vcx, |t, cx| t.undo(cx));
-        (now, i.read_with(vcx, |t, _| t.text().to_string()))
+        let undone = i.read_with(vcx, |t, _| t.text().to_string());
+        i.update(vcx, |t, cx| t.redo(cx));
+        (now, undone, i.read_with(vcx, |t, _| t.text().to_string()))
     }
 
     fn keeps(cx: &mut TestAppContext, text: &str, at: usize, filter: &str) {
         for paste in [false, true] {
-            let (now, undone) = extracted(cx, text, at..at, filter, paste);
+            let (now, undone, redone) = extracted(cx, text, at..at, filter, paste);
             assert_eq!(now, text, "extracted, paste {paste}");
-            assert_eq!(undone, text, "undone, paste {paste}");
+            // The undo takes back the typing of `text`, which the redo returns whole.
+            assert_eq!(undone, "", "undone, paste {paste}");
+            assert_eq!(redone, text, "redone, paste {paste}");
         }
     }
 
@@ -1689,7 +1694,7 @@ mod extract_tests {
 
     #[gpui::test]
     fn a_filter_over_the_whole_text(cx: &mut TestAppContext) {
-        let (now, undone) = extracted(cx, "important", 0..9, "in:#x ", false);
+        let (now, undone, _) = extracted(cx, "important", 0..9, "in:#x ", false);
         assert_eq!(now, "");
         assert_eq!(undone, "important");
     }
