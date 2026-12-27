@@ -1957,7 +1957,7 @@ pub async fn signup_post(
     };
     let ip = addr.ip;
     let made = st
-        .commit(&org, move |s| {
+        .commit_as(&org, super::auth::from(ip), move |s| {
             let ws = s
                 .list_workspaces()?
                 .into_iter()

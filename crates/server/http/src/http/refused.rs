@@ -19,7 +19,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use futures_util::StreamExt;
 use futures_util::stream::poll_fn;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::extract::Caller;
@@ -126,6 +126,8 @@ enum Kind {
     NewConversation,
     Conversation,
     ConversationDeletion,
+    /// A built-in command; only `rename` and `archive` record something.
+    Command,
     NewInvite,
     /// The action it records and the kind of the thing it makes.
     New(&'static str, &'static str),
@@ -181,6 +183,7 @@ impl Kind {
             ("POST", "/conversations") => Self::NewConversation,
             ("PATCH", "/conversations/{c}") => Self::Conversation,
             ("DELETE", "/conversations/{c}") => Self::ConversationDeletion,
+            ("POST", "/commands/{name}/invoke") => Self::Command,
             ("POST", "/admin/invites") => Self::NewInvite,
             ("DELETE", "/admin/invites/{id}") => Self::Thing("invite.revoked", "invite"),
             ("POST", "/admin/invites/{id}/resend") => Self::Thing("invite.resent", "invite"),
@@ -204,6 +207,7 @@ impl Kind {
                 | Self::OrgSettings
                 | Self::NewConversation
                 | Self::Conversation
+                | Self::Command
                 | Self::NewInvite
         )
     }
@@ -211,6 +215,7 @@ impl Kind {
     /// What was asked for; nothing when the body does not say. It keeps ids,
     /// role names, setting names and digests, nothing else the caller sent.
     fn requests(self, param: impl Fn(&str) -> String, body: &Value) -> Vec<AdminRequest> {
+        let command = param("name").to_lowercase();
         let param = |key: &str| known(&param(key));
         let text = |key: &str| body[key].as_str().map(known);
         let asked = || AskedSettings::of(body);
@@ -289,6 +294,14 @@ impl Kind {
                 conversation: param("c"),
                 asked: matches!(self, Self::Conversation).then(|| AskedConversation::of(body)),
             }],
+            Self::Command => asked_by_command(&command, body["text"].as_str().unwrap_or_default())
+                .map(|change| AdminRequest::Conversation {
+                    ws,
+                    conversation: text("conversation").unwrap_or_else(|| known("")),
+                    asked: Some(AskedConversation::of(&change)),
+                })
+                .into_iter()
+                .collect(),
             Self::NewConversation => word("kind", "channel", &["channel", "private"])
                 .map(|k| new("conversation.created", "conversation", Some(("kind", k))))
                 .map(AdminRequest::Thing)
@@ -302,6 +315,16 @@ impl Kind {
             Self::New(action, kind) => vec![AdminRequest::Thing(new(action, kind, None))],
             Self::Thing(action, kind) => vec![AdminRequest::Thing(thing(action, kind))],
         }
+    }
+}
+
+/// The change of a conversation the built-in command `name` asks for, as the
+/// body of the request for it; `None` for one that records nothing.
+fn asked_by_command(name: &str, text: &str) -> Option<Value> {
+    match name {
+        "rename" => Some(json!({ "name": text.trim().trim_start_matches('#') })),
+        "archive" => Some(json!({ "is_archived": true })),
+        _ => None,
     }
 }
 
