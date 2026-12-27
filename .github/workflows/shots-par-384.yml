@@ -1,0 +1,48 @@
+name: shots-par-384
+on:
+  push:
+    branches: [shots/par-384]
+permissions: {}
+env:
+  MISE_DISABLE_TOOLS: cargo:cargo-packager
+jobs:
+  shots:
+    name: shots-${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, sha: ab7d848050d08abb30e94daf61b5b0dbfd72c7fb }
+          - { name: after, sha: a58ff08460e93ffa3a551ef6e4f4f69958f9fed4 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the code to shoot, with this branch's shot script
+        run: |
+          git checkout -q "$(git rev-parse ${{ matrix.sha }})"
+          git checkout -q "$GITHUB_SHA" -- scripts/web-shots.ts
+      - uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-build
+          rust-cache-web-call: "true"
+          rust-cache-plugins: "false"
+          rust-cache-save: "false"
+      - name: Build the browser app
+        run: mise run web:build
+      - name: Build the fixture server
+        working-directory: apps/server
+        run: mise exec -- cargo build -p parla_server
+      - name: Screenshots
+        run: CHROME="$(command -v google-chrome)" mise exec -- bun scripts/web-shots.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: target/web-shots/*.png

@@ -94,6 +94,9 @@ const proc = Bun.spawn(
     "--remote-debugging-port=0",
     "--user-data-dir=" + join(out, "profile"),
     "--enable-unsafe-webgpu",
+    "--enable-unsafe-swiftshader",
+    "--use-angle=swiftshader",
+    "--no-sandbox",
     // The page and the fixture server are both loopback: Chrome would block the event socket.
     "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests",
     "--window-size=1280,800",
@@ -339,12 +342,30 @@ async function startFixture(): Promise<{ fixture: Fixture; stop: () => Promise<v
     const list = await call(token, `/v1/workspaces/${workspace}/conversations`);
     const general = (list.items as any[]).find((c) => c.name === "general")?.id as string;
     if (!general) throw new Error("the demo workspace has no general channel");
-    for (const m of fixtureMessages) {
+    const bobId: string = (await call(DEV_TOKENS.bob, "/v1/session")).user.id;
+    const random = (list.items as any[]).find((c) => c.name === "random")?.id as string;
+    const t = (text: string, style?: object) => ({ type: "text", text, ...(style ? { style } : {}) });
+    const rich = [
+      [
+        { type: "paragraph", inlines: [t("Release is "), t("ready", { bold: true }), t(", "), t("not urgent", { italic: true }), t(", run "), t("mise run build", { code: true }), t(" first. "), { type: "user", id: bobId }, t(" see "), { type: "conversation", id: random }, t(" and "), { type: "link", url: "https://example.org/notes", inlines: [t("the notes")] }] },
+        { type: "list", style: "bullet", items: [{ inlines: [t("keep them short")] }, { inlines: [t("say what to try")] }] },
+      ],
+      [
+        { type: "quote", blocks: [{ type: "paragraph", inlines: [t("The build is green again.")] }] },
+        { type: "code", language: "sh", text: "git pull\nmise run test" },
+        { type: "card", title: "Release notes", url: "https://example.org/notes", description: "What changed and what to try.", site: "example.org" },
+      ],
+    ];
+    const post = (as: string, blocks: unknown[]) =>
+      call(as, `/v1/workspaces/${workspace}/conversations/${general}/messages`, { method: "POST", body: JSON.stringify({ content: { blocks } }) });
+    for (const m of fixtureMessages.slice(0, 1)) {
       await call(DEV_TOKENS[m.as], `/v1/workspaces/${workspace}/conversations/${general}/messages`, {
         method: "POST",
         body: JSON.stringify({ text: m.text }),
       });
     }
+    await post(DEV_TOKENS.alice, rich[0]!);
+    await post(DEV_TOKENS.bob, rich[1]!);
     const entries = storageEntries({ address: origin, session, token });
     return { fixture: { origin, token, workspace, general, entries }, stop };
   } catch (e) {
