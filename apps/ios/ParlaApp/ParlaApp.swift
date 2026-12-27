@@ -258,7 +258,7 @@ struct RootView: View {
         switch start {
         case .service: [.service]
         case .signIn(let id): [.service, .signIn(id)]
-        case .picker, .sidebar, .channel, .thread, .profile: []  // set once the core is up, see `start()`
+        case .picker, .sidebar, .channel, .thread, .profile, .appearance: []  // set once the core is up, see `start()`
         case nil: []
         }
     }
@@ -442,7 +442,8 @@ struct RootView: View {
                     case .session(let model):
                         SidebarScreen(
                             strings: strings, model: model, signInAgain: { path = [.service] },
-                            onOpen: { open($0, in: model) }, appearance: appearance)
+                            onOpen: { open($0, in: model) }, appearance: appearance,
+                            startsOnAppearance: StartRoute.parse(ProcessInfo.processInfo.arguments) == .appearance)
                     case .conversation(let session, let conversation):
                         ConversationScreen(
                             strings: strings, model: conversation,
@@ -508,7 +509,8 @@ struct RootView: View {
                 if StartRoute.parse(ProcessInfo.processInfo.arguments) == .picker {
                     path = [.pick(PickerFixture.model(strings: Strings(core: opened)))]
                 }
-                if StartRoute.parse(ProcessInfo.processInfo.arguments) == .sidebar {
+                let route = StartRoute.parse(ProcessInfo.processInfo.arguments)
+                if route == .sidebar || route == .appearance {
                     if let (demo, entry) = try? SidebarFixture.environment(core: opened) {
                         sessions = demo
                         path = [.session(demo.model(for: entry))]

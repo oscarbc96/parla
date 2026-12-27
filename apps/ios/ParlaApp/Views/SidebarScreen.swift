@@ -24,6 +24,8 @@ struct SidebarScreen: View {
     var onOpen: (SidebarRowView) -> Void = { _ in }
     /// The themes, offered from this screen's header; none in previews and tests.
     var appearance: AppearanceModel? = nil
+    /// Opens with the Appearance sheet up (the `appearance` screenshot route).
+    var startsOnAppearance = false
     @State private var choosingTheme = false
     /// Redraws this screen, alive under the Appearance sheet, when a theme is picked.
     @ObservedObject private var theme = ThemeStore.shared
@@ -63,6 +65,7 @@ struct SidebarScreen: View {
                 }
             }
         }
+        .onAppear { if startsOnAppearance { choosingTheme = true } }
         .sheet(isPresented: $choosingTheme) {
             if let appearance {
                 AppearanceScreen(strings: strings, model: appearance)

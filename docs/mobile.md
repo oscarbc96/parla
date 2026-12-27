@@ -1213,7 +1213,8 @@ encrypted store and the sidebar snapshot come later.
   under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
   bindings are generated from the same library the app links, so a library
   without the feature has no such function and nothing refers to it. Android
-  can enable the feature the same way for its debug build.
+  does the same: `mise run mobile:android` enables it for every profile but
+  `mobile-release`, and only `src/debug` calls it (`demoWorkspaces`).
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
@@ -1263,6 +1264,9 @@ mise run mobile:android-release  # release APK and AAB (signed with keystore env
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
 
+`mobile:ios-screenshots` and `mobile:android-screenshots` fill
+`target/mobile/shots/<platform>/` (see Screenshots below).
+
 `mobile:check` is the quick loop while adding API. It is the only task the
 `bindings` CI job runs, and it fails before a slow runner starts if the bridge
 or either generator regresses.
@@ -1288,6 +1292,34 @@ The app workflows are path-scoped and independent:
 Every tool comes from mise (Java, Gradle, XcodeGen, the Android command-line
 tools and Rust); no `actions/setup-*` is involved. A change to `apps/ios` never
 builds Android, and vice versa.
+
+## Screenshots
+
+`.github/workflows/mobile-screenshots.yml` renders the main screens of both apps,
+in light and dark, from the demo workspace (the domain's fake provider; no
+account, no secret). It runs only when started by hand:
+
+```sh
+gh workflow run mobile-screenshots.yml --ref <branch>                 # both apps
+gh workflow run mobile-screenshots.yml --ref <branch> -f platform=android
+gh run download <run-id> -D target/mobile/shots                       # the artifacts
+```
+
+`--ref` is the branch to render; it needs the workflow and its tasks, so merge
+`main` into an older branch first. For before and after pictures, run it on
+`main` and on the branch.
+
+The artifacts are `mobile-screenshots-ios` and `mobile-screenshots-android`,
+kept 7 days, one `<screen>-<light|dark>.png` each: `welcome`, `service`,
+`signin` (the Parla server form), `sidebar`, `channel`, `thread`, `profile`,
+`appearance` and, on iOS only, `picker`. The tasks are
+`mise run mobile:ios-screenshots` (simulator) and
+`mise run mobile:android-screenshots` (emulator, Linux with KVM).
+
+Both reach a screen with a debug-only start route: `-ParlaStartRoute <route>`
+on iOS (`StartRoute.swift`), `--es ParlaStartRoute <route>` on Android
+(`StartRoute.kt`, read only by the debug source set). The Android debug core has
+the `fixture` feature, like the iOS one; the store builds have neither.
 
 ## Releases
 

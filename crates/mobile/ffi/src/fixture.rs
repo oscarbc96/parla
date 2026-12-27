@@ -1,5 +1,5 @@
 //! A demo workspace for the debug apps' screenshots (`-ParlaStartRoute
-//! sidebar`). It is the domain's fake provider with synthetic people and
+//! sidebar` on iOS, the same extra on Android). It is the domain's fake provider with synthetic people and
 //! channels behind the real `Workspaces`, so opening, the first sync, the
 //! sidebar and selecting all run the code the apps ship. Compiled only with
 //! the `fixture` feature, which the release builds never enable.
