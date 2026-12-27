@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::{Connection, OptionalExtension, params};
+use parla_server_ext::Actor;
 use protocol::{
     ConversationKind, CreateConversation, Member, Policies, WebhookAuthor, WorkspaceInfo,
 };
@@ -463,6 +464,7 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
         return Err(bad("the body must be an object"));
     };
     let events_before = tx.events.len();
+    let view_before = settings(tx.conn, ws, actor)?;
     // Name and profile fields keep their own rules.
     let name = match obj.get("name") {
         None => None,
@@ -741,7 +743,9 @@ pub(crate) fn patch_settings(tx: &mut Tx, ws: &str, actor: &str, patch: &Value) 
     if before != after {
         tx.emit(ws, None, Audience::Workspace, "policies_changed", json!({}))?;
     }
-    settings(tx.conn, ws, actor)
+    let view = settings(tx.conn, ws, actor)?;
+    tx.record_settings(actor, Some(ws), &view_before, &view)?;
+    Ok(view)
 }
 
 // ---------------------------------------------------------------- primary owner and roles
@@ -899,6 +903,7 @@ pub(crate) fn change_member(
              WHERE workspace = ?1 AND user = ?2",
             params![ws, target, new_role],
         )?;
+        record_role(tx, ws, actor, target, &target_role, new_role)?;
         if new_role == "guest" {
             // A guest manages nothing.
             let managed: Vec<(String, String)> = {
@@ -916,6 +921,7 @@ pub(crate) fn change_member(
                     params![conv, target],
                 )?;
                 super::convs::changed_conversation(tx, ws, &conv, &kind)?;
+                super::convs::record_role(tx, ws, actor, &conv, target, "manager", "member")?;
             }
         }
     }
@@ -1042,6 +1048,24 @@ pub(crate) fn change_member(
     ops::member(tx.conn, ws, target)?.ok_or_else(|| StoreError::NotFound("member".into()))
 }
 
+/// The record of a member whose workspace role changed.
+fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "member.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("old_role", old), ("new_role", new)],
+    )
+}
+
 pub(crate) fn transfer_ownership(tx: &mut Tx, ws: &str, actor: &str, target: &str) -> Result<()> {
     let role = ops::require_ws_member(tx.conn, ws, actor)?;
     if role != "owner" || primary_owner(tx.conn, ws)?.as_deref() != Some(actor) {
@@ -1065,7 +1089,16 @@ pub(crate) fn transfer_ownership(tx: &mut Tx, ws: &str, actor: &str, target: &st
     )?;
     changed_member(tx, ws, target, true)?;
     changed_member(tx, ws, actor, false)?;
-    Ok(())
+    if trole != "owner" {
+        record_role(tx, ws, actor, target, &trole, "owner")?;
+    }
+    tx.record_admin(
+        "workspace.ownership_transferred",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[],
+    )
 }
 
 /// Drops `target` from the workspace: conversations, user groups, membership.
@@ -1178,7 +1211,7 @@ pub(crate) fn remove_from_workspace(
     // Someone removed from their last workspace has no use for their
     // sessions and tokens: they end here, the account itself stays.
     super::account_controls::end_access_if_unplaced(tx, target, actor)?;
-    Ok(())
+    tx.record_admin("member.removed", actor, Some(ws), ("member", target), &[])
 }
 
 pub(crate) fn leave_workspace(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
@@ -1203,7 +1236,7 @@ pub(crate) fn leave_workspace(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
     drop_from_workspace(tx, ws, user)?;
     // Leaving the last workspace ends sessions and tokens like a removal.
     super::account_controls::end_access_if_unplaced(tx, user, user)?;
-    Ok(())
+    tx.record_admin("member.left", user, Some(ws), ("member", user), &[])
 }
 
 /// The job kind that ends a guest account at its end date.
@@ -1233,6 +1266,20 @@ pub(crate) fn arm_guest_expiry(tx: &mut Tx, ws: &str, user: &str, end: Option<u6
     Ok(())
 }
 
+/// Drops a guest whose end date has come, and records it as the server's own
+/// doing.
+fn expire_guest(tx: &mut Tx, ws: &str, user: &str) -> Result<()> {
+    drop_from_workspace(tx, ws, user)?;
+    tx.record(super::actions::only_ids(super::actions::admin_action(
+        "member.expired",
+        Actor::System,
+        Some(ws),
+        ("member", user),
+        &[],
+    )))?;
+    Ok(())
+}
+
 /// The job: removes the guest from the workspace when their end date has come
 /// (a stale job, for a person who was made a member or got a later date, does
 /// nothing).
@@ -1246,7 +1293,7 @@ pub(crate) fn fire_guest_expiry(tx: &mut Tx, ws: &str, user: &str) -> Result<boo
     if !due {
         return Ok(false);
     }
-    drop_from_workspace(tx, ws, user)?;
+    expire_guest(tx, ws, user)?;
     super::account_controls::end_access_if_unplaced(tx, user, "system")?;
     Ok(true)
 }
@@ -1262,7 +1309,7 @@ pub(crate) fn sweep_guests(tx: &mut Tx, ws: &str) -> Result<usize> {
             .collect::<std::result::Result<_, _>>()?
     };
     for id in &ids {
-        drop_from_workspace(tx, ws, id)?;
+        expire_guest(tx, ws, id)?;
         super::account_controls::end_access_if_unplaced(tx, id, "system")?;
     }
     Ok(ids.len())
@@ -1281,7 +1328,7 @@ pub(crate) fn sweep_guest_of(tx: &mut Tx, user: &str) -> Result<bool> {
             .collect::<std::result::Result<_, _>>()?
     };
     for ws in &spaces {
-        drop_from_workspace(tx, ws, user)?;
+        expire_guest(tx, ws, user)?;
     }
     super::account_controls::end_access_if_unplaced(tx, user, "system")
 }
@@ -1486,7 +1533,7 @@ pub(crate) fn is_org_owner(conn: &Connection, user: &str) -> Result<bool> {
         .is_some_and(|r| r == "owner"))
 }
 
-fn org_view(conn: &Connection) -> Result<Value> {
+pub(crate) fn org_view(conn: &Connection) -> Result<Value> {
     Ok(json!({
         "name": ops::org(conn)?.name,
         "members_create_workspaces": org_flag(conn, "members_create_workspaces"),
@@ -1762,6 +1809,7 @@ impl SqliteStorage {
                     "enrol a second factor yourself before requiring it".into(),
                 ));
             }
+            let before = org_view(t.conn)?;
             let mut v = org_settings_value(t.conn)?;
             if !v.is_object() {
                 v = json!({});
@@ -1796,7 +1844,9 @@ impl SqliteStorage {
             }
             t.conn
                 .execute("UPDATE org SET settings_json = ?1", [v.to_string()])?;
-            org_view(t.conn)
+            let view = org_view(t.conn)?;
+            t.record_settings(actor, None, &before, &view)?;
+            Ok(view)
         })
     }
 

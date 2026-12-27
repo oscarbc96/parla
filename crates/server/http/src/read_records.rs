@@ -17,7 +17,7 @@ use parla_server_ext::{ActionRecord, Actor, EventObserver, NewAction, OrgResolve
 
 use crate::config::ActionsConfig;
 use crate::ops::Ops;
-use crate::store::{Clock, Storage, known_origin, sql};
+use crate::store::{Clock, Storage, only_ids, sql};
 
 /// Records waiting to be written; more are dropped.
 const QUEUE: usize = 1024;
@@ -41,11 +41,10 @@ type Observers = Vec<Arc<dyn EventObserver>>;
 /// Actor, workspace, file, address and outcome.
 type RangeKey = (String, Option<String>, String, Option<IpAddr>, u8);
 
-/// `action` with an odd imported actor or workspace id as `unknown`, when it
-/// then validates. Nothing else reaches a repeat map or the queue, so both are
-/// bounded in bytes.
-fn admit(mut action: NewAction) -> Option<NewAction> {
-    known_origin(&mut action);
+/// `action` with each odd id as `unknown`, when it then validates. Nothing
+/// else reaches a repeat map or the queue, so both are bounded in bytes.
+fn admit(action: NewAction) -> Option<NewAction> {
+    let action = only_ids(action);
     action.validate().is_ok().then_some(action)
 }
 
@@ -189,7 +188,8 @@ impl ReadLog {
         // A request for the whole file is always a download of its own, and
         // every failure is recorded.
         let folds = match action.outcome {
-            Outcome::Ok => range,
+            // Files with odd ids share `unknown`, so they are not folded.
+            Outcome::Ok => range && action.target.id != "unknown",
             Outcome::Denied => true,
             _ => false,
         };

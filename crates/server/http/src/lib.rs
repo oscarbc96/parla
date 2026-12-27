@@ -110,8 +110,14 @@ pub async fn serve_with_shutdown(
             Err(_) => std::future::pending().await,
         }
     };
+    let served = async {
+        let r = server.await;
+        // Their requests were answered; their records are still being written.
+        drained.refused.idle().await;
+        r
+    };
     let r = tokio::select! {
-        r = server => r,
+        r = served => r,
         () = deadline_passed => Ok(()),
     };
     let reads = drained.reads.clone();

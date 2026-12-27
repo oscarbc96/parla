@@ -90,8 +90,9 @@ async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
         *watcher.seen.lock().unwrap(),
         std::slice::from_ref(&written)
     );
-    let page = watcher.log().read(&org, None, 10).await.unwrap();
-    assert_eq!(page.records, [written]);
+    // After the records of the people the demo organisation starts with.
+    let page = watcher.log().read(&org, None, 1000).await.unwrap();
+    assert_eq!(page.records.last(), Some(&written));
 }
 
 #[tokio::test]

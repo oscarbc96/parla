@@ -4,6 +4,7 @@
 mod account_rules;
 mod actions;
 mod activity;
+mod admin_records;
 mod admin_scope;
 mod api;
 mod app_scopes;

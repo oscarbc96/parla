@@ -41,7 +41,7 @@ pub(crate) fn id_of<'a>(a: &'a NewAction, key: &str) -> &'a str {
     a.ids.get(key).map_or("", String::as_str)
 }
 
-fn behind_proxy(c: &mut Config) {
+pub(crate) fn behind_proxy(c: &mut Config) {
     c.trusted_proxies = vec![Cidr::parse("127.0.0.0/8").unwrap()];
 }
 

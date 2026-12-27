@@ -100,6 +100,7 @@ mod previews;
 mod public_links;
 mod push;
 mod reactions;
+mod refused;
 mod sealed;
 mod search;
 mod seed;
@@ -125,7 +126,7 @@ use protocol::{
 };
 
 pub use account_controls::AccessState;
-pub use actions::{action_error, export_action, known_origin};
+pub use actions::{action_error, export_action, only_ids};
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
@@ -170,10 +171,11 @@ pub use push::{
     ACTIVE_GRAIN_US, HOLD_LIMIT_US, IDLE_AWAY_US, KIND_IDLE_AWAY, KIND_PUSH, PushGate, PushPlan,
     bump_hold_epoch, hold_epoch,
 };
+pub use refused::{AdminRequest, AskedSettings, RefusedCaller};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
 pub use sign_in_records::{
-    exchange_failed, first_factor_passed, sign_in_completed, sign_in_failed,
+    exchange_failed, first_factor_passed, known, sign_in_completed, sign_in_failed,
 };
 pub use sqlite::{SqlStorage, SqliteStorage, statements_on_this_thread};
 pub use types::*;

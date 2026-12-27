@@ -459,6 +459,13 @@ pub(crate) fn add_workspace_member_with(
     }
     if !existed && !who.is_bot {
         super::app_events::emit(tx, ws, None, "user_joined", json!({ "user": user }))?;
+        tx.record_admin(
+            "member.joined",
+            user,
+            Some(ws),
+            ("member", user),
+            &[("role", role)],
+        )?;
     }
     tx.emit(
         ws,

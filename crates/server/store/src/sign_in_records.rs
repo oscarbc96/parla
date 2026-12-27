@@ -22,7 +22,7 @@ use super::sqlite::SqliteStorage;
 use super::types::Committed;
 
 /// The word for what is not known, or may not be said.
-const UNKNOWN: &str = "unknown";
+pub(crate) const UNKNOWN: &str = "unknown";
 /// Added to the method of a sign-in that passed a second factor.
 const SECOND_FACTOR: &str = "+second_factor";
 /// `auth_state` rows: refused attempts per address key.
@@ -41,7 +41,7 @@ const DUE: &str = "FROM pats WHERE revoked = 0 AND expires > ?1 AND expires <= ?
                    AND user NOT IN (SELECT id FROM bots)";
 
 /// `v` when a record may hold it as an identifier, else `unknown`.
-pub(crate) fn known(v: &str) -> String {
+pub fn known(v: &str) -> String {
     let probe = NewAction::new("probe", Actor::System, "id", v);
     match probe.validate() {
         Ok(()) => v.to_owned(),

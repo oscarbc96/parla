@@ -1,16 +1,18 @@
 //! Action records: written in the transaction of the change they describe,
 //! read back in commit order after a cursor.
 
-use super::sign_in_records::known;
 use parla_server_ext::{
     ActionCursor, ActionError, ActionPage, ActionRecord, Actor, NewAction, Outcome, Target,
 };
+
+use serde_json::Value;
 
 use crate::db::{Connection, Row, params};
 
 use super::clock::new_id;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
+use super::sign_in_records::known;
 
 /// Most records in one page.
 const PAGE_MAX: u32 = 1000;
@@ -94,17 +96,6 @@ impl Tx<'_> {
     }
 }
 
-/// Turns an actor or workspace id no record may hold (an import keeps the
-/// source's) into `unknown`.
-pub fn known_origin(a: &mut NewAction) {
-    if let Actor::User(id) | Actor::App(id) = &mut a.actor {
-        *id = known(id);
-    }
-    if let Some(ws) = &mut a.workspace {
-        *ws = known(ws);
-    }
-}
-
 /// A record about the export `id`. `scope` is the job's: `admin`, `member`
 /// or `workspace:{id}`.
 pub fn export_action(
@@ -120,13 +111,12 @@ pub fn export_action(
         None => (scope, None),
     };
     a.workspace = workspace;
-    a.target.id = known(&a.target.id);
-    known_origin(&mut a);
     a.ids.insert("scope".into(), kind.to_owned());
     if let Some(s) = schedule {
         a.ids.insert("schedule".into(), s.to_owned());
     }
-    a
+    // An import may have kept an id no record holds.
+    only_ids(a)
 }
 
 impl Tx<'_> {
@@ -139,6 +129,123 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// Writes the record of an administrative change by `actor`, a user id.
+    /// `target` is a kind and an id, `ids` further identifiers: names and
+    /// ids only, never a value someone typed. An id in another form than the
+    /// server's (an import may keep one) never stops the change: it is
+    /// written as `unknown`.
+    pub(crate) fn record_admin(
+        &mut self,
+        name: &str,
+        actor: &str,
+        ws: Option<&str>,
+        target: (&str, &str),
+        ids: &[(&str, &str)],
+    ) -> Result<()> {
+        let actor = actor_of(self.conn, actor)?;
+        self.record(only_ids(admin_action(name, actor, ws, target, ids)))?;
+        Ok(())
+    }
+
+    /// `workspace.setting_changed` or `org.setting_changed` for each setting
+    /// whose value differs between two settings views, never the value.
+    pub(crate) fn record_settings(
+        &mut self,
+        actor: &str,
+        ws: Option<&str>,
+        before: &Value,
+        after: &Value,
+    ) -> Result<()> {
+        let org = ops::org(self.conn)?.id;
+        let (name, target) = settings_target(ws, &org);
+        for ids in changed_settings(before, after) {
+            self.record_admin(name, actor, ws, target, &ids)?;
+        }
+        Ok(())
+    }
+}
+
+/// The action name and target of a changed setting of `ws`, or of the
+/// organisation.
+pub(crate) fn settings_target<'a>(
+    ws: Option<&'a str>,
+    org: &'a str,
+) -> (&'static str, (&'static str, &'a str)) {
+    match ws {
+        Some(w) => ("workspace.setting_changed", ("workspace", w)),
+        None => ("org.setting_changed", ("org", org)),
+    }
+}
+
+/// The settings of `after` that differ in `before`, as the identifiers of
+/// their records: `setting`, and for one of the permissions `permission` too.
+/// Settings `before` does not have are left out.
+pub(crate) fn changed_settings<'a>(
+    before: &Value,
+    after: &'a Value,
+) -> Vec<Vec<(&'static str, &'a str)>> {
+    let differing = |before: &Value, after: &'a Value| -> Vec<&'a String> {
+        let (Some(b), Some(a)) = (before.as_object(), after.as_object()) else {
+            return vec![];
+        };
+        a.iter()
+            .filter(|(k, v)| b.get(*k).is_some_and(|old| old != *v))
+            .map(|(k, _)| k)
+            .collect()
+    };
+    let mut out = vec![];
+    for setting in differing(before, after) {
+        if setting == "permissions" {
+            for p in differing(&before[setting], &after[setting]) {
+                out.push(vec![("setting", setting.as_str()), ("permission", p)]);
+            }
+        } else {
+            out.push(vec![("setting", setting.as_str())]);
+        }
+    }
+    out
+}
+
+/// `a` with each id a record may not hold written as `unknown`, by [`known`].
+pub fn only_ids(mut a: NewAction) -> NewAction {
+    a.target.id = known(&a.target.id);
+    if let Actor::User(id) | Actor::App(id) = &mut a.actor {
+        *id = known(id);
+    }
+    a.workspace = a.workspace.as_deref().map(known);
+    a.device = a.device.as_deref().map(known);
+    for id in a.ids.values_mut() {
+        *id = known(id);
+    }
+    a
+}
+
+/// Who a user id is in a record: a bot is an app.
+pub(crate) fn actor_of(conn: &Connection, user: &str) -> Result<Actor> {
+    Ok(if super::automation::is_bot(conn, user)? {
+        Actor::App(user.to_owned())
+    } else {
+        Actor::User(user.to_owned())
+    })
+}
+
+pub(crate) fn admin_action(
+    name: &str,
+    actor: Actor,
+    ws: Option<&str>,
+    (kind, id): (&str, &str),
+    ids: &[(&str, &str)],
+) -> NewAction {
+    let mut a = NewAction::new(name, actor, kind, id);
+    a.workspace = ws.map(str::to_owned);
+    a.ids = ids
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    a
+}
+
+impl Tx<'_> {
     /// Runs `f` under a savepoint. When it fails, its writes and the events
     /// and records it added are undone and its error is the inner result; the
     /// rest of the transaction goes on.
