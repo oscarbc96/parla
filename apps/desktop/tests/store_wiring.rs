@@ -183,6 +183,69 @@ async fn a_channel_the_bootstrap_no_longer_lists_is_dropped_from_the_cache(
     assert!(rows.map(|r| r.is_empty()).unwrap_or(true));
 }
 
+/// The read of the conversation left open answers from the store's own thread,
+/// so it can land after the bootstrap, while the provider is still being asked
+/// about a channel the listing lacks. Reopening it then is the app's doing, not
+/// the user's: the channel still goes once the provider confirms.
+#[gpui::test]
+async fn a_gone_channel_reopened_at_launch_during_the_check_is_still_dropped(
+    cx: &mut TestAppContext,
+) {
+    // Removing the open conversation picks the next sidebar row, which needs
+    // the catalogs.
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps.clone()));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_conversation(conv("C2", "random"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
+    drop(s1);
+    db.shutdown();
+    // Second launch: C2 is gone, and the provider's answer about it is held.
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_member(member("u1", "Me"));
+    e.provider.hold(Op::Conversation);
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.sync_progress().directory.is_some())
+    });
+    // The late answer: nothing was remembered until now, so this read is the
+    // one that reopens C2.
+    block(db.last_open_put(&ws(), Some(cid("C2")))).unwrap();
+    s2.update(cx, |s, cx| s.load_last_open(cx));
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.selected() == Some(&cid("C2")))
+    });
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| {
+            !s.state().conversations.contains_key(&cid("C2")) && s.selected() == Some(&cid("C1"))
+        })
+    });
+}
+
 /// The second launch's bootstrap leaves C2 out although the provider still has
 /// it (a channel joined or created in the meantime, or a partial listing).
 #[gpui::test]

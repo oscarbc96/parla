@@ -5,8 +5,10 @@
 use std::rc::Rc;
 
 use gpui::{App, Global};
+use themes::ActiveTheme as _;
 
 use crate::dom::{MemoryStorage, SettingsStorage};
+use crate::loader_colors;
 use crate::web_settings::{Loaded, WebSettings};
 
 /// The global holding the settings and where they are saved.
@@ -42,10 +44,28 @@ impl SettingsState {
             os,
         });
         themes::init(cx, &settings);
+        // Every later change of the active theme reaches the next visit's loader.
+        Self::keep_loader_colors(cx);
+        themes::observe_theme(cx, Self::keep_loader_colors);
         let pref = settings.locale.pref();
         i18n::gpui::init(cx, catalogs, pref.clone());
         if let Some(os) = cx.global::<Self>().os.clone() {
             i18n::gpui::set_pref_with_os(cx, pref, &os);
+        }
+    }
+
+    /// Keeps the active theme's colours for the loader, writing only when
+    /// they differ from the stored ones. A refusal is not worth a warning:
+    /// the loader then shows the built-in theme.
+    fn keep_loader_colors(cx: &mut App) {
+        let state = cx.global::<Self>();
+        let value = loader_colors::encode(
+            cx.theme().colors(),
+            state.current.to_settings().theme.mode,
+            themes::system_appearance(cx),
+        );
+        if state.storage.read_loader().as_deref() != Some(value.as_str()) {
+            state.storage.write_loader(&value);
         }
     }
 

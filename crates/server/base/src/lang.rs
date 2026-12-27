@@ -330,6 +330,31 @@ static CATALOG: &[(&str, &str, &str, &str)] = &[
         "Iniciar sesión con una clave de acceso",
         "Inicia la sessió amb una clau d'accés",
     ),
+    (
+        "p.signin.method_refused",
+        "The sign-in was not accepted. Try again, or sign in another way.",
+        "El inicio de sesión no se ha aceptado. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "L'inici de sessió no s'ha acceptat. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.signin.method_unavailable",
+        "This way to sign in is not available right now. Try again, or sign in another way.",
+        "Esta forma de iniciar sesión no está disponible ahora. Inténtalo de nuevo o inicia sesión de otra forma.",
+        "Aquesta manera d'iniciar la sessió no està disponible ara. Torna-ho a provar o inicia la sessió d'una altra manera.",
+    ),
+    (
+        "p.leaving.title",
+        "Continue to sign in",
+        "Continúa para iniciar sesión",
+        "Continua per iniciar la sessió",
+    ),
+    (
+        "p.leaving.text",
+        "Your browser is being sent to the page where you sign in. If nothing happens, use the link.",
+        "Tu navegador va a la página donde inicias sesión. Si no pasa nada, usa el enlace.",
+        "El navegador va a la pàgina on inicies la sessió. Si no passa res, fes servir l'enllaç.",
+    ),
+    ("p.leaving.link", "Continue", "Continuar", "Continua"),
     // ---- pages: email code and second factor
     (
         "p.email_code.title",

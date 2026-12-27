@@ -464,6 +464,11 @@ fn sign_in_en_xa() {
 }
 
 #[test]
+fn sign_in_other_host_en_xa() {
+    pseudo("sign_in_other_host_long");
+}
+
+#[test]
 fn sign_in_form_en_xa() {
     pseudo("sign_in_form_long");
 }
@@ -611,6 +616,8 @@ plain_tests!(
     sign_in_form,
     sign_in_error,
     sign_in_waiting,
+    sign_in_other_host,
+    sign_in_other_host_long,
     sign_in_long,
     sign_in_form_long,
     workspace_picker,
@@ -668,6 +675,7 @@ plain_tests!(
     sidebar_pinned_scrolled,
     reactions,
     thread_open,
+    thread_file_preview,
     thread_broadcast_channel,
     thread_broadcast_panel,
     thread_followed,
@@ -752,6 +760,7 @@ plain_tests!(
     call_pill_connecting,
     call_pill_devices,
     call_pill_devices_short,
+    call_pill_lost,
     call_pill_narrow,
     call_pill_narrow_960,
     live_call_start,

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::http::Uri;
+use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
 use parla_server_ext::OrgContext;
 use protocol::{ClientFrame, ServerFrame};
@@ -19,8 +19,9 @@ use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
-use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q};
+use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q, bearer};
 use super::pages::ClientAddr;
+use super::recheck::{Checks, Schedule, Subject};
 use crate::ratelimit::Class;
 use crate::realtime::{Registration, WsKey};
 use crate::state::AppState;
@@ -40,6 +41,8 @@ pub struct EventsParams {
 const HANDSHAKE_BURST: u32 = 60;
 const HANDSHAKE_PER_S: f64 = 0.1;
 const HANDSHAKE_KIND: &str = "events-handshake";
+/// How long a socket whose access ended may take to read its close frame.
+const CUT_WAIT: Duration = Duration::from_secs(1);
 /// The largest first frame: a token in a small JSON object.
 const MAX_AUTH_FRAME: usize = 4 * 1024;
 
@@ -58,6 +61,7 @@ pub async fn events(
     MaybeAuthed(auth): MaybeAuthed,
     ClientAddr(addr): ClientAddr,
     uri: Uri,
+    headers: HeaderMap,
     P(w): P<String>,
     Q(q): Q<EventsParams>,
     upgrade: WebSocketUpgrade,
@@ -65,7 +69,8 @@ pub async fn events(
     let upgrade = super::small_buffers(upgrade.max_message_size(64 * 1024));
     match auth {
         Some(auth) => {
-            let (org, who) = who_of(&st, auth, &w).await?;
+            let token = bearer(&headers).unwrap_or_default().to_owned();
+            let (org, who) = who_of(&st, auth, token, &w).await?;
             Ok(upgrade.on_upgrade(move |socket| run(st, org, w, who, q, socket)))
         }
         // A browser cannot set the header: the token comes in the first
@@ -90,6 +95,7 @@ pub async fn events(
 async fn who_of(
     st: &Arc<AppState>,
     auth: Authed,
+    bearer: String,
     w: &str,
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
@@ -115,6 +121,7 @@ async fn who_of(
         expires_us: principal.expires_us,
         scope,
         admin,
+        bearer,
     };
     Ok((org, who))
 }
@@ -160,9 +167,9 @@ async fn framed(
         let _ = socket.send(close(1008)).await;
         return;
     };
-    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path).await;
+    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, None).await;
     let who = match authed {
-        Ok(a) => who_of(&st, a, &w).await,
+        Ok(a) => who_of(&st, a, token, &w).await,
         Err(e) => Err(e),
     };
     match who {
@@ -197,16 +204,51 @@ struct Out<'a> {
     socket: &'a mut WebSocket,
     write_timeout: Duration,
     last_out: Instant,
+    /// The regular check of the socket's access. It goes on beside every send:
+    /// a peer that reads slowly holds up its frames, not the check.
+    checks: Checks,
+    /// Access ended and the close frame was tried: nothing more goes out.
+    cut: bool,
 }
 
 impl Out<'_> {
-    /// Sends one message; false when the peer is gone or too slow.
+    /// Sends one message; false when the peer is gone or too slow, or when its
+    /// access ended meanwhile.
     async fn send(&mut self, m: Message) -> bool {
+        if self.cut {
+            return false;
+        }
         self.last_out = Instant::now();
-        matches!(
-            tokio::time::timeout(self.write_timeout, self.socket.send(m)).await,
-            Ok(Ok(()))
-        )
+        tokio::select! {
+            biased;
+            sent = tokio::time::timeout(self.write_timeout, self.socket.send(m)) => {
+                matches!(sent, Ok(Ok(())))
+            }
+            code = self.checks.ended() => {
+                self.cut(code).await;
+                false
+            }
+        }
+    }
+
+    /// Sends one queued frame, which waits for the check that is due: it may be
+    /// from after access ended.
+    async fn queued(&mut self, m: Message) -> bool {
+        if self.cut {
+            return false;
+        }
+        if let Some(code) = self.checks.settled().await {
+            self.cut(code).await;
+            return false;
+        }
+        self.send(m).await
+    }
+
+    /// Access ended: nothing queued goes out first, and a peer that does not
+    /// read misses the code.
+    async fn cut(&mut self, code: u16) {
+        self.cut = true;
+        let _ = tokio::time::timeout(CUT_WAIT, self.socket.send(close(code))).await;
     }
 }
 
@@ -219,6 +261,9 @@ struct Who {
     scope: Option<String>,
     /// The session or token holds the `admin` scope.
     admin: bool,
+    /// The token itself, to check it again while the socket is open. Never
+    /// logged.
+    bearer: String,
 }
 
 async fn run(
@@ -236,7 +281,9 @@ async fn run(
         expires_us,
         scope,
         admin,
+        bearer,
     } = who;
+    let opened = Instant::now();
     let keepalive = Duration::from_secs(st.config.limits.keepalive_s.max(1));
     let dead_after = keepalive.mul_f64(2.5);
     let storage = org.storage.clone();
@@ -272,6 +319,20 @@ async fn run(
         admin,
         head0,
     );
+    let subject = Arc::new(Subject {
+        st: st.clone(),
+        org: org.clone(),
+        ws: ws.clone(),
+        user: user.clone(),
+        device,
+        hash: crate::auth::tokens::sha256_hex(&bearer),
+        bearer,
+        unread: Default::default(),
+    });
+    let checks = Checks::new(
+        subject.clone(),
+        Schedule::new(st.config.events_recheck, opened, reg.id()),
+    );
     if member_expires_us.is_some() {
         st.fanout.set_expiring(&key, reg.id());
     }
@@ -297,6 +358,8 @@ async fn run(
         socket: &mut socket,
         write_timeout: dead_after,
         last_out: Instant::now(),
+        checks,
+        cut: false,
     };
     if !out
         .send(text(&ServerFrame::Hello {
@@ -329,6 +392,7 @@ async fn run(
         let page_size = st.config.replay_page.max(1);
         loop {
             let (w, u, cur, sc) = (ws.clone(), user.clone(), last_seq, scope.clone());
+            let token = sc.is_some();
             let page = blocking(&storage, move |s| {
                 let page = s.events_after(&w, &u, cur, page_size)?;
                 // A token's socket is replayed what its scopes cover only.
@@ -345,7 +409,7 @@ async fn run(
                     None => s.frames(&w, &u, &page.events)?,
                 };
                 if !admin {
-                    sql(s).unscoped_policies(&w, &u, &mut frames)?;
+                    sql(s).unscoped_policies(&w, &u, token, &mut frames)?;
                 }
                 Ok::<_, crate::store::StoreError>((page.last_seq, page.has_more, frames))
             })
@@ -361,7 +425,7 @@ async fn run(
                 }
             }
             for f in frames {
-                if !out.send(text(&ServerFrame::Event(f))).await {
+                if !out.queued(text(&ServerFrame::Event(f))).await {
                     return;
                 }
             }
@@ -372,20 +436,13 @@ async fn run(
         }
     }
 
-    let ctx = Live {
-        user: &user,
-        device: &device,
-        st: &st,
-        org: &org,
-        ws: &ws,
-    };
     live(
         &mut out,
         &mut reg,
         last_seq,
         keepalive,
         dead_after,
-        &ctx,
+        &subject,
         (expires_us, member_expires_us),
     )
     .await;
@@ -393,15 +450,6 @@ async fn run(
 
 async fn fail(mut socket: WebSocket) {
     let _ = socket.send(close(1011)).await;
-}
-
-/// What the live loop needs to answer client frames.
-struct Live<'a> {
-    user: &'a str,
-    device: &'a str,
-    st: &'a Arc<AppState>,
-    org: &'a OrgContext<dyn Storage>,
-    ws: &'a str,
 }
 
 /// Ends the socket with `code` after the frames already queued for it when
@@ -416,9 +464,10 @@ struct Live<'a> {
 /// this task sees the request: the socket is dropped at most `write_timeout`
 /// after that, whatever the peer does. A write already in progress when the
 /// request is made is bounded by its own `write_timeout`, and only frames
-/// queued before the request follow it. A write that fails or times out ends
-/// the flush; the close frame is still tried within what is left of that
-/// deadline, and nothing more is attempted.
+/// queued before the request follow it. The regular check goes on meanwhile
+/// and cuts all of it short when access ended. A write that fails or times
+/// out ends the flush; the close frame is still tried within what is left of
+/// that deadline, and nothing more is attempted.
 async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_seq: u64, code: u16) {
     reg.stop_intake();
     let budget = out.write_timeout;
@@ -432,7 +481,7 @@ async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_se
                     }
                     last_seq = seq;
                 }
-                if !out.send(Message::Text(item.frame)).await {
+                if !out.queued(Message::Text(item.frame)).await {
                     break;
                 }
             }
@@ -442,13 +491,14 @@ async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_se
     let _ = tokio::time::timeout(budget, work).await;
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn live(
     out: &mut Out<'_>,
     reg: &mut Registration,
     mut last_seq: u64,
     keepalive: Duration,
     dead_after: Duration,
-    ctx: &Live<'_>,
+    ctx: &Subject,
     (expires_us, member_expires_us): (Option<u64>, Option<u64>),
 ) {
     let mut clock_moved = ctx.st.auth.clock_watch();
@@ -488,25 +538,36 @@ async fn live(
             }
             (a, None) => a,
         };
+        // Looked at here and not in the `select!`, where a busy socket would
+        // never get to it.
+        out.checks.start();
         // One deadline: the ping after a silent period, then the cut-off.
         let deadline = if pinged {
             last_in + dead_after
         } else {
             last_in.max(out.last_out) + keepalive
         };
+        // The next check shares the timer.
+        let wake = out.checks.wake().map_or(deadline, |at| at.min(deadline));
         tokio::select! {
             biased;
             _ = reg.close.changed() => {}
             _ = clock_moved.changed() => {}
             _ = async { tokio::time::sleep(until_expiry.unwrap_or_default()).await },
                 if until_expiry.is_some() => {}
-            item = reg.rx.recv() => {
+            code = out.checks.answer(), if out.checks.running() => {
+                if let Some(code) = code {
+                    out.cut(code).await;
+                    return;
+                }
+            }
+            item = reg.rx.recv(), if out.checks.held_until().is_none() => {
                 let Some(item) = item else { return };
                 if let Some(seq) = item.seq {
                     if seq <= last_seq { continue; }
                     last_seq = seq;
                 }
-                if !out.send(Message::Text(item.frame)).await { return; }
+                if !out.queued(Message::Text(item.frame)).await { return; }
             }
             msg = out.socket.recv() => {
                 let Some(Ok(msg)) = msg else { return };
@@ -541,7 +602,7 @@ async fn live(
                                         }))
                                 {
                                     hold_epoch = epoch;
-                                    let (d, u) = (ctx.device.to_owned(), ctx.user.to_owned());
+                                    let (d, u) = (ctx.device.clone(), ctx.user.clone());
                                     let wrote = blocking(&ctx.org.storage, move |s| {
                                         sql(s).touch_device_active(&d, &u)
                                     })
@@ -557,7 +618,7 @@ async fn live(
                                         );
                                         ctx.st.people.presence.idle_changed(
                                             &ctx.org.org_id,
-                                            ctx.user,
+                                            &ctx.user,
                                             false,
                                         );
                                     }
@@ -565,7 +626,7 @@ async fn live(
                             }
                             Ok(ClientFrame::PresenceSubscribe { users }) => {
                                 crate::services::people::subscribe(
-                                    ctx.st, ctx.org, ctx.ws, reg.id(), users,
+                                    &ctx.st, &ctx.org, &ctx.ws, reg.id(), users,
                                 )
                                 .await;
                             }
@@ -576,7 +637,8 @@ async fn live(
                     _ => {}
                 }
             }
-            _ = tokio::time::sleep_until(deadline) => {
+            _ = tokio::time::sleep_until(wake) => {
+                if Instant::now() < deadline { continue; }
                 if pinged { return; }
                 pinged = true;
                 if !out.send(Message::Ping(Default::default())).await { return; }

@@ -82,6 +82,7 @@ final class SignInEnvironment {
 struct RootView: View {
     @State private var showingSplash = true
     @State private var core: ParlaCore?
+    @State private var appearance: AppearanceModel?
     @State private var sections: SignInSections?
     @State private var failure: String?
     @State private var signIn = SignInEnvironment()
@@ -441,7 +442,7 @@ struct RootView: View {
                     case .session(let model):
                         SidebarScreen(
                             strings: strings, model: model, signInAgain: { path = [.service] },
-                            onOpen: { open($0, in: model) })
+                            onOpen: { open($0, in: model) }, appearance: appearance)
                     case .conversation(let session, let conversation):
                         ConversationScreen(
                             strings: strings, model: conversation,
@@ -463,9 +464,9 @@ struct RootView: View {
         }
     }
 
-    /// Opens the first saved workspace that is still signed in.
-    private func openFirstReady() async -> Route? {
-        guard let sessions, let entry = await sessions.firstReady() else { return nil }
+    /// Opens the workspace used last (the core's rule).
+    private func openAtLaunch() async -> Route? {
+        guard let sessions, let entry = await sessions.atLaunch() else { return nil }
         return .session(sessions.model(for: entry))
     }
 
@@ -494,11 +495,12 @@ struct RootView: View {
         switch result {
         case .success(let (opened, loaded, workspaces)):
             sections = loaded
+            appearance = AppearanceModel(port: CoreThemes(core: opened))
             core = opened
             sessions = workspaces.map { SessionEnvironment(workspaces: $0) }
             // A route the user already took while this loaded stays.
             if StartRoute.parse(ProcessInfo.processInfo.arguments) == nil, path.isEmpty,
-                let route = await openFirstReady(), path.isEmpty
+                let route = await openAtLaunch(), path.isEmpty
             {
                 path = [route]
             }

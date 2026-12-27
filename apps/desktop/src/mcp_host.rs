@@ -228,6 +228,7 @@ impl McpHost {
             let _enter = rt.enter();
             Auditor::new(store.clone(), settings, now_ms)
         };
+        Instance::set_auditor(cx, auditor.clone());
         let host = cx.global_mut::<McpHost>();
         host.limits = Some(Arc::new(Limits::system()));
         host.running = Some(Running {

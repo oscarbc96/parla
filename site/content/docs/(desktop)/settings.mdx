@@ -307,7 +307,7 @@ open, and **Not open** while one runs without its cache (see Troubleshooting).
 | Export diagnostics   | Saves the same redacted logs and timings as Advanced, to read before sharing                                                                                                        |
 
 **Delete...** in the danger zone opens **Remove all local data?**: it removes
-your workspaces, sign-ins, store keys and plugins, and your settings, keymap and
+your workspaces, sign-ins, store keys, the AI search index and plugins, and your settings, keymap and
 themes only if you tick that row. **Remove and quit** then quits Parla (see
 [Uninstall](/docs/uninstall/)). The zone is outlined in
 the danger colour, and every destructive action asks in an in-app dialog whose
@@ -556,6 +556,14 @@ Every call is recorded locally with the tool, client, workspace, target,
 outcome, decision and duration. The log is encrypted with your other local data
 and never leaves your device. Message text is recorded only if you turn on
 `log.include_content`.
+
+Your operating system blocks most connections from other user accounts before
+Parla sees them, and those leave no entry. If one still reaches Parla, for example
+from a process with administrator rights, or Parla cannot tell which account it
+comes from, Parla refuses it. While MCP is on, that refusal is recorded as a denied
+`connect` from the client `unknown`, with the process ID if the system gives it and
+nothing the other side sent. Repeated refusals add at most one entry per minute,
+and at most 1,000 until Parla restarts.
 
 Open **Agent activity** from the External AI integrations page or the command palette. You can filter it by workspace (also one that is not
 running), tool or writes only, and clear it there. Entries older than `audit_retention_days` (90 by

@@ -1227,7 +1227,7 @@ async fn workspaces_list_signs_out_and_deletes_only_after_a_confirm(cx: &mut Tes
     click(vcx, "settings-delete-all");
     draw(vcx);
     // The same dialog as the main window's: the settings row, unticked.
-    assert!(vcx.debug_bounds("confirm-checklist-3").is_some());
+    assert!(vcx.debug_bounds("confirm-checklist-4").is_some());
     assert!(vcx.debug_bounds("confirm-extra").is_some());
     answer(vcx, true);
     // The removal runs on the background executor: wait for the data dir.

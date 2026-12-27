@@ -1,6 +1,6 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-placeholder mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-profile-deactivated mobile-profile-failed mobile-profile-message mobile-profile-message-opening mobile-profile-retry mobile-profile-in-call mobile-profile-message-failed mobile-profile-message-not-ready mobile-profile-message-unavailable mobile-profile-presence-active mobile-profile-presence-away mobile-profile-presence-dnd mobile-profile-presence-offline mobile-profile-status-until
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-profile-deactivated mobile-profile-failed mobile-profile-message mobile-profile-message-opening mobile-profile-retry mobile-profile-in-call mobile-profile-message-failed mobile-profile-message-not-ready mobile-profile-message-unavailable mobile-profile-presence-active mobile-profile-presence-away mobile-profile-presence-dnd mobile-profile-presence-offline mobile-profile-status-until mobile-loading-history mobile-workspaces-add mobile-first-sync-open mobile-first-sync-note mobile-appearance mobile-appearance-follows-system mobile-theme-light mobile-theme-dark mobile-theme-import mobile-theme-remove mobile-theme-error-save mobile-theme-default mobile-theme-error-built-in mobile-theme-error-empty mobile-theme-error-invalid mobile-theme-error-name mobile-theme-error-too-large
 mobile-welcome-title = Your team chat, light on your phone.
 mobile-welcome-subtitle = An independent, open-source app for the chat services you already use.
 mobile-welcome-battery-title = Light on battery
@@ -8,7 +8,6 @@ mobile-welcome-battery-text = Native rendering, no web view in the app, nothing 
 mobile-welcome-encrypted-text = Messages are cached in an encrypted store. Keys stay in the { $keystore }.
 mobile-welcome-workspaces-text = Every workspace stays signed in, with one combined inbox.
 mobile-service-planned = Planned
-mobile-signin-placeholder = Signing in to { $name } comes next.
 mobile-signin-method = Sign-in method
 mobile-signin-result-body = Workspaces found
 mobile-keystore-ios = iOS Keychain
@@ -70,3 +69,28 @@ mobile-profile-deactivated = Deactivated
 mobile-profile-message = Message
 mobile-profile-message-opening = Opening the conversation
 mobile-profile-retry = Try again
+mobile-header-members = { $total ->
+    [one] 1 member
+   *[other] { $total } members
+  }
+mobile-channel-intro-line = Messages in this channel show up here.
+mobile-thread-heading = Thread
+mobile-first-sync-key = Key kept in the { $keystore }
+mobile-first-sync-failed = { $workspace } did not finish setting up. Try again.
+mobile-loading-history = Loading history from this phone, then the server
+mobile-workspaces-add = Add a workspace
+mobile-first-sync-open = Open Parla
+mobile-first-sync-note = Cache is capped per workspace.
+mobile-appearance = Appearance
+mobile-appearance-follows-system = The app follows the system's light or dark appearance.
+mobile-theme-light = Light theme
+mobile-theme-dark = Dark theme
+mobile-theme-default = Parla (default)
+mobile-theme-import = Import a theme file
+mobile-theme-remove = Remove
+mobile-theme-error-too-large = The theme file is larger than 256 KB.
+mobile-theme-error-invalid = This is not a Parla theme file.
+mobile-theme-error-empty = The file holds no theme.
+mobile-theme-error-name = A theme in the file has no name, one that is too long, or one with control characters.
+mobile-theme-error-built-in = A theme in the file has the name of a Parla theme.
+mobile-theme-error-save = The theme could not be saved or read.

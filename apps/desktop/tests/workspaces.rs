@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use crate::support::*;
-use domain::test_support::{cid, msg};
+use domain::test_support::{Op, cid, msg};
 use domain::{DraftKey, ProviderEvent};
 use gpui::TestAppContext;
 
@@ -96,7 +96,7 @@ async fn lean_workspace_still_badges_and_notifies(cx: &mut TestAppContext) {
     let n = N(shown.clone());
     cx.update(|cx| parla::notifications::Notifications::new(std::rc::Rc::new(n)).install(cx));
     e.providers[1].push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "ping")));
-    settle(cx);
+    settle_until(cx, |_| shown.get() > 0);
     assert_eq!(shown.get(), 1, "a lean workspace still notifies");
     w.read_with(cx, |w, cx| {
         let s = w.session(&key("w2")).unwrap();
@@ -295,11 +295,52 @@ async fn clicking_a_message_notification_activates_its_workspace(cx: &mut TestAp
     let w = workspaces(cx, &e);
     cx.update(|cx| cx.set_global(parla::workspaces::WorkspacesHandle(w.clone())));
     e.providers[1].push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "ping")));
-    settle(cx);
+    settle_until(cx, |_| !shown.borrow().is_empty());
     let n = shown.borrow().first().cloned().expect("notified");
     w.read_with(cx, |w, _| assert_eq!(w.active(), Some(&key("w1"))));
     let tag = parla::notifications::tag(&n);
     assert!(cx.update(|cx| parla::notifications::Notifications::handle_response(&tag, cx)));
-    settle(cx);
+    w.read_with(cx, |w, _| assert_eq!(w.active(), Some(&key("w2"))));
+}
+
+#[gpui::test]
+async fn a_late_first_sync_keeps_the_message_notification(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    struct N(Rc<RefCell<Vec<domain::notify::Notification>>>);
+    impl parla::notifications::Notifier for N {
+        fn show(&self, n: &domain::notify::Notification, _: &mut gpui::App) {
+            self.0.borrow_mut().push(n.clone());
+        }
+        fn dismiss_conversation(
+            &self,
+            _: &settings::WorkspaceKey,
+            _: &domain::ConversationId,
+            _: &mut gpui::App,
+        ) {
+        }
+        fn set_badge(&self, _: Option<u32>, _: &mut gpui::App) {}
+    }
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    cx.update(|cx| parla::notifications::Notifications::new(Rc::new(N(shown.clone()))).install(cx));
+    let e = env(cx, "{}");
+    e.providers[1].hold(Op::Counts);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| cx.set_global(parla::workspaces::WorkspacesHandle(w.clone())));
+    e.providers[1].push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "ping")));
+    settle_until(cx, |_| !shown.borrow().is_empty());
+    // The counts were asked for before the post and answer after it.
+    e.providers[1].release();
+    let synced = w.clone();
+    settle_until(cx, move |cx| {
+        synced.read_with(cx, |w, cx| {
+            let s = w.session(&key("w2")).unwrap();
+            s.read(cx).sync_progress().catch_up.is_some()
+        })
+    });
+    let n = shown.borrow().first().cloned().expect("notified");
+    w.read_with(cx, |w, _| assert_eq!(w.active(), Some(&key("w1"))));
+    let tag = parla::notifications::tag(&n);
+    assert!(cx.update(|cx| parla::notifications::Notifications::handle_response(&tag, cx)));
     w.read_with(cx, |w, _| assert_eq!(w.active(), Some(&key("w2"))));
 }

@@ -72,7 +72,8 @@
   },
   "opacity": {
     "$type": "number",
-    "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." }
+    "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." },
+    "planned": { "$value": 0.72, "$description": "A planned service on the phone's service list: quieter than an available one, still readable." }
   },
   "share": {
     "$type": "number",
@@ -447,13 +448,59 @@
     },
     "step-circle": { "$value": "26px", "$description": "Diameter of a numbered step's circle on the iOS Sign in screen (board IosSignIn)." },
     "android": {
-      "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },
-      "planned-padding-y": { "$value": "10px", "$description": "Vertical padding of a planned service row." },
-      "planned-tile": { "$value": "36px", "$description": "Side of a planned service's initials tile." }
+      "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." }
+    },
+    "planned": {
+      "padding-y": { "$value": "10px", "$description": "Vertical padding of a planned service row." },
+      "tile": { "$value": "36px", "$description": "Side of a planned service's initials tile." }
+    },
+    "first-sync": {
+      "tile": { "$value": "56px", "$description": "Side of the workspace's initials tile on the first sync screen." },
+      "bar": { "$value": "{space.4}", "$description": "Height of the first sync progress bar." },
+      "step-mark": { "$value": "{space.8}", "$description": "Side of a first sync step's mark." }
     },
     "font": {
       "large-title": { "$value": "34px", "$description": "Size of a large screen title." },
+      "first-sync-title": { "$value": "30px", "$description": "Size of the first sync title." },
+      "intro-title": { "$value": "26px", "$description": "Size of the title at the start of a conversation." },
       "body": { "$value": "16px", "$description": "Size of a screen's body and subtitle text." }
+    }
+  },
+  "guest": {
+    "$type": "color",
+    "$description": "Guest call page (apps/web/call/web/style.css): aliases of the built-in themes, so it matches the server pages. It follows the browser's light or dark; neither a theme file nor a server admin can change it.",
+    "light": {
+      "bg": { "$value": "{theme.light.bg.app}" },
+      "card": { "$value": "{theme.light.bg.surface}" },
+      "line": { "$value": "{theme.light.border.default}" },
+      "control": { "$value": "{theme.light.border.control}" },
+      "fg": { "$value": "{theme.light.text.default}" },
+      "muted": { "$value": "{theme.light.text.muted}" },
+      "accent": { "$value": "{theme.light.accent.default}" },
+      "accent-fg": { "$value": "{theme.light.accent.text}" },
+      "bad": { "$value": "{theme.light.status.danger}" },
+      "ok": { "$value": "{theme.light.status.success}" },
+      "focus": { "$value": "{theme.light.border.focus}" },
+      "tile": { "$value": "{theme.light.viewer.bg}" }
+    },
+    "dark": {
+      "bg": { "$value": "{theme.dark.bg.app}" },
+      "card": { "$value": "{theme.dark.bg.surface}" },
+      "line": { "$value": "{theme.dark.border.default}" },
+      "control": { "$value": "{theme.dark.border.control}" },
+      "fg": { "$value": "{theme.dark.text.default}" },
+      "muted": { "$value": "{theme.dark.text.muted}" },
+      "accent": { "$value": "{theme.dark.accent.default}" },
+      "accent-fg": { "$value": "{theme.dark.accent.text}" },
+      "bad": { "$value": "{theme.dark.status.danger}" },
+      "ok": { "$value": "{theme.dark.status.success}" },
+      "focus": { "$value": "{theme.dark.border.focus}" },
+      "tile": { "$value": "{theme.dark.viewer.bg}" }
+    },
+    "tile": {
+      "caption": { "$value": "#000000a6", "$description": "Ground of a video tile caption, 65% black; not an alias: bg.overlay is too light for the mute mark." },
+      "on-tile": { "$value": "{theme.dark.avatar.text}" },
+      "avatar": { "$value": "{theme.light.accent.hover}" }
     }
   },
   "theme": {

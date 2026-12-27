@@ -46,12 +46,15 @@ mod previews;
 mod push;
 mod reactions;
 mod read_state;
+pub(crate) mod recheck;
+pub(crate) mod redirect_sign_in;
+pub(crate) mod refused;
 mod scheduled;
 mod search;
 mod share;
 mod subs;
 mod threads;
-mod webinars;
+pub(crate) mod webinars;
 mod ws_buffers;
 
 use std::sync::Arc;
@@ -171,10 +174,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/v1/workspaces/{w}/conversations/{c}/members",
             get(conversations::members).post(conversations::invite),
         )
-        .route(
-            "/v1/workspaces/{w}/conversations/{c}/members/{u}",
-            delete(conversations::remove_member).patch(admin_convs::patch_member_role),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations/{c}/members/{u}",
+                delete(conversations::remove_member).patch(admin_convs::patch_member_role),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/{c}/messages",
             get(messages::history).post(messages::post),
@@ -265,7 +271,7 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(integration_requests::routes())
         .merge(message_seen::routes())
         .merge(push::routes())
-        .merge(admin::routes())
+        .merge(refused::recorded(state, admin::routes()))
         .merge(exports::routes())
         .merge(creds::routes())
         .merge(email_posting::routes())

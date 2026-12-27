@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{
-    ChatProvider, ColumnKind, FileId, FileKind, ListCell, ListDoc, MAX_LIST_ROWS, UserId,
+    ChatProvider, ChoiceTone, ColumnKind, ColumnRole, ConversationId, FileId, FileKind, ListCell,
+    ListDoc, MAX_LIST_ROWS, UserId,
 };
 use serde_json::{Value, json};
 use settings::{ProviderId, WorkspaceId, WorkspaceKey};
@@ -348,4 +349,41 @@ async fn a_list_without_a_title_has_an_empty_title() {
     info["file"]["title"] = json!("");
     let doc = read_list(info, records).await;
     assert_eq!(&*doc.title, "");
+}
+
+#[tokio::test]
+async fn due_done_choice_colours_and_channel_come_through() {
+    let info = json!({"ok": true, "file": {
+        "title": "Tasks",
+        "channels": ["C2"], "groups": ["G3"],
+        "list_metadata": {"schema": [
+            {"id": "a", "name": "Due", "type": "todo_due_date"},
+            {"id": "b", "name": "Done", "type": "todo_completed"},
+            {"id": "c", "name": "Day", "type": "date"},
+            {"id": "d", "name": "Status", "type": "select", "options": {"choices": [
+                {"value": "1", "label": "Late", "color": "red"},
+                {"value": "2", "label": "Plain", "color": "indigo"}
+            ]}}
+        ]}
+    }});
+    let records = json!({"ok": true, "records": [], "response_metadata": {"next_cursor": ""}});
+    let doc = read_list(info, records).await;
+    let roles: Vec<_> = doc.columns.iter().map(|c| c.role).collect();
+    assert_eq!(
+        roles,
+        [
+            ColumnRole::Due,
+            ColumnRole::Done,
+            ColumnRole::Plain,
+            ColumnRole::Plain
+        ]
+    );
+    assert_eq!(
+        doc.columns[3].tones,
+        [(Arc::from("Late"), ChoiceTone::Danger)]
+    );
+    assert_eq!(
+        doc.channels,
+        [ConversationId("C2".into()), ConversationId("G3".into())]
+    );
 }

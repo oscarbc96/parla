@@ -11,6 +11,7 @@ import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SendOutcome
 import com.justparla.parla.core.RunTarget
+import com.justparla.parla.core.ConversationHeader
 import com.justparla.parla.core.SessionInterface
 import com.justparla.parla.core.SessionListener
 import com.justparla.parla.core.ThreadRequest
@@ -137,6 +138,7 @@ internal class FakeSession(val key: String = "demo/1") : SessionInterface, AutoC
     }
     override fun retrySend(clientId: String) { retriedSends += clientId }
     override fun discardSend(clientId: String) { discardedSends += clientId }
+    override fun header(conversation: String): ConversationHeader? = null
     override fun timeline(request: TimelineRequest): TimelineView {
         timelineRequests += request
         if (failTimeline) throw ParlaException.Io("down")

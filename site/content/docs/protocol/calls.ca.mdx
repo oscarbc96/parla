@@ -757,9 +757,10 @@ text, anonymous? }`, `{ "type": "vote", question, on }` i `{ "type":
   assistent mai no envia `CONGESTION`, els paquets de control només arriben a
   l'escenari i un canvi de rol concedeix o retira a l'instant publicar i
   compartir pantalla a les sessions obertes (alliberant les places de càmera i
-  pantalla). L'escenari compta per a `media.max_people` i els assistents per a
-  `media.webinar_attendees` (500 per defecte, com a màxim 900); `4021` per
-  sobre de qualsevol dels dos.
+  pantalla). Una sessió s'obre amb el rol que la persona té en connectar-se, no
+  amb el de quan es va emetre el seu tiquet. L'escenari compta per a `media.max_people` i
+  els assistents per a `media.webinar_attendees` (500 per defecte, com a màxim
+  900); `4021` per sobre de qualsevol dels dos.
 - **Xifratge d'extrem a extrem.** Tot el seminari és un únic grup MLS. Els
   assistents són membres passius: envien paquets de claus, reben Welcomes i
   apliquen confirmacions, i la confirmació d'un assistent membre és `403`. El

@@ -590,6 +590,8 @@ impl WebSession {
             started,
             channel: conv.is_some_and(|c| c.kind == domain::ConversationKind::Channel),
             in_window: false,
+            mic_lost: None,
+            speaker_lost: None,
         })
     }
 }
