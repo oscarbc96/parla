@@ -54,7 +54,7 @@ mod search;
 mod share;
 mod subs;
 mod threads;
-mod webinars;
+pub(crate) mod webinars;
 mod ws_buffers;
 
 use std::sync::Arc;

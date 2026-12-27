@@ -213,8 +213,8 @@ A load balancer that drains a process works with the server's close code
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
 and in-flight requests, and the action records of requests just refused, get
-`server.drain_seconds` to finish. The exit status
-is 0 after a clean stop.
+`server.drain_seconds` to finish. Records still waiting then are lost, with one
+warning that has their number. The exit status is 0 after a clean stop.
 
 ## Monitoring
 
@@ -453,7 +453,9 @@ turning it on.
   media, so the relay's cost is the stage's traffic plus one outgoing copy
   per attendee. The stage keeps `media.max_people`; the audience is held to
   `media.webinar_attendees` (default 500, at most 900). The relay's
-  `no_right` count rises when an attendee's client sends media anyway. Who
+  `no_right` count rises when an attendee's client sends media anyway. A role
+  change applies at once to open media connections, and to one that is still
+  connecting: the role counts, not the ticket's age. Who
   may start one is the workspace setting `call_webinars`; questions are
   stored with the call and deleted with it.
 
@@ -1148,10 +1150,11 @@ the old name.
 
 A durable, typed record of who did what, for programs that observe the server
 through the extension API (`parla_server_ext`). The server writes one for each
-[administrative change](#administrative-changes) and each
-[sign-in and token event](#sign-in-and-token-records) listed below; an extension
-adds its own, under
-`ext.<name>.`.
+[administrative change](#administrative-changes), each
+[account security change](#account-security-records), each
+[sign-in and token event](#sign-in-and-token-records) and records of
+[data leaving it](#downloads-exports-and-token-use), listed below; an extension
+adds its own, under `ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
   action, the actor (user, app, system or operator), the target kind and id, an
@@ -1204,6 +1207,43 @@ adds its own, under
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
 
+### Downloads, exports and token use
+
+Each group has its own setting, all on by default. As in the records of
+administrative changes, the actor is the person, or the app when it was a bot.
+
+| Action | When | Setting |
+|---|---|---|
+| `file.downloaded` | A file's content is served, or refused | `actions.file_downloads` |
+| `export.requested`, `export.completed`, `export.linked`, `export.downloaded` | An export is asked for, finished, linked or fetched | `actions.exports` |
+| `members.csv_downloaded`, `list.csv_downloaded` | A CSV is downloaded | `actions.csv_downloads` |
+| `token.used` | A personal, bot or app user token signs a request in | `actions.token_use` |
+
+- `file.downloaded` names the file, the member, the source address and the
+  outcome: `ok`, `denied` (no such file for that member) or `failed` (the bytes
+  could not be read). A public link has the `system` actor and `via` =
+  `public_link`. Range requests for one file by one member from one address are
+  one record for a minute; a request for the whole file is always its own.
+  Thumbnails, previews, `HEAD` and "not modified" answers give no record.
+  Repeats of a refused request within that minute are one record; every
+  failure is recorded. An id from an import that a record may not hold is
+  `unknown`, and so is the file of a refused request when the workspace has no
+  such file: what was typed is not recorded.
+- Export records have the export's id as their target, `scope` (`admin`,
+  `member` or `workspace`) and, for a scheduled one, `schedule`. A download
+  link has no sign-in, so `export.downloaded` has the `system` actor and `via`
+  = `link`. A link sent by mail is `export.linked` with `via` = `mail`.
+- `token.used` names the token and its owner, at most once per token and source
+  address every `actions.token_use_interval_seconds` (default 3600).
+- The repeat windows are held in memory, per process, for at most 4096 files
+  and tokens each: after a restart, or past that, a repeat is recorded again.
+- `export.requested`, `export.completed` and `export.linked` are written with
+  the change. The others are written in batches after the request: a crash
+  loses at most 1280 of them, and they are dropped (with a warning in the log)
+  when the database cannot keep up. A shutdown writes what is queued, waiting at
+  most five seconds. Observers see these from their own thread.
+- Exports run from the command line are not recorded.
+
 ### Administrative changes
 
 | Action | When | Target | Further identifiers |
@@ -1218,22 +1258,45 @@ adds its own, under
 | `conversation.role_changed` | A person becomes or stops being a channel manager | `member` | `conversation`, `old_role`, `new_role` |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+| `workspace.deleted`, `workspace.restored` | The command line deletes a workspace or brings it back | `workspace` | |
+| `invite.created` | The command line makes an invite | `invite` | `role` |
+| `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
+| `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
 
 - The actor is the person who asked, or the app when it was a bot. A record of a
   deactivation has no workspace when it was done for the whole organisation.
+- For a change made with `parla-server admin` the actor is the operator. Each
+  change gives one record, stored with it. `list-users`, `test-mail` and a
+  command that changes nothing give none, but each `rotate-key` gives one. An
+  invite's link, token and address, and the keys, are never in a record.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
 - These records carry no source address and no device.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: imports, changes made with the command line (a person it adds
-  to a workspace does give `member.joined`), deleting and restoring a workspace,
-  signing a member out, a forced password reset and removing a second factor.
+- Not recorded yet: imports, and workspaces deleted or restored and invites made
+  through the API.
+
+### Retention runs
+
+The hourly retention job leaves `retention.applied` records when it removed
+something, and none when it did not. The actor is the system.
+
+- One record for each conversation, with how many `messages` and old document
+  `revisions` were removed from it.
+- One record for each workspace with how many `files` were removed. A file can be
+  in several conversations, so it is counted once, for the workspace.
+- They hold numbers only: no text, name or file name. A message its author had
+  already deleted is not counted.
+- They are written at the end of the run, one for each target however much there
+  was to remove. If the server stops during a run, what was removed until then is
+  counted in the record of the next run.
 
 ### Refused requests
 
-A signed-in caller who asks for one of these changes and is answered `403` gives
+A signed-in caller who asks for one of these changes, or to sign someone out,
+force a password reset or remove a second factor, and is answered `403` gives
 the same action with the outcome `denied`, because they lack the role, their
 token lacks the scope, or a rule protects the target (for example the primary
 owner).
@@ -1256,9 +1319,52 @@ owner).
   appear a moment later. If that fails, the server logs a warning. At most four
   are under way at once: a refusal over that gives no record, and one warning
   says how many (`count`). A shutdown waits for those under way, within
-  `server.drain_seconds`.
+  `server.drain_seconds`. Those still waiting when it ends are lost, and one
+  warning says how many (`count`).
+- A client that disconnects before it gets its `403` may leave no record.
 - The `write` rate limit bounds how many a caller can cause, and trimming removes
   them like any other record.
+
+### Account security records
+
+| Action | When | Target | Further ids and counts |
+|---|---|---|---|
+| `password.changed` | A person changed their password | `account` | |
+| `password.reset` | A new password was set through a reset link, or with the command line | `account` | |
+| `password.reset_required` | An administrator forced a password reset | `account` | |
+| `second_factor.enabled`, `second_factor.disabled` | A person turned their authenticator on or off | `account` | |
+| `second_factor.reset` | An administrator or the command line removed someone's second factors | `account` | |
+| `passkey.added`, `passkey.removed` | A person added or removed a passkey | `account` | |
+| `device.signed_out` | A person signed one device out: from the list of sessions, or an app by revoking its own token | `device` | |
+| `account.signed_out` | A person signed out everywhere or confirmed a new email address, or an administrator signed them out | `account` | count `devices` |
+| `setup.completed` | The first owner set the server up, in the browser or with the command line | `account` | |
+| `account.created` | A person signed up, or the command line made another owner | `account` | `method` |
+
+- The actor is the person themselves, the administrator, or the operator for the
+  command line. The record has the device or token that asked and the source
+  address. A browser page has no device, and the command line has neither.
+- `password.reset_required` names the workspace the administrator acted from, as
+  do `second_factor.reset` and `account.signed_out` when there was one.
+  `setup.completed` and `account.created` name the workspace the person joined,
+  and come with its `member.joined`.
+- An event gives one of these records, also when it ends sessions: a password
+  change or reset and a removed second factor give no `account.signed_out`. Each
+  personal access token that ends with it still gives its own `token.revoked`.
+- `devices` counts the signed-in devices that ended, not browser sessions or
+  tokens.
+- `account.created` has the `method` the person signs in with. By a method an
+  extension adds, it has no address; the `sign_in.completed` that follows does.
+- A passkey is never named: neither its id nor the name the person gave it.
+- A request that changed nothing gives none, such as signing out a device that
+  was signed out already. A wrong current password or code gives none either;
+  the security log has it.
+- Not recorded yet: asking for a reset link, and a new email address itself (its
+  sign-outs are).
+- The record commits with the change. An id in another form than the server's
+  becomes `unknown`, and never stops the change.
+
+They hold the network address, which is personal data, as
+[below](#sign-in-and-token-records).
 
 ### Sign-in and token records
 
@@ -1285,9 +1391,15 @@ owner).
   waiting sign-in belongs to. A reused
   code or refresh token also names the device it signed out, or for an app the
   `token`. `password_off` is a right password or code for an account that a
-  sign-in method does not let use them. An added method gives its own word, or
+  sign-in method does not let use them. `password_reset_required` is a right
+  password, emailed code, passkey or second factor for an account an
+  administrator marked: the person gets a reset link and no session. An added method gives its own word, or
   `no_account`, `deactivated` or `bot` when it named an account that cannot sign
   in.
+- When a valid code is refused later on, `token_exchange.failed` names the
+  account that let the app in, with `invalid_scope` when the app asked for more
+  than was granted, `account_refused` when that account may not let it in (any
+  more), or `server_error`.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.

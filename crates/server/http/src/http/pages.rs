@@ -789,11 +789,13 @@ pub(super) fn stored_authz(s: &Sess) -> Option<Authz> {
 /// (a one-time link, like the emailed one): `None` when it is not marked,
 /// `Some(Err)` when the link could not be made. An account that may not use a
 /// password is not asked for a new one: the mark stays until it may.
+/// `method` is the one that was accepted, for the record.
 pub(super) async fn forced_reset_path(
     st: &AppState,
     org: &Org,
     prefix: &str,
-    user: &str,
+    (user, method): (&str, &str),
+    ip: Option<std::net::IpAddr>,
 ) -> Option<Result<String, ()>> {
     let u = user.to_owned();
     let marked = st
@@ -806,11 +808,10 @@ pub(super) async fn forced_reset_path(
     let token = random_token(32);
     let h = sha256_hex(&token);
     let expires = st.auth.now_us() + st.auth.cfg.reset_ttl_s * SEC;
-    let u = user.to_owned();
+    let (u, m) = (user.to_owned(), method.to_owned());
     let put = st
-        .read(org, move |s| {
-            sql(s).auth_tokens_delete_user(&u, "reset")?;
-            sql(s).auth_token_put(&h, "reset", Some(&u), "", expires)
+        .commit(org, move |s| {
+            sql(s).demand_password_reset(&u, &h, expires, &m, ip)
         })
         .await;
     if put.is_err() {
@@ -822,8 +823,14 @@ pub(super) async fn forced_reset_path(
 
 /// An account an admin marked for a password reset does not get a session:
 /// having proved who they are, they go straight to the reset form.
-async fn forced_reset(st: &AppState, org: &Org, fl: &Flags, user: &str) -> Option<Response> {
-    match forced_reset_path(st, org, &fl.prefix, user).await? {
+async fn forced_reset(
+    st: &AppState,
+    org: &Org,
+    fl: &Flags,
+    accepted: (&str, &str),
+    ip: Option<std::net::IpAddr>,
+) -> Option<Response> {
+    match forced_reset_path(st, org, &fl.prefix, accepted, ip).await? {
         Ok(path) => Some(redirect(StatusCode::SEE_OTHER, &path, None)),
         Err(()) => Some(server_error()),
     }
@@ -852,7 +859,7 @@ pub(super) async fn first_factor(
     f: FirstFactor<'_>,
 ) -> Response {
     if !f.mfa
-        && let Some(r) = forced_reset(st, org, fl, f.user).await
+        && let Some(r) = forced_reset(st, org, fl, (f.user, f.method), f.ip).await
     {
         return r;
     }
@@ -1048,7 +1055,7 @@ pub async fn signin_code(
         );
     }
     st.auth.in_org(&org).throttle_succeed(&key).await;
-    if let Some(r) = forced_reset(&st, &org, &fl, &user).await {
+    if let Some(r) = forced_reset(&st, &org, &fl, (&user, &method), addr.ip).await {
         return r;
     }
     st.auth
@@ -1422,9 +1429,9 @@ pub async fn setup_post(
         org_role: "owner".into(),
         ..NewUser::default()
     };
-    let name = workspace.clone();
+    let (name, ip) = (workspace.clone(), addr.ip);
     let made = st
-        .commit(&org, move |s| sql(s).setup_owner(&name, new, &phc))
+        .commit(&org, move |s| sql(s).setup_owner(&name, new, &phc, ip))
         .await;
     let (owner, ws) = match made {
         Ok(c) => c.value,
@@ -1743,14 +1750,9 @@ pub async fn reset_form_post(
         fail_address(&st, &org, &addr).await;
         return respond(StatusCode::GONE, ui::reset_gone(), None);
     };
-    let u = user.clone();
+    let (u, ip) = (user.clone(), addr.ip);
     let revoked = st
-        .commit(&org, move |s| {
-            sql(s).set_credential(&u, "password", &phc)?;
-            sql(s).web_sessions_delete_user(&u, None)?;
-            let ids = sql(s).revoke_devices_of(&u, None)?;
-            super::auth::with_revoked(s, &u, None, &u, ids)
-        })
+        .commit(&org, move |s| sql(s).reset_password(&u, &phc, ip))
         .await;
     match revoked {
         Ok(c) => {
@@ -1949,6 +1951,7 @@ pub async fn signup_post(
         email: Some(email.clone()),
         ..NewUser::default()
     };
+    let ip = addr.ip;
     let made = st
         .commit(&org, move |s| {
             let ws = s
@@ -1956,7 +1959,7 @@ pub async fn signup_post(
                 .into_iter()
                 .next()
                 .ok_or_else(|| StoreError::NotFound("workspace".into()))?;
-            sql(s).create_account(&ws.id, new, &phc)
+            sql(s).create_account(&ws.id, new, &phc, ip)
         })
         .await;
     match made {

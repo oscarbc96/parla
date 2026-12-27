@@ -96,7 +96,69 @@ impl Tx<'_> {
     }
 }
 
+/// A record about the export `id`. `scope` is the job's: `admin`, `member`
+/// or `workspace:{id}`.
+pub fn export_action(
+    name: &str,
+    actor: Actor,
+    id: &str,
+    scope: &str,
+    schedule: Option<&str>,
+) -> NewAction {
+    let mut a = NewAction::new(name, actor, "export", id);
+    let (kind, workspace) = match scope.split_once(':') {
+        Some((kind, ws)) => (kind, Some(ws.to_owned())),
+        None => (scope, None),
+    };
+    a.workspace = workspace;
+    a.ids.insert("scope".into(), kind.to_owned());
+    if let Some(s) = schedule {
+        a.ids.insert("schedule".into(), s.to_owned());
+    }
+    // An import may have kept an id no record holds.
+    only_ids(a)
+}
+
 impl Tx<'_> {
+    /// [`record`](Self::record) for data that left the server, or was
+    /// refused: a bot is an app, and a refused download names a file and a
+    /// workspace only when they are there, never what was typed.
+    pub fn record_read(&mut self, mut action: NewAction) -> Result<()> {
+        if let Actor::User(id) = &action.actor {
+            action.actor = actor_of(self.conn, id)?;
+        }
+        if action.action == "file.downloaded" && action.outcome == Outcome::Denied {
+            let exists = |sql: &str, id: &str| -> Result<bool> {
+                Ok(self.conn.query_row(sql, [id], |r| r.get(0))?)
+            };
+            if let Some(ws) = &action.workspace
+                && !exists("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)", ws)?
+            {
+                action.workspace = None;
+            }
+            let ws = action.workspace.as_deref().unwrap_or_default();
+            let known: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND workspace = ?2)",
+                [action.target.id.as_str(), ws],
+                |r| r.get(0),
+            )?;
+            if !known {
+                action.target.id = "unknown".into();
+            }
+        }
+        self.record(action)?;
+        Ok(())
+    }
+
+    /// [`record_read`](Self::record_read) for an export, unless export records are off
+    /// ([`StoreLimits::record_exports`](super::types::StoreLimits)).
+    pub fn record_export(&mut self, action: NewAction) -> Result<()> {
+        if self.limits.record_exports {
+            self.record_read(action)?;
+        }
+        Ok(())
+    }
+
     /// Writes the record of an administrative change by `actor`, a user id.
     /// `target` is a kind and an id, `ids` further identifiers: names and
     /// ids only, never a value someone typed. An id in another form than the
@@ -175,7 +237,7 @@ pub(crate) fn changed_settings<'a>(
 }
 
 /// `a` with each id a record may not hold written as `unknown`, by [`known`].
-pub(crate) fn only_ids(mut a: NewAction) -> NewAction {
+pub fn only_ids(mut a: NewAction) -> NewAction {
     a.target.id = known(&a.target.id);
     if let Actor::User(id) | Actor::App(id) = &mut a.actor {
         *id = known(id);

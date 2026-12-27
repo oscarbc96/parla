@@ -13,6 +13,7 @@ mod device_store;
 mod emoji;
 mod emoji_images;
 mod files;
+mod formatted;
 mod gate_store;
 mod jump;
 mod loader_colors;

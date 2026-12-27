@@ -80,6 +80,22 @@ impl Writes {
         drop(slot);
     }
 
+    /// The drain ended: warns of the records that are lost with the process,
+    /// the waiting ones and the dropped ones.
+    pub fn abandon(&self, log: &crate::ops::log::Logger) {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = (MAX_WRITES as usize).saturating_sub(self.slots.available_permits());
+        let count = std::mem::take(&mut *dropped) + waiting as u64;
+        if count > 0 {
+            log.log(
+                Level::Warn,
+                "refused administrative requests were not recorded, the drain ended first",
+                &[],
+                &[("count", count)],
+            );
+        }
+    }
+
     /// Waits until no write is under way.
     pub async fn idle(&self) {
         let _all = self.slots.acquire_many(MAX_WRITES).await;
@@ -103,6 +119,8 @@ enum Kind {
     Reactivate,
     WorkspaceSettings,
     OrgSettings,
+    /// A change to the security of someone's account: the action it records.
+    Account(&'static str),
 }
 
 impl Kind {
@@ -118,6 +136,18 @@ impl Kind {
             ("POST", "/v1/admin/accounts/{u}/reactivate") => Self::Reactivate,
             ("PATCH", "/v1/workspaces/{w}/settings") => Self::WorkspaceSettings,
             ("PATCH", "/v1/admin/org") => Self::OrgSettings,
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/sign-out" | "/v1/admin/accounts/{u}/sign-out",
+            ) => Self::Account("account.signed_out"),
+            ("POST", "/v1/workspaces/{w}/admin/members/{u}/force-password-reset") => {
+                Self::Account("password.reset_required")
+            }
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/reset-second-factor"
+                | "/v1/admin/accounts/{u}/reset-second-factor",
+            ) => Self::Account("second_factor.reset"),
             _ => return None,
         })
     }
@@ -179,6 +209,7 @@ impl Kind {
             }],
             Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, asked: asked() }],
             Self::OrgSettings => vec![AdminRequest::OrgSettings { asked: asked() }],
+            Self::Account(action) => vec![AdminRequest::Account { action, ws, user }],
         }
     }
 }

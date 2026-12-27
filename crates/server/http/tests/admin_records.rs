@@ -38,15 +38,30 @@ fn hold_writes(srv: &TestServer) -> mpsc::Sender<()> {
     release
 }
 
+/// A server for [`hold_writes`], with token use not recorded: that writer would
+/// wait for the held store too, on a connection of the small test pool.
+async fn start_to_hold() -> TestServer {
+    start_with(|c| c.actions.token_use = false).await
+}
+
+/// Without the records of token use, which the tokens here also leave
+/// (`read_records` checks those).
+fn administrative(records: Vec<ActionRecord>) -> Vec<ActionRecord> {
+    records
+        .into_iter()
+        .filter(|r| r.action.action != "token.used")
+        .collect()
+}
+
 /// The records written after it was opened, with ids shown as names.
-struct Log<'a> {
+pub(crate) struct Log<'a> {
     srv: &'a TestServer,
     from: ActionCursor,
     names: Vec<(String, String)>,
 }
 
 impl<'a> Log<'a> {
-    fn open(srv: &'a TestServer, a: &Client) -> Self {
+    pub(crate) fn open(srv: &'a TestServer, a: &Client) -> Self {
         let mut names = vec![(a.ws.clone(), "ws".to_owned())];
         for who in ["alice", "bob", "carol"] {
             names.push((uid(srv, who), who.to_owned()));
@@ -55,18 +70,18 @@ impl<'a> Log<'a> {
         Self { srv, from, names }
     }
 
-    fn name(&mut self, id: &str, name: &str) {
+    pub(crate) fn name(&mut self, id: &str, name: &str) {
         self.names.push((id.to_owned(), name.to_owned()));
     }
 
-    fn records(&mut self) -> Vec<ActionRecord> {
+    pub(crate) fn records(&mut self) -> Vec<ActionRecord> {
         let page = self
             .srv
             .storage()
             .read_actions(Some(&self.from), 1000)
             .unwrap();
         self.from = page.cursor;
-        page.records
+        administrative(page.records)
     }
 
     /// Checks that `r` refused its request and waits for its record, if any.
@@ -88,7 +103,7 @@ impl<'a> Log<'a> {
         records.iter().map(|r| self.line(r)).collect()
     }
 
-    fn line(&self, r: &ActionRecord) -> String {
+    pub(crate) fn line(&self, r: &ActionRecord) -> String {
         let show = |id: &str| {
             let named = self.names.iter().find(|(i, _)| i == id);
             named.map_or(id.to_owned(), |(_, n)| n.clone())
@@ -460,7 +475,7 @@ async fn a_denied_record_has_the_full_address_of_the_caller() {
 
 #[tokio::test]
 async fn a_refusal_is_answered_before_its_record_is_written() {
-    let srv = start().await;
+    let srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
@@ -503,7 +518,7 @@ async fn a_refused_settings_request_names_the_picture_and_never_compares_too_man
 
 #[tokio::test]
 async fn refusals_over_the_bound_are_dropped_with_one_warning() {
-    let srv = start().await;
+    let srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
@@ -537,7 +552,7 @@ async fn refusals_over_the_bound_are_dropped_with_one_warning() {
 
 #[tokio::test]
 async fn a_shutdown_waits_for_the_records_of_refusals() {
-    let mut srv = start().await;
+    let mut srv = start_to_hold().await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);
@@ -558,7 +573,41 @@ async fn a_shutdown_waits_for_the_records_of_refusals() {
     srv.stop().await;
     release.await.unwrap();
     let page = srv.storage().read_actions(Some(&from), 10).unwrap();
-    assert_eq!(page.records.len(), 1);
+    assert_eq!(administrative(page.records).len(), 1);
+}
+
+#[tokio::test]
+async fn a_drain_that_ends_first_warns_once_how_many_refusals_were_not_recorded() {
+    let mut srv = start_with(|c| c.ops.drain_seconds = 1).await;
+    let a = srv.client("alice").await;
+    let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let token = token.on(&a.ws);
+    let (bob, role) = (uid(&srv, "bob"), json!({ "role": "admin" }));
+    let (warned, mut warning) = tokio::sync::mpsc::unbounded_channel();
+    srv.state.ops.log.set_sink(move |line| {
+        if line.contains("refused_administrative") {
+            let _ = warned.send(line.to_owned());
+        }
+    });
+    let writes = hold_writes(&srv);
+    // Four wait for the store, and two more have no place to wait.
+    for _ in 0..6 {
+        token.patch_member(&bob, &role).await.expect(403);
+    }
+    let release = tokio::spawn(async move {
+        let first = tokio::time::timeout(Duration::from_secs(10), warning.recv()).await;
+        drop(writes);
+        (first, warning)
+    });
+    srv.stop().await;
+    let (first, mut warning) = release.await.unwrap();
+    let first = first.expect("a warning").unwrap();
+    assert!(first.contains("count=6"), "{first}");
+    assert!(!first.contains(&bob) && !first.contains("admin/members"));
+    // Those that waited end at last, and add no second warning.
+    let idle = tokio::time::timeout(WAIT, srv.state.refused.idle());
+    idle.await.expect("the writes end");
+    assert!(warning.try_recv().is_err());
 }
 
 #[tokio::test]

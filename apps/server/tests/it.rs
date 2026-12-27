@@ -4,6 +4,7 @@
 //! that run the `parla-server` binary; the rest live in the crate they test.
 //! Shared helpers are the `test_support` crate.
 
+mod admin_records_cli;
 mod calls_cli;
 mod calls_media_cli;
 mod cli;

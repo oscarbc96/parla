@@ -2345,3 +2345,58 @@ async fn a_connected_client_receives_the_revoked_grant_event() {
         .unwrap_or_else(|| panic!("no app_grant_revoked frame in {seen:?}"));
     assert!(hit.to_string().contains(&gid), "{hit}");
 }
+
+#[tokio::test]
+async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
+    use crate::sign_in_records::{id_of, records};
+    use parla_server_ext::Outcome;
+
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    // An app that acts for a member: a wider scope, then an account that is
+    // removed from the workspace between the approval and the exchange.
+    let c = register_user_scopes(&a, &["status_write", "search_read"]).await;
+    let bob = uid(&srv, "bob");
+    for (scope, ask) in [("search_read", "scope"), ("status_write", "gone")] {
+        let f = flow();
+        let path = authorize_user_scope(c["id"].as_str().unwrap(), CB, "status_write", &f);
+        let (mut b, page) = to_consent(&srv, "bob", &path).await;
+        let q = decide(&mut b, &page, "allow").await;
+        if ask == "gone" {
+            a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+                .await
+                .expect(204);
+        }
+        let extra = [("scope", scope)];
+        exchange_user_code(&srv, &c, &q["code"], &f.pkce.verifier, CB, &extra)
+            .await
+            .expect(400);
+    }
+    // One that is installed as a bot.
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let id = c["id"].as_str().unwrap();
+    let path = authorize(id, CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    let q = approve(&mut b, &page).await;
+    let secret = c["client_secret"].as_str().unwrap();
+    let extra = [("scope", "chat_write")];
+    exchange_with(&srv, id, secret, &q["code"], &f, &extra)
+        .await
+        .expect(400);
+
+    let r = records(&srv, "token_exchange.failed");
+    let got: Vec<_> = r
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (&*bob, "invalid_scope"),
+            (&*bob, "account_refused"),
+            (&*a.user_id, "invalid_scope"),
+        ]
+    );
+    assert!(r.iter().all(|r| r.outcome == Outcome::Denied), "{r:?}");
+}

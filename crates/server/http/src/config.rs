@@ -94,6 +94,16 @@ pub struct ActionsConfig {
     pub source_address: bool,
     /// Records older than this are trimmed.
     pub retention_days: u64,
+    /// Whether served file contents are recorded.
+    pub file_downloads: bool,
+    /// Whether export requests, completions, links and downloads are recorded.
+    pub exports: bool,
+    /// Whether members and list CSV downloads are recorded.
+    pub csv_downloads: bool,
+    /// Whether API-token use is recorded.
+    pub token_use: bool,
+    /// One token and address give at most one record in this time.
+    pub token_use_interval_seconds: u64,
 }
 
 impl Default for ActionsConfig {
@@ -101,6 +111,11 @@ impl Default for ActionsConfig {
         Self {
             source_address: true,
             retention_days: 90,
+            file_downloads: true,
+            exports: true,
+            csv_downloads: true,
+            token_use: true,
+            token_use_interval_seconds: 3600,
         }
     }
 }
@@ -198,7 +213,8 @@ impl Config {
     }
 
     /// The full address [`client_addr`](Self::client_addr) makes its key
-    /// from, for action records. `None` when the peer is not known.
+    /// from, IPv4-mapped IPv6 as IPv4: what a record keeps. `None` when the
+    /// peer is not known.
     pub fn client_ip(
         &self,
         peer: Option<std::net::IpAddr>,
@@ -222,7 +238,7 @@ impl Config {
                 }
             }
         }
-        Some(ip)
+        Some(ip.to_canonical())
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.

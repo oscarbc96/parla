@@ -454,13 +454,13 @@ async fn thread_popout_shares_viewers_with_main_panel(cx: &mut TestAppContext) {
 
     // Closing the main panel the real way must not remove the thread while the
     // pop-out still views it.
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
     settle(cxv);
-    view.read_with(cxv, |v, _| {
-        assert!(v.thread_panel().is_none(), "main panel closed")
+    view.read_with(cxv, |v, cx| {
+        assert!(v.thread_panel(cx).is_none(), "main panel closed")
     });
     session.read_with(cxv, |s, _| {
         assert!(
@@ -533,7 +533,7 @@ async fn thread_popout_close_releases_only_its_viewer(cx: &mut TestAppContext) {
         );
     });
 
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
@@ -1034,7 +1034,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
         v.open_thread_panel(root.clone(), window, cx)
     });
     settle(cxv);
-    let composer = view.read_with(cxv, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cxv, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cxv, |c, cx| c.set_text("unsent".into(), cx));
 
     w.update(cxv, |w, cx| w.activate(&key("w2"), cx));
@@ -1042,7 +1042,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
 
     let second = view.read_with(cxv, |v, _| v.session().unwrap().clone());
     assert_ne!(first, second, "switched");
-    assert!(view.read_with(cxv, |v, _| v.thread_panel().is_none()));
+    assert!(view.read_with(cxv, |v, cx| v.thread_panel(cx).is_none()));
     let dkey = domain::DraftKey {
         conversation: cid("D1"),
         thread: None,

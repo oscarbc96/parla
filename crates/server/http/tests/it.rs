@@ -1,6 +1,7 @@
 //! The integration tests of the HTTP layer: black-box tests against the real
 //! router, one module per file. Shared helpers are the `test_support` crate.
 
+mod account_records;
 mod account_rules;
 mod actions;
 mod activity;
@@ -21,6 +22,7 @@ mod calls_guest_page;
 mod calls_guests;
 mod calls_media;
 mod calls_security;
+mod calls_webinar_members;
 mod calls_webinars;
 mod commands;
 mod conformance;
@@ -75,12 +77,14 @@ mod protocol_types;
 mod push;
 mod rate_limit;
 mod reactions;
+mod read_records;
 mod read_state;
 mod realtime;
 mod redirect_sign_in;
 mod reminders;
 mod resilience;
 mod retention;
+mod retention_records;
 mod roles;
 mod s3_blobs;
 mod s3_files;

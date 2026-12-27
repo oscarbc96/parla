@@ -62,6 +62,11 @@ first: environment variable, file value, built-in default.
 |---|---|---|---|
 | `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | true/false | `true` |
 | `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | integer | `90` |
+| `actions.file_downloads` | `PARLA_SERVER_ACTIONS_FILE_DOWNLOADS` | true/false | `true` |
+| `actions.exports` | `PARLA_SERVER_ACTIONS_EXPORTS` | true/false | `true` |
+| `actions.csv_downloads` | `PARLA_SERVER_ACTIONS_CSV_DOWNLOADS` | true/false | `true` |
+| `actions.token_use` | `PARLA_SERVER_ACTIONS_TOKEN_USE` | true/false | `true` |
+| `actions.token_use_interval_seconds` | `PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS` | integer | `3600` |
 | `previews.enabled` | `PARLA_SERVER_PREVIEWS_ENABLED` | true/false | `true` |
 | `previews.max_links` | `PARLA_SERVER_PREVIEWS_MAX_LINKS` | integer | `3` |
 | `previews.workers` | `PARLA_SERVER_PREVIEWS_WORKERS` | integer | `2` |
@@ -226,6 +231,11 @@ Descriptions:
 - `files.upload_ttl_seconds` (`PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS`): Lifetime of an upload link.
 - `actions.source_address` (`PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`): Keep the source address in action records.
 - `actions.retention_days` (`PARLA_SERVER_ACTIONS_RETENTION_DAYS`): Days action records are kept, at least 1. See "Action records" in operations.md.
+- `actions.file_downloads` (`PARLA_SERVER_ACTIONS_FILE_DOWNLOADS`): Record served file contents, public links included. See "Action records" in operations.md.
+- `actions.exports` (`PARLA_SERVER_ACTIONS_EXPORTS`): Record export requests, completions, links and downloads.
+- `actions.csv_downloads` (`PARLA_SERVER_ACTIONS_CSV_DOWNLOADS`): Record members and list CSV downloads.
+- `actions.token_use` (`PARLA_SERVER_ACTIONS_TOKEN_USE`): Record the use of API tokens.
+- `actions.token_use_interval_seconds` (`PARLA_SERVER_ACTIONS_TOKEN_USE_INTERVAL_SECONDS`): At most one record per token and address in this time, at least 1.
 - `previews.enabled` (`PARLA_SERVER_PREVIEWS_ENABLED`): Fetch link previews. Off removes the link_previews capability and nothing is fetched.
 - `previews.max_links` (`PARLA_SERVER_PREVIEWS_MAX_LINKS`): Links of one message that get a card.
 - `previews.workers` (`PARLA_SERVER_PREVIEWS_WORKERS`): Fetch workers (a fixed number).
