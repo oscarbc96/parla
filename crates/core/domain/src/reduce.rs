@@ -824,8 +824,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         w.insert(m);
                     }
                     w.set_has_more_before(true);
-                    // The store may stop short of what was posted since.
-                    w.mark_unconfirmed();
+                    w.mark_stored();
                     fx.push(Effect::Changed(Changed::Timeline(c)));
                 }
             }
@@ -1886,6 +1885,9 @@ fn history_loaded(
     w.insert_page(&page.messages);
     let dropped = w.has_more_before();
     w.set_has_more_before(page.has_more || dropped || (before && page.messages.is_empty()));
+    if newest && w.is_live() {
+        w.confirm_stored(&page.messages, page.has_more);
+    }
     if emptied {
         w.set_has_more_before(false);
     }

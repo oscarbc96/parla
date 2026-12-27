@@ -24,6 +24,15 @@ fn next_rev() -> u64 {
     NEXT_REV.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Why a window may be missing messages after `after`, the newest delivered
+/// row it held when marked (`None`: it held none).
+#[derive(Clone, Debug)]
+struct Unconfirmed {
+    after: Option<MessageTs>,
+    /// The rows came from the store; otherwise a reconnect.
+    stored: bool,
+}
+
 /// Bounded view of one conversation's newest messages: confirmed rows in ts
 /// order, then the unconfirmed ones in ts order.
 #[derive(Clone, Debug)]
@@ -42,9 +51,8 @@ pub struct MessageWindow {
     /// The newest confirmed row held when the window was painted: what a
     /// newest page is compared with (a live post landing later is above it).
     painted_top: Option<MessageTs>,
-    /// The newest delivered row held at a reconnect (`Some(None)`: none),
-    /// until it is known that nothing after it was missed.
-    unconfirmed_after: Option<Option<MessageTs>>,
+    /// Set until it is known that no message was missed after some row.
+    unconfirmed: Option<Unconfirmed>,
     /// See [`Self::revision`].
     rev: u64,
 }
@@ -59,7 +67,7 @@ impl MessageWindow {
             loaded: false,
             painted: false,
             painted_top: None,
-            unconfirmed_after: None,
+            unconfirmed: None,
             rev: next_rev(),
         }
     }
@@ -220,7 +228,7 @@ impl MessageWindow {
         self.has_more_after = after;
         self.painted = false;
         self.painted_top = None;
-        self.unconfirmed_after = None;
+        self.unconfirmed = None;
         self.touch();
     }
 
@@ -286,20 +294,55 @@ impl MessageWindow {
             .map(|m| &m.id.ts)
     }
 
-    /// Messages may have been missed from here on. An earlier mark stays.
+    /// Messages may have been missed from here on (a reconnect). The row of
+    /// an earlier mark stays.
     pub(crate) fn mark_unconfirmed(&mut self) {
-        if self.unconfirmed_after.is_none() {
-            self.unconfirmed_after = Some(self.newest_delivered_ts().cloned());
+        let after = match self.unconfirmed.take() {
+            Some(mark) => mark.after,
+            None => self.newest_delivered_ts().cloned(),
+        };
+        self.unconfirmed = Some(Unconfirmed {
+            after,
+            stored: false,
+        });
+    }
+
+    /// The rows came from the store, which may stop short of what was posted
+    /// since. A reconnect mark already there stays as it is.
+    pub(crate) fn mark_stored(&mut self) {
+        if self.unconfirmed.is_none() {
+            self.unconfirmed = Some(Unconfirmed {
+                after: self.newest_delivered_ts().cloned(),
+                stored: true,
+            });
         }
     }
 
     /// Clears the mark if nothing newer than it exists (`latest`), or, with
     /// `None`, because the missed messages arrived.
     pub(crate) fn confirm(&mut self, latest: Option<&MessageTs>) {
-        if let Some(mark) = &self.unconfirmed_after
-            && latest.is_none_or(|l| mark.as_ref().is_some_and(|m| l <= m))
+        if let Some(mark) = &self.unconfirmed
+            && latest.is_none_or(|l| mark.after.as_ref().is_some_and(|m| l <= m))
         {
-            self.unconfirmed_after = None;
+            self.unconfirmed = None;
+            self.touch();
+        }
+    }
+
+    /// A newest page from the server landed. It settles a store mark when it
+    /// reaches the marked row or nothing is older than it; a reconnect mark
+    /// stays, as the page may have been asked for before the reconnect.
+    pub(crate) fn confirm_stored(&mut self, page: &[Message], has_more: bool) {
+        if let Some(Unconfirmed {
+            after,
+            stored: true,
+        }) = &self.unconfirmed
+            && (!has_more
+                || after
+                    .as_ref()
+                    .is_some_and(|a| page.iter().any(|m| m.id.ts <= *a)))
+        {
+            self.unconfirmed = None;
             self.touch();
         }
     }
@@ -307,7 +350,7 @@ impl MessageWindow {
     /// Since a reconnect, or since the rows came from the store, nothing has
     /// said that no message was missed.
     pub fn may_have_hole(&self) -> bool {
-        self.unconfirmed_after.is_some()
+        self.unconfirmed.is_some()
     }
 
     pub(crate) fn find_client(&self, id: &ClientMsgId) -> Option<MessageId> {
