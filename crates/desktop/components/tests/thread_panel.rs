@@ -42,6 +42,8 @@ struct Src {
     /// What the clicked links asked to open.
     linked: Vec<String>,
     downloads: Vec<domain::FileId>,
+    clip_fetches: usize,
+    collapsed: bool,
     /// The files of each gallery the viewer was opened on.
     viewed: Vec<Vec<domain::FileId>>,
 }
@@ -82,6 +84,23 @@ impl ContentParser for LinkParser {
 }
 
 impl TimelineSource for Src {
+    fn previews_collapsed(&self, _c: &ConversationId, _cx: &App) -> bool {
+        self.collapsed
+    }
+    fn web_url(&self, _id: &MessageId) -> Option<String> {
+        Some("https://chat.example/m".into())
+    }
+    fn download_clip(
+        &mut self,
+        _url: domain::RemoteUrl,
+        _dest: std::path::PathBuf,
+        done: components::timeline::ClipDone,
+        cx: &mut App,
+    ) {
+        self.clip_fetches += 1;
+        // Later, as a real fetch answers.
+        cx.defer(move |cx| done(Err("refused".into()), cx));
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
@@ -300,6 +319,8 @@ fn new_src_bc(
         group_links: false,
         linked: vec![],
         downloads: vec![],
+        clip_fetches: 0,
+        collapsed: false,
         viewed: vec![],
     }
 }
@@ -1244,4 +1265,70 @@ fn a_group_mention_in_a_reply_opens_the_group(cx: &mut TestAppContext) {
 fn a_group_mention_in_a_reply_is_no_link_without_a_group_screen(cx: &mut TestAppContext) {
     let linked = click_link_in_row(cx, |s| s.no_groups = true, "thread-row-1200.000001");
     assert_eq!(linked, [""; 0]);
+}
+
+/// A thread whose root carries `f` alone.
+fn one_file_panel(
+    cx: &mut TestAppContext,
+    f: domain::FileRef,
+    collapsed: bool,
+) -> (Entity<Src>, &mut VisualTestContext) {
+    init(cx);
+    let mut src = new_src(threads_caps());
+    src.collapsed = collapsed;
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.files = Arc::from([f]);
+    reduce(
+        &mut src.state,
+        Input::RepliesLoaded {
+            root: root_id(),
+            page: HistoryPage {
+                messages: vec![root],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let src = cx.new(|_| src);
+    let s2 = src.clone();
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(s2, root_id(), Clock::H24, cx));
+    view.update(vcx, |p, cx| {
+        p.set_inline_images(settings::InlineImages::Always, cx)
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (src, vcx)
+}
+
+#[gpui::test]
+fn thread_deleted_file_offers_nothing(cx: &mut TestAppContext) {
+    let mut f = file("T", "gone.zip", domain::FileKind::Other);
+    f.tombstone = true;
+    let (src, vcx) = one_file_panel(cx, f, false);
+    assert!(vcx.debug_bounds("file-download-T").is_none());
+    let got = vcx.read(|cx| src.read(cx).downloads.len() + src.read(cx).viewed.len());
+    assert_eq!(got, 0);
+}
+
+#[gpui::test]
+fn thread_picture_waits_for_a_click_when_previews_are_collapsed(cx: &mut TestAppContext) {
+    let f = file("P", "cat.png", domain::FileKind::Image);
+    let (src, vcx) = one_file_panel(cx, f, true);
+    click_file(vcx, "file-card-P");
+    assert!(vcx.read(|cx| src.read(cx).viewed.is_empty()), "revealed");
+    click_file(vcx, "file-card-P");
+    assert_eq!(vcx.read(|cx| src.read(cx).viewed.len()), 1, "opened");
+}
+
+#[gpui::test]
+fn thread_clip_that_cannot_be_fetched_opens_in_the_browser(cx: &mut TestAppContext) {
+    let mut f = file("V", "demo.mp4", domain::FileKind::Video);
+    f.mime = Arc::from("video/mp4");
+    let (src, vcx) = one_file_panel(cx, f, false);
+    click_file(vcx, "file-card-V");
+    assert_eq!(vcx.read(|cx| src.read(cx).clip_fetches), 1);
+    assert_eq!(vcx.opened_url(), None);
+    click_file(vcx, "file-card-V");
+    assert_eq!(vcx.opened_url().as_deref(), Some("https://chat.example/m"));
 }
