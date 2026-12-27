@@ -34,6 +34,8 @@ use tokio_tungstenite::tungstenite::Message as Ws;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{HeartbeatMetadata, MediaPacket, VideoMetadata};
+use videocall_types::protos::meeting_packet::MeetingPacket;
+use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
 
@@ -539,6 +541,92 @@ async fn webtransport_before_the_ticket_is_bounded() {
         parse(&b).packet_type.enum_value(),
         Ok(PacketType::SESSION_ASSIGNED)
     );
+}
+
+/// Over WebTransport too, a ticket waits with the role of its person: a
+/// change before the connection is the one that counts.
+#[tokio::test]
+async fn a_role_change_reaches_a_waiting_ticket_over_webtransport() {
+    let c = certs();
+    let srv = TestServer::start_with(opts(Some(&c))).await;
+    let alice = srv.client("alice").await;
+    let (bob, carol) = (srv.client("bob").await, srv.client("carol").await);
+    let g = alice.conversation("general").await;
+    let r = alice
+        .call_start(&g.id, &json!({ "webinar": { "panelists": [bob.user_id] } }))
+        .await;
+    r.expect(201);
+    let host: StartCallResponse = r.typed();
+    let call = host.call.id.clone();
+    let mut tickets = vec![];
+    for (who, role) in [(&bob, "attendee"), (&carol, "panelist")] {
+        let r = who.call_action(&call, "join").await;
+        r.expect(200);
+        tickets.push(r.typed::<StartCallResponse>());
+        alice
+            .wput(
+                &format!("/calls/{call}/roles/{}", who.user_id),
+                &json!({ "role": role }),
+            )
+            .await
+            .expect(204);
+    }
+    let relay = srv.state.features.relay().unwrap();
+    let t = relay.redeem(&host.join.transports[0].ticket).unwrap();
+    let mut a = relay.open_session(&t).expect("the host's session");
+
+    let mut open = vec![];
+    for (j, data) in tickets.iter().zip([&b"from bob"[..], b"from carol"]) {
+        let t = j
+            .join
+            .transports
+            .iter()
+            .find(|t| t.kind == "webtransport")
+            .expect("webtransport");
+        let s = wt_connect(&t.url, &c.der).await.expect("connects");
+        let mut st = s.open_uni().await.unwrap();
+        st.write_all(t.ticket.as_bytes()).await.unwrap();
+        st.finish().unwrap();
+        // The relay speaks first: the session is in the room.
+        let mut first = s.accept_uni().await.expect("the relay speaks");
+        first.read_to_end(1 << 16).await.unwrap();
+        let mut st = s.open_uni().await.unwrap();
+        st.write_all(&media(MediaType::AUDIO, data)).await.unwrap();
+        st.finish().unwrap();
+        open.push(s);
+    }
+    let mut got = vec![];
+    for _ in 0..50 {
+        got.extend(queued(&mut a));
+        if got.iter().any(is_media) && relay.stats().no_right >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let heard: Vec<Vec<u8>> = got
+        .iter()
+        .filter(|w| is_media(w))
+        .map(|w| MediaPacket::parse_from_bytes(&w.data).unwrap().data)
+        .collect();
+    assert_eq!(heard, vec![b"from carol".to_vec()]);
+    assert_eq!(relay.stats().no_right, 1);
+    assert_eq!(stage_events(&got), vec![(carol.user_id.clone(), true)]);
+}
+
+/// Who the `MEETING` packets say came on the stage (true) or left it.
+fn stage_events(got: &[PacketWrapper]) -> Vec<(String, bool)> {
+    got.iter()
+        .filter(|w| w.packet_type.enum_value() == Ok(PacketType::MEETING))
+        .map(|w| MeetingPacket::parse_from_bytes(&w.data).unwrap())
+        .filter_map(|p| {
+            let joined = match p.event_type.enum_value() {
+                Ok(MeetingEventType::PARTICIPANT_JOINED) => true,
+                Ok(MeetingEventType::PARTICIPANT_LEFT) => false,
+                _ => return None,
+            };
+            Some((String::from_utf8(p.target_user_id).unwrap(), joined))
+        })
+        .collect()
 }
 
 fn wt_code(e: &web_transport_quinn::SessionError) -> Option<u16> {
