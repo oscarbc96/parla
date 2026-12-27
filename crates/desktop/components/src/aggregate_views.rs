@@ -1156,6 +1156,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .pb(m::SPACE_5)
@@ -1613,23 +1614,11 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
+        // Beside the call pill a narrow row has no room for All unreads'
+        // actions: they take a line of their own under it.
         let pill = crate::header_call_pill(window, cx);
         let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
-        // The Later aside beside All unreads, when the window has room for it.
-        let aside = unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width);
-        // A narrow row has no room for All unreads' actions: they take a line
-        // of their own under it. The call pill in the row needs that sooner.
-        let column = if aside {
-            pane - m::LAYOUT_LATER_ASIDE
-        } else {
-            pane
-        };
-        let below = unreads
-            && if pill.is_some() {
-                crate::call_pill::header_is_narrow(pane)
-            } else {
-                column < m::LAYOUT_CENTER_MIN
-            };
+        let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
         let actions = [
             mentions_chip.map(IntoElement::into_any_element),
             mark.map(IntoElement::into_any_element),
@@ -1652,7 +1641,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         } else {
             (Some(actions.into_iter().flatten()), None)
         };
-        let aside = aside.then(|| self.later_aside(&theme, cx));
+        // The Later aside beside All unreads, when the window has room for it.
+        let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
+            .then(|| self.later_aside(&theme, cx));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -1664,6 +1655,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .flex()
             .flex_col()
             .size_full()
+            .min_w_0()
             .bg(colors.background)
             .text_color(colors.text)
             .child(
@@ -1673,7 +1665,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .justify_between()
                     .items_center()
                     .gap(m::SPACE_5)
-                    .h(m::LAYOUT_HEADER)
+                    .min_w_0()
+                    .min_h(m::LAYOUT_HEADER)
+                    .py(m::SPACE_2)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
                     // Activity's tab strip draws the rule under the header, and
@@ -1690,17 +1684,26 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             ),
                         )
                     })
+                    // Actions that do not fit beside the title wrap under it.
                     .child(
                         div()
+                            .flex()
+                            .flex_wrap()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_size(m::FONT_SIZE_XL)
-                            .font_weight(m::FONT_WEIGHT_BOLD)
-                            .child(title),
+                            .items_center()
+                            .gap(m::SPACE_5)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .whitespace_nowrap()
+                                    .text_size(m::FONT_SIZE_XL)
+                                    .font_weight(m::FONT_WEIGHT_BOLD)
+                                    .child(title),
+                            )
+                            .children(ws_chip)
+                            .children(actions.into_iter().flatten()),
                     )
-                    .children(ws_chip)
-                    .children(actions.into_iter().flatten())
                     .children(pill)
                     .child(crate::controls::icon_button(
                         "aggregate-close",
@@ -1716,6 +1719,14 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .children(tabs)
             .children(actions_below)
             .children(confirm)
-            .child(div().flex().flex_1().min_h_0().child(body).children(aside))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(body)
+                    .children(aside),
+            )
     }
 }

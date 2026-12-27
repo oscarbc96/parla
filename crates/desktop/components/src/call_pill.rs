@@ -147,18 +147,25 @@ impl PillFit {
 }
 
 /// How many times faster than the text beside it the pill gives way in a
-/// header row: its words go before the conversation's name is cut.
+/// conversation's header row: its words go before the name is cut.
 const PILL_GIVES_FIRST: f32 = 1000.0;
 
-/// The least a pill in a header row shrinks to: its mark, chevron, Mute and
-/// Leave, and the space between them.
-fn still_width() -> Pixels {
-    metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
-        + metrics::SPACE_1 * 2.0
+/// The pill's place in a conversation's header row. It gives way first, down
+/// to its mark, chevron (unless the row is bare), Mute and Leave.
+pub(crate) fn header_row_slot(pill: gpui::Entity<CallPill>, chevron: bool) -> gpui::Div {
+    // The pill's hairlines and padding, then the main button's.
+    let mut least = metrics::LAYOUT_CALL_PILL_BUTTON * 2.0
+        + metrics::SPACE_1 * 3.0
         + metrics::SPACE_2 * 2.0
-        + metrics::SPACE_4 * 4.0
-        + metrics::ICON_SIZE_SM
+        + metrics::SPACE_4 * 2.0
         + metrics::SPACE_3
+        + metrics::ICON_SIZE_SM;
+    if chevron {
+        least += metrics::SPACE_4 + metrics::ICON_SIZE_SM;
+    }
+    let mut slot = div().flex().min_w(least).child(pill);
+    slot.style().flex_shrink = Some(PILL_GIVES_FIRST);
+    slot
 }
 
 /// The bottom of a pill centred in its row at the window's top, until a paint
@@ -1203,12 +1210,6 @@ impl Render for CallPill {
             .flex()
             .flex_shrink_1()
             .min_w_0()
-            // In a header row the pill gives way first, down to what has no
-            // words. A bare row has less than that to give.
-            .when(self.place == CallPillPlace::Header, |mut d| {
-                d.style().flex_shrink = Some(PILL_GIVES_FIRST);
-                d.when(self.fit.chevron, |d| d.min_w(still_width()))
-            })
             .items_center()
             .gap(metrics::SPACE_2)
             .h(metrics::LAYOUT_CALL_PILL_HEIGHT)

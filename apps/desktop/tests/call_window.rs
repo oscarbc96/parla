@@ -908,7 +908,7 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
             }
             // The pill's own parts do not paint over Mute.
             let main = vcx.debug_bounds("call-pill-main").expect("the pill");
-            for id in ["call-pill-time", "call-pill-avatars", "call-pill-chevron"] {
+            for id in ["call-pill-words", "call-pill-avatars", "call-pill-chevron"] {
                 if let Some(b) = vcx.debug_bounds(id)
                     && b.right() > main.right()
                 {

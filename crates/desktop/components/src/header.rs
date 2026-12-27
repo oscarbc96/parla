@@ -796,7 +796,11 @@ pub fn conversation_header(
         .flex()
         .flex_none()
         .items_center()
-        .gap(themes::metrics::SPACE_5)
+        .gap(if tight || bare {
+            themes::metrics::SPACE_3
+        } else {
+            themes::metrics::SPACE_5
+        })
         .w_full()
         .h(if has_tabs(c) {
             HEIGHT
@@ -1111,7 +1115,13 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    row = row.children(actions.call.clone());
+    let chevron = !actions.width.is_some_and(crate::call_pill::header_is_bare);
+    row = row.children(
+        actions
+            .call
+            .clone()
+            .map(|pill| crate::call_pill::header_row_slot(pill, chevron)),
+    );
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {
         let on = actions.tab == which;
         let text = if on { colors.text } else { colors.text_muted };

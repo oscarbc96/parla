@@ -133,12 +133,15 @@ fn check(controls: WindowControls, width: f32, what: &str, cx: &mut VisualTestCo
         "{what} at {width}: the bar ends at {from:?}"
     );
     if let Some(pill) = cx.debug_bounds("call-pill") {
-        // The call's state, Mute and Leave are always there and whole.
+        // The call's words (whole or gone: what does not fit is clipped),
+        // Mute and Leave are always inside it.
         let mut from = pill.left();
-        for id in ["call-pill-time", "call-pill-mute", "call-pill-leave"] {
+        for id in ["call-pill-words", "call-pill-mute", "call-pill-leave"] {
             let b = at(id, cx);
             assert!(
-                b.left() >= from && b.right() <= pill.right() && b.size.width > px(0.0),
+                b.left() >= from
+                    && b.right() <= pill.right()
+                    && (id == "call-pill-words" || b.size.width > px(0.0)),
                 "{what} at {width}: {id} {b:?} in {pill:?}"
             );
             from = b.right();
