@@ -251,6 +251,16 @@ fn a_channel_the_user_opens_while_the_provider_confirms_is_kept() {
 }
 
 #[test]
+fn a_restored_popout_does_not_keep_a_channel_under_check() {
+    let mut s = state(true);
+    reduce(&mut s, boot(&["a"]));
+    reduce(&mut s, Input::ReopenUnfocused(cid("b")));
+    let fx = reduce(&mut s, Input::ConversationsGone(vec![cid("b")]));
+    assert_eq!(deleted(&fx), vec!["b"]);
+    assert!(!s.conversations.contains_key(&cid("b")));
+}
+
+#[test]
 fn only_a_nominated_channel_is_removed_and_each_answer_is_used_once() {
     let mut s = state(true);
     // Never nominated: nothing asked yet.

@@ -2476,8 +2476,23 @@ impl WorkspaceSession {
     /// Opens `c` for loading and read state without changing the main window's
     /// selection (used by pop-out windows).
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::OpenUnfocused, cx);
+    }
+
+    /// `open_unfocused` for a pop-out restored at launch: not the user's doing,
+    /// so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_beside(c, Input::ReopenUnfocused, cx);
+    }
+
+    fn open_beside(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         self.persist_opened(&c, cx);
-        self.apply(Input::OpenUnfocused(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 

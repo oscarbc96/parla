@@ -956,12 +956,25 @@ pub fn open(target: PopOutTarget, cx: &mut App) {
         cx.activate(true);
         return;
     }
-    open_inner(target, None, cx);
+    open_inner(target, None, OpenedBy::User, cx);
+}
+
+/// Who asked for a pop-out window.
+#[derive(Clone, Copy)]
+enum OpenedBy {
+    User,
+    /// Restored from the last session.
+    Restore,
 }
 
 /// Starts opening the window of `target`; `false` when its workspace has no
 /// session (nothing opens). One still opening counts as started.
-fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &mut App) -> bool {
+fn open_inner(
+    target: PopOutTarget,
+    bounds: Option<Bounds<gpui::Pixels>>,
+    by: OpenedBy,
+    cx: &mut App,
+) -> bool {
     let ws = target.workspace().clone();
     let Some(session) = workspace_session(cx, &ws) else {
         return false;
@@ -999,7 +1012,7 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
                 let id = window.window_handle().window_id();
                 wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
             }
-            let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
+            let view = build_view(t.clone(), wsk.clone(), sess.clone(), by, window, cx);
             let title = view.read(cx).title(cx);
             window.set_window_title(&title);
             view
@@ -1205,6 +1218,7 @@ fn build_view(
     target: PopOutTarget,
     workspace: WorkspaceKey,
     session: Entity<WorkspaceSession>,
+    by: OpenedBy,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<PopoutView> {
@@ -1233,7 +1247,10 @@ fn build_view(
         let kind = match &target {
             PopOutTarget::Conversation { id, .. } => {
                 let conversation = id.clone();
-                session.update(cx, |s, cx| s.open_unfocused(conversation.clone(), cx));
+                session.update(cx, |s, cx| match by {
+                    OpenedBy::User => s.open_unfocused(conversation.clone(), cx),
+                    OpenedBy::Restore => s.reopen_unfocused(conversation.clone(), cx),
+                });
                 // Closed: the conversation's messages go with the recent ones.
                 let (weak, closed) = (session.downgrade(), conversation.clone());
                 cx.on_release(move |_, cx| {
@@ -1394,7 +1411,7 @@ pub fn restore_pending(cx: &mut App) -> usize {
             remaining.push(w);
             continue;
         }
-        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, cx) {
+        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, OpenedBy::Restore, cx) {
             opened += 1;
         }
     }
