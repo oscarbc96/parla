@@ -28,17 +28,22 @@ use crate::auth::{password, totp};
 use crate::state::AppState;
 use crate::store::{
     AccountCaller, LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity,
-    StoreError, TakeCode, User, exchange_failed, sql,
+    StoreError, TakeCode, ThrottleHold, User, exchange_failed, sql,
 };
 
 const SEC: u64 = 1_000_000;
 
 /// The OAuth issuer's routes (the `identity` part).
-pub fn identity_routes(prefix: &str) -> Router<Arc<AppState>> {
+pub fn identity_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
+    let prefix = state.config.prefix();
     let mut r = Router::new()
-        .route("/.well-known/oauth-authorization-server", get(metadata))
         .route("/oauth/token", post(token))
-        .route("/oauth/revoke", post(revoke));
+        .route("/oauth/revoke", post(revoke))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            super::opener::token_layer,
+        ))
+        .route("/.well-known/oauth-authorization-server", get(metadata));
     if !prefix.is_empty() {
         // RFC 8414 section 3.1: the well-known segment goes between the host
         // and the issuer's path.
@@ -308,20 +313,51 @@ pub fn lock_response(l: Lock) -> Response {
     }
 }
 
-/// The longest lock-out among `keys`, if any, or [`Lock::Unavailable`] when
-/// the counters cannot be written.
+/// `Err` with the longest lock-out among `keys`, if any, or with
+/// [`Lock::Unavailable`] when the counters cannot be written.
 ///
 /// Each call also charges an attempt to every key in the same step, so
 /// concurrent attempts cannot all pass the check before any of them has
-/// failed; [`fail_account`] and [`fail_address`] then confirm it, and a
-/// success clears or (after two minutes) forgets it.
-pub async fn locked(st: &AppState, org: &Org, keys: &[String]) -> Option<Lock> {
+/// failed; [`fail_account`] and [`fail_address`] then confirm it, and
+/// [`passed`] takes it back on a success. An attempt that reports neither
+/// counts for two minutes.
+pub async fn locked(st: &AppState, org: &Org, keys: &[String]) -> Result<Vec<ThrottleHold>, Lock> {
     let keyed: Vec<(&str, u32)> = keys.iter().map(|k| (k.as_str(), free(st, k))).collect();
-    match st.auth.in_org(org).throttle_reserve(&keyed).await {
-        Ok(()) => None,
-        Err(crate::auth::Denied::Locked(s)) => Some(Lock::Wait(s)),
-        Err(crate::auth::Denied::Unavailable) => Some(Lock::Unavailable),
+    let held = st.auth.in_org(org).throttle_reserve(&keyed).await;
+    held.map_err(|d| match d {
+        crate::auth::Denied::Locked(s) => Lock::Wait(s),
+        crate::auth::Denied::Unavailable => Lock::Unavailable,
+    })
+}
+
+/// An attempt [`locked`] let through has succeeded. The address is as it was
+/// before: a success is no failure, and it forgets none, or an account of
+/// one's own would buy guesses at others. The account's keys, `clear`, are
+/// forgotten.
+pub async fn passed(st: &AppState, org: &Org, held: Vec<ThrottleHold>, clear: &[&str]) {
+    let clear = clear.iter().map(|k| (*k).to_owned()).collect();
+    st.auth.in_org(org).throttle_settle(held, clear).await;
+}
+
+/// The attempt `held` was counted as a failure and sent a secret out: the
+/// secret's hash, for [`secret_used`]. Only the address's count is kept.
+pub async fn secret_sent(
+    st: &AppState,
+    org: &Org,
+    hash: &str,
+    held: Vec<ThrottleHold>,
+    expires: u64,
+) {
+    for hold in held.into_iter().filter(ThrottleHold::of_address) {
+        let auth = st.auth.in_org(org);
+        auth.throttle_keep_failure(hash, hold, expires).await;
     }
+}
+
+/// The secret came back, so the request that sent it out was no failure. Its
+/// own count is taken back, once; every other one stays.
+pub async fn secret_used(st: &AppState, org: &Org, hash: &str) {
+    st.auth.in_org(org).throttle_take_back(hash).await;
 }
 
 /// Failures a throttle key has before its backoff starts.
@@ -497,9 +533,10 @@ pub async fn token(
     Addr(addr, _slot): Addr,
     Form(f): Form<TokenForm>,
 ) -> Response {
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return lock_response(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return lock_response(l),
+    };
     let grant = match f.grant_type.as_deref() {
         Some("authorization_code") => "authorization_code",
         Some("refresh_token") => "refresh_token",
@@ -515,7 +552,9 @@ pub async fn token(
         ),
     };
     let status = resp.status();
-    if status != StatusCode::OK {
+    if status == StatusCode::OK {
+        passed(&st, &org, held, &[]).await;
+    } else {
         let why = resp.extensions_mut().remove::<Refused>();
         let record = why.filter(|w| !w.recorded).map(|w| {
             let mut a = exchange_failed(w.user.as_deref(), grant, &w.reason, addr.ip);
@@ -781,21 +820,26 @@ pub async fn revoke(
     Addr(addr, _slot): Addr,
     Form(f): Form<RevokeForm>,
 ) -> Response {
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return lock_response(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return lock_response(l),
+    };
     let Some(t) = f.token.filter(|t| !t.is_empty()) else {
         return oauth_error(400, "invalid_request", "token is required.");
     };
     let (h, ip) = (sha256_hex(&t), addr.ip);
-    if let Ok(Some((device, user))) = st
+    let done = st
         .commit(&org, move |s| sql(s).revoke_by_token(&h, ip))
         .await
-        .map(|c| c.value)
-    {
+        .map(|c| (!c.actions.is_empty() || !c.events.is_empty(), c.value));
+    if let Ok((ended, Some((device, user)))) = done {
         close_devices(&st, &org.org_id, std::slice::from_ref(&device));
         st.auth
             .log("revoked", &[("user", &user), ("device", &device)]);
+        // A token that was revoked before proves nothing again.
+        if ended {
+            passed(&st, &org, held, &[]).await;
+        }
     } else {
         fail_address(&st, &org, &addr).await;
     }
@@ -981,7 +1025,7 @@ pub async fn change_password(
 ) -> Result<StatusCode, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();
@@ -1056,7 +1100,7 @@ pub(super) async fn require_password(
 ) -> Result<(), Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();
@@ -1118,7 +1162,7 @@ pub(super) async fn require_reauth(
     }
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let (u, c, now) = (
@@ -1217,7 +1261,7 @@ pub async fn totp_confirm(
 ) -> Result<Json<Value>, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
     let key = account_key(auth.user());
-    if let Some(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
+    if let Err(s) = locked(&st, &auth.org, std::slice::from_ref(&key)).await {
         return Err(lock_response(s));
     }
     let u = auth.user().to_owned();

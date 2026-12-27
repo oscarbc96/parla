@@ -399,6 +399,9 @@ el emisor se comporta así. Un servidor PUEDE ser más estricto, nunca más laxo
   `invalid_grant` (código o token de actualización incorrecto, gastado, caducado o que no coincide,
   verificador incorrecto) y `unsupported_grant_type`. Demasiados fallos desde una
   dirección responden `429 rate_limited` con `Retry-After`.
+  Una petición que un navegador envía desde otro sitio recibe
+  `403 invalid_request`, aquí y en el endpoint de revocación. Los clientes que
+  no envían ni `Sec-Fetch-Site` ni `Origin` no se ven afectados.
 - **Tokens.** Los tokens de acceso son opacos y viven una hora; los tokens de actualización
   son opacos y rotan en cada uso. Presentar un token de actualización que ya se
   rotó revoca el dispositivo (toda la familia) y cierra sus
@@ -415,7 +418,8 @@ no-referrer`, y no contienen scripts ni recursos de terceros.
 - **Limitación.** Los inicios de sesión fallidos se ralentizan por cuenta y por dirección
   con retroceso exponencial, respondiendo `429` y `Retry-After`. Una cuenta
   desconocida es indistinguible de una contraseña incorrecta en cuerpo, estado y
-  tiempo.
+  tiempo. Un intento correcto no cuenta contra su dirección ni borra los
+  fallos ya contados en ella.
 - **Sockets.** Revocar un dispositivo cierra sus sockets con `4003`. Un socket
   abierto con un token de acceso se cierra con `4001` cuando ese token caduca,
   sin que el cliente tenga que enviar nada. El servidor también vuelve a

@@ -538,6 +538,9 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   `invalid_grant` (bad, spent, expired or mismatched code or refresh token,
   wrong verifier) and `unsupported_grant_type`. Too many failures from one
   address answer `429 rate_limited` with `Retry-After`.
+  A request that a browser sends from another site is `403 invalid_request`,
+  here and on the revocation endpoint. Clients that send neither
+  `Sec-Fetch-Site` nor `Origin` are not affected.
 - **Tokens.** Access tokens are opaque and live one hour; refresh tokens
   are opaque and rotate on every use. Presenting a refresh token that was
   already rotated revokes the device (the whole family) and closes its
@@ -554,7 +557,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
 - **Throttling.** Failed sign-ins are slowed per account and per address
   with exponential backoff, answering `429` and `Retry-After`. An unknown
   account is indistinguishable from a wrong password in body, status and
-  timing.
+  timing. An attempt that succeeds does not count against its address and
+  does not clear the failures counted there.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
   without the client having to send anything. The server also checks each open
