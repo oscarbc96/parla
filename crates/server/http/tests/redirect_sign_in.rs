@@ -693,9 +693,12 @@ async fn a_user_whose_password_is_off_gets_no_emailed_code_and_no_reset_form() {
     // A forced reset asks for a new password, which would be of no use.
     let s = srv.storage();
     let ws = s.list_workspaces().unwrap()[0].id.clone();
-    sql(&*s)
-        .force_password_reset(&ws, &user_id(&srv, "alice"), &bob)
-        .unwrap();
+    let admin = server_http::store::AccountCaller {
+        user: user_id(&srv, "alice"),
+        device: None,
+        source_ip: None,
+    };
+    sql(&*s).force_password_reset(&admin, &ws, &bob).unwrap();
     let (mut b, state) = left(&srv, "door").await;
     let p = b.get(&back("door", &state, &format!("user={bob}"))).await;
     assert_signed_in(&p);

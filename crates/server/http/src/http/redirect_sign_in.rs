@@ -254,6 +254,7 @@ impl Handle {
             ..NewUser::default()
         };
         let (wanted, verified) = (a.workspace, a.email_verified);
+        let method = self.method.clone();
         let made = st
             .commit(&org, move |s| {
                 let ws = s
@@ -267,7 +268,7 @@ impl Handle {
                         return Err(StoreError::Conflict("taken".into()));
                     }
                 }
-                sql(s).create_account_without_password(&ws.id, new, verified)
+                sql(s).create_account_without_password(&ws.id, new, verified, &method)
             })
             .await;
         match made {

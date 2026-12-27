@@ -9,9 +9,10 @@
 use std::net::IpAddr;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_server_ext::NewAction;
+use parla_server_ext::{Actor, NewAction};
 use protocol::Id;
 
+use super::account_records::{self, AccountCaller};
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
 use super::ops::{self, i, u};
@@ -260,6 +261,31 @@ pub(crate) fn revoke_device_tx(conn: &Connection, device: &str) -> Result<()> {
     Ok(())
 }
 
+/// Stores a one-time token; expired ones go, and the oldest over the limit.
+pub(crate) fn put_auth_token(
+    t: &ops::Tx,
+    hash: &str,
+    kind: &str,
+    user: Option<&str>,
+    payload: &str,
+    expires: u64,
+) -> Result<()> {
+    t.conn
+        .execute("DELETE FROM auth_tokens WHERE expires < ?1", [i(t.now)])?;
+    t.conn.execute(
+        "INSERT INTO auth_tokens (hash, kind, user, payload, expires)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![hash, kind, user, payload, i(expires)],
+    )?;
+    t.conn.execute(
+        "DELETE FROM auth_tokens WHERE kind = ?1 AND hash IN
+           (SELECT hash FROM auth_tokens WHERE kind = ?1
+            ORDER BY expires DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+        params![kind, AUTH_TOKEN_CAP],
+    )?;
+    Ok(())
+}
+
 fn device_row(r: &crate::db::Row) -> rusqlite::Result<DeviceRow> {
     Ok(DeviceRow {
         id: r.get(0)?,
@@ -352,6 +378,26 @@ fn make_account(
         )?;
     }
     Ok(user)
+}
+
+/// A person made their own account in `ws`.
+fn record_sign_up(
+    t: &mut ops::Tx<'_>,
+    ws: &str,
+    user: &str,
+    method: &str,
+    source_ip: Option<IpAddr>,
+) -> Result<()> {
+    let mut a = account_records::account_created(user, method, source_ip);
+    a.workspace = Some(sign_in_records::known(ws));
+    t.record(a)?;
+    Ok(())
+}
+
+/// Something the command line did to an account.
+fn by_operator(action: &str, user: &str) -> NewAction {
+    let id = sign_in_records::known(user);
+    NewAction::new(action, Actor::Operator, "account", id)
 }
 
 /// The conversations an invite names: each must exist, be a channel or a
@@ -540,6 +586,31 @@ impl SqliteStorage {
         workspace_name: &str,
         new: NewUser,
         password_hash: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<(User, Id)>> {
+        self.first_owner(workspace_name, new, password_hash, |owner| {
+            sign_in_records::by_account("setup.completed", owner, source_ip)
+        })
+    }
+
+    /// Operator: [`setup_owner`](Self::setup_owner) from the command line.
+    pub fn operator_setup_owner(
+        &self,
+        workspace_name: &str,
+        new: NewUser,
+        password_hash: &str,
+    ) -> Result<Committed<(User, Id)>> {
+        self.first_owner(workspace_name, new, password_hash, |owner| {
+            by_operator("setup.completed", owner)
+        })
+    }
+
+    fn first_owner(
+        &self,
+        workspace_name: &str,
+        new: NewUser,
+        password_hash: &str,
+        record: impl FnOnce(&str) -> NewAction + Send,
     ) -> Result<Committed<(User, Id)>> {
         self.write(|t| {
             let n: i64 = t
@@ -550,7 +621,29 @@ impl SqliteStorage {
             }
             let ws = ops::create_workspace(t, workspace_name)?;
             let user = make_account(t, &ws.id, new, "owner", Some(password_hash), true)?;
+            let mut a = record(&user.id);
+            a.workspace = Some(sign_in_records::known(&ws.id));
+            t.record(a)?;
             Ok((user, ws.id))
+        })
+    }
+
+    /// Operator: another owner, who signs in with the password.
+    pub fn operator_create_owner(
+        &self,
+        ws: &str,
+        new: NewUser,
+        password_hash: &str,
+    ) -> Result<Committed<User>> {
+        self.write(|t| {
+            let user = make_account(t, ws, new, "owner", None, true)?;
+            let sealed = self.seal_credential(&user.id, "password", password_hash)?;
+            account_records::put_password(t, &user.id, &sealed)?;
+            let a = by_operator("account.created", &user.id);
+            let mut a = sign_in_records::with_method(a, "password");
+            a.workspace = Some(sign_in_records::known(ws));
+            t.record(a)?;
+            Ok(user)
         })
     }
 
@@ -560,11 +653,16 @@ impl SqliteStorage {
         ws: &str,
         new: NewUser,
         password_hash: &str,
+        source_ip: Option<IpAddr>,
     ) -> Result<Committed<User>> {
-        self.write(|t| make_account(t, ws, new, "member", Some(password_hash), true))
+        self.write(|t| {
+            let user = make_account(t, ws, new, "member", Some(password_hash), true)?;
+            record_sign_up(t, ws, &user.id, "password", source_ip)?;
+            Ok(user)
+        })
     }
 
-    /// A new member who signs in another way than with a password. An address
+    /// A new member who signs in with `method` instead of a password. An address
     /// nobody checked is marked, so it never satisfies an invitation that is
     /// bound to an address.
     pub fn create_account_without_password(
@@ -572,6 +670,7 @@ impl SqliteStorage {
         ws: &str,
         new: NewUser,
         email_verified: bool,
+        method: &str,
     ) -> Result<Committed<User>> {
         self.write(|t| {
             let user = make_account(t, ws, new, "member", None, true)?;
@@ -582,6 +681,7 @@ impl SqliteStorage {
                     params![user.id, i(t.now)],
                 )?;
             }
+            record_sign_up(t, ws, &user.id, method, None)?;
             Ok(user)
         })
     }
@@ -628,24 +728,6 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    /// Adds a row (recovery codes are one row each).
-    pub fn add_credentials(&self, user: &str, kind: &str, data: &[String]) -> Result<()> {
-        let data = data
-            .iter()
-            .map(|d| self.seal_credential(user, kind, d))
-            .collect::<Result<Vec<_>>>()?;
-        self.write(|t| {
-            for d in &data {
-                t.conn.execute(
-                    "INSERT INTO credentials (user, kind, data, created) VALUES (?1, ?2, ?3, ?4)",
-                    params![user, kind, d, i(t.now)],
-                )?;
-            }
-            Ok(())
-        })
-        .map(|c| c.value)
-    }
-
     pub fn delete_credentials(&self, user: &str, kind: &str) -> Result<()> {
         self.write(|t| {
             t.conn.execute(
@@ -683,40 +765,48 @@ impl SqliteStorage {
     /// credential, or when it is unconfirmed and `confirming` is false. With
     /// `confirming` the credential becomes confirmed.
     pub fn totp_advance(&self, user: &str, step: u64, confirming: bool) -> Result<bool> {
-        self.write(|t| {
-            let data: Option<String> = t
-                .conn
-                .query_row(
-                    "SELECT data FROM credentials WHERE user = ?1 AND kind = 'totp'",
-                    [user],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(data) = data else { return Ok(false) };
-            let data = self.open_credential(user, "totp", &data)?;
-            let mut v: serde_json::Value = serde_json::from_str(&data)?;
-            let confirmed = v["confirmed"].as_bool().unwrap_or(false);
-            if !confirmed && !confirming {
-                return Ok(false);
-            }
-            if confirmed && confirming {
-                return Ok(false);
-            }
-            let last = v["last_step"].as_u64().unwrap_or(0);
-            if step <= last {
-                return Ok(false);
-            }
-            v["last_step"] = step.into();
-            if confirming {
-                v["confirmed"] = true.into();
-            }
-            t.conn.execute(
-                "UPDATE credentials SET data = ?2 WHERE user = ?1 AND kind = 'totp'",
-                params![user, self.seal_credential(user, "totp", &v.to_string())?],
-            )?;
-            Ok(true)
-        })
-        .map(|c| c.value)
+        self.write(|t| self.advance_totp(t, user, step, confirming))
+            .map(|c| c.value)
+    }
+
+    pub(crate) fn advance_totp(
+        &self,
+        t: &ops::Tx,
+        user: &str,
+        step: u64,
+        confirming: bool,
+    ) -> Result<bool> {
+        let data: Option<String> = t
+            .conn
+            .query_row(
+                "SELECT data FROM credentials WHERE user = ?1 AND kind = 'totp'",
+                [user],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(data) = data else { return Ok(false) };
+        let data = self.open_credential(user, "totp", &data)?;
+        let mut v: serde_json::Value = serde_json::from_str(&data)?;
+        let confirmed = v["confirmed"].as_bool().unwrap_or(false);
+        if !confirmed && !confirming {
+            return Ok(false);
+        }
+        if confirmed && confirming {
+            return Ok(false);
+        }
+        let last = v["last_step"].as_u64().unwrap_or(0);
+        if step <= last {
+            return Ok(false);
+        }
+        v["last_step"] = step.into();
+        if confirming {
+            v["confirmed"] = true.into();
+        }
+        t.conn.execute(
+            "UPDATE credentials SET data = ?2 WHERE user = ?1 AND kind = 'totp'",
+            params![user, self.seal_credential(user, "totp", &v.to_string())?],
+        )?;
+        Ok(true)
     }
 
     // ---- authorisation codes ----
@@ -1200,20 +1290,32 @@ impl SqliteStorage {
     }
 
     /// RFC 7009: revokes the device a token belongs to; `None` when unknown.
-    pub fn revoke_by_token(&self, hash: &str) -> Result<Committed<Option<(Id, Id)>>> {
+    pub fn revoke_by_token(
+        &self,
+        hash: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<Option<(Id, Id)>>> {
         self.write(|t| {
-            let row: Option<(String, String)> = t
+            let row: Option<(String, String, i64)> = t
                 .conn
                 .query_row(
-                    "SELECT k.device, d.user FROM tokens k JOIN devices d ON d.id = k.device
+                    "SELECT k.device, d.user, d.revoked FROM tokens k JOIN devices d ON d.id = k.device
                      WHERE k.hash = ?1",
                     [hash],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            if let Some((d, _)) = &row {
-                revoke_device_tx(t.conn, d)?;
-                return Ok(row);
+            if let Some((device, user, gone)) = row {
+                if gone == 0 {
+                    revoke_device_tx(t.conn, &device)?;
+                    let by = AccountCaller {
+                        user: user.clone(),
+                        device: Some(device.clone()),
+                        source_ip,
+                    };
+                    t.record(account_records::device_signed_out(t.conn, &by, &device)?)?;
+                }
+                return Ok(Some((device, user)));
             }
             // An app's user token (protocol 9.13a) revokes its own grant.
             let grant: Option<(String, String)> = t
@@ -1375,23 +1477,8 @@ impl SqliteStorage {
         payload: &str,
         expires: u64,
     ) -> Result<()> {
-        self.write(|t| {
-            t.conn
-                .execute("DELETE FROM auth_tokens WHERE expires < ?1", [i(t.now)])?;
-            t.conn.execute(
-                "INSERT INTO auth_tokens (hash, kind, user, payload, expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![hash, kind, user, payload, i(expires)],
-            )?;
-            t.conn.execute(
-                "DELETE FROM auth_tokens WHERE kind = ?1 AND hash IN
-                   (SELECT hash FROM auth_tokens WHERE kind = ?1
-                    ORDER BY expires DESC, rowid DESC LIMIT -1 OFFSET ?2)",
-                params![kind, AUTH_TOKEN_CAP],
-            )?;
-            Ok(())
-        })
-        .map(|c| c.value)
+        self.write(|t| put_auth_token(t, hash, kind, user, payload, expires))
+            .map(|c| c.value)
     }
 
     /// Takes (deletes and returns) a live one-time token: `(user, payload)`.
