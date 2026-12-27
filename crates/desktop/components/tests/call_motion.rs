@@ -3,13 +3,15 @@
 //! Each ends, draws no more frames, and is at its end state at once under
 //! reduced motion, a frozen harness or an inactive window.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use components::call_bar::MAX_CALL_AVATARS;
 use components::live_call_bar::MAX_AVATARS;
 use components::{
-    CallBar, CallBarModel, CallBarPhase, CallMini, CallPerson, CallPill, LiveCallBar,
+    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallMini, CallPerson, CallPill, LiveCallBar,
     LiveCallSource, MediaState, RingBannerData, VideoControl, VideoControls, ring_banner,
     ring_pulse_renders,
 };
@@ -599,7 +601,13 @@ impl LiveCallSource for Src {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.0.members.get(u)
     }
-    fn join_live_call(&mut self, _: ConversationId, _: &mut App) {}
+    fn join_live_call(&mut self, _: ConversationId, _: &mut App) {
+        JOINS.with(|j| j.set(j.get() + 1));
+    }
+}
+
+thread_local! {
+    static JOINS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn live(who: &[&str]) -> LiveCall {
@@ -860,4 +868,91 @@ fn the_ring_is_still_when_frozen(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_ring_is_still_in_an_inactive_window(cx: &mut TestAppContext) {
     the_ring_is_still(cx, Mode::Inactive);
+}
+
+// What is inside something that fades or slides in keeps its press and focus
+// when the motion ends.
+
+fn events(pill: &Entity<CallPill>, vcx: &mut VisualTestContext) -> Rc<RefCell<Vec<CallBarEvent>>> {
+    let got = Rc::<RefCell<Vec<CallBarEvent>>>::default();
+    let into = got.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(pill, move |_, e: &CallBarEvent, _| {
+            into.borrow_mut().push(e.clone())
+        })
+        .detach();
+    });
+    got
+}
+
+#[gpui::test]
+fn a_press_on_mute_that_spans_the_end_of_the_fade_clicks(cx: &mut TestAppContext) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada"]));
+    let got = events(&pill, vcx);
+    let at = bounds(vcx, "call-pill-mute").expect("mute").center();
+    let none = gpui::Modifiers::none();
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+    advance(vcx, DURATION_BASE + MS);
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
+    vcx.run_until_parked();
+    assert_eq!(*got.borrow(), [CallBarEvent::ToggleMute]);
+}
+
+/// Focuses the `tabs`th stop of the pill while it fades in, then presses Enter
+/// once the fade is over.
+fn focus_outlives_the_fade(cx: &mut TestAppContext, tabs: usize, want: CallBarEvent) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada"]));
+    let got = events(&pill, vcx);
+    for _ in 0..tabs {
+        vcx.update(|w, cx| w.focus_next(cx));
+        draw(vcx);
+    }
+    advance(vcx, DURATION_BASE + MS);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(*got.borrow(), [want]);
+}
+
+#[gpui::test]
+fn mute_stays_focused_when_the_fade_ends(cx: &mut TestAppContext) {
+    focus_outlives_the_fade(cx, 2, CallBarEvent::ToggleMute);
+}
+
+#[gpui::test]
+fn leave_stays_focused_when_the_fade_ends(cx: &mut TestAppContext) {
+    focus_outlives_the_fade(cx, 3, CallBarEvent::Leave);
+}
+
+#[gpui::test]
+fn a_press_on_join_that_spans_the_end_of_the_slide_joins(cx: &mut TestAppContext) {
+    let (src, vcx) = live_bar(cx, Mode::Live, None);
+    call_is(&src, &["u2"], vcx);
+    let at = bounds(vcx, "live-call-join").expect("Join").center();
+    let none = gpui::Modifiers::none();
+    let before = JOINS.with(std::cell::Cell::get);
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+    advance(vcx, DURATION_BASE + MS);
+    vcx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
+    vcx.run_until_parked();
+    assert_eq!(JOINS.with(std::cell::Cell::get), before + 1);
+    assert_no_frames(vcx);
+}
+
+// A call with a "+N": the pill never draws one avatar more than it has places.
+
+#[gpui::test]
+fn the_pill_does_not_widen_while_someone_leaves_a_call_with_more(cx: &mut TestAppContext) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada", "Bob", "Cleo", "Dan", "Eve"]));
+    advance(vcx, DURATION_BASE + MS);
+    let before = bounds(vcx, "call-pill-main").expect("pill");
+    let time = bounds(vcx, "call-pill-time").expect("time");
+    set_pill(&pill, model(&["Bob", "Cleo", "Dan", "Eve"]), vcx);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_some());
+    for by in [Duration::ZERO, DURATION_FAST / 2, DURATION_FAST] {
+        advance(vcx, by);
+        let now = bounds(vcx, "call-pill-main").expect("pill");
+        assert!(now.size.width <= before.size.width, "{before:?} {now:?}");
+        assert_eq!(bounds(vcx, "call-pill-time"), Some(time));
+    }
+    assert_no_frames(vcx);
 }
