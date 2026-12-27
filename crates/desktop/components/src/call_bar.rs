@@ -1949,7 +1949,12 @@ impl Render for CallBar {
             );
         }
         let bar = div()
+            .id("call-bar")
             .debug_selector(|| "call-bar".to_string())
+            .track_focus(&self.focus)
+            .focus_visible(focus_style(&theme_colors))
+            .role(gpui::Role::Group)
+            .aria_label(self.model.title.clone())
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)

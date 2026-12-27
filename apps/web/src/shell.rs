@@ -144,6 +144,10 @@ impl Shell {
                     cx.emit(ShellEvent::SessionEnded);
                     return;
                 }
+                SessionEvent::FocusCall => {
+                    this.with_window(cx, |s, window, cx| s.focus_call_bar(window, cx));
+                    return;
+                }
                 SessionEvent::Reload { anyway } => {
                     this.reload_asked(*anyway, cx);
                     return;

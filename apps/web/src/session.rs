@@ -58,6 +58,8 @@ pub enum SessionEvent {
     Opened(ConversationId),
     /// The server ended the session for good (the tokens are dead).
     Ended,
+    /// Open was pressed on the card of the call the user is in.
+    FocusCall,
     /// Reload was pressed on the new version's offer; `anyway` once the user
     /// was told what it discards.
     Reload { anyway: bool },
