@@ -179,7 +179,7 @@ async fn picking_two_people_opens_a_group_with_the_composer_focused(cx: &mut Tes
             ConversationKind::Group
         )
     });
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     let focused = cx.update(|window, cx| {
         gpui::Focusable::focus_handle(composer.read(cx), cx).is_focused(window)
     });

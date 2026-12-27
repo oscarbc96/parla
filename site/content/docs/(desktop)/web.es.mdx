@@ -23,8 +23,10 @@ la página lo indica en lugar de cargar.
 Si el servidor se actualiza con una pestaña abierta, Parla lo detecta cuando
 vuelve la conexión y ofrece **Recargar** en un aviso. Hasta que recargues, la
 pestaña sigue ejecutando la versión anterior. **Recargar** guarda primero lo que
-hay escrito en la caja de mensajes de la conversación abierta, y no recarga si
-no puede. Un borrador o un mensaje sin enviar que no se pudo guardar antes
+has cambiado en la caja de mensajes de la conversación abierta, y no recarga si
+no puede. Una caja que no has cambiado no se vuelve a guardar, así que se
+conserva un borrador más reciente guardado en otra pestaña. Si cambiaste el
+borrador en las dos pestañas, queda el último que se guarda. Un borrador o un mensaje sin enviar que no se pudo guardar antes
 cuenta como texto sin enviar: los borradores se intentan guardar otra vez. Si guardar tarda más de unos
 segundos, Parla avisa igual. Una
 recarga no conserva ese texto, una respuesta sin enviar en un hilo, un mensaje
@@ -55,6 +57,11 @@ historial y los mensajes nuevos según llegan, y el cuadro de debajo envía un
 mensaje. La dirección sigue lo que abres; si nombra una conversación que no
 puedes ver, lo dice en lugar de abrir nada.
 
+Los mensajes conservan su formato, como en la aplicación de escritorio:
+negrita, cursiva, listas, citas, código en línea, bloques de código, enlaces y
+menciones. Un enlace se abre en una pestaña nueva, y al seleccionar la mención
+de un canal se abre esa conversación.
+
 Un mensaje que no se puede enviar porque se cortó la conexión se queda en la
 conversación, marcado como aún no enviado. Parla lo vuelve a enviar solo cuando
 vuelve la conexión, una vez, nunca dos. Si el servidor lo rechaza, el mensaje
@@ -72,6 +79,16 @@ señal cada pocos segundos), y tú ves quién escribe allí. Las personas de la
 lista de canales y de la conversación que tienes abierta muestran un punto de
 presencia, activa o ausente. Todo esto depende de lo que admita tu servidor; lo
 que no admite se omite.
+
+Selecciona la cabecera de una sección en la lista de canales para plegarla; en
+este navegador sigue plegada. **Mostrar más** muestra el resto de tus mensajes
+directos. **Mensaje nuevo** y el **+** de Canales y de Mensajes directos abren
+el selector rápido: el primero con todo, el de Canales con tus canales y el otro
+con tus mensajes directos y las personas a las que puedes escribir. **Marcar
+como no leído**, en el menú de un mensaje, devuelve la marca de lectura a ese
+mensaje, y un enlace a un canal lo abre. En el navegador, el nombre del espacio
+de trabajo y las filas de conversación aún no tienen menú, las menciones a
+personas y a grupos de usuarios no son enlaces y no existe **Abrir en una ventana nueva**.
 
 ## Archivos
 
@@ -190,6 +207,16 @@ copiado. Sigue diciendo copiado hasta que termina la llamada, y puedes elegir el
 botón otra vez para copiar de nuevo. Si el servidor lo rechaza, la llamada
 sigue. Sin seminarios web
 en el servidor no aparece Iniciar un seminario web.
+
+En un seminario web entras en el público o en el escenario. En el público ves y
+oyes el escenario, la barra de llamada no tiene botón de micrófono ni de cámara, y
+una línea en ella dice que nadie te ve ni te oye. Cuando un anfitrión te pasa al
+escenario aparecen los botones, y ambos siguen apagados hasta que los enciendas.
+Cuando un anfitrión te devuelve al público, tu micrófono y tu cámara
+se detienen. El servidor también limita lo que puede enviar el público. Si se
+corta tu conexión, la aplicación vuelve a preguntar tu papel cuando regresa.
+Mientras no pueda saberlo, te trata como parte del público. Otra línea te avisa cuando pasas al escenario;
+ciérrala con su botón.
 
 La página de invitado usa los colores de Parla Light o Parla Dark, según el navegador del invitado, igual que las páginas de inicio de sesión del servidor. La persona que administra el servidor no puede cambiarlos. La llamada en sí siempre es oscura.
 

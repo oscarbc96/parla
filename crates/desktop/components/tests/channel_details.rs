@@ -712,3 +712,33 @@ fn the_copied_mark_stays_with_the_link_it_copied(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("copy-feedback-check").is_none());
     assert!(vcx.debug_bounds("copy-feedback-live").is_none());
 }
+
+/// A member row stacks the name (`font.size.md`) over the title
+/// (`font.size.xs`): it holds both line boxes, and is 44 px when they fit.
+#[gpui::test]
+fn a_member_row_holds_both_lines(cx: &mut TestAppContext) {
+    let (_s, panel, vcx) = setup(cx);
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    for (style, height) in [
+        (r#""font.size.md": 10, "font.size.xs": 9"#, 44.0),
+        // 39 px of name over 29 px of title.
+        (r#""font.size.md": 24, "font.size.xs": 18"#, 68.0),
+    ] {
+        vcx.update(|_, cx| common::apply_theme(cx, style));
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let row = vcx.debug_bounds("details-member").expect("a member row");
+        assert_eq!(row.size.height, gpui::px(height), "{style}");
+    }
+}
+
+#[gpui::test]
+fn a_member_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_s, _panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u2");
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx
+        .debug_bounds("details-member-message")
+        .expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
+}

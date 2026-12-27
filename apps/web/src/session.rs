@@ -31,7 +31,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use components::{
-    ComposerSource, MemberIndex, SidebarRow, SidebarSource, TimelineSource, build_rows_sections,
+    ComposerSource, MemberIndex, SidebarRow, SidebarSection, SidebarSource, TimelineSource,
+    build_rows_sections,
 };
 use domain::{
     Capabilities, ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, Input, Member,
@@ -67,7 +68,8 @@ pub struct WebSession {
     provider: Arc<dyn ChatProvider>,
     /// The provider's wire markup for what the composer sends.
     encoder: Arc<dyn domain::ContentEncoder>,
-    /// The provider's markup reader, for the text of a notification.
+    /// The provider's markup reader: the timeline, the thread panel and the
+    /// text of a notification.
     parser: Arc<dyn domain::ContentParser>,
     /// The first bootstrap landed: the conversation list is known.
     ready: bool,
@@ -76,6 +78,12 @@ pub struct WebSession {
     caps: Capabilities,
     selected: Option<ConversationId>,
     sidebar: SidebarSettings,
+    /// "Show more" was pressed: every direct message is listed.
+    dms_expanded: bool,
+    /// The sections folded away, kept by the store, and the ones toggled here
+    /// (the store's answer does not undo them).
+    collapsed: BTreeSet<SidebarSection>,
+    folded_here: BTreeSet<SidebarSection>,
     history_failed: HashSet<ConversationId>,
     history_pending: HashSet<ConversationId>,
     loading_older: HashSet<ConversationId>,
@@ -107,9 +115,13 @@ pub struct WebSession {
     /// The made guest link, held for the copy click (a secret: never logged,
     /// wiped on drop, dropped with the call).
     guest_secret: Option<domain::SecretText>,
-    /// The user may make guest links in the call: not an attendee of a
-    /// webinar (only its host does).
-    may_invite: bool,
+    /// The user's role in the webinar they are in; `None` in a meeting. An
+    /// attendee has no microphone or camera, and only a host makes guest links.
+    call_role: Option<domain::CallRole>,
+    /// The user was brought on stage and did not close the line that says so.
+    on_stage_note: bool,
+    /// Follows the webinar's signals; dropped with the call.
+    call_signals: Option<gpui::Task<()>>,
     /// The live_call of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenLiveCall` runs).
     answered_ring: Option<domain::LiveCallId>,
@@ -299,6 +311,9 @@ impl WebSession {
             state,
             selected: None,
             sidebar: SidebarSettings::default(),
+            dms_expanded: false,
+            collapsed: BTreeSet::new(),
+            folded_here: BTreeSet::new(),
             history_failed: HashSet::new(),
             history_pending: HashSet::new(),
             loading_older: HashSet::new(),
@@ -314,7 +329,9 @@ impl WebSession {
             call_remote: None,
             guest_link: crate::call::GuestLink::Idle,
             guest_secret: None,
-            may_invite: false,
+            call_role: None,
+            on_stage_note: false,
+            call_signals: None,
             answered_ring: None,
             mark_read: domain::MarkReadQueue::default(),
             typing_wake: timers::TypingWake::default(),
@@ -451,7 +468,8 @@ impl WebSession {
         self.encoder = encoder;
     }
 
-    /// Reads the provider's markup in notification text (plain by default).
+    /// Reads the provider's markup in messages and notification text (plain by
+    /// default). Set before the views are built: parsed rows are cached.
     pub fn set_parser(&mut self, parser: Arc<dyn domain::ContentParser>) {
         self.parser = parser;
     }

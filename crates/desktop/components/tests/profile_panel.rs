@@ -1927,3 +1927,13 @@ fn the_copied_mark_stays_with_the_address_it_copied(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("profile-email-copy").is_some());
     assert!(vcx.debug_bounds("copy-feedback-live").is_none());
 }
+
+#[gpui::test]
+fn a_picture_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    click(vcx, "profile-picture-view");
+    vcx.update(|_, cx| common::apply_theme(cx, r#""font.size.sm": 20"#));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("profile-picture-fill").expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
+}

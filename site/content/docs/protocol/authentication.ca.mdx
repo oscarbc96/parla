@@ -420,7 +420,18 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   temps de resposta.
 - **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
   obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
-  sense que el client hagi d'enviar res. Quan el servidor força un tancament
+  sense que el client hagi d'enviar res. El servidor també torna a comprovar
+  l'accés de cada sòcol obert, normalment en un termini de 60 segons, i el tanca amb `4003`
+  quan la sessió, el compte o la pertinença s'han acabat, de manera que una
+  revocació feta en un altre lloc també acaba el sòcol; mentre la comprovació no
+  es pugui respondre (una fallada d'emmagatzematge), el sòcol continua obert i
+  el servidor torna a preguntar aviat. Un sòcol l'accés del qual s'ha acabat pot
+  així continuar obert mentre duri una caiguda de la base de dades del servidor,
+  com a màxim fins que caduqui el seu testimoni, i es tanca en uns 20 segons
+  després d'aquesta. Un servidor amb un validador de testimonis propi que sigui
+  lent pot trigar més de 60 segons. Un sòcol que espera una comprovació no rep esdeveniments
+  mentrestant, durant 5 segons com a màxim. Aquesta comprovació no compta com a
+  ús de la sessió. Quan el servidor força un tancament
   (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
   sol·licita el tancament s'envien primer, en la mesura del possible dins del
   temps màxim d'escriptura; les que s'encuen després no, perquè el servidor deixa
@@ -523,3 +534,13 @@ de passar-lo. `auth.methods` llista `email_code` només quan el mètode està
 disponible; el servidor pot afegir altres valors per a mètodes que proporciona una extensió. El restabliment de contrasenya per enllaç enviat per correu
 (`{issuer}/reset`) només existeix quan el servidor pot enviar correu; un restabliment
 tanca la sessió de l'usuari a tot arreu, testimonis d'accés personal inclosos.
+
+Una extensió del servidor pot afegir **mètodes d'inici de sessió que
+redirigeixen el navegador**. La pàgina d'inici de sessió té llavors un botó per a
+cadascun (`{issuer}/signin/with/{name}`) que porta a un altre lloc i torna. El
+client no necessita res per a això: el navegador acaba a l'adreça de redirecció
+del client amb un codi, com després d'una contrasenya. L'inici de sessió pertany
+al navegador que l'ha començat, funciona una vegada i caduca al cap de 10 minuts,
+i un compte amb un segon factor encara ha de passar-lo. Un mètode així pot
+desactivar les contrasenyes i els codis per correu per a alguns comptes; la
+pàgina respon com amb credencials incorrectes, així que no revela quins.

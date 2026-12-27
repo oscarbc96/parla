@@ -190,14 +190,17 @@ pub(super) fn capability_chip(chip: &Chip, l: &i18n::Localizer, cx: &gpui::App) 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_3)
         .rounded(metrics::RADIUS_2XS)
         .bg(bg)
         .text_color(fg)
         .font_family(components::live_settings::code_font(cx))
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_medium())
         .child(chip_label(chip, l))
 }
 
@@ -357,7 +360,7 @@ impl SettingsView {
                 .h(metrics::SPACE_9)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
                 .rounded(metrics::RADIUS_CHROME)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -371,7 +374,7 @@ impl SettingsView {
                 .text_color(ink)
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                 })
                 .when(!on, |d| d.hover(|h| h.bg(colors.element_hover)))
                 .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(ink))
@@ -379,8 +382,8 @@ impl SettingsView {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_REGULAR)
+                        .text_size(metrics::font_size_xs())
+                        .font_weight(metrics::font_weight_regular())
                         .text_color(subtle)
                         .child(count.to_string()),
                 )
@@ -421,8 +424,8 @@ impl SettingsView {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_2XL)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(metrics::font_size_2xl())
+                            .font_weight(metrics::font_weight_semibold())
                             .text_color(colors.text)
                             .child(t!(l, "plugin-browser-title").into_owned()),
                     ),
@@ -448,8 +451,8 @@ impl SettingsView {
                 .pt(metrics::SPACE_6)
                 .pb(metrics::SPACE_3)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_2xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(subtle)
                 .child(
                     t!(l, "plugin-browser-categories")
@@ -479,7 +482,7 @@ impl SettingsView {
                 .flex_none()
                 .pt(metrics::SPACE_6)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(subtle)
                 .child(t!(l, "plugin-browser-source").into_owned()),
         );
@@ -499,7 +502,7 @@ impl SettingsView {
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .when(focused, |d| {
                 d.border_color(gpui::transparent_black())
                     .shadow(components::controls::ring(&colors))
@@ -539,7 +542,7 @@ impl SettingsView {
         })
         .flex_none()
         .gap(metrics::SPACE_3)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .child(file_glyph)
         .child(t!(l, "settings-plugins-install-file").into_owned());
         let from_file = if file_state == InstallState::Idle {
@@ -632,7 +635,7 @@ impl SettingsView {
                             .debug_selector(|| "plugin-browser-error".into())
                             .flex_none()
                             .px(metrics::SPACE_8)
-                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_size(metrics::font_size_sm())
                             .text_color(danger)
                             .child(e)
                     }))
@@ -761,7 +764,7 @@ impl SettingsView {
             }
             .into_owned();
             div()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .debug_selector(move || format!("plugin-browser-{id}-version"))
                 .child(text)
@@ -780,15 +783,19 @@ impl SettingsView {
             .flex()
             .flex_none()
             .items_center()
-            .h(metrics::LAYOUT_ICON_BUTTON_SM)
+            .h(metrics::ruled_rows(
+                metrics::LAYOUT_ICON_BUTTON_SM,
+                &[metrics::font_size_xs()],
+                2,
+            ))
             .px(metrics::SPACE_5)
             .rounded(metrics::RADIUS_FULL)
             .border_1()
             .border_color(colors.border)
             .bg(tokens.bg_sunken)
             .text_color(colors.text_muted)
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_medium())
             .child(category_label(listing.kind, l));
         div()
             .debug_selector(move || format!("plugin-browser-card-{id}"))
@@ -831,15 +838,15 @@ impl SettingsView {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(metrics::FONT_SIZE_MD)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_size(metrics::font_size_md())
+                                    .font_weight(metrics::font_weight_semibold())
                                     .child(listing.title.clone()),
                             )
                             .child(
                                 div()
                                     .debug_selector(move || format!("plugin-browser-{id}-byline"))
                                     .truncate()
-                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_size(metrics::font_size_xs())
                                     .text_color(tokens.text_subtle)
                                     .child(byline),
                             ),
@@ -847,7 +854,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(listing.description.clone()),
             )
@@ -875,7 +882,7 @@ impl SettingsView {
             .children((listing.action() == Action::MissingProgram).then(|| {
                 div()
                     .debug_selector(move || format!("plugin-browser-{id}-missing"))
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(
                         t!(

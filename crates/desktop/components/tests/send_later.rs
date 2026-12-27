@@ -865,3 +865,16 @@ fn the_scheduled_check_stays_with_its_conversation(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("copy-feedback-live").is_none());
     assert!(vcx.debug_bounds("composer-send-later").is_none());
 }
+
+/// The time field sets no size, so it holds the root text and its border.
+#[gpui::test]
+fn the_time_field_holds_the_largest_root_text(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, true);
+    vcx.update(|_, cx| crate::common::apply_theme(cx, r#""font.size.md": 24"#));
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(usize::MAX, w, cx));
+    vcx.run_until_parked();
+    let field = vcx.debug_bounds("send-later-time").expect("field");
+    assert_eq!(field.size.height, gpui::px(41.0));
+}

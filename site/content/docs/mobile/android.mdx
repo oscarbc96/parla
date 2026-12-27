@@ -1,10 +1,9 @@
 ---
 title: Android
-description: The Parla Android app at version 0.0.1, how to build it, what it does today and what is missing.
+description: The Parla Android app, how to build it, what it does today and what is missing.
 ---
 
-This page describes the Android app at **version 0.0.1**
-(`apps/android/version.txt`; see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+This page describes the Android app (see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Read the [status on the overview](/docs/mobile/) first: the app is an early
 foundation.
 
@@ -70,6 +69,12 @@ waiting are set up when you open them. When setup finishes, Home opens by itself
 To add another workspace later, tap the workspace name on Home and choose Add a
 workspace. It goes through the same service, sign-in and setup screens, and Back
 returns to the list of workspaces.
+
+## Appearance
+
+The palette button in the Home header opens **Appearance**: a Light theme and a Dark theme choice. The app keeps following the system's light or dark appearance and draws with the theme picked for it. **Import a theme file** opens the system file picker and takes a Parla theme file, the same file the desktop app reads; the app keeps its own copy, so nothing syncs between devices and nothing is downloaded from an address. **Remove** next to an imported theme deletes it. The other themes of the same file stay.
+
+Only colours apply; other keys in the file are ignored, and colours it does not set stay Parla's. A picked theme also wins over increased contrast, as on the desktop. A file larger than 256 KB, or one that is not a theme file, is refused with a message and changes nothing. Importing a theme with the name of one you already have replaces that file. The launch screen keeps Parla's colours.
 
 ## What works
 

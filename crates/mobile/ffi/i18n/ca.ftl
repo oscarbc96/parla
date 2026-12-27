@@ -1,6 +1,6 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-workspaces-add mobile-first-sync-open mobile-first-sync-note mobile-first-sync-store-android
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-workspaces-add mobile-first-sync-open mobile-first-sync-note
 mobile-welcome-title = El xat del teu equip, lleuger al mòbil.
 mobile-welcome-subtitle = Una aplicació independent i de codi obert per als serveis de xat que ja fas servir.
 mobile-welcome-battery-title = Lleugera amb la bateria
@@ -69,7 +69,28 @@ mobile-profile-deactivated = Desactivat
 mobile-profile-message = Missatge
 mobile-profile-message-opening = Obrint la conversa
 mobile-profile-retry = Torna-ho a provar
+mobile-header-members = { $total ->
+    [one] 1 membre
+   *[other] { $total } membres
+  }
+mobile-channel-intro-line = Els missatges d'aquest canal apareixen aquí.
+mobile-thread-heading = Fil
+mobile-first-sync-key = Clau desada { $keystore }
+mobile-first-sync-failed = { $workspace } no s'ha acabat de configurar. Torna-ho a provar.
+mobile-loading-history = Carregant l'historial d'aquest telèfon i després del servidor
 mobile-workspaces-add = Afegeix un espai de treball
 mobile-first-sync-open = Obre Parla
 mobile-first-sync-note = La memòria cau té un límit per espai de treball.
-mobile-first-sync-store-android = Clau desada al Keystore
+mobile-appearance = Aparença
+mobile-appearance-follows-system = L'aplicació segueix l'aparença clara o fosca del sistema.
+mobile-theme-light = Tema clar
+mobile-theme-dark = Tema fosc
+mobile-theme-default = Parla (predeterminat)
+mobile-theme-import = Importa un fitxer de tema
+mobile-theme-remove = Elimina
+mobile-theme-error-too-large = El fitxer de tema ocupa més de 256 KB.
+mobile-theme-error-invalid = Aquest fitxer no és un tema de Parla.
+mobile-theme-error-empty = El fitxer no conté cap tema.
+mobile-theme-error-name = Un tema del fitxer no té nom, és massa llarg o té caràcters de control.
+mobile-theme-error-built-in = Un tema del fitxer fa servir el nom d'un tema de Parla.
+mobile-theme-error-save = No s'ha pogut desar ni llegir el tema.

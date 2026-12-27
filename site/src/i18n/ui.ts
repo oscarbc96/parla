@@ -222,14 +222,14 @@ export interface Ui {
     betaNone: string;
     betaReleasesLink: string;
     betaDocsLink: string;
-    /** Betas of the server, the web app, Android and the client plugins. */
+    /** Betas of the server, the web app and the client plugins. */
     betaOthersTitle: string;
     betaOthersText: string;
     /** Link text to a component's pre-release page. */
     betaOthersOpen: string;
     /** Display names; a component without one (a new plugin) shows its id. */
     betaComponentNames: Record<string, string>;
-    /** Where the iOS betas go. */
+    /** Says that there is no mobile beta. */
     betaMobileText: string;
     mobileTitle: string;
     mobileText: string;

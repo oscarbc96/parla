@@ -276,6 +276,10 @@ pub struct CodeViewer {
     host: Rc<dyn CodeHost>,
     fetcher: Option<Arc<dyn MediaFetcher>>,
     code_font: SharedString,
+    /// The theme typography the rows were last measured with.
+    typography: u64,
+    /// Times a settings change made every row be measured again.
+    remeasures: usize,
     task: Option<Task<()>>,
     cache: LineCache,
     labels: Labels,
@@ -321,10 +325,19 @@ impl CodeViewer {
         });
         let on_settings = cx.observe_global::<settings::SettingsStore>(|v, cx| {
             let font = components::live_settings::code_font(cx);
-            if font != v.code_font {
+            let typography = themes::typography_generation();
+            if font != v.code_font || typography != v.typography {
                 v.code_font = font;
-                // Line heights and widths follow the font.
+                v.typography = typography;
+                // Line heights and widths follow the font and text size.
+                // Without wrapping the list keeps a pixel offset, so the top
+                // line is put back once the rows have their new height.
+                if !v.wrap {
+                    let top = v.top_line();
+                    v.scroll.scroll_to_item_strict(top, ScrollStrategy::Top);
+                }
                 v.list.remeasure();
+                v.remeasures += 1;
                 cx.notify();
             }
         });
@@ -376,6 +389,8 @@ impl CodeViewer {
             host,
             fetcher,
             code_font: components::live_settings::code_font(cx),
+            typography: themes::typography_generation(),
+            remeasures: 0,
             task: None,
             cache: LineCache::default(),
             labels: Labels::default(),
@@ -652,6 +667,11 @@ impl CodeViewer {
         self.load
     }
 
+    /// Times a settings change made every row be measured again (for tests).
+    pub fn remeasured(&self) -> usize {
+        self.remeasures
+    }
+
     /// Lines of the text shown (0 with none).
     pub fn line_count(&self) -> usize {
         self.doc.as_ref().map_or(0, |d| d.line_count())
@@ -719,6 +739,12 @@ impl CodeViewer {
     pub fn scroll_to_line_for_tests(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.reveal(ix, ScrollStrategy::Top);
         cx.notify();
+    }
+
+    /// The first line in view (tests).
+    #[doc(hidden)]
+    pub fn top_line_for_tests(&self) -> usize {
+        self.top_line()
     }
 
     fn top_line(&self) -> usize {
@@ -1198,7 +1224,7 @@ impl CodeViewer {
                             color: Some(p[8]),
                             wavy: false,
                         }),
-                        font_weight: is_current.then_some(m::FONT_WEIGHT_SEMIBOLD),
+                        font_weight: is_current.then_some(m::font_weight_semibold()),
                         ..Default::default()
                     },
                 )
@@ -1222,12 +1248,17 @@ impl CodeViewer {
         let n = ix + 1;
         let on_current = self.find.current().is_some_and(|c| c.line == ix);
         let text = StyledText::new(line.text.clone()).with_highlights(line.styles.iter().cloned());
+        let line_height = m::text_row(
+            m::LAYOUT_CODE_VIEWER_LINE,
+            m::font_size_sm(),
+            m::line_height_code(),
+        );
         div()
             .debug_selector(move || format!("code-line-{n}"))
             .flex()
             .w_full()
-            .when(!self.wrap, |d| d.h(m::LAYOUT_CODE_VIEWER_LINE))
-            .line_height(m::LAYOUT_CODE_VIEWER_LINE)
+            .when(!self.wrap, |d| d.h(line_height))
+            .line_height(line_height)
             .when(on_current, |d| d.bg(colors.element_hover))
             .when(self.numbers, |d| {
                 d.child(
@@ -1305,11 +1336,14 @@ fn tool_button(
         .flex_none()
         .items_center()
         .gap(m::SPACE_3)
-        .h(m::LAYOUT_TITLEBAR_BUTTON)
+        .h(m::text_rows(
+            m::LAYOUT_TITLEBAR_BUTTON,
+            &[m::font_size_xs()],
+        ))
         .px(m::SPACE_4)
         .rounded(m::RADIUS_MD)
-        .text_size(m::FONT_SIZE_XS)
-        .font_weight(m::FONT_WEIGHT_MEDIUM)
+        .text_size(m::font_size_xs())
+        .font_weight(m::font_weight_medium())
         .text_color(if pressed { tokens.accent_soft_text } else { fg })
         .when(pressed, |d| d.bg(colors.accent_soft))
         .cursor_pointer()
@@ -1385,15 +1419,15 @@ impl Render for CodeViewer {
                 .flex_none()
                 .max_w_1_2()
                 .truncate()
-                .text_size(m::FONT_SIZE_SM)
-                .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                .text_size(m::font_size_sm())
+                .font_weight(m::font_weight_semibold())
                 .child(lb.name.clone()),
         )
         .children(lb.meta.clone().map(|meta| {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(m::FONT_SIZE_XS)
+                .text_size(m::font_size_xs())
                 .text_color(tokens.text_subtle)
                 .child(meta)
         }))
@@ -1448,8 +1482,8 @@ impl Render for CodeViewer {
                     .border_1()
                     .border_color(tokens.border_subtle)
                     .text_color(colors.text_muted)
-                    .text_size(m::FONT_SIZE_2XS)
-                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(m::font_size_2xs())
+                    .font_weight(m::font_weight_semibold())
                     .child(lang)
             }))
             .when(self.has_preview(cx), |d| {
@@ -1655,7 +1689,7 @@ impl Render for CodeViewer {
                 .items_center()
                 .justify_center()
                 .p(m::SPACE_8)
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .text_color(colors.text_muted)
                 .font_family(ui_family.clone())
                 .child(lb.empty.clone())
@@ -1707,7 +1741,7 @@ impl Render for CodeViewer {
                 .bg(colors.elevated_surface_background)
                 .shadow_lg()
                 .font_family(ui_family.clone())
-                .text_size(m::FONT_SIZE_SM)
+                .text_size(m::font_size_sm())
                 .child(
                     Icon::new(IconName::Search)
                         .size(m::ICON_SIZE_SM)
@@ -1732,7 +1766,7 @@ impl Render for CodeViewer {
                         .role(gpui::Role::Status)
                         .aria_label(lb.find_count_label.clone())
                         .min_w(m::LAYOUT_CODE_VIEWER_FIND_COUNT)
-                        .text_size(m::FONT_SIZE_XS)
+                        .text_size(m::font_size_xs())
                         .text_color(colors.text_muted)
                         .child(lb.find_count.clone()),
                 )
@@ -1766,7 +1800,7 @@ impl Render for CodeViewer {
             .when(view == View::Code, |d| d.py(m::SPACE_4))
             .bg(colors.surface_background)
             .font_family(self.code_font.clone())
-            .text_size(m::FONT_SIZE_SM)
+            .text_size(m::font_size_sm())
             .text_color(colors.text)
             .child(lines)
             .children(find_bar);
@@ -1794,12 +1828,12 @@ impl Render for CodeViewer {
                     &tokens,
                     move |window, cx| this.update(cx, |v, cx| act(v, window, cx)),
                 )
-                .h(m::SPACE_7)
+                .h(m::ruled_rows(m::SPACE_7, &[m::font_size_2xs()], 2))
                 .rounded(m::RADIUS_SM)
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
-                .text_size(m::FONT_SIZE_2XS)
+                .text_size(m::font_size_2xs())
                 .text_color(colors.text)
             };
         let c = &self.controls;
@@ -1834,6 +1868,7 @@ impl Render for CodeViewer {
         // indentation, size, lines, language.
         let status =
             div()
+                .debug_selector(|| "code-viewer-status".into())
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1844,14 +1879,19 @@ impl Render for CodeViewer {
                     if self.remote_ask {
                         d.min_h(m::LAYOUT_CODE_VIEWER_STATUS).py(m::SPACE_1)
                     } else {
-                        d.h(m::LAYOUT_CODE_VIEWER_STATUS)
+                        d.h(m::ruled_rows(
+                            m::LAYOUT_CODE_VIEWER_STATUS,
+                            &[m::font_size_2xs()],
+                            // Its own border and the remote content button's.
+                            3,
+                        ))
                     }
                 })
                 .px(m::SPACE_6)
                 .bg(colors.background)
                 .border_t_1()
                 .border_color(colors.border)
-                .text_size(m::FONT_SIZE_2XS)
+                .text_size(m::font_size_2xs())
                 .text_color(colors.text_muted)
                 // A launch error takes the place of the standing note about the page.
                 .children(

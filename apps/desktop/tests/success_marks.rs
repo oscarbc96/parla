@@ -59,7 +59,7 @@ fn window(cx: &mut TestAppContext) -> View<'_> {
 }
 
 fn run(view: &gpui::Entity<RootView>, action: MessageAction, cx: &mut VisualTestContext) {
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     cx.update(|w, cx| tl.update(cx, |t, cx| t.run_action(action, mid(), w, cx)));
     cx.run_until_parked();
 }
@@ -103,7 +103,7 @@ async fn a_failed_save_takes_its_mark_away(cx: &mut TestAppContext) {
 async fn a_failed_reminder_takes_its_mark_away(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let (view, p, cx) = window(cx);
-    let tl = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let tl = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     tl.update(cx, |t, cx| t.remind(mid(), RemindPreset::In1Hour, cx));
     cx.run_until_parked();
     assert!(marked(cx), "a reminder that works is marked");
@@ -115,7 +115,7 @@ async fn a_failed_reminder_takes_its_mark_away(cx: &mut TestAppContext) {
 }
 
 fn schedule(view: &gpui::Entity<RootView>, cx: &mut VisualTestContext) {
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     cx.update(|w, cx| {
         composer.update(cx, |c, cx| {
             let h = gpui::Focusable::focus_handle(c, cx);
