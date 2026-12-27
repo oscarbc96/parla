@@ -422,7 +422,9 @@ async fn groups_turned_off_write_nothing() {
         .expect(202);
     // Longer than the writer waits to fill a batch.
     tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(all(&srv).is_empty(), "{:?}", all(&srv));
+    // Making the token is recorded all the same: no group here covers that.
+    let got: Vec<_> = all(&srv).into_iter().map(|r| r.action.action).collect();
+    assert_eq!(got, ["token.created"]);
 }
 
 /// Download latency and throughput, records on and off. Run by hand on a quiet
