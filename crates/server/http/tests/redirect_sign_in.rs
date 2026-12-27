@@ -391,7 +391,10 @@ async fn a_new_start_replaces_the_one_before_in_the_same_browser() {
 
 #[tokio::test]
 async fn a_method_cannot_take_a_sign_in_of_another_method() {
-    let (door, gate) = (Arc::new(Door::named("door")), Arc::new(Door::named("gate2")));
+    let (door, gate) = (
+        Arc::new(Door::named("door")),
+        Arc::new(Door::named("gate2")),
+    );
     let srv = TestServer::start_built(fast, |b| install(install(b, &door), &gate)).await;
     let answer = format!("user={}", user_id(&srv, "alice"));
     let (mut b, state) = left(&srv, "door").await;
