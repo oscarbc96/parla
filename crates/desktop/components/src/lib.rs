@@ -104,6 +104,7 @@ pub mod ring_banner;
 pub mod saved_view;
 pub mod scheduled_view;
 pub mod search_panel;
+mod search_pills;
 pub mod send_later;
 pub mod settings_controls;
 pub mod share_picker;
@@ -147,9 +148,9 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
-    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DevicePanel, DeviceRow,
-    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
+    CallPerson, CallRoleNote, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView,
+    DevicePanel, DeviceRow, GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton,
+    VideoButtons, VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
     pending_label, pending_people,
 };
@@ -314,7 +315,7 @@ pub use truncate::{Ellipsize, truncated_label};
 pub use typing_dots::TypingDots;
 pub use video_stage::{
     LayoutToggle, MAX_STRIP_TILES, MAX_VIDEO_TILES, OnLayoutToggle, ScreenFit, ScreenViewer,
-    ScreenViewerEvent, StageLayout, VideoGrid, VideoStageContent, VideoStageLayout,
+    ScreenViewerEvent, StageLayout, VideoGrid, VideoPicture, VideoStageContent, VideoStageLayout,
     VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
     video_stage, video_stage_full, video_stage_with, video_strip,
 };

@@ -34,6 +34,8 @@ pub(crate) mod source;
 mod mf;
 #[cfg(target_os = "linux")]
 mod openh264;
+#[cfg(target_os = "macos")]
+mod surface;
 #[cfg(target_os = "linux")]
 mod vaapi;
 #[cfg(target_os = "macos")]
@@ -43,12 +45,14 @@ pub use codec::{
     EncodedVideo, EncoderSettings, FakeCodecs, PreviewCodecs, VideoCodecs, VideoDecoder,
     VideoEncoder, system_codecs,
 };
-pub use frame::{BgraFrame, I420Frame};
+pub use frame::{BgraFrame, I420Frame, Painter};
 pub use recv::{ReceiverStats, VideoReceiver};
 pub use send::{
     FrameTx, KeyframeRequest, SenderEvent, SenderOut, VideoInput, VideoOpen, VideoSender,
 };
 pub use source::{SyntheticSource, VideoSource, test_pattern};
+#[cfg(target_os = "macos")]
+pub use surface::PixelSurface;
 
 /// The camera profile: 640x360 at 15 fps.
 pub const CAMERA_WIDTH: u32 = 640;
@@ -83,6 +87,9 @@ pub enum VideoError {
     /// The graphics card's codec failed (a driver or libva call), as opposed to the stream.
     #[error("gpu codec: {0}")]
     Gpu(String),
+    /// The system would not leave Parla's own windows out of the share.
+    #[error("the system did not hide Parla's own windows from the share")]
+    OwnWindows,
     /// The person dismissed the system's share dialog: not a failure.
     #[error("cancelled")]
     Cancelled,

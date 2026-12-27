@@ -86,6 +86,8 @@ fn call(seconds: Option<i64>, people: usize) -> CallBarModel {
         started: seconds.map(|s| T - s),
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 

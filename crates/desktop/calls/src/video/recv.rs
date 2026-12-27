@@ -1,5 +1,5 @@
-//! Receiving every video stream on one thread: decode, convert to BGRA and
-//! put the newest frame into the window's slot.
+//! Receiving every video stream on one thread: decode to a picture the window
+//! paints ([`VideoDecoder::decode_picture`]) and put the newest frame into the window's slot.
 //!
 //! The thread blocks on one wake-up channel. Pushed frames wait in a bounded
 //! queue (64, drop-oldest); a full queue marks the stream as needing an IDR,
@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 
 use super::VideoError;
 use super::codec::{VideoCodecs, VideoDecoder};
-use super::frame::I420Frame;
 use super::h264;
 use crate::frames::{MAX_TILES, TileKey, VideoFrame, VideoFrames};
 
@@ -361,7 +360,7 @@ impl Worker {
         let mut request = false;
         let mut dropped = false;
         let mut failed = false;
-        let mut decoded: Option<I420Frame> = None;
+        let mut decoded: Option<VideoFrame> = None;
         if let Some(stream) = self.streams.get_mut(&key) {
             if (was_gap || !contiguous) && !keyframe {
                 stream.needs_keyframe = true;
@@ -375,7 +374,7 @@ impl Worker {
                 }
             }
             if !dropped {
-                match stream.decoder.decode(&annexb) {
+                match stream.decoder.decode_picture(&annexb) {
                     Ok(Some(frame))
                         if u64::from(frame.width) * u64::from(frame.height)
                             > MAX_DECODED_PIXELS =>
@@ -409,15 +408,7 @@ impl Worker {
             self.stat().frames_dropped.fetch_add(1, Ordering::Relaxed);
         }
         if let Some(frame) = decoded {
-            let bgra = frame.to_bgra();
-            self.shared.frames.put(
-                &key,
-                VideoFrame {
-                    width: bgra.width,
-                    height: bgra.height,
-                    bgra: bgra.data,
-                },
-            );
+            self.shared.frames.put(&key, frame);
             self.stat().frames_decoded.fetch_add(1, Ordering::Relaxed);
         }
         if request {
@@ -471,7 +462,7 @@ mod tests {
     use super::*;
     use crate::frames::VideoKind;
     use crate::video::codec::FakeCodecs;
-    use crate::video::test_pattern;
+    use crate::video::{I420Frame, test_pattern};
 
     fn key_for(user: &str) -> TileKey {
         TileKey::new(user, VideoKind::Camera)

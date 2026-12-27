@@ -27,8 +27,8 @@ use crate::auth::tokens::{random_token, sha256_hex};
 use crate::auth::{password, totp};
 use crate::state::AppState;
 use crate::store::{
-    LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity, TakeCode, User,
-    exchange_failed, sql,
+    AccountCaller, LAST_SEEN_GRAIN, NewInvite, NewSession, NewTokens, Rotated, SetCallIdentity,
+    StoreError, TakeCode, User, exchange_failed, sql,
 };
 
 const SEC: u64 = 1_000_000;
@@ -88,7 +88,7 @@ pub struct Client {
 }
 
 impl Client {
-    fn of(parts: &Parts, st: &AppState) -> Self {
+    pub(super) fn of(parts: &Parts, st: &AppState) -> Self {
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
@@ -99,7 +99,7 @@ impl Client {
             .and_then(|h| h.to_str().ok());
         Self {
             key: st.config.client_addr(peer, fwd),
-            ip: st.config.client_ip(peer, fwd).map(|ip| ip.to_canonical()),
+            ip: st.config.client_ip(peer, fwd),
         }
     }
 }
@@ -127,6 +127,23 @@ impl FromRequestParts<Arc<AppState>> for ClientIp {
         st: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
         Ok(Self(Client::of(parts, st).ip))
+    }
+}
+
+/// The origin of a change made without a bearer token.
+pub(super) fn from(ip: Option<IpAddr>) -> crate::store::RecordSource {
+    crate::store::RecordSource {
+        device: None,
+        source_ip: ip,
+    }
+}
+
+/// The signed-in caller of a change to an account, for its action record.
+pub(super) fn account_caller(auth: &Authed, ip: Option<IpAddr>) -> AccountCaller {
+    AccountCaller {
+        user: auth.user().to_owned(),
+        device: Some(auth.principal.device_id.clone()),
+        source_ip: ip,
     }
 }
 
@@ -668,7 +685,11 @@ async fn issue(
                 .log("sign_in", &[("user", &user.id), ("device", &d.id)]);
             token_response(st, &access, &refresh, scope, &d.id, &user.id)
         }
-        Err(_) => oauth_error(500, "server_error", "Try again."),
+        Err(_) => because(
+            oauth_error(500, "server_error", "Try again."),
+            "server_error",
+            Some(&user.id),
+        ),
     }
 }
 
@@ -766,9 +787,9 @@ pub async fn revoke(
     let Some(t) = f.token.filter(|t| !t.is_empty()) else {
         return oauth_error(400, "invalid_request", "token is required.");
     };
-    let h = sha256_hex(&t);
+    let (h, ip) = (sha256_hex(&t), addr.ip);
     if let Ok(Some((device, user))) = st
-        .commit(&org, move |s| sql(s).revoke_by_token(&h))
+        .commit(&org, move |s| sql(s).revoke_by_token(&h, ip))
         .await
         .map(|c| c.value)
     {
@@ -890,23 +911,15 @@ pub async fn set_call_identity(
 pub async fn delete_session(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(id): P<String>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
-    let (u, d) = (auth.user().to_owned(), id.clone());
+    let (by, d) = (account_caller(&auth, ip), id.clone());
     let found = st
-        .read(&auth.org, move |s| {
-            let dev = sql(s).get_device(&d)?;
-            match dev {
-                Some(dev) if dev.user == u && !dev.revoked => {
-                    sql(s).revoke_device(&d)?;
-                    sql(s).web_sessions_delete_user(&u, None)?;
-                    Ok(true)
-                }
-                _ => Ok(false),
-            }
-        })
-        .await?;
+        .commit(&auth.org, move |s| sql(s).sign_out_device(&by, &d))
+        .await?
+        .value;
     if !found {
         return Err(ApiError::not_found("session"));
     }
@@ -926,6 +939,7 @@ pub struct EverywhereQuery {
 pub async fn sign_out_everywhere(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     Q(q): Q<EverywhereQuery>,
 ) -> ApiResult<StatusCode> {
     auth.require_write()?;
@@ -933,17 +947,14 @@ pub async fn sign_out_everywhere(
         .keep_current
         .unwrap_or(false)
         .then(|| auth.principal.device_id.clone());
-    let u = auth.user().to_owned();
-    let mut ids = st
+    let by = account_caller(&auth, ip);
+    // Browser sessions, personal access tokens and app grants go too.
+    let ids = st
         .commit(&auth.org, move |s| {
-            // Browser sessions, personal access tokens and app grants go too.
-            sql(s).web_sessions_delete_user(&u, None)?;
-            let ids = sql(s).revoke_devices_of(&u, keep.as_deref())?;
-            with_revoked(s, &u, keep.as_deref(), &u, ids)
+            sql(s).sign_out_everywhere(&by, keep.as_deref())
         })
         .await?
         .value;
-    ids.dedup();
     close_devices(&st, &auth.org.org_id, &ids);
     st.auth
         .log("signed_out_everywhere", &[("user", auth.user())]);
@@ -965,6 +976,7 @@ fn account_key(user: &str) -> String {
 pub async fn change_password(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<ChangePassword>,
 ) -> Result<StatusCode, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
@@ -1008,14 +1020,9 @@ pub async fn change_password(
         .await
         .map_err(|_| ApiError::new(ErrorCode::ServerError, "Try again.").into_response())?;
     st.auth.in_org(&auth.org).throttle_succeed(&key).await;
-    let (u, cur) = (user.id.clone(), auth.principal.device_id.clone());
+    let by = account_caller(&auth, ip);
     let ids = st
-        .commit(&auth.org, move |s| {
-            sql(s).set_credential(&u, "password", &hash)?;
-            sql(s).web_sessions_delete_user(&u, None)?;
-            let ids = sql(s).revoke_devices_of(&u, Some(&cur))?;
-            with_revoked(s, &u, Some(&cur), &u, ids)
-        })
+        .commit(&auth.org, move |s| sql(s).change_password(&by, &hash))
         .await
         .map(|c| c.value)
         .map_err(|e| ApiError::from(e).into_response())?;
@@ -1205,6 +1212,7 @@ fn totp_secret(data: &str) -> Option<Vec<u8>> {
 pub async fn totp_confirm(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<CodeBody>,
 ) -> Result<Json<Value>, Response> {
     auth.require_write().map_err(IntoResponse::into_response)?;
@@ -1224,14 +1232,16 @@ pub async fn totp_confirm(
         .as_deref()
         .and_then(totp_secret)
         .and_then(|sec| totp::matching_step(&sec, &b.code, st.auth.now_s()));
+    let codes = totp::new_recovery_codes();
+    let hashes: Vec<String> = codes.iter().map(|c| totp::recovery_hash(c)).collect();
     let ok = match step {
-        Some(step) => st
-            .read(&auth.org, {
-                let u = u.clone();
-                move |s| sql(s).totp_advance(&u, step, true)
-            })
-            .await
-            .map_err(|e| ApiError::from(e).into_response())?,
+        Some(step) => {
+            let by = account_caller(&auth, ip);
+            st.commit(&auth.org, move |s| sql(s).enable_totp(&by, step, &hashes))
+                .await
+                .map_err(|e| ApiError::from(e).into_response())?
+                .value
+        }
         None => false,
     };
     if !ok {
@@ -1241,17 +1251,6 @@ pub async fn totp_confirm(
             .into_response());
     }
     st.auth.in_org(&auth.org).throttle_succeed(&key).await;
-    let codes = totp::new_recovery_codes();
-    let hashes: Vec<String> = codes.iter().map(|c| totp::recovery_hash(c)).collect();
-    st.read(&auth.org, {
-        let u = u.clone();
-        move |s| {
-            sql(s).delete_credentials(&u, "recovery")?;
-            sql(s).add_credentials(&u, "recovery", &hashes)
-        }
-    })
-    .await
-    .map_err(|e| ApiError::from(e).into_response())?;
     st.auth.log("totp_enabled", &[("user", &u)]);
     Ok(Json(json!({ "recovery_codes": codes })))
 }
@@ -1277,6 +1276,7 @@ pub fn check_second_factor(
 pub async fn totp_disable(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<DisableBody>,
 ) -> Result<StatusCode, Response> {
     require_password(&st, &auth, &b.password).await?;
@@ -1307,17 +1307,11 @@ pub async fn totp_disable(
             .status(StatusCode::FORBIDDEN)
             .into_response());
     }
-    let u = auth.user().to_owned();
-    st.read(&auth.org, {
-        let u = u.clone();
-        move |s| {
-            sql(s).delete_credentials(&u, "totp")?;
-            sql(s).delete_credentials(&u, "recovery")
-        }
-    })
-    .await
-    .map_err(|e| ApiError::from(e).into_response())?;
-    st.auth.log("totp_disabled", &[("user", &u)]);
+    let by = account_caller(&auth, ip);
+    st.commit(&auth.org, move |s| sql(s).disable_totp(&by))
+        .await
+        .map_err(|e| ApiError::from(e).into_response())?;
+    st.auth.log("totp_disabled", &[("user", auth.user())]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1511,7 +1505,7 @@ pub async fn create_invite(
         b.guest_expires,
     );
     let row = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_invite(&NewInvite {
                 message: note.as_deref(),
                 guest_expires,
@@ -1526,7 +1520,8 @@ pub async fn create_invite(
                 guest_kind: &guest_kind,
             })
         })
-        .await?;
+        .await?
+        .value;
     let url = format!("{}/invite/{token}", st.public_url(&auth.org.org_id));
     let emailed = match &email {
         Some(to) => mail_invite(&st, &auth.org, to, &url, message.as_deref()).await,
@@ -1607,10 +1602,11 @@ async fn resend_invite_inner(
     let hash = sha256_hex(&token);
     // The invite keeps the lifetime it was made with, and an expired one stays
     // gone (the store decides).
-    let id2 = id.clone();
+    let (id2, by) = (id.clone(), auth.user().to_owned());
     let out = st
-        .read(&auth.org, move |s| sql(s).resend_invite(&id2, &hash))
-        .await?;
+        .commit_by(auth, move |s| sql(s).resend_invite(&id2, &by, &hash))
+        .await?
+        .value;
     let row = match out {
         crate::store::Resent::Sent(r) => *r,
         crate::store::Resent::Wait(s) => return Ok(Err(s)),
@@ -1634,8 +1630,8 @@ pub async fn revoke_invite(
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     require_admin(&st, &auth, &w).await?;
-    let id2 = id.clone();
-    st.read(&auth.org, move |s| sql(s).revoke_invite(&w, &id2))
+    let (id2, by) = (id.clone(), auth.user().to_owned());
+    st.commit_by(&auth, move |s| sql(s).revoke_invite(&w, &by, &id2))
         .await?;
     st.auth
         .log("invite_revoked", &[("invite", &id), ("user", auth.user())]);
@@ -1742,7 +1738,7 @@ async fn integration_grant(
         );
     }
     if !row.user_scopes.is_empty() {
-        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref()).await;
+        return user_grant(st, org, &cid, &row, &hash, f.scope.as_deref(), ip).await;
     }
     // Never wider than granted.
     let granted: Vec<&str> = row.scope.split_whitespace().collect();
@@ -1750,17 +1746,17 @@ async fn integration_grant(
         None => row.scope.clone(),
         Some(want) => {
             let Ok(asked) = crate::auth::scopes::expand_str(want) else {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             };
             if asked.iter().any(|s| !granted.contains(&s.as_str())) {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             }
             asked.join(" ")
         }
     };
     let user = row.user.clone();
     let installed = st
-        .commit(org, move |s| {
+        .commit_as(org, from(ip), move |s| {
             sql(s).install_integration(&cid, &user, &scope)
         })
         .await;
@@ -1780,11 +1776,36 @@ async fn integration_grant(
                 .into_response(),
             )
         }
-        Err(_) => oauth_error(
-            400,
-            "invalid_scope",
-            "The integration could not be installed.",
+        Err(e) => because(
+            oauth_error(
+                400,
+                "invalid_scope",
+                "The integration could not be installed.",
+            ),
+            refusal(&e),
+            Some(&row.user),
         ),
+    }
+}
+
+/// A valid code of `user`, exchanged for more than they granted.
+fn wider_scope(user: &str) -> Response {
+    because(
+        oauth_error(400, "invalid_scope", "The scope is wider than was granted."),
+        "invalid_scope",
+        Some(user),
+    )
+}
+
+/// Why the store refused what a valid code asked for, in a record's word.
+fn refusal(e: &StoreError) -> &'static str {
+    match e {
+        StoreError::InvalidRequest(_) => "invalid_scope",
+        StoreError::Forbidden(_)
+        | StoreError::PolicyForbidden { .. }
+        | StoreError::NotFound(_)
+        | StoreError::Conflict(_) => "account_refused",
+        _ => "server_error",
     }
 }
 
@@ -1797,6 +1818,7 @@ async fn user_grant(
     row: &crate::store::CodeRow,
     code_hash: &str,
     want: Option<&str>,
+    ip: Option<IpAddr>,
 ) -> Response {
     let approved: Vec<String> = row
         .user_scopes
@@ -1808,14 +1830,14 @@ async fn user_grant(
         Some(w) => {
             let w: Vec<String> = w.split_whitespace().map(str::to_owned).collect();
             if w.iter().any(|s| !approved.contains(s)) {
-                return oauth_error(400, "invalid_scope", "The scope is wider than was granted.");
+                return wider_scope(&row.user);
             }
             w
         }
     };
     let (c2, u2, h2) = (client.to_owned(), row.user.clone(), code_hash.to_owned());
     let made = st
-        .commit(org, move |s| {
+        .commit_as(org, from(ip), move |s| {
             sql(s).create_app_grant(&c2, &u2, &scopes, &h2)
         })
         .await;
@@ -1834,10 +1856,14 @@ async fn user_grant(
                 .into_response(),
             )
         }
-        Err(_) => oauth_error(
-            400,
-            "invalid_grant",
-            "The app may not act for this account.",
+        Err(e) => because(
+            oauth_error(
+                400,
+                "invalid_grant",
+                "The app may not act for this account.",
+            ),
+            refusal(&e),
+            Some(&row.user),
         ),
     }
 }

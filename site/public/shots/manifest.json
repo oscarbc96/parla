@@ -18,15 +18,15 @@
       "scenario": "search_results",
       "appearance": "light",
       "source": "crates/desktop/ui_testing/baselines/macos/components/search_results@2x-light.png",
-      "hash": "37a31cb22a7f602dd2ec6dd7fb0c523da388d0d79709b308d9b045ae7d6039ad",
-      "bytes": 57074
+      "hash": "64d7892c620bd14a369e30d63e2e5e979a0c5502d2f50798fb9d9fc9ea03318c",
+      "bytes": 57194
     },
     "search-dark.webp": {
       "scenario": "search_results",
       "appearance": "dark",
       "source": "crates/desktop/ui_testing/baselines/macos/components/search_results@2x-dark.png",
-      "hash": "4306d768ae6d08e895cd59f127ac1db545825c5a4931aa7709cbe19971782ae7",
-      "bytes": 57072
+      "hash": "71b0d21c50af40cb740d219fe0809ac3af7f6c6a1371ed0118b5c7984e114716",
+      "bytes": 57222
     },
     "switcher-light.webp": {
       "scenario": "quick_switcher_open",

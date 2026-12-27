@@ -26,7 +26,7 @@ fn config(key: DeviceKey, user: &str, device: &str, claim: bool) -> Config {
         group_id: vec![7; 16],
         claim_group: claim,
         rekey_every: Some(secs(3600)),
-        webinar: false,
+        webinar: None,
     }
 }
 

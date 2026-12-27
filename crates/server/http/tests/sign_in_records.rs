@@ -15,7 +15,7 @@ use serde_json::json;
 use server_http::auth::totp::{base32_decode, code_at, step_of};
 use server_http::config::{Cidr, Config};
 
-const CLIENT: &str = "203.0.113.7";
+pub(crate) const CLIENT: &str = "203.0.113.7";
 
 /// The records called `action`, oldest first.
 pub(crate) fn records(srv: &TestServer, action: &str) -> Vec<NewAction> {
@@ -41,7 +41,7 @@ pub(crate) fn id_of<'a>(a: &'a NewAction, key: &str) -> &'a str {
     a.ids.get(key).map_or("", String::as_str)
 }
 
-fn behind_proxy(c: &mut Config) {
+pub(crate) fn behind_proxy(c: &mut Config) {
     c.trusted_proxies = vec![Cidr::parse("127.0.0.0/8").unwrap()];
 }
 

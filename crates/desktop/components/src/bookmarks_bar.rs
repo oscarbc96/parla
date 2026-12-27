@@ -290,7 +290,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                 .py_0()
                 .px(themes::metrics::SPACE_3)
                 .overflow_hidden()
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .child(input.clone())
         };
         let hover = colors.element_hover;
@@ -304,11 +304,14 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .h(themes::metrics::text_rows(
+                    themes::metrics::LAYOUT_MENU_ROW,
+                    &[themes::metrics::font_size_xs()],
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_SM)
                 .cursor_pointer()
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(muted)
                 .hover(move |d| d.bg(hover).text_color(strong))
                 .child(
@@ -429,7 +432,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                 .when(self.invalid, |d| {
                     d.child(
                         div()
-                            .text_xs()
+                            .text_size(themes::metrics::text_xs())
                             .text_color(theme.status().error)
                             .child(t!(cx, "bookmarks-invalid").into_owned()),
                     )

@@ -79,6 +79,10 @@ glob = "crates/desktop/components/src/search_panel.rs"
 scenarios = ["search_*"]
 
 [[map]]
+glob = "crates/desktop/components/src/search_pills.rs"
+scenarios = ["search_*"]
+
+[[map]]
 glob = "crates/desktop/components/src/toast_stack.rs"
 scenarios = ["toast_stack", "plugin_denied_toast"]
 
@@ -128,7 +132,7 @@ scenarios = ["files_tab*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{files,upload,attachment_strip}.rs"
-scenarios = ["timeline_attachment_strip", "timeline_file_previews", "files*", "composer_attachments", "snippet_card*"]
+scenarios = ["timeline_attachment_strip", "timeline_file_previews", "files*", "composer_attachments", "snippet_card*", "thread_file_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/copy_feedback.rs"

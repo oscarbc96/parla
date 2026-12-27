@@ -268,6 +268,25 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(text, "fresh")
     }
 
+    func testAHeaderChangeDuringAPullIsNotOverwritten() async {
+        var old = timelineView()
+        old.header = ConversationHeader(kind: .direct, subtitle: "Active")
+        var new = timelineView()
+        new.header = ConversationHeader(kind: .direct, subtitle: "Away")
+        session.timelineBlocking = true
+        session.timelineScript = [1: old, 2: new]
+        let model = model()
+        model.start()
+        await session.waitUntilTimelineEntered()
+        // The held pull has read the state from before the change.
+        session.headerValue = new.header
+        model.changed([.header(conversation: "C1")])
+        session.timelineBlocking = false
+        session.timelineGate.signal()
+        await model.idle()
+        XCTAssertEqual(model.view?.header?.subtitle, "Away")
+    }
+
     func testAViewOfAnotherConversationIsNotShown() async {
         session.timelineScript = [1: timelineView("C2", top: .empty(text: "x"))]
         let model = await started()

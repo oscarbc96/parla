@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -54,6 +56,7 @@ internal fun FirstSyncScreen(
     list: FirstSyncListView?,
     onRetry: () -> Unit,
     onSignInAgain: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     Column(
@@ -67,6 +70,11 @@ internal fun FirstSyncScreen(
     ) {
         state.view?.let { SyncBody(it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
+        // Home opens this workspace and its setup starts again there; others still
+        // waiting are set up when they are opened. After a failure with a button of
+        // its own, this one is not the filled one.
+        val failureHasButton = state.failure?.let { it.expired || it.canRetry } == true
+        ActionButton(strings("mobile-first-sync-open"), onOpen, filled = !failureHasButton)
     }
 }
 
@@ -209,14 +217,22 @@ private fun Failure(
 }
 
 @Composable
-private fun ActionButton(text: String, onClick: () -> Unit) {
+private fun ActionButton(text: String, onClick: () -> Unit, filled: Boolean = true) {
     val colors = ParlaThemeTokens.colors
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileButtonHeight),
-        shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.accentDefault, contentColor = colors.accentText),
-    ) {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileButtonHeight)
+    val shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius)
+    val label: @Composable RowScope.() -> Unit = {
         Text(text = text, fontSize = ParlaTokens.mobileFontBody, fontWeight = FontWeight.SemiBold)
     }
+    if (!filled) {
+        OutlinedButton(onClick = onClick, modifier = modifier, shape = shape, content = label)
+        return
+    }
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accentDefault, contentColor = colors.accentText),
+        content = label,
+    )
 }

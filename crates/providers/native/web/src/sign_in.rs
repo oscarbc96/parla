@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use domain::ProviderError;
 use futures::channel::mpsc::UnboundedSender;
-use native::auth::{self, Begin, Callback};
+use native::auth::{self, Begin, Callback, OtherHost};
 use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use sign_in::{
-    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind,
-    SignInHost, SignInOption, SignInResult, SignInText,
+    Candidate, HostConfirm, HostTask, RefreshStep, SignIn, SignInError, SignInField,
+    SignInFieldKind, SignInHost, SignInOption, SignInResult, SignInText,
 };
 
 use crate::storage::{KeyValue, WebAccount, WebAccounts, WebSecrets};
@@ -49,6 +49,19 @@ impl std::fmt::Debug for PendingSignIn {
             .field("address", &self.address)
             .finish_non_exhaustive()
     }
+}
+
+/// What [`WebSignIn::begin`] did.
+#[derive(Debug)]
+pub enum Begun {
+    /// The page is being left for the server's sign-in pages.
+    Left,
+    /// Those pages are on a host the person did not type. Nothing was kept or
+    /// opened; [`WebSignIn::leave`] goes on once they agree.
+    OtherHost {
+        hosts: OtherHost,
+        pending: Box<PendingSignIn>,
+    },
 }
 
 /// Leaves the page for `url`.
@@ -135,8 +148,9 @@ impl WebSignIn {
     }
 
     /// Starts the sign-in at `address`: reads the server's metadata, keeps the
-    /// PKCE state and leaves the page for the server's sign-in pages.
-    pub async fn begin(&self, address: &str) -> Result<(), FlowError> {
+    /// PKCE state and leaves the page for the server's sign-in pages. When
+    /// those are on another host it stops before that and says so.
+    pub async fn begin(&self, address: &str) -> Result<Begun, FlowError> {
         let address = address.trim();
         if address.is_empty() {
             return Err(FlowError::Address);
@@ -144,17 +158,51 @@ impl WebSignIn {
         let begin =
             auth::start_redirect_sign_in(address, &self.redirect_uri, CLIENT_ID, auth::WEB_SCOPE)
                 .await?;
-        let url = begin.url.clone();
-        let pending = serde_json::to_string(&PendingSignIn {
+        let hosts = begin.other_host(address)?;
+        let pending = PendingSignIn {
             begin,
             address: address.to_owned(),
-        })
-        .map_err(|e| FlowError::Other(e.to_string()))?;
+        };
+        match hosts {
+            None => self.leave(&pending).map(|()| Begun::Left),
+            Some(hosts) => Ok(Begun::OtherHost {
+                hosts,
+                pending: Box::new(pending),
+            }),
+        }
+    }
+
+    /// Keeps the PKCE state in the tab and leaves the page.
+    pub fn leave(&self, pending: &PendingSignIn) -> Result<(), FlowError> {
+        let kept = serde_json::to_string(pending).map_err(|e| FlowError::Other(e.to_string()))?;
         self.kv
-            .set(PENDING_KEY, &pending)
+            .set(PENDING_KEY, &kept)
             .map_err(|_| FlowError::Save)?;
-        self.nav.go(&url);
+        self.nav.go(&pending.begin.url);
         Ok(())
+    }
+
+    /// The sign-in at `address` for a sign-in screen. Once the page is being
+    /// left it stays pending: the rest is [`WebSignIn::complete`] on the next
+    /// page load.
+    pub fn sign_in(&self, address: String) -> HostTask<Result<SignInResult, SignInError>> {
+        let this = self.clone();
+        Box::pin(async move {
+            match this.begin(&address).await {
+                Ok(Begun::Left) => std::future::pending().await,
+                Ok(Begun::OtherHost { hosts, pending }) => {
+                    Ok(SignInResult::ConfirmHost(HostConfirm {
+                        typed: hosts.typed,
+                        host: hosts.page,
+                        proceed: Box::new(move || match this.leave(&pending) {
+                            Ok(()) => Box::pin(std::future::pending()),
+                            Err(e) => sign_in::host::ready(Err(SignInError::Failed(e.text()))),
+                        }),
+                    }))
+                }
+                Err(e) => Err(SignInError::Failed(e.text())),
+            }
+        })
     }
 
     /// The sign-in left in this tab, if any (left in place).
@@ -313,8 +361,7 @@ impl SignIn for WebSignIn {
         }]
     }
 
-    /// Leaves the page; the task finishes only when it fails (a finished
-    /// sign-in is [`WebSignIn::complete`] on the next page load).
+    /// See [`WebSignIn::sign_in`].
     fn run(
         &self,
         option: &str,
@@ -330,13 +377,7 @@ impl SignIn for WebSignIn {
             .find(|(k, _)| k == FIELD_ADDRESS)
             .map(|(_, v)| v)
             .unwrap_or_default();
-        let this = self.clone();
-        Box::pin(async move {
-            match this.begin(&address).await {
-                Ok(()) => std::future::pending().await,
-                Err(e) => Err(SignInError::Failed(e.text())),
-            }
-        })
+        self.sign_in(address)
     }
 
     fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {

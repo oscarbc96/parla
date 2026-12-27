@@ -31,16 +31,23 @@ type R<'a, T> = BoxFuture<'a, Result<T, StoreError>>;
 /// (a read that reaches the database late); `latest_all_ordered` is queued
 /// behind the writes before it, so its snapshot is taken when it is called
 /// and only its answer waits for the gate.
-struct GateStore {
+pub(crate) struct GateStore {
     inner: MemoryStore,
+    /// The next read of the local schedules waits for this.
+    pub(crate) schedules_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    pub(crate) fail_drafts: AtomicBool,
+    pub(crate) fail_schedules: AtomicBool,
     gate: Mutex<Option<oneshot::Receiver<()>>>,
     fail_latest_all: AtomicBool,
 }
 
 impl GateStore {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: MemoryStore::default(),
+            schedules_gate: Mutex::new(None),
+            fail_drafts: AtomicBool::new(false),
+            fail_schedules: AtomicBool::new(false),
             gate: Mutex::new(None),
             fail_latest_all: AtomicBool::new(false),
         })
@@ -138,6 +145,9 @@ impl Store for GateStore {
         self.inner.outbox_remove(ws, id)
     }
     fn drafts(&self, ws: &WorkspaceKey) -> R<'_, Vec<Draft>> {
+        if self.fail_drafts.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Closed) });
+        }
         self.inner.drafts(ws)
     }
     fn draft_put(
@@ -203,7 +213,17 @@ impl Store for GateStore {
         self.inner.local_reminders(ws)
     }
     fn local_schedules(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::LocalSchedule>> {
-        self.inner.local_schedules(ws)
+        if self.fail_schedules.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Closed) });
+        }
+        let gate = self.schedules_gate.lock().unwrap().take();
+        let read = self.inner.local_schedules(ws);
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            read.await
+        })
     }
     fn messages_after(
         &self,

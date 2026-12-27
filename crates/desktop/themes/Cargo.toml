@@ -16,13 +16,13 @@ path = "tests/it.rs"
 
 [dependencies]
 settings.path = "../../core/settings"
+theme_file.path = "../../core/theme_file"
 gpui.workspace = true
 gpui_base.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-serde_json_lenient.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
+serde_json_lenient.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

@@ -1627,6 +1627,16 @@ impl WorkspaceSession {
         );
     }
 
+    /// The drafts and the scheduled messages kept only on this device, which
+    /// Remove workspace loses (server-scheduled ones are still sent). `None`
+    /// until both reads succeeded against the session's own store: while they
+    /// run, after a failed read, and on the memory stand-in of an unopened
+    /// cache, what the disk holds is unknown.
+    pub fn unsent_counts(&self) -> Option<(usize, usize)> {
+        (self.disk.drafts && self.disk.schedules)
+            .then_some((self.drafts.len(), self.state.local_schedules.len()))
+    }
+
     /// The saved draft for a conversation or thread composer.
     pub fn draft(&self, key: &DraftKey) -> Option<domain::ComposedText> {
         self.drafts.get(key).map(|(b, _)| b.clone())
@@ -6693,7 +6703,8 @@ struct DiskRows {
     drafts: Option<Vec<store::Draft>>,
 }
 
-/// The kinds of local rows read successfully from an open store.
+/// The kinds of local rows read successfully from the session's own store
+/// (never the memory stand-in of an unopened cache).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DiskLoaded {
     pub(crate) outbox: bool,

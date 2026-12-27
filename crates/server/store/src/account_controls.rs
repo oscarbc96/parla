@@ -3,11 +3,16 @@
 //! reset, the session lifetime) and ending a person's access.
 
 use crate::db::{Connection, OptionalExtension, params};
+use parla_server_ext::Actor;
 use serde_json::{Value, json};
 
+use super::account_records::{AccountCaller, on_account};
+use super::actions::{admin_action, only_ids};
 use super::admin;
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx};
+use super::retention_records::count_removed;
+use super::sign_in_records::known;
 use super::sqlite::SqliteStorage;
 
 /// What the request gate needs to know about the account behind a token.
@@ -195,26 +200,6 @@ impl SqliteStorage {
         })
     }
 
-    /// Checks that `actor` may sign `target` out or force a reset (an admin,
-    /// of at least the target's rank).
-    pub fn check_can_act_on(&self, ws: &str, actor: &str, target: &str) -> Result<()> {
-        self.read(|c| require_account_action(c, ws, actor, target).map(|_| ()))
-    }
-
-    /// Marks the account: a new password is asked at the next sign-in.
-    pub fn force_password_reset(&self, ws: &str, actor: &str, target: &str) -> Result<()> {
-        self.write(|t| {
-            require_account_action(t.conn, ws, actor, target)?;
-            t.conn.execute(
-                "INSERT INTO user_security (user, force_reset) VALUES (?1, 1)
-                 ON CONFLICT (user) DO UPDATE SET force_reset = 1",
-                [target],
-            )?;
-            Ok(())
-        })
-        .map(|c| c.value)
-    }
-
     /// Whether the account must choose a new password at its next sign-in.
     pub fn must_reset_password(&self, user: &str) -> Result<bool> {
         self.read(|c| {
@@ -279,6 +264,7 @@ impl SqliteStorage {
                 for id in &ids {
                     super::files::expire_file(t, &ws, id)?;
                 }
+                count_removed(t, &ws, &ws, "files", ids.len())?;
                 left -= ids.len();
                 n += ids.len();
             }
@@ -335,6 +321,7 @@ impl SqliteStorage {
                 .execute("UPDATE users SET deactivated = 1 WHERE id = ?1", [user])?;
             super::automation::retire_bots_of(t, None, user)?;
             super::people::member_changed(t, user)?;
+            super::people::record_deactivated(t, None, user, user, true)?;
             Ok(())
         })
     }
@@ -440,34 +427,78 @@ fn require_org_account_action(conn: &Connection, actor: &str, target: &str) -> R
     }
 }
 
+/// The rule for an action on the account of `target`: as an administrator of
+/// `ws`, or as an organisation owner when it names no workspace.
+pub(crate) fn require_account_rule(
+    conn: &Connection,
+    ws: Option<&str>,
+    actor: &str,
+    target: &str,
+) -> Result<()> {
+    match ws {
+        Some(w) => require_account_action(conn, w, actor, target).map(|_| ()),
+        None => require_org_account_action(conn, actor, target),
+    }
+}
+
 /// The actor the integration log names for what the command line does.
 pub(crate) const OPERATOR: &str = "operator";
 
 /// People listed per page of the accounts in no workspace.
 pub const ACCOUNTS_PAGE_MAX: usize = 200;
 
-/// Ends every browser session, device (with its push registrations) and token
-/// of an account. Returns the ids of the devices and tokens revoked.
-pub(crate) fn end_all_access(tx: &mut Tx, user: &str, actor: &str) -> Result<Vec<String>> {
-    let conn = tx.conn;
+/// The ids of the devices, and of the tokens and app grants, that ended.
+#[derive(Default)]
+pub(crate) struct Ended {
+    pub(crate) devices: Vec<String>,
+    pub(crate) tokens: Vec<String>,
+}
+
+impl Ended {
+    /// All of them: the sessions whose sockets close.
+    pub(crate) fn into_ids(self) -> Vec<String> {
+        let mut ids = self.devices;
+        ids.extend(self.tokens);
+        ids
+    }
+}
+
+pub(crate) fn end_browser_sessions(conn: &Connection, user: &str) -> Result<()> {
     conn.execute("DELETE FROM web_sessions WHERE user = ?1", [user])?;
-    let mut ids: Vec<String> = {
-        let mut st = conn.prepare("SELECT id FROM devices WHERE user = ?1 AND revoked = 0")?;
-        st.query_map([user], |r| r.get(0))?
-            .collect::<std::result::Result<_, _>>()?
+    Ok(())
+}
+
+/// Ends every browser session, device (with its push registrations) and token
+/// of an account.
+pub(crate) fn end_all_access(tx: &mut Tx, user: &str, actor: &str) -> Result<Ended> {
+    end_browser_sessions(tx.conn, user)?;
+    end_access(tx, user, actor, None)
+}
+
+/// Ends every device (with its push registrations), token and app grant of an
+/// account but the device or token `keep`.
+pub(crate) fn end_access(
+    tx: &mut Tx,
+    user: &str,
+    actor: &str,
+    keep: Option<&str>,
+) -> Result<Ended> {
+    let conn = tx.conn;
+    let live = |table: &str| -> Result<Vec<String>> {
+        let mut st = conn.prepare(&format!(
+            "SELECT id FROM {table} WHERE user = ?1 AND revoked = 0 AND id <> ?2"
+        ))?;
+        Ok(st
+            .query_map([user, keep.unwrap_or("")], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?)
     };
-    for d in &ids {
+    let (devices, pats) = (live("devices")?, live("pats")?);
+    for d in &devices {
         super::identity::revoke_device_tx(conn, d)?;
     }
-    let pats: Vec<String> = {
-        let mut st = conn.prepare("SELECT id FROM pats WHERE user = ?1 AND revoked = 0")?;
-        st.query_map([user], |r| r.get(0))?
-            .collect::<std::result::Result<_, _>>()?
-    };
-    conn.execute(
-        "UPDATE pats SET revoked = 1 WHERE user = ?1 AND revoked = 0",
-        [user],
-    )?;
+    for p in &pats {
+        conn.execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [p])?;
+    }
     super::sign_in_records::record_revoked(tx, user, &pats, actor)?;
     // Push registrations a token made carry its id as their session.
     for p in &pats {
@@ -481,10 +512,10 @@ pub(crate) fn end_all_access(tx: &mut Tx, user: &str, actor: &str) -> Result<Vec
             super::jobs::disarm_prefix(conn, &format!("push:{d}:"))?;
         }
     }
-    ids.extend(pats);
+    let mut tokens = pats;
     // Apps acting for the member (user tokens) end with everything else.
-    ids.extend(super::app_grants::revoke_user_tx(tx, user, actor)?);
-    Ok(ids)
+    tokens.extend(super::app_grants::revoke_user_tx(tx, user, actor)?);
+    Ok(Ended { devices, tokens })
 }
 
 /// Ends the access of a person who is in no workspace any more, in the write
@@ -500,17 +531,12 @@ pub(crate) fn end_access_if_unplaced(tx: &mut Tx, user: &str, actor: &str) -> Re
     if any > 0 {
         return Ok(false);
     }
-    let ids = end_all_access(tx, user, actor)?;
+    let ids = end_all_access(tx, user, actor)?.into_ids();
     tx.note_ended_access(user, ids);
     Ok(true)
 }
 
 impl SqliteStorage {
-    /// Checks an account action that names no workspace.
-    pub fn check_org_account_action(&self, actor: &str, target: &str) -> Result<()> {
-        self.read(|c| require_org_account_action(c, actor, target))
-    }
-
     /// The people (not bots) who are in no workspace, for organisation
     /// owners: one page after `cursor`, and the cursor of the next.
     pub fn list_accounts_in_no_workspace(
@@ -590,6 +616,7 @@ impl SqliteStorage {
                     super::automation::retire_bots_of(t, None, target)?;
                 }
                 super::people::member_changed(t, target)?;
+                super::people::record_deactivated(t, None, actor, target, deactivated)?;
             }
             Ok(())
         })
@@ -602,19 +629,18 @@ impl SqliteStorage {
     /// the devices and tokens are returned so their sockets can be closed.
     pub fn reset_second_factor(
         &self,
+        by: &AccountCaller,
         ws: Option<&str>,
-        actor: &str,
         target: &str,
     ) -> Result<super::types::Committed<Vec<String>>> {
         self.write(|t| {
-            match ws {
-                Some(w) => {
-                    require_account_action(t.conn, w, actor, target)?;
-                }
-                None => require_org_account_action(t.conn, actor, target)?,
-            }
+            require_account_rule(t.conn, ws, &by.user, target)?;
             drop_second_factors(t.conn, target)?;
-            end_all_access(t, target, actor)
+            let ended = end_all_access(t, target, &by.user)?;
+            let mut a = on_account(t.conn, by, "second_factor.reset", target)?;
+            a.workspace = ws.map(known);
+            t.record(a)?;
+            Ok(ended.into_ids())
         })
     }
 
@@ -628,27 +654,9 @@ impl SqliteStorage {
         self.write(|t| {
             drop_second_factors(t.conn, user)?;
             end_all_access(t, user, OPERATOR)?;
+            let by = AccountCaller::operator();
+            t.record(on_account(t.conn, &by, "second_factor.reset", user)?)?;
             Ok(())
-        })
-        .map(|c| c.value)
-    }
-
-    /// Operator: sets the password (a forced reset ends with it) and ends all
-    /// access, in one write. Returns how many devices, tokens and sessions
-    /// ended.
-    pub fn operator_set_password(&self, user: &str, phc: &str) -> Result<usize> {
-        let data = self.seal_credential(user, "password", phc)?;
-        self.write(|t| {
-            t.conn.execute(
-                "DELETE FROM credentials WHERE user = ?1 AND kind = 'password'",
-                [user],
-            )?;
-            t.conn.execute(
-                "INSERT INTO credentials (user, kind, data, created) VALUES (?1, 'password', ?2, ?3)",
-                params![user, data, t.now as i64],
-            )?;
-            clear_forced_reset(t.conn, user)?;
-            Ok(end_all_access(t, user, OPERATOR)?.len())
         })
         .map(|c| c.value)
     }
@@ -681,6 +689,13 @@ impl SqliteStorage {
                     super::automation::retire_bots_of(t, None, target)?;
                 }
                 super::people::member_changed(t, target)?;
+                let action = if deactivated {
+                    "member.deactivated"
+                } else {
+                    "member.reactivated"
+                };
+                let done = admin_action(action, Actor::Operator, None, ("member", target), &[]);
+                t.record(only_ids(done))?;
             }
             if deactivated {
                 end_all_access(t, target, OPERATOR)?;

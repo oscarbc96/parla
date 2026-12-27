@@ -22,7 +22,7 @@ use super::sqlite::SqliteStorage;
 use super::types::Committed;
 
 /// The word for what is not known, or may not be said.
-const UNKNOWN: &str = "unknown";
+pub(crate) const UNKNOWN: &str = "unknown";
 /// Added to the method of a sign-in that passed a second factor.
 const SECOND_FACTOR: &str = "+second_factor";
 /// `auth_state` rows: refused attempts per address key.
@@ -33,15 +33,15 @@ const SHARED: &str = "*";
 const PAT_EXPIRY: &str = "pat_expiry";
 const CHECKED: &str = "checked";
 /// Expiry of rows that housekeeping must not drop.
-const NEVER_US: u64 = 1 << 62;
+pub(crate) const NEVER_US: u64 = 1 << 62;
 /// Records written per housekeeping transaction.
-const BATCH: i64 = 500;
+pub(crate) const BATCH: i64 = 500;
 /// Personal tokens, not revoked, that ran out in a period.
 const DUE: &str = "FROM pats WHERE revoked = 0 AND expires > ?1 AND expires <= ?2
                    AND user NOT IN (SELECT id FROM bots)";
 
 /// `v` when a record may hold it as an identifier, else `unknown`.
-fn known(v: &str) -> String {
+pub fn known(v: &str) -> String {
     let probe = NewAction::new("probe", Actor::System, "id", v);
     match probe.validate() {
         Ok(()) => v.to_owned(),
@@ -50,7 +50,7 @@ fn known(v: &str) -> String {
 }
 
 /// `method`, and `second_factor` when the sign-in used one.
-fn with_method(mut a: NewAction, method: &str) -> NewAction {
+pub(crate) fn with_method(mut a: NewAction, method: &str) -> NewAction {
     let first = method.strip_suffix(SECOND_FACTOR);
     a.ids
         .insert("method".into(), known(first.unwrap_or(method)));
@@ -61,7 +61,7 @@ fn with_method(mut a: NewAction, method: &str) -> NewAction {
 }
 
 /// Something the account itself did.
-fn by_account(action: &str, user: &str, ip: Option<IpAddr>) -> NewAction {
+pub(crate) fn by_account(action: &str, user: &str, ip: Option<IpAddr>) -> NewAction {
     let id = known(user);
     let actor = if id == UNKNOWN {
         Actor::System
@@ -185,10 +185,12 @@ fn of_token(mut a: NewAction, token: &str) -> NewAction {
 }
 
 /// The summary for one address key of the throttle: the address, or the /64
-/// network an IPv6 address is throttled by.
+/// network an IPv6 address is throttled by. `addr:callback:` keys count the
+/// callbacks of redirect sign-ins apart from everything else.
 fn throttled(key: &str, attempts: u64) -> NewAction {
     let ip = key
         .strip_prefix("addr:")
+        .map(|a| a.strip_prefix("callback:").unwrap_or(a))
         .map(|a| a.strip_suffix("/64").unwrap_or(a))
         .and_then(|a| a.parse().ok());
     let mut a = refused("sign_in.throttled", None, ip);
@@ -379,6 +381,14 @@ mod tests {
         assert_eq!(ip("addr:203.0.113.7").as_deref(), Some("203.0.113.7"));
         assert_eq!(
             ip("addr:2001:db8:1:2::/64").as_deref(),
+            Some("2001:db8:1:2::")
+        );
+        assert_eq!(
+            ip("addr:callback:203.0.113.7").as_deref(),
+            Some("203.0.113.7")
+        );
+        assert_eq!(
+            ip("addr:callback:2001:db8:1:2::/64").as_deref(),
             Some("2001:db8:1:2::")
         );
         assert_eq!(ip("addr:unknown"), None);

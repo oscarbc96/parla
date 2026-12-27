@@ -1,10 +1,9 @@
 ---
 title: Android
-description: La app de Parla para Android en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+description: La app de Parla para Android, cómo compilarla, qué hace hoy y qué falta.
 ---
 
-Esta página describe la app de Android en la **versión 0.0.1**
-(`apps/android/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Esta página describe la app de Android (consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Lee primero el [estado en la vista general](/es/docs/mobile/): la app es una
 base inicial.
 
@@ -57,6 +56,14 @@ Android y se almacenan en los archivos privados de la app. Después de iniciar
 sesión eliges qué espacios de trabajo añadir: marca los que quieras y
 confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
 omitir, y Cancelar te devuelve al formulario sin añadir nada más.
+Si al volver a iniciar sesión se renueva un espacio que ya tenías, Inicio lo
+vuelve a abrir con el inicio de sesión nuevo, aunque salgas sin añadir ninguno.
+Los borradores se conservan.
+
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
 
 Cada espacio de trabajo añadido muestra después una pantalla de preparación:
 una barra de progreso y una lista de pasos, cada uno marcado como pendiente, en
@@ -65,7 +72,20 @@ pendientes o hechos. Si la preparación se detiene, la pantalla dice por qué y 
 la reanuda; si la sesión caducó, ofrece iniciar sesión otra vez. Si
 la app pasa a segundo plano antes de que termine la preparación, esta empieza
 de nuevo al volver. Atrás pasa al siguiente espacio de trabajo añadido; el que
-saltas sigue añadido. Al terminar se abre Inicio.
+saltas sigue añadido. Abrir Parla sale de esta pantalla en cualquier momento y
+abre Inicio en el espacio de trabajo que se ve, donde su preparación empieza de
+nuevo. Los demás espacios pendientes se preparan cuando los abres. Al terminar
+la preparación, Inicio se abre solo.
+
+Para añadir otro espacio de trabajo más tarde, toca el nombre del espacio en
+Inicio y elige Añadir un espacio de trabajo. Pasa por las mismas pantallas de
+servicio, inicio de sesión y preparación, y Atrás vuelve a la lista de espacios.
+
+## Apariencia
+
+El botón de la paleta en la cabecera de inicio abre **Apariencia**: una elección de tema claro y otra de tema oscuro. La aplicación sigue la apariencia clara u oscura del sistema y se dibuja con el tema elegido para ella. **Importar un archivo de tema** abre el selector de archivos del sistema y acepta un archivo de tema de Parla, el mismo que lee la aplicación de escritorio; la aplicación guarda su propia copia, así que no se sincroniza nada entre dispositivos ni se descarga nada de una dirección. **Eliminar**, junto a un tema importado, lo borra. Los demás temas del mismo archivo se conservan.
+
+Solo se aplican los colores; las demás claves del archivo se ignoran y los colores que no define siguen siendo los de Parla. Un tema elegido también manda sobre el contraste aumentado, como en el escritorio. Un archivo de más de 256 KB, o que no sea un archivo de tema, se rechaza con un mensaje y no cambia nada. Importar un tema con el nombre de uno que ya tienes sustituye ese archivo. La pantalla de arranque mantiene los colores de Parla.
 
 ## Qué funciona
 
@@ -76,7 +96,7 @@ saltas sigue añadido. Al terminar se abre Inicio.
   (inglés, español o catalán) y el modo claro y oscuro.
 - El núcleo arranca con sus datos en la carpeta privada de archivos de la app. La
   pantalla de bienvenida presenta Parla: una promesa, tres razones (ligera con
-  la batería, cifrada en el teléfono, todos los espacios de trabajo en una
+  la batería, el inicio de sesión se queda en el teléfono, todos los espacios de trabajo en una
   bandeja) y un botón para empezar. Solo se desplaza cuando el texto no cabe.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
@@ -85,8 +105,7 @@ saltas sigue añadido. Al terminar se abre Inicio.
   la pantalla de inicio de sesión; la flecha de volver regresa a la pantalla
   anterior.
 - Inicio lista las conversaciones del espacio de trabajo actual tal como las da
-  el núcleo: secciones plegables, insignias de no leídos y menciones, silenciado,
-  presencia, llamada en curso y estado, y cada fila se lee como una sola frase.
+  el núcleo: secciones plegables, insignias de no leídos y menciones, silenciado (una campana tachada), presencia (los mensajes directos muestran las iniciales de la persona), llamada en curso y estado, y cada fila se lee como una sola frase.
   Tus secciones, el orden y si aparece Sin leer salen de los ajustes de la barra
   lateral guardados en el teléfono; la app aún no tiene una pantalla para
   cambiarlos y no se sincronizan desde el escritorio.
@@ -104,6 +123,9 @@ saltas sigue añadido. Al terminar se abre Inicio.
 
 ## Límites
 
+- Los mensajes y los borradores solo están en memoria: desaparecen al cerrar la app y el
+  siguiente arranque vuelve a descargar los mensajes. El Keystore de Android protege tu
+  inicio de sesión.
 - Sin adjuntos al enviar, sin llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/es/docs/plugins/) para la app

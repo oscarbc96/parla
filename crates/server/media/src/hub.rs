@@ -194,11 +194,22 @@ pub struct TicketData {
     pub expires_us: u64,
 }
 
+/// Watches whether the access behind one connection still stands: done, with
+/// the code to close it with, once that has ended. Nothing runs before the
+/// connection is served.
+pub type Access = BoxFuture<'static, u16>;
+
+/// A ticket nobody spent yet.
+struct Waiting {
+    data: TicketData,
+    access: Option<Access>,
+}
+
 type Digest32 = [u8; 32];
 
 #[derive(Default)]
 struct Tickets {
-    map: HashMap<Digest32, TicketData>,
+    map: HashMap<Digest32, Waiting>,
     by_expiry: BTreeSet<(u64, Digest32)>,
     /// Tickets waiting, per organisation (absent at zero).
     per_org: HashMap<String, usize>,
@@ -212,7 +223,7 @@ impl Tickets {
             }
             self.by_expiry.pop_first();
             if let Some(t) = self.map.remove(&d) {
-                self.release(&t.org);
+                self.release(&t.data.org);
             }
         }
     }
@@ -661,13 +672,27 @@ impl Relay {
         read(&self.sink).clone()
     }
 
-    /// Whether `user` is still a participant of the call, as the signalling
-    /// side sees it (true when nothing is attached to ask).
-    pub async fn still_participant(&self, org: &str, room: &str, user: &str) -> bool {
+    /// What `user` may do in the call now, as the signalling side sees it;
+    /// `None` when they are no longer in it. `held` is what their ticket or
+    /// session has (and the answer when nothing is attached to ask).
+    pub(super) async fn current_rights(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+        held: MediaRights,
+    ) -> Option<MediaRights> {
         match self.sink() {
-            Some(s) => s.is_participant(org, room, user).await,
-            None => true,
+            Some(s) => s.rights(org, room, user, held).await,
+            None => Some(held),
         }
+    }
+
+    /// The rights the relay holds `user` to in the room, when they are there.
+    pub(super) fn live_rights(&self, org: &str, room: &str, user: &str) -> Option<MediaRights> {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let r = read(&self.state).rooms.get(&key).cloned()?;
+        lock(&r).rights.get(user).copied()
     }
 
     // ------------------------------------------------------------ tickets
@@ -695,13 +720,16 @@ impl Relay {
         t.per_org.insert(req.org.to_owned(), held + 1);
         t.map.insert(
             d,
-            TicketData {
-                org: req.org.to_owned(),
-                room: req.room.to_owned(),
-                user: req.user.to_owned(),
-                device: req.device.to_owned(),
-                rights: req.rights,
-                expires_us,
+            Waiting {
+                data: TicketData {
+                    org: req.org.to_owned(),
+                    room: req.room.to_owned(),
+                    user: req.user.to_owned(),
+                    device: req.device.to_owned(),
+                    rights: req.rights,
+                    expires_us,
+                },
+                access: None,
             },
         );
         t.by_expiry.insert((expires_us, d));
@@ -709,21 +737,36 @@ impl Relay {
         Ok((ticket, expires_us))
     }
 
+    /// The connection that spends `ticket` ends when `access` does. Without it
+    /// only a notice ends it (a guest from a link has no account to check).
+    pub fn watch(&self, ticket: &str, access: Access) {
+        if let Some(t) = lock(&self.tickets).map.get_mut(&digest(ticket)) {
+            t.access = Some(access);
+        }
+    }
+
     /// Spends a ticket. `None` when it is unknown, already spent or expired.
     pub fn redeem(&self, ticket: &str) -> Option<TicketData> {
+        self.redeem_watched(ticket).map(|(data, _)| data)
+    }
+
+    /// [`redeem`](Self::redeem), with what [`watch`](Self::watch) gave it.
+    pub(super) fn redeem_watched(&self, ticket: &str) -> Option<(TicketData, Option<Access>)> {
         let now = self.clock.now_us();
         let d = digest(ticket);
         let mut t = lock(&self.tickets);
         t.purge(now);
-        let data = t.map.remove(&d);
-        if let Some(x) = &data {
-            t.by_expiry.remove(&(x.expires_us, d));
-            t.release(&x.org);
+        let spent = t.map.remove(&d);
+        if let Some(x) = &spent {
+            t.by_expiry.remove(&(x.data.expires_us, d));
+            t.release(&x.data.org);
             bump(&self.counters.spent);
         } else {
             bump(&self.counters.refused);
         }
-        data.filter(|x| x.expires_us > now)
+        spent
+            .filter(|x| x.data.expires_us > now)
+            .map(|x| (x.data, x.access))
     }
 
     // ----------------------------------------------------------- sessions

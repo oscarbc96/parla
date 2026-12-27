@@ -387,7 +387,7 @@ async fn dismissing_keeps_the_other_app_state_keys(cx: &mut TestAppContext) {
 
 fn composer_text(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String> {
     view.read_with(cx, |v, cx| {
-        v.composer().map(|c| c.read(cx).text(cx).to_string())
+        v.composer(cx).map(|c| c.read(cx).text(cx).to_string())
     })
 }
 

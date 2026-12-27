@@ -9,12 +9,14 @@
 use std::net::IpAddr;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_server_ext::NewAction;
+use parla_server_ext::{Actor, NewAction};
 use protocol::Id;
 
+use super::account_records::{self, AccountCaller};
+use super::actions::{admin_action, only_ids};
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
-use super::ops::{self, i, u};
+use super::ops::{self, Tx, i, u};
 use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Committed, NewUser, User};
@@ -126,6 +128,15 @@ pub struct NewSession<'a> {
     pub method: &'a str,
     /// The full address, for the action record.
     pub source_ip: Option<IpAddr>,
+}
+
+/// The session behind an open socket (see [`SqliteStorage::sessions_open`]).
+pub struct SocketSession {
+    /// The hash of the access token it was opened with.
+    pub access_hash: String,
+    pub device: Id,
+    pub user: Id,
+    pub workspace: Id,
 }
 
 #[derive(Clone, Copy)]
@@ -251,6 +262,31 @@ pub(crate) fn revoke_device_tx(conn: &Connection, device: &str) -> Result<()> {
     Ok(())
 }
 
+/// Stores a one-time token; expired ones go, and the oldest over the limit.
+pub(crate) fn put_auth_token(
+    t: &ops::Tx,
+    hash: &str,
+    kind: &str,
+    user: Option<&str>,
+    payload: &str,
+    expires: u64,
+) -> Result<()> {
+    t.conn
+        .execute("DELETE FROM auth_tokens WHERE expires < ?1", [i(t.now)])?;
+    t.conn.execute(
+        "INSERT INTO auth_tokens (hash, kind, user, payload, expires)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![hash, kind, user, payload, i(expires)],
+    )?;
+    t.conn.execute(
+        "DELETE FROM auth_tokens WHERE kind = ?1 AND hash IN
+           (SELECT hash FROM auth_tokens WHERE kind = ?1
+            ORDER BY expires DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+        params![kind, AUTH_TOKEN_CAP],
+    )?;
+    Ok(())
+}
+
 fn device_row(r: &crate::db::Row) -> rusqlite::Result<DeviceRow> {
     Ok(DeviceRow {
         id: r.get(0)?,
@@ -343,6 +379,66 @@ fn make_account(
         )?;
     }
     Ok(user)
+}
+
+/// A person made their own account in `ws`.
+fn record_sign_up(
+    t: &mut ops::Tx<'_>,
+    ws: &str,
+    user: &str,
+    method: &str,
+    source_ip: Option<IpAddr>,
+) -> Result<()> {
+    let mut a = account_records::account_created(user, method, source_ip);
+    a.workspace = Some(sign_in_records::known(ws));
+    t.record(a)?;
+    Ok(())
+}
+
+/// Something the command line did to an account.
+fn by_operator(action: &str, user: &str) -> NewAction {
+    let id = sign_in_records::known(user);
+    NewAction::new(action, Actor::Operator, "account", id)
+}
+
+fn insert_invite(t: &mut Tx, n: &NewInvite<'_>) -> Result<InviteRow> {
+    ops::workspace_info(t.conn, n.workspace)?;
+    check_invite_conversations(t, n)?;
+    let id = new_id("inv_");
+    let email = n
+        .email
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty());
+    t.conn.execute(
+        "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
+                              uses, revoked, created_by, created, conversations_json,
+                              guest_kind, message, guest_expires)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            id,
+            n.workspace,
+            email,
+            n.role,
+            n.token_hash,
+            i(n.expires),
+            n.max_uses,
+            n.created_by,
+            i(t.now),
+            serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
+            if n.guest_kind == "single" {
+                "single"
+            } else {
+                "multi"
+            },
+            n.message.filter(|m| !m.is_empty()),
+            n.guest_expires.map(i)
+        ],
+    )?;
+    Ok(t.conn.query_row(
+        &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
+        [&id],
+        invite_row,
+    )?)
 }
 
 /// The conversations an invite names: each must exist, be a channel or a
@@ -531,6 +627,31 @@ impl SqliteStorage {
         workspace_name: &str,
         new: NewUser,
         password_hash: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<(User, Id)>> {
+        self.first_owner(workspace_name, new, password_hash, |owner| {
+            sign_in_records::by_account("setup.completed", owner, source_ip)
+        })
+    }
+
+    /// Operator: [`setup_owner`](Self::setup_owner) from the command line.
+    pub fn operator_setup_owner(
+        &self,
+        workspace_name: &str,
+        new: NewUser,
+        password_hash: &str,
+    ) -> Result<Committed<(User, Id)>> {
+        self.first_owner(workspace_name, new, password_hash, |owner| {
+            by_operator("setup.completed", owner)
+        })
+    }
+
+    fn first_owner(
+        &self,
+        workspace_name: &str,
+        new: NewUser,
+        password_hash: &str,
+        record: impl FnOnce(&str) -> NewAction + Send,
     ) -> Result<Committed<(User, Id)>> {
         self.write(|t| {
             let n: i64 = t
@@ -541,7 +662,29 @@ impl SqliteStorage {
             }
             let ws = ops::create_workspace(t, workspace_name)?;
             let user = make_account(t, &ws.id, new, "owner", Some(password_hash), true)?;
+            let mut a = record(&user.id);
+            a.workspace = Some(sign_in_records::known(&ws.id));
+            t.record(a)?;
             Ok((user, ws.id))
+        })
+    }
+
+    /// Operator: another owner, who signs in with the password.
+    pub fn operator_create_owner(
+        &self,
+        ws: &str,
+        new: NewUser,
+        password_hash: &str,
+    ) -> Result<Committed<User>> {
+        self.write(|t| {
+            let user = make_account(t, ws, new, "owner", None, true)?;
+            let sealed = self.seal_credential(&user.id, "password", password_hash)?;
+            account_records::put_password(t, &user.id, &sealed)?;
+            let a = by_operator("account.created", &user.id);
+            let mut a = sign_in_records::with_method(a, "password");
+            a.workspace = Some(sign_in_records::known(ws));
+            t.record(a)?;
+            Ok(user)
         })
     }
 
@@ -551,8 +694,37 @@ impl SqliteStorage {
         ws: &str,
         new: NewUser,
         password_hash: &str,
+        source_ip: Option<IpAddr>,
     ) -> Result<Committed<User>> {
-        self.write(|t| make_account(t, ws, new, "member", Some(password_hash), true))
+        self.write(|t| {
+            let user = make_account(t, ws, new, "member", Some(password_hash), true)?;
+            record_sign_up(t, ws, &user.id, "password", source_ip)?;
+            Ok(user)
+        })
+    }
+
+    /// A new member who signs in with `method` instead of a password. An address
+    /// nobody checked is marked, so it never satisfies an invitation that is
+    /// bound to an address.
+    pub fn create_account_without_password(
+        &self,
+        ws: &str,
+        new: NewUser,
+        email_verified: bool,
+        method: &str,
+    ) -> Result<Committed<User>> {
+        self.write(|t| {
+            let user = make_account(t, ws, new, "member", None, true)?;
+            if user.email.is_some() && !email_verified {
+                t.conn.execute(
+                    "INSERT INTO credentials (user, kind, data, created)
+                     VALUES (?1, 'email_unverified', '1', ?2)",
+                    params![user.id, i(t.now)],
+                )?;
+            }
+            record_sign_up(t, ws, &user.id, method, None)?;
+            Ok(user)
+        })
     }
 
     // ---- credentials ----
@@ -597,24 +769,6 @@ impl SqliteStorage {
         .map(|c| c.value)
     }
 
-    /// Adds a row (recovery codes are one row each).
-    pub fn add_credentials(&self, user: &str, kind: &str, data: &[String]) -> Result<()> {
-        let data = data
-            .iter()
-            .map(|d| self.seal_credential(user, kind, d))
-            .collect::<Result<Vec<_>>>()?;
-        self.write(|t| {
-            for d in &data {
-                t.conn.execute(
-                    "INSERT INTO credentials (user, kind, data, created) VALUES (?1, ?2, ?3, ?4)",
-                    params![user, kind, d, i(t.now)],
-                )?;
-            }
-            Ok(())
-        })
-        .map(|c| c.value)
-    }
-
     pub fn delete_credentials(&self, user: &str, kind: &str) -> Result<()> {
         self.write(|t| {
             t.conn.execute(
@@ -652,40 +806,48 @@ impl SqliteStorage {
     /// credential, or when it is unconfirmed and `confirming` is false. With
     /// `confirming` the credential becomes confirmed.
     pub fn totp_advance(&self, user: &str, step: u64, confirming: bool) -> Result<bool> {
-        self.write(|t| {
-            let data: Option<String> = t
-                .conn
-                .query_row(
-                    "SELECT data FROM credentials WHERE user = ?1 AND kind = 'totp'",
-                    [user],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(data) = data else { return Ok(false) };
-            let data = self.open_credential(user, "totp", &data)?;
-            let mut v: serde_json::Value = serde_json::from_str(&data)?;
-            let confirmed = v["confirmed"].as_bool().unwrap_or(false);
-            if !confirmed && !confirming {
-                return Ok(false);
-            }
-            if confirmed && confirming {
-                return Ok(false);
-            }
-            let last = v["last_step"].as_u64().unwrap_or(0);
-            if step <= last {
-                return Ok(false);
-            }
-            v["last_step"] = step.into();
-            if confirming {
-                v["confirmed"] = true.into();
-            }
-            t.conn.execute(
-                "UPDATE credentials SET data = ?2 WHERE user = ?1 AND kind = 'totp'",
-                params![user, self.seal_credential(user, "totp", &v.to_string())?],
-            )?;
-            Ok(true)
-        })
-        .map(|c| c.value)
+        self.write(|t| self.advance_totp(t, user, step, confirming))
+            .map(|c| c.value)
+    }
+
+    pub(crate) fn advance_totp(
+        &self,
+        t: &ops::Tx,
+        user: &str,
+        step: u64,
+        confirming: bool,
+    ) -> Result<bool> {
+        let data: Option<String> = t
+            .conn
+            .query_row(
+                "SELECT data FROM credentials WHERE user = ?1 AND kind = 'totp'",
+                [user],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(data) = data else { return Ok(false) };
+        let data = self.open_credential(user, "totp", &data)?;
+        let mut v: serde_json::Value = serde_json::from_str(&data)?;
+        let confirmed = v["confirmed"].as_bool().unwrap_or(false);
+        if !confirmed && !confirming {
+            return Ok(false);
+        }
+        if confirmed && confirming {
+            return Ok(false);
+        }
+        let last = v["last_step"].as_u64().unwrap_or(0);
+        if step <= last {
+            return Ok(false);
+        }
+        v["last_step"] = step.into();
+        if confirming {
+            v["confirmed"] = true.into();
+        }
+        t.conn.execute(
+            "UPDATE credentials SET data = ?2 WHERE user = ?1 AND kind = 'totp'",
+            params![user, self.seal_credential(user, "totp", &v.to_string())?],
+        )?;
+        Ok(true)
     }
 
     // ---- authorisation codes ----
@@ -995,6 +1157,80 @@ impl SqliteStorage {
         })
     }
 
+    /// For each socket, whether its session is plainly still open: the access
+    /// token stands, for that device and person, the account is active and not
+    /// held at the enrolment of a second factor, and the membership stands.
+    /// `false` only means that it needs a closer look. One read transaction
+    /// and one statement a socket, for the regular check of idle sockets.
+    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<bool>> {
+        let now = i(self.now_us());
+        let (found, required) = self.read(|c| {
+            let mut found = Vec::with_capacity(asked.len());
+            for a in asked {
+                found.push(
+                    c.query_row(
+                        "SELECT u.is_bot
+                         FROM tokens k JOIN devices d ON d.id = k.device
+                           JOIN users u ON u.id = d.user
+                           JOIN memberships m ON m.user = d.user
+                         WHERE k.hash = ?1 AND k.kind = 'access'
+                           AND (k.expires IS NULL OR k.expires > ?5)
+                           AND d.id = ?2 AND d.revoked = 0
+                           AND u.id = ?3 AND u.deactivated = 0
+                           AND m.workspace = ?4
+                           AND (m.expires IS NULL OR m.expires > ?5)",
+                        params![a.access_hash, a.device, a.user, a.workspace, now],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .optional()?,
+                );
+            }
+            let settings = super::admin::org_settings_value(c)?;
+            Ok((found, settings["require_two_factor"] == true))
+        })?;
+        found
+            .into_iter()
+            .zip(asked)
+            .map(|(is_bot, a)| match is_bot {
+                None => Ok(false),
+                Some(false) if required => self.has_second_factor(&a.user),
+                Some(_) => Ok(true),
+            })
+            .collect()
+    }
+
+    /// Whether `hash` is an access token of `user`'s `device` that a refresh
+    /// replaced (a refresh deletes the ones before it): the store does not know
+    /// it, and the device is signed in with another.
+    pub fn access_token_replaced(&self, hash: &str, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ?1)
+                    AND EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                        WHERE d.id = ?2 AND d.user = ?3 AND d.revoked = 0
+                          AND k.kind = 'access' AND k.expires > ?4)",
+                params![hash, device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+    }
+
+    /// Whether `user` is still signed in on `device`: nobody revoked it, and it
+    /// has an access token that stands or a refresh token to get one with.
+    pub fn device_signed_in(&self, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                    WHERE d.id = ?1 AND d.user = ?2 AND d.revoked = 0
+                      AND k.used = 0 AND (k.expires IS NULL OR k.expires > ?3))",
+                params![device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+    }
+
     /// Records activity, at most once per [`LAST_SEEN_GRAIN`].
     pub fn touch_device(&self, device: &str) -> Result<()> {
         self.write(|t| {
@@ -1110,20 +1346,32 @@ impl SqliteStorage {
     }
 
     /// RFC 7009: revokes the device a token belongs to; `None` when unknown.
-    pub fn revoke_by_token(&self, hash: &str) -> Result<Committed<Option<(Id, Id)>>> {
+    pub fn revoke_by_token(
+        &self,
+        hash: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<Option<(Id, Id)>>> {
         self.write(|t| {
-            let row: Option<(String, String)> = t
+            let row: Option<(String, String, i64)> = t
                 .conn
                 .query_row(
-                    "SELECT k.device, d.user FROM tokens k JOIN devices d ON d.id = k.device
+                    "SELECT k.device, d.user, d.revoked FROM tokens k JOIN devices d ON d.id = k.device
                      WHERE k.hash = ?1",
                     [hash],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            if let Some((d, _)) = &row {
-                revoke_device_tx(t.conn, d)?;
-                return Ok(row);
+            if let Some((device, user, gone)) = row {
+                if gone == 0 {
+                    revoke_device_tx(t.conn, &device)?;
+                    let by = AccountCaller {
+                        user: user.clone(),
+                        device: Some(device.clone()),
+                        source_ip,
+                    };
+                    t.record(account_records::device_signed_out(t.conn, &by, &device)?)?;
+                }
+                return Ok(Some((device, user)));
             }
             // An app's user token (protocol 9.13a) revokes its own grant.
             let grant: Option<(String, String)> = t
@@ -1285,23 +1533,8 @@ impl SqliteStorage {
         payload: &str,
         expires: u64,
     ) -> Result<()> {
-        self.write(|t| {
-            t.conn
-                .execute("DELETE FROM auth_tokens WHERE expires < ?1", [i(t.now)])?;
-            t.conn.execute(
-                "INSERT INTO auth_tokens (hash, kind, user, payload, expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![hash, kind, user, payload, i(expires)],
-            )?;
-            t.conn.execute(
-                "DELETE FROM auth_tokens WHERE kind = ?1 AND hash IN
-                   (SELECT hash FROM auth_tokens WHERE kind = ?1
-                    ORDER BY expires DESC, rowid DESC LIMIT -1 OFFSET ?2)",
-                params![kind, AUTH_TOKEN_CAP],
-            )?;
-            Ok(())
-        })
-        .map(|c| c.value)
+        self.write(|t| put_auth_token(t, hash, kind, user, payload, expires))
+            .map(|c| c.value)
     }
 
     /// Takes (deletes and returns) a live one-time token: `(user, payload)`.
@@ -1377,45 +1610,34 @@ impl SqliteStorage {
 
     // ---- invites ----
 
-    pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
+    pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<Committed<InviteRow>> {
         self.write(|t| {
-            ops::workspace_info(t.conn, n.workspace)?;
-            check_invite_conversations(t, n)?;
-            let id = new_id("inv_");
-            let email = n
-                .email
-                .map(|e| e.trim().to_lowercase())
-                .filter(|e| !e.is_empty());
-            t.conn.execute(
-                "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
-                                      uses, revoked, created_by, created, conversations_json,
-                                      guest_kind, message, guest_expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    id,
-                    n.workspace,
-                    email,
-                    n.role,
-                    n.token_hash,
-                    i(n.expires),
-                    n.max_uses,
-                    n.created_by,
-                    i(t.now),
-                    serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
-                    if n.guest_kind == "single" {
-                        "single"
-                    } else {
-                        "multi"
-                    },
-                    n.message.filter(|m| !m.is_empty()),
-                    n.guest_expires.map(i)
-                ],
+            let invite = insert_invite(t, n)?;
+            let target = ("invite", &*invite.id);
+            let ids = [("role", n.role)];
+            t.record_admin(
+                "invite.created",
+                n.created_by,
+                Some(n.workspace),
+                target,
+                &ids,
             )?;
-            Ok(t.conn.query_row(
-                &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
-                [&id],
-                invite_row,
-            )?)
+            Ok(invite)
+        })
+    }
+
+    /// Operator: [`Self::create_invite`] from the command line, recorded.
+    pub fn operator_create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
+        self.write(|t| {
+            let invite = insert_invite(t, n)?;
+            t.record(only_ids(admin_action(
+                "invite.created",
+                Actor::Operator,
+                Some(n.workspace),
+                ("invite", &invite.id),
+                &[("role", n.role)],
+            )))?;
+            Ok(invite)
         })
         .map(|c| c.value)
     }
@@ -1431,7 +1653,7 @@ impl SqliteStorage {
         })
     }
 
-    pub fn revoke_invite(&self, ws: &str, id: &str) -> Result<()> {
+    pub fn revoke_invite(&self, ws: &str, actor: &str, id: &str) -> Result<Committed<()>> {
         self.write(|t| {
             let n = t.conn.execute(
                 "UPDATE invites SET revoked = 1 WHERE id = ?1 AND workspace = ?2 AND revoked = 0",
@@ -1440,9 +1662,8 @@ impl SqliteStorage {
             if n == 0 {
                 return Err(StoreError::NotFound("invite".into()));
             }
-            Ok(())
+            t.record_admin("invite.revoked", actor, Some(ws), ("invite", id), &[])
         })
-        .map(|c| c.value)
     }
 
     /// The invite `id` of any workspace, whatever its state.
@@ -1463,7 +1684,12 @@ impl SqliteStorage {
     /// so repeated resends never grow it). Refused (`Conflict`) for a revoked,
     /// used-up or expired invite; a second resend within
     /// [`RESEND_COOLDOWN_S`] seconds answers [`Resent::Wait`].
-    pub fn resend_invite(&self, id: &str, token_hash: &str) -> Result<Resent> {
+    pub fn resend_invite(
+        &self,
+        id: &str,
+        actor: &str,
+        token_hash: &str,
+    ) -> Result<Committed<Resent>> {
         self.write(|t| {
             let inv = t
                 .conn
@@ -1502,13 +1728,14 @@ impl SqliteStorage {
                     i(lifetime)
                 ],
             )?;
+            let ws = Some(&*inv.workspace);
+            t.record_admin("invite.resent", actor, ws, ("invite", id), &[])?;
             Ok(Resent::Sent(Box::new(t.conn.query_row(
                 &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
                 [id],
                 invite_row,
             )?)))
         })
-        .map(|c| c.value)
     }
 
     /// The invite behind a token hash: `NotFound` when unknown, `Gone` when
@@ -1575,6 +1802,8 @@ impl SqliteStorage {
                 "UPDATE invites SET uses = uses + 1, used_by = ?2 WHERE id = ?1",
                 [&inv.id, &user.id],
             )?;
+            let ws = Some(&*inv.workspace);
+            t.record_admin("invite.accepted", &user.id, ws, ("invite", &inv.id), &[])?;
             Ok((user, inv.workspace))
         })
     }

@@ -168,6 +168,25 @@ const presets = ["bg-parla-accent", "bg-parla-signal-text", "bg-parla-warning", 
         <p class="mt-3.5 text-center text-xs text-parla-subtle">{t.heroCaption}</p>
       </section>
 
+      <section id="providers" class="scroll-mt-28 pb-16 sm:pb-24" aria-labelledby="providers-title">
+        <p class="parla-caps text-parla-signal-text">{t.providersLabel}</p>
+        <h2 id="providers-title" class={`${section} mt-2.5 mb-8`}>{t.providersHeading}</h2>
+        <ul class="grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2">
+          {
+            t.providers.map((provider, index) => (
+              <li class={`rounded-[14px] flex flex-col border border-parla-line bg-parla-surface p-[22px] ${cardHover}`}>
+                <h3 class="text-base font-semibold">{provider.title}</h3>
+                <p class="mt-2 text-sm leading-[1.6] text-parla-muted">{provider.text}</p>
+                <a class="mt-auto inline-flex w-fit items-center gap-1 pt-4 text-[13px] font-semibold text-parla-link no-underline hover:underline" href={localePath(locale, index === 0 ? "/docs/sign-in/" : "/self-host/")}>
+                  {provider.linkText}
+                  <ArrowRight size={13} aria-hidden="true" />
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </section>
+
       <section class="pb-16 sm:pb-[104px]" aria-labelledby="features-title">
         <p class="parla-caps text-parla-signal-text">{t.featuresLabel}</p>
         <h2 id="features-title" class={`${section} mt-2.5 mb-8`}>{t.featuresHeading}</h2>

@@ -103,7 +103,7 @@ fn show(
     window: &mut gpui::Window,
     cx: &mut gpui::Context<RootView>,
 ) -> bool {
-    if root.shown_conversation() != Some(conversation) {
+    if root.shown_conversation(cx) != Some(conversation) {
         return false;
     }
     match std::env::var(VIEW).as_deref() {
@@ -111,7 +111,7 @@ fn show(
         Ok("switcher") => root.open_quick_switcher(window, cx),
         Ok("search") => {
             root.open_search(window, cx);
-            if let Some(panel) = root.search_panel().cloned() {
+            if let Some(panel) = root.search_panel(cx).cloned() {
                 panel.update(cx, |p, cx| p.set_query(demo::SEARCH, cx));
             }
         }
@@ -251,9 +251,5 @@ fn shared_screen() -> Option<VideoFrame> {
     for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    Some(VideoFrame {
-        width,
-        height,
-        bgra,
-    })
+    Some(VideoFrame::bgra(width, height, bgra))
 }

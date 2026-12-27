@@ -13,6 +13,13 @@ shell-remove-confirm = Quitar espacio de trabajo
 shell-open-in-new-window = Abrir en una ventana nueva
 shell-remove-item-messages = Sus mensajes y archivos en caché
 shell-remove-item-drafts = Sus borradores y los mensajes en cola que no se enviaron
+shell-remove-item-drafts-counted = { $drafts ->
+        [one] 1 borrador
+       *[other] { $drafts } borradores
+    }, { $scheduled ->
+        [one] 1 mensaje programado guardado
+       *[other] { $scheduled } mensajes programados guardados
+    } en este dispositivo, y los mensajes en cola sin enviar
 shell-remove-item-sign-in = Su inicio de sesión guardado
 shell-set-status = Establecer un estado...
 shell-set-away = Ponerte como ausente
@@ -24,8 +31,12 @@ shell-delete-all-export = Exportar ajustes antes
 shell-delete-all-export-pick = Exportar
 shell-delete-all-exported = Ajustes exportados a { $path }
 shell-delete-all-export-failed = No se pudieron exportar los ajustes: { $reason }
-shell-delete-all-item-workspaces = Los espacios de trabajo y sus almacenes cifrados
+shell-delete-all-item-workspaces = { $count ->
+        [one] 1 espacio de trabajo y su almacén cifrado
+       *[other] { $count } espacios de trabajo y sus almacenes cifrados
+    }
 shell-delete-all-item-credentials = Las credenciales y las claves de los almacenes
+shell-delete-all-item-ai-index = Índice de búsqueda de IA
 shell-delete-all-item-plugins = Los complementos y sus datos
 shell-delete-all-item-settings = Los ajustes, los atajos y tus temas
 shell-delete-message-title = ¿Eliminar mensaje?
