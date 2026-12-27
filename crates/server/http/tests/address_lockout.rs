@@ -4,10 +4,13 @@
 
 use test_support as common;
 
+use common::accounts::invite_token;
 use common::auth::*;
 use common::http::{Client, TestServer};
+use common::new_user;
 use serde_json::json;
 use server_http::Config;
+use server_http::auth::CapturingMailer;
 use server_http::store::ManualClock;
 use std::sync::Arc;
 
@@ -232,4 +235,184 @@ async fn an_account_of_ones_own_buys_no_more_guesses() {
     assert_eq!(guess(&srv, FREE).await, 401);
     assert_eq!(guess(&srv, 9).await, 429);
     assert_eq!(password(&srv, "alice", GOOD_PASSWORD).await, 429);
+}
+
+/// The failures an address has where nothing is configured.
+const DEFAULT_FREE: u32 = 30;
+
+/// Lets everyone sign in with an emailed code; what the server sends.
+async fn codes_by_mail(srv: &TestServer) -> Arc<CapturingMailer> {
+    let mailer = srv.mailer();
+    Client::new(&srv.base, "tok-alice")
+        .await
+        .patch_json("/v1/admin/org", &json!({"email_code_sign_in": true}))
+        .await
+        .expect(200);
+    mailer
+}
+
+/// The only mail sent since the last look.
+fn the_mail(mailer: &CapturingMailer) -> String {
+    let sent = mailer.take();
+    assert_eq!(sent.len(), 1);
+    sent[0].body.clone()
+}
+
+/// A browser that asked for a code for `email`, its CSRF token and the answer.
+async fn ask_for_code(srv: &TestServer, email: &str) -> (Browser, String, u16) {
+    let mut b = Browser::new(srv);
+    let csrf = b.get(&authorize_path(&auth_req())).await.csrf();
+    let fields = [("csrf", &*csrf), ("email", email)];
+    let status = b.post("/signin/email", &fields).await.status;
+    (b, csrf, status)
+}
+
+/// Signs `email` in with the code of a mail; the answers to both forms.
+async fn code_sign_in(srv: &TestServer, mailer: &CapturingMailer, email: &str) -> (u16, u16) {
+    let (mut b, csrf, asked) = ask_for_code(srv, email).await;
+    if asked != 200 {
+        return (asked, 0);
+    }
+    let mail = the_mail(mailer);
+    let code = mail
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|w| w.len() == 6)
+        .unwrap();
+    let fields = [("csrf", &*csrf), ("email", email), ("code", code)];
+    (asked, b.post("/signin/email", &fields).await.status)
+}
+
+#[tokio::test]
+async fn many_people_sign_in_with_a_code_from_one_address() {
+    let clk = clock();
+    let srv = start_clocked(clk.clone(), |_| {}).await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let s = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let mailer = codes_by_mail(&srv).await;
+    srv.advance(&clk, 200);
+    for n in 0..DEFAULT_FREE + 5 {
+        let who = format!("person{n}");
+        srv.storage().create_user(new_user(&who)).unwrap();
+        let answers = code_sign_in(&srv, &mailer, &format!("{who}@example.org")).await;
+        assert_eq!(answers, (200, 303), "{who}");
+    }
+    assert_eq!(password(&srv, "alice", GOOD_PASSWORD).await, 303);
+    assert_eq!(refresh(&srv, &s.refresh).await.status, 200);
+}
+
+/// A right code takes back what its own request counted, and nothing else.
+#[tokio::test]
+async fn a_right_code_leaves_the_failures_of_others() {
+    let (_clk, srv, _) = signed_in().await;
+    let mailer = codes_by_mail(&srv).await;
+    assert_eq!(guess(&srv, 0).await, 401);
+    let (_b, _, asked) = ask_for_code(&srv, "bob@example.org").await;
+    assert_eq!(asked, 200);
+    the_mail(&mailer);
+    let answers = code_sign_in(&srv, &mailer, "alice@example.org").await;
+    assert_eq!(answers, (200, 303));
+    // Two of the free failures are gone: the guess and Bob's request.
+    assert_eq!(guess(&srv, 1).await, 401);
+    assert_eq!(guess(&srv, 2).await, 401);
+    assert_eq!(guess(&srv, 3).await, 429);
+}
+
+#[tokio::test]
+async fn asking_for_codes_without_entering_one_is_locked_as_before() {
+    let (clk, srv, _) = signed_in().await;
+    let mailer = codes_by_mail(&srv).await;
+    for n in 0..=FREE {
+        // Longer than an attempt without an answer counts: these are failures.
+        srv.advance(&clk, 200);
+        let (_, _, asked) = ask_for_code(&srv, &format!("nobody{n}@example.org")).await;
+        assert_eq!(asked, 200, "request {n}");
+    }
+    let (_, _, asked) = ask_for_code(&srv, "alice@example.org").await;
+    assert_eq!(asked, 429);
+    assert!(mailer.take().is_empty());
+    assert_eq!(guess(&srv, 0).await, 429);
+}
+
+/// Asks for a mail to reset the password of `email`.
+async fn ask_for_reset(srv: &TestServer, email: &str) -> u16 {
+    let mut b = Browser::new(srv);
+    let csrf = b.get("/reset").await.csrf();
+    let fields = [("csrf", &*csrf), ("email", email)];
+    b.post("/reset", &fields).await.status
+}
+
+#[tokio::test]
+async fn many_people_reset_their_password_from_one_address() {
+    let (clk, srv, s) = signed_in().await;
+    let mailer = srv.mailer();
+    for n in 0..2 * FREE {
+        let who = format!("person{n}");
+        srv.storage().create_user(new_user(&who)).unwrap();
+        let asked = ask_for_reset(&srv, &format!("{who}@example.org")).await;
+        assert_eq!(asked, 200, "{who}");
+        let mail = the_mail(&mailer);
+        let link = mail.split_whitespace().find(|w| w.contains("/reset/"));
+        let path = link.unwrap().strip_prefix(&srv.base).unwrap();
+        // People take longer over it than an attempt without an answer counts.
+        srv.advance(&clk, 200);
+        let mut b = Browser::new(&srv);
+        let csrf = b.get(path).await.csrf();
+        let fields = [("csrf", &*csrf), ("password", "a brand new passphrase")];
+        assert_eq!(b.post(path, &fields).await.status, 200, "{who}");
+    }
+    assert_eq!(password(&srv, "alice", GOOD_PASSWORD).await, 303);
+    assert_eq!(refresh(&srv, &s.refresh).await.status, 200);
+}
+
+#[tokio::test]
+async fn asking_for_resets_without_finishing_one_is_locked_as_before() {
+    let (clk, srv, _) = signed_in().await;
+    let _mailer = srv.mailer();
+    for n in 0..=FREE {
+        srv.advance(&clk, 200);
+        let asked = ask_for_reset(&srv, &format!("nobody{n}@example.org")).await;
+        assert_eq!(asked, 200, "request {n}");
+    }
+    assert_eq!(ask_for_reset(&srv, "alice@example.org").await, 429);
+    assert_eq!(guess(&srv, 0).await, 429);
+}
+
+/// Sends the form of an invite link; the answer.
+async fn accept(srv: &TestServer, token: &str, handle: &str) -> u16 {
+    let mut b = Browser::new(srv);
+    let csrf = b.get(&authorize_path(&auth_req())).await.csrf();
+    let email = format!("{handle}@example.org");
+    let fields = [
+        ("csrf", &*csrf),
+        ("handle", handle),
+        ("email", &email),
+        ("password", GOOD_PASSWORD),
+    ];
+    b.post(&format!("/invite/{token}"), &fields).await.status
+}
+
+/// The form says whether a handle is taken, so answers without an account
+/// made count, however good the link is.
+#[tokio::test]
+async fn refused_invite_forms_keep_counting() {
+    let (_clk, srv, _) = signed_in().await;
+    let a = Client::new(&srv.base, "tok-alice").await;
+    let token = invite_token(&a, json!({ "role": "member" })).await;
+    for n in 0..=FREE {
+        assert_eq!(accept(&srv, &token, "bob").await, 409, "form {n}");
+    }
+    assert_eq!(accept(&srv, &token, "bob").await, 429);
+    assert_eq!(guess(&srv, 0).await, 429);
+}
+
+#[tokio::test]
+async fn accepted_invites_do_not_count() {
+    let (_clk, srv, _) = signed_in().await;
+    let a = Client::new(&srv.base, "tok-alice").await;
+    for n in 0..2 * FREE {
+        let token = invite_token(&a, json!({ "role": "member" })).await;
+        let who = format!("person{n}");
+        assert_eq!(accept(&srv, &token, &who).await, 200, "{who}");
+    }
+    assert_eq!(guess(&srv, 0).await, 401);
 }
