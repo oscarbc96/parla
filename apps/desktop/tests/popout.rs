@@ -2034,9 +2034,7 @@ async fn a_popout_with_the_forward_dialog_open_keeps_the_channel(cx: &mut TestAp
 #[gpui::test]
 async fn a_popout_with_the_link_editor_open_keeps_the_channel(cx: &mut TestAppContext) {
     let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
-        with_composer(cx, h, |c, _, cx| {
-            c.apply_format(components::format_toolbar::Format::Link, cx)
-        });
+        with_composer(cx, h, |c, window, cx| c.begin_link(window, cx));
         settle(cx);
         assert!(with_composer(cx, h, |c, _, _| c.link_prompt_open()));
     });
