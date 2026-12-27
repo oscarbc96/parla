@@ -1043,6 +1043,24 @@ viewers read; the subscription event `message_metadata_posted` needs the scope
 options route. Forms hold up to 50 fields, with number, email, URL, file and
 rich text types.
 
+## Extension names
+
+A custom build adds routes with `RouterExt`. Its name is reverse-DNS style, as
+[protocol section 13](../providers/native/protocol.md#13-extensions) says, for
+example `com.example.audit`:
+
+- labels of lower-case letters, digits and `-`, joined by `.`, at least two,
+  starting with a letter, at most 32 characters in all;
+- the routes are under `/v1/ext/<name>` and discovery lists the name in
+  `extensions`. The path is matched as written: no percent-encoded or
+  upper-case form reaches it;
+- a name without a dot is reserved for the core. The server refuses to start
+  with one, as it does with any other bad name.
+
+A build made for an earlier server must rename undotted extensions. Their
+routes and action record names change with them; records already written keep
+the old name.
+
 ## Action records
 
 A durable, typed record of who did what, for programs that observe the server
@@ -1066,7 +1084,8 @@ adds its own, under
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
   token validator or storage must use the same form. Action names are
-  lower-case letters, digits, `_` and `.` (`-` only in the extension name), and
+  lower-case letters, digits, `_` and `.` (in an `ext.` action also `-` before
+  the last `.`, for the extension name), and
   never an IP address. Target kinds and the names of further identifiers and
   counts are lower-case letters, digits and `_`, without a `.`. Each of these
   names is at most 128 bytes.
@@ -1074,8 +1093,8 @@ adds its own, under
   like an id or a name, passes: keeping content out of a record is the duty of
   the extension that writes it.
 - An extension's job source needs a name that fits an action name: a
-  lower-case letter, then letters, digits, `-` and `_`, at most 32. The server
-  refuses to start otherwise. `ActionLog` holds route extensions and job sources
+  lower-case letter, then letters, digits, `-` and `_` (no `.`), at most 32.
+  The server refuses to start otherwise. `ActionLog` holds route extensions and job sources
   to `ext.<name>.`, and observers to `ext.`. Job sources and organisation
   resolvers also hold the storage itself, and are trusted code: what they write
   there is not checked against any prefix.

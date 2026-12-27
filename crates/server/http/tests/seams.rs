@@ -508,18 +508,22 @@ async fn a_router_extension_mounts_routes_and_appears_in_discovery() {
     let srv = TestServer::start_built(
         |_| {},
         |b| {
-            b.router_ext(demo("demo", false, &["/demo-fixed"]))
-                .router_ext(demo("open-door", true, &[]))
+            b.router_ext(demo("com.example.demo", false, &["/demo-fixed"]))
+                .router_ext(demo("com.example.open-door", true, &[]))
         },
     )
     .await;
     let alice = srv.client("alice").await;
     // Behind the bearer token, with the caller handed over.
     let anon = alice.without_token();
-    anon.get("/v1/ext/demo/whoami")
+    anon.get("/v1/ext/com.example.demo/whoami")
         .await
         .expect_error(401, ErrorCode::Unauthenticated);
-    let r = alice.get("/v1/ext/demo/whoami").await.expect(200).json();
+    let r = alice
+        .get("/v1/ext/com.example.demo/whoami")
+        .await
+        .expect(200)
+        .json();
     assert_eq!(r["user"], json!(alice.user_id));
     // The fixed prefix answers with the same rule.
     anon.get("/demo-fixed/whoami").await.expect(401);
@@ -527,21 +531,32 @@ async fn a_router_extension_mounts_routes_and_appears_in_discovery() {
     assert_eq!(r["user"], json!(alice.user_id));
     // A public extension takes anonymous callers.
     let r = anon
-        .get("/v1/ext/open-door/whoami")
+        .get("/v1/ext/com.example.open-door/whoami")
         .await
         .expect(200)
         .json();
     assert!(r["user"].is_null());
     assert!(r["org"].is_string());
     // Unknown extension paths are plain 404s.
-    alice.get("/v1/ext/nothing/whoami").await.expect(404);
+    alice
+        .get("/v1/ext/com.example.nothing/whoami")
+        .await
+        .expect(404);
     // Discovery lists them.
     let d = anon.get("/.well-known/parla").await.json();
     let ext = d["extensions"].as_array().unwrap();
-    let demo = ext.iter().find(|e| e["name"] == "demo").unwrap();
+    let demo = ext
+        .iter()
+        .find(|e| e["name"] == "com.example.demo")
+        .unwrap();
     assert_eq!(demo["version"], 3);
-    assert!(demo["url"].as_str().unwrap().ends_with("/v1/ext/demo"));
-    assert!(ext.iter().any(|e| e["name"] == "open-door"));
+    assert!(
+        demo["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/v1/ext/com.example.demo")
+    );
+    assert!(ext.iter().any(|e| e["name"] == "com.example.open-door"));
 }
 
 #[test]
@@ -555,20 +570,35 @@ fn a_bad_extension_is_refused_at_start() {
         b.build().err()
     };
     for (exts, what) in [
-        (vec![demo("x", false, &["/oauth/extra"])], "collides"),
-        (vec![demo("x", false, &["/v1/more"])], "collides"),
-        (vec![demo("Bad Name", false, &[])], "extension name"),
-        (vec![demo("x", false, &[]), demo("x", false, &[])], "twice"),
-        (vec![demo("x", false, &["relative"])], "prefix"),
         (
-            vec![demo("a", false, &["/same"]), demo("b", false, &["/same"])],
+            vec![demo("com.example.x", false, &["/oauth/extra"])],
+            "collides",
+        ),
+        (
+            vec![demo("com.example.x", false, &["/v1/more"])],
+            "collides",
+        ),
+        (vec![demo("Bad Name", false, &[])], "extension name"),
+        (
+            vec![
+                demo("com.example.x", false, &[]),
+                demo("com.example.x", false, &[]),
+            ],
+            "twice",
+        ),
+        (vec![demo("com.example.x", false, &["relative"])], "prefix"),
+        (
+            vec![
+                demo("com.example.a", false, &["/same"]),
+                demo("com.example.b", false, &["/same"]),
+            ],
             "twice",
         ),
     ] {
         let e = try_build(exts).expect("refused");
         assert!(e.contains(what), "{e}");
     }
-    assert!(try_build(vec![demo("fine", false, &["/fine-prefix"])]).is_none());
+    assert!(try_build(vec![demo("com.example.fine", false, &["/fine-prefix"])]).is_none());
 }
 
 /// Why a server with a route extension of this name does not start.

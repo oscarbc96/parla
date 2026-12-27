@@ -43,7 +43,7 @@ struct Demo(Mutex<Option<Arc<dyn ActionLog>>>);
 
 impl RouterExt for Demo {
     fn name(&self) -> &str {
-        "demo"
+        "com.example.demo"
     }
     fn router(&self) -> Router {
         Router::new()
@@ -82,7 +82,7 @@ async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
         assert!(matches!(r, Err(ActionError::Invalid(_))), "{bad}: {r:?}");
     }
     let written = log
-        .record(&org, action("ext.demo.done", &tid(1)))
+        .record(&org, action("ext.com.example.demo.done", &tid(1)))
         .await
         .unwrap();
     assert_eq!(written.org, org);
@@ -197,7 +197,7 @@ impl JobSource<dyn Storage> for Named {
 
 #[tokio::test]
 async fn names_with_a_hyphen_can_record() {
-    let ext = Arc::new(Named("link-tools", Mutex::default()));
+    let ext = Arc::new(Named("com.example.link-tools", Mutex::default()));
     let job = Arc::new(Named("tick_tock-2", Mutex::default()));
     let srv = TestServer::start_built(
         |_| {},
@@ -206,7 +206,7 @@ async fn names_with_a_hyphen_can_record() {
     .await;
     let org = org_of(&srv.storage());
     for (named, name) in [
-        (&ext, "ext.link-tools.done"),
+        (&ext, "ext.com.example.link-tools.done"),
         (&job, "ext.tick_tock-2.done"),
     ] {
         let log = named.1.lock().unwrap().clone().expect("attached");

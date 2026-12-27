@@ -19,8 +19,11 @@ pub struct ExtRequest {
 /// Adds routes under `/v1/ext/{name}` and an entry in discovery
 /// `extensions`.
 pub trait RouterExt: Send + Sync + 'static {
-    /// The extension name: lower-case letters, digits and `-`. It is the
-    /// path segment and the discovery entry's name.
+    /// The extension name, reverse-DNS style such as `com.example.audit`:
+    /// labels of lower-case letters, digits and `-` joined by `.`, at least
+    /// two of them, starting with a letter, at most 32 characters. Names
+    /// without a dot are reserved for the core (protocol section 13). It is
+    /// the path segment and the discovery entry's name.
     fn name(&self) -> &str;
 
     /// The extension's own version, listed in discovery.

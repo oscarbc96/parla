@@ -567,16 +567,21 @@ pub const RESERVED_ROOTS: &[&str] = &[
     "mic_encoder_bg.wasm",
 ];
 
+/// Labels of lower-case letters, digits and `-`, joined by `.`.
 fn valid_name(n: &str) -> bool {
     (1..=32).contains(&n.len())
         && n.starts_with(|c: char| c.is_ascii_lowercase())
-        && n.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && n.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
 }
 
 /// A job source records actions under `ext.{name}.`, so its name must fit one.
 fn validate_job_sources(sources: &[Arc<dyn JobSource<dyn Storage>>]) -> Result<(), String> {
-    let bad = |n: &str| !valid_name(&n.replace('_', "-"));
+    let bad = |n: &str| n.contains('.') || !valid_name(&n.replace('_', "-"));
     match sources.iter().map(|s| s.name()).find(|n| bad(n)) {
         Some(n) => Err(format!(
             "job source name `{n}` must start with a lower-case letter and hold at most 32 \
@@ -595,7 +600,14 @@ pub fn validate_extensions(exts: &[Arc<dyn RouterExt>]) -> Result<(), String> {
         let n = e.name();
         if !valid_name(n) {
             return Err(format!(
-                "extension name `{n}` must be lower-case letters, digits and `-`"
+                "extension name `{n}` must be reverse-DNS: labels of lower-case letters, digits \
+                 and `-` joined by `.`, starting with a letter, at most 32 characters"
+            ));
+        }
+        if !n.contains('.') {
+            return Err(format!(
+                "extension name `{n}` has no dot: names without a dot are reserved for the core \
+                 (protocol section 13); use a name such as `com.example.{n}`"
             ));
         }
         if !names.insert(n.to_owned()) {
