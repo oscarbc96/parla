@@ -1598,7 +1598,14 @@ fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Works
     let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
-    p.add_message(msg("C2", "1.000000", "hi"));
+    p.add_message(domain::Message::new(
+        domain::MessageId {
+            conversation: cid("C2"),
+            ts: domain::MessageTs("1.000000".into()),
+        },
+        Some(uid("u1")),
+        Arc::from("hi"),
+    ));
     p.hold(Op::Conversation);
     let settings = r#"{"composer":{"external_editor":"zed --wait"}}"#;
     let e = env_with(cx, settings, vec![p]);
