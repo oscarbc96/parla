@@ -610,9 +610,22 @@ fn start_error(name: &'static str) -> Option<String> {
         .err()
 }
 
+/// A name of exactly `len` characters: `com.`, a label of 63 and the rest.
+fn long_name(len: usize) -> &'static str {
+    let name = format!("com.{}.{}", "a".repeat(63), "b".repeat(len - 68));
+    assert_eq!(name.len(), len);
+    name.leak()
+}
+
 #[test]
 fn an_extension_name_is_reverse_dns() {
-    for good in ["com.example.audit", "com.my-org.audit", "dev.parla.e2ee"] {
+    for good in [
+        "com.example.audit",
+        "com.my-org.audit",
+        "dev.parla.e2ee",
+        "com.example-company.compliance-export",
+        long_name(96),
+    ] {
         assert_eq!(start_error(good), None, "{good}");
     }
     for bad in [
@@ -630,7 +643,11 @@ fn an_extension_name_is_reverse_dns() {
         "com.example%2faudit",
         "com.example_audit",
         "1com.example",
-        "com.example.a-name-far-too-long-here",
+        "com.-example",
+        "com.example-",
+        "com-.example",
+        format!("com.{}", "a".repeat(64)).leak(),
+        long_name(97),
     ] {
         let e = start_error(bad).expect(bad);
         assert!(e.contains("extension name"), "{bad}: {e}");
@@ -686,6 +703,49 @@ async fn a_dotted_extension_is_routed_and_listed() {
             .unwrap()
             .ends_with("/v1/ext/com.example.audit")
     );
+}
+
+/// The status line of a `GET` sent as written: an HTTP client would resolve
+/// `..` before sending.
+async fn raw_get(base: &str, path: &str, token: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = base.strip_prefix("http://").unwrap();
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = vec![];
+    s.read_to_end(&mut out).await.unwrap();
+    String::from_utf8_lossy(&out)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn dot_segments_in_a_path_do_not_reach_another_extension() {
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| {
+            b.router_ext(demo("com.a", false, &[]))
+                .router_ext(demo("com.d", false, &[]))
+        },
+    )
+    .await;
+    let alice = srv.client("alice").await;
+    let token = alice.token.as_str();
+    let ok = raw_get(&srv.base, "/v1/ext/com.d/whoami", token).await;
+    assert!(ok.contains("200"), "{ok}");
+    for path in [
+        "/v1/ext/com.a/../com.d/whoami",
+        "/v1/ext/com.a/%2e%2e/com.d/whoami",
+    ] {
+        let line = raw_get(&srv.base, path, token).await;
+        assert!(line.contains("404"), "{path}: {line}");
+    }
 }
 
 // ------------------------------------------------------------- KeyProvider

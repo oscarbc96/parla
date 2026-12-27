@@ -5,3 +5,7 @@
 filter = 'test(unknown_users_cost_the_same_work) | test(a_huge_body_is_cut_before_it_is_rendered)'
 retries = 2
 threads-required = "num-cpus"
+
+# TEMP for the red run, removed with the fix.
+[profile.default]
+fail-fast = false

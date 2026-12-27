@@ -303,6 +303,18 @@ fn a_dotted_extension_name_may_hold_a_hyphen() {
 }
 
 #[test]
+fn an_address_at_the_end_of_an_action_is_refused() {
+    let named = |name: &str| NewAction::new(name, Actor::System, "thing", tid(1)).validate();
+    for bad in [
+        "ext.demo.10.0.0.1",
+        "ext.tick.192.168.1.20",
+        "ext.com.example.audit.10.0.0.1",
+    ] {
+        assert!(named(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn a_cursor_from_before_a_restore_is_refused() {
     for db in backends() {
         let s = db.open(true);
