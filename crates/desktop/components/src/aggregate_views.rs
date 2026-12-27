@@ -1264,7 +1264,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                             v.open_target(ws.clone(), AggregateTarget::Conversation(c.clone()), cx);
                         })
                     };
-                    let (label, colors) = (open_label.clone(), colors.clone());
+                    let (label, colors) = (open_label.clone(), *colors);
                     Some(GiveWay::new(
                         words,
                         m::LAYOUT_ICON_BUTTON_SM,

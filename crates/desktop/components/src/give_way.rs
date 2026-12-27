@@ -29,14 +29,6 @@ impl GiveWay {
     }
 }
 
-impl IntoElement for GiveWay {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for GiveWay {
     type RequestLayoutState = Pixels;
     type PrepaintState = Option<AnyElement>;
@@ -84,6 +76,7 @@ impl Element for GiveWay {
         cx: &mut App,
     ) -> Option<AnyElement> {
         // Layout rounds to device pixels: half a pixel short is still whole.
+        // design: allow a rounding tolerance, not chrome
         if bounds.size.width + gpui::px(0.5) >= *full {
             self.full.prepaint_at(bounds.origin, window, cx);
             return None;
