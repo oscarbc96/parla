@@ -100,6 +100,7 @@ mod removal;
 mod remove_workspace;
 mod reopen_last;
 mod ringer;
+mod saved_elsewhere;
 mod search;
 mod semantic_index;
 mod send_burst;
