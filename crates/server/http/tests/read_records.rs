@@ -448,8 +448,17 @@ async fn a_bot_is_an_app_in_the_records() {
     let list = new_list(&b, "L", json!([{ "name": "Title", "type": "text" }])).await;
     let list = list["id"].as_str().unwrap().to_owned();
     b.wget(&format!("/lists/{list}/rows.csv")).await.expect(200);
+    // A bot may ask for the archive of its own messages.
+    b.post_json("/v1/me/export", &json!({ "no_files": true }))
+        .await
+        .expect(202);
     let app = Actor::App(bot);
-    for name in ["file.downloaded", "token.used", "list.csv_downloaded"] {
+    for name in [
+        "file.downloaded",
+        "token.used",
+        "list.csv_downloaded",
+        "export.requested",
+    ] {
         let got = wait_for(&srv, name, 1).await;
         assert_eq!(got[0].action.actor, app, "{got:?}");
     }
