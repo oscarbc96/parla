@@ -149,6 +149,10 @@ gpui-fast-macos = { path = "third_party/gpui/gpui-fast-macos" }
 # notify 9.0.0, vendored with one patch under third_party/notify (see its README):
 # its FSEvents thread no longer wakes twice a second while idle (PAR-138).
 notify = { path = "third_party/notify/notify" }
+# gpui-base 1.0.0, vendored with one patch under third_party/gpui-base (see its
+# README): ashpd 0.14, so no zbus 5 (RUSTSEC-2026-0724) is left. Goes away with
+# gpui-base 1.1.0 (PAR-419).
+gpui-base = { path = "third_party/gpui-base/gpui-base" }
 
 # Keep debug builds small on disk: line tables keep backtraces readable,
 # dependencies carry no debug info.

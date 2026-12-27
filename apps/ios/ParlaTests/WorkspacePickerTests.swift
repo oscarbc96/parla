@@ -219,6 +219,7 @@ private final class PickSession: SignInSessioning {
     }
     func fieldStatus(fieldId: String, value: String) -> String? { nil }
     func run(values: [String: String], listener: SignInListener) { self.listener = listener }
+    func acceptHost(host: String) {}
     func cancel() { cancels += 1 }
 }
 

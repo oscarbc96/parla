@@ -49,8 +49,10 @@ own. Pick that method and Sign in opens the window: sign in there as you would
 in a browser, and it closes by itself when the app has what it needs. Closing
 it yourself cancels. Nothing from that window is kept once the sign-in ends.
 
-With a Parla server, the app does not yet name the sign-in page's host when it
-differs from the address you typed, as the desktop and web apps do.
+A Parla server can leave signing in to another host. Before the browser opens,
+the app then names that host next to the address you typed and waits for
+**Continue** or **Cancel**. Continue only if you trust it. Cancel opens nothing
+and keeps the address you typed.
 
 ## Your workspaces
 
