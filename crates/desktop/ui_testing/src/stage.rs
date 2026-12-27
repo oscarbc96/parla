@@ -1174,7 +1174,9 @@ impl Stage {
         let dialog = dialog.or(editor).or(app_form);
         let admin = s.admin.clone().map(|a| admin_dialog(a, cx));
         let aggregate = s.aggregate.as_ref().map(|a| {
-            let src = cx.new(|_| crate::source::AggregateFixture { data: a.clone() });
+            let src = cx.new(|_| crate::source::AggregateFixture {
+                data: (**a).clone(),
+            });
             let kind = a.kind;
             let view = cx.new(|cx| components::AggregateView::new(kind, src, cx));
             if a.confirm {

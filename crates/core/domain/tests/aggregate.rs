@@ -520,7 +520,9 @@ fn held_unread_is_exact_only_when_every_condition_is_proven() {
     );
 
     let mut never = untouched();
+    reduce(&mut never, Input::Open(cid("C1")));
     post(&mut never, "2.000001");
+    read_at_one(&mut never);
     let older_unread = loaded(&["2.000001"], true);
     let mut detached = loaded(&["2.000001"], false);
     detached

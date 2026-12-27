@@ -486,7 +486,9 @@ pub struct Scenario {
     /// highlighted, with the "jump to latest" bar.
     pub jump: Option<MessageTs>,
     /// A cross-workspace view replaces the conversation.
-    pub aggregate: Option<Aggregate>,
+    /// Boxed: every scenario is built on the main thread's stack (1 MB on
+    /// Windows), so large rarely set fields stay out of the struct.
+    pub aggregate: Option<Box<Aggregate>>,
     /// Notification levels and a pause the workspace carries.
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
@@ -7864,7 +7866,7 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
             state: st,
         }
     };
-    s.aggregate = Some(Aggregate {
+    s.aggregate = Some(Box::new(Aggregate {
         kind,
         unreads: vec![
             unread_item(b.clone(), "#launch", true, 3),
@@ -7930,7 +7932,7 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         .collect(),
         later: Vec::new(),
         activity: Vec::new(),
-    });
+    }));
     s
 }
 
