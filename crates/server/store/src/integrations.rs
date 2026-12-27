@@ -505,14 +505,22 @@ impl SqliteStorage {
         self.read(|c| Ok(ops::workspace_info(c, ws)?.name))
     }
 
-    /// Installs (or reinstalls) the client's integration for `installer`.
+    /// Installs (or reinstalls) the client's integration for `installer`, who
+    /// approved it with the code of `code_hash`. `Gone` when their access
+    /// ended since.
     pub fn install_integration(
         &self,
         client: &str,
         installer: &str,
         scope: &str,
+        code_hash: &str,
     ) -> Result<Committed<Installed>> {
-        self.write(|t| install_tx(t, client, installer, scope))
+        self.write(|t| {
+            let c =
+                client_row(t.conn, client)?.ok_or_else(|| StoreError::NotFound("client".into()))?;
+            super::identity::require_app_approver(t.conn, &c.workspace, installer, code_hash)?;
+            install_tx(t, client, installer, scope)
+        })
     }
 
     /// May `user` approve an install of `client` in `ws`: as `may_install`, or

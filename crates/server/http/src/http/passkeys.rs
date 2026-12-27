@@ -15,14 +15,14 @@ use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::auth::{Addr, fail_account, fail_address, locked};
+use super::auth::{Addr, ClientIp, account_caller, fail_sign_in, locked};
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as JsonBody, OrgOnly, P};
 use super::pages::{self, Sess};
 use crate::auth::passkey::{self, Assertion, Kind, Rp};
 use crate::auth::tokens::{b64url, ct_eq_str};
 use crate::state::AppState;
-use crate::store::{PasskeyRow, sql};
+use crate::store::{AccountCaller, PasskeyRow, sign_in_failed, sql};
 
 const SCRIPT: &str = include_str!("passkey.js");
 
@@ -259,20 +259,30 @@ pub struct RegisterBody {
 pub async fn register(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     JsonBody(b): JsonBody<RegisterBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     no_pat(&auth)?;
     recent(&st, &auth).await?;
-    reg_finish(&st, &auth.org, auth.user(), &binding(&auth), b).await
+    reg_finish(
+        &st,
+        &auth.org,
+        account_caller(&auth, ip),
+        &binding(&auth),
+        b,
+    )
+    .await
 }
 
 async fn reg_finish(
     st: &AppState,
     org: &super::extract::Org,
-    user: &str,
+    by: AccountCaller,
     bind: &str,
     b: RegisterBody,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let owner = by.user.clone();
+    let user = owner.as_str();
     let rp = rp_of(st, org)?;
     let Some(challenge) = st
         .auth
@@ -307,7 +317,11 @@ async fn reg_finish(
         last_used: None,
     };
     let r2 = row.clone();
-    match st.read(org, move |s| sql(s).passkey_add(&r2)).await? {
+    match st
+        .commit(org, move |s| sql(s).passkey_add(&by, &r2))
+        .await?
+        .value
+    {
         Ok(true) => {}
         Ok(false) => {
             return Err(ApiError::new(
@@ -383,13 +397,15 @@ pub async fn rename(
 pub async fn remove(
     State(st): State<Arc<AppState>>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     P(id): P<String>,
 ) -> ApiResult<StatusCode> {
     no_pat(&auth)?;
-    let (u, i2) = (auth.user().to_owned(), id);
+    let by = account_caller(&auth, ip);
     match st
-        .read(&auth.org, move |s| sql(s).passkey_delete(&u, &i2))
+        .commit(&auth.org, move |s| sql(s).passkey_delete(&by, &id))
         .await?
+        .value
     {
         Some(true) => {
             st.auth.log("passkey_removed", &[("user", auth.user())]);
@@ -494,8 +510,17 @@ pub async fn signin_assert(
         Some(super::auth::Lock::Unavailable) => return Err(busy()),
         None => {}
     }
-    let fail = async |why: &str| {
-        fail_address(&st, &org, &addr).await;
+    // The account of a sign-in that waits for its second factor.
+    let half = s.s.user.as_deref().filter(|_| s.s.stage == "mfa");
+    let fail = async |why: &str, user: Option<&str>| {
+        let mut keys = vec![format!("addr:{addr}")];
+        if why == "other_user"
+            && let Some(u) = user
+        {
+            keys.push(format!("mfa:{u}"));
+        }
+        let record = sign_in_failed(user, "passkey", why, addr.ip);
+        fail_sign_in(&st, &org, keys, Some(record)).await;
         st.auth.log("passkey_failed", &[("why", why)]);
         ApiError::new(ErrorCode::Unauthenticated, "The passkey was not accepted.")
     };
@@ -507,7 +532,7 @@ pub async fn signin_assert(
         .take_async(Kind::Assert, &format!("s:{}", s.hash), st.auth.now_us())
         .await
     else {
-        return Err(fail("no_challenge").await);
+        return Err(fail("no_challenge", half).await);
     };
     let cdj = b64_field("client_data_json", &b.client_data_json)?;
     let ad = b64_field("authenticator_data", &b.authenticator_data)?;
@@ -515,26 +540,22 @@ pub async fn signin_assert(
     let cred_id = b64url(&b64_field("id", &b.id)?);
     let cid = cred_id.clone();
     let Some(row) = st.read(&org, move |s2| sql(s2).passkey(&cid)).await? else {
-        return Err(fail("unknown_credential").await);
+        return Err(fail("unknown_credential", half).await);
     };
-    if let Some(u) = &s.s.user
-        && s.s.stage == "mfa"
-        && *u != row.user
-    {
-        fail_account(&st, &org, &format!("mfa:{u}")).await;
-        return Err(fail("other_user").await);
+    if half.is_some_and(|u| u != row.user) {
+        return Err(fail("other_user", half).await);
     }
     if let Some(h) = b.user_handle.as_deref().filter(|h| !h.is_empty())
         && passkey::b64_decode(h).as_deref() != Some(row.user.as_bytes())
     {
-        return Err(fail("handle_mismatch").await);
+        return Err(fail("handle_mismatch", Some(&row.user)).await);
     }
     let uid = row.user.clone();
     if st
         .read(&org, move |s2| sql(s2).is_deactivated(&uid))
         .await?
     {
-        return Err(fail("deactivated").await);
+        return Err(fail("deactivated", Some(&row.user)).await);
     }
     let a = Assertion {
         client_data_json: &cdj,
@@ -553,18 +574,19 @@ pub async fn signin_assert(
     let ok = match verdict {
         Ok(v) => v,
         Err(e) => {
-            return Err(fail(match e {
+            let why = match e {
                 passkey::PasskeyError::Malformed(_) => "malformed",
                 passkey::PasskeyError::Rejected(_) => "rejected",
-            })
-            .await);
+            };
+            return Err(fail(why, Some(&row.user)).await);
         }
     };
     let (id, count) = (row.id.clone(), ok.sign_count);
     st.read(&org, move |s2| sql(s2).passkey_used(&id, count))
         .await?;
     // A forced password reset comes first, whatever the first factor was.
-    match pages::forced_reset_path(&st, &org, &st.config.prefix(), &row.user).await {
+    let accepted = (&*row.user, "passkey");
+    match pages::forced_reset_path(&st, &org, &st.config.prefix(), accepted, addr.ip).await {
         Some(Ok(path)) => {
             let mut r = Json(json!({ "redirect": path })).into_response();
             r.headers_mut()
@@ -586,7 +608,7 @@ pub async fn signin_assert(
         Some(&row.user),
         "full",
         authz.as_deref(),
-        Some("passkey"),
+        pages::Entry::SignIn("passkey", addr.ip),
     )
     .await
     .map_err(|_| ApiError::new(ErrorCode::ServerError, "Try again shortly."))?;
@@ -657,6 +679,7 @@ pub async fn page_get(
         password: false,
         passkey: enabled,
         email_code: false,
+        methods: &[],
     };
     if let Some(t) = q.t.filter(|t| !t.is_empty()) {
         let h = crate::auth::tokens::sha256_hex(&t);
@@ -666,7 +689,8 @@ pub async fn page_get(
         let Ok(Some((Some(user), _))) = taken else {
             return pages::respond(StatusCode::FORBIDDEN, pages_ui::session_expired(), None);
         };
-        return match pages::rotate(&st, &org, "", Some(&user), "full", None, Some("link")).await {
+        let entry = pages::Entry::Link;
+        return match pages::rotate(&st, &org, "", Some(&user), "full", None, entry).await {
             Ok((cookie, _)) => pages::redirect(
                 StatusCode::SEE_OTHER,
                 &format!("{prefix}/security/passkeys"),
@@ -760,6 +784,7 @@ pub async fn page_rename(
 pub async fn page_delete(
     State(st): State<Arc<AppState>>,
     OrgOnly(org): OrgOnly,
+    ClientIp(ip): ClientIp,
     headers: axum::http::HeaderMap,
     super::auth::Form(f): super::auth::Form<super::auth::FormMap>,
 ) -> Response {
@@ -770,10 +795,14 @@ pub async fn page_delete(
     let Some(user) = s.s.user.clone().filter(|_| s.s.stage == "full") else {
         return pages::respond(StatusCode::FORBIDDEN, pages_ui::session_expired(), None);
     };
-    let (u, id) = (user.clone(), f.get("id").cloned().unwrap_or_default());
+    let (by, id) = (
+        in_browser(&user, ip),
+        f.get("id").cloned().unwrap_or_default(),
+    );
     match st
-        .read(&org, move |s2| sql(s2).passkey_delete(&u, &id))
+        .commit(&org, move |s2| sql(s2).passkey_delete(&by, &id))
         .await
+        .map(|c| c.value)
     {
         Ok(None) => {
             let (prefix, enabled) = flags_ctx(&st, &org);
@@ -784,6 +813,7 @@ pub async fn page_delete(
                 password: false,
                 passkey: enabled,
                 email_code: false,
+                methods: &[],
             };
             let mut r = render(
                 &st,
@@ -797,8 +827,22 @@ pub async fn page_delete(
             *r.status_mut() = StatusCode::CONFLICT;
             r
         }
-        Ok(Some(_)) => back(&st, Ok(())),
+        Ok(Some(removed)) => {
+            if removed {
+                st.auth.log("passkey_removed", &[("user", &user)]);
+            }
+            back(&st, Ok(()))
+        }
         Err(e) => back(&st, Err(e)),
+    }
+}
+
+/// The person signed in to a browser page: it has no device.
+fn in_browser(user: &str, ip: Option<std::net::IpAddr>) -> AccountCaller {
+    AccountCaller {
+        user: user.to_owned(),
+        device: None,
+        source_ip: ip,
     }
 }
 
@@ -831,6 +875,7 @@ pub async fn web_register_options(
 pub async fn web_register(
     State(st): State<Arc<AppState>>,
     OrgOnly(org): OrgOnly,
+    ClientIp(ip): ClientIp,
     headers: axum::http::HeaderMap,
     JsonBody(b): JsonBody<RegisterBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -840,5 +885,12 @@ pub async fn web_register(
     if !csrf_ok(&headers, &s) {
         return Err(expired());
     }
-    reg_finish(&st, &org, &user, &format!("s:{}", s.hash), b).await
+    reg_finish(
+        &st,
+        &org,
+        in_browser(&user, ip),
+        &format!("s:{}", s.hash),
+        b,
+    )
+    .await
 }

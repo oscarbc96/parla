@@ -2,16 +2,18 @@
 //! size limit, and query and path parsing that answer with the protocol
 //! error body.
 
-use std::sync::Arc;
+use std::net::IpAddr;
+use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
-use axum::http::{header, request::Parts};
+use axum::http::{HeaderMap, header, request::Parts};
 use parla_server_ext::{AuthError, OrgContext, Principal};
 use protocol::ErrorCode;
 use serde::de::DeserializeOwned;
 
 use super::error::{ApiError, ApiResult};
+use crate::auth::validator::noting_failure;
 use crate::state::AppState;
 use crate::store::Storage;
 
@@ -57,13 +59,61 @@ impl FromRequestParts<Arc<AppState>> for MaybeAuthed {
     }
 }
 
+/// The address a request came from (through trusted proxies), for records.
+pub struct SourceIp(pub Option<std::net::IpAddr>);
+
+impl SourceIp {
+    fn of(parts: &Parts, st: &AppState) -> Self {
+        let peer = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0.ip());
+        let forwarded = parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|h| h.to_str().ok());
+        Self(st.config.client_ip(peer, forwarded))
+    }
+}
+
+impl FromRequestParts<Arc<AppState>> for SourceIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        st: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self::of(parts, st))
+    }
+}
+
+/// The bearer token of a request.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, t)| t.trim())
+        .filter(|t| !t.is_empty())
+}
+
 /// An authenticated request: organisation and principal.
 pub struct Authed {
     pub org: Org,
     pub principal: Principal,
+    /// The client's address, for action records.
+    pub source_ip: Option<IpAddr>,
 }
 
 impl Authed {
+    /// Where the records of what this request changes say it came from.
+    pub fn source(&self) -> crate::store::RecordSource {
+        crate::store::RecordSource {
+            device: Some(self.principal.device_id.clone()),
+            source_ip: self.source_ip,
+        }
+    }
+
     pub fn user(&self) -> &str {
         &self.principal.user_id
     }
@@ -127,7 +177,7 @@ impl Authed {
 
     /// Whether the caller is a person signed in, and not a personal or bot
     /// token or an app's user token (those are checked by their named scopes).
-    fn is_session(&self) -> bool {
+    pub(crate) fn is_session(&self) -> bool {
         !self
             .principal
             .device_id
@@ -170,20 +220,40 @@ fn open_while_enrolling(path: &str) -> bool {
         || rest.starts_with("/v1/devices")
 }
 
+/// In the extensions of a request, filled with who made it once their token
+/// is valid: before its scope is checked, so a layer that put it there also
+/// knows the caller of a request that was refused.
+#[derive(Clone, Default)]
+pub struct Caller(pub Arc<OnceLock<(Org, Principal)>>);
+
 impl FromRequestParts<Arc<AppState>> for Authed {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, st: &Arc<AppState>) -> ApiResult<Self> {
         let org = resolve_org(st, parts)?;
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|h| h.to_str().ok())
-            .and_then(|h| h.split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .map(|(_, t)| t.trim())
-            .filter(|t| !t.is_empty())
+        let token = bearer(&parts.headers)
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
-        Self::from_token(st, org, token, &parts.method, parts.uri.path()).await
+        let caller = parts.extensions.get::<Caller>();
+        let ip = SourceIp::of(parts, st).0;
+        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller, ip).await
+    }
+}
+
+/// The answer to a request the store could not serve.
+fn try_again() -> ApiError {
+    ApiError::new(ErrorCode::ServerError, "Try again shortly.")
+        .status(axum::http::StatusCode::SERVICE_UNAVAILABLE)
+}
+
+/// Asks whose token this is. A store that did not answer is a server error:
+/// clients end the session on a `401`.
+async fn check(
+    st: &AppState,
+    org_id: &str,
+    token: &str,
+) -> ApiResult<Result<Principal, AuthError>> {
+    match noting_failure(st.tokens.validate(org_id, token)).await {
+        (Err(_), true) => Err(try_again()),
+        (answer, _) => Ok(answer),
     }
 }
 
@@ -197,8 +267,10 @@ impl Authed {
         token: &str,
         method: &axum::http::Method,
         path: &str,
+        caller: Option<&Caller>,
+        ip: Option<std::net::IpAddr>,
     ) -> ApiResult<Self> {
-        match st.tokens.validate(&org.org_id, token).await {
+        match check(st, &org.org_id, token).await? {
             Ok(principal) => {
                 let uid = principal.user_id.clone();
                 let state = crate::store::blocking(&org.storage, move |s| {
@@ -211,8 +283,7 @@ impl Authed {
                     crate::store::StoreError::NotFound(_) => {
                         ApiError::unauthenticated("The token is not valid.")
                     }
-                    _ => ApiError::new(ErrorCode::ServerError, "Try again shortly.")
-                        .status(axum::http::StatusCode::SERVICE_UNAVAILABLE),
+                    _ => try_again(),
                 })?;
                 if state.guest_expired {
                     // An expired guest is out at once, with no administration
@@ -223,10 +294,7 @@ impl Authed {
                             crate::store::sql(s).end_expired_guest(&uid)
                         })
                         .await
-                        .map_err(|_| {
-                            ApiError::new(ErrorCode::ServerError, "Try again shortly.")
-                                .status(axum::http::StatusCode::SERVICE_UNAVAILABLE)
-                        })?;
+                        .map_err(|_| try_again())?;
                     if gone.value {
                         return Err(ApiError::new(
                             ErrorCode::TokenRevoked,
@@ -247,7 +315,7 @@ impl Authed {
                 // above. Checking it again closes that window (a person who is
                 // simply in no workspace still passes).
                 if state.unplaced
-                    && let Err(e) = st.tokens.validate(&org.org_id, token).await
+                    && let Err(e) = check(st, &org.org_id, token).await?
                 {
                     return Err(match e {
                         AuthError::Expired => {
@@ -267,6 +335,9 @@ impl Authed {
                         "Your organisation requires a second factor. Set one up first.",
                     )
                     .with_policy("require_two_factor"));
+                }
+                if let Some(c) = caller {
+                    let _ = c.0.set((org.clone(), principal.clone()));
                 }
                 if principal
                     .device_id
@@ -291,7 +362,11 @@ impl Authed {
                         .with_detail(serde_json::json!({ "scope": name })));
                     }
                 }
-                let auth = Self { org, principal };
+                let auth = Self {
+                    org,
+                    principal,
+                    source_ip: ip,
+                };
                 // A person's own session: administration needs the `admin`
                 // scope here, for every route of the table, and the role in
                 // the store. A browser's session is `chat` whatever the role.
@@ -300,6 +375,15 @@ impl Authed {
                     && crate::auth::scopes::session_needs_admin(method, path)
                 {
                     return Err(ApiError::needs_admin_scope());
+                }
+                // Personal, bot and app user tokens; not people's sessions.
+                if !auth.is_session() {
+                    st.reads.token_used(
+                        &auth.org.org_id,
+                        auth.user(),
+                        &auth.principal.device_id,
+                        ip,
+                    );
                 }
                 Ok(auth)
             }

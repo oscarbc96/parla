@@ -272,11 +272,7 @@ fn streams(users: &[&str]) -> Vec<RemoteVideo> {
 }
 
 fn frame(v: u8) -> VideoFrame {
-    VideoFrame {
-        width: 2,
-        height: 2,
-        bgra: vec![v; 16],
-    }
+    VideoFrame::bgra(2, 2, vec![v; 16])
 }
 
 /// How many times the open call window's shell has rendered.
@@ -1278,11 +1274,7 @@ async fn a_shared_screen_leaves_the_controls_inside_the_window(cx: &mut TestAppC
     cx.run_until_parked();
     assert!(r.engine.frames().put(
         &screen,
-        VideoFrame {
-            width: 1600,
-            height: 900,
-            bgra: vec![0; 1600 * 900 * 4],
-        }
+        VideoFrame::bgra(1600, 900, vec![0; 1600 * 900 * 4])
     ));
     cx.run_until_parked();
     let vcx = window_context(cx);
@@ -1972,4 +1964,65 @@ async fn a_raised_hand_and_a_reaction_show_on_the_tiles(cx: &mut TestAppContext)
     cx.run_until_parked();
     let vcx = window_context(cx);
     assert!(!any_tile_marked(vcx, "hand"));
+}
+
+/// Pictures in the call window (its chat's files) load through the workspace
+/// of the call, not the one the main window shows.
+#[gpui::test]
+async fn the_call_window_loads_pictures_through_the_calls_workspace(cx: &mut TestAppContext) {
+    let providers: Vec<_> = ["w1", "w2"]
+        .iter()
+        .map(|id| {
+            let p = Arc::new(FakeProvider::new(id, uid("u1")).with_capabilities(native_caps()));
+            p.add_conversation(conv("C1", "general"));
+            p.add_member(member("u1", "Me"));
+            p.add_member(member("u2", "Ada"));
+            p
+        })
+        .collect();
+    let e = crate::support::env_with(
+        cx,
+        r#"{ "locale": "en", "calls": { "join_with": "native" } }"#,
+        providers,
+    );
+    let engine = FakeEngine::default();
+    let native = engine.clone();
+    cx.update(|cx| {
+        cx.set_app_identity("com.justparla.parla", "Parla");
+        Notifications::new(Rc::new(GpuiNotifier::new())).install(cx);
+        Ringer::new(Rc::new(Silent), cx).install(cx);
+        CallManager::install(Box::new(Fake::default()), cx)
+            .update(cx, |m, _| m.set_native_engine(Some(Arc::new(native))));
+    });
+    let w = crate::support::workspaces(cx, &e);
+    cx.update(|cx| cx.set_global(parla::workspaces::WorkspacesHandle(w.clone())));
+    let active = e.providers[0].workspace().clone();
+    let calling = e.providers[1].workspace().clone();
+    w.update(cx, |w, cx| w.activate(&active, cx));
+    cx.update(|cx| {
+        cx.global_mut::<media::ImageCaches>()
+            .set_active(Some(active.clone()))
+    });
+    let session = w.read_with(cx, |w, _| w.session(&calling).unwrap());
+    join_session(&e.providers[1], &session, &engine, None, cx);
+
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    let window = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+        .expect("the call window")
+        .window_id();
+    cx.update(|cx| {
+        let caches = cx.global::<media::ImageCaches>();
+        assert_eq!(caches.workspace_for(Some(window)), Some(&calling));
+        assert!(caches.cache(&calling).is_some(), "the call's cache");
+    });
+
+    // Closing the window drops its binding.
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let caches = cx.global::<media::ImageCaches>();
+        assert_eq!(caches.workspace_for(Some(window)), Some(&active));
+    });
 }

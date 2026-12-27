@@ -76,7 +76,7 @@ async fn the_canvas_tab_reads_the_canvas_and_shows_its_title(cx: &mut TestAppCon
     vcx.simulate_click(tab.center(), gpui::Modifiers::none());
     redraw(vcx);
     assert_eq!(
-        view.read_with(vcx, |v, _| v.conversation_tab()),
+        view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Canvas
     );
     assert!(vcx.debug_bounds("canvas-view").is_some());
@@ -122,7 +122,7 @@ async fn open_canvas_tab(view: &Entity<RootView>, vcx: &mut VisualTestContext) {
     vcx.simulate_click(tab.center(), gpui::Modifiers::none());
     redraw(vcx);
     assert_eq!(
-        view.read_with(vcx, |v, _| v.conversation_tab()),
+        view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Canvas
     );
 }
@@ -135,10 +135,10 @@ async fn a_late_no_canvas_answer_drops_the_shown_tab_for_messages(cx: &mut TestA
     view.update(vcx, |v, cx| v.set_canvas(cid("C1"), None, cx));
     redraw(vcx);
     assert_eq!(
-        view.read_with(vcx, |v, _| v.conversation_tab()),
+        view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Messages
     );
-    assert!(view.read_with(vcx, |v, _| v.canvas_view().is_none()));
+    assert!(view.read_with(vcx, |v, cx| v.canvas_view(cx).is_none()));
     assert!(vcx.debug_bounds("canvas-view").is_none());
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());
 }
@@ -161,9 +161,9 @@ async fn an_answer_that_lands_after_a_channel_switch_gives_the_new_channel_no_ca
     });
     redraw(vcx);
     assert!(vcx.debug_bounds("header-tab-canvas").is_none());
-    assert!(view.read_with(vcx, |v, _| v.canvas_view().is_none()));
+    assert!(view.read_with(vcx, |v, cx| v.canvas_view(cx).is_none()));
     assert_eq!(
-        view.read_with(vcx, |v, _| v.conversation_tab()),
+        view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Messages
     );
 }
@@ -178,7 +178,7 @@ async fn a_mention_in_the_canvas_tab_opens_the_conversation_and_the_profile(
     let (view, session, vcx) = app(cx, p.with_canvas(&cid("C1"), sample_canvas("F9")));
     open_canvas_tab(&view, vcx).await;
     let (open_c, open_u) = view.read_with(vcx, |v, cx| {
-        v.canvas_view().unwrap().read(cx).mention_actions()
+        v.canvas_view(cx).unwrap().read(cx).mention_actions()
     });
     vcx.update(|window, cx| open_u(uid("u1"), window, cx));
     redraw(vcx);
@@ -194,7 +194,7 @@ async fn a_mention_in_the_canvas_tab_opens_the_conversation_and_the_profile(
     );
     // Moving to another conversation leaves the tab.
     assert_eq!(
-        view.read_with(vcx, |v, _| v.conversation_tab()),
+        view.read_with(vcx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Messages
     );
 }

@@ -168,7 +168,9 @@ Each main window shows one workspace and switches on its own: the rail and
 `cmd-1` to `cmd-9` change only the window you are in. **Window > New window**
 (`cmd-shift-n`) opens another main window on a workspace no window shows yet,
 and **Window > Open workspace in new window** opens the one you pick; a tick
-marks the workspaces a window already shows. A workspace's right-click menu on
+marks the workspaces a window already shows. Each main window is titled with the
+name of its workspace, so on macOS the **Window** menu lists the open windows by
+name, with a tick on the front one. A workspace's right-click menu on
 the rail has **Open in new window** too.
 
 With more than one main window open, the rail pins a small badge to the
@@ -545,6 +547,11 @@ today, its time includes the day. **Open in new window** moves the thread to
 its own window, whose header shows the same names, a button back to the main
 window, the notification bell and a menu to close the thread.
 
+Files and pictures on the first message and on replies show as they do in the
+conversation, in the panel and in the thread window: previews, click to show,
+open, download and the clip player. A file in a group of several has no **More**
+button in a thread.
+
 ## Forward a message
 
 Choose **Forward** in a message's menu (hover it and open **More**, or
@@ -571,7 +578,12 @@ so; choose it again to retry. While the next page loads the button reads
 **Loading more results** and keeps the keyboard focus; after the last page the
 focus returns to the search field.
 
-Filters work as words in the field:
+Filters work as words in the field. A complete filter becomes a pill when you
+type a space after it, pick it from a button or paste it. An unfinished or
+wrong filter, quoted text and `-word` stay text. Each pill has a remove button;
+with the caret at the start of the text, Backspace selects the last pill and
+again removes it, Left and Right move between pills and the text, and Delete
+removes the selected pill. Copying all the text copies the whole query.
 
 - `in:#channel` and `from:@name`.
 - `to:@name` finds messages sent to that person in a direct conversation (not
@@ -589,8 +601,10 @@ the start date and `has:`) each open a list with a search field. Type to narrow
 it, move with the arrow keys and press Enter or click to tick a value; Enter in
 the field ticks the first match, and Escape closes. `in:`, `from:` and `has:`
 take several values. The date lists offer today, the last 7 or 30 days and this
-year, or any date you type as `2026-11-01`. A filter in use shows its values on
-its button. The **x** in the field clears it. The count above the results says
+year, or any date you type as `2026-11-01`. Under them a calendar shows a month: the
+arrows change the month, and clicking a day sets the filter and closes the list
+(Tab walks into it from the list). A filter in use shows its values on
+its button. The **x** in the field clears pills and text. The count above the results says
 how many came from the server and how many from this device.
 
 **Sort** at the end of that row orders message and file results by **Most

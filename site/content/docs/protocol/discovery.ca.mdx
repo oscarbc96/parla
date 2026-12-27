@@ -78,8 +78,9 @@ Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
 - `auth.methods` és informatiu, només per al text de la pantalla d'inici de
   sessió (per exemple «Inicia la sessió amb el compte de la teva empresa» quan
   conté `sso`). El client NO HA DE canviar el seu flux per això. Valors
-  coneguts: `password`, `passkey`, `sso`, `token`. Els valors desconeguts es
-  mostren d'una manera genèrica.
+  coneguts: `password`, `email_code`, `passkey`, `sso`, `token`. Un mètode que
+  afegeix una extensió del servidor surt amb el seu propi nom. Els valors
+  desconeguts es mostren d'una manera genèrica.
 - `auth.dev_tokens: true` vol dir que el servidor accepta testimonis de
   portador estàtics per al desenvolupament
   ([§5.5](/ca/docs/protocol/authentication/#other-credentials)). Un

@@ -325,6 +325,25 @@ pub(crate) fn require_not_above(
     Ok(())
 }
 
+/// The record of a member who became a manager of `conv` or stopped being one.
+pub(crate) fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    conv: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "conversation.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("conversation", conv), ("old_role", old), ("new_role", new)],
+    )
+}
+
 /// `PATCH /conversations/{c}/members/{u}`: a member becomes a manager or
 /// stops being one. Whoever may manage the conversation may do it.
 pub(crate) fn set_member_role(
@@ -401,6 +420,12 @@ pub(crate) fn set_member_role(
     )?;
     if moved > 0 {
         changed_conversation(tx, ws, conv, &row.kind)?;
+        let was = if role == "manager" {
+            "member"
+        } else {
+            "manager"
+        };
+        record_role(tx, ws, actor, conv, target, was, role)?;
     }
     ops::conversation_for(tx.conn, actor, &row)
 }
@@ -503,6 +528,12 @@ pub(crate) fn patch_conversation(
             },
             json!({ "by": actor }),
         )?;
+        let name = if archive {
+            "conversation.archived"
+        } else {
+            "conversation.unarchived"
+        };
+        tx.record_admin(name, actor, Some(ws), ("conversation", conv), &[])?;
         messages.push(vec![if archive {
             " archived the channel".into()
         } else {
@@ -533,6 +564,7 @@ pub(crate) fn patch_conversation(
             });
         }
         kind = "private".into();
+        record_converted(tx, ws, actor, conv, &row.kind, &kind)?;
         messages.push(vec![format!(
             " turned this conversation into the private channel #{name}"
         )]);
@@ -562,6 +594,8 @@ pub(crate) fn patch_conversation(
                 "conversation_renamed",
                 json!({ "name": name, "previous_name": cur_name, "by": actor }),
             )?;
+            let target = ("conversation", conv);
+            tx.record_admin("conversation.renamed", actor, Some(ws), target, &[])?;
             messages.push(vec![format!(
                 " renamed the channel from #{cur_name} to #{name}"
             )]);
@@ -762,6 +796,7 @@ pub(crate) fn patch_conversation(
                     [conv],
                 )?;
                 kind = "private".into();
+                record_converted(tx, ws, actor, conv, &row.kind, &kind)?;
                 messages.push(vec![" made the channel private".into()]);
                 changed = true;
             }
@@ -776,6 +811,7 @@ pub(crate) fn patch_conversation(
                     [conv],
                 )?;
                 kind = "channel".into();
+                record_converted(tx, ws, actor, conv, &row.kind, &kind)?;
                 messages.push(vec![" made the channel public".into()]);
                 changed = true;
             }
@@ -1002,7 +1038,23 @@ pub(crate) fn delete_conversation(tx: &mut Tx, ws: &str, actor: &str, conv: &str
             )?;
         }
     }
-    Ok(())
+    let target = ("conversation", conv);
+    let ids = [("kind", &*row.kind)];
+    tx.record_admin("conversation.deleted", actor, Some(ws), target, &ids)
+}
+
+/// The record of a conversation whose kind changed.
+fn record_converted(
+    tx: &mut Tx,
+    ws: &str,
+    by: &str,
+    conv: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    let ids = [("old_kind", old), ("new_kind", new)];
+    let target = ("conversation", conv);
+    tx.record_admin("conversation.converted", by, Some(ws), target, &ids)
 }
 
 // ---------------------------------------------------------------- default channels

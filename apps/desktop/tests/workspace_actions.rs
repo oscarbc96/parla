@@ -1,17 +1,30 @@
 //! The window follows the manager, and removal asks first. Scratch dirs only.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use crate::reconnect_gap::GateStore;
 use crate::support::*;
+use domain::ChatProvider as _;
 use gpui::TestAppContext;
 use parla::removal::AppDirs;
-use parla::root_view::{Phase, RootView};
+use parla::root_view::{Phase, RootView, SqliteHandle};
+use parla::session::StoreHealth;
 use parla::workspaces::WorkspacesHandle;
 use store::{MemoryStore, Store};
 
 fn view<'a>(
     cx: &'a mut TestAppContext,
     e: &Env,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    view_with(cx, e, Arc::new(MemoryStore::default()))
+}
+
+/// [`view`] over `st`, which the sessions use when no cache is installed.
+fn view_with<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    st: Arc<dyn Store>,
 ) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
     let dirs = AppDirs {
         data: e.data.clone(),
@@ -22,7 +35,6 @@ fn view<'a>(
         i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
     let r = e.registry.clone();
-    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (view, vcx) = cx.add_window_view(|window, cx| RootView::new(&r, st, window, cx));
     // The accounts start on their own threads: the window only shows one once
     // its session exists, and a removal before that has no workspace to ask
@@ -135,6 +147,170 @@ async fn confirmed_remove_deletes_and_shows_the_next_workspace(cx: &mut TestAppC
     assert_eq!(shown(&view, cx), "w2");
 }
 
+/// The open confirmation's checklist labels.
+fn rows(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |v, cx| {
+        v.app_confirm_dialog()
+            .expect("a confirmation is shown")
+            .read(cx)
+            .row_labels()
+    })
+}
+
+#[gpui::test]
+async fn remove_lists_the_draft_and_scheduled_counts(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
+    session.update(cx, |s, cx| {
+        for c in ["C1", "C2"] {
+            let key = domain::DraftKey {
+                conversation: domain::test_support::cid(c),
+                thread: None,
+            };
+            s.set_draft(key, "not sent yet", cx);
+        }
+        // With a file the schedule stays on this device.
+        let file = domain::Upload {
+            source: domain::UploadSource::Path("/tmp/parla-test-report.pdf".into()),
+            name: "report.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 10,
+            filetype: None,
+            clip: None,
+        };
+        s.schedule(
+            domain::test_support::cid("C1"),
+            None,
+            "later".into(),
+            vec![file],
+            i64::from(u32::MAX),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("2 drafts") && r.contains("1 scheduled message")),
+        "{rows:?}"
+    );
+}
+
+const UNKNOWN_DRAFTS: &str = "Its drafts and queued messages that were not sent";
+
+fn assert_no_counts(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r == UNKNOWN_DRAFTS), "{rows:?}");
+}
+
+/// A cache that did not open may still hold drafts and scheduled messages: no
+/// count until Try again has read them.
+#[gpui::test]
+async fn remove_counts_nothing_until_an_unopened_store_is_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    // A directory where the database belongs: the open fails.
+    let path = e.sqlite.path(e.providers[0].workspace());
+    std::fs::create_dir_all(&path).unwrap();
+    let (view, cx) = view(cx, &e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| {
+            s.read_with(cx, |s, _| {
+                s.store_health() == StoreHealth::Unavailable && s.local_schedules_loaded()
+            })
+        }
+    });
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+    answer(cx, false);
+
+    std::fs::remove_dir(&path).unwrap();
+    session.update(cx, |s, cx| s.retry_store(cx));
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(rows.iter().any(|r| r.contains("0 drafts")), "{rows:?}");
+}
+
+/// A view whose sessions use `st` directly, with no encrypted cache.
+fn view_without_cache<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    st: Arc<GateStore>,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    cx.update(|cx| {
+        cx.remove_global::<SqliteHandle>();
+    });
+    view_with(cx, e, st)
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_after_a_failed_drafts_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    st.fail_drafts.store(true, Ordering::SeqCst);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_after_a_failed_schedules_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    st.fail_schedules.store(true, Ordering::SeqCst);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    settle_visual(cx);
+    assert_no_counts(&view, cx);
+}
+
+#[gpui::test]
+async fn remove_counts_nothing_while_schedules_are_being_read(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let st = GateStore::new();
+    let (open, gate) = futures::channel::oneshot::channel();
+    *st.schedules_gate.lock().unwrap() = Some(gate);
+    let (view, cx) = view_without_cache(cx, &e, st);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.local_schedules_loaded())
+    });
+    assert_no_counts(&view, cx);
+    answer(cx, false);
+
+    open.send(()).unwrap();
+    settle_visual_until(cx, {
+        let s = session.clone();
+        move |cx| s.read_with(cx, |s, _| s.unsent_counts().is_some())
+    });
+}
+
+#[gpui::test]
+async fn delete_all_lists_the_workspace_count_and_the_ai_index(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
+    cx.run_until_parked();
+    let rows = rows(&view, cx);
+    assert!(rows.iter().any(|r| r.contains("3 workspaces")), "{rows:?}");
+    assert!(rows.iter().any(|r| r == "AI search index"), "{rows:?}");
+}
+
 /// Counts quit requests instead of quitting the test app.
 fn count_quits(cx: &mut gpui::VisualTestContext) -> std::rc::Rc<std::cell::Cell<u32>> {
     let n = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -175,7 +351,7 @@ async fn delete_all_ticked_settings_row_removes_settings(cx: &mut TestAppContext
         window.draw(cx).clear(cx);
     });
     let row = cx
-        .debug_bounds("confirm-checklist-3")
+        .debug_bounds("confirm-checklist-4")
         .expect("the settings row");
     cx.simulate_click(row.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -198,4 +374,204 @@ async fn delete_all_cancel_keeps_everything(cx: &mut TestAppContext) {
     settle_visual(cx);
     assert!(e.data.exists());
     assert_eq!(quits.get(), 0);
+}
+
+/// The shown `D1` of `w1` with its counts read, so the dialog states a number.
+fn shown_d1<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    let (view, cx) = view(cx, e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(domain::test_support::cid("D1"), cx));
+    settle_visual_until(cx, {
+        let v = view.clone();
+        move |cx| {
+            session.read_with(cx, |s, _| s.unsent_counts().is_some())
+                && v.read_with(cx, |v, cx| v.composer(cx).is_some())
+        }
+    });
+    (view, cx)
+}
+
+type ComposerHandle = gpui::Entity<components::Composer<parla::session::WorkspaceSession>>;
+
+fn type_in(composer: &ComposerHandle, text: &str, cx: &mut gpui::VisualTestContext) {
+    composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+    cx.run_until_parked();
+}
+
+/// Opens the dialog, expects `count` in its drafts row, cancels and expects
+/// `composer` to still hold `text`.
+fn assert_counted(
+    view: &gpui::Entity<RootView>,
+    composer: &ComposerHandle,
+    count: &str,
+    text: &str,
+    cx: &mut gpui::VisualTestContext,
+) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r.contains(count)), "{rows:?}");
+    answer(cx, false);
+    assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), text);
+}
+
+fn main_composer(
+    view: &gpui::Entity<RootView>,
+    cx: &mut gpui::VisualTestContext,
+) -> ComposerHandle {
+    view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone())
+}
+
+#[gpui::test]
+async fn remove_counts_the_text_in_the_open_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "half a message", cx);
+    assert_counted(&view, &composer, "1 draft,", "half a message", cx);
+}
+
+#[gpui::test]
+async fn remove_counts_no_draft_for_an_empty_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    assert_counted(&view, &composer, "0 drafts", "", cx);
+}
+
+#[gpui::test]
+async fn remove_counts_the_text_in_a_thread_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let root = domain::MessageId {
+        conversation: domain::test_support::cid("D1"),
+        ts: domain::test_support::ts("1.000000"),
+    };
+    view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+    cx.run_until_parked();
+    let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
+    let composer = panel.read_with(cx, |p, _| p.composer().clone());
+    type_in(&composer, "half a reply", cx);
+    assert_counted(&view, &composer, "1 draft,", "half a reply", cx);
+}
+
+/// The main window shows the same conversation with an empty composer, which
+/// must not delete what the pop-out holds.
+#[gpui::test]
+async fn remove_counts_the_text_in_a_popout_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let d1 = domain::test_support::cid("D1");
+    cx.update(|_, cx| parla::popout::open_conversation(key("w1"), d1.clone(), cx));
+    cx.run_until_parked();
+    let draft = domain::DraftKey {
+        conversation: d1,
+        thread: None,
+    };
+    let composer = cx
+        .update(|_, cx| parla::popout::composers_for(&key("w1"), &draft, cx))
+        .pop()
+        .expect("popout composer");
+    type_in(&composer, "typed in the pop-out", cx);
+    assert_counted(&view, &composer, "1 draft,", "typed in the pop-out", cx);
+}
+
+fn d1_draft(thread: bool) -> domain::DraftKey {
+    domain::DraftKey {
+        conversation: domain::test_support::cid("D1"),
+        thread: thread.then(|| domain::test_support::ts("1.000000")),
+    }
+}
+
+fn stored(view: &gpui::Entity<RootView>, thread: bool, cx: &mut gpui::VisualTestContext) -> String {
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.read_with(cx, |s, _| {
+        s.draft(&d1_draft(thread))
+            .map(|d| d.text.to_string())
+            .unwrap_or_default()
+    })
+}
+
+/// Types in the pop-out of `D1`, or of its thread, and closes it: the draft is
+/// stored while the main window's composer for it stays empty.
+fn leave_a_popout_draft(thread: bool, text: &str, cx: &mut gpui::VisualTestContext) {
+    cx.update(|_, cx| {
+        let d1 = domain::test_support::cid("D1");
+        if thread {
+            let root = domain::test_support::ts("1.000000");
+            parla::popout::open_thread(key("w1"), d1, root, cx);
+        } else {
+            parla::popout::open_conversation(key("w1"), d1, cx);
+        }
+    });
+    cx.run_until_parked();
+    let composer = cx
+        .update(|_, cx| parla::popout::composers_for(&key("w1"), &d1_draft(thread), cx))
+        .pop()
+        .expect("popout composer");
+    type_in(&composer, text, cx);
+    cx.update(|_, cx| {
+        for window in cx.windows() {
+            if let Some(popout) = window.downcast::<parla::popout::PopoutView>() {
+                popout
+                    .update(cx, |_, window, _| window.remove_window())
+                    .unwrap();
+            }
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// Opening the dialog and cancelling it must change no draft.
+fn assert_counted_and_kept(
+    view: &gpui::Entity<RootView>,
+    thread: bool,
+    text: &str,
+    cx: &mut gpui::VisualTestContext,
+) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r.contains("1 draft,")), "{rows:?}");
+    answer(cx, false);
+    assert_eq!(stored(view, thread, cx), text);
+}
+
+#[gpui::test]
+async fn remove_keeps_the_draft_a_closed_popout_left(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    leave_a_popout_draft(false, "left by the pop-out", cx);
+    assert_eq!(stored(&view, false, cx), "left by the pop-out");
+    assert_counted_and_kept(&view, false, "left by the pop-out", cx);
+}
+
+#[gpui::test]
+async fn remove_keeps_the_draft_a_closed_thread_popout_left(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let root = domain::MessageId {
+        conversation: domain::test_support::cid("D1"),
+        ts: domain::test_support::ts("1.000000"),
+    };
+    view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+    cx.run_until_parked();
+    leave_a_popout_draft(true, "left by the thread pop-out", cx);
+    assert_eq!(stored(&view, true, cx), "left by the thread pop-out");
+    assert_counted_and_kept(&view, true, "left by the thread pop-out", cx);
+}
+
+#[gpui::test]
+async fn remove_keeps_a_stored_draft_newer_than_the_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "older", cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.set_draft(d1_draft(false), "newer", cx));
+    cx.run_until_parked();
+    assert_counted_and_kept(&view, false, "newer", cx);
 }

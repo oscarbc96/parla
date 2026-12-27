@@ -233,7 +233,15 @@ No se almacena ningún medio.
   conversación, el final de la llamada, la desactivación de la cuenta y el final
   de la sesión o del token con el que se abrieron los medios cierran las
   sesiones de medios de inmediato, con `4023` (salida, eliminación o final) o
-  `4003` (cuenta o sesión terminadas). El relé no aplica la marca `muted`: el
+  `4003` (cuenta o sesión terminadas). El servidor también vuelve a comprobar el
+  acceso de cada conexión de medios abierta, normalmente en un plazo de 60
+  segundos, y la cierra con `4003` cuando la sesión, la cuenta o la membresía
+  han terminado, de modo que una revocación hecha en otro lugar también termina
+  los medios de un dispositivo sin socket de eventos. Mientras la comprobación
+  no se pueda responder (un fallo de almacenamiento), la llamada continúa; la
+  conexión se cierra en unos 20 segundos después. Un token de acceso que solo ha
+  caducado no termina una llamada. Los invitados de un enlace no entran en esta
+  comprobación. El relé no aplica la marca `muted`: el
   silencio es una petición que los clientes respetan.
 - **Las reacciones se quedan en el socket de eventos.** El formato de cable de
   `videocall-types` 9.0.0 no tiene paquete de reacción ni de emoji (los tipos de
@@ -759,8 +767,9 @@ true`; una descartada solo al escenario y a su autor) y
   `MEETING` nombran solo al escenario, la cola llena de un asistente nunca
   envía `CONGESTION`, los paquetes de control llegan solo al escenario y un
   cambio de rol concede o retira al instante publicar y compartir pantalla en
-  las sesiones abiertas (liberando las plazas de cámara y pantalla). El
-  escenario cuenta para `media.max_people` y los asistentes para
+  las sesiones abiertas (liberando las plazas de cámara y pantalla). Una sesión
+  se abre con el rol que la persona tiene al conectarse, no con el de cuando se
+  emitió su ticket. El escenario cuenta para `media.max_people` y los asistentes para
   `media.webinar_attendees` (500 por defecto, como mucho 900); `4021` por
   encima de cualquiera de los dos.
 - **Cifrado de extremo a extremo.** Todo el seminario es un único grupo MLS.

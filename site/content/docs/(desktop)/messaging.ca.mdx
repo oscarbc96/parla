@@ -184,7 +184,9 @@ barra d'espais i `cmd-1` a `cmd-9` només canvien la finestra on ets.
 **Finestra > Finestra nova** (`cmd-shift-n`) obre una altra finestra principal
 amb un espai que encara no mostra cap finestra, i **Finestra > Obre l'espai de
 treball en una finestra nova** obre el que triïs; una marca assenyala els espais
-que ja mostra una finestra. El menú del clic dret d'un espai a la barra també
+que ja mostra una finestra. Cada finestra principal porta com a títol el nom del
+seu espai de treball, així que a macOS el menú **Finestra** llista les finestres
+obertes pel nom, amb una marca a la que és al davant. El menú del clic dret d'un espai a la barra també
 té **Obre en una finestra nova**.
 
 Amb més d'una finestra principal oberta, la barra fixa una petita insígnia a
@@ -590,6 +592,11 @@ hora inclou el dia. **Obre en una finestra nova** mou el fil a la seva pròpia
 finestra, la capçalera de la qual mostra els mateixos noms, un botó per tornar a
 la finestra principal, la campana de notificacions i un menú per tancar el fil.
 
+Els fitxers i les imatges del primer missatge i de les respostes es mostren com
+a la conversa, al panell i a la finestra del fil: previsualitzacions, clic per
+mostrar, obrir, baixar i el reproductor de clips. En un fil, un fitxer d'un grup
+de diversos no té el botó **Més**.
+
 ## Reenviar un missatge
 
 Tria **Reenvia** al menú d'un missatge (passa-hi el ratolí i obre **Més**, o fes
@@ -617,7 +624,13 @@ carrega la pàgina següent, el botó diu **Carregant més resultats** i conserv
 el focus del teclat; després de la darrera pàgina, el focus torna al camp de
 cerca.
 
-Els filtres funcionen com a paraules al camp:
+Els filtres funcionen com a paraules al camp. Un filtre complet es converteix
+en una píndola quan escrius un espai després, el tries amb un botó o l'enganxes.
+Un filtre incomplet o erroni, el text entre cometes i `-paraula` continuen sent
+text. Cada píndola té un botó per treure-la; amb el cursor al començament del
+text, Retrocés selecciona l'última píndola i un altre cop la treu, Esquerra i
+Dreta es mouen entre píndoles i text, i Suprimir treu la seleccionada. Copiar
+tot el text copia la consulta sencera.
 
 - `in:#canal` i `from:@nom`.
 - `to:@nom` troba els missatges enviats a aquesta persona en una conversa
@@ -637,8 +650,10 @@ acotar-la, mou-te amb les fletxes i prem Retorn o fes-hi clic per marcar un
 valor; Retorn al camp marca la primera coincidència, i Escape la tanca. `in:`,
 `from:` i `has:` admeten diversos valors. Les llistes de dates ofereixen avui,
 els darrers 7 o 30 dies i aquest any, o qualsevol data que escriguis com
-`2026-11-01`. Un filtre en ús mostra els seus valors al botó. La **x** del camp
-el buida. El recompte sobre els resultats indica quants vénen del servidor i
+`2026-11-01`. A sota, un calendari mostra un mes: les fletxes canvien de mes, i
+un clic en un dia posa el filtre i tanca la llista (amb Tab s'hi entra des de
+la llista). Un filtre en ús mostra els seus valors al botó. La **x** del camp
+treu les píndoles i el text. El recompte sobre els resultats indica quants vénen del servidor i
 quants d'aquest dispositiu.
 
 **Ordena**, al final d'aquesta fila, ordena els resultats de missatges i fitxers

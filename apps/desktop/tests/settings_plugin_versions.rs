@@ -13,7 +13,9 @@ use crate::support;
 use gpui::{TestAppContext, VisualTestContext};
 use i18n::LocalePref;
 use parla::plugins::manager::PluginManager;
-use parla::settings_window::{Page, SettingsView};
+use parla::settings_window::{
+    GithubExecState, Page, PinnedCatalogPackaged, PinnedPackagedVersion, SettingsView,
+};
 use settings::{PluginChannel, SettingsStore};
 
 fn open<'a>(
@@ -69,6 +71,31 @@ fn confirm(vcx: &mut VisualTestContext, h: &Harness, m: &PluginManager, want: &s
     reload(vcx);
     draw(vcx);
     let _ = h;
+}
+
+/// The visual scenarios draw the pinned packaged version, not the one in the
+/// packaged plugin's manifest, so a plugin release changes no picture.
+#[gpui::test]
+fn pinned_packaged_version_replaces_the_manifest_one(cx: &mut TestAppContext) {
+    let h = Harness::new(&[]);
+    cx.update(|cx| {
+        cx.set_global(GithubExecState {
+            detected: None,
+            user_path: String::new(),
+            path_problem: None,
+            installed: true,
+            enabled: true,
+        });
+        cx.set_global(PinnedCatalogPackaged);
+        cx.set_global(PinnedPackagedVersion(v("7.7.7")));
+    });
+    let manager = h.manager();
+    let (view, vcx) = open(cx, &h, manager);
+    let text = vcx.update(|_, cx| view.read(cx).version_select_text("github", cx));
+    assert!(
+        text.as_deref().is_some_and(|t| t.starts_with("7.7.7")),
+        "{text:?}"
+    );
 }
 
 #[gpui::test]

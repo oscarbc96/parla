@@ -1951,8 +1951,9 @@ async fn the_code_link_is_made_with_the_grant_and_the_app_revokes_its_token() {
     // The grant itself recorded the code that produced it: redeeming the code
     // again names the grant it issued.
     match sql(&*srv.storage())
-        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]))
+        .take_code(&server_http::auth::tokens::sha256_hex(&q["code"]), None)
         .unwrap()
+        .value
     {
         server_http::store::TakeCode::Reused { device, .. } => {
             assert_eq!(device.as_deref(), body["grant"].as_str());
@@ -2343,4 +2344,189 @@ async fn a_connected_client_receives_the_revoked_grant_event() {
         .find(|f| f.to_string().contains("app_grant_revoked"))
         .unwrap_or_else(|| panic!("no app_grant_revoked frame in {seen:?}"));
     assert!(hit.to_string().contains(&gid), "{hit}");
+}
+
+#[tokio::test]
+async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
+    use crate::sign_in_records::{id_of, records};
+    use parla_server_ext::Outcome;
+
+    let srv = server_with_carol().await;
+    let a = srv.client("alice").await;
+    // An app that acts for a member: a wider scope, then an account that is
+    // removed from the workspace between the approval and the exchange.
+    let c = register_user_scopes(&a, &["status_write", "search_read"]).await;
+    let bob = uid(&srv, "bob");
+    for (scope, ask) in [("search_read", "scope"), ("status_write", "gone")] {
+        let f = flow();
+        let path = authorize_user_scope(c["id"].as_str().unwrap(), CB, "status_write", &f);
+        let (mut b, page) = to_consent(&srv, "bob", &path).await;
+        let q = decide(&mut b, &page, "allow").await;
+        if ask == "gone" {
+            a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+                .await
+                .expect(204);
+        }
+        let extra = [("scope", scope)];
+        exchange_user_code(&srv, &c, &q["code"], &f.pkce.verifier, CB, &extra)
+            .await
+            .expect(400);
+    }
+    // One that is installed as a bot.
+    let c = register(&a, &["channels_read"]).await;
+    let f = flow();
+    let id = c["id"].as_str().unwrap();
+    let path = authorize(id, CB, "channels_read", &f);
+    let (mut b, page) = to_consent(&srv, "alice", &path).await;
+    let q = approve(&mut b, &page).await;
+    let secret = c["client_secret"].as_str().unwrap();
+    let extra = [("scope", "chat_write")];
+    exchange_with(&srv, id, secret, &q["code"], &f, &extra)
+        .await
+        .expect(400);
+
+    let r = records(&srv, "token_exchange.failed");
+    let got: Vec<_> = r
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (&*bob, "invalid_scope"),
+            (&*bob, "account_refused"),
+            (&*a.user_id, "invalid_scope"),
+        ]
+    );
+    assert!(r.iter().all(|r| r.outcome == Outcome::Denied), "{r:?}");
+}
+
+/// What is live of apps: installs, active bots, bot tokens and user tokens.
+fn live_apps(srv: &TestServer) -> Vec<i64> {
+    sql(&*srv.storage())
+        .write(|t| {
+            [
+                "integrations",
+                "users WHERE is_bot = 1 AND deactivated = 0",
+                "pats WHERE revoked = 0",
+                "app_grants WHERE revoked = 0",
+            ]
+            .iter()
+            .map(|q| {
+                let q = format!("SELECT COUNT(*) FROM {q}");
+                Ok(t.conn.query_row(&q, [], |r| r.get(0))?)
+            })
+            .collect::<server_http::store::Result<Vec<i64>>>()
+        })
+        .unwrap()
+        .value
+}
+
+/// Bob lets three apps in, his access ends (and comes back when `restored`),
+/// and only then the apps exchange their codes.
+async fn exchange_after_access_ended(removed: bool, restored: bool) {
+    use crate::sign_in_records::{id_of, records};
+
+    let case = format!("removed: {removed}, restored: {restored}");
+    let (srv, new_id, new_secret) = members_install().await;
+    let a = srv.client("alice").await;
+    let bob = uid(&srv, "bob");
+    let text = |c: &Value, k: &str| c[k].as_str().unwrap().to_owned();
+    let read = test_support::sc::READ_SCOPE;
+    // One app Bob has installed before, and one that acts for him.
+    let again = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let (again_id, again_secret) = (text(&again, "id"), text(&again, "client_secret"));
+    install_as(&srv, "bob", (&again_id, &again_secret), read)
+        .await
+        .expect(200);
+    let acting = register_user_scopes(&a, &["status_write"]).await;
+    let (acting_id, acting_secret) = (text(&acting, "id"), text(&acting, "client_secret"));
+
+    let mut approved = vec![];
+    for (id, secret, user_token) in [
+        (&new_id, &new_secret, false),
+        (&again_id, &again_secret, false),
+        (&acting_id, &acting_secret, true),
+    ] {
+        let f = flow();
+        let path = if user_token {
+            authorize_user_scope(id, CB, "status_write", &f)
+        } else {
+            authorize(id, CB, read, &f)
+        };
+        let (mut br, page) = to_consent(&srv, "bob", &path).await;
+        let q = approve(&mut br, &page).await;
+        approved.push((id, secret, q["code"].clone(), f));
+    }
+
+    if removed {
+        a.delete(&a.wpath(&format!("/admin/members/{bob}")))
+            .await
+            .expect(204);
+        if restored {
+            srv.storage()
+                .add_workspace_member(&a.ws, &bob, "member")
+                .unwrap();
+        }
+    } else {
+        a.patch_member(&bob, &json!({ "deactivated": true }))
+            .await
+            .expect(200);
+        if restored {
+            a.patch_member(&bob, &json!({ "deactivated": false }))
+                .await
+                .expect(200);
+        }
+    }
+
+    let before = live_apps(&srv);
+    let unknown = exchange_with(&srv, &new_id, &new_secret, "no-such-code", &flow(), &[]).await;
+    unknown.expect(400);
+    for (n, (id, secret, code, f)) in approved.iter().enumerate() {
+        let r = exchange_with(&srv, id, secret, code, f, &[]).await;
+        assert_eq!(r.status, 400, "{case}, app {n}");
+        assert_eq!(r.json(), unknown.json(), "{case}, app {n}");
+    }
+    assert_eq!(live_apps(&srv), before, "{case}: nothing is left behind");
+    let failed = records(&srv, "token_exchange.failed");
+    let named: Vec<_> = failed
+        .iter()
+        .map(|r| (&*r.target.id, id_of(r, "reason")))
+        .collect();
+    let refused = (&*bob, "account_refused");
+    assert_eq!(
+        named,
+        [("unknown", "invalid_code"), refused, refused, refused],
+        "{case}"
+    );
+
+    if restored {
+        // With a new approval both kinds of app work.
+        let r = install_as(&srv, "bob", (&new_id, &new_secret), read).await;
+        r.expect(200);
+        let bot = Client::new(&srv.base, r.json()["access_token"].as_str().unwrap()).await;
+        bot.get("/v1/session").await.expect(200);
+        let (tok, _) = grant(&srv, &acting, "bob", "status_write").await;
+        tok.get("/v1/session").await.expect(200);
+    }
+}
+
+#[tokio::test]
+async fn a_code_of_a_deactivated_member_lets_no_app_in() {
+    exchange_after_access_ended(false, false).await;
+}
+
+#[tokio::test]
+async fn a_code_of_a_removed_member_lets_no_app_in() {
+    exchange_after_access_ended(true, false).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_deactivation_stays_dead_after_the_reactivation() {
+    exchange_after_access_ended(false, true).await;
+}
+
+#[tokio::test]
+async fn a_code_from_before_a_removal_stays_dead_after_the_return() {
+    exchange_after_access_ended(true, true).await;
 }

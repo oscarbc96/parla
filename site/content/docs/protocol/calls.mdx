@@ -216,7 +216,13 @@ No media is stored.
   conversation, the end of the call, deactivation of the account and the end
   of the session or token the media was opened with close the media sessions
   at once, with `4023` (left, removed or ended) or `4003` (account or
-  session ended). The relay does not enforce the `muted` flag: mute is a
+  session ended). The server also checks the access behind each open media
+  connection again, normally within 60 seconds, and closes it with `4003` when
+  the session, the account or the membership has ended, so a revocation made
+  elsewhere ends the media of a device without an event socket too. While the
+  check cannot be answered (a storage failure) the call goes on; the connection
+  closes within about 20 seconds after it. An access token that only expired
+  does not end a call. Guests from a link are not part of this check. The relay does not enforce the `muted` flag: mute is a
   request the clients honour.
 - **Reactions stay on the event socket.** The wire format of `videocall-types`
   8.0.0 has no reaction or emoji packet (the packet types are media, key
@@ -706,9 +712,10 @@ anonymous? }`, `{ "type": "vote", question, on }` and `{ "type":
   twice a second per sender and stream. `MEETING` packets name the stage only,
   a full attendee queue never sends `CONGESTION`, control packets reach the
   stage only, and a role change grants or revokes publish and screen on live
-  sessions at once (freeing camera and screen slots). The stage counts toward
-  `media.max_people`, attendees toward `media.webinar_attendees` (default 500,
-  at most 900); `4021` over either.
+  sessions at once (freeing camera and screen slots). A session opens with the
+  role its person has when it connects, not the one from when its ticket was
+  issued. The stage counts toward `media.max_people`, attendees toward
+  `media.webinar_attendees` (default 500, at most 900); `4021` over either.
 - **End-to-end encryption.** The whole webinar is one MLS group. Attendees are
   passive members: they send key packages, get Welcomes and apply commits,
   and a member attendee's commit is `403`. An attendee's key package goes to

@@ -733,7 +733,11 @@ fn a_pdf_page_preview_fills_the_card_width_with_a_capped_height(cx: &mut TestApp
 fn a_wide_image_preview_fills_the_card_width_and_keeps_its_aspect(cx: &mut TestAppContext) {
     let (card, preview) = preview_bounds(cx, file(FileKind::Image), 720, 200);
     assert_eq!(preview.size.width, content_width(card));
-    assert_eq!(preview.size.height, gpui::px(100.0));
+    // The height follows the drawn width, not the 360 px box.
+    assert_near(
+        preview.size.height,
+        content_width(card).as_f32() * 200.0 / 720.0,
+    );
 }
 
 /// A picture much taller than the card is wide enough to fill it, however
@@ -764,4 +768,232 @@ fn a_very_tall_picture_preview_fills_the_card_at_scale_2(cx: &mut TestAppContext
 fn a_small_picture_preview_keeps_its_size(cx: &mut TestAppContext) {
     let (_, preview) = drawn_preview(cx, file(FileKind::Image), 300, 200, 1.0);
     assert_eq!(preview, None);
+}
+
+/// A card's picture in a column `width` wide, on a display of `scale`.
+struct Column(f32);
+
+impl gpui::Render for Column {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().flex().flex_col().w(gpui::px(self.0)).child(
+            ::media::MediaImage::new(ImageRef::Web("https://files.example/p".into()), "p")
+                .fill_width(themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32()),
+        )
+    }
+}
+
+/// Bounds of the filled preview of a `w` x `h` picture in a narrow column.
+fn narrow_preview(
+    cx: &mut TestAppContext,
+    column: f32,
+    w: u32,
+    h: u32,
+    scale: f32,
+) -> gpui::Bounds<gpui::Pixels> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    init(cx);
+    cx.update(|cx| {
+        cx.set_global(::media::ImageCache::new(
+            Arc::new(Png(w, h)),
+            path,
+            64 << 20,
+        ))
+    });
+    let (_view, vcx) = cx.add_window_view(move |_, _| Column(column));
+    vcx.simulate_scale_factor_change(scale);
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    vcx.debug_bounds("media-fill").expect("preview fills")
+}
+
+/// Layout rounds to device pixels.
+fn assert_near(actual: gpui::Pixels, expected: f32) {
+    assert!(
+        (actual.as_f32() - expected).abs() <= 1.0,
+        "{actual:?} is not {expected}"
+    );
+}
+
+/// Under scale 1 the hairline border is a whole device pixel (1.25 px at
+/// 0.8), so the card's content is a little under `content_width`.
+fn assert_fills_content(card: gpui::Bounds<gpui::Pixels>, preview: gpui::Bounds<gpui::Pixels>) {
+    let gap = (content_width(card) - preview.size.width).as_f32();
+    assert!((0.0..=2.0).contains(&gap), "{gap} px short of the card");
+}
+
+#[gpui::test]
+fn a_wide_picture_in_a_narrow_column_leaves_no_gap(cx: &mut TestAppContext) {
+    let preview = narrow_preview(cx, 250.0, 720, 200, 2.0);
+    assert_near(preview.size.width, 250.0);
+    assert_near(preview.size.height, 250.0 * 200.0 / 720.0);
+}
+
+#[gpui::test]
+fn a_tall_picture_in_a_very_narrow_column_leaves_no_gap(cx: &mut TestAppContext) {
+    // Its decoded top is 3:4, so 150 px of width is 200 px of height.
+    let preview = narrow_preview(cx, 150.0, 1000, 5000, 2.0);
+    assert_near(preview.size.width, 150.0);
+    assert_near(preview.size.height, 200.0);
+}
+
+#[gpui::test]
+fn a_wide_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), 720, 200, 0.8);
+    let preview = preview.expect("preview fills");
+    assert_fills_content(card, preview);
+    assert_near(
+        preview.size.height,
+        preview.size.width.as_f32() * 200.0 / 720.0,
+    );
+}
+
+#[gpui::test]
+fn a_tall_picture_preview_fills_the_card_at_scale_0_8(cx: &mut TestAppContext) {
+    let (card, preview) = drawn_preview(cx, file(FileKind::Image), 1080, 2340, 0.8);
+    let preview = preview.expect("preview fills");
+    assert_fills_content(card, preview);
+    assert_near(
+        preview.size.height,
+        themes::metrics::LAYOUT_MEDIA_HEIGHT.as_f32(),
+    );
+}
+
+#[gpui::test]
+fn a_small_picture_preview_keeps_its_size_at_scale_0_8(cx: &mut TestAppContext) {
+    let (_, preview) = drawn_preview(cx, file(FileKind::Image), 200, 150, 0.8);
+    assert_eq!(preview, None);
+}
+
+/// A card without a picture in a column `width` wide, laid out as the
+/// timeline's card column lays it out.
+struct CardColumn {
+    card: Card,
+    width: f32,
+}
+
+impl gpui::Render for CardColumn {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        use themes::ActiveTheme as _;
+        let card = components::files::render_card(
+            &self.card,
+            cx.theme(),
+            &common::en(),
+            "card",
+            &"F1".into(),
+            |_, _| {},
+        );
+        gpui::div()
+            .flex()
+            .flex_col()
+            .w(gpui::px(self.width))
+            .child(card.debug_selector(|| "name-card".into()))
+    }
+}
+
+/// Draws `card` in a column `width` wide and returns the bounds of the card
+/// and of `part`.
+fn card_part(
+    cx: &mut TestAppContext,
+    card: Card,
+    width: f32,
+    part: &'static str,
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    init(cx);
+    let (_view, vcx) = cx.add_window_view(move |_, _| CardColumn { card, width });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (
+        vcx.debug_bounds("name-card").expect("card"),
+        vcx.debug_bounds(part).expect(part),
+    )
+}
+
+const LONG_NAME: &str = "quarterly-planning-notes-with-a-very-long-file-name-final-v2.pdf";
+
+/// A plain, a PDF and a click-to-show card: the three with a download button.
+fn download_cards() -> [Card; 3] {
+    let (name, size) = (LONG_NAME.to_string(), 2048);
+    [
+        Card::Plain {
+            name: name.clone(),
+            size,
+        },
+        Card::Pdf {
+            thumb: None,
+            name: name.clone(),
+            size,
+        },
+        Card::ImagePlaceholder { name, size },
+    ]
+}
+
+/// A list and a canvas card, each with the selector of its name row.
+fn document_cards() -> [(Card, &'static str); 2] {
+    let name = LONG_NAME.to_string();
+    [
+        (Card::List { name: name.clone() }, "file-list"),
+        (Card::Canvas { name }, "file-canvas"),
+    ]
+}
+
+/// The row ends at the card's right padding (give or take the two hairlines),
+/// so it is inside the card and its long name shortens at the card's width.
+fn assert_ends_in_card(card: gpui::Bounds<gpui::Pixels>, part: gpui::Bounds<gpui::Pixels>) {
+    let room = (card.right() - part.right()).as_f32();
+    let pad = themes::metrics::SPACE_5.as_f32();
+    assert!(
+        (pad - 1.0..=pad + 1.0).contains(&room),
+        "{part:?} in {card:?}: {room} px from the card's right edge"
+    );
+}
+
+fn assert_cards_fit(cx: &mut TestAppContext, width: f32) {
+    for c in download_cards() {
+        let (card, button) = card_part(cx, c, width, "file-download-F1");
+        assert_eq!(card.size.width, gpui::px(width));
+        assert_ends_in_card(card, button);
+    }
+    for (c, row) in document_cards() {
+        let (card, row) = card_part(cx, c, width, row);
+        assert_ends_in_card(card, row);
+    }
+}
+
+#[gpui::test]
+fn file_name_rows_stay_inside_a_250_px_card(cx: &mut TestAppContext) {
+    assert_cards_fit(cx, 250.0);
+}
+
+#[gpui::test]
+fn file_name_rows_stay_inside_a_150_px_card(cx: &mut TestAppContext) {
+    assert_cards_fit(cx, 150.0);
+}
+
+/// In a wide column the row keeps the media width.
+#[gpui::test]
+fn file_name_rows_keep_the_media_width_in_a_wide_column(cx: &mut TestAppContext) {
+    // The card's border and padding, then the row.
+    let right =
+        1.0 + themes::metrics::SPACE_5.as_f32() + themes::metrics::LAYOUT_MEDIA_WIDTH.as_f32();
+    for c in download_cards() {
+        let (card, button) = card_part(cx, c, 600.0, "file-download-F1");
+        assert_eq!(button.right() - card.left(), gpui::px(right));
+    }
+    for (c, row) in document_cards() {
+        let (_, row) = card_part(cx, c, 600.0, row);
+        assert_eq!(row.size.width, themes::metrics::LAYOUT_MEDIA_WIDTH);
+    }
 }

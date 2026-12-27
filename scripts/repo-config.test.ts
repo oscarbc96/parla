@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ignoredTests } from "./ignored-tests";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
 // hk hooks. Read from the source, as hk does not expose its resolved config
@@ -73,9 +74,10 @@ describe("test:perf selection", () => {
   // what puts a test in test:perf, and the perf profile's filter must list
   // exactly those.
   const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
-  const sources = ["apps/desktop", "crates/{core,desktop,plugins,mobile,tools,providers}"].flatMap((dir) => [
-    ...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root }),
-  ]);
+  const sources = ["apps/desktop", "apps/web", "crates/{core,desktop,plugins,mobile,tools,providers}"]
+    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.rs`).scanSync({ cwd: root })])
+    .filter((file) => !file.split(/[\\/]/).includes("target"));
+  const ignored = sources.flatMap((file) => ignoredTests(read(file)).map((t) => ({ ...t, file })));
 
   const packageOf = (file: string): string => {
     let dir = dirname(file);
@@ -83,12 +85,12 @@ describe("test:perf selection", () => {
     return (Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any).package.name;
   };
 
+  test("every ignored test says why", () => {
+    expect(ignored.filter((t) => t.reason === null).map((t) => `${t.file}:${t.line}`)).toEqual([]);
+  });
+
   test("the filter selects exactly the ignored tests whose reason starts with perf:", () => {
-    const marked = sources.flatMap((file) =>
-      [...read(file).matchAll(/#\[ignore\s*=\s*"perf:[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub )?(?:async )?fn (\w+)/g)].map(
-        (m) => `${packageOf(file)} ${m[1]}`,
-      ),
-    );
+    const marked = ignored.filter((t) => t.reason?.startsWith("perf:")).map((t) => `${packageOf(t.file)} ${t.fn}`);
     const filter = String(cfg.profile.perf["default-filter"]);
     const term = /\(package\((\w+)\) & test\(\/\(\^\|::\)(\w+)\$\/\)\)/g;
     const listed = [...filter.matchAll(term)].map((m) => `${m[1]} ${m[2]}`);
@@ -1018,6 +1020,7 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-macos/** -text");
+    expect(attrs).toContain("third_party/gpui-base/gpui-base/** -text");
   });
 });
 
@@ -1415,7 +1418,9 @@ describe("jobs that do not package leave cargo-packager out", () => {
   const PACKAGER = "cargo:cargo-packager";
   const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
   const disables = (env: any) => String(env?.MISE_DISABLE_TOOLS ?? "").split(",").includes(PACKAGER);
-  const packages = (job: any) => job.steps.some((s: any) => /release:(app|linux|windows)\b/.test(s.run ?? ""));
+  // `release:app -- --binary` only compiles; the packager runs in the other modes.
+  const packages = (job: any) =>
+    job.steps.some((s: any) => /release:(app|linux|windows)\b(?! -- --binary\b)/.test(s.run ?? ""));
   // A full install (no tool list) installs everything mise.toml pins, and so
   // does a later `mise run` or `mise exec` unless the tool is disabled.
   const installs = (step: any) => {
@@ -1425,8 +1430,8 @@ describe("jobs that do not package leave cargo-packager out", () => {
     return list === "" || list.split(/\s+/).includes(PACKAGER);
   };
 
-  // The workflows whose jobs run on pull requests and never package.
-  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml"]) {
+  // The workflows whose jobs never package.
+  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml", "release-client-plugin.yml"]) {
     test(`${file} never installs it`, () => {
       const wf = Bun.YAML.parse(read(`.github/workflows/${file}`)) as any;
       const bad: string[] = [];
@@ -1442,10 +1447,18 @@ describe("jobs that do not package leave cargo-packager out", () => {
     });
   }
 
+  test("release-build.yml macos-build, which only compiles, never installs it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+    const job = wf.jobs["macos-build"];
+    expect(packages(job)).toBe(false);
+    expect(job.steps.some(installs)).toBe(true);
+    expect(disables({ ...wf.env, ...job.env })).toBe(true);
+  });
+
   test("the packaging jobs still install it", () => {
     const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
     const packaging = Object.entries(wf.jobs as Record<string, any>).filter(([, job]) => job.steps && packages(job));
-    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-build", "macos-bundle", "windows-build"]);
+    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-bundle", "windows-build"]);
     for (const [name, job] of packaging) {
       expect(disables({ ...wf.env, ...job.env }), name).toBe(false);
       expect(job.steps.some(installs), name).toBe(true);

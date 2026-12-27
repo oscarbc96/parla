@@ -68,6 +68,8 @@ send_wrapper = { version = "0.6", features = ["futures"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# The sign-in tests' fake window.
+raw-window-handle = "0.6"
 wiremock.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
 # The end-to-end test's own RFC 6238 (SHA-1, 30 s, 6 digits), as the server is

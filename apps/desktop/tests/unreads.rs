@@ -123,7 +123,7 @@ async fn composer_draft_saved_on_switch_and_restored(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.run_until_parked();
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cx, |c, cx| c.set_text("half a thought".into(), cx));
     session.update(cx, |s, cx| s.open(cid("C2"), cx));
     cx.run_until_parked();
@@ -148,7 +148,7 @@ async fn quit_flushes_the_open_drafts(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
     session.update(cx, |s, cx| s.open(cid("C1"), cx));
     cx.run_until_parked();
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cx, |c, cx| c.set_text("typed".into(), cx));
     let task = view.update(cx, |v, cx| v.save_drafts(cx));
     task.await;
@@ -173,7 +173,7 @@ async fn thread_draft_saved_on_close_and_restored(cx: &mut TestAppContext) {
         v.open_thread_panel(root.clone(), window, cx)
     });
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).unwrap().clone());
     let composer = panel.read_with(cx, |p, _| p.composer().clone());
     composer.update(cx, |c, cx| c.set_text("reply wip".into(), cx));
     cx.dispatch_action(ClosePanel);
@@ -190,7 +190,7 @@ async fn thread_draft_saved_on_close_and_restored(cx: &mut TestAppContext) {
         v.open_thread_panel(root.clone(), window, cx)
     });
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).unwrap().clone());
     let composer = panel.read_with(cx, |p, _| p.composer().clone());
     assert_eq!(
         composer.read_with(cx, |c, cx| c.text(cx).to_string()),
@@ -285,7 +285,7 @@ async fn next_unread_opens_from_anywhere(cx: &mut TestAppContext) {
     cx.dispatch_action(components::NextUnread);
     cx.run_until_parked();
     assert_eq!(
-        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned()),
         Some(cid("C1"))
     );
 }
@@ -446,7 +446,7 @@ fn mark_reads(p: &FakeProvider, c: &str) -> usize {
 }
 
 fn focus_composer(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) {
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     cx.update(|w, cx| w.focus(&composer.read(cx).focus_handle(cx), cx));
     cx.run_until_parked();
 }
@@ -457,7 +457,7 @@ async fn prev_unread_and_conversation_steps_work_from_anywhere(cx: &mut TestAppC
     let (view, session, _p, cx) = two_unread_view(cx).await;
     mark_unread(&session, cx, "C2");
     let shown = |cx: &mut gpui::VisualTestContext| {
-        view.read_with(cx, |v, _| v.shown_conversation().cloned())
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned())
     };
     assert_eq!(shown(cx), Some(cid("C1")));
     cx.dispatch_action(components::PrevUnread);
@@ -507,12 +507,12 @@ async fn escape_with_the_thread_panel_open_closes_it_and_marks_nothing(cx: &mut 
     };
     view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).unwrap().clone());
     cx.update(|w, cx| w.focus(&panel.read(cx).composer().read(cx).focus_handle(cx), cx));
     let before = mark_reads(&p, "C1");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.thread_panel().is_none()));
+    assert!(view.read_with(cx, |v, cx| v.thread_panel(cx).is_none()));
     assert_eq!(mark_reads(&p, "C1"), before);
     assert!(session.read_with(cx, |s, _| s.state().conversations[&cid("C1")].unread));
 }
@@ -549,7 +549,7 @@ async fn the_navigation_keys_move_between_conversations_and_unreads(cx: &mut Tes
     mark_unread(&session, cx, "C2");
     focus_composer(&view, cx);
     let shown = |cx: &mut gpui::VisualTestContext| {
-        view.read_with(cx, |v, _| v.shown_conversation().cloned())
+        view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned())
     };
     assert_eq!(shown(cx), Some(cid("C1")));
     cx.simulate_keystrokes("alt-shift-up");
@@ -570,7 +570,7 @@ async fn escape_closes_the_message_menu_and_leaves_the_conversation_unread(
     let _dir = init(cx);
     let (view, session, p, cx) = two_unread_view(cx).await;
     mark_unread(&session, cx, "C1");
-    let timeline = view.read_with(cx, |v, _| v.timeline().unwrap().clone());
+    let timeline = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
     let id = MessageId {
         conversation: cid("C1"),
         ts: ts("1.000000"),
@@ -611,5 +611,5 @@ async fn the_find_key_opens_search_in_the_conversation(cx: &mut TestAppContext) 
         "ctrl-f"
     });
     cx.run_until_parked();
-    assert!(view.read_with(cx, |v, _| v.search_panel().is_some()));
+    assert!(view.read_with(cx, |v, cx| v.search_panel(cx).is_some()));
 }

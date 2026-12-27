@@ -3,7 +3,7 @@
 //! on screen ([`ViewState`]). Pure and provider-neutral; the app draws the
 //! window and [`media::ViewerCache`] decodes the images.
 
-use domain::{FileId, FileKind, FileRef, ImageRef, MessageId, MessageWindow, UserId};
+use domain::{FileId, FileKind, FileRef, ImageRef, Message, MessageId, MessageWindow, UserId};
 use gpui::SharedString;
 use jiff::tz::TimeZone;
 use settings::Clock;
@@ -154,9 +154,19 @@ impl Gallery {
         clicked: &FileId,
         sender: impl Fn(Option<&UserId>) -> SharedString,
     ) -> Option<Self> {
+        Self::from_messages(window.messages(), msg, clicked, sender)
+    }
+
+    /// [`Self::from_window`] over `messages`, oldest first (a thread's).
+    pub fn from_messages<'a>(
+        messages: impl IntoIterator<Item = &'a Message>,
+        msg: &MessageId,
+        clicked: &FileId,
+        sender: impl Fn(Option<&UserId>) -> SharedString,
+    ) -> Option<Self> {
         let mut items = Vec::new();
         let mut at = None;
-        for m in window.messages() {
+        for m in messages {
             for f in m.files.iter() {
                 let hit = &m.id == msg && &f.id == clicked;
                 if hit && f.kind == FileKind::Pdf && viewable(f) {

@@ -34,6 +34,8 @@ pub struct AppState {
     pub previews: Arc<crate::previews::Previews>,
     /// Logs, metrics, health.
     pub ops: Arc<crate::ops::Ops>,
+    /// Records of data leaving the server, written outside the request.
+    pub reads: Arc<crate::read_records::ReadLog>,
     /// The extension seams in use (E2): hooks, policy, keys, extensions.
     pub seams: crate::seams::Seams,
     /// Calls, email notifications.
@@ -44,6 +46,10 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
+    /// The records of refused administrative requests being written.
+    pub refused: crate::http::refused::Writes,
+    /// The checks of open sockets that fall due together.
+    pub(crate) rechecks: Arc<crate::http::recheck::Together>,
     started: std::sync::Once,
 }
 
@@ -94,6 +100,7 @@ impl AppState {
                         history_max: config.limits.history_page,
                         reactions_per_message: config.limits.reactions_per_message,
                         record_source_address: config.actions.source_address,
+                        record_exports: config.actions.exports,
                     },
                     clock: clock.clone(),
                     migrate: config.migrate,
@@ -129,16 +136,12 @@ impl AppState {
             && let Some(master) = config.encryption.master_key.clone()
         {
             let previous = config.encryption.previous_master_keys.clone();
-            let provider = match (&config.storage.backend, &config.storage.postgres) {
-                (store::StorageBackend::Postgres, Some(pg)) => {
-                    crate::crypt::MasterKeyProvider::open_pg(pg.clone(), master, previous)?
-                }
-                _ => crate::crypt::MasterKeyProvider::open(
-                    config.data_dir.join("org.db"),
-                    master,
-                    previous,
-                )?,
-            };
+            let provider = crate::crypt::MasterKeyProvider::open_configured(
+                &config.storage,
+                &config.data_dir,
+                master,
+                previous,
+            )?;
             parts.keys = Some(Arc::new(provider));
         }
         let crypto = parts
@@ -273,6 +276,7 @@ impl AppState {
         let people = People::new(presence);
         let auth = Arc::new(crate::auth::Auth::new(config.auth.clone(), clock.clone()));
         auth.set_resolver(resolver.clone());
+        auth.set_observers(observers.clone());
         let smtp = config.mail.clone().map(|m| {
             let mailer = Arc::new(crate::auth::smtp::SmtpMailer::new(m, clock.clone()));
             auth.set_mailer(mailer.clone());
@@ -310,6 +314,13 @@ impl AppState {
             seams.parts.contains(Part::Media),
         );
         let e2ee = crate::e2ee::Groups::new(clock.clone());
+        let reads = Arc::new(crate::read_records::ReadLog::new(
+            config.actions,
+            clock.clone(),
+            ops.clone(),
+            resolver.clone(),
+            &observers,
+        ));
         let st = Arc::new(Self {
             config,
             resolver,
@@ -323,14 +334,21 @@ impl AppState {
             limiter,
             previews,
             ops,
+            reads,
             seams,
             features,
             guests: Arc::new(crate::guests::GuestHub::default()),
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
+            refused: Default::default(),
+            rechecks: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());
+        for m in &st.seams.redirect_sign_ins {
+            let handle = crate::http::redirect_sign_in::Handle::new(Arc::downgrade(&st), m.name());
+            m.attach(Arc::new(handle));
+        }
         if let Some(m) = smtp {
             m.attach(Arc::downgrade(&st));
         }
@@ -478,6 +496,35 @@ impl AppState {
         F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
     {
         self.commit_from(org, None, f).await
+    }
+
+    /// [`commit`](Self::commit) of an administrative change by `auth`: its
+    /// records say where the request came from.
+    pub async fn commit_by<T, F>(
+        &self,
+        auth: &crate::http::extract::Authed,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit_as(&auth.org, auth.source(), f).await
+    }
+
+    /// [`commit_by`](Self::commit_by) for a request with no bearer token.
+    pub async fn commit_as<T, F>(
+        &self,
+        org: &OrgContext<dyn Storage>,
+        source: store::RecordSource,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit(org, move |s| store::with_source(source, || f(s)))
+            .await
     }
 
     /// [`commit`](Self::commit) against a storage handle other than the

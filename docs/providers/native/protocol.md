@@ -131,7 +131,9 @@ of at least 300) and looks like:
 - `auth.methods` is informational, for the sign-in screen's wording only
   (for example "Sign in with your company account" when it contains `sso`).
   The client MUST NOT change its flow because of it. Known values:
-  `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
+  `password`, `email_code`, `passkey`, `sso`, `token`. A method that an
+  extension of the server adds is listed under its own name. Unknown values are
+  shown generically.
 - `auth.dev_tokens: true` means the server accepts static bearer tokens for
   development (§5.5). Production servers MUST send `false`.
 - `capabilities` here are server-wide. Bootstrap returns the effective set
@@ -163,9 +165,10 @@ offers nothing else. There is no fallback guess.
 OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
 RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 
-0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
-   differs from the server address the user typed, the sign-in screen shows
-   that host before the browser opens.
+0. The client fetches the issuer's metadata (RFC 8414). If the host of its
+   `authorization_endpoint`, the page the browser opens, differs from the
+   server address the user typed, the sign-in screen shows that host before the
+   browser opens. The issuer's own host does not count.
 1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
    the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -554,7 +557,18 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   timing.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
-  without the client having to send anything. When the server forces a close
+  without the client having to send anything. The server also checks each open
+  socket's access again, normally within 60 seconds, and closes it with `4003` when the
+  session, the account or the membership has ended, so a revocation made
+  elsewhere ends the socket too; while the check cannot be answered (a storage
+  failure) the socket stays open and the server asks again soon. A socket whose
+  access ended can so stay open for as long as an outage of the server's
+  database lasts, at most until its token expires, and closes within about 20
+  seconds after it. A server with a slow token validator of its own can take
+  longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
+  for 5 seconds at most. Call media is checked the same way
+  (§9.5.1). This check does not count as use of the session. When
+  the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
   queued later are not, because the server stops queueing for the socket as
@@ -657,6 +671,15 @@ to pass it. `auth.methods` lists `email_code` only when the method is
 available; the server may add other values for methods an extension provides. Password reset by emailed link
 (`{issuer}/reset`) exists only when the server can send email; a reset
 signs the user out everywhere, personal access tokens included.
+
+An extension of the server can add **sign-in methods that redirect the browser**.
+The sign-in page then has a button for each (`{issuer}/signin/with/{name}`) that
+leads to another site and back. The client needs nothing for this: the browser
+ends at the client's redirect address with a code, as after a password. The
+sign-in belongs to the browser that started it, works once and ends after 10
+minutes, and an account with a second factor still has to pass it. Such a method
+can turn off passwords and emailed codes for some accounts; the page answers as
+for wrong credentials, so it does not reveal which.
 
 ## 6. Conventions
 
@@ -2159,7 +2182,13 @@ No media is stored.
   conversation, the end of the call, deactivation of the account and the end
   of the session or token the media was opened with close the media sessions
   at once, with `4023` (left, removed or ended) or `4003` (account or
-  session ended). The relay does not enforce the `muted` flag: mute is a
+  session ended). The server also checks the access behind each open media
+  connection again, normally within 60 seconds, and closes it with `4003` when
+  the session, the account or the membership has ended, so a revocation made
+  elsewhere ends the media of a device without an event socket too. While the
+  check cannot be answered (a storage failure) the call goes on; the connection
+  closes within about 20 seconds after it. An access token that only expired
+  does not end a call. Guests from a link are not part of this check. The relay does not enforce the `muted` flag: mute is a
   request the clients honour.
 - **Reactions stay on the event socket.** The wire format of `videocall-types`
   7.0.0 has no reaction or emoji packet (the packet types are media, key
@@ -5540,7 +5569,9 @@ reference server reach clients.
 
 - **Name.** Reverse-DNS style, owned by whoever controls the domain, for
   example `com.example.wiki`. Names without a dot are
-  reserved for the core.
+  reserved for the core. Each label is 1 to 63 lower-case letters, digits and
+  `-`, with no `-` at its start or end; the whole name is at most 96
+  characters.
 - **Discovery.** Listed in `extensions` as `{ name, version, url }`. `url`
   is the base for the extension's HTTP endpoints and MAY be on another host.
   Conventionally it is `{api_url}/v1/ext/{name}`.

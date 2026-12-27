@@ -15,6 +15,37 @@ use crate::video::I420Frame;
 
 // ------------------------------------------------------------ converters
 
+#[test]
+fn i420_to_nv12_widens_every_sample_and_keeps_the_row_padding() {
+    // 512 wide: each byte value twice in luma, once in each chroma plane.
+    let row: Vec<u8> = (0..512).map(|i| i as u8).collect();
+    let mut data = [row.clone(), row.clone()].concat();
+    data.extend((0..=255u8).chain((0..=255u8).rev()));
+    let frame = I420Frame::new(512, 2, 0, data).unwrap();
+    for range in [Range::Video, Range::Full] {
+        let (mut y, mut uv) = (vec![0xAA; 520 * 2], vec![0xAA; 516]);
+        i420_to_nv12(&frame, range, &mut y, 520, &mut uv, 516).unwrap();
+        let widen = |v: u8, zero: f64, scale: f64, at: f64| match range {
+            Range::Video => v,
+            Range::Full => ((f64::from(v) - zero) * 255.0 / scale + at)
+                .round()
+                .clamp(0.0, 255.0) as u8,
+        };
+        for line in y.chunks(520) {
+            for (i, &got) in line[..512].iter().enumerate() {
+                assert_eq!(got, widen(i as u8, 16.0, 219.0, 0.0), "{range:?} luma {i}");
+            }
+            assert_eq!(line[512..], [0xAA; 8]);
+        }
+        for i in 0..256 {
+            let want = [i as u8, 255 - i as u8].map(|v| widen(v, 128.0, 224.0, 128.0));
+            assert_eq!(uv[2 * i..2 * i + 2], want, "{range:?} chroma {i}");
+        }
+        assert_eq!(uv[512..], [0xAA; 4]);
+        assert!(i420_to_nv12(&frame, range, &mut y[..1031], 520, &mut uv, 516).is_err());
+    }
+}
+
 /// One BGRA pixel, as capture hands it over.
 fn bgra(r: u8, g: u8, b: u8) -> [u8; 4] {
     [b, g, r, 255]

@@ -8,9 +8,11 @@ description: "OAuth con PKCE en el navegador del sistema, tokens, ámbitos, sesi
 OAuth 2 código de autorización con PKCE para un cliente nativo público (RFC 6749,
 RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 9700).
 
-0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host del emisor
-   difiere de la dirección del servidor que escribió el usuario, la pantalla de
-   inicio de sesión muestra ese host antes de que se abra el navegador.
+0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host de su
+   `authorization_endpoint`, la página que abre el navegador, difiere de la
+   dirección del servidor que escribió el usuario, la pantalla de inicio de
+   sesión muestra ese host antes de que se abra el navegador. El host del propio
+   emisor no cuenta.
 1. El cliente escucha en `http://127.0.0.1:{random port}/callback` y abre
    el navegador del sistema en el `authorization_endpoint` del emisor con `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -416,7 +418,20 @@ no-referrer`, y no contienen scripts ni recursos de terceros.
   tiempo.
 - **Sockets.** Revocar un dispositivo cierra sus sockets con `4003`. Un socket
   abierto con un token de acceso se cierra con `4001` cuando ese token caduca,
-  sin que el cliente tenga que enviar nada. Cuando el servidor fuerza un cierre
+  sin que el cliente tenga que enviar nada. El servidor también vuelve a
+  comprobar el acceso de cada socket abierto, normalmente en un plazo de 60 segundos, y lo
+  cierra con `4003` cuando la sesión, la cuenta o la membresía han terminado, de
+  modo que una revocación hecha en otro lugar también termina el socket;
+  mientras la comprobación no se pueda responder (un fallo de almacenamiento),
+  el socket sigue abierto y el servidor vuelve a preguntar pronto. Un socket
+  cuyo acceso ha terminado puede así seguir abierto mientras dure una caída de
+  la base de datos del servidor, como máximo hasta que caduque su token, y se
+  cierra en unos 20 segundos después de ella. Un servidor con un validador de
+  tokens propio que sea lento puede tardar más de 60 segundos. Un socket que espera una
+  comprobación no recibe eventos mientras tanto, durante 5 segundos como máximo.
+  Los medios de las llamadas se comprueban igual ([§9.5.1](/es/docs/protocol/calls/#the-media-relay)).
+  Esta comprobación no cuenta como uso de la sesión. Cuando el servidor fuerza
+  un cierre
   (como `4003`), las tramas que ya estaban en cola para ese socket cuando se
   pide el cierre se envían primero, en la medida de lo posible dentro del
   tiempo máximo de escritura; las que se encolan después no, porque el servidor deja de
@@ -520,3 +535,14 @@ superarlo. `auth.methods` lista `email_code` solo cuando el método está
 disponible; el servidor puede añadir otros valores para métodos que aporta una extensión. El restablecimiento de contraseña mediante enlace enviado por correo
 (`{issuer}/reset`) existe solo cuando el servidor puede enviar correo; un restablecimiento
 cierra la sesión del usuario en todas partes, incluidos los tokens de acceso personal.
+
+Una extensión del servidor puede añadir **métodos de inicio de sesión que
+redirigen el navegador**. La página de inicio de sesión tiene entonces un botón
+para cada uno (`{issuer}/signin/with/{name}`) que lleva a otro sitio y vuelve. El
+cliente no necesita nada para esto: el navegador acaba en la dirección de
+redirección del cliente con un código, como tras una contraseña. El inicio de
+sesión pertenece al navegador que lo empezó, funciona una vez y caduca a los 10
+minutos, y una cuenta con un segundo factor todavía tiene que superarlo. Un método
+así puede desactivar las contraseñas y los códigos por correo para algunas
+cuentas; la página responde como con credenciales incorrectas, así que no revela
+cuáles.

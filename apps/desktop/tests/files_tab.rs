@@ -82,7 +82,7 @@ async fn the_files_tab_lists_the_conversations_files_and_switches_back(cx: &mut 
     cx.simulate_click(tab.center(), gpui::Modifiers::none());
     redraw(cx);
     assert_eq!(
-        view.read_with(cx, |v, _| v.conversation_tab()),
+        view.read_with(cx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Files
     );
     assert!(cx.debug_bounds("files-tab").is_some());
@@ -94,11 +94,13 @@ async fn the_files_tab_lists_the_conversations_files_and_switches_back(cx: &mut 
     cx.simulate_click(back.center(), gpui::Modifiers::none());
     redraw(cx);
     assert_eq!(
-        view.read_with(cx, |v, _| v.conversation_tab()),
+        view.read_with(cx, |v, cx| v.conversation_tab(cx)),
         components::ConversationTab::Messages
     );
     assert!(cx.debug_bounds("files-tab").is_none());
-    let composer = view.read_with(cx, |v, cx| v.composer().unwrap().read(cx).focus_handle(cx));
+    let composer = view.read_with(cx, |v, cx| {
+        v.composer(cx).unwrap().read(cx).focus_handle(cx)
+    });
     assert!(
         cx.update(|w, _| composer.is_focused(w)),
         "the composer has the focus again"

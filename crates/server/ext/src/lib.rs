@@ -17,6 +17,7 @@ pub mod media;
 pub mod policy;
 pub mod presence;
 pub mod push;
+pub mod redirect;
 pub mod router;
 
 mod actions;
@@ -39,6 +40,10 @@ pub use media::{
 pub use policy::{PolicyContext, PolicyProvider, RolePolicies};
 pub use presence::{PresenceSink, PresenceSource};
 pub use push::{NoPush, PushError, PushOutcome, PushRequest, PushSender};
+pub use redirect::{
+    AccountError, NewAccount, PendingSignIn, RedirectSignIn, RedirectStart, RedirectTo,
+    SignInServer, StartFailed,
+};
 pub use router::{ExtRequest, RouterExt};
 
 use std::future::Future;
@@ -146,7 +151,9 @@ pub struct AuthDescription {
 
 /// Decides whether a bearer token is valid, and for whom (spec 5.3 step 3).
 pub trait TokenValidator: Send + Sync + 'static {
-    /// `org` is the organisation id the request resolved to.
+    /// `org` is the organisation id the request resolved to. The regular check
+    /// of an open socket waits for the answer and does not repeat the call, so
+    /// give whatever you ask in turn a time limit.
     fn validate<'a>(
         &'a self,
         org: &'a str,
@@ -154,4 +161,12 @@ pub trait TokenValidator: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Principal, AuthError>>;
 
     fn describe(&self) -> AuthDescription;
+
+    /// Whether this validator says yes to every session the server's own store
+    /// calls open. Then the regular check of open sockets asks the store for
+    /// many of them at once, and this validator only about the others. Leave
+    /// it `false` unless `validate` adds nothing to the store's answer.
+    fn trusts_store_sessions(&self) -> bool {
+        false
+    }
 }

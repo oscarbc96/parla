@@ -333,7 +333,7 @@ async fn builtin(
                 }
                 _ => patch.is_archived = Some(true),
             }
-            st.commit(&auth.org, move |s| {
+            st.commit_by(auth, move |s| {
                 sql(s).patch_conversation_scoped(&w, &u, &c, patch, admin_ok)
             })
             .await?;

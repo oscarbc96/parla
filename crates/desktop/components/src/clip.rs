@@ -1079,7 +1079,7 @@ fn player_sized(
         .border_1()
         .border_color(theme.colors().border)
         .bg(tokens.viewer_bg)
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(tokens.viewer_text)
 }
 
@@ -1100,7 +1100,7 @@ fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui:
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
-        .text_xs()
+        .text_size(themes::metrics::text_xs())
         .text_color(colors.text)
         .my_1()
 }
@@ -1163,13 +1163,16 @@ fn chip(theme: &Theme) -> gpui::Div {
         .flex()
         .items_center()
         .gap(metrics::SPACE_2)
-        .h(metrics::SPACE_8)
+        .h(metrics::text_rows(
+            metrics::SPACE_8,
+            &[metrics::font_size_2xs()],
+        ))
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(tokens.viewer_nav_bg)
         .text_color(tokens.viewer_text)
-        .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_2xs())
+        .font_weight(metrics::font_weight_semibold())
 }
 
 /// Draws a [`Card::Clip`] that has no open decoder (poster, downloading,
@@ -1240,7 +1243,7 @@ pub fn render_clip(
             .text_center()
             .child(
                 div()
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .child(label.clone()),
             )
             .children(match state {
@@ -1353,7 +1356,7 @@ fn render_audio_clip(
                 .child(
                     div()
                         .truncate()
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .font_weight(metrics::font_weight_semibold())
                         .child(name.to_string()),
                 )
                 .children(detail.map(|d| d.truncate())),
@@ -1393,8 +1396,8 @@ pub fn render_transcript(ctl: &ClipController, theme: &Theme, l: &Localizer) -> 
                     .py(metrics::SPACE_4)
                     .border_b_1()
                     .border_color(tokens.border_subtle)
-                    .text_size(metrics::FONT_SIZE_2XS)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_2xs())
+                    .font_weight(metrics::font_weight_semibold())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "clip-transcript").to_uppercase()),
             )
@@ -1418,7 +1421,7 @@ pub fn render_transcript(ctl: &ClipController, theme: &Theme, l: &Localizer) -> 
                             .py(metrics::SPACE_2)
                             .rounded(metrics::RADIUS_SM)
                             .cursor_pointer()
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .when(current, |d| {
                                 d.bg(colors.accent_soft).text_color(tokens.accent_soft_text)
                             })
@@ -1545,7 +1548,7 @@ fn audio_open(
             .py(metrics::SPACE_2)
             .rounded(metrics::RADIUS_SM)
             .bg(colors.editor_background)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_center()
             .children(ctl.caption().cloned())
     });
@@ -1563,7 +1566,7 @@ fn audio_open(
         .child(
             div()
                 .truncate()
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .font_weight(metrics::font_weight_semibold())
                 .child(ctl.name.clone()),
         )
         .children(caption)
@@ -1592,7 +1595,7 @@ fn caption_box(text: Option<SharedString>, theme: &Theme) -> gpui::Div {
                 .rounded(metrics::RADIUS_SM)
                 .bg(tokens.viewer_nav_bg)
                 .text_color(tokens.viewer_text)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_center()
                 .children(text),
         )
@@ -1677,8 +1680,8 @@ fn controls(
             div()
                 .flex_1()
                 .ml(metrics::SPACE_4)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_medium())
                 .child(labels.time.clone()),
         )
         .children(ctl.has_captions().then(|| {
@@ -1831,7 +1834,7 @@ fn speed_control(
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .shadow_md()
             .children(labels.speeds.iter().enumerate().map(|(ix, label)| {
                 let on = on.clone();
@@ -1844,13 +1847,16 @@ fn speed_control(
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_3)
-                        .h(metrics::LAYOUT_MENU_ROW)
+                        .h(metrics::text_rows(
+                            metrics::LAYOUT_MENU_ROW,
+                            &[metrics::font_size_xs()],
+                        ))
                         .px(metrics::SPACE_4)
                         .rounded(metrics::RADIUS_SM)
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                         .when(ix == current, |d| {
-                            d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            d.font_weight(metrics::font_weight_semibold())
                         })
                         .child(div().flex_1().child(label.clone()))
                         .when(ix == current, |d| {
@@ -1892,8 +1898,8 @@ fn speed_button(
             .px(metrics::SPACE_4)
             .rounded(metrics::RADIUS_CHROME)
             .cursor_pointer()
-            .text_size(metrics::FONT_SIZE_XS)
-            .font_weight(metrics::FONT_WEIGHT_BOLD)
+            .text_size(metrics::font_size_xs())
+            .font_weight(metrics::font_weight_bold())
             .text_color(skin.text)
             .hover(move |s| s.bg(hover))
             .tab_stop(true)

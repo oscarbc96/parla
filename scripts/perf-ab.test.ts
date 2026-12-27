@@ -41,8 +41,8 @@ describe("abMarkdown", () => {
   test("renders the table and flags", () => {
     const rows = diffMetrics({ idle: { cpu: 1 } }, { idle: { cpu: 2 } }, { "idle.cpu": 1.5 });
     const md = abMarkdown(rows, "abc", "def");
-    expect(md).toContain("| Scenario | Metric | Before | After | Delta | Budget | Flag |");
-    expect(md).toContain("| idle | cpu | 1.00 | 2.00 | +1.00 (+100.0%) | <= 1.50 | REGRESSION, OVER BUDGET |");
+    expect(md).toContain("| Scenario | Metric | Before | Before min to max | After | After min to max | Delta | Budget | Flag |");
+    expect(md).toContain("| idle | cpu | 1.00 | - | 2.00 | - | +1.00 (+100.0%) | <= 1.50 | REGRESSION, OVER BUDGET |");
     expect(md).toContain("abc");
   });
   test("says so when nothing is flagged", () => {

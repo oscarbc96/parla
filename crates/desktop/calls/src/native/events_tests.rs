@@ -342,3 +342,33 @@ fn hands_of_many_attendees_stay_bounded() {
     assert_eq!(got.len(), super::events::MAX_QUEUED_HANDS);
     assert_eq!(got.last(), Some(&hand("p999", true)));
 }
+
+/// A microphone failure and the opened event after it reach the owner in the
+/// order they were sent: later errors merge with neither side of it, and a
+/// flood of other events drops none of them.
+#[test]
+fn a_microphone_failure_and_its_opening_keep_their_order() {
+    let (tx, rx) = channel();
+    let sent = [
+        CallEvent::CaptureError("first".into()),
+        CallEvent::CaptureOpened,
+        CallEvent::CaptureError("second".into()),
+        CallEvent::CaptureUnavailable("gone".into()),
+        CallEvent::CaptureError("third".into()),
+        CallEvent::CaptureOpened,
+        CallEvent::CaptureDenied,
+        CallEvent::CaptureOpened,
+    ];
+    for event in &sent {
+        tx.send(event.clone());
+        for i in 0..1_000 {
+            tx.send(CallEvent::Speaking(vec![i.to_string()]));
+        }
+    }
+    drop(tx);
+    let got: Vec<CallEvent> = block_on(rx.collect::<Vec<_>>())
+        .into_iter()
+        .filter(|e| !matches!(e, CallEvent::Speaking(_)))
+        .collect();
+    assert_eq!(got, sent);
+}
