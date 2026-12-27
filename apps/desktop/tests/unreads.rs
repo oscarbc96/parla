@@ -264,6 +264,46 @@ async fn rebuild_cache_action_rebuilds_an_unreadable_store(cx: &mut TestAppConte
     });
 }
 
+/// "Clear cache" deletes the stored drafts, not the text on screen: that is
+/// stored again when the conversation is left.
+#[gpui::test]
+async fn clear_cache_keeps_the_draft_on_screen(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    cx.executor().allow_parking();
+    let data = tempfile::tempdir().unwrap();
+    let keys = Arc::new(MemoryKeySource::default());
+    let db = sqlite(data.path(), &keys);
+    let _shutdown = Shutdown(db.clone());
+    cx.update(|cx| cx.set_global(parla::root_view::SqliteHandle(db.clone())));
+    let (view, cx) = ready_view(cx, provider(), Arc::new(db) as Arc<dyn Store>).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    session.update(cx, |s, cx| {
+        s.set_draft(key("C1"), "half a thought", cx);
+        s.open(cid("C1"), cx);
+    });
+    cx.run_until_parked();
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
+    let shown =
+        |cx: &mut gpui::VisualTestContext| composer.read_with(cx, |c, cx| c.text(cx).to_string());
+    assert_eq!(shown(cx), "half a thought");
+    session.update(cx, |s, cx| s.clear_cache(cx));
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| s.draft(&key("C1")).is_none())
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(cx), "half a thought");
+    session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        session.read_with(cx, |s, _| s.draft(&key("C1")).map(|d| d.text.to_string())),
+        Some("half a thought".to_string()),
+        "the text left on screen was dropped"
+    );
+}
+
 #[gpui::test]
 async fn next_unread_opens_from_anywhere(cx: &mut TestAppContext) {
     let _dir = init(cx);

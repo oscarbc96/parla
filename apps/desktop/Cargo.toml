@@ -107,6 +107,7 @@ image.workspace = true
 wiremock.workspace = true
 minisign = "0.11"
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
+components = { path = "../../crates/desktop/components", features = ["test-support"] }
 mcp = { path = "../../crates/desktop/mcp", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../../crates/core/store", features = ["test-support"] }

@@ -1196,6 +1196,44 @@ mod tests {
         assert_eq!(files[0].clip, Some(domain::ClipKind::Video));
     }
 
+    /// A downloaded GIF (`gifs.send_as = upload`) is a message of its own: the
+    /// text being written is neither sent nor cleared.
+    #[gpui::test]
+    async fn a_sent_gif_file_leaves_the_draft_text(cx: &mut TestAppContext) {
+        let (provider, session) = session(cx);
+        let uploads_dir = tempfile::tempdir().unwrap();
+        let gif = uploads_dir.path().join("gif-0f0f0f0f.gif");
+        std::fs::write(&gif, b"GIF89a").unwrap();
+        let key = domain::DraftKey {
+            conversation: cid("C1"),
+            thread: None,
+        };
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(uploads_dir.path().to_path_buf());
+            s.set_draft(key.clone(), "half-written reply", cx);
+            s.adopt_upload(
+                cid("C1"),
+                None,
+                gif,
+                "cat.gif".into(),
+                Adopt::Send { text: None },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .count();
+        assert_eq!(uploads, 1, "the GIF was sent");
+        assert_eq!(
+            session.read_with(cx, |s, _| s.draft(&key).map(|d| d.text.to_string())),
+            Some("half-written reply".into()),
+            "sending the GIF cleared the draft"
+        );
+    }
+
     /// Sending a clip sends only the clip: files attached to the draft and
     /// the draft's text stay for the message being written.
     #[gpui::test]
