@@ -73,8 +73,18 @@ impl TimelineSource for WebSession {
     fn recent_emoji(&self) -> Vec<EmojiRef> {
         self.recent_list()
     }
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        self.parser.clone()
+    }
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
+    }
+    fn open_conversation(&mut self, id: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            if s.knows(&id) {
+                s.open(id, cx);
+            }
+        });
     }
     fn download(&mut self, file: &domain::FileRef, cx: &mut App) {
         let file = file.clone();
