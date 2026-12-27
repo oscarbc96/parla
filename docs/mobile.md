@@ -561,15 +561,27 @@ render and forward input: no URL building, token parsing, validation or retry.
 - `SignInSession.run(values, listener)` returns at once. The `SignInListener`
   gets `on_progress` lines, then exactly one of `on_done(candidates)`,
   `on_switch(option_id, reason)`, `on_failed(text)` or `on_pick(picker)` (see
-  "Workspace picker" below). `run` on a session
+  "Workspace picker" below). `on_confirm_host` may come before that (next
+  item). `run` on a session
   silences its live run (the old listener hears nothing more) and starts a new
   one.
+- `on_confirm_host(HostConfirmView(typed, host))`: the sign-in page is on another
+  host than the typed address. The provider compares them; the app decides
+  nothing. No browser has opened and the run waits. The app names `host` whole
+  and offers Continue and Cancel. Continue calls `accept_host(host)`, which goes
+  on only when the run waits on exactly that host (a late or repeated tap does
+  nothing), and only then does `open_url` fire. Cancel, leaving the screen, a new
+  `run` or dropping the service ends the run with nothing opened. The texts are
+  the ids `mobile-signin-other-host`, `-label` (one spoken line) and `-hint`,
+  `mobile-continue` and `sign-in-cancel`. On both apps the question replaces the
+  form until it is answered, and Cancel brings the form back with the typed
+  values (iOS phase `confirming`, Android phase `CONFIRMING`).
 - `cancel()` is a guarantee: once it returns, no callback of that run is
   running or will start. It takes the run's lock, so it waits for a callback in
   flight, except when called from inside a callback on the bridge thread, where
   it only sets the flag. Cancel after the run ended is a no-op.
 - Re-entry: a listener callback or `PlatformHost.open_url` may call `start`,
-  `form`, `field_status`, `run` and `cancel`. Calls made on the bridge thread
+  `form`, `field_status`, `run`, `accept_host` and `cancel`. Calls made on the bridge thread
   are handled inline, so they never wait on their own thread.
 - Panics are contained. A panicking run ends with exactly one
   `on_failed("Sign-in was interrupted.")` and its slot is freed; a panicking
@@ -1204,7 +1216,9 @@ encrypted store and the sidebar snapshot come later.
   can enable the feature the same way for its debug build.
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
-  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  the desktop, except that the phone has no store step and words its own `body`:
+  it keeps messages in memory only (restore both when the persistent store lands).
+  `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
   derives nothing from `done` and `failed_text`), and each of `steps` is
   `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
   "In progress" or "Done" in the current language. Failure text comes from
@@ -1309,7 +1323,7 @@ starts at `initial-version` 0.0.1 without a compare link. The `ios-v*` tag start
 `.github/workflows/android-release.yml`, so each runs only when that app's
 package released.
 The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
-Android release attaches nothing yet, because the tag build is unsigned and an
+stable Android release attaches nothing, because the tag build is unsigned and an
 unsigned APK/AAB is never published (the signed AAB goes to Google Play, see
 Stores). Both workflows publish the release (`gh release edit --draft=false
 --latest=false`) once their assets are uploaded, so a mobile release never stays
@@ -1323,11 +1337,22 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Store publishing lives in the matching release workflow: dispatch **iOS
+Betas upload on their own: `.github/workflows/beta.yml` runs on every merge to
+`main` that changes an app's build inputs. iOS goes to TestFlight only
+(`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
+an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
+`PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
+GitHub prerelease (`release-android` environment). Neither environment has its
+secrets yet, so the iOS job ends with a notice and the Android draft and tag are
+deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+channel".
+
+Stable store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
-Play track. The store jobs use the approved `release-ios` and `release-android`
-environments, which hold the store secrets and admit only `ios-v*` and
-`android-v*` tags (deployment tag rules). The store jobs also run only when
+Play track. The store jobs use the `release-ios` and `release-android`
+environments, which are where the store secrets go (none are set yet, so a store
+dispatch cannot upload today) and admit only `ios-v*` and `android-v*` tags
+(deployment tag rules, no required reviewers). The store jobs also run only when
 `store` is set and the run's ref is such a tag, and they check out that ref, so
 a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 
@@ -1353,8 +1378,8 @@ a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
 3. Dispatch **Android release** on an `android-v*` tag with `store: true` and a track. It builds a
-   signed AAB (`versionCode` from the workflow run number) and uploads it with
-   the upload-google-play action. The first release also needs the Play store
+   signed AAB (`versionCode` is the minutes since the
+   Unix epoch) and uploads it with the upload-google-play action. The first release also needs the Play store
    listing and a manual rollout.
 
 ### Not wired yet

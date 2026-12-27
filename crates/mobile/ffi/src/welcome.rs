@@ -46,7 +46,7 @@ pub(crate) fn features(l: &i18n::Localizer, platform: MobilePlatform) -> Vec<Wel
         ),
         row(
             "encrypted",
-            text(l, "i18n", "onboarding-value-encrypted-title", None),
+            text(l, "mobile", "mobile-welcome-encrypted-title", None),
             text(l, "mobile", "mobile-welcome-encrypted-text", Some(&args)),
         ),
         row(

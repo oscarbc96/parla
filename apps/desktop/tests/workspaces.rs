@@ -344,3 +344,54 @@ async fn a_late_first_sync_keeps_the_message_notification(cx: &mut TestAppContex
     assert!(cx.update(|cx| parla::notifications::Notifications::handle_response(&tag, cx)));
     w.read_with(cx, |w, _| assert_eq!(w.active(), Some(&key("w2"))));
 }
+
+#[gpui::test]
+async fn an_older_bootstrap_keeps_the_message_notification(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    struct N(Rc<RefCell<Vec<domain::notify::Notification>>>);
+    impl parla::notifications::Notifier for N {
+        fn show(&self, n: &domain::notify::Notification, _: &mut gpui::App) {
+            self.0.borrow_mut().push(n.clone());
+        }
+        fn dismiss_conversation(
+            &self,
+            _: &settings::WorkspaceKey,
+            _: &domain::ConversationId,
+            _: &mut gpui::App,
+        ) {
+        }
+        fn set_badge(&self, _: Option<u32>, _: &mut gpui::App) {}
+    }
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    cx.update(|cx| parla::notifications::Notifications::new(Rc::new(N(shown.clone()))).install(cx));
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    cx.update(|cx| cx.set_global(parla::workspaces::WorkspacesHandle(w.clone())));
+    // Ask for the bootstrap again; it answers only after the post.
+    e.providers[1].set_workspace_name("Renamed");
+    e.providers[1].hold(Op::Bootstrap);
+    w.update(cx, |w, cx| {
+        let s = w.session(&key("w2")).unwrap();
+        s.update(cx, |s, cx| s.retry_bootstrap(cx));
+    });
+    settle(cx);
+    e.providers[1].push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "ping")));
+    settle_until(cx, |_| !shown.borrow().is_empty());
+    e.providers[1].release();
+    let synced = w.clone();
+    settle_until(cx, move |cx| {
+        synced.read_with(cx, |w, cx| {
+            let s = w.session(&key("w2")).unwrap();
+            &*s.read(cx).state().name == "Renamed"
+        })
+    });
+    settle(cx);
+    w.read_with(cx, |w, cx| {
+        let s = w.session(&key("w2")).unwrap().read(cx);
+        assert!(s.state().conversations[&cid("D1")].unread);
+    });
+    let n = shown.borrow().first().cloned().expect("notified");
+    let tag = parla::notifications::tag(&n);
+    assert!(cx.update(|cx| parla::notifications::Notifications::handle_response(&tag, cx)));
+}

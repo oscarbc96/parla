@@ -634,3 +634,94 @@ fn a_due_job_is_claimed_once_on_postgres() {
     };
     each_job_has_one_claimer(&open(), &open(), &clock);
 }
+
+/// A job armed again while it runs, or taken over after its lease lapsed, is
+/// not moved by the run that lost the claim.
+fn a_stale_claim_moves_nothing(s: &SqliteStorage, clock: &ManualClock) {
+    const LEASE: u64 = 60_000_000;
+    const HOUR: u64 = 3_600_000_000;
+    const KEY: &str = "hk_file_text";
+    s.create_org("Acme").unwrap();
+    let ws = s.create_workspace("Main").unwrap().id;
+    let admin = s.create_user(user("alice")).unwrap().id;
+    s.add_workspace_member(&ws, &admin, "admin").unwrap();
+    let payload = serde_json::json!({ "user": "u_held" });
+    s.enqueue_job(KEY, clock.now_us(), &payload, Some(KEY))
+        .unwrap();
+    let lease = |w: &str| s.lease_job(w, LEASE).unwrap().expect("a due job");
+    // Switching file content search on arms the job.
+    let arm = || {
+        clock.advance(1_000);
+        let on = serde_json::json!({ "file_content_search": true });
+        s.patch_workspace_settings_full(&ws, &admin, &on).unwrap();
+        clock.now_us()
+    };
+    let due = || s.job_due_of(KEY).unwrap().expect("queued");
+    let mut got = vec![];
+    let mut want = vec![];
+
+    let job = lease("a");
+    let armed = arm();
+    let moved = s.reschedule_job(&job.id, &job.claim, armed + HOUR).unwrap();
+    got.push(("reschedule after arm", moved, due()));
+    want.push(("reschedule after arm", false, armed));
+
+    // Back to due now, whatever the step above did.
+    arm();
+    let job = lease("a");
+    let armed = arm();
+    let moved = s
+        .hold_push(&job.id, &job.claim, armed + HOUR, armed)
+        .unwrap();
+    got.push(("hold after arm", moved, due()));
+    want.push(("hold after arm", false, armed));
+
+    let armed = arm();
+    let old = lease("a");
+    clock.advance(LEASE);
+    let new = lease("b");
+    let later = clock.now_us() + HOUR;
+    let moved = s.reschedule_job(&old.id, &old.claim, later).unwrap();
+    got.push(("reschedule after takeover", moved, due()));
+    want.push(("reschedule after takeover", false, armed));
+    let moved = s.hold_push(&old.id, &old.claim, later, armed).unwrap();
+    got.push(("hold after takeover", moved, due()));
+    want.push(("hold after takeover", false, armed));
+
+    // The holder of the claim still moves its job.
+    let moved = s.reschedule_job(&new.id, &new.claim, later).unwrap();
+    got.push(("reschedule by holder", moved, due()));
+    want.push(("reschedule by holder", true, later));
+    let armed = arm();
+    let job = lease("a");
+    let moved = s
+        .hold_push(&job.id, &job.claim, armed + HOUR, armed)
+        .unwrap();
+    got.push(("hold by holder", moved, due()));
+    want.push(("hold by holder", true, armed + HOUR));
+
+    assert_eq!(got, want);
+    // A held push names its user in an indexed column.
+    let held = s.held_user_of(&job.id).unwrap();
+    assert_eq!(held.as_deref(), Some("u_held"));
+}
+
+#[test]
+fn a_stale_claim_moves_no_job_on_sqlite() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(1_000_000_000));
+    let opts = OpenOptions::default().with_clock(clock.clone());
+    let s = SqliteStorage::open(dir.path().join("org.db"), opts).unwrap();
+    a_stale_claim_moves_nothing(&s, &clock);
+}
+
+#[test]
+fn a_stale_claim_moves_no_job_on_postgres() {
+    let Some(db) = TempDb::create() else {
+        return;
+    };
+    let clock = Arc::new(ManualClock::new(1_000_000_000));
+    let opts = OpenOptions::default().with_clock(clock.clone());
+    let s = SqliteStorage::open_pg(&db.cfg, opts).unwrap();
+    a_stale_claim_moves_nothing(&s, &clock);
+}

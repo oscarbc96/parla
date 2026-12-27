@@ -67,7 +67,11 @@
       "display": { "$value": "40px", "$description": "The Welcome headline (board Welcome: .t-display at 40px, 1.1 line height)." },
       "6xl": { "$value": "72px", "$description": "Initials on the profile cover (board Profile)." }
     },
-    "line-height": { "$type": "number", "tight": { "$value": 1.2 }, "snug": { "$value": 1.35 }, "body": { "$value": 1.5 } },
+    "line-height": {
+      "$type": "number",
+      "body": { "$value": 1.5 }, "message": { "$value": 1.55 }, "code": { "$value": 1.6 },
+      "display": { "$value": 1.1 }, "heading": { "$value": 1.2 }, "tight": { "$value": 1.35 }
+    },
     "tracking": { "$type": "dimension", "display": { "$value": "-0.02em" }, "heading": { "$value": "-0.01em" }, "caps": { "$value": "0.06em" } }
   },
   "opacity": {

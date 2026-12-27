@@ -11,14 +11,16 @@ use test_support as common;
 use common::accounts::{grant_for, new_ws};
 use common::adm::{pat_client, uid};
 use common::apps::CB;
-use common::auth::{GOOD_PASSWORD, clock, give_password, start, start_clocked, start_with};
+use common::auth::{
+    Browser, GOOD_PASSWORD, clock, give_password, start, start_clocked, start_with,
+};
 use common::auto::{Answer, allow_receiver, bot_client, make_bot, start_receiver};
 use common::convs_people::poll;
 use common::http::{Client, Resp, TestServer};
 
 use crate::admin_records::Log;
 use crate::integrations::{install, register, server};
-use crate::sign_in_records::behind_proxy;
+use crate::sign_in_records::{CLIENT, behind_proxy};
 
 const DAY: u64 = 86_400;
 /// A guest's last day, far enough for any clock.
@@ -646,6 +648,126 @@ async fn a_member_who_lacks_the_role_is_recorded_as_denied() {
             "member.guest_expiry_changed denied bob -> member:carol @ws",
         ]
     );
+}
+
+/// Runs a built-in command in `conv`, with a text that no record may hold.
+async fn command(c: &Client, name: &str, conv: &str) -> Resp {
+    let body = json!({ "conversation": conv, "text": "#hush-goals" });
+    c.wpost(&format!("/commands/{name}/invoke"), &body).await
+}
+
+/// The line of what the command `name` left when alice, who manages the
+/// channel, ran it. It has her device.
+async fn command_done(name: &str) -> Vec<String> {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let mut log = Log::open(&srv, &a);
+    let conv = a.create_channel("hush-plans", "channel", &[]).await.id;
+    log.name(&conv, "conv");
+    lines(&mut log);
+    command(&a, name, &conv).await.expect(200);
+    let records = log.records();
+    for r in &records {
+        let a = &r.action;
+        assert!(a.source_ip.is_some() && a.device.is_some(), "{r:?}");
+        assert!(!format!("{r:?}").contains("hush"), "{r:?}");
+    }
+    records.iter().map(|r| log.line(r)).collect()
+}
+
+/// The lines of the command `name` when bob, who only is in the channel, and
+/// a token of alice that may only read ask for it.
+async fn command_refused(name: &str) -> Vec<String> {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let b = srv.client("bob").await;
+    let bob = uid(&srv, "bob");
+    let (weak, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let mut log = Log::open(&srv, &a);
+    let conv = a.create_channel("hush-plans", "channel", &[&bob]).await.id;
+    log.name(&conv, "conv");
+    lines(&mut log);
+    log.refused(command(&b, name, &conv).await).await;
+    // The name of a command may be typed in any case.
+    let shouted = name.to_uppercase();
+    log.refused(command(&weak, &shouted, &conv).await).await;
+    // These change nothing that is recorded.
+    log.refused(command(&weak, "topic", &conv).await).await;
+    log.refused(command(&weak, "me", &conv).await).await;
+    lines(&mut log)
+}
+
+#[tokio::test]
+async fn the_rename_command_is_recorded_with_its_address_and_device() {
+    assert_eq!(
+        command_done("rename").await,
+        ["conversation.renamed ok alice -> conversation:conv @ws"]
+    );
+}
+
+#[tokio::test]
+async fn the_archive_command_is_recorded_with_its_address_and_device() {
+    assert_eq!(
+        command_done("archive").await,
+        ["conversation.archived ok alice -> conversation:conv @ws"]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_rename_command_is_recorded_as_denied() {
+    assert_eq!(
+        command_refused("rename").await,
+        [
+            "conversation.renamed denied bob -> conversation:conv @ws",
+            "conversation.renamed denied alice -> conversation:conv @ws",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_archive_command_is_recorded_as_denied() {
+    assert_eq!(
+        command_refused("archive").await,
+        [
+            "conversation.archived denied bob -> conversation:conv @ws",
+            "conversation.archived denied alice -> conversation:conv @ws",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_open_sign_up_is_recorded_as_joining_with_its_address() {
+    let srv = start_with(behind_proxy).await;
+    let a = srv.client("alice").await;
+    let mailer = srv.mailer();
+    sql(&*srv.storage())
+        .set_auth_setting("signup", "open")
+        .unwrap();
+    let mut log = Log::open(&srv, &a);
+    let mut b = Browser::new(&srv);
+    b.with_headers(&[("x-forwarded-for", CLIENT)]);
+    let csrf = b.get("/signup").await.csrf();
+    let email = ("email", "hush@example.org");
+    b.post("/signup", &[("csrf", &csrf), email]).await;
+    let sent = mailer.take();
+    let mut words = sent[0].body.split(|c: char| !c.is_ascii_digit());
+    let form = [
+        ("csrf", &*csrf),
+        email,
+        ("handle", "hush"),
+        ("display_name", "Hush"),
+        ("password", GOOD_PASSWORD),
+        ("code", words.find(|w| w.len() == 6).unwrap()),
+    ];
+    let page = b.post("/signup", &form).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    log.name(&uid(&srv, "hush"), "new");
+    let mut records = log.records();
+    records.retain(|r| r.action.action == "member.joined");
+    let made: Vec<_> = records.iter().map(|r| log.line(r)).collect();
+    assert_eq!(made, ["member.joined ok new -> member:new @ws role=member"]);
+    let ip = records[0].action.source_ip.map(|ip| ip.to_string());
+    assert_eq!(ip.as_deref(), Some(CLIENT));
 }
 
 /// Old app ids are shorter than the server's other ids; they still name the

@@ -83,14 +83,18 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
         .items_center()
         .justify_center()
         .min_w(themes::metrics::SPACE_7)
-        .h(themes::metrics::SPACE_7)
+        .h(themes::metrics::keycap_rows(
+            themes::metrics::SPACE_7,
+            &[themes::metrics::font_size_2xs()],
+            3,
+        ))
         .px(themes::metrics::SPACE_2)
         .rounded(themes::metrics::RADIUS_2XS)
         .border_1()
         .border_b_2()
         .border_color(border)
-        .text_size(themes::metrics::FONT_SIZE_2XS)
-        .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(themes::metrics::font_size_2xs())
+        .font_weight(themes::metrics::font_weight_medium())
         .text_color(text)
         .child(glyph_row(&key, themes::metrics::ICON_SIZE_SM, text, cx))
 }

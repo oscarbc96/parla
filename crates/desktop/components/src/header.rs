@@ -26,12 +26,33 @@ pub fn has_tabs(c: &Conversation) -> bool {
     !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
 }
 
+/// The header strip of `c`: the name, over the topic or a direct message's
+/// status line when it has one, and the rule under them.
+fn strip_height(c: &Conversation) -> gpui::Pixels {
+    use themes::metrics as m;
+    let least = if has_tabs(c) {
+        HEIGHT
+    } else {
+        m::LAYOUT_HEADER_DM
+    };
+    let direct = c.kind == ConversationKind::Direct && c.peer.is_some();
+    let second = if direct || !c.topic.is_empty() {
+        m::text_rows(px(0.0), &[m::font_size_xs()])
+    } else {
+        px(0.0)
+    };
+    // The name's line, or the star button beside it when that is taller.
+    let name = m::text_rows(m::LAYOUT_TITLEBAR_BUTTON, &[m::font_size_xl()]);
+    let rows = name + second;
+    if rows > least { rows + px(1.0) } else { least }
+}
+
 /// Height of `c`'s whole header, tab row included when it has one.
 pub fn total_height(c: &Conversation) -> gpui::Pixels {
     if has_tabs(c) {
-        TOTAL_HEIGHT
+        strip_height(c) + themes::metrics::LAYOUT_TAB_HEIGHT
     } else {
-        themes::metrics::LAYOUT_HEADER_DM
+        strip_height(c)
     }
 }
 
@@ -178,11 +199,14 @@ fn topic_element(
         .debug_selector(|| "conversation-topic".into())
         .flex_1()
         .min_w_0()
-        .max_h(px(20.0))
+        .max_h(themes::metrics::text_rows(
+            themes::metrics::SPACE_7,
+            &[themes::metrics::font_size_xs()],
+        ))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .text_color(parla_tokens(theme).text_subtle)
         .child(render_rich_text(&rich, &rcx))
         .into_any_element()
@@ -379,11 +403,14 @@ fn text_button_hover(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                &[themes::metrics::font_size_sm()],
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_MD)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_semibold())
             .text_color(colors.text)
             .cursor_pointer()
             .tab_stop(true)
@@ -428,7 +455,7 @@ fn live_call_join(
     )
     .bg(success)
     .text_color(on)
-    .text_size(themes::metrics::FONT_SIZE_XS)
+    .text_size(themes::metrics::font_size_xs())
 }
 
 /// The header's outlined action button (the webinar entry): 30 px, a 1 px frame on the
@@ -452,14 +479,18 @@ fn outlined_button(
             .flex_none()
             .items_center()
             .gap(themes::metrics::SPACE_3)
-            .h(themes::metrics::LAYOUT_HEADER_ACTION)
+            .h(themes::metrics::ruled_rows(
+                themes::metrics::LAYOUT_HEADER_ACTION,
+                &[themes::metrics::font_size_sm()],
+                2,
+            ))
             .px(themes::metrics::SPACE_4)
             .rounded(themes::metrics::RADIUS_CHROME)
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+            .text_size(themes::metrics::font_size_sm())
+            .font_weight(themes::metrics::font_weight_medium())
             .text_color(muted)
             .cursor_pointer()
             .tab_stop(true)
@@ -503,8 +534,8 @@ fn title_name(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(themes::metrics::FONT_SIZE_XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .text_size(themes::metrics::font_size_xl())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child(name.to_string()),
         )
         // A channel shared with other organisations: the globe after the name.
@@ -649,7 +680,7 @@ pub fn conversation_header(
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(org),
             )
@@ -699,7 +730,7 @@ pub fn conversation_header(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.text_subtle)
                         .child(line),
                 ),
@@ -728,11 +759,7 @@ pub fn conversation_header(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .w_full()
-        .h(if has_tabs(c) {
-            HEIGHT
-        } else {
-            themes::metrics::LAYOUT_HEADER_DM
-        })
+        .h(strip_height(c))
         .pr(edge)
         .pl(actions.titlebar.as_ref().map_or(edge, |t| t.inset))
         .bg(colors.surface_background)
@@ -772,14 +799,18 @@ pub fn conversation_header(
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_STATUS_PILL)
+                .h(themes::metrics::ruled_rows(
+                    themes::metrics::LAYOUT_STATUS_PILL,
+                    &[themes::metrics::font_size_2xs()],
+                    2,
+                ))
                 .px(themes::metrics::SPACE_4)
                 .rounded(themes::metrics::RADIUS_FULL)
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_medium())
                 .text_color(colors.text_muted)
                 .child(
                     Icon::new(IconName::Eye)
@@ -827,7 +858,7 @@ pub fn conversation_header(
                         colors,
                         move |window, cx| open(&id, window, cx),
                     )
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .tooltip(crate::reactions::tooltip_view(tip)),
                     in_titlebar,
                 ))
@@ -840,8 +871,8 @@ pub fn conversation_header(
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(themes::metrics::font_size_xs())
+                    .font_weight(themes::metrics::font_weight_semibold())
                     .text_color(colors.text_muted)
                     .tooltip(crate::reactions::tooltip_view(tip))
                     .child(lead)
@@ -1059,11 +1090,11 @@ pub fn conversation_header(
             } else {
                 gpui::transparent_black()
             })
-            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_size(themes::metrics::font_size_sm())
             .font_weight(if on {
-                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                themes::metrics::font_weight_semibold()
             } else {
-                themes::metrics::FONT_WEIGHT_MEDIUM
+                themes::metrics::font_weight_medium()
             })
             .text_color(text)
             .child(

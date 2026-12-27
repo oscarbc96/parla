@@ -12,23 +12,28 @@ connexió escrit a mà ni una segona implementació del model.
 
 ## Estat
 
-**Les apps mòbils són una base inicial, encara no un client de xat
-utilitzable.** Això és el que vol dir:
+**Les apps mòbils són una base inicial, sense totes les funcions de l'app
+d'escriptori.** Avui:
 
 - **Sense fitxa a les botigues.** Cap de les dues és a l'App Store ni a Google
-  Play. Els fluxos de llançament només poden pujar a TestFlight i a una pista de
-  Google Play quan un mantenidor els llança amb l'opció de botiga, i les botigues
-  encara necessiten les seves fitxes abans que algú hi pugui instal·lar.
+  Play. Les versions estables només arriben a TestFlight o a una pista de
+  Google Play quan un mantenidor llança el flux amb l'opció de botiga, i les botigues encara necessiten les
+  seves fitxes abans que algú hi pugui instal·lar.
+- **Encara no hi ha betes.** Una fusió a `main` que canvia allò amb què es
+  compila una app inicia una beta automàtica: iOS a TestFlight, Android a una
+  pista de proves de Google Play més un prellançament a GitHub amb un APK
+  signat. Els secrets de botiga i de signatura no estan configurats, així que
+  totes dues s'ometen i no es publica res.
 - **Compilar des del codi font.** Avui l'única manera d'executar qualsevol de les
   dues apps és compilar-la des del repositori.
-- **Sense inici de sessió ni pantalles de missatges.** Després de l'animació de
-  presentació de Parla, cada app mostra una única pantalla provisional amb el nom
-  i la versió del nucli. Encara no pots afegir un espai de treball, llegir
-  missatges ni enviar-ne des del mòbil.
-- **El que està connectat:** el nucli Rust compilat de forma creuada, els
-  enllaços generats, els dos projectes d'app, les icones i l'animació de
-  presentació. El pont exposa les metadades de l'app, els paràmetres efectius, la superposició de paràmetres per espai de treball i l'escriptura de paràmetres que conserva els comentaris. L'emmagatzematge, el
-  transport del proveïdor i el bucle de sessió vindran després.
+- **El que funciona:** pots iniciar sessió i afegir espais de treball, veure la
+  barra lateral, llegir converses i fils, enviar missatges de text, obrir perfils
+  i importar un tema.
+- **El que falta:** no pots reaccionar, enviar ni baixar fitxers, fer trucades ni
+  rebre notificacions, i no hi ha plugins.
+
+Les pàgines d'[iOS](/ca/docs/mobile/ios/) i
+d'[Android](/ca/docs/mobile/android/) en donen els detalls.
 
 Per a un client de xat avui, fes servir l'[app d'escriptori](/ca/docs/) o
 l'[app del navegador](/ca/docs/web/).
@@ -36,16 +41,16 @@ l'[app del navegador](/ca/docs/web/).
 ## Versions
 
 Cada app es publica per separat, amb la seva pròpia versió, registre de canvis i
-etiqueta. Aquestes pàgines descriuen:
+etiqueta. Cadascuna té:
 
-| App     | Versió | Registre de canvis          | Etiqueta         |
-| ------- | ------ | --------------------------- | ---------------- |
-| iOS     | 0.0.1  | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
-| Android | 0.0.1  | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
+| App     | Registre de canvis          | Etiqueta         |
+| ------- | --------------------------- | ---------------- |
+| iOS     | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
+| Android | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
 La versió d'iOS a GitHub adjunta el nucli Rust com a XCFramework
 (`ParlaFFI.xcframework.zip`) i els enllaços de Swift generats (`ParlaKit.swift`),
-no una app instal·lable. La versió d'Android no adjunta res: un paquet sense
+no una app instal·lable. La versió estable d'Android no adjunta res: un paquet sense
 signar mai es publica.
 
 ## Pàgines

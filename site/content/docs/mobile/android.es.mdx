@@ -1,16 +1,15 @@
 ---
 title: Android
-description: La app de Parla para Android en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+description: La app de Parla para Android, cómo compilarla, qué hace hoy y qué falta.
 ---
 
-Esta página describe la app de Android en la **versión 0.0.1**
-(`apps/android/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Esta página describe la app de Android (consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Lee primero el [estado en la vista general](/es/docs/mobile/): la app es una
 base inicial.
 
 ## Conseguirla
 
-No hay ficha en Google Play y los lanzamientos de GitHub no incluyen ningún APK,
+No hay ficha en Google Play y ningún lanzamiento de GitHub incluye todavía un APK,
 así que compilas la app tú mismo desde el
 [repositorio de Parla](https://github.com/oscarbc96/parla).
 
@@ -57,10 +56,14 @@ Android y se almacenan en los archivos privados de la app. Después de iniciar
 sesión eliges qué espacios de trabajo añadir: marca los que quieras y
 confirma. Un espacio que necesita que vuelvas a iniciar sesión se puede
 omitir, y Cancelar te devuelve al formulario sin añadir nada más.
+Si al volver a iniciar sesión se renueva un espacio que ya tenías, Inicio lo
+vuelve a abrir con el inicio de sesión nuevo, aunque salgas sin añadir ninguno.
+Los borradores se conservan.
 
-Con un servidor Parla, la app todavía no muestra el host de la página de inicio
-de sesión cuando es distinto de la dirección que escribiste, como sí hacen las de
-escritorio y web.
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
 
 Cada espacio de trabajo añadido muestra después una pantalla de preparación:
 una barra de progreso y una lista de pasos, cada uno marcado como pendiente, en
@@ -93,7 +96,7 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
   (inglés, español o catalán) y el modo claro y oscuro.
 - El núcleo arranca con sus datos en la carpeta privada de archivos de la app. La
   pantalla de bienvenida presenta Parla: una promesa, tres razones (ligera con
-  la batería, cifrada en el teléfono, todos los espacios de trabajo en una
+  la batería, el inicio de sesión se queda en el teléfono, todos los espacios de trabajo en una
   bandeja) y un botón para empezar. Solo se desplaza cuando el texto no cabe.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
@@ -120,6 +123,9 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 
 ## Límites
 
+- Los mensajes y los borradores solo están en memoria: desaparecen al cerrar la app y el
+  siguiente arranque vuelve a descargar los mensajes. El Keystore de Android protege tu
+  inicio de sesión.
 - Sin adjuntos al enviar, sin llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/es/docs/plugins/) para la app
@@ -127,4 +133,5 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 - Sin ficha en Google Play. Un mantenedor puede subir un paquete firmado a una
   pista de Play lanzando el flujo **Android release** con la opción de tienda
   sobre una etiqueta `android-v*`; la primera versión también necesita la ficha en
-  Play y un despliegue manual.
+  Play y un despliegue manual. Las betas automáticas se omiten hasta que se
+  configuren los secretos de firma y de Play.

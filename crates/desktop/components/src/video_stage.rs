@@ -9,6 +9,7 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -448,7 +449,7 @@ pub struct ScreenViewer {
 /// the speaker view and the strip; a call window's grid measures its own room.
 pub fn video_stage(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     cx: &App,
 ) -> impl IntoElement {
@@ -458,7 +459,7 @@ pub fn video_stage(
 /// [`video_stage`] with the [`ScreenViewer`] controls over a shared screen.
 pub fn video_stage_with(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     cx: &App,
@@ -480,8 +481,8 @@ fn name_tag(text: SharedString, speaking: bool, selector: Option<String>, cx: &A
         .rounded(metrics::RADIUS_SM)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_medium())
         .flex()
         .items_center()
         .gap(metrics::SPACE_1)
@@ -507,7 +508,7 @@ fn name_tag(text: SharedString, speaking: bool, selector: Option<String>, cx: &A
 fn tile_element(
     i: usize,
     t: &VideoTileContent,
-    frame: Option<Arc<RenderImage>>,
+    frame: Option<VideoPicture>,
     width: Pixels,
     height: Pixels,
     selector: Option<String>,
@@ -522,7 +523,7 @@ fn tile_element(
         Some(frame) => div()
             .debug_selector(move || format!("video-tile-{i}-image"))
             .size_full()
-            .child(img(frame).size_full().object_fit(ObjectFit::Cover))
+            .child(frame.element(ObjectFit::Cover))
             .into_any_element(),
         None => {
             // A strip tile is too short for the large avatar: a small one
@@ -622,7 +623,7 @@ fn tile_element(
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(tokens.border_subtle)
-            .text_size(metrics::FONT_SIZE_3XL)
+            .text_size(metrics::font_size_3xl())
             .child(glyph)
     });
     div()
@@ -665,7 +666,7 @@ pub struct LayoutToggle {
 /// [`video_stage_with`] with the [`LayoutToggle`] too.
 pub fn video_stage_full(
     content: VideoStageContent,
-    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    image: impl Fn(&SharedString) -> Option<VideoPicture>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
     toggle: Option<LayoutToggle>,
@@ -734,10 +735,17 @@ pub fn video_stage_full(
         });
         stage = stage.child(
             view.child(match image(&s.id) {
-                Some(i) => img(i)
+                // An image goes straight into the view: inside the wrapper of
+                // `VideoPicture::element` it is laid out larger and cut.
+                Some(VideoPicture::Image(i)) => img(i)
                     .debug_selector(|| "video-screen-image".to_string())
                     .size_full()
                     .object_fit(fit)
+                    .into_any_element(),
+                #[cfg(target_os = "macos")]
+                Some(surface) => surface
+                    .element(fit)
+                    .debug_selector(|| "video-screen-image".to_string())
                     .into_any_element(),
                 None => div()
                     .when(paused.is_some(), |d| {
@@ -745,7 +753,7 @@ pub fn video_stage_full(
                             .px(metrics::SPACE_8)
                             .text_center()
                     })
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(colors.text_muted)
                     .child(paused.map_or_else(|| s.name.clone(), SharedString::from))
                     .into_any_element(),
@@ -791,7 +799,7 @@ pub fn video_stage_full(
                     .h(metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
                     .rounded(metrics::RADIUS_LG)
                     .bg(tokens.bg_sunken)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(content.more_label.clone()),
             );
@@ -843,7 +851,7 @@ pub fn video_stage_full(
     // gives it; inline, the tiles keep their token size and the grid scrolls
     // vertically.
     if content.fill {
-        let frames: Vec<Option<Arc<RenderImage>>> = content
+        let frames: Vec<Option<VideoPicture>> = content
             .tiles
             .iter()
             .map(|t| if t.camera { image(&t.id) } else { None })
@@ -890,7 +898,7 @@ fn more_item(label: SharedString, height: Pixels, cx: &App) -> gpui::Div {
         .items_center()
         .h(height)
         .px(metrics::SPACE_4)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(cx.theme().colors().text_muted)
         .child(label)
 }
@@ -915,10 +923,7 @@ fn call_grid(count: usize, width: Pixels, height: Pixels) -> VideoGrid {
 /// The call window's grid, sized at layout time to the room it really has
 /// (the chat panel and the window's chrome take some of the window). It is
 /// centred when it fits; a taller one starts at the top and scrolls.
-fn fitted_grid(
-    content: VideoStageContent,
-    frames: Vec<Option<Arc<RenderImage>>>,
-) -> impl IntoElement {
+fn fitted_grid(content: VideoStageContent, frames: Vec<Option<VideoPicture>>) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
             // "+3 more" takes a cell of its own.
@@ -1056,9 +1061,95 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
         .children(full)
 }
 
-/// A decoded frame (BGRA, as GPUI paints) as a tile's image, taking the
-/// buffer as it is: no copy. `None` when the size does not match it.
+/// Packed BGRA as an image, taking the buffer as it is: no copy. `None` when
+/// the size does not match it.
 pub fn frame_image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+/// A video frame as an element paints it.
+#[derive(Clone, Debug)]
+pub enum VideoPicture {
+    /// BGRA, uploaded to the sprite atlas. The host drops it from there
+    /// ([`Self::into_image`]) once another frame replaced it.
+    Image(Arc<RenderImage>),
+    /// A YUV pixel buffer the GPU samples where it is and converts while it
+    /// paints: no upload, nothing to drop.
+    #[cfg(target_os = "macos")]
+    Surface(objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>),
+}
+
+impl VideoPicture {
+    /// A BGRA frame, taking the buffer as it is: no copy. `None` when the
+    /// size does not match it.
+    pub fn bgra(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
+        frame_image(width, height, bgra).map(Self::Image)
+    }
+
+    /// What the host has to drop from the atlas when this picture goes.
+    pub fn into_image(self) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Image(image) => Some(image),
+            #[cfg(target_os = "macos")]
+            Self::Surface(_) => None,
+        }
+    }
+
+    /// Fills its parent with the picture, cut at the parent's edges.
+    pub fn element(self, fit: ObjectFit) -> gpui::Div {
+        let picture = match self {
+            Self::Image(image) => img(image).size_full().object_fit(fit).into_any_element(),
+            #[cfg(target_os = "macos")]
+            Self::Surface(buffer) => gpui::surface(buffer)
+                .size_full()
+                .object_fit(fit)
+                .into_any_element(),
+        };
+        div().size_full().overflow_hidden().child(picture)
+    }
+}
+
+/// The newest picture of a live video, with whether a paint has used it. Only
+/// a painted image has an atlas texture to drop. A window that is covered or
+/// minimised never paints while frames keep coming, so a view that kept every
+/// replaced image for the next paint would grow without limit.
+pub struct LivePicture {
+    picture: VideoPicture,
+    painted: Cell<bool>,
+}
+
+impl From<VideoPicture> for LivePicture {
+    fn from(picture: VideoPicture) -> Self {
+        Self {
+            picture,
+            painted: Cell::new(false),
+        }
+    }
+}
+
+impl LivePicture {
+    pub fn picture(&self) -> &VideoPicture {
+        &self.picture
+    }
+
+    /// Whether a paint has used it.
+    pub fn painted(&self) -> bool {
+        self.painted.get()
+    }
+
+    /// The picture for a paint: from now on it may have an atlas texture.
+    pub fn paint(&self) -> VideoPicture {
+        self.painted.set(true);
+        self.picture.clone()
+    }
+
+    /// The image to drop from the atlas; `None`, freeing it here, when no
+    /// paint has used it.
+    pub fn retire(self) -> Option<Arc<RenderImage>> {
+        self.painted
+            .get()
+            .then_some(self.picture)
+            .and_then(VideoPicture::into_image)
+    }
 }

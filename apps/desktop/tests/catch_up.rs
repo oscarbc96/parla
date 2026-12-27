@@ -183,14 +183,14 @@ fn open(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) {
     cx.dispatch_action(CatchUp);
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |v, _| v.catch_up_view().is_some()),
+        view.read_with(cx, |v, cx| v.catch_up_view(cx).is_some()),
         "the action opens the catch-up"
     );
 }
 
 fn status(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> CatchUpStatus {
     view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().status.clone()
+        v.catch_up_view(cx).unwrap().read(cx).data().status.clone()
     })
 }
 
@@ -202,7 +202,7 @@ async fn summaries_appear_per_channel_with_topics(cx: &mut TestAppContext) {
     open(&view, cx);
     assert_eq!(status(&view, cx), CatchUpStatus::Ready);
     let data = view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().clone()
+        v.catch_up_view(cx).unwrap().read(cx).data().clone()
     });
     let names: Vec<&str> = data.channels.iter().map(|c| &*c.label).collect();
     assert_eq!(
@@ -250,7 +250,7 @@ async fn mark_read_marks_the_conversation_and_drops_its_card(cx: &mut TestAppCon
     let p = provider();
     let (view, cx) = window(cx, p.clone());
     open(&view, cx);
-    let v = view.read_with(cx, |v, _| v.catch_up_view().cloned().unwrap());
+    let v = view.read_with(cx, |v, cx| v.catch_up_view(cx).cloned().unwrap());
     v.update(cx, |v, cx| v.mark_read(&cid("C2"), cx));
     cx.run_until_parked();
     assert!(p.calls().iter().any(|c| matches!(c,
@@ -283,7 +283,7 @@ async fn closing_cancels_the_request_in_flight(cx: &mut TestAppContext) {
     cx.dispatch_action(CatchUp);
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |v, _| v.catch_up_view().is_none()),
+        view.read_with(cx, |v, cx| v.catch_up_view(cx).is_none()),
         "asking again closes it"
     );
     assert_eq!(
@@ -309,7 +309,7 @@ async fn ai_off_shows_the_card_and_sends_nothing(cx: &mut TestAppContext) {
     assert!(fake.requests().is_empty());
     // The conversations are still listed, to open or mark read.
     let n = view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().channels.len()
+        v.catch_up_view(cx).unwrap().read(cx).data().channels.len()
     });
     assert_eq!(n, 2);
 }
@@ -368,7 +368,7 @@ async fn provider_errors_show_the_card(cx: &mut TestAppContext) {
     *fake.mode.lock().unwrap() = Mode::Fail(|| AiError::ModelNotInstalled {
         model: "llama3.1".into(),
     });
-    let v = view.read_with(cx, |v, _| v.catch_up_view().cloned().unwrap());
+    let v = view.read_with(cx, |v, cx| v.catch_up_view(cx).cloned().unwrap());
     v.update(cx, |v, cx| v.regenerate(cx));
     cx.run_until_parked();
     assert_eq!(
@@ -408,7 +408,7 @@ async fn requests_are_bounded(cx: &mut TestAppContext) {
     open(&view, cx);
     assert_eq!(status(&view, cx), CatchUpStatus::Ready);
     let data = view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().clone()
+        v.catch_up_view(cx).unwrap().read(cx).data().clone()
     });
     assert_eq!(data.channels.len(), MAX_CHANNELS);
     let reqs = fake.requests();
@@ -477,7 +477,7 @@ async fn google_gets_its_own_key_and_the_chip_names_google(cx: &mut TestAppConte
     open(&view, cx);
     assert_eq!(status(&view, cx), CatchUpStatus::Ready);
     let data = view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().clone()
+        v.catch_up_view(cx).unwrap().read(cx).data().clone()
     });
     assert!(!data.local);
     assert_eq!(data.company.as_deref(), Some("Google"));
@@ -508,7 +508,7 @@ async fn anthropic_gets_its_key_and_the_chip_names_the_company(cx: &mut TestAppC
     open(&view, cx);
     assert_eq!(status(&view, cx), CatchUpStatus::Ready);
     let data = view.read_with(cx, |v, cx| {
-        v.catch_up_view().unwrap().read(cx).data().clone()
+        v.catch_up_view(cx).unwrap().read(cx).data().clone()
     });
     assert_eq!(data.model.as_deref(), Some("claude-haiku-4-5"));
     assert!(!data.local, "Anthropic is Remote");

@@ -1,16 +1,15 @@
 ---
 title: Android
-description: L'app de Parla per a Android a la versió 0.0.1, com compilar-la, què fa avui i què falta.
+description: L'app de Parla per a Android, com compilar-la, què fa avui i què falta.
 ---
 
-Aquesta pàgina descriu l'app d'Android a la **versió 0.0.1**
-(`apps/android/version.txt`; consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Aquesta pàgina descriu l'app d'Android (consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Llegeix primer l'[estat a la visió general](/ca/docs/mobile/): l'app és una
 base inicial.
 
 ## Aconseguir-la
 
-No hi ha fitxa a Google Play i les versions de GitHub no inclouen cap APK, de
+No hi ha fitxa a Google Play i cap versió de GitHub inclou encara un APK, de
 manera que compiles l'app tu mateix des del
 [repositori de Parla](https://github.com/oscarbc96/parla).
 
@@ -56,10 +55,14 @@ s'emmagatzemen als fitxers privats de l'app. Després d'iniciar
 sessió tries quins espais de treball afegir: marca els que vulguis i
 confirma. Un espai que necessita que tornis a iniciar sessió es pot ometre, i
 Cancel·lar et porta de nou al formulari sense afegir res més.
+Si en tornar a iniciar sessió es renova un espai que ja tenies, Inici el torna
+a obrir amb l'inici de sessió nou, encara que surtis sense afegir-ne cap. Els
+esborranys es conserven.
 
-Amb un servidor Parla, l'app encara no mostra l'amfitrió de la pàgina d'inici de
-sessió quan és diferent de l'adreça que has escrit, com sí que fan les
-d'escriptori i web.
+Un servidor Parla pot deixar l'inici de sessió a un altre amfitrió. En aquest
+cas, abans d'obrir el navegador, l'app mostra aquest amfitrió al costat de
+l'adreça que has escrit i espera que triïs **Continua** o **Cancel·la**. Continua
+només si hi confies. Cancel·la no obre res i conserva l'adreça que has escrit.
 
 Cada espai de treball afegit mostra després una pantalla de preparació: una
 barra de progrés i una llista de passos, cadascun marcat com a pendent, en curs
@@ -92,7 +95,7 @@ Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors
   (anglès, espanyol o català) i el mode clar i fosc.
 - El nucli arrenca amb les seves dades a la carpeta privada de fitxers de l'app.
   La pantalla de benvinguda presenta Parla: una promesa, tres raons (lleugera
-  amb la bateria, xifrada al telèfon, tots els espais de treball en una safata)
+  amb la bateria, la sessió es queda al telèfon, tots els espais de treball en una safata)
   i un botó per començar. Només es desplaça quan el text no hi cap.
 - La pantalla "Tria on xateges" llista els serveis: Slack i Parla Server estan
   disponibles, amb etiquetes del que fa cadascun, i els previstos (Microsoft
@@ -119,10 +122,14 @@ Només s'apliquen els colors; les altres claus del fitxer s'ignoren i els colors
 
 ## Límits
 
+- Els missatges i els esborranys només es mantenen en memòria: desapareixen en tancar l'app i
+  l'arrencada següent torna a baixar els missatges. El Keystore d'Android protegeix la
+  teva sessió.
 - Encara sense adjunts en enviar, ni trucades ni notificacions.
 - Sense connectors; consulta [Connectors](/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista
   de Play llançant el flux **Android release** amb l'opció de botiga sobre una
   etiqueta `android-v*`; la primera versió també necessita la fitxa a Play i un
-  desplegament manual.
+  desplegament manual. Les betes automàtiques s'ometen fins que es configurin
+  els secrets de signatura i de Play.

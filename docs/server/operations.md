@@ -66,6 +66,26 @@ answers can take a check past the 60 seconds when it is slow: with calls of 2
 seconds the 32 places serve about 64 sockets before the others give up and ask
 again 10 to 13 seconds later.
 
+Call media on the built-in relay is checked the same way, by the same check, so
+a device in a call without an event socket is covered too: when the session, the
+account or the membership ended, the media connection closes with `4003`,
+normally within 60 seconds, and nothing still queued for it is sent. Media
+packets never wait for a check. A device with both connections is asked for once:
+the media connection checks itself only when no event socket of the same device
+has found the access open in the interval. Two things differ from event sockets:
+
+- Call media does not end because an access token expired, so a long call goes
+  on. The check then goes by the session: it stands while its device is signed
+  in and can still get a new token. With a custom `TokenValidator` whose
+  sessions are not in the server's store, a revocation made after the token
+  expired cannot be seen that way; the deactivated account, the ended membership
+  and a revoked device still end the call.
+- During an outage of the store or the validator the call goes on without a time
+  limit. The checks go on too, and close the connections whose access ended
+  within about 20 seconds after it.
+
+Guests who joined with a call link have no account and are not checked.
+
 ## Data directory layout
 
 ```text
@@ -213,8 +233,8 @@ A load balancer that drains a process works with the server's close code
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
 and in-flight requests, and the action records of requests just refused, get
-`server.drain_seconds` to finish. The exit status
-is 0 after a clean stop.
+`server.drain_seconds` to finish. Records still waiting then are lost, with one
+warning that has their number. The exit status is 0 after a clean stop.
 
 ## Monitoring
 
@@ -269,6 +289,49 @@ both back ends and move an organisation between them.
 The server runs as one process per organisation; two processes on one
 database, and two SQLite instances on one file, are not supported. A process
 still drains with close code `4010` (see Shutdown).
+
+### PostgreSQL time limits
+
+A database that stops answering, for example behind a network that drops packets
+without closing connections, fails the calls that wait for it instead of holding
+them for ever. A call that times out is a server error, never a refusal or an
+ended session (a token the database cannot look up gets `503`, not `401`); a write whose commit got no answer is reported as failed, never
+as saved (the database may still have committed it, as after any lost
+connection). The connection is closed and the next call opens a new one.
+
+| Limit | Default | What it covers | Set your own in `storage.postgres_url` |
+|---|---|---|---|
+| connect | 10 s per host | the TCP connection, TLS and sign in | `connect_timeout` (seconds) |
+| statement (server) | 2 min | a slow or blocked statement, including the wait for the write lock | `options=-c%20statement_timeout%3D300000` (milliseconds) |
+| answer (server's statement limit plus as much again, at most 30 s) | 2 min 30 s | a silent database or pooler, which the server limit cannot see | follows `statement_timeout` |
+| idle in transaction | 2 min | a session the server still holds for a client that is gone, with its locks | `options=-c%20idle_in_transaction_session_timeout%3D300000` |
+| TCP user timeout | 30 s | data the other host never acknowledged (not on every system, not on Unix sockets) | `tcp_user_timeout` (milliseconds) |
+| TCP keepalive | 30 s idle, every 10 s, 3 probes | a dead host while nothing is being sent | `keepalives_idle`, `keepalives_interval`, `keepalives_retries` |
+
+The server applies the two statement limits with `SET` after it connects. A
+value you set in the connection string, or on the role or the database
+(`ALTER ROLE ... SET`), is kept, and so is a non-zero one from the server's
+configuration file. `statement_timeout = 0` in the connection string, role or
+database removes both the server limit and the answer limit. `0` for
+`connect_timeout` or `tcp_user_timeout` does not turn that limit off: it counts
+as unset and the default applies, so write a large value instead.
+
+Migrations (`serve` without `--no-migrate`, and `parla-server migrate`) have no
+statement, answer or idle limit: they may wait for another server that is
+migrating, and may build tables and indexes over much data. The connect and TCP
+limits still apply.
+
+An export reads, and an import writes, in one transaction, and copies files
+between its statements. Those two transactions have no idle-in-transaction
+limit, and their connection is closed afterwards; the statement, answer and TCP
+limits still apply to each call.
+
+Every other statement fits well within two minutes: retention and workspace
+deletion remove rows in batches and search indexes are maintained as rows are
+written. An import holds the write lock until it ends, so other writes that wait
+for it longer than `statement_timeout` fail. If a long import or a very large
+organisation makes that happen, raise `statement_timeout`. `pg_dump` and other tools
+of your own are not affected. SQLite has none of these settings.
 
 ## Link previews
 
@@ -391,8 +454,139 @@ the new key and rewrites no file. Then remove the old key from the
 configuration. `--new-data-key` also starts a new data key generation: new
 files and secrets use it, old ones are still read with theirs.
 
+The command works on the configured database. With `storage.backend = postgres`
+the data keys are the rows of `enc_keys` in PostgreSQL, and an `org.db` in the
+data directory is neither read nor created. PostgreSQL is not vacuumed: after
+sealing secrets that were in the clear, run `VACUUM FULL credentials;` to drop
+their old row versions.
+With `blobs.backend = s3`, `rotate-key` encrypts only the files in the local
+`files` directory; plain objects in the bucket stay as they are.
+
 A wrong or missing key stops the server at start with an error that names
 the setting and never prints a key.
+
+### After a rotation with an older version on PostgreSQL
+
+Server versions before 0.0.11, and the 0.0.11 betas without this fix, ran
+`admin rotate-key` with the data keys of `org.db` in the data directory even
+with PostgreSQL storage. SQLite installs are not affected.
+
+**Keep the old master key, whatever the command printed.** Most of these
+versions said "you can now remove the previous master keys" while the data keys
+in PostgreSQL were still wrapped by the old one. Without the old master key
+those data keys, and everything encrypted with them, are lost. Do this first:
+
+1. Leave the old master key in `encryption.previous_master_keys`, or put it
+   back. A server that stops at start with `no configured master key opens the
+   data keys of this database` needs it.
+2. Keep `org.db`, its backups and every master key it was used with. They are
+   the only way to read what the old command encrypted.
+3. Stop the server, install a version with the fix and run
+   `parla-server admin rotate-key` again, without `--new-data-key`. This one
+   re-wraps the keys in PostgreSQL. If you do not know which version ran the old
+   rotation, find out first (below).
+
+Remove the old master key only after that run, a start of the server without the
+old key, and the recovery below if you need it.
+
+**What the old command did.** It was wrong in two ways, by version:
+
+| | Every version up to 0.0.11-beta.15 | 0.0.11-beta.16 |
+| --- | --- | --- |
+| Data keys in PostgreSQL | not touched: still under the old master key | re-wrapped under the new master key |
+| Data keys in `org.db` | re-wrapped under the new master key | not touched: still under the old master key |
+| Key of `--new-data-key` | only in `org.db` | only in PostgreSQL |
+| Server without the old master key | does not start | starts |
+| Files that were in the clear | encrypted, the server cannot read them | the same |
+| Authenticator-app secrets that were in the clear | sealed, the server cannot open them | the same, but fine with `--new-data-key` |
+
+What was encrypted before the rotation is fine in both. If you do not know which
+version ran, compare the two before you rotate again. Run
+`SELECT id, master_id FROM enc_keys ORDER BY id` in PostgreSQL and in a copy of
+`org.db` (`master_id` identifies a master key, it is not the key). In the earlier
+form the generation that `--new-data-key` printed is a row of `org.db` only, in
+0.0.11-beta.16 a row of PostgreSQL only. After a change of the master key, a
+server that does not start without the old one is the earlier form.
+
+With no `org.db` in the data directory, all of them stopped with `no such table:
+enc_keys` before changing anything, and left an empty `org.db`. Delete that file
+(0 bytes) and rotate again with the fixed version; there is nothing to recover.
+
+**Check.** You have something to recover only if the old command printed more
+than 0 for `secrets sealed` or `blobs encrypted`; otherwise the three steps above
+are all there is to do. Those files then answer as
+missing, `parla-server export` counts them as `missing_blobs` in the `scope` of
+its manifest, and the people whose secrets were sealed cannot sign in with their
+code.
+
+**Recover.**
+
+1. Do the three steps above. Then stop the server and back up the PostgreSQL
+   database (`pg_dump`), the data directory with `org.db`, and all master keys,
+   old and new.
+2. Make a scratch copy: restore the dump into a new, empty database, copy the
+   data directory, and write a configuration that names both copies, with the
+   new master key in `encryption.master_key` and the old one in
+   `encryption.previous_master_keys`. Never change the keys of the real database
+   by hand.
+3. In the scratch database, put in all the keys of `org.db`: they replace those
+   with the same id, and a generation that only `org.db` has is added. This
+   prints the statements (the keys in them are still wrapped by a master key);
+   run them with `psql` on the scratch database:
+
+   ```sh
+   sqlite3 scratch/org.db "SELECT 'INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES ('
+     || id || ', decode(''' || hex(wrapped) || ''', ''hex''), ''' || master_id || ''', '
+     || created || ') ON CONFLICT (id) DO UPDATE SET wrapped = excluded.wrapped,
+     master_id = excluded.master_id, created = excluded.created;' FROM enc_keys"
+   ```
+
+   The new generation of an earlier version must be among them: its files can be
+   read with that key alone. Only for a run of 0.0.11-beta.16 with
+   `--new-data-key`, keep the row that PostgreSQL has for the generation it
+   printed: add `WHERE id <> <that number>` at the end of the query.
+4. Still in the scratch database, list the pictures made from files, which an
+   export leaves out:
+
+   ```sql
+   INSERT INTO files (id, name, state, created, sha256)
+   SELECT 'recover-' || k, k, 'attached', 0, k
+   FROM (SELECT thumb_key AS k FROM file_thumbs
+         UNION SELECT blob_key FROM file_previews
+         UNION SELECT sha256 FROM preview_images) AS derived;
+   ```
+
+5. Run `parla-server export recovered` with the scratch configuration.
+   `recovered/blobs/` now holds the affected files in the clear, each named by
+   its SHA-256. `missing_blobs` counts the others. Those should be the files that
+   the real server reads. If `recovered/blobs/` has far fewer files than the old
+   command printed as `blobs encrypted`, a key of `org.db` may be missing in the
+   scratch database: go back to step 3 and delete nothing.
+6. Copy each of them to `files/blobs/<first two characters>/<name>` in the real
+   data directory, owned by the user of the server. Set `DATA_DIR` to the
+   `data_dir` of the real configuration first:
+
+   ```sh
+   DATA_DIR=/path/to/the/real/data_dir
+   for f in recovered/blobs/*; do
+     n=$(basename "$f"); d="$DATA_DIR/files/blobs/$(printf %.2s "$n")"
+     install -d -m 700 "$d" && install -m 600 "$f" "$d/$n"
+   done
+   ```
+
+7. With the real configuration, the old master key still in
+   `encryption.previous_master_keys`, run `parla-server admin rotate-key`. It
+   encrypts the files with the keys in PostgreSQL. Then take the old master key
+   out of the configuration, start the server and open a few of the files.
+8. Authenticator-app secrets are not in an export. Run
+   `parla-server admin reset-second-factor <login>` for each person whose code
+   is refused; it also ends their sessions, and they set the app up again.
+9. When the server runs without the old master key and the files open, delete
+   `recovered`, the scratch database and the scratch directory: they hold files
+   in the clear. Move `org.db` to a backup, and keep the old master key with it
+   and with every database backup from before step 1: they cannot be read
+   without it. What the old command wrote stays in `files/blobs` as files that
+   nothing reads.
 
 ## Calls
 
@@ -1014,6 +1208,53 @@ than letting the attempt through, so guesses are never unlimited. A failed
 password sign-in costs the same number of database writes whether or not the
 account exists, so its timing says nothing about it.
 
+### What the throttle counts
+
+| Counter | Free failures | What counts |
+|---|---|---|
+| Account | 5 | wrong passwords, emailed codes and second factors of that account |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms, and every request for an emailed code or a password reset |
+| Requests for mail, per mail address | 5 | requests for an emailed code, and requests for a password reset (counted apart) |
+| Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
+| Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
+
+Every failure after the free ones locks the counter for 2 seconds, then 4, 8 and
+so on up to 15 minutes. A counter without a failure for 30 minutes starts again
+at zero.
+
+- An attempt counts while it is being checked, so attempts sent at the same time
+  cannot pass the limit. When a sign-in or a token refresh succeeds, its own
+  count is taken back: many people behind one address do not lock each other out
+  by signing in. The failures already counted for the address stay, and a
+  success does not make them last longer.
+- A successful sign-in clears the counter of its own account only.
+- Asking for an emailed code or a password reset is counted as a failure of the
+  address and of the mail address, because nobody has proved anything yet. The
+  right code, or a finished reset, takes back the one failure its own request
+  left on the address, wherever it is entered; it takes back nothing else and
+  ends no lock-out. Requests that are never answered stay counted like every
+  other failure, until 30 minutes pass without one. So people who sign in with
+  emailed codes do not lock each other out, and the limit on asking for mail is
+  the same as without this. The server keeps what to take back for 4,096
+  requests of an organisation at most; past that a request simply stays counted.
+- What ends without a sign-in and without a wrong guess counts until two minutes
+  pass at that address without another attempt that did not succeed: starting a
+  sign-in on another site (taken back when the browser returns and is signed
+  in), the first step of the sign-up form, a sign-up form that is refused
+  although its emailed code is right (the handle is taken, for example), an
+  account made without an emailed code, an invite or setup form that is refused,
+  opening an invite link that is valid or has ended (for the invite counter
+  only), and revoking a token that was revoked before. Attempts that succeed do
+  not make this longer. Where the server cannot tell, it counts for longer, never
+  for less: while attempts at an address overlap without a gap, or while more
+  than 4,096 attempts of an organisation were answered out of order in the last
+  two minutes.
+- `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
+  browser sent from another site, before anything is counted. The check reads
+  the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and
+  command line clients send neither and are not affected. A reverse proxy must
+  pass both headers on, and `server.public_url` must be the address people use.
+
 ## Languages of pages and mail
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
@@ -1287,15 +1528,31 @@ administrative changes, the actor is the person, or the app when it was a bot.
 | `subscription.secret_rotated`, `subscription.deleted` | It gets a new signing secret, or is deleted | `subscription` | `bot` |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
+| `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
+| `retention.applied` | A [retention run](#retention-runs) removed something | `conversation` or `workspace` | counts `messages`, `revisions`, `files` |
 
 - The actor is the person who asked, or the app when it was a bot. A record of a
   deactivation has no workspace when it was done for the whole organisation.
+- For a change made with `parla-server admin` the actor is the operator. Each
+  change gives one record, stored with it. `list-users`, `test-mail` and a
+  command that changes nothing give none, but each `rotate-key` gives one. An
+  invite's link, token and address, and the keys, are never in a record.
+  `create-owner` also gives the `member.joined` of the new owner and, on a new
+  server, the `conversation.created` of the first channel; the actor of both is
+  that owner.
+- `encryption.key_rotated` is stored with the new keys, before the command seals
+  old secrets and encrypts old files. It says nothing about a later failure of
+  that step: check the exit status of the command, and run it again.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
 - The person who creates a channel becomes its first manager. That has no record
   of its own: the actor of `conversation.created` is that manager. Starting a
   direct or group conversation gives no record.
+- A channel a workflow creates has the owner of the workflow as its actor, and
+  neither an address nor a device: the workflow runs later, without a request.
+- The built-in commands `rename` and `archive` give the same records as the
+  settings of the channel, also when they are refused.
 - The first workspace of a server has no `workspace.created`: `setup.completed`
   names it.
 - No record holds a name, a secret, the address of a webhook or a subscription,
@@ -1310,10 +1567,22 @@ administrative changes, the actor is the person, or the app when it was a bot.
   change: the record has `unknown` in its place.
 - An app made by an earlier server has a shorter id, `ic_` and 16 characters.
   Records name it as it is.
-- Not recorded yet: imports, and administrative changes made with the command
-  line. The last still give the `member.joined` of a person they add,
-  the `conversation.created` of a channel and the `invite.created` of an invite,
-  whose actor is then the owner of the workspace.
+- Not recorded yet: imports.
+
+### Retention runs
+
+The hourly retention job leaves `retention.applied` records when it removed
+something, and none when it did not. The actor is the system.
+
+- One record for each conversation, with how many `messages` and old document
+  `revisions` were removed from it.
+- One record for each workspace with how many `files` were removed. A file can be
+  in several conversations, so it is counted once, for the workspace.
+- They hold numbers only: no text, name or file name. A message its author had
+  already deleted is not counted.
+- They are written at the end of the run, one for each target however much there
+  was to remove. If the server stops during a run, what was removed until then is
+  counted in the record of the next run.
 
 ### Refused requests
 
@@ -1342,7 +1611,9 @@ owner).
   appear a moment later. If that fails, the server logs a warning. At most four
   are under way at once: a refusal over that gives no record, and one warning
   says how many (`count`). A shutdown waits for those under way, within
-  `server.drain_seconds`.
+  `server.drain_seconds`. Those still waiting when it ends are lost, and one
+  warning says how many (`count`).
+- A client that disconnects before it gets its `403` may leave no record.
 - The `write` rate limit bounds how many a caller can cause, and trimming removes
   them like any other record.
 
@@ -1374,13 +1645,14 @@ owner).
 - `devices` counts the signed-in devices that ended, not browser sessions or
   tokens.
 - `account.created` has the `method` the person signs in with. By a method an
-  extension adds, it has no address; the `sign_in.completed` that follows does.
+  extension adds, neither it nor its `member.joined` has an address; the
+  `sign_in.completed` that follows does.
 - A passkey is never named: neither its id nor the name the person gave it.
 - A request that changed nothing gives none, such as signing out a device that
   was signed out already. A wrong current password or code gives none either;
   the security log has it.
-- Not recorded yet: asking for a reset link, a new email address itself (its
-  sign-outs are), and accounts the command line makes other than owners.
+- Not recorded yet: asking for a reset link, and a new email address itself (its
+  sign-outs are).
 - The record commits with the change. An id in another form than the server's
   becomes `unknown`, and never stops the change.
 
@@ -1420,7 +1692,10 @@ They hold the network address, which is personal data, as
 - When a valid code is refused later on, `token_exchange.failed` names the
   account that let the app in, with `invalid_scope` when the app asked for more
   than was granted, `account_refused` when that account may not let it in (any
-  more), or `server_error`.
+  more), or `server_error`. An app's code ends when the person who approved it
+  is deactivated or leaves the workspace, and stays ended when they come back:
+  the app gets the answer for an invalid code, the record says `account_refused`
+  with their account, and no bot, grant or token is made.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1430,8 +1705,9 @@ They hold the network address, which is personal data, as
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Callbacks with an `invalid_state` have a throttle of
-  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  and password reset too. Callbacks with an `invalid_state` and invite links
+  have throttles of their own and `sign_in.throttled` records of their own.
+  Counts are kept for
   as many addresses as the throttle keeps rows; the rest share one record
   without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with

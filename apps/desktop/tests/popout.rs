@@ -454,13 +454,13 @@ async fn thread_popout_shares_viewers_with_main_panel(cx: &mut TestAppContext) {
 
     // Closing the main panel the real way must not remove the thread while the
     // pop-out still views it.
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
     settle(cxv);
-    view.read_with(cxv, |v, _| {
-        assert!(v.thread_panel().is_none(), "main panel closed")
+    view.read_with(cxv, |v, cx| {
+        assert!(v.thread_panel(cx).is_none(), "main panel closed")
     });
     session.read_with(cxv, |s, _| {
         assert!(
@@ -533,7 +533,7 @@ async fn thread_popout_close_releases_only_its_viewer(cx: &mut TestAppContext) {
         );
     });
 
-    let panel = view.read_with(cxv, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(cxv, |v, cx| v.thread_panel(cx).unwrap().clone());
     let focus = panel.read_with(cxv, |p, cx| p.composer().read(cx).focus_handle(cx));
     cxv.update(|window, cx| window.focus(&focus, cx));
     cxv.dispatch_action(components::ClosePanel);
@@ -1034,7 +1034,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
         v.open_thread_panel(root.clone(), window, cx)
     });
     settle(cxv);
-    let composer = view.read_with(cxv, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cxv, |v, cx| v.composer(cx).unwrap().clone());
     composer.update(cxv, |c, cx| c.set_text("unsent".into(), cx));
 
     w.update(cxv, |w, cx| w.activate(&key("w2"), cx));
@@ -1042,7 +1042,7 @@ async fn switching_workspace_saves_drafts_and_closes_the_thread(cx: &mut TestApp
 
     let second = view.read_with(cxv, |v, _| v.session().unwrap().clone());
     assert_ne!(first, second, "switched");
-    assert!(view.read_with(cxv, |v, _| v.thread_panel().is_none()));
+    assert!(view.read_with(cxv, |v, cx| v.thread_panel(cx).is_none()));
     let dkey = domain::DraftKey {
         conversation: cid("D1"),
         thread: None,
@@ -1583,4 +1583,156 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
     pop.simulate_click(star.center(), gpui::Modifiers::none());
     pop.run_until_parked();
     assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
+}
+
+/// The thread pop-out draws the files of the root and of a file-only reply.
+#[gpui::test]
+async fn thread_popout_draws_file_cards(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let file = |id: &str| domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("backup.zip"),
+        title: None,
+        mime: Arc::from("application/zip"),
+        size: 2048,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: Some(domain::RemoteUrl(Arc::from("https://files.example/dl"))),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    };
+    let mut root = domain::test_support::msg("D1", "2.000000", "the root");
+    root.reply_count = 1;
+    root.files = Arc::from([file("R")]);
+    let mut reply = domain::test_support::msg("D1", "3.000000", "");
+    reply.thread_root = Some(root.id.ts.clone());
+    reply.files = Arc::from([file("Z")]);
+    e.providers[0].add_message(root);
+    e.providers[0].add_message(reply);
+
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    session.update(cxv, |s, cx| s.open(cid("D1"), cx));
+    settle(cxv);
+
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("2.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
+    settle(cxv);
+
+    let mut pcx = gpui::VisualTestContext::from_window(pop.into(), cxv);
+    pcx.run_until_parked();
+    pcx.update(|window, cx| window.draw(cx).clear(cx));
+    for sel in ["file-card-R", "file-card-Z", "file-download-Z"] {
+        assert!(pcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+}
+
+#[gpui::test]
+fn a_thread_window_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    let paths = settings::ConfigPaths::at(dir.path());
+    std::fs::create_dir_all(&paths.themes_dir).unwrap();
+    std::fs::write(
+        paths.themes_dir.join("sized.json"),
+        r#"{ "name": "Sized", "themes": [ { "name": "Sized", "appearance": "dark",
+             "style": { "font.size.sm": 20 } } ] }"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &paths.themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("thread-more-item-0").expect("menu row");
+    assert_eq!(row.size.height, gpui::px(32.0));
+}
+
+/// Loads and applies a dark theme whose `style` holds `style`.
+pub(crate) fn sized_theme(cx: &mut TestAppContext, dir: &tempfile::TempDir, style: &str) {
+    let themes_dir = dir.path().join("sized-themes");
+    std::fs::create_dir_all(&themes_dir).unwrap();
+    std::fs::write(
+        themes_dir.join("sized.json"),
+        format!(
+            r#"{{ "name": "Sized", "themes": [ {{ "name": "Sized", "appearance": "dark",
+                 "style": {{ {style} }} }} ] }}"#
+        ),
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let registry = themes::ThemeRegistry::global(cx);
+        assert!(themes::load_user_themes(&registry, &themes_dir).is_empty());
+        let mut settings = settings::Settings::default();
+        settings.theme.mode = settings::ThemeMode::Dark;
+        settings.theme.dark = "Sized".into();
+        themes::apply(cx, &settings);
+    });
+}
+
+/// Two lines (`font.size.lg` over `font.size.xs`) and the 1 px rule, with the
+/// menu hanging under all of it.
+#[gpui::test]
+fn the_thread_window_header_holds_both_of_its_lines(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let actions = parla::popout::ThreadHeaderActions {
+        back: None,
+        follow: None,
+        toggle_follow: None,
+        more_open: true,
+        toggle_more: Some(std::rc::Rc::new(
+            |_: &mut gpui::Window, _: &mut gpui::App| {},
+        )),
+        more: vec![(
+            "Copy link".into(),
+            std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {}),
+        )],
+    };
+    sized_theme(cx, &dir, r#""font.size.lg": 23, "font.size.xs": 18"#);
+    let (_view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    let header = vcx.debug_bounds("thread-window-header").expect("header");
+    assert_eq!(header.size.height, gpui::px(67.0));
+    let menu = vcx.debug_bounds("thread-more-menu").expect("menu");
+    assert_eq!(menu.top(), header.bottom(), "menu anchor");
 }

@@ -2,8 +2,12 @@
 
 mod account_records;
 mod actions;
+mod app_exchange;
+mod host_records;
+mod pg_timeouts;
 mod pg_writes;
 mod reaction_order;
+mod retention_restart;
 mod schema_dump;
 mod sessions_open;
 mod sign_in_records;

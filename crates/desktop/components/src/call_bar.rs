@@ -67,6 +67,8 @@ pub enum MediaState {
     Inactive,
     Active,
     Muted,
+    /// This person sends none (a webinar's audience): no control and no hint.
+    Unavailable,
 }
 
 /// What the bar shows.
@@ -336,11 +338,22 @@ pub struct GuestLinkNote {
     pub failed: bool,
 }
 
+/// The person's part in a webinar, in a line under the bar's controls, with
+/// its words already in the user's language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRoleNote {
+    pub text: SharedString,
+    /// The label of its close button; `None` keeps the line while it holds.
+    pub close: Option<SharedString>,
+}
+
 /// What a click on the bar asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallBarEvent {
     /// The guest link button was pressed.
     GuestLink,
+    /// The role line's close button was pressed.
+    CloseRoleNote,
     ToggleMute,
     Leave,
     ShowWindow,
@@ -430,6 +443,8 @@ pub enum MuteControl {
     Button { label: String, muted: bool },
     /// No control: the call window cannot report the microphone.
     InCallWindow(String),
+    /// Neither a control nor a hint: this person has no microphone here.
+    Hidden,
 }
 
 /// The bar's content, for painting and tests.
@@ -482,6 +497,8 @@ pub struct CallBar {
     shortcuts: Vec<CallShortcut>,
     /// The guest link action and its note, when the host offers one.
     guest_link: Option<GuestLinkControl>,
+    /// The webinar role line, when the host has one.
+    role_note: Option<CallRoleNote>,
     /// The call window's chat panel: `None` when the call has no known thread
     /// (Chat opens the conversation in the main window), else whether the
     /// panel is open.
@@ -546,6 +563,11 @@ pub(crate) fn until_next_second(cx: &App) -> Duration {
     Duration::from_millis(1000 - into + 10)
 }
 
+/// The height of a device picker's row, which grows with its text.
+pub(crate) fn device_row_height() -> gpui::Pixels {
+    metrics::text_rows(metrics::LAYOUT_MENU_ROW, &[metrics::font_size_sm()])
+}
+
 /// A row of a device picker: the device's name and a check when it is the
 /// choice. The caller makes it a tab stop and gives it its press.
 pub(crate) fn device_row(
@@ -562,10 +584,10 @@ pub(crate) fn device_row(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_MENU_ROW)
+        .h(device_row_height())
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_SM)
-        .text_size(metrics::FONT_SIZE_SM)
+        .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .cursor_pointer()
         .hover(move |h| h.bg(colors.element_hover))
@@ -637,8 +659,8 @@ pub fn call_title_strip(
         .items_center()
         .w_full()
         .h(metrics::LAYOUT_MAC_TOP_INSET)
-        .text_size(metrics::FONT_SIZE_SM)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_size(metrics::font_size_sm())
+        .font_weight(metrics::font_weight_semibold())
         .text_color(colors.text);
     let text = div().min_w_0().truncate().child(title);
     match tools {
@@ -694,6 +716,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
         MediaState::Unsupported => {
             MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
         }
+        MediaState::Unavailable => MuteControl::Hidden,
         MediaState::Muted => MuteControl::Button {
             label: t!(l, "call-bar-unmute").into_owned(),
             muted: true,
@@ -771,7 +794,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
         // With the video buttons the camera button shows whether it is
         // on; the separate status text would only take its width.
         camera_on: match (m.video.is_some(), m.camera) {
-            (true, _) | (false, MediaState::Unsupported) => None,
+            (true, _) | (false, MediaState::Unsupported | MediaState::Unavailable) => None,
             (false, s) => Some(s == MediaState::Active),
         },
         open_in_browser: m.load_slow || m.screen_share_unavailable,
@@ -837,6 +860,7 @@ impl CallBar {
             renders: 0,
             shortcuts: Vec::new(),
             guest_link: None,
+            role_note: None,
             chat: None,
             invite: false,
             add_people_focus: cx.focus_handle().tab_stop(true),
@@ -901,6 +925,24 @@ impl CallBar {
             self.guest_link = link;
             cx.notify();
         }
+    }
+
+    /// The webinar role line under the controls (`None`: none); repaints only
+    /// when it changes.
+    pub fn set_role_note(&mut self, note: Option<CallRoleNote>, cx: &mut Context<Self>) {
+        if self.role_note != note {
+            self.role_note = note;
+            cx.notify();
+        }
+    }
+
+    /// The webinar role line as shown (tests).
+    pub fn role_note(&self) -> Option<&CallRoleNote> {
+        self.role_note.as_ref()
+    }
+
+    pub fn close_role_note(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::CloseRoleNote);
     }
 
     /// The guest link action as shown (tests).
@@ -1116,8 +1158,8 @@ impl CallBar {
                 .px(metrics::SPACE_4)
                 .pt(metrics::SPACE_3)
                 .pb(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_xs())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text_muted)
                 .child(text)
         };
@@ -1264,9 +1306,12 @@ impl CallBar {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::LAYOUT_CALL_BUTTON)
+                .size(metrics::text_rows(
+                    metrics::LAYOUT_CALL_BUTTON,
+                    &[metrics::font_size_2xl()],
+                ))
                 .rounded(metrics::RADIUS_MD)
-                .text_size(metrics::FONT_SIZE_2XL)
+                .text_size(metrics::font_size_2xl())
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
                 .focus_visible(focus_style(&colors))
@@ -1497,14 +1542,14 @@ impl Render for CallBar {
                 div()
                     .debug_selector(move || id.to_string())
                     .truncate()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(error)
                     .child(text.clone())
             }
             None => div()
                 .debug_selector(|| "call-bar-status".to_string())
                 .truncate()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_muted)
                 .font_features(tabular)
                 .child(status.clone()),
@@ -1530,7 +1575,7 @@ impl Render for CallBar {
                 d.child(
                     div()
                         .truncate()
-                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(metrics::font_weight_bold())
                         .text_color(tokens.sidebar_text_strong)
                         .child(v.title.clone()),
                 )
@@ -1615,8 +1660,8 @@ impl Render for CallBar {
                         })
                         .bg(tokens.sidebar_active)
                         .text_color(tokens.sidebar_text_strong)
-                        .text_size(metrics::FONT_SIZE_3XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(metrics::font_size_3xs())
+                        .font_weight(metrics::font_weight_semibold())
                         .child(a.initials.clone())
                         .children(muted),
                 );
@@ -1625,7 +1670,7 @@ impl Render for CallBar {
                 stack = stack.child(
                     div()
                         .ml(metrics::SPACE_2)
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(tokens.sidebar_muted)
                         .child(t!(l, "call-bar-more", count = v.more).into_owned()),
                 );
@@ -1650,7 +1695,7 @@ impl Render for CallBar {
             .gap(metrics::SPACE_5)
             .min_w_0()
             .overflow_hidden()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(tokens.sidebar_muted);
         let mut has_hints = false;
         if let Some(on) = v.camera_on {
@@ -1707,6 +1752,7 @@ impl Render for CallBar {
                             .child(text),
                     );
                 }
+                MuteControl::Hidden => {}
             }
             if let Some(video) = &v.video {
                 for (id, b, camera) in [
@@ -1884,8 +1930,8 @@ impl Render for CallBar {
                     .h(control)
                     .px(metrics::SPACE_5)
                     .rounded(radius)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .bg(tokens.sidebar_hover)
                     .when(enabled, |d| {
                         d.text_color(tokens.sidebar_text_strong)
@@ -1923,7 +1969,7 @@ impl Render for CallBar {
                         metrics::SPACE_5
                     })
                     .rounded(radius)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .font_weight(metrics::font_weight_semibold())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -1945,7 +1991,7 @@ impl Render for CallBar {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .text_size(metrics::FONT_SIZE_SM)
+            .text_size(metrics::font_size_sm())
             .text_color(tokens.sidebar_text)
             .bg(tokens.sidebar_background);
         if in_window {
@@ -1961,7 +2007,7 @@ impl Render for CallBar {
                     .gap(metrics::SPACE_5)
                     .min_w_0()
                     .overflow_hidden()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .children(self.shortcuts.iter().map(|s| {
                         let selector = s.kind.selector();
@@ -1995,7 +2041,7 @@ impl Render for CallBar {
                     .px(metrics::SPACE_5)
                     .h(metrics::LAYOUT_CALL_PENDING_HEIGHT)
                     .overflow_x_scroll()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .bg(tokens.sidebar_background)
                     .children(self.pending_rows.iter().enumerate().map(|(i, p)| {
@@ -2010,7 +2056,7 @@ impl Render for CallBar {
                             .child(
                                 div()
                                     .flex_none()
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .font_weight(metrics::font_weight_semibold())
                                     .text_color(tokens.sidebar_text_strong)
                                     .child(p.name.clone()),
                             )
@@ -2084,7 +2130,7 @@ impl Render for CallBar {
                     .pb(metrics::SPACE_4)
                     .rounded_b(metrics::RADIUS_LG)
                     .bg(tokens.sidebar_background)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(if n.failed {
                         guest_link_failure_color(&tokens, error_colour)
                     } else {
@@ -2092,21 +2138,59 @@ impl Render for CallBar {
                     })
                     .child(n.text.clone())
             });
-        let bar = match note {
+        // The webinar role: a status line, above the guest link's.
+        let role = self.role_note.as_ref().map(|n| {
+            div()
+                .id("call-bar-role")
+                .debug_selector(|| "call-bar-role".to_string())
+                .role(gpui::Role::Status)
+                .aria_label(n.text.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .px(metrics::SPACE_5)
+                .pb(metrics::SPACE_4)
+                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .bg(tokens.sidebar_background)
+                .text_size(metrics::font_size_xs())
+                .text_color(tokens.sidebar_text)
+                .child(div().min_w_0().child(n.text.clone()))
+                .children(n.close.clone().map(|label| {
+                    div()
+                        .id("call-bar-role-close")
+                        .debug_selector(|| "call-bar-role-close".to_string())
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .flex_none()
+                        .px(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_SM)
+                        .font_weight(metrics::font_weight_semibold())
+                        .text_color(tokens.sidebar_text_strong)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(focus_style(&theme_colors))
+                        .hover(move |s| s.bg(tokens.sidebar_hover))
+                        .child(label)
+                        .pipe_activate(cx, |this, _, cx| this.close_role_note(cx))
+                }))
+        });
+        let bar = match (role, note) {
+            (None, None) => bar
+                .rounded(metrics::RADIUS_LG)
+                .shadow_md()
+                .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
-            // and the note, so the note sits inside the same box.
-            Some(note) => div()
+            // and the notes, so the notes sit inside the same box.
+            (role, note) => div()
                 .debug_selector(|| "call-bar-box".to_string())
                 .flex()
                 .flex_col()
                 .rounded(metrics::RADIUS_LG)
                 .shadow_md()
                 .child(bar.rounded_t(metrics::RADIUS_LG))
-                .child(note)
-                .into_any_element(),
-            None => bar
-                .rounded(metrics::RADIUS_LG)
-                .shadow_md()
+                .children(role)
+                .children(note)
                 .into_any_element(),
         };
         div()

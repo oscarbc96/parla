@@ -20,6 +20,7 @@ use super::files;
 use super::kept;
 use super::mentions;
 use super::ops::{self, Tx, i, u};
+use super::retention_records::count_removed;
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, Perms};
 
@@ -84,8 +85,10 @@ pub struct Job {
     pub attempts: u32,
     /// Names this claim alone: every lease issues a new one, and
     /// [`extend_lease`](SqliteStorage::extend_lease),
-    /// [`finish_job`](SqliteStorage::finish_job) and
-    /// [`fail_job`](SqliteStorage::fail_job) act only while it still holds.
+    /// [`finish_job`](SqliteStorage::finish_job),
+    /// [`fail_job`](SqliteStorage::fail_job),
+    /// [`reschedule_job`](SqliteStorage::reschedule_job) and
+    /// [`hold_push`](SqliteStorage::hold_push) act only while it still holds.
     pub claim: String,
 }
 
@@ -1118,9 +1121,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
         }
         left = left.saturating_sub(old.len());
         let mut roots = std::collections::BTreeSet::new();
-        for (ts, root, _deleted, replies) in &old {
+        let mut files = 0;
+        for (ts, root, _, replies) in &old {
             let ts = u(*ts);
-            files::drop_message_files(tx.conn, &conv, ts)?;
+            files += files::drop_message_files(tx.conn, &conv, ts)?;
             kept::on_message_deleting(tx, &ws, &conv, ts, false)?;
             ops::purge_side_rows(tx.conn, &conv, ts)?;
             let newer_replies: bool = *replies > 0
@@ -1163,6 +1167,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
                 params![conv, root],
             )?;
         }
+        // A message its author deleted had nothing left to remove.
+        let messages = old.iter().filter(|(_, _, deleted, _)| !deleted).count();
+        count_removed(tx, &ws, &conv, "messages", messages)?;
+        count_removed(tx, &ws, &ws, "files", files)?;
         let members = ops::conversation_audience(tx.conn, &conv)?;
         mentions::recount_all(tx, &ws, &conv, 0, &members)?;
         let audience = if kind == "channel" {
@@ -1380,7 +1388,6 @@ impl SqliteStorage {
             .value)
     }
 
-    /// A recurring job ran: run it again at `due`.
     /// Whether any workspace or conversation sets a retention period.
     pub fn retention_configured(&self) -> Result<bool> {
         self.read(|c| {
@@ -1395,15 +1402,19 @@ impl SqliteStorage {
         })
     }
 
-    pub fn reschedule_job(&self, id: &str, due: Micros) -> Result<()> {
-        self.write(|t| {
-            t.conn.execute(
-                "UPDATE jobs SET due = ?2, attempts = 0, lease_owner = NULL, lease_until = NULL, last_error = NULL WHERE id = ?1",
-                params![id, i(due)],
-            )?;
-            Ok(())
-        })?;
-        Ok(())
+    /// A recurring job ran: run it again at `due`. Only the holder of
+    /// `claim` can move it; false when nothing was changed (the job was armed
+    /// again while it ran, or another run took it over).
+    pub fn reschedule_job(&self, id: &str, claim: &str, due: Micros) -> Result<bool> {
+        Ok(self
+            .write(|t| {
+                Ok(t.conn.execute(
+                    "UPDATE jobs SET due = ?3, attempts = 0, lease_owner = NULL, lease_until = NULL, last_error = NULL
+                     WHERE id = ?1 AND lease_owner = ?2 AND lease_until IS NOT NULL",
+                    params![id, claim, i(due)],
+                )? > 0)
+            })?
+            .value)
     }
 
     // ---- scheduled messages ----

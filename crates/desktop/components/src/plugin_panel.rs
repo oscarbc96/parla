@@ -564,8 +564,8 @@ impl Render for PluginPanel {
                         div()
                             .debug_selector(|| "plugin-panel-title".into())
                             .truncate()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_size(metrics::font_size_md())
+                            .font_weight(metrics::font_weight_bold())
                             .child(self.title.clone()),
                     )
                     .child(
@@ -573,7 +573,7 @@ impl Render for PluginPanel {
                             .flex()
                             .items_center()
                             .gap(metrics::SPACE_3)
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(tokens.text_subtle)
                             .child(plugin_tag(&self.plugin, &theme, &l))
                             .when_some(workspace, |d, name| {
@@ -715,7 +715,7 @@ impl Render for PluginPanel {
                 .py(metrics::SPACE_2)
                 .border_b_1()
                 .border_color(tokens.border_subtle)
-                .text_size(metrics::FONT_SIZE_SM)
+                .text_size(metrics::font_size_sm())
                 .text_color(colors.text_muted)
                 .child(
                     Spinner::new(
@@ -763,7 +763,7 @@ impl Render for PluginPanel {
                     .py(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_MD)
                     .bg(tokens.danger_soft)
-                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_size(metrics::font_size_sm())
                     .text_color(theme.status().error)
                     .child(
                         div().flex_none().pt(metrics::SPACE_1).child(
@@ -835,7 +835,7 @@ impl Render for PluginPanel {
                     .py(metrics::SPACE_4)
                     .border_t_1()
                     .border_color(tokens.border_subtle)
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "plugin-panel-footer").into_owned()),
             )

@@ -13,9 +13,10 @@ use parla_server_ext::{Actor, NewAction};
 use protocol::Id;
 
 use super::account_records::{self, AccountCaller};
+use super::actions::{admin_action, only_ids};
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};
-use super::ops::{self, i, u};
+use super::ops::{self, Tx, i, u};
 use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Committed, NewUser, User};
@@ -109,6 +110,49 @@ pub enum TakeCode {
     },
     Expired,
     Unknown,
+    /// An app's code whose approver was deactivated or removed from the
+    /// workspace after approving, also when they are back.
+    Withdrawn {
+        user: Id,
+    },
+}
+
+/// `oauth_codes.used` of a code that lost its force before it issued anything
+/// (0 is a fresh code, 1 a redeemed one).
+const CODE_WITHDRAWN: i64 = 2;
+
+/// Ends the codes with which `user` let apps in (of `ws`, or of every
+/// workspace) and that have issued nothing yet, redeemed ones included: their
+/// exchange may still be under way.
+pub(crate) fn withdraw_app_codes(conn: &Connection, ws: Option<&str>, user: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE oauth_codes SET used = ?3 WHERE user = ?1 AND device IS NULL AND client IN
+           (SELECT id FROM integration_clients WHERE ?2 IS NULL OR workspace = ?2)",
+        params![user, ws, CODE_WITHDRAWN],
+    )?;
+    Ok(())
+}
+
+/// The check of an app's code exchange, in the transaction that lets the app
+/// in: `user` is active, is a member of `ws`, and has been since they approved.
+pub(crate) fn require_app_approver(
+    conn: &Connection,
+    ws: &str,
+    user: &str,
+    code_hash: &str,
+) -> Result<()> {
+    let withdrawn: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM oauth_codes WHERE hash = ?1 AND used = ?2)",
+        params![code_hash, CODE_WITHDRAWN],
+        |r| r.get(0),
+    )?;
+    if withdrawn
+        || super::people::is_deactivated(conn, user)?
+        || ops::workspace_role(conn, ws, user)?.is_none()
+    {
+        return Err(StoreError::Gone("the approval".into()));
+    }
+    Ok(())
 }
 
 pub struct NewSession<'a> {
@@ -398,6 +442,46 @@ fn record_sign_up(
 fn by_operator(action: &str, user: &str) -> NewAction {
     let id = sign_in_records::known(user);
     NewAction::new(action, Actor::Operator, "account", id)
+}
+
+fn insert_invite(t: &mut Tx, n: &NewInvite<'_>) -> Result<InviteRow> {
+    ops::workspace_info(t.conn, n.workspace)?;
+    check_invite_conversations(t, n)?;
+    let id = new_id("inv_");
+    let email = n
+        .email
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty());
+    t.conn.execute(
+        "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
+                              uses, revoked, created_by, created, conversations_json,
+                              guest_kind, message, guest_expires)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            id,
+            n.workspace,
+            email,
+            n.role,
+            n.token_hash,
+            i(n.expires),
+            n.max_uses,
+            n.created_by,
+            i(t.now),
+            serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
+            if n.guest_kind == "single" {
+                "single"
+            } else {
+                "multi"
+            },
+            n.message.filter(|m| !m.is_empty()),
+            n.guest_expires.map(i)
+        ],
+    )?;
+    Ok(t.conn.query_row(
+        &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
+        [&id],
+        invite_row,
+    )?)
 }
 
 /// The conversations an invite names: each must exist, be a channel or a
@@ -873,7 +957,7 @@ impl SqliteStorage {
                                 method: r.get(8)?,
                                 user_scopes: r.get(9)?,
                             },
-                            r.get::<_, i64>(5)? != 0,
+                            r.get::<_, i64>(5)?,
                             r.get::<_, Option<String>>(6)?,
                             u(r.get(7)?),
                         ))
@@ -883,7 +967,10 @@ impl SqliteStorage {
             let Some((code, used, device, expires)) = row else {
                 return Ok(TakeCode::Unknown);
             };
-            if used {
+            if used == CODE_WITHDRAWN {
+                return Ok(TakeCode::Withdrawn { user: code.user });
+            }
+            if used != 0 {
                 if let Some(d) = &device {
                     revoke_device_tx(t.conn, d)?;
                     // An integration code links to the token it issued.
@@ -1170,6 +1257,21 @@ impl SqliteStorage {
                         WHERE d.id = ?2 AND d.user = ?3 AND d.revoked = 0
                           AND k.kind = 'access' AND k.expires > ?4)",
                 params![hash, device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+    }
+
+    /// Whether `user` is still signed in on `device`: nobody revoked it, and it
+    /// has an access token that stands or a refresh token to get one with.
+    pub fn device_signed_in(&self, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                    WHERE d.id = ?1 AND d.user = ?2 AND d.revoked = 0
+                      AND k.used = 0 AND (k.expires IS NULL OR k.expires > ?3))",
+                params![device, user, i(now)],
                 |r| r.get::<_, bool>(0),
             )?)
         })
@@ -1556,53 +1658,34 @@ impl SqliteStorage {
 
     pub fn create_invite(&self, n: &NewInvite<'_>) -> Result<Committed<InviteRow>> {
         self.write(|t| {
-            ops::workspace_info(t.conn, n.workspace)?;
-            check_invite_conversations(t, n)?;
-            let id = new_id("inv_");
-            let email = n
-                .email
-                .map(|e| e.trim().to_lowercase())
-                .filter(|e| !e.is_empty());
-            t.conn.execute(
-                "INSERT INTO invites (id, workspace, email, role, token_hash, expires, max_uses,
-                                      uses, revoked, created_by, created, conversations_json,
-                                      guest_kind, message, guest_expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    id,
-                    n.workspace,
-                    email,
-                    n.role,
-                    n.token_hash,
-                    i(n.expires),
-                    n.max_uses,
-                    n.created_by,
-                    i(t.now),
-                    serde_json::to_string(n.conversations).unwrap_or_else(|_| "[]".into()),
-                    if n.guest_kind == "single" {
-                        "single"
-                    } else {
-                        "multi"
-                    },
-                    n.message.filter(|m| !m.is_empty()),
-                    n.guest_expires.map(i)
-                ],
-            )?;
-            let invite = ("invite", &*id);
+            let invite = insert_invite(t, n)?;
+            let target = ("invite", &*invite.id);
             let ids = [("role", n.role)];
             t.record_admin(
                 "invite.created",
                 n.created_by,
                 Some(n.workspace),
-                invite,
+                target,
                 &ids,
             )?;
-            Ok(t.conn.query_row(
-                &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
-                [&id],
-                invite_row,
-            )?)
+            Ok(invite)
         })
+    }
+
+    /// Operator: [`Self::create_invite`] from the command line, recorded.
+    pub fn operator_create_invite(&self, n: &NewInvite<'_>) -> Result<InviteRow> {
+        self.write(|t| {
+            let invite = insert_invite(t, n)?;
+            t.record(only_ids(admin_action(
+                "invite.created",
+                Actor::Operator,
+                Some(n.workspace),
+                ("invite", &invite.id),
+                &[("role", n.role)],
+            )))?;
+            Ok(invite)
+        })
+        .map(|c| c.value)
     }
 
     pub fn list_invites(&self, ws: &str) -> Result<Vec<InviteRow>> {

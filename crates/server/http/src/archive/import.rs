@@ -250,7 +250,7 @@ fn import_sync(
         dry_run: opts.dry_run,
         ..Report::default()
     };
-    let r = sq.write(|t| {
+    let r = sq.write_across_io(|t| {
         let mut cx = Cx {
             c: t.conn,
             now: t.now,

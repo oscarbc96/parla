@@ -118,7 +118,10 @@ pub async fn serve_with_shutdown(
     };
     let r = tokio::select! {
         r = served => r,
-        () = deadline_passed => Ok(()),
+        () = deadline_passed => {
+            drained.refused.abandon(&drained.ops.log);
+            Ok(())
+        }
     };
     let reads = drained.reads.clone();
     let _ =

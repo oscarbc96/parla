@@ -62,7 +62,8 @@ pub struct Config {
     /// its `auth` frame.
     pub events_auth_wait: std::time::Duration,
     /// How long an open event socket goes at most between two checks that its
-    /// token and its person still have access.
+    /// token and its person still have access. Call media goes a twentieth
+    /// longer.
     pub events_recheck: std::time::Duration,
     /// The push relay (9.60.3); `None` switches push off.
     pub push: Option<crate::push::PushConfig>,

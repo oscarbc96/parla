@@ -487,13 +487,15 @@ fn no_integration_bot(conn: &Connection, bot: &str) -> Result<()> {
 }
 
 /// Revokes the tokens, disables the subscriptions and deactivates the bots
-/// `owner` owns (in `ws`, or in every workspace). Returns the bots.
+/// `owner` owns (in `ws`, or in every workspace), and ends the codes with which
+/// they let an app in but that it has not exchanged. Returns the bots.
 pub(crate) fn retire_bots_of(tx: &mut Tx, ws: Option<&str>, owner: &str) -> Result<Vec<String>> {
     // Every deactivation of a person comes through here: their devices stop
     // counting as active (and their rows go).
     tx.conn
         .execute("DELETE FROM device_activity WHERE user = ?1", [owner])?;
     super::flows::retire_workflows_of(tx, ws, owner)?;
+    super::identity::withdraw_app_codes(tx.conn, ws, owner)?;
     let bots: Vec<(String, String)> = {
         let mut st = tx.conn.prepare(
             "SELECT id, workspace FROM bots WHERE owner = ?1 AND deleted = 0 AND (?2 IS NULL OR workspace = ?2)",

@@ -64,7 +64,7 @@ export function isBusy(s: { load1: number; cpus: number; procs: string[] }): str
   // Only the executable (argv[0]) counts: ssh, rex or shell wrappers that
   // merely mention cargo in their arguments are idle.
   const other = s.procs.filter((p) =>
-    /(^|\/)(cargo|rustc)$|(^|\/)target\/release\/parla$/.test(p.split(/\s/, 1)[0]),
+    /(^|\/)(cargo|rustc)$|(^|\/)target\/(.*\/)?release\/parla$/.test(p.split(/\s/, 1)[0]),
   );
   if (other.length) why.push(`${other.length} other cargo/rustc/perf process(es)`);
   return why;
@@ -191,7 +191,9 @@ function loadLimits(root: string): Record<string, number> {
   return t.limits;
 }
 
-async function waitQuiet(minutes: number): Promise<string[]> {
+/** `PARLA_PERF_ASSUME_QUIET=1` is for tests: a loaded CI runner is never quiet. */
+export async function waitQuiet(minutes: number): Promise<string[]> {
+  if (process.env.PARLA_PERF_ASSUME_QUIET === "1") return [];
   const deadline = Date.now() + minutes * 60_000;
   for (;;) {
     const why = isBusy(await snapshot());

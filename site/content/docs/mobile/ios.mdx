@@ -1,10 +1,9 @@
 ---
 title: iOS
-description: The Parla iOS app at version 0.0.1, how to build it, what it does today and what is missing.
+description: The Parla iOS app, how to build it, what it does today and what is missing.
 ---
 
-This page describes the iOS app at **version 0.0.1**
-(`apps/ios/version.txt`; see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
+This page describes the iOS app (see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
 Read the [status on the overview](/docs/mobile/) first: the app is an early
 foundation.
 
@@ -50,8 +49,10 @@ own. Pick that method and Sign in opens the window: sign in there as you would
 in a browser, and it closes by itself when the app has what it needs. Closing
 it yourself cancels. Nothing from that window is kept once the sign-in ends.
 
-With a Parla server, the app does not yet name the sign-in page's host when it
-differs from the address you typed, as the desktop and web apps do.
+A Parla server can leave signing in to another host. Before the browser opens,
+the app then names that host next to the address you typed and waits for
+**Continue** or **Cancel**. Continue only if you trust it. Cancel opens nothing
+and keeps the address you typed.
 
 ## Your workspaces
 
@@ -116,17 +117,20 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
   Spanish or Catalan), light and dark mode and larger text sizes.
 - The core starts with its data in the app's Application Support folder, and the
   Welcome screen introduces Parla: a promise, three reasons (light on battery,
-  encrypted on the phone, every workspace in one inbox) and a Get started button.
+  your sign-in stays on the phone, every workspace in one inbox) and a Get started button.
 - The Choose where you chat screen lists the services: Slack and Parla Server
   are available, with chips for what each does, and the planned ones (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) are short rows marked "Planned" and cannot be picked. Continue with the selected service opens the Sign in screen, which lets you
   choose the workspaces to add once the sign-in works.
 
 ## Limits
 
+- Messages and drafts are kept in memory only: they are gone when the app closes, and the
+  next launch fetches the messages again. Your sign-in is protected by the iOS Keychain.
 - No reactions, pictures or file downloads; no calls and no
   notifications.
 - No plugins; see [Plugins](/docs/plugins/) for the desktop app.
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`
   tag; the first build also needs its App Store listing before it can be
-  submitted.
+  submitted. Automatic TestFlight betas are skipped until the store secrets are
+  set up.

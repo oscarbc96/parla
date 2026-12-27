@@ -13,6 +13,7 @@ use protocol::ErrorCode;
 use serde::de::DeserializeOwned;
 
 use super::error::{ApiError, ApiResult};
+use crate::auth::validator::noting_failure;
 use crate::state::AppState;
 use crate::store::Storage;
 
@@ -237,6 +238,25 @@ impl FromRequestParts<Arc<AppState>> for Authed {
     }
 }
 
+/// The answer to a request the store could not serve.
+fn try_again() -> ApiError {
+    ApiError::new(ErrorCode::ServerError, "Try again shortly.")
+        .status(axum::http::StatusCode::SERVICE_UNAVAILABLE)
+}
+
+/// Asks whose token this is. A store that did not answer is a server error:
+/// clients end the session on a `401`.
+async fn check(
+    st: &AppState,
+    org_id: &str,
+    token: &str,
+) -> ApiResult<Result<Principal, AuthError>> {
+    match noting_failure(st.tokens.validate(org_id, token)).await {
+        (Err(_), true) => Err(try_again()),
+        (answer, _) => Ok(answer),
+    }
+}
+
 impl Authed {
     /// Authenticates `token` for a call of `method` on `path`: the checks of
     /// a bearer request, for a caller (the event socket's first frame) that
@@ -250,7 +270,7 @@ impl Authed {
         caller: Option<&Caller>,
         ip: Option<std::net::IpAddr>,
     ) -> ApiResult<Self> {
-        match st.tokens.validate(&org.org_id, token).await {
+        match check(st, &org.org_id, token).await? {
             Ok(principal) => {
                 let uid = principal.user_id.clone();
                 let state = crate::store::blocking(&org.storage, move |s| {
@@ -263,8 +283,7 @@ impl Authed {
                     crate::store::StoreError::NotFound(_) => {
                         ApiError::unauthenticated("The token is not valid.")
                     }
-                    _ => ApiError::new(ErrorCode::ServerError, "Try again shortly.")
-                        .status(axum::http::StatusCode::SERVICE_UNAVAILABLE),
+                    _ => try_again(),
                 })?;
                 if state.guest_expired {
                     // An expired guest is out at once, with no administration
@@ -275,10 +294,7 @@ impl Authed {
                             crate::store::sql(s).end_expired_guest(&uid)
                         })
                         .await
-                        .map_err(|_| {
-                            ApiError::new(ErrorCode::ServerError, "Try again shortly.")
-                                .status(axum::http::StatusCode::SERVICE_UNAVAILABLE)
-                        })?;
+                        .map_err(|_| try_again())?;
                     if gone.value {
                         return Err(ApiError::new(
                             ErrorCode::TokenRevoked,
@@ -299,7 +315,7 @@ impl Authed {
                 // above. Checking it again closes that window (a person who is
                 // simply in no workspace still passes).
                 if state.unplaced
-                    && let Err(e) = st.tokens.validate(&org.org_id, token).await
+                    && let Err(e) = check(st, &org.org_id, token).await?
                 {
                     return Err(match e {
                         AuthError::Expired => {

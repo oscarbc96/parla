@@ -12,24 +12,28 @@ conexión escrito a mano ni una segunda implementación del modelo.
 
 ## Estado
 
-**Las apps móviles son una base inicial, todavía no un cliente de chat
-utilizable.** Esto es lo que significa:
+**Las apps móviles son una base inicial, sin todas las funciones de la app de
+escritorio.** Hoy:
 
 - **Sin ficha en las tiendas.** Ninguna de las dos está en la App Store ni en
-  Google Play. Los flujos de lanzamiento solo pueden subir a TestFlight y a una
-  pista de Google Play cuando un mantenedor los lanza con la opción de tienda, y
-  las tiendas aún necesitan sus fichas antes de que alguien pueda instalar desde
-  ellas.
+  Google Play. Las versiones estables solo llegan a TestFlight o a una pista de
+  Google Play cuando un mantenedor lanza el flujo con la opción de tienda, y las tiendas aún necesitan sus fichas
+  antes de que alguien pueda instalar desde ellas.
+- **Aún no hay betas.** Una fusión en `main` que cambia aquello con lo que se
+  compila una app inicia una beta automática: iOS a TestFlight, Android a una
+  pista de pruebas de Google Play más un prelanzamiento en GitHub con un APK
+  firmado. Los secretos de tienda y de firma no están configurados, así que
+  ambas se omiten y no se publica nada.
 - **Compilar desde el código fuente.** Hoy la única forma de ejecutar cualquiera
   de las dos apps es compilarla desde el repositorio.
-- **Sin inicio de sesión ni pantallas de mensajes.** Tras la animación de
-  presentación de Parla, cada app muestra una única pantalla provisional con el
-  nombre y la versión del núcleo. Todavía no puedes añadir un espacio de trabajo,
-  leer mensajes ni enviarlos desde el móvil.
-- **Lo que está conectado:** el núcleo Rust compilado de forma cruzada, los
-  enlaces generados, los dos proyectos de app, los iconos y la animación de
-  presentación. El puente expone los metadatos de la app, los ajustes efectivos, la superposición de ajustes por espacio de trabajo y la escritura de ajustes que conserva los comentarios. El almacén, el transporte
-  del proveedor y el bucle de sesión vienen después.
+- **Lo que funciona:** puedes iniciar sesión y añadir espacios de trabajo, ver la
+  barra lateral, leer conversaciones e hilos, enviar mensajes de texto, abrir
+  perfiles e importar un tema.
+- **Lo que falta:** no puedes reaccionar, enviar ni descargar archivos, hacer
+  llamadas ni recibir notificaciones, y no hay plugins.
+
+Las páginas de [iOS](/es/docs/mobile/ios/) y
+[Android](/es/docs/mobile/android/) dan los detalles.
 
 Para un cliente de chat hoy, usa la [app de escritorio](/es/docs/) o la
 [app del navegador](/es/docs/web/).
@@ -37,16 +41,16 @@ Para un cliente de chat hoy, usa la [app de escritorio](/es/docs/) o la
 ## Versiones
 
 Cada app se publica por separado, con su propia versión, su registro de cambios y
-su etiqueta. Estas páginas describen:
+su etiqueta. Cada una tiene:
 
-| App     | Versión | Registro de cambios         | Etiqueta         |
-| ------- | ------- | --------------------------- | ---------------- |
-| iOS     | 0.0.1   | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
-| Android | 0.0.1   | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
+| App     | Registro de cambios         | Etiqueta         |
+| ------- | --------------------------- | ---------------- |
+| iOS     | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
+| Android | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
 El lanzamiento de iOS en GitHub adjunta el núcleo Rust como XCFramework
 (`ParlaFFI.xcframework.zip`) y los enlaces de Swift generados (`ParlaKit.swift`),
-no una app instalable. El lanzamiento de Android no adjunta nada: un paquete sin
+no una app instalable. El lanzamiento estable de Android no adjunta nada: un paquete sin
 firmar nunca se publica.
 
 ## Páginas

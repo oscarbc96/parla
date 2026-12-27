@@ -1,10 +1,9 @@
 ---
 title: iOS
-description: La app de Parla para iOS en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+description: La app de Parla para iOS, cómo compilarla, qué hace hoy y qué falta.
 ---
 
-Esta página describe la app de iOS en la **versión 0.0.1**
-(`apps/ios/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
+Esta página describe la app de iOS (consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
 Lee primero el [estado en la vista general](/es/docs/mobile/): la app es una
 base inicial.
 
@@ -52,9 +51,10 @@ inicia sesión ahí como en un navegador y se cierra sola cuando la app tiene lo
 que necesita. Si la cierras tú, se cancela. Nada de esa ventana se conserva al
 terminar el inicio de sesión.
 
-Con un servidor Parla, la app todavía no muestra el host de la página de inicio
-de sesión cuando es distinto de la dirección que escribiste, como sí hacen las de
-escritorio y web.
+Un servidor Parla puede dejar el inicio de sesión a otro host. En ese caso, antes
+de abrir el navegador, la app muestra ese host junto a la dirección que
+escribiste y espera a que elijas **Continuar** o **Cancelar**. Continúa solo si
+confías en él. Cancelar no abre nada y conserva la dirección que escribiste.
 
 ## Tus espacios de trabajo
 
@@ -128,7 +128,7 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
   texto grandes.
 - El núcleo arranca con sus datos en la carpeta Application Support de la app, y
   la pantalla de bienvenida presenta Parla: una promesa, tres razones (ligera con
-  la batería, cifrada en el móvil, todos los espacios de trabajo en una bandeja)
+  la batería, el inicio de sesión se queda en el móvil, todos los espacios de trabajo en una bandeja)
   y un botón Empezar.
 - La pantalla "Elige dónde chateas" lista los servicios: Slack y Parla Server
   están disponibles, con etiquetas de lo que hace cada uno, y los previstos
@@ -137,6 +137,9 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 
 ## Límites
 
+- Los mensajes y los borradores solo están en memoria: desaparecen al cerrar la app y el
+  siguiente arranque vuelve a descargar los mensajes. El llavero de iOS protege tu inicio
+  de sesión.
 - Sin reacciones, imágenes ni descarga de archivos; sin llamadas ni
   notificaciones.
 - Sin complementos; consulta [Complementos](/es/docs/plugins/) para la app
@@ -144,4 +147,5 @@ Solo se aplican los colores; las demás claves del archivo se ignoran y los colo
 - Sin ficha en la App Store. Un mantenedor puede subir una compilación a
   TestFlight lanzando el flujo **iOS release** con la opción de tienda sobre una
   etiqueta `ios-v*`; la primera compilación también necesita su ficha en la App
-  Store antes de poder enviarse a revisión.
+  Store antes de poder enviarse a revisión. Las betas automáticas de TestFlight
+  se omiten hasta que se configuren los secretos de tienda.

@@ -136,16 +136,12 @@ impl AppState {
             && let Some(master) = config.encryption.master_key.clone()
         {
             let previous = config.encryption.previous_master_keys.clone();
-            let provider = match (&config.storage.backend, &config.storage.postgres) {
-                (store::StorageBackend::Postgres, Some(pg)) => {
-                    crate::crypt::MasterKeyProvider::open_pg(pg.clone(), master, previous)?
-                }
-                _ => crate::crypt::MasterKeyProvider::open(
-                    config.data_dir.join("org.db"),
-                    master,
-                    previous,
-                )?,
-            };
+            let provider = crate::crypt::MasterKeyProvider::open_configured(
+                &config.storage,
+                &config.data_dir,
+                master,
+                previous,
+            )?;
             parts.keys = Some(Arc::new(provider));
         }
         let crypto = parts

@@ -8,6 +8,7 @@ private final class FakeSession: SignInSessioning {
     var listener: SignInListener?
     var ranWith: [String: String]?
     var cancels = 0
+    var accepted: [String] = []
 
     init(_ form: SignInForm) { formValue = form }
 
@@ -17,6 +18,7 @@ private final class FakeSession: SignInSessioning {
         ranWith = values
         self.listener = listener
     }
+    func acceptHost(host: String) { accepted.append(host) }
     func cancel() { cancels += 1 }
 }
 
@@ -144,6 +146,47 @@ final class SignInModelTests: XCTestCase {
         XCTAssertEqual(browser.dismissals, 1)
     }
 
+    private let otherHost = HostConfirmView(typed: "chat.example.org", host: "id.example.net")
+
+    /// A run with a typed address that waits on another host.
+    private func asked() async -> SignInModel {
+        let model = model()
+        model.setValue("chat.example.org", for: "address")
+        model.submit()
+        service.sessions["browser"]?.listener?.onConfirmHost(confirm: otherHost)
+        await drain()
+        return model
+    }
+
+    func testAnotherHostIsNamedAndNothingIsAcceptedByItself() async {
+        let model = await asked()
+        XCTAssertEqual(model.phase, .confirming(otherHost))
+        XCTAssertTrue(model.isRunning)
+        XCTAssertEqual(service.sessions["browser"]?.accepted, [])
+        XCTAssertTrue(browser.presented.isEmpty)
+        service.sessions["browser"]?.listener?.onProgress(text: "late")
+        await drain()
+        XCTAssertEqual(model.phase, .confirming(otherHost))
+    }
+
+    func testContinueAcceptsTheNamedHostOnce() async {
+        let model = await asked()
+        model.acceptHost()
+        model.acceptHost()
+        XCTAssertEqual(service.sessions["browser"]?.accepted, ["id.example.net"])
+        XCTAssertEqual(model.phase, .running(progress: nil))
+    }
+
+    func testCancellingTheQuestionKeepsTheTypedAddress() async {
+        let model = await asked()
+        model.cancelRun()
+        model.acceptHost()
+        XCTAssertEqual(service.sessions["browser"]?.cancels, 1)
+        XCTAssertEqual(service.sessions["browser"]?.accepted, [])
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.values["address"], "chat.example.org")
+    }
+
     func testDisappearingMidRunCancels() async {
         let model = model()
         model.submit()
@@ -248,6 +291,7 @@ private final class FakeWebSession: WebSignInSessioning {
         ran = values
         self.listener = listener
     }
+    func acceptHost(host: String) {}
     func cancel() { cancels += 1 }
     func webSetup() -> WebViewSetup? { setup }
     func canRun() -> Bool { runnable }

@@ -332,6 +332,7 @@ async fn run(
         hash: crate::auth::tokens::sha256_hex(&bearer),
         bearer,
         unread: Default::default(),
+        call: None,
     });
     let checks = Checks::new(
         subject.clone(),

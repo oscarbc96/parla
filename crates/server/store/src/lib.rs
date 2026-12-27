@@ -102,6 +102,7 @@ mod public_links;
 mod push;
 mod reactions;
 mod refused;
+mod retention_records;
 mod sealed;
 mod search;
 mod seed;
@@ -191,7 +192,7 @@ pub use ws_delete::{
 };
 
 pub use admin::KIND_GUEST_EXPIRE;
-pub use auth_state::ThrottleLimits;
+pub use auth_state::{ThrottleHold, ThrottleLimits};
 pub use call_guests::{
     CreatedLink, GuestJoin, GuestLinks, GuestName, GuestNotice, GuestPolicy, GuestRow, KIND_WAIT,
     LINK_MAX_USES, LINK_TTL_US, LOCKOUT_US, LinkOptions, MAX_GUESTS_PER_CALL, MAX_LINKS_PER_CALL,

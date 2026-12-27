@@ -1045,16 +1045,19 @@ impl Stage {
             None => (None, None, None),
         };
         // As the app: the main window shows the pill, the call window the bar.
-        let call_pill = s.call.clone().filter(|_| !call_window).map(|m| {
+        // The browser app has no call window: its bar is in the conversation.
+        let bar_shown = call_window || s.call_in_conversation;
+        let call_pill = s.call.clone().filter(|_| !bar_shown).map(|m| {
             cx.new(|cx| {
                 let mut pill = components::CallPill::new(m, s.call_me.clone(), cx);
                 pill.set_open(s.call_open, cx);
                 pill
             })
         });
-        let call_bar = s.call.clone().filter(|_| call_window).map(|m| {
+        let call_bar = s.call.clone().filter(|_| bar_shown).map(|m| {
             cx.new(|cx| {
                 let mut bar = components::CallBar::new(m, cx);
+                bar.set_role_note(s.call_role.clone(), cx);
                 // The default keymap's mute binding, as `parla::call_window`
                 // reads it from the keymap.
                 if call_window {
@@ -1206,7 +1209,13 @@ impl Stage {
                 ts: root.clone(),
             };
             let ss = session.clone();
-            cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx))
+            let panel = cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx));
+            if s.images_inline {
+                panel.update(cx, |p, cx| {
+                    p.set_inline_images(settings::InlineImages::Always, cx)
+                });
+            }
+            panel
         });
         if opts.popout
             && let Some(panel) = thread.clone()
@@ -1792,6 +1801,10 @@ impl Render for Stage {
                 }
                 let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
+                let header_height = session.read(cx).state().conversations.get(open).map_or(
+                    components::header::TOTAL_HEIGHT,
+                    components::header::total_height,
+                );
                 // The app tells the pill its header row's width too.
                 let pane_w =
                     window.viewport_size().width - themes::metrics::LAYOUT_RAIL - sidebar_w;
@@ -1957,6 +1970,15 @@ impl Render for Stage {
                                 ],
                                 (None, None, None) => header
                                     .into_iter()
+                                    // As the browser app's shell places it.
+                                    .chain(call_bar.clone().map(|b| {
+                                        div()
+                                            .flex_none()
+                                            .px(themes::metrics::SPACE_5)
+                                            .py(themes::metrics::SPACE_3)
+                                            .child(b)
+                                            .into_any_element()
+                                    }))
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
                                     .chain(
                                         match files.clone().map(|f| f.into_any_element()).or_else(
@@ -1985,10 +2007,7 @@ impl Render for Stage {
                                     .chain(pins.clone().map(|p| {
                                         div()
                                             .absolute()
-                                            .top(
-                                                components::header::TOTAL_HEIGHT
-                                                    + themes::metrics::SPACE_2,
-                                            )
+                                            .top(header_height + themes::metrics::SPACE_2)
                                             .right(px(12.0))
                                             .child(p)
                                             .into_any_element()
@@ -2596,7 +2615,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
 /// pattern (a tile whose id starts with `pending:` has none yet).
 pub(crate) struct StageVideo {
     content: components::VideoStageContent,
-    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+    images: std::collections::HashMap<gpui::SharedString, components::VideoPicture>,
     /// Room under the stage besides the call bar (the pending row).
     bottom_room: gpui::Pixels,
 }
@@ -2625,7 +2644,7 @@ impl StageVideo {
                     bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
                 }
             }
-            if let Some(img) = components::frame_image(w, h, bgra) {
+            if let Some(img) = components::VideoPicture::bgra(w, h, bgra) {
                 images.insert(t.id.clone(), img);
             }
         }

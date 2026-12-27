@@ -1,16 +1,15 @@
 ---
 title: Android
-description: The Parla Android app at version 0.0.1, how to build it, what it does today and what is missing.
+description: The Parla Android app, how to build it, what it does today and what is missing.
 ---
 
-This page describes the Android app at **version 0.0.1**
-(`apps/android/version.txt`; see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+This page describes the Android app (see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
 Read the [status on the overview](/docs/mobile/) first: the app is an early
 foundation.
 
 ## Get it
 
-There is no Google Play listing, and the GitHub releases carry no APK, so you
+There is no Google Play listing, and no GitHub release carries an APK yet, so you
 build the app yourself from the
 [Parla repository](https://github.com/oscarbc96/parla).
 
@@ -53,9 +52,13 @@ stored in the app's private files. After signing in you choose which
 workspaces to add: tick the ones you want and confirm. A workspace that needs
 you to sign in again can be skipped, and Cancel takes you back to the sign-in
 form without adding anything more.
+If signing in again refreshed a workspace you already had, Home reopens it with
+the new sign-in, even if you leave without adding any. Drafts are kept.
 
-With a Parla server, the app does not yet name the sign-in page's host when it
-differs from the address you typed, as the desktop and web apps do.
+A Parla server can leave signing in to another host. Before the browser opens,
+the app then names that host next to the address you typed and waits for
+**Continue** or **Cancel**. Continue only if you trust it. Cancel opens nothing
+and keeps the address you typed.
 
 Each workspace you add then gets a setup screen: a progress bar and a list of
 steps, each marked as waiting, in progress or done. The other workspaces you
@@ -85,7 +88,7 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
   Spanish or Catalan) and light and dark mode.
 - The core starts with its data in the app's private files folder. The Welcome
   screen introduces Parla: a promise, three reasons (light on battery,
-  encrypted on the phone, every workspace in one inbox) and a Get started
+  your sign-in stays on the phone, every workspace in one inbox) and a Get started
   button. It scrolls only when the text does not fit.
 - The Choose where you chat screen lists the services: Slack and Parla Server
   are available, with chips for what each does, and the planned ones (Microsoft
@@ -113,9 +116,13 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
 
 ## Limits
 
+- Messages and drafts are kept in memory only: they are gone when the app closes, and the
+  next launch fetches the messages again. Your sign-in is protected by the Android
+  Keystore.
 - No attachments when sending, no calls and no notifications.
 - No plugins; see [Plugins](/docs/plugins/) for the desktop app.
 - No Google Play listing. A maintainer can upload a signed bundle to a Play track
   by dispatching the **Android release** workflow with the store option on an
   `android-v*` tag; the first release also needs the Play store listing and a
-  manual rollout.
+  manual rollout. Automatic betas are skipped until the signing and Play secrets
+  are set up.

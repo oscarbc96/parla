@@ -408,19 +408,20 @@ impl Shared {
         let percent = p.percent();
         FirstSyncView {
             title: fs::title(&l, &name),
-            body: fs::body(&l),
+            body: phone_body_text(&l),
             percent,
             percent_text: fs::percent_text(&l, percent),
             steps: p
                 .steps()
                 .into_iter()
+                // PAR-395: nothing is saved on the phone yet, so no store step.
+                // Restore it when the persistent store lands, with the deleted
+                // `mobile-first-sync-key` text and `phone_key_text`.
+                .filter(|(kind, _)| *kind != fs::SyncStepKind::Store)
                 .map(|(kind, state)| SyncStepView {
                     kind: step_kind(kind),
                     label: fs::step_label(&l, kind),
-                    detail: match kind {
-                        fs::SyncStepKind::Store if p.store_ready => phone_key_text(&l),
-                        _ => fs::step_detail(&l, kind, &p),
-                    },
+                    detail: fs::step_detail(&l, kind, &p),
                     state: step_state(state),
                     state_text: fs::state_text(&l, state),
                 })
@@ -444,8 +445,8 @@ impl Shared {
     }
 }
 
-/// Where the store's key is, on this phone (the core's line is the desktop's).
-fn phone_key_text(l: &i18n::Localizer) -> String {
+/// The line under the title: what the phone keeps, not the desktop's words.
+fn phone_body_text(l: &i18n::Localizer) -> String {
     let id = if cfg!(target_os = "ios") {
         "mobile-keystore-ios"
     } else {
@@ -453,7 +454,7 @@ fn phone_key_text(l: &i18n::Localizer) -> String {
     };
     let mut args = i18n::FluentArgs::new();
     args.set("keystore", l.format("mobile", id, None).into_owned());
-    l.format("mobile", "mobile-first-sync-key", Some(&args))
+    l.format("mobile", "mobile-first-sync-body", Some(&args))
         .into_owned()
 }
 

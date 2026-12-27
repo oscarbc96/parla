@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "a11y_dom"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "accesskit",
  "proptest",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "futures",
  "reqwest",
@@ -311,7 +311,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app_core"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "ai",
  "anyhow",
@@ -338,15 +338,6 @@ name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
-
-[[package]]
-name = "arc-swap"
-version = "1.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
-dependencies = [
- "rustversion",
-]
 
 [[package]]
 name = "arg_enum_proc_macro"
@@ -391,19 +382,6 @@ dependencies = [
 
 [[package]]
 name = "ashpd"
-version = "0.13.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
-dependencies = [
- "enumflags2",
- "futures-util",
- "getrandom 0.4.4",
- "serde",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "ashpd"
 version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
@@ -413,7 +391,7 @@ dependencies = [
  "getrandom 0.4.4",
  "serde",
  "serde_repr",
- "zbus 6.6.0",
+ "zbus",
 ]
 
 [[package]]
@@ -519,18 +497,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "async-broadcast"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "435a87a52755b8f27fcf321ac4f04b2802e337c8c4872923137471ec39c37532"
-dependencies = [
- "event-listener",
- "event-listener-strategy",
- "futures-core",
- "pin-project-lite",
-]
-
-[[package]]
 name = "async-channel"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -623,17 +589,6 @@ dependencies = [
  "event-listener",
  "futures-lite",
  "rustix",
-]
-
-[[package]]
-name = "async-recursion"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -1183,9 +1138,9 @@ dependencies = [
 
 [[package]]
 name = "calls"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
- "ashpd 0.14.3",
+ "ashpd",
  "block2 0.6.2",
  "bzip2",
  "chime_signal",
@@ -1391,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "chime_signal"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "prost",
  "prost-build",
@@ -1492,7 +1447,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "client_plugin_host"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "client_plugin_host",
  "client_plugin_view",
@@ -1526,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "client_plugin_view"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "serde_json",
 ]
@@ -1599,7 +1554,7 @@ dependencies = [
 
 [[package]]
 name = "components"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "client_plugin_view",
  "components",
@@ -2530,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -2633,7 +2588,7 @@ dependencies = [
 
 [[package]]
 name = "effects"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -2730,27 +2685,6 @@ name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
-
-[[package]]
-name = "enumflags2"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
-dependencies = [
- "enumflags2_derive",
- "serde",
-]
-
-[[package]]
-name = "enumflags2_derive"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "enumn"
@@ -2938,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "ffi"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "effects",
@@ -3826,12 +3760,10 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7a05a747520b5773fdb405b8b22aec17148831864905274dae850125d58783"
 dependencies = [
  "aho-corasick",
  "anyhow",
- "ashpd 0.13.13",
+ "ashpd",
  "async-channel",
  "data-url",
  "futures",
@@ -4953,7 +4885,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "fixed_decimal",
  "fluent-bundle",
@@ -5790,22 +5722,19 @@ dependencies = [
 
 [[package]]
 name = "ksni"
-version = "0.3.9"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a8d7f1e0780c380123b30566c46f273a42612eb54b607724ed99a6f7dedb332"
+checksum = "9099ded0b0743cfa2f5a3ac0794528a51f0f22fb340b74e0c1df2e33202c76e0"
 dependencies = [
- "arc-swap",
- "async-executor",
- "async-io",
- "async-lock",
  "crossbeam-queue",
  "futures-channel",
- "futures-lite",
  "futures-util",
  "pastey 0.2.3",
+ "rustc-hash 2.1.4",
  "serde",
  "task-local",
- "zbus 5.19.0",
+ "zbus",
+ "zruntime",
 ]
 
 [[package]]
@@ -6491,7 +6420,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -6531,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -6791,7 +6720,7 @@ dependencies = [
 
 [[package]]
 name = "native"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6857,7 +6786,7 @@ dependencies = [
 
 [[package]]
 name = "native_web"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -7000,7 +6929,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.6.0",
+ "zbus",
 ]
 
 [[package]]
@@ -7707,7 +7636,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ec8290d90d67eebc9b4cbd26536f222c52a4ef99c449ee4d462057e70af2fc8"
 dependencies = [
  "aes",
- "ashpd 0.14.3",
+ "ashpd",
  "async-fs",
  "async-io",
  "async-lock",
@@ -7727,7 +7656,7 @@ dependencies = [
  "serde_bytes",
  "sha2 0.11.3",
  "subtle",
- "zbus 6.6.0",
+ "zbus",
  "zeroize",
  "zgvariant",
 ]
@@ -8072,7 +8001,7 @@ dependencies = [
 
 [[package]]
 name = "parla"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "ai",
  "anyhow",
@@ -8145,20 +8074,20 @@ dependencies = [
  "windows 0.101.0",
  "wiremock",
  "write_confirm",
- "zbus 5.19.0",
+ "zbus",
  "zeroize",
 ]
 
 [[package]]
 name = "parla_client_plugin_api"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "wit-parser",
 ]
 
 [[package]]
 name = "parla_web"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "a11y_dom",
  "base64 0.23.1",
@@ -8645,7 +8574,7 @@ dependencies = [
 
 [[package]]
 name = "plugin_runtime"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "app_core",
  "client_plugin_host",
@@ -9481,7 +9410,7 @@ dependencies = [
 
 [[package]]
 name = "recon"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "clap",
  "redact",
@@ -9503,7 +9432,7 @@ checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redact"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "regex",
  "serde",
@@ -10334,7 +10263,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "dirs 7.0.0",
  "gpui-fast",
@@ -10353,7 +10282,7 @@ dependencies = [
 
 [[package]]
 name = "settings_window"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "ai",
  "app_core",
@@ -10430,7 +10359,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign_in"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -10444,7 +10373,7 @@ dependencies = [
 
 [[package]]
 name = "sign_in_api"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "gpui-fast",
  "i18n",
@@ -10575,7 +10504,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slack"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "chime_signal",
  "domain",
@@ -10607,7 +10536,7 @@ dependencies = [
 
 [[package]]
 name = "slack_api"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "backon",
  "bytes",
@@ -10632,7 +10561,7 @@ dependencies = [
 
 [[package]]
 name = "slack_auth"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "futures",
  "serde",
@@ -10652,7 +10581,7 @@ dependencies = [
 
 [[package]]
 name = "slack_markup"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "emojis",
@@ -10664,7 +10593,7 @@ dependencies = [
 
 [[package]]
 name = "slack_realtime"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "backon",
  "futures",
@@ -10683,7 +10612,7 @@ dependencies = [
 
 [[package]]
 name = "slack_recon"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "recon",
  "redact",
@@ -10694,7 +10623,7 @@ dependencies = [
 
 [[package]]
 name = "slack_redact"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "redact",
  "regex",
@@ -10852,7 +10781,7 @@ dependencies = [
 
 [[package]]
 name = "sounds"
-version = "0.0.32"
+version = "0.0.33"
 
 [[package]]
 name = "soup3"
@@ -10963,7 +10892,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -10977,7 +10906,7 @@ dependencies = [
 
 [[package]]
 name = "store_indexeddb"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -10995,7 +10924,7 @@ dependencies = [
 
 [[package]]
 name = "store_sqlite"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -11397,7 +11326,7 @@ dependencies = [
 
 [[package]]
 name = "theme_file"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "serde",
  "serde_json",
@@ -11406,7 +11335,7 @@ dependencies = [
 
 [[package]]
 name = "themes"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "anyhow",
  "gpui-base",
@@ -11899,7 +11828,7 @@ dependencies = [
 
 [[package]]
 name = "ui_testing"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "ai",
  "anyhow",
@@ -12337,7 +12266,7 @@ dependencies = [
 
 [[package]]
 name = "vaapi"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "libc",
  "libloading 0.8.9",
@@ -12905,7 +12834,7 @@ dependencies = [
 
 [[package]]
 name = "web_view"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -13894,7 +13823,7 @@ checksum = "d1890f4022759daae28ed4fe62859b1236caebfc61ede2f63ed4e695f3f6d936"
 
 [[package]]
 name = "write_confirm"
-version = "0.0.32"
+version = "0.0.33"
 dependencies = [
  "domain",
  "futures",
@@ -14101,44 +14030,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
-dependencies = [
- "async-broadcast",
- "async-executor",
- "async-io",
- "async-lock",
- "async-process",
- "async-recursion",
- "async-task",
- "async-trait",
- "blocking",
- "enumflags2",
- "event-listener",
- "futures-core",
- "futures-lite",
- "hex",
- "libc",
- "ordered-stream",
- "rustix",
- "serde",
- "serde_repr",
- "tracing",
- "uds_windows",
- "uuid",
- "windows-sys 0.61.2",
- "winnow 1.0.5",
- "zbus_macros 5.19.0",
- "zbus_names",
- "zvariant",
-]
-
-[[package]]
-name = "zbus"
-version = "6.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
+checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -14147,58 +14041,32 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix",
  "serde",
  "serde_repr",
- "socket2",
  "tokio",
  "tracing",
  "uds_windows",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "winnow 1.0.5",
- "zbus_macros 6.6.0",
+ "zbus_macros",
  "zbus_utils",
  "zcheapstr",
+ "zocket",
+ "zoter",
  "zruntime",
 ]
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
-dependencies = [
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "zbus_names",
- "zvariant",
- "zvariant_utils",
-]
-
-[[package]]
-name = "zbus_macros"
-version = "6.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6101224e3a5ff01f23f19510837e30aae926060869781b79f7b230203420c26"
+checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
  "zbus_utils",
-]
-
-[[package]]
-name = "zbus_names"
-version = "4.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
-dependencies = [
- "serde",
- "winnow 1.0.5",
- "zvariant",
 ]
 
 [[package]]
@@ -14390,17 +14258,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
-name = "zruntime"
-version = "0.2.4"
+name = "zocket"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac67096b97c00742108c4674db6bb6178adb78c4b66a506b0e4a7a9593aa5d9e"
+checksum = "17f93525a9098423fbb5e6106aec63a65c00ef72ead7e25b8c494b68ba6ce66c"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zoter"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+dependencies = [
+ "libc",
+ "tracing",
+ "zocket",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
 dependencies = [
  "futures-core",
  "futures-io",
- "rustix",
- "socket2",
+ "libc",
  "tracing",
  "windows-sys 0.61.2",
+ "zocket",
 ]
 
 [[package]]
@@ -14425,45 +14314,4 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
-]
-
-[[package]]
-name = "zvariant"
-version = "5.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
-dependencies = [
- "endi",
- "enumflags2",
- "serde",
- "winnow 1.0.5",
- "zcheapstr",
- "zvariant_derive",
- "zvariant_utils",
-]
-
-[[package]]
-name = "zvariant_derive"
-version = "5.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef2672456ba1cb54b5eaec136e63135b3c7495fb938e53b28a62e633496d486d"
-dependencies = [
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "zvariant_utils",
-]
-
-[[package]]
-name = "zvariant_utils"
-version = "4.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde",
- "syn 3.0.10",
- "winnow 1.0.5",
 ]
