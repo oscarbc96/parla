@@ -1590,13 +1590,15 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
 fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Workspaces>) {
     let caps = domain::Capabilities {
         conversation_lookup: true,
+        files: true,
         ..Default::default()
     };
     let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
     p.add_conversation(conv("C1", "general"));
     p.add_member(member("u1", "Me"));
     p.hold(Op::Conversation);
-    let e = env_with(cx, "{}", vec![p]);
+    let settings = r#"{"composer":{"external_editor":"zed --wait"}}"#;
+    let e = env_with(cx, settings, vec![p]);
     let ws = e.providers[0].workspace().clone();
     futures::executor::block_on(e.sqlite.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
     futures::executor::block_on(e.sqlite.apply(
@@ -1643,6 +1645,22 @@ async fn a_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppC
     let (e, w) = gone_channel_under_check(cx);
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws.clone(), cid("C2"));
+
+    open_popout(cx, &target);
+    e.providers[0].release();
+    settle(cx);
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")));
+    });
+}
+
+#[gpui::test]
+async fn a_thread_popout_opened_by_hand_keeps_the_channel_under_check(cx: &mut TestAppContext) {
+    let (e, w) = gone_channel_under_check(cx);
+    let ws = e.providers[0].workspace().clone();
+    let root = domain::MessageTs("1.000000".into());
+    let target = PopOutTarget::thread(ws.clone(), cid("C2"), root);
 
     open_popout(cx, &target);
     e.providers[0].release();
@@ -1843,4 +1861,98 @@ async fn a_popout_with_staged_files_keeps_the_channel(cx: &mut TestAppContext) {
         })
         .unwrap();
     assert_eq!(staged, 1);
+}
+
+fn with_composer<R>(
+    cx: &mut TestAppContext,
+    handle: Popout,
+    f: impl FnOnce(
+        &mut components::Composer<parla::session::WorkspaceSession>,
+        &mut gpui::Window,
+        &mut gpui::Context<components::Composer<parla::session::WorkspaceSession>>,
+    ) -> R,
+) -> R {
+    cx.update(|cx| {
+        handle.update(cx, |v, window, cx| {
+            composer_of(v, cx).update(cx, |c, cx| f(c, window, cx))
+        })
+    })
+    .unwrap()
+}
+
+#[gpui::test]
+async fn a_popout_with_an_open_external_editor_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        cx.executor().allow_parking();
+        let host = components::external_editor::EditorHost {
+            // An editor that stays open past the test.
+            spawn: Arc::new(|_: &[String], _: &std::path::Path| {
+                let wait: components::external_editor::Waiter =
+                    Box::new(|| std::thread::sleep(std::time::Duration::from_secs(600)));
+                Ok(wait)
+            }),
+            open: None,
+            var: Arc::new(|_| None),
+            dir: e.data.join("editor"),
+        };
+        cx.update(|cx| cx.set_global(host));
+        with_composer(cx, h, |c, _, cx| c.open_in_editor(cx));
+        assert!(with_composer(cx, h, |c, _, _| c.external_editing()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c.external_editing()));
+}
+
+#[gpui::test]
+async fn a_popout_with_a_long_paste_waiting_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, _, h| {
+        with_composer(cx, h, |c, window, cx| {
+            c.offer_snippet("line\n".repeat(200), window, cx)
+        });
+    });
+    assert_eq!(
+        with_composer(cx, handle, |c, _, _| c.snippet_offer_lines()),
+        Some(200)
+    );
+}
+
+/// A recorder that records nothing.
+struct SilentClips;
+
+impl components::clip_recorder::ClipCapture for SilentClips {
+    fn stop(&mut self) {}
+    fn cancel(&mut self) {}
+}
+
+impl components::clip_recorder::ClipBackend for SilentClips {
+    fn kinds(&self) -> &[components::clip_recorder::RecordKind] {
+        &[components::clip_recorder::RecordKind::Audio]
+    }
+    fn device_name(&self, _: &gpui::App) -> Option<String> {
+        None
+    }
+    fn start(
+        &self,
+        _: components::clip_recorder::ClipRequest,
+        _: components::clip_recorder::RecorderEvents,
+        _: &gpui::App,
+    ) -> Box<dyn components::clip_recorder::ClipCapture> {
+        Box::new(SilentClips)
+    }
+}
+
+#[gpui::test]
+async fn a_popout_recording_a_clip_keeps_the_channel(cx: &mut TestAppContext) {
+    let (handle, _w) = assert_popout_with_work_stays(cx, false, |cx, e, h| {
+        let backend = components::clip_recorder::ClipRecorderBackend(std::rc::Rc::new(SilentClips));
+        cx.update(|cx| cx.set_global(backend));
+        let uploads = e.data.join("uploads");
+        with_composer(cx, h, |c, _, cx| {
+            c.set_upload_dir(uploads);
+            c.open_recorder(cx);
+        });
+        assert!(with_composer(cx, h, |c, _, _| c.recorder_state().is_open()));
+    });
+    assert!(with_composer(cx, handle, |c, _, _| c
+        .recorder_state()
+        .is_open()));
 }
