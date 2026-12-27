@@ -20,6 +20,7 @@ use super::files;
 use super::kept;
 use super::mentions;
 use super::ops::{self, Tx, i, u};
+use super::retention_records::count_removed;
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, Perms};
 
@@ -1118,9 +1119,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
         }
         left = left.saturating_sub(old.len());
         let mut roots = std::collections::BTreeSet::new();
-        for (ts, root, _deleted, replies) in &old {
+        let mut files = 0;
+        for (ts, root, _, replies) in &old {
             let ts = u(*ts);
-            files::drop_message_files(tx.conn, &conv, ts)?;
+            files += files::drop_message_files(tx.conn, &conv, ts)?;
             kept::on_message_deleting(tx, &ws, &conv, ts, false)?;
             ops::purge_side_rows(tx.conn, &conv, ts)?;
             let newer_replies: bool = *replies > 0
@@ -1163,6 +1165,10 @@ pub(crate) fn purge_retention(tx: &mut Tx, budget: usize) -> Result<usize> {
                 params![conv, root],
             )?;
         }
+        // A message its author deleted had nothing left to remove.
+        let messages = old.iter().filter(|(_, _, deleted, _)| !deleted).count();
+        count_removed(tx, &ws, &conv, "messages", messages)?;
+        count_removed(tx, &ws, &ws, "files", files)?;
         let members = ops::conversation_audience(tx.conn, &conv)?;
         mentions::recount_all(tx, &ws, &conv, 0, &members)?;
         let audience = if kind == "channel" {

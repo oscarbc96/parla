@@ -6,6 +6,8 @@ use std::sync::{Arc, RwLock};
 use gpui::{App, Global, Hsla, SharedString};
 
 use crate::parla_tokens::ParlaTokens;
+use crate::syntax::Syntax;
+use crate::typography::Typography;
 
 /// Whether a theme is light or dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +91,7 @@ pub struct ParlaOverrides {
     pub text_subtle: Option<Hsla>,
     pub mention_text: Option<Hsla>,
     pub accent_soft_text: Option<Hsla>,
+    pub(crate) on_success: Option<Hsla>,
     pub border_subtle: Option<Hsla>,
     pub success_soft: Option<Hsla>,
     pub warning_soft: Option<Hsla>,
@@ -118,12 +121,30 @@ pub struct ParlaOverrides {
     pub code_comment: Option<Hsla>,
     pub code_number: Option<Hsla>,
     pub code_type: Option<Hsla>,
+    /// The `syntax` block, styles included.
+    pub syntax: Syntax,
     pub logo_background: Option<Hsla>,
     pub logo_bubble: Option<Hsla>,
     pub logo_rim: Option<Hsla>,
     pub logo_accent_1: Option<Hsla>,
     pub logo_accent_2: Option<Hsla>,
     pub logo_accent_3: Option<Hsla>,
+    pub(crate) accents: Accents,
+    pub(crate) avatar_saturation: Option<f32>,
+    pub(crate) avatar_lightness: Option<f32>,
+}
+
+/// The `accents.*` keys of a theme file; `None` keeps Parla's value.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Accents {
+    pub(crate) ember: Option<Hsla>,
+    pub(crate) amber: Option<Hsla>,
+    pub(crate) coral: Option<Hsla>,
+    pub(crate) ink: Option<Hsla>,
+    pub(crate) on_light: Option<Hsla>,
+    pub(crate) on_dark: Option<Hsla>,
+    pub(crate) wash: Option<f32>,
+    pub(crate) tint: Option<f32>,
 }
 
 /// Where a theme comes from: the built-in brand pair, the built-in high
@@ -146,6 +167,7 @@ pub struct Theme {
     /// Chat tokens resolved once when the theme is built.
     tokens: ParlaTokens,
     parla: ParlaOverrides,
+    typography: Typography,
 }
 
 impl Theme {
@@ -165,6 +187,7 @@ impl Theme {
             status,
             tokens,
             parla,
+            typography: Typography::default(),
         }
     }
 
@@ -176,6 +199,16 @@ impl Theme {
     pub(crate) fn with_kind(mut self, kind: ThemeKind) -> Self {
         self.kind = kind;
         self
+    }
+
+    pub(crate) fn with_typography(mut self, typography: Typography) -> Self {
+        self.typography = typography;
+        self
+    }
+
+    /// The fonts, text sizes, weights and line heights the theme file sets.
+    pub fn typography(&self) -> &Typography {
+        &self.typography
     }
 
     /// Interface colours.

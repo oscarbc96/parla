@@ -237,7 +237,7 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                             .border_color(tokens.code_border)
                             .bg(colors.editor_background)
                             .font_family(crate::live_settings::code_font(cx))
-                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_size(metrics::font_size_xs())
                             .text_color(colors.text)
                             .child(command.clone()),
                     )
@@ -351,14 +351,14 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                         .gap(metrics::SPACE_1)
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::font_size_sm())
+                                .font_weight(metrics::font_weight_semibold())
                                 .text_color(colors.text)
                                 .child(title.into_owned()),
                         )
                         .child(
                             div()
-                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_size(metrics::font_size_xs())
                                 .text_color(colors.text_muted)
                                 .child(body.into_owned()),
                         )

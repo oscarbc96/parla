@@ -127,7 +127,8 @@ El tema, l'accent, la densitat, el moviment, la font, la tecla d'enviament i els
 barra lateral s'apliquen a l'instant. La vista prèvia a la pàgina
 mostra una finestra petita amb el tema, l'accent i la densitat actuals.
 **Restableix els valors predeterminats**, al peu de la pàgina, torna cada
-paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
+paràmetre d'Aparença al seu valor predeterminat, i treu de `settings.json` els teus
+paràmetres de font i de mida del text, perquè s'apliquin els del tema. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
 
 ### Icona de l'app
@@ -175,6 +176,35 @@ copia a `themes/` el fitxer de tema que triïs i el carrega. Les targetes diuen
 **Integrat** o **Teu**. Tria'ls a Paràmetres, Aparença, o defineix `theme.light`
 i `theme.dark` a `settings.json` amb el `name` del tema.
 
+Un fitxer de tema també pot definir els accents. Aquestes claus van a `style`,
+al costat de les claus de color:
+
+| Clau               | Valor                                                           |
+| ------------------ | --------------------------------------------------------------- |
+| `accents.ember`    | Color de l'accent Ember                                         |
+| `accents.amber`    | Color de l'accent Amber                                         |
+| `accents.coral`    | Color de l'accent Coral                                         |
+| `accents.ink`      | Color de l'accent Ink                                           |
+| `accents.on_light` | Primer color de text sobre un accent (blanc per defecte)        |
+| `accents.on_dark`  | Segon color de text sobre un accent (gairebé negre per defecte) |
+| `accents.wash`     | Intensitat del fons suau de l'accent, de 0 a 1                  |
+| `accents.tint`     | Intensitat de l'accent en una fila seleccionada, de 0 a 1       |
+
+Dins de l'objecte `parla`, `avatar_saturation` i `avatar_lightness` (de 0 a 1)
+defineixen el color dels avatars amb inicials; el to continua sortint del nom.
+
+El text sobre un farciment d'accent sempre es llegeix a 4,5:1 o més: Parla fa
+servir el color de text dels dos que es llegeixi millor, o negre o blanc si cap
+no n'hi ha prou. On el text del mateix tema es llegeix a 4,5:1, `accents.wash` i
+`accents.tint` es redueixen fins que hi continuï sent així a sobre. On ja es
+llegeix pitjor, mai no superen les intensitats de Parla. Cap dels dos no baixa de
+0,05, perquè es vegi la fila seleccionada, tret que això en fes il·legible el
+text: llavors mana la llegibilitat. Si les teves claus d'accent fan
+il·legible el text d'accent sobre el verd d'èxit (botons per unir-se, marques de
+fet), aquests fan servir negre o blanc; amb `parla.on_success` tries tu aquest
+color. El contrast dels colors d'avatar no es comprova. Una clau que no posis manté el valor de Parla. L'editor de temes no
+mostra aquestes claus i les conserva quan en desa una còpia.
+
 Mentre un panell carrega (l'historial, les respostes d'un fil, els fitxers),
 mostra files de marcador quietes en el color `parla.bg_skeleton` del tema. Un tema
 sense aquesta clau fa servir el seu color de vora fort. Els marcadors no
@@ -184,6 +214,28 @@ La nansa de la barra de desplaçament d'un missatge llarg a l'editor és
 arrodonida i fa servir els colors `scrollbar.thumb.background` i
 `scrollbar.thumb.hover_background` del tema.
 
+Els colors del codi surten del bloc `syntax`. Les classes són `keyword`,
+`string`, `function`, `comment`, `number`, `type`, `variable`, `property`,
+`operator`, `punctuation`, `constant`, `tag` i `attribute`. Cadascuna admet un
+`color`, un `font_style` (`normal`, `italic` o `oblique`) i un `font_weight`
+(de 100 a 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+Una classe que no defineixis es dibuixa en el color del text, amb una
+excepció: una constant, propietat o atribut que Parla ja dibuixava com a tipus,
+funció o cadena es continua dibuixant com aquesta classe (el seu color, estil i
+gruix de lletra) en tot allò que no defineixis. Els comentaris van en cursiva tret
+que defineixis `font_style`, excepte al redactor de missatges, on van rectes si
+no el defineixes. El ressaltat de codi és senzill, així que no troba
+totes les paraules de cada classe.
+
 Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 `buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold i Bold) i JetBrains Mono (Regular, Medium i Bold) venen amb Parla, així que les fonts
@@ -191,6 +243,58 @@ d'interfície i de codi predeterminades es veuen igual en un equip que no les t�
 instal·lades. Un navegador no té fonts del sistema, així que quan la família de
 fonts que has triat no hi és disponible, l'app de navegador fa servir una font
 incorporada: JetBrains Mono per a una font de codi, Inter per a la resta.
+
+#### Fonts, mides i interlineat
+
+Un tema també pot ajustar el text, amb aquestes claus a `style`, al costat dels colors:
+
+```json
+"style": {
+  "font.family.ui": "IBM Plex Sans",
+  "font.family.mono": "IBM Plex Mono",
+  "font.size.md": 15,
+  "font.weight.bold": 800,
+  "line-height.message": 1.7
+}
+```
+
+| Clau                                                                                                                                         | Valor                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `font.family.ui`, `font.family.mono`                                                                                                         | El nom d’una família de fonts                                                       |
+| `font.size.3xs`, `2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `5xl`, `6xl`, `title`, `wordmark`, `display`, `detail`, `heading` | Un nombre de píxels, dins l'interval del seu pas (a sota). `md` és la mida del text |
+| `font.weight.regular`, `medium`, `semibold`, `bold`                                                                                          | Un nombre de 100 a 900                                                              |
+| `line-height.body`, `message`, `code`, `display`, `heading`, `tight`                                                                         | Un múltiple de la mida de la font, de 0.8 a 3                                       |
+
+Cada mida té el seu valor predeterminat i el seu interval, en píxels:
+
+| Pas       | Predeterminat | Interval | Pas        | Predeterminat | Interval |
+| --------- | ------------- | -------- | ---------- | ------------- | -------- |
+| `3xs`     | 10            | 8 a 15   | `2xl`      | 20            | 15 a 30  |
+| `2xs`     | 11            | 8 a 17   | `3xl`      | 24            | 18 a 36  |
+| `xs`      | 12            | 9 a 18   | `title`    | 28            | 21 a 42  |
+| `sm`      | 13            | 10 a 20  | `wordmark` | 30            | 23 a 45  |
+| `md`      | 14            | 10 a 24  | `4xl`      | 32            | 24 a 48  |
+| `detail`  | 14            | 11 a 21  | `display`  | 40            | 30 a 60  |
+| `lg`      | 15            | 11 a 23  | `5xl`      | 44            | 33 a 66  |
+| `xl`      | 17            | 13 a 26  | `6xl`      | 72            | 54 a 108 |
+| `heading` | 18            | 14 a 27  |            |               |          |
+
+`detail` són els blocs de codi dels missatges, la icona d'estat al costat del
+nom de l'autor i els detalls petits dels perfils, els recordatoris i la
+gravadora de veu; `heading` són les capçaleres dins d'un missatge. Una fila
+creix quan les línies que dibuixa necessiten més espai que l'alçada habitual;
+les files que no fixen un interlineat ignoren `line-height.body`. Les etiquetes
+i les insígnies petites creixen en proporció al seu text. Una lletra que
+no està instal·lada se substitueix per una del sistema.
+A macOS, els botons de la finestra continuen centrats en l'alçada predeterminada de la capçalera.
+
+Totes les claus són opcionals. Un valor de tipus incorrecte o fora de rang s'ignora.
+El teu paràmetre guanya al tema: quan `settings.json` té `ui_font_family`,
+`buffer_font_family` o `ui_font_size`, no s'usa `font.family.ui`,
+`font.family.mono` ni `font.size.md` del tema, respectivament. Les llistes de
+fonts i la mida del text d'Aparença mostren el teu paràmetre, o el valor
+predeterminat si no en tens cap, encara que un tema en posi un altre. L'editor
+de temes conserva aquestes claus quan desa una còpia.
 
 ### Editor de temes
 
@@ -204,7 +308,8 @@ Un camp que no és un color hexadecimal es marca en vermell i no s'aplica.
 **Previsualització** dibuixa una finestra petita amb els colors nous; **JSON**
 mostra el fitxer que escriu Desa, amb els teus canvis ressaltats.
 
-**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color, i
+**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color (una classe de `syntax` posterior a `type` sense
+definir s'omet, perquè segueixi el color del text), i
 el fa el teu tema per a aquella aparença. Un tema integrat es desa com una còpia
 anomenada `<nom> (personalitzat)`; una còpia que ja has desat s'actualitza.
 **Restableix** descarta els canvis sense desar. La fletxa de dalt torna a
@@ -228,18 +333,18 @@ i com funcionen els nivells per conversa.
 
 ## Trucades
 
-| Control                               | Què fa                                                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                                                |
-| To de trucada                         | Mosaics Campaneta, Marimba, Pols o Carilló, o silenci amb només un avís; el botó de reproduir l'escolta |
-| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                         |
-| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                       |
-| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                        |
-| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                 |
-| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                              |
-| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                             |
-| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                               |
-| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                           |
+| Control                               | Què fa                                                                                                                                                                                                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| So per a trucades de missatge directe | Sona quan algú inicia una trucada amb tu                                                                                                                                                                                                       |
+| To de trucada                         | Mosaics Campaneta, Marimba, Pols o Carilló, o silenci amb només un avís; el botó de reproduir l'escolta. L'escolta i les trucades entrants sonen per l'altaveu seleccionat, o per la sortida del sistema si no n'hi ha cap o està desconnectat |
+| Uneix-te amb                          | Àudio de Parla, finestra de Parla, navegador o l'app del servei                                                                                                                                                                                |
+| Silencia el micròfon en unir-te       | S'uneix silenciat                                                                                                                                                                                                                              |
+| Micròfon i Altaveu                    | Dispositius d'àudio per a l'àudio de Parla, o el valor predeterminat del sistema                                                                                                                                                               |
+| So de prova                           | Reprodueix un cop el to triat per l'altaveu seleccionat                                                                                                                                                                                        |
+| Prova el micròfon                     | Mostra el nivell d'entrada del micròfon mentre està actiu; no es grava res                                                                                                                                                                     |
+| Càmera                                | La càmera que envien les trucades de Parla, o la predeterminada del sistema                                                                                                                                                                    |
+| Previsualització de la càmera         | Mostra la càmera a la pàgina fins que l'atures o en surts                                                                                                                                                                                      |
+| Fer servir OpenH264 per al vídeo      | Només Linux: descarrega el còdec de Cisco; desactivat, vídeo només amb VA-API                                                                                                                                                                  |
 
 L'àudio de Parla s'uneix sense una finestra extra. Si no pot connectar, Parla prova
 la finestra de trucada a macOS, després el navegador i després l'app del servei.
@@ -267,8 +372,9 @@ espai és oberta, i **No obert** mentre un funciona sense la seva memòria cau.
 | Exporta els diagnòstics             | Desa els mateixos registres i temps ocults que Avançat, per llegir-los abans de compartir-los                                                                                                              |
 
 **Esborra...** a la zona de perill obre **Vols eliminar totes les dades locals?**:
-treu els teus espais de treball, inicis de sessió, claus i connectors, i la teva
-configuració, dreceres i temes només si marques aquesta fila. **Elimina i surt**
+treu els teus espais de treball, inicis de sessió, claus, l'índex de cerca d'IA
+i connectors, i la teva configuració, dreceres i temes només si marques aquesta
+fila. **Elimina i surt**
 tanca després Parla (consulta [Desinstal·lar](/ca/docs/uninstall/)).
 La zona es delimita en el color de perill i cada acció destructiva pregunta en un
 diàleg propi el botó de perill del qual cal triar; Cancel·la té el focus primer.
@@ -527,6 +633,15 @@ Cada crida es registra en local amb l'eina, el client, l'espai, el destí, el
 resultat, la decisió i la durada. El registre està xifrat amb les teves altres dades
 locals i no surt mai del teu dispositiu. El text dels missatges només es registra
 si actives `log.include_content`.
+
+El teu sistema operatiu bloqueja la majoria de les connexions d'altres comptes
+d'usuari abans que Parla les vegi, i aquestes no deixen cap entrada. Si tot i així
+una arriba a Parla, per exemple d'un procés amb permisos d'administrador, o Parla no
+pot saber de quin compte ve, Parla la rebutja. Mentre MCP està activat, aquest
+rebuig es registra com un `connect` denegat del client `unknown`, amb l'ID del
+procés si el sistema el dona i res del que ha enviat l'altra part. Els rebutjos
+repetits afegeixen com a màxim una entrada per minut, i com a màxim 1000 fins que
+Parla es reinicia.
 
 Obre **Activitat de l'agent** des de la pàgina Integracions d'IA externes o la paleta d'ordres. Pots filtrar-lo per espai (també un que no està en marxa), eina o només
 escriptures, i buidar-lo allà. Les entrades anteriors a `audit_retention_days` (90

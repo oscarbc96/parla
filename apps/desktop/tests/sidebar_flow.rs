@@ -174,7 +174,7 @@ async fn sign_in_then_bootstrap_fills_sidebar_and_opens_first_conversation(
     session.update(cx, |s, cx| s.open(first.clone(), cx));
     cx.run_until_parked();
     view.read_with(cx, |v, cx| {
-        assert_eq!(v.shown_conversation(), Some(&first));
+        assert_eq!(v.shown_conversation(cx), Some(&first));
         assert!(v.error_banner(cx).is_none());
     });
 }

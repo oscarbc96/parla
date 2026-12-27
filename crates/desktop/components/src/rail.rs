@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use domain::{AccountInfo, ImageRef, Session, WorkspaceState};
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     actions, div, prelude::FluentBuilder as _, px, rgb,
 };
@@ -470,15 +470,15 @@ fn workspace_entry(
                 .absolute()
                 .left(px(6.0))
                 .bottom(px(-2.0))
-                .size(px(14.0))
+                .size(themes::metrics::scaled_box(px(14.0), themes::FontSize::Xs3))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
                 .bg(status.warning)
                 .text_color(parla_tokens(cx.theme()).warning_text)
-                .text_size(themes::metrics::FONT_SIZE_3XS)
-                .font_weight(FontWeight::BOLD)
+                .text_size(themes::metrics::font_size_3xs())
+                .font_weight(themes::metrics::font_weight_bold())
                 .child("!"),
         );
     }

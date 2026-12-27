@@ -296,6 +296,20 @@ mise run build</code></pre>
         )
       }
 
+      <section id="mobile" class={`${card} flex flex-col gap-3`} aria-labelledby="mobile-title">
+        <h2 id="mobile-title" class="parla-h3">{t.mobileTitle}</h2>
+        <p class="text-sm text-parla-muted">{t.mobileText}</p>
+        <a class={`${link} w-fit text-sm`} href={localePath(locale, "/docs/mobile/")}>{t.mobileLink}</a>
+      </section>
+
+      <section id="server-web" class={`${card} flex flex-col gap-3`} aria-labelledby="server-web-title">
+        <h2 id="server-web-title" class="parla-h3">{t.serverWebTitle}</h2>
+        <p class="text-sm text-parla-muted">{t.serverText}</p>
+        <a class={`${link} w-fit text-sm`} href={`${repoUrl}/releases?q=server-v&expanded=true`}>{t.serverLink}</a>
+        <p class="text-sm text-parla-muted">{t.webText}</p>
+        <a class={`${link} w-fit text-sm`} href={`${repoUrl}/releases?q=web-v&expanded=true`}>{t.webLink}</a>
+      </section>
+
       <section class={`${card} flex flex-col gap-3`} aria-labelledby="beta-title">
         <div class="flex flex-wrap items-center gap-2.5">
           <h2 id="beta-title" class="parla-h3">{t.betaTitle}</h2>

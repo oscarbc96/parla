@@ -695,8 +695,8 @@ impl GifPicker {
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
                     .rounded(metrics::RADIUS_MD)
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_xs())
+                    .font_weight(metrics::font_weight_medium())
                     .text_color(if active {
                         colors.text
                     } else {
@@ -801,13 +801,13 @@ impl GifPicker {
             .bg(colors.surface_background)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(l, "gif-setup-title", title = title.to_string()).into_owned()),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(
                         t!(
@@ -821,7 +821,7 @@ impl GifPicker {
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "gif-setup-no-key").into_owned()),
             );
@@ -830,7 +830,7 @@ impl GifPicker {
                 div()
                     .id("gif-setup-key-url")
                     .debug_selector(|| "gif-setup-key-url".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_accent)
                     .cursor_pointer()
                     .child(t!(l, "gif-setup-get-key").into_owned())
@@ -840,8 +840,8 @@ impl GifPicker {
         card = card
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(metrics::font_size_xs())
+                    .font_weight(metrics::font_weight_medium())
                     .child(t!(l, "gif-setup-key").into_owned()),
             )
             .child(
@@ -858,7 +858,7 @@ impl GifPicker {
             card = card.child(
                 div()
                     .debug_selector(|| "gif-setup-error".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(theme.status().error)
                     .child(text),
             );
@@ -931,25 +931,25 @@ impl GifPicker {
             .bg(colors.surface_background)
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_size(metrics::font_size_sm())
+                    .font_weight(metrics::font_weight_semibold())
                     .child(t!(l, "gif-install-title", title = title.to_string()).into_owned()),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(colors.text_muted)
                     .child(description),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "gif-install-hosts", hosts = hosts).into_owned()),
             )
             .child(
                 div()
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "gif-install-verified").into_owned()),
             );
@@ -961,7 +961,7 @@ impl GifPicker {
             card = card.child(
                 div()
                     .debug_selector(|| "gif-install-error".into())
-                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_size(metrics::font_size_xs())
                     .text_color(theme.status().error)
                     .child(text),
             );
@@ -1008,7 +1008,7 @@ impl GifPicker {
         .children(self.folder_error.as_ref().map(|_| {
             div()
                 .debug_selector(|| "gif-folder-error".into())
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(theme.status().error)
                 .child(t!(l, "gif-folder-failed").into_owned())
         }))
@@ -1038,7 +1038,7 @@ impl GifPicker {
             .debug_selector(|| "gif-unavailable".into())
             .flex_1()
             .min_h_0()
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(colors.text_muted)
             .child(t!(l, "gif-unavailable").into_owned())
             .into_any_element()
@@ -1215,7 +1215,7 @@ impl Render for GifPicker {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_size(metrics::font_size_xs())
                         .text_color(colors.text_muted)
                         .children(selected),
                 )
@@ -1223,7 +1223,7 @@ impl Render for GifPicker {
                     div()
                         .debug_selector(|| "gif-hint".into())
                         .flex_none()
-                        .text_size(metrics::FONT_SIZE_2XS)
+                        .text_size(metrics::font_size_2xs())
                         .text_color(tokens.text_subtle)
                         .child(if tab.id.as_ref() == super::folder::MY_GIFS {
                             t!(l, "gif-folder-keys").into_owned()
@@ -1254,7 +1254,7 @@ impl Render for GifPicker {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_2)
-                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_size(metrics::font_size_2xs())
                     .text_color(tokens.text_subtle)
                     .child(
                         crate::icon::Icon::new(crate::icon::IconName::Shield)

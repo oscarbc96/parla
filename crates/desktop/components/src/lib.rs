@@ -18,6 +18,7 @@ mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod call_pill;
 pub mod canvas_view;
 pub mod caret;
 pub mod caret_bar;
@@ -104,6 +105,7 @@ pub mod ring_banner;
 pub mod saved_view;
 pub mod scheduled_view;
 pub mod search_panel;
+mod search_pills;
 pub mod send_later;
 pub mod settings_controls;
 pub mod share_picker;
@@ -147,9 +149,9 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPending,
-    CallPerson, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DevicePanel, DeviceRow,
-    GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
+    CallPerson, CallRoleNote, CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView,
+    DevicePanel, DeviceRow, GuestLinkControl, GuestLinkNote, MediaState, MuteControl, VideoButton,
+    VideoButtons, VideoControl, VideoControls, VideoSide, call_bar_layout, call_pending_room,
     call_reaction_glyph, call_title, call_title_strip, elapsed_label, guest_link_failure_color,
     pending_label, pending_people,
 };
@@ -157,6 +159,9 @@ pub use call_card::{CallAction, CallNode, LiveCallHere, call_node};
 pub use call_mini::{
     CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
     call_window_tools, call_window_wide,
+};
+pub use call_pill::{
+    CALL_PILL_PLACE, CallPill, CallPillEvent, CallPillPlace, header_call_pill, set_header_call_pill,
 };
 pub use canvas_view::{
     CanvasDone, CanvasError, CanvasIdDone, CanvasLoad, CanvasSource, CanvasView,

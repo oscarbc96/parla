@@ -211,6 +211,9 @@ final class FakeWorkspaceSession: SessionProtocol, @unchecked Sendable {
         return lock.withLock { threadScript[n] }
             ?? ParlaKit.ThreadView(root: nil, top: .none, items: [], scrollTo: nil, title: "Thread", refreshAt: nil, live: true)
     }
+    /// What `header` answers.
+    var headerValue: ConversationHeader?
+    func header(conversation: String) -> ConversationHeader? { lock.withLock { headerValue } }
     func loadOlder(conversation: String) { lock.withLock { recordedCalls.append("older \(conversation)") } }
     func retryHistory(conversation: String) { lock.withLock { recordedCalls.append("retry \(conversation)") } }
     func timeline(request: TimelineRequest) -> ParlaKit.TimelineView {
@@ -759,6 +762,16 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(SessionEnvironment.pick(entries, keys: ["p/3"]))
         XCTAssertNil(SessionEnvironment.pick(entries, keys: ["p/9"]))
         XCTAssertNil(SessionEnvironment.pick(entries, keys: []))
+    }
+
+    /// I-01: launch opens the core's `launch_key` workspace, not the first ready one.
+    func testLaunchOpensTheWorkspaceTheCoreNames() {
+        let entries = [entry("p/1", .ready), entry("p/2", .ready), entry("p/3", .expired)]
+        XCTAssertEqual(SessionEnvironment.launch(entries, key: "p/2")?.key, "p/2")
+        // An expired one opens too: its screen offers to sign in again.
+        XCTAssertEqual(SessionEnvironment.launch(entries, key: "p/3")?.key, "p/3")
+        XCTAssertNil(SessionEnvironment.launch(entries, key: "p/9"))
+        XCTAssertNil(SessionEnvironment.launch(entries, key: nil))
     }
 
     func testSessionsThatLeaveTheRouteStackEnd() {

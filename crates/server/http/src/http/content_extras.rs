@@ -10,7 +10,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post, put};
-use parla_server_ext::{HookContext, MessageChange};
+use parla_server_ext::{Actor, HookContext, MessageChange, NewAction, Outcome};
 use protocol::{ErrorCode, File, Message, PostMessage};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -289,8 +289,8 @@ pub async fn public_file(
     );
     take(&st, &org.org_id, "public_file", &addr, 120, 10.0)?;
     let t = token.clone();
-    let blob: Option<FileBlob> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
-    let Some(blob) = blob else {
+    let found: Option<(String, FileBlob)> = st.read(&org, move |s| sql(s).public_blob(&t)).await?;
+    let Some((ws, blob)) = found else {
         return Err(ApiError::not_found("file"));
     };
     let blobs = st.read(&org, |s| files_of(s)?.blobs()).await?;
@@ -341,7 +341,22 @@ pub async fn public_file(
             return Ok(r);
         }
     };
-    let read = blobs.get(&blob.sha256, range).await.map_err(blob_err)?;
+    let read = blobs.get(&blob.sha256, range).await;
+    if method != Method::HEAD {
+        let mut a = NewAction::new("file.downloaded", Actor::System, "file", &blob.id);
+        a.workspace = Some(ws);
+        a.ids.insert("via".into(), "public_link".into());
+        a.source_ip = st.config.client_ip(
+            peer,
+            req.get("x-forwarded-for").and_then(|h| h.to_str().ok()),
+        );
+        if read.is_err() {
+            a.outcome = Outcome::Failed;
+        }
+        st.reads
+            .file(&org.org_id, a, status == StatusCode::PARTIAL_CONTENT);
+    }
+    let read = read.map_err(blob_err)?;
     headers.insert(
         header::CONTENT_LENGTH,
         HeaderValue::from(read.end - read.start),

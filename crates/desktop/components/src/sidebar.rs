@@ -189,15 +189,18 @@ impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = parla_tokens(cx.theme());
         div()
-            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+            .h(themes::metrics::text_rows(
+                themes::metrics::LAYOUT_ROW_COMPACT,
+                &[themes::metrics::font_size_md()],
+            ))
             .px(themes::metrics::SPACE_5)
             .flex()
             .items_center()
             .rounded(themes::metrics::RADIUS_SM)
             .bg(tokens.sidebar_active)
             .text_color(tokens.sidebar_text_strong)
-            .text_size(themes::metrics::FONT_SIZE_MD)
-            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_size(themes::metrics::font_size_md())
+            .font_weight(themes::metrics::font_weight_semibold())
             .shadow_md()
             .child(self.0.clone())
     }
@@ -288,6 +291,14 @@ pub trait SidebarSource {
     fn toggle_direct_messages(&mut self, _cx: &mut App) {}
     /// Collapses or expands a section (its header was clicked).
     fn toggle_section(&mut self, _section: SidebarSection, _cx: &mut App) {}
+    /// The workspace name opens a menu (the host has one).
+    fn workspace_menu(&self) -> bool {
+        true
+    }
+    /// A right click on a conversation row opens a menu (the host has one).
+    fn row_menu(&self) -> bool {
+        true
+    }
     /// The "Drafts" entry: `None` hides it (no drafts), `Some(n)` shows it
     /// with the number of saved drafts.
     fn drafts_entry(&self) -> Option<usize> {
@@ -636,6 +647,9 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     rows: Vec<SidebarRow>,
     /// The workspace on screen, shown at the top when set.
     workspace_name: Option<SharedString>,
+    /// What the host has a menu for: the workspace name and a row.
+    workspace_menu: bool,
+    row_menu: bool,
     /// The "Scheduled" entry's count, or `None` when it is hidden.
     entry: Option<usize>,
     /// The "Reminders" entry's count, or `None` when it is hidden.
@@ -789,7 +803,7 @@ fn quick_link(
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
                     .rounded(themes::metrics::RADIUS_SM)
-                    .text_size(themes::metrics::FONT_SIZE_MD),
+                    .text_size(themes::metrics::font_size_md()),
                 selected,
                 outlined,
                 tokens,
@@ -814,9 +828,9 @@ fn quick_link_tone(
     if selected {
         d.text_color(tokens.sidebar_text_strong)
             .font_weight(if outlined {
-                themes::metrics::FONT_WEIGHT_BOLD
+                themes::metrics::font_weight_bold()
             } else {
-                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                themes::metrics::font_weight_semibold()
             })
             .when(outlined, |d| {
                 d.border_2().border_color(tokens.sidebar_text_strong)
@@ -881,6 +895,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
         let synced = session.read(cx).synced();
+        let workspace_menu = session.read(cx).workspace_menu();
+        let row_menu = session.read(cx).row_menu();
         let mut this = Self {
             session,
             rows,
@@ -902,6 +918,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             motion: HashMap::new(),
             synced,
             hovered_section: None,
+            workspace_menu,
+            row_menu,
             section_focus: SidebarSection::ALL
                 .iter()
                 .map(|s| (*s, cx.focus_handle().tab_stop(true)))
@@ -1292,6 +1310,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         // Read here, never in `render`: a read while rendering would repaint the
         // sidebar on every session notification.
         let workspace_name = self.session.read(cx).workspace_name(cx);
+        // What a host has does not change while it runs.
+        self.workspace_menu = self.session.read(cx).workspace_menu();
+        self.row_menu = self.session.read(cx).row_menu();
         let entry = self.session.read(cx).scheduled_entry();
         let reminders = self.session.read(cx).reminders_entry();
         let threads = self.session.read(cx).threads_entry();
@@ -1800,8 +1821,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .rounded(themes::metrics::RADIUS_SM)
                         .when(foldable, |d| d.cursor_pointer())
                         .when(hovered, |d| d.bg(tokens.sidebar_hover))
-                        .text_size(themes::metrics::FONT_SIZE_XS)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_size(themes::metrics::font_size_xs())
+                        .font_weight(themes::metrics::font_weight_semibold())
                         // While organising, the user's own section heads are
                         // strong: they are what moves.
                         .text_color(if organising && custom.is_some() {
@@ -1994,7 +2015,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     .px(themes::metrics::SPACE_5)
                     .flex()
                     .items_center()
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(tokens.sidebar_muted)
                     .cursor_pointer()
                     .child(label.clone())
@@ -2054,7 +2075,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .rounded(themes::metrics::RADIUS_SM)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .text_color(fg)
                         .when(outlined, |d| {
                             d.border_2().border_color(if *selected {
@@ -2073,9 +2094,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         })
                         .when(strong, |d| {
                             d.font_weight(if outlined && *selected {
-                                themes::metrics::FONT_WEIGHT_BOLD
+                                themes::metrics::font_weight_bold()
                             } else {
-                                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                                themes::metrics::font_weight_semibold()
                             })
                         })
                         // Organise mode: the handle, and the row drags.
@@ -2223,7 +2244,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                             div()
                                 .debug_selector(|| format!("sidebar-level-{ix}"))
                                 .px_1()
-                                .text_xs()
+                                .text_size(themes::metrics::text_xs())
                                 .opacity(0.75)
                                 .child(mark),
                         );
@@ -2236,7 +2257,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .items_center()
                                 .gap_1()
                                 .px_1()
-                                .text_xs()
+                                .text_size(themes::metrics::text_xs())
                                 .child(
                                     crate::icon::Icon::new(crate::icon::IconName::Phone)
                                         .size(themes::metrics::ICON_SIZE_SM)
@@ -2269,15 +2290,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         this.cursor_section = None;
                         this.session.update(cx, |s, cx| s.open(id.clone(), cx));
                     }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
-                            cx.emit(SidebarEvent::ContextMenu {
-                                conversation: menu_id.clone(),
-                                position: ev.position,
-                            });
-                        }),
-                    )
+                    .when(self.row_menu, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |_, ev: &MouseDownEvent, _, cx| {
+                                cx.emit(SidebarEvent::ContextMenu {
+                                    conversation: menu_id.clone(),
+                                    position: ev.position,
+                                });
+                            }),
+                        )
+                    })
                     .into_any_element()
                 }
             })
@@ -2315,25 +2338,27 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .gap(themes::metrics::SPACE_4)
                 .border_b_1()
                 .border_color(tokens.sidebar_border)
-                .child(
-                    // The name opens the workspace menu.
+                .child({
+                    let menu = self.workspace_menu;
+                    // The name opens the workspace menu, where the host has one.
                     div()
                         .id("sidebar-workspace-name")
                         .debug_selector(|| "sidebar-workspace-name".to_string())
                         .when(a11y, |d| {
-                            d.role(gpui::Role::Button).aria_label(name.clone())
+                            d.role(if menu {
+                                gpui::Role::Button
+                            } else {
+                                gpui::Role::Heading
+                            })
+                            .aria_label(name.clone())
                         })
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
-                        .cursor_pointer()
-                        .tab_stop(true)
-                        .focusable()
-                        .focus_visible(crate::controls::focus_style(&colors))
-                        .text_size(themes::metrics::FONT_SIZE_XL)
-                        .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                        .text_size(themes::metrics::font_size_xl())
+                        .font_weight(themes::metrics::font_weight_bold())
                         .text_color(tokens.sidebar_text_strong)
                         .child(
                             div()
@@ -2343,17 +2368,23 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                 .text_ellipsis()
                                 .child(name),
                         )
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::ChevDown)
-                                .size(themes::metrics::ICON_SIZE_MD)
-                                .color(tokens.sidebar_muted),
-                        )
-                        .on_click(cx.listener(|_, ev: &gpui::ClickEvent, _, cx| {
-                            cx.emit(SidebarEvent::WorkspaceMenu {
-                                position: ev.position(),
-                            });
-                        })),
-                )
+                        .when(menu, |d| {
+                            d.cursor_pointer()
+                                .tab_stop(true)
+                                .focusable()
+                                .focus_visible(crate::controls::focus_style(&colors))
+                                .child(
+                                    crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                                        .size(themes::metrics::ICON_SIZE_MD)
+                                        .color(tokens.sidebar_muted),
+                                )
+                                .on_click(cx.listener(|_, ev: &gpui::ClickEvent, _, cx| {
+                                    cx.emit(SidebarEvent::WorkspaceMenu {
+                                        position: ev.position(),
+                                    });
+                                }))
+                        })
+                })
                 .when(self.organising, |d| {
                     let done: SharedString = t!(cx, "sidebar-done").into_owned().into();
                     // On the sidebar ground like New message (an accent fill
@@ -2365,7 +2396,10 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                            .h(themes::metrics::text_rows(
+                                themes::metrics::LAYOUT_TITLEBAR_BUTTON,
+                                &[themes::metrics::font_size_sm()],
+                            ))
                             .px(themes::metrics::SPACE_5)
                             .rounded(themes::metrics::RADIUS_MD)
                             .cursor_pointer()
@@ -2376,8 +2410,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .when(a11y, |d| d.aria_label(done.clone()))
                             .bg(tokens.sidebar_hover)
                             .hover(|h| h.bg(tokens.sidebar_active))
-                            .text_size(themes::metrics::FONT_SIZE_SM)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::font_size_sm())
+                            .font_weight(themes::metrics::font_weight_semibold())
                             .text_color(tokens.sidebar_text_strong)
                             .child(done)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2436,7 +2470,11 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         d.role(gpui::Role::Button).aria_label(jump.clone())
                     })
                     .mx(themes::metrics::SPACE_5)
-                    .h(themes::metrics::LAYOUT_SIDEBAR_SEARCH)
+                    .h(themes::metrics::ruled_rows(
+                        themes::metrics::LAYOUT_SIDEBAR_SEARCH,
+                        &[themes::metrics::font_size_sm()],
+                        2,
+                    ))
                     .px(themes::metrics::SPACE_4)
                     .flex()
                     .items_center()
@@ -2445,7 +2483,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .border_1()
                     .border_color(tokens.sidebar_border)
                     .bg(tokens.sidebar_hover)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::font_size_sm())
                     .text_color(tokens.sidebar_muted)
                     .cursor_pointer()
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::QuickSwitch)))
@@ -2521,7 +2559,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .rounded(themes::metrics::RADIUS_SM)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .map(|d| quick_link_tone(d, selected, outlined, &tokens))
                         .child(
                             div()
@@ -2552,13 +2590,16 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                     .items_center()
                                     .justify_center()
                                     .min_w(themes::metrics::SPACE_7)
-                                    .h(themes::metrics::SPACE_7)
+                                    .h(themes::metrics::text_rows(
+                                        themes::metrics::SPACE_7,
+                                        &[themes::metrics::font_size_xs()],
+                                    ))
                                     .px(themes::metrics::SPACE_3)
                                     .rounded_full()
                                     .bg(status.error)
                                     .text_color(tokens.danger_text)
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                    .text_size(themes::metrics::font_size_xs())
+                                    .font_weight(themes::metrics::font_weight_bold())
                                     .child(n.to_string()),
                             )
                         })
@@ -2567,8 +2608,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                 div()
                                     .debug_selector(move || format!("{id}-count"))
                                     .flex_none()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                                    .text_size(themes::metrics::font_size_xs())
+                                    .font_weight(themes::metrics::font_weight_medium())
                                     .text_color(tokens.sidebar_muted)
                                     .child(n.to_string()),
                             )
@@ -2651,7 +2692,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .rounded(themes::metrics::RADIUS_SM)
-                        .text_size(themes::metrics::FONT_SIZE_MD)
+                        .text_size(themes::metrics::font_size_md())
                         .map(|d| {
                             quick_link_tone(
                                 d,
@@ -2673,8 +2714,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         .child(
                             div()
                                 .debug_selector(|| "sidebar-drafts-count".to_string())
-                                .text_size(themes::metrics::FONT_SIZE_XS)
-                                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                                .text_size(themes::metrics::font_size_xs())
+                                .font_weight(themes::metrics::font_weight_medium())
                                 .text_color(tokens.sidebar_muted)
                                 .child(n.to_string()),
                         ),
@@ -2729,7 +2770,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .text_xs()
+                .text_size(themes::metrics::text_xs())
                 .text_color(tokens.sidebar_muted)
                 .child(div().w_full().child(label))
                 .child(
@@ -2767,7 +2808,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .py(themes::metrics::SPACE_5)
                 .border_t_1()
                 .border_color(tokens.sidebar_border)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::font_size_xs())
                 .text_color(tokens.sidebar_muted)
                 .child(
                     div()
@@ -2885,7 +2926,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                 .gap(themes::metrics::SPACE_2)
                 .child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_size(themes::metrics::font_size_xs())
                         .text_color(tokens.sidebar_muted)
                         .child(t!(cx, "sidebar-organise-hint").into_owned()),
                 )
@@ -2894,7 +2935,11 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .id("sidebar-new-section")
                         .debug_selector(|| "sidebar-new-section".to_string())
                         .key_context(FIELD_KEY_CONTEXT)
-                        .h(themes::metrics::LAYOUT_SIDEBAR_SEARCH)
+                        .h(themes::metrics::ruled_rows(
+                            themes::metrics::LAYOUT_SIDEBAR_SEARCH,
+                            &[themes::metrics::font_size_sm()],
+                            2,
+                        ))
                         .px(themes::metrics::SPACE_4)
                         .flex()
                         .items_center()
@@ -2903,7 +2948,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .border_1()
                         .border_color(tokens.signal)
                         .bg(tokens.sidebar_hover)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .text_color(tokens.sidebar_text_strong)
                         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                             match ev.keystroke.key.as_str() {
@@ -2929,7 +2974,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .child(div().flex_1().min_w_0().child(input))
                         .child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_size(themes::metrics::font_size_xs())
                                 .text_color(tokens.sidebar_muted)
                                 .child(t!(cx, "sidebar-new-section-hint").into_owned()),
                         ),
@@ -2977,7 +3022,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .border_color(colors.border)
                         .bg(colors.elevated_surface_background)
                         .text_color(colors.text)
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(themes::metrics::font_size_sm())
                         .shadow_md()
                         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                             if let Some((id, _)) = this.section_menu {
@@ -3111,8 +3156,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             div()
                 .px(themes::metrics::SPACE_3)
                 .py(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_LG)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_lg())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .child(title.clone())
                 .into_any_element(),
             row(
@@ -3173,8 +3218,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             div()
                 .px(themes::metrics::SPACE_4)
                 .py(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_2XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(themes::metrics::font_size_2xs())
+                .font_weight(themes::metrics::font_weight_semibold())
                 .text_color(parla_tokens(&theme).text_subtle)
                 .child(t!(cx, "sidebar-section-menu-title", name = name.clone()).to_uppercase())
                 .into_any_element(),

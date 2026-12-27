@@ -1650,6 +1650,16 @@ impl WorkspaceSession {
         );
     }
 
+    /// The drafts and the scheduled messages kept only on this device, which
+    /// Remove workspace loses (server-scheduled ones are still sent). `None`
+    /// until both reads succeeded against the session's own store: while they
+    /// run, after a failed read, and on the memory stand-in of an unopened
+    /// cache, what the disk holds is unknown.
+    pub fn unsent_counts(&self) -> Option<(usize, usize)> {
+        (self.disk.drafts && self.disk.schedules)
+            .then_some((self.drafts.len(), self.state.local_schedules.len()))
+    }
+
     /// The saved draft for a conversation or thread composer.
     pub fn draft(&self, key: &DraftKey) -> Option<domain::ComposedText> {
         self.drafts.get(key).map(|(b, _)| b.clone())
@@ -2477,11 +2487,26 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Open, cx);
+    }
+
+    /// `open` for the conversation shown when Parla last quit: not the user's
+    /// doing, so it does not keep a channel that turns out to be gone.
+    pub(crate) fn reopen(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.open_with(c, Input::Reopen, cx);
+    }
+
+    fn open_with(
+        &mut self,
+        c: ConversationId,
+        input: fn(ConversationId) -> Input,
+        cx: &mut Context<Self>,
+    ) {
         if self.mark_opened(&c) {
             self.save_last_open(Some(c.clone()), cx);
         }
         self.persist_opened(&c, cx);
-        self.apply(Input::Open(c), cx);
+        self.apply(input(c), cx);
         self.touch_timeline(cx);
     }
 
@@ -6705,7 +6730,8 @@ struct DiskRows {
     drafts: Option<Vec<store::Draft>>,
 }
 
-/// The kinds of local rows read successfully from an open store.
+/// The kinds of local rows read successfully from the session's own store
+/// (never the memory stand-in of an unopened cache).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DiskLoaded {
     pub(crate) outbox: bool,

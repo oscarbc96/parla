@@ -10,6 +10,7 @@ use std::time::Duration;
 use base64::Engine;
 use common::http::{Client, Events, Got, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
+use parla_server_ext::{MediaJoinRequest, MediaRights};
 use protobuf::Message as _;
 use protocol::ErrorCode;
 use serde_json::{Value, json};
@@ -998,6 +999,158 @@ async fn the_relay_drops_attendee_media_and_promotes_live() {
     wa.send(Ws::Binary(audio(b"fence 3").into())).await.unwrap();
     let (seen, _) = until(&mut wc, b"fence 3").await;
     assert!(!seen.contains(&b"bob again".to_vec()));
+}
+
+/// A packet of each kind only the stage sends.
+fn camera_and_screen(data: &[u8]) -> [Vec<u8>; 2] {
+    [MediaType::VIDEO, MediaType::SCREEN].map(|t| {
+        wrap(MediaPacket {
+            media_type: t.into(),
+            data: data.to_vec(),
+            ..Default::default()
+        })
+    })
+}
+
+/// Sends camera, screen and, last, audio.
+async fn send_all(ws: &mut WsStream, data: &[u8], last: &[u8]) {
+    for p in camera_and_screen(data) {
+        ws.send(Ws::Binary(p.into())).await.unwrap();
+    }
+    ws.send(Ws::Binary(audio(last).into())).await.unwrap();
+}
+
+async fn set_role(a: &Client, call: &str, who: &str, role: &str) {
+    a.wput(
+        &format!("/calls/{call}/roles/{who}"),
+        &json!({ "role": role }),
+    )
+    .await
+    .expect(204);
+}
+
+/// Waits (a little) for the relay to have dropped `n` packets for want of
+/// the right to send them.
+async fn dropped_for_no_right(srv: &TestServer, n: u64) {
+    let relay = srv.state.features.relay().unwrap();
+    for _ in 0..50 {
+        if relay.stats().no_right >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A ticket from before a move to the audience carries no right to publish.
+#[tokio::test]
+async fn a_move_to_the_audience_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let host = webinar(&a, json!({ "panelists": [b.user_id] })).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    assert_eq!(jb["join"]["role"], "panelist");
+    let jc = join(&c, &call).await;
+    let mut wa = connect(&host).await;
+    let mut wc = connect(&jc).await;
+
+    set_role(&a, &call, &b.user_id, "attendee").await;
+    let mut wb = connect(&jb).await;
+    send_all(&mut wb, b"from bob", b"from bob").await;
+    dropped_for_no_right(&srv, 3).await;
+    wa.send(Ws::Binary(audio(b"fence").into())).await.unwrap();
+    let (seen, meeting) = until(&mut wc, b"fence").await;
+    assert_eq!(seen, vec![b"fence".to_vec()], "only the host is heard");
+    assert!(
+        !meeting.contains(&b.user_id),
+        "nobody hears that he joined the stage: {meeting:?}"
+    );
+}
+
+/// A ticket from before a promotion publishes.
+#[tokio::test]
+async fn a_promotion_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    assert_eq!(jb["join"]["role"], "attendee");
+    let mut wa = connect(&host).await;
+
+    set_role(&a, &call, &b.user_id, "panelist").await;
+    let mut wb = connect(&jb).await;
+    send_all(&mut wb, b"bob's picture", b"bob's voice").await;
+    let (seen, meeting) = until(&mut wa, b"bob's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"bob's picture").count(),
+        2,
+        "camera and screen"
+    );
+    assert!(meeting.contains(&b.user_id), "the stage hears of him");
+}
+
+/// The same for guests, whose role a host changes too.
+#[tokio::test]
+async fn a_guests_role_change_reaches_a_ticket_that_waits() {
+    let srv = server().await;
+    let (a, _, _) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let link = a
+        .wpost(&format!("/calls/{call}/guest-links"), &json!({}))
+        .await
+        .json();
+    let mut wa = connect(&host).await;
+
+    // Promoted before the media connects.
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Dana").await;
+    let dana = format!("guest:{gid}");
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    assert_eq!(admitted["role"], "attendee");
+    set_role(&a, &call, &dana, "panelist").await;
+    let mut wd = connect(&json!({ "join": admitted })).await;
+    send_all(&mut wd, b"dana's picture", b"dana's voice").await;
+    let (seen, meeting) = until(&mut wa, b"dana's voice").await;
+    assert_eq!(
+        seen.iter().filter(|d| *d == b"dana's picture").count(),
+        2,
+        "camera and screen"
+    );
+    assert!(meeting.contains(&dana));
+
+    // Back in the audience before the media connects, with a stage ticket.
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Eve").await;
+    let eve = format!("guest:{gid}");
+    let mut admitted = guest_frame(&mut gs, "admitted").await;
+    set_role(&a, &call, &eve, "panelist").await;
+    let relay = srv.state.features.relay().unwrap();
+    let org = srv.state.resolver.resolve(None, "/").expect("org").org_id;
+    let (ticket, _) = relay
+        .issue(&MediaJoinRequest {
+            org: &org,
+            room: &call,
+            user: &eve,
+            device: &eve,
+            base: &srv.base,
+            rights: MediaRights {
+                publish: true,
+                screen: true,
+                audience: false,
+            },
+        })
+        .expect("a ticket");
+    for t in admitted["transports"].as_array_mut().unwrap() {
+        t["ticket"] = json!(ticket);
+    }
+    set_role(&a, &call, &eve, "attendee").await;
+    let mut we = connect(&json!({ "join": admitted })).await;
+    send_all(&mut we, b"from eve", b"from eve").await;
+    dropped_for_no_right(&srv, 3).await;
+    wd.send(Ws::Binary(audio(b"fence").into())).await.unwrap();
+    let (seen, meeting) = until(&mut wa, b"fence").await;
+    assert_eq!(seen, vec![b"fence".to_vec()]);
+    assert!(!meeting.contains(&eve), "{meeting:?}");
 }
 
 // ------------------------------------------------------------------- E2EE

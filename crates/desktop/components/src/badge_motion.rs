@@ -109,13 +109,16 @@ pub(crate) fn sidebar_pill(cx: &App) -> Div {
         .items_center()
         .justify_center()
         .min_w(metrics::SPACE_7)
-        .h(metrics::SPACE_7)
+        .h(metrics::text_rows(
+            metrics::SPACE_7,
+            &[metrics::font_size_xs()],
+        ))
         .px(metrics::SPACE_3)
         .rounded_full()
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)
-        .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_BOLD)
+        .text_size(metrics::font_size_xs())
+        .font_weight(metrics::font_weight_bold())
 }
 
 /// The rail tile's mention badge, without its number.
@@ -126,8 +129,8 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .absolute()
         .right(metrics::SPACE_2)
         .top(-metrics::SPACE_2)
-        .min_w(metrics::SPACE_6)
-        .h(metrics::SPACE_6)
+        .min_w(metrics::scaled_box(metrics::SPACE_6, themes::FontSize::Xs3))
+        .h(metrics::scaled_box(metrics::SPACE_6, themes::FontSize::Xs3))
         .px(metrics::SPACE_2)
         .flex()
         .items_center()
@@ -137,8 +140,8 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .border_color(tokens.sidebar_rail)
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)
-        .text_size(metrics::FONT_SIZE_3XS)
-        .font_weight(metrics::FONT_WEIGHT_BOLD)
+        .text_size(metrics::font_size_3xs())
+        .font_weight(metrics::font_weight_bold())
 }
 
 /// The rail tile's unread bar.
