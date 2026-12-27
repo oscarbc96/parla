@@ -20,6 +20,8 @@ pub(super) struct ThemeRow {
     focus: HashMap<String, FocusHandle>,
     /// The card that had the focus at the last render.
     focused: Option<usize>,
+    /// The picked theme at the last render.
+    shown: Option<String>,
 }
 
 /// The groups of a row, in order.
@@ -114,6 +116,13 @@ impl SettingsView {
                     .clone()
             })
             .collect();
+        // A new pick (and the first render) comes into view.
+        if row.shown.as_ref() != Some(&selected_name)
+            && let Some(i) = names.iter().position(|n| *n == selected_name)
+        {
+            row.shown = Some(selected_name.clone());
+            row.scroll.scroll_to_item(i);
+        }
         // A card that takes the focus from the keyboard comes into view; a
         // pointer scroll is left where the user put it.
         let focused = handles.iter().position(|h| h.is_focused(window));

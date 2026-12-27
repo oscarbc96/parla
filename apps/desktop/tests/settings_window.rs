@@ -813,6 +813,21 @@ fn arrow_keys_move_along_a_row_and_keep_the_card_in_view(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_picked_theme_far_along_its_row_is_in_view_on_opening(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    std::fs::write(&paths.settings, r#"{"theme":{"light":"Ee"}}"#).unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    assert!(in_row(vcx, "settings-theme-ee", "settings-theme-row-light"));
+}
+
+#[gpui::test]
 fn a_horizontal_wheel_scrolls_a_theme_row(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     user_themes(
