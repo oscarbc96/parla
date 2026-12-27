@@ -2,6 +2,7 @@
 
 use super::*;
 use components::{AttendeePanel, AttendeePanelEvent};
+use gpui::{App, Focusable as _, SharedString};
 
 impl Shell {
     /// Keeps the call bar in step with the session's call: made when a call
