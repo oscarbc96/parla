@@ -388,7 +388,7 @@ fn shown_d1<'a>(
         let v = view.clone();
         move |cx| {
             session.read_with(cx, |s, _| s.unsent_counts().is_some())
-                && v.read_with(cx, |v, _| v.composer().is_some())
+                && v.read_with(cx, |v, cx| v.composer(cx).is_some())
         }
     });
     (view, cx)
@@ -422,7 +422,7 @@ fn main_composer(
     view: &gpui::Entity<RootView>,
     cx: &mut gpui::VisualTestContext,
 ) -> ComposerHandle {
-    view.read_with(cx, |v, _| v.composer().unwrap().clone())
+    view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone())
 }
 
 #[gpui::test]
@@ -452,7 +452,7 @@ async fn remove_counts_the_text_in_a_thread_composer(cx: &mut TestAppContext) {
     };
     view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
     cx.run_until_parked();
-    let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+    let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
     let composer = panel.read_with(cx, |p, _| p.composer().clone());
     type_in(&composer, "half a reply", cx);
     assert_counted(&view, &composer, "1 draft,", "half a reply", cx);

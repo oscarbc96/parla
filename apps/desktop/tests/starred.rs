@@ -200,8 +200,8 @@ async fn view_details_opens_the_right_clicked_conversation(cx: &mut TestAppConte
     let b = cx.debug_bounds("notify-extra-0").expect("details entry");
     cx.simulate_click(b.center(), gpui::Modifiers::none());
     cx.run_until_parked();
-    view.read_with(cx, |v, _cx| {
-        assert!(v.details_panel().is_some(), "details panel open");
-        assert_eq!(v.shown_conversation(), Some(&cid("C2")));
+    view.read_with(cx, |v, cx| {
+        assert!(v.details_panel(cx).is_some(), "details panel open");
+        assert_eq!(v.shown_conversation(cx), Some(&cid("C2")));
     });
 }

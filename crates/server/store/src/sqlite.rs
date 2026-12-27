@@ -171,7 +171,9 @@ impl SqlStorage {
         f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
     ) -> Result<Committed<T>> {
         let Backend::Sqlite { writer, .. } = &self.backend else {
-            return super::pg::off_runtime(|| self.write_pg(f));
+            // Read here: the write runs on another thread.
+            let source = super::actions::source();
+            return super::pg::off_runtime(|| self.write_pg(source, f));
         };
         let mut guard = lock(writer);
         let now = self.clock.now_us();
@@ -186,6 +188,7 @@ impl SqlStorage {
             ended_access: Default::default(),
             audience: Default::default(),
             actions: vec![],
+            source: super::actions::source(),
         };
         let value = f(&mut t)?;
         let (events, replayed) = (std::mem::take(&mut t.events), t.replayed);
@@ -205,7 +208,11 @@ impl SqlStorage {
         })
     }
 
-    fn write_pg<T>(&self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Committed<T>> {
+    fn write_pg<T>(
+        &self,
+        source: super::actions::RecordSource,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<T>,
+    ) -> Result<Committed<T>> {
         let Backend::Postgres(pool) = &self.backend else {
             unreachable!("write_pg is for PostgreSQL");
         };
@@ -229,6 +236,7 @@ impl SqlStorage {
             ended_access: Default::default(),
             audience: Default::default(),
             actions: vec![],
+            source,
         };
         let value = f(&mut tx)?;
         let (events, replayed) = (std::mem::take(&mut tx.events), tx.replayed);
