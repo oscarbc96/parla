@@ -173,8 +173,15 @@ fn a_commit_refused_because_of_a_demotion_does_not_end_the_call() {
     hub.join_attendee("u_two", "de_2");
     hub.advance(secs(1));
     assert_eq!(hub.held_by(), vec![HOST]);
+    // The panelist, now first in the order, commits at once; the host's reaches the server first.
     hub.set_seat(HOST, Seat::Audience);
-    hub.release(&[HOST]);
+    assert_eq!(hub.held_by(), vec![HOST, PANELIST]);
+    hub.release(&[HOST, PANELIST]);
+    assert!(
+        hub.commit_statuses.ends_with(&[403, 204]),
+        "the host's refused, the panelist's taken: {:?}",
+        hub.commit_statuses
+    );
     hub.advance(secs(10));
     assert!(hub.members[HOST].failed.is_empty());
     assert_eq!(hub.members[HOST].state.phase(), Phase::Active);
