@@ -13,11 +13,14 @@ use common::files_search::png;
 use common::http::{Client, Resp, TestServer};
 use common::waits::sleep_ms;
 use common::wf::{run_watched, wf_make, wf_publish};
+use parla_server_ext::ActionRecord;
 use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
+
+use crate::admin_records::Log;
 
 async fn subscribe(bot: &Client, url: &str, events: &[&str]) -> Resp {
     bot.wpost("/subscriptions", &json!({ "url": url, "events": events }))
@@ -299,6 +302,9 @@ async fn a_subscription_is_disabled_after_sustained_failure_and_its_owner_told()
         .await
         .json();
     let sid = sub["id"].as_str().unwrap().to_owned();
+    let mut log = Log::open(&srv, &a);
+    log.name(&sid, "sub");
+    log.name(&bot.user_id, "bot");
     let mut owner = a.live().await;
     let mut other = b.live().await;
     a.post(&g.id, "one").await;
@@ -314,6 +320,16 @@ async fn a_subscription_is_disabled_after_sustained_failure_and_its_owner_told()
     let s = bot.wget("/subscriptions").await.json();
     assert_eq!(s["items"][0]["state"], "disabled", "{s}");
     assert!(s["items"][0]["failures"].as_u64().unwrap() >= 10);
+    // The server did it, so the record has no caller and no address.
+    let records = log.records();
+    let of_sub = |r: &&ActionRecord| r.action.target.kind == "subscription";
+    let records: Vec<_> = records.iter().filter(of_sub).collect();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        log.line(records[0]),
+        "subscription.changed ok system -> subscription:sub @ws bot=bot"
+    );
+    assert!(records[0].action.source_ip.is_none());
     let told = quiet_jsons(&mut owner).await;
     let ev = of_kind(&told, "subscription_disabled");
     assert_eq!(ev.len(), 1, "{told:?}");

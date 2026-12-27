@@ -231,7 +231,7 @@ pub async fn create_hook(
     let secret = random_token(32);
     let hash = sha256_hex(&secret);
     let c = st
-        .commit_by(&auth, move |s| {
+        .commit(&auth.org, move |s| {
             sql(s).create_webhook(
                 &w,
                 &u,
@@ -279,7 +279,7 @@ pub async fn patch_hook(
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
     let c = st
-        .commit_by(&auth, move |s| {
+        .commit(&auth.org, move |s| {
             sql(s).patch_webhook(&w, &u, admin, &id, req.name.as_deref())
         })
         .await?;
@@ -294,8 +294,10 @@ pub async fn delete_hook(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
-    st.commit_by(&auth, move |s| sql(s).revoke_webhook(&w, &u, admin, &id))
-        .await?;
+    st.commit(&auth.org, move |s| {
+        sql(s).revoke_webhook(&w, &u, admin, &id)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -311,7 +313,7 @@ pub async fn rotate_hook(
     let secret = random_token(32);
     let hash = sha256_hex(&secret);
     let c = st
-        .commit_by(&auth, move |s| {
+        .commit(&auth.org, move |s| {
             sql(s).rotate_webhook(&w, &u, admin, &id, &hash)
         })
         .await?;

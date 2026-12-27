@@ -19,7 +19,7 @@ use common::convs_people::poll;
 use common::http::{Client, Resp, TestServer};
 
 use crate::admin_records::Log;
-use crate::integrations::{install, register, server};
+use crate::integrations::{install, install_code, register, server};
 use crate::sign_in_records::{CLIENT, behind_proxy};
 
 const DAY: u64 = 86_400;
@@ -443,8 +443,33 @@ async fn the_records_of_requests_carry_the_clients_address_behind_a_proxy() {
     assert_eq!(created.await.unwrap().status(), 201);
     let bob = format!("/v1/admin/accounts/{}/deactivate", uid(&srv, "bob"));
     assert_eq!(send(bob, json!({})).await.unwrap().status(), 204);
+    let app = json!({ "name": "hush", "redirect_uris": [CB], "scopes": ["users_read"] });
+    let r = send(a.wpath("/integrations/clients"), app).await.unwrap();
+    assert_eq!(r.status(), 201);
+    let bot = json!({ "handle": "hushbot", "display_name": "hush" });
+    let r = send(a.wpath("/bots"), bot).await.unwrap();
+    assert_eq!(r.status(), 201);
+    let bot: Value = serde_json::from_str(&r.text().await.unwrap()).unwrap();
+    let tokens = format!("/bots/{}/tokens", bot["id"].as_str().unwrap());
+    let body = json!({ "name": "hush", "scopes": ["users_read"] });
+    let r = send(a.wpath(&tokens), body).await.unwrap();
+    assert_eq!(r.status(), 201);
+    let hook = json!({ "conversation": a.conversation("general").await.id, "name": "hush" });
+    let r = send(a.wpath("/webhooks"), hook).await.unwrap();
+    assert_eq!(r.status(), 201);
     let records = log.records();
-    assert_eq!(records.len(), 2);
+    let names: Vec<_> = records.iter().map(|r| r.action.action.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "invite.created",
+            "member.deactivated",
+            "app.created",
+            "bot.created",
+            "token.created",
+            "webhook.created",
+        ]
+    );
     for r in records {
         let ip = r.action.source_ip.map(|ip| ip.to_string());
         assert_eq!(ip.as_deref(), Some("203.0.113.9"), "{}", r.action.action);
@@ -792,4 +817,145 @@ async fn an_app_with_an_id_of_the_old_form_is_still_named() {
         lines(&mut log),
         [format!("app.deleted ok alice -> app:{old} @ws")]
     );
+}
+
+/// Ids of any other form, as an import may keep one, never stop a change.
+#[tokio::test]
+async fn an_app_with_an_id_of_another_form_is_unknown_in_its_record() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let new = register(&a, &["users_read"]).await["id"].clone();
+    let new = new.as_str().unwrap().to_owned();
+    sql(&*srv.storage())
+        .write(move |t| {
+            let sql = "UPDATE integration_clients SET id = 'ic_Hush.app' WHERE id = ?1";
+            t.conn.execute(sql, [new.as_str()])?;
+            Ok(())
+        })
+        .unwrap();
+    let mut log = Log::open(&srv, &a);
+    a.wdelete("/integrations/clients/ic_Hush.app")
+        .await
+        .expect(204);
+    assert_eq!(lines(&mut log), ["app.deleted ok alice -> app:unknown @ws"]);
+}
+
+#[tokio::test]
+async fn what_a_bot_changes_is_recorded_as_the_app_with_its_token() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let bot = make_bot(&a, "hushbot").await;
+    let body = json!({ "name": "hush", "scopes": ["channels_read", "channels_manage"] });
+    let r = a.wpost(&format!("/bots/{bot}/tokens"), &body).await;
+    let token = id_of(&r, 201);
+    let c = Client::new(&srv.base, r.json()["token"].as_str().unwrap()).await;
+    let mut log = Log::open(&srv, &a);
+    log.name(&bot, "bot");
+    let conv = c.create_channel("hush-plans", "channel", &[]).await.id;
+    log.name(&conv, "conv");
+    let records = log.records();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        log.line(&records[0]),
+        "conversation.created ok app:bot -> conversation:conv @ws kind=channel"
+    );
+    assert_eq!(records[0].action.device.as_deref(), Some(token.as_str()));
+    assert!(records[0].action.source_ip.is_some());
+}
+
+/// Taking an avatar away is a change only when there is one.
+#[tokio::test]
+async fn a_refused_change_of_a_bots_avatar_is_recorded_when_it_would_change() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let bot = make_bot(&a, "hushbot").await;
+    let (weak, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let mut log = Log::open(&srv, &a);
+    log.name(&bot, "bot");
+    let path = format!("/bots/{bot}");
+    let none = json!({ "avatar_file": null });
+    log.refused(weak.wpatch(&path, &none).await).await;
+    assert_eq!(lines(&mut log), Vec::<String>::new());
+    sql(&*srv.storage())
+        .write(move |t| {
+            let sql = "UPDATE bots SET avatar_file = 'f_x' WHERE id = ?1";
+            t.conn.execute(sql, [bot.as_str()])?;
+            Ok(())
+        })
+        .unwrap();
+    log.refused(weak.wpatch(&path, &none).await).await;
+    assert_eq!(lines(&mut log), ["bot.updated denied alice -> bot:bot @ws"]);
+}
+
+/// Neither request has a bearer token of the server's own.
+#[tokio::test]
+async fn what_ends_a_token_of_an_app_is_recorded_with_its_address() {
+    let srv = start_with(behind_proxy).await;
+    for who in ["alice", "bob"] {
+        give_password(&srv, who, GOOD_PASSWORD);
+    }
+    let a = srv.client("alice").await;
+    let send = |path: &str, fields: Vec<(&str, String)>| {
+        reqwest::Client::new()
+            .post(format!("{}{path}", srv.base))
+            .header("x-forwarded-for", CLIENT)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(serde_urlencoded::to_string(fields).unwrap())
+            .send()
+    };
+    let mut log = Log::open(&srv, &a);
+
+    // A code sent again ends the token it gave, of a bot or of a member.
+    let bot = install_code(&srv, "alice", &["users_read"], &[]).await;
+    let member = install_code(&srv, "bob", &[], &["status_write"]).await;
+    for (fields, want) in [
+        (&bot, "token.revoked ok alice -> token:"),
+        (&member, "app.access_revoked ok bob -> app:"),
+    ] {
+        let r = send("/oauth/token", fields.clone()).await.unwrap();
+        assert_eq!(r.status(), 200);
+        log.records();
+        let r = send("/oauth/token", fields.clone()).await.unwrap();
+        assert_eq!(r.status(), 400);
+        ended(&mut log, want);
+    }
+
+    // The app gives its own token back.
+    let fields = install_code(&srv, "bob", &[], &["status_write"]).await;
+    let r = send("/oauth/token", fields).await.unwrap();
+    let body: Value = serde_json::from_str(&r.text().await.unwrap()).unwrap();
+    log.records();
+    let token = body["access_token"].as_str().unwrap().to_owned();
+    let r = send("/oauth/revoke", vec![("token", token)]).await.unwrap();
+    assert_eq!(r.status(), 200);
+    ended(&mut log, "app.access_revoked ok bob -> app:");
+}
+
+/// One record since the last call starts with `want`; all have the address.
+fn ended(log: &mut Log, want: &str) {
+    let records = log.records();
+    let lines: Vec<_> = records.iter().map(|r| log.line(r)).collect();
+    let hits = lines.iter().filter(|l| l.starts_with(want)).count();
+    assert_eq!(hits, 1, "{want}: {lines:?}");
+    for r in &records {
+        let ip = r.action.source_ip.map(|ip| ip.to_string());
+        assert_eq!(ip.as_deref(), Some(CLIENT), "{}", r.action.action);
+    }
+}
+
+/// A member's own way to end all access also ends what apps hold for them.
+#[tokio::test]
+async fn an_app_access_that_ends_with_a_sign_out_has_the_address() {
+    let srv = server().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let mut log = Log::open(&srv, &a);
+    let grant = grant_for(&srv, &a, &uid(&srv, "bob")).await;
+    log.name(&grant, "grant");
+    log.records();
+    b.delete("/v1/me/sessions").await.expect(204);
+    let got = lines(&mut log);
+    let hits = got
+        .iter()
+        .filter(|l| l.starts_with("app.access_revoked ok bob"));
+    assert_eq!(hits.count(), 1, "{got:?}");
 }

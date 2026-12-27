@@ -1093,6 +1093,43 @@ const ALL: [&str; 4] = [
     "conversations_read",
 ];
 
+/// `login` lets a new app in; the form with which it exchanges its code.
+pub(crate) async fn install_code(
+    srv: &TestServer,
+    login: &str,
+    scopes: &[&str],
+    user_scopes: &[&str],
+) -> Vec<(&'static str, String)> {
+    let a = srv.client("alice").await;
+    let app = json!({ "name": "Planner", "redirect_uris": [CB], "scopes": scopes,
+                      "user_scopes": user_scopes });
+    let c = a
+        .wpost("/integrations/clients", &app)
+        .await
+        .expect(201)
+        .json();
+    let id = c["id"].as_str().unwrap();
+    let f = flow();
+    let path = if user_scopes.is_empty() {
+        authorize(id, CB, &scopes.join(" "), &f)
+    } else {
+        authorize_user_scope(id, CB, &user_scopes.join(" "), &f)
+    };
+    let (mut b, page) = to_consent(srv, login, &path).await;
+    let q = decide(&mut b, &page, "allow").await;
+    vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("client_id", id.to_owned()),
+        (
+            "client_secret",
+            c["client_secret"].as_str().unwrap().to_owned(),
+        ),
+        ("code", q["code"].clone()),
+        ("code_verifier", f.pkce.verifier.clone()),
+        ("redirect_uri", CB.to_owned()),
+    ]
+}
+
 async fn server_with_carol() -> TestServer {
     let srv = start().await;
     for u in ["alice", "bob", "carol"] {

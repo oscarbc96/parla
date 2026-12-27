@@ -570,7 +570,7 @@ fn sub_map(r: &crate::db::Row) -> rusqlite::Result<SubRow> {
     })
 }
 
-pub(crate) fn sub_by_id(conn: &Connection, id: &str) -> Result<SubRow> {
+fn sub_by_id(conn: &Connection, id: &str) -> Result<SubRow> {
     conn.query_row(
         &format!("SELECT {SUB_COLS} FROM subscriptions s WHERE s.id = ?1"),
         [id],
@@ -1024,17 +1024,6 @@ pub(crate) fn remove_bot(t: &mut Tx, ws: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The record of a token of `bot`.
-fn record_token(t: &mut Tx, name: &str, actor: &str, ws: &str, bot: &str, id: &str) -> Result<()> {
-    t.record_admin(name, actor, Some(ws), ("token", id), &[("account", bot)])
-}
-
-/// The record of a subscription of `bot`: never its URL.
-fn record_sub(t: &mut Tx, name: &str, actor: &str, ws: &str, bot: &str, id: &str) -> Result<()> {
-    let target = ("subscription", id);
-    t.record_admin(name, actor, Some(ws), target, &[("bot", bot)])
-}
-
 impl SqliteStorage {
     // ---- bots ----
 
@@ -1084,7 +1073,6 @@ impl SqliteStorage {
             super::access_logs::log_integration(
                 t.conn, t.now, ws, actor, "bot_created", "bot", &user.id, display_name.trim(),
             )?;
-            t.record_admin("bot.created", actor, Some(ws), ("bot", &user.id), &[])?;
             bot_row(t.conn, ws, &user.id)
         })
     }
@@ -1118,7 +1106,7 @@ impl SqliteStorage {
         avatar_file: Option<Option<&str>>,
     ) -> Result<Committed<BotRow>> {
         self.write(|t| {
-            let old = manage(t.conn, ws, actor, admin, id)?;
+            manage(t.conn, ws, actor, admin, id)?;
             if let Some(n) = display_name {
                 check_text(n, "display_name", 1, 80)?;
                 t.conn.execute(
@@ -1146,11 +1134,7 @@ impl SqliteStorage {
                     params![id, a],
                 )?;
             }
-            let new = bot_row(t.conn, ws, id)?;
-            if new.json() != old.json() {
-                t.record_admin("bot.updated", actor, Some(ws), ("bot", id), &[])?;
-            }
-            Ok(new)
+            bot_row(t.conn, ws, id)
         })
     }
 
@@ -1168,11 +1152,7 @@ impl SqliteStorage {
     ) -> Result<Committed<Narrowed>> {
         self.write(|t| {
             manage(t.conn, ws, actor, admin, id)?;
-            let n = narrow_scopes_of(t, id, keep)?;
-            if n.changed {
-                t.record_admin("bot.scopes_narrowed", actor, Some(ws), ("bot", id), &[])?;
-            }
-            Ok(n)
+            narrow_scopes_of(t, id, keep)
         })
     }
 
@@ -1200,7 +1180,6 @@ impl SqliteStorage {
                 id,
                 &name,
             )?;
-            t.record_admin("bot.deleted", actor, Some(ws), ("bot", id), &[])?;
             remove_bot(t, ws, id)
         })
     }
@@ -1217,7 +1196,6 @@ impl SqliteStorage {
             bot_row(t.conn, ws, id)?;
             t.conn
                 .execute("UPDATE bots SET owner = ?2 WHERE id = ?1", [id, actor])?;
-            t.record_admin("bot.taken_over", actor, Some(ws), ("bot", id), &[])?;
             t.conn
                 .execute("UPDATE users SET deactivated = 0 WHERE id = ?1", [id])?;
             let convs: Vec<String> = {
@@ -1279,15 +1257,14 @@ impl SqliteStorage {
         hash: &str,
         scopes: &[String],
         expires: Option<u64>,
-    ) -> Result<Committed<PatRow>> {
+    ) -> Result<PatRow> {
         self.write(|t| {
             own(t.conn, ws, actor, admin, bot)?;
             no_integration_bot(t.conn, bot)?;
             check_text(name, "name", 1, 100)?;
-            let p = insert_pat(t, bot, name, prefix, hash, scopes, expires)?;
-            record_token(t, "token.created", actor, ws, bot, &p.id)?;
-            Ok(p)
+            insert_pat(t, bot, name, prefix, hash, scopes, expires)
         })
+        .map(|c| c.value)
     }
 
     pub fn list_bot_tokens(
@@ -1309,7 +1286,7 @@ impl SqliteStorage {
         })
     }
 
-    /// Revokes one token of the bot.
+    /// Revokes one token of the bot; returns its id.
     pub fn revoke_bot_token(
         &self,
         ws: &str,
@@ -1317,7 +1294,7 @@ impl SqliteStorage {
         admin: bool,
         bot: &str,
         tid: &str,
-    ) -> Result<Committed<()>> {
+    ) -> Result<()> {
         self.write(|t| {
             manage(t.conn, ws, actor, admin, bot)?;
             let n = t.conn.execute(
@@ -1334,8 +1311,9 @@ impl SqliteStorage {
                 "tokens_revoked",
                 json!({ "tokens": [tid] }),
             )?;
-            record_token(t, "token.revoked", actor, ws, bot, tid)
+            Ok(())
         })
+        .map(|_| ())
     }
 
     /// A new token with the old one's name and scopes; the old one stops working.
@@ -1349,7 +1327,7 @@ impl SqliteStorage {
         tid: &str,
         prefix: &str,
         hash: &str,
-    ) -> Result<Committed<PatRow>> {
+    ) -> Result<PatRow> {
         self.write(|t| {
             own(t.conn, ws, actor, admin, bot)?;
             no_integration_bot(t.conn, bot)?;
@@ -1375,11 +1353,9 @@ impl SqliteStorage {
                 bot,
                 &old.name,
             )?;
-            record_token(t, "token.revoked", actor, ws, bot, tid)?;
-            let p = insert_pat(t, bot, &old.name, prefix, hash, &old.scopes, old.expires)?;
-            record_token(t, "token.created", actor, ws, bot, &p.id)?;
-            Ok(p)
+            insert_pat(t, bot, &old.name, prefix, hash, &old.scopes, old.expires)
         })
+        .map(|c| c.value)
     }
 
     /// The id of the public channel called `name` (case-insensitive), for `/join`.
@@ -1802,17 +1778,15 @@ impl SqliteStorage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn create_subscription(
         &self,
         ws: &str,
-        actor: &str,
         bot: &str,
         url: &str,
         events: &[String],
         secret: &str,
         include_bots: bool,
-    ) -> Result<Committed<SubRow>> {
+    ) -> Result<SubRow> {
         let events = clean_events(events)?;
         self.write(|t| {
             let id = new_id("sub_");
@@ -1821,9 +1795,9 @@ impl SqliteStorage {
                 "INSERT INTO subscriptions (id, workspace, bot, url, secret, events, created, include_bots) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![id, ws, bot, url, stored, events.join(" "), i(t.now), include_bots],
             )?;
-            record_sub(t, "subscription.created", actor, ws, bot, &id)?;
             sub_by_id(t.conn, &id)
         })
+        .map(|c| c.value)
     }
 
     pub fn list_subscriptions(&self, ws: &str, actor: &str, admin: bool) -> Result<Vec<SubRow>> {
@@ -1894,7 +1868,7 @@ impl SqliteStorage {
         events: Option<&[String]>,
         url: Option<&str>,
         enabled: Option<bool>,
-    ) -> Result<Committed<SubRow>> {
+    ) -> Result<SubRow> {
         let enable = enabled == Some(true);
         let disable = enabled == Some(false);
         self.write(|t| {
@@ -1932,29 +1906,21 @@ impl SqliteStorage {
                     [&s.id],
                 )?;
             }
-            let new = sub_by_id(t.conn, id)?;
-            if (&new.url, &new.events, &new.state) != (&s.url, &s.events, &s.state) {
-                record_sub(t, "subscription.changed", actor, ws, &s.bot, id)?;
-            }
-            Ok(new)
+            sub_by_id(t.conn, id)
         })
+        .map(|c| c.value)
     }
 
-    pub fn delete_subscription(
-        &self,
-        ws: &str,
-        actor: &str,
-        admin: bool,
-        id: &str,
-    ) -> Result<Committed<()>> {
+    pub fn delete_subscription(&self, ws: &str, actor: &str, admin: bool, id: &str) -> Result<()> {
         self.write(|t| {
-            let s = sub_for(t.conn, ws, actor, admin, id)?;
+            sub_for(t.conn, ws, actor, admin, id)?;
             t.conn
                 .execute("DELETE FROM sub_deliveries WHERE subscription = ?1", [id])?;
             t.conn
                 .execute("DELETE FROM subscriptions WHERE id = ?1", [id])?;
-            record_sub(t, "subscription.deleted", actor, ws, &s.bot, id)
+            Ok(())
         })
+        .map(|_| ())
     }
 
     pub fn rotate_subscription(
@@ -1964,17 +1930,17 @@ impl SqliteStorage {
         admin: bool,
         id: &str,
         secret: &str,
-    ) -> Result<Committed<SubRow>> {
+    ) -> Result<SubRow> {
         self.write(|t| {
-            let s = sub_owned(t.conn, ws, actor, admin, id)?;
+            sub_owned(t.conn, ws, actor, admin, id)?;
             let stored = self.seal_sub_secret(id, secret)?;
             t.conn.execute(
                 "UPDATE subscriptions SET secret = ?2 WHERE id = ?1",
                 [id, stored.as_str()],
             )?;
-            record_sub(t, "subscription.secret_rotated", actor, ws, &s.bot, id)?;
             sub_by_id(t.conn, id)
         })
+        .map(|c| c.value)
     }
 
     /// Whether `bot` has an active subscription for `event`.
@@ -2408,8 +2374,6 @@ pub struct Narrowed {
     pub revoked: Vec<String>,
     /// Still live with fewer scopes: their open sockets must go too.
     pub narrowed: Vec<String>,
-    /// Whether a token or the installation lost a scope.
-    pub changed: bool,
 }
 
 impl Narrowed {
@@ -2468,13 +2432,10 @@ pub(crate) fn narrow_scopes_of(tx: &Tx, bot: &str, keep: &[String]) -> Result<Na
             out.narrowed.push(id);
         }
     }
-    out.changed = !(out.revoked.is_empty() && out.narrowed.is_empty());
     for (id, sc) in ints {
-        let left = narrowed(&sc, keep).join(" ");
-        out.changed |= left != sc;
         tx.conn.execute(
             "UPDATE integrations SET scopes = ?2 WHERE id = ?1",
-            [&id, &left],
+            [&id, &narrowed(&sc, keep).join(" ")],
         )?;
     }
     Ok(out)
