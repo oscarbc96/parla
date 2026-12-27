@@ -1411,7 +1411,7 @@ fn changed_elsewhere(s: &mut WorkspaceState) -> Vec<Effect> {
     reduce(s, Input::Provider(ProviderEvent::SavedChanged))
 }
 
-fn answer(
+fn tab_page(
     s: &mut WorkspaceState,
     filter: SavedFilter,
     ids: &[&str],
@@ -1425,7 +1425,7 @@ fn answer(
 }
 
 fn active(s: &mut WorkspaceState, ids: &[&str], next: Option<&str>) -> Vec<Effect> {
-    answer(s, SavedFilter::Active, ids, next)
+    tab_page(s, SavedFilter::Active, ids, next)
 }
 
 /// The cursors of the list reads in `fx`; no message is ever asked for.
@@ -1542,9 +1542,9 @@ fn other_later_tabs_take_no_mark_away() {
     ] {
         let mut s = marked(&["1.1"]);
         reduce(&mut s, Input::SavedFilter(filter));
-        answer(&mut s, filter, &[], None);
+        tab_page(&mut s, filter, &[], None);
         changed_elsewhere(&mut s);
-        answer(&mut s, filter, &[], None);
+        tab_page(&mut s, filter, &[], None);
         assert!(held(&s, "1.1").saved, "{filter:?}");
     }
 }
