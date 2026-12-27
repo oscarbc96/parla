@@ -41,6 +41,9 @@ struct Src {
     group_links: bool,
     /// What the clicked links asked to open.
     linked: Vec<String>,
+    downloads: Vec<domain::FileId>,
+    /// The files of each gallery the viewer was opened on.
+    viewed: Vec<Vec<domain::FileId>>,
 }
 
 /// The root and the first reply link a channel, the second reply mentions a
@@ -132,6 +135,13 @@ impl TimelineSource for Src {
     }
     fn opens_user_groups(&self) -> bool {
         !self.no_groups
+    }
+    fn download(&mut self, f: &domain::FileRef, _: &mut App) {
+        self.downloads.push(f.id.clone());
+    }
+    fn open_media(&mut self, g: components::media_viewer::Gallery, _: &mut App) {
+        self.viewed
+            .push(g.items().iter().map(|i| i.file.id.clone()).collect());
     }
 }
 
@@ -289,7 +299,123 @@ fn new_src_bc(
         no_groups: false,
         group_links: false,
         linked: vec![],
+        downloads: vec![],
+        viewed: vec![],
     }
+}
+
+fn file(id: &str, name: &str, kind: domain::FileKind) -> domain::FileRef {
+    let url = |u: &str| domain::RemoteUrl(Arc::from(u));
+    let image = kind == domain::FileKind::Image;
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from(name),
+        title: None,
+        mime: Arc::from(if image {
+            "image/png"
+        } else {
+            "application/zip"
+        }),
+        size: 2048,
+        kind,
+        thumbs: if image {
+            Arc::from([domain::Rendition {
+                url: url("https://files.example/t360"),
+                width: 360,
+                height: 200,
+            }])
+        } else {
+            Arc::from([])
+        },
+        animated: Arc::from([]),
+        download: Some(url("https://files.example/dl")),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+/// A thread whose root has the picture `P` and whose only reply is the file `Z`
+/// with no text, then the picture `Q`.
+fn files_panel(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Src>,
+    Entity<ThreadPanel<Src>>,
+    &mut VisualTestContext,
+) {
+    use domain::FileKind::{Image, Other};
+    init(cx);
+    let mut src = new_src(threads_caps());
+    let mut root = msg("C1", "1000.000001", "the root");
+    root.reply_count = 2;
+    root.files = Arc::from([file("P", "cat.png", Image)]);
+    let mut r1 = msg("C1", "1100.000001", "");
+    r1.thread_root = Some(root.id.ts.clone());
+    r1.files = Arc::from([file("Z", "backup.zip", Other)]);
+    let mut r2 = msg("C1", "1200.000001", "and this");
+    r2.thread_root = Some(root.id.ts.clone());
+    r2.files = Arc::from([file("Q", "dog.png", Image)]);
+    reduce(
+        &mut src.state,
+        Input::RepliesLoaded {
+            root: root_id(),
+            page: HistoryPage {
+                messages: vec![root, r1, r2],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    let src = cx.new(|_| src);
+    let s2 = src.clone();
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(s2, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    (src, view, vcx)
+}
+
+fn click_file(vcx: &mut VisualTestContext, sel: &'static str) {
+    let at = vcx.debug_bounds(sel).expect(sel).center();
+    vcx.simulate_click(at, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn root_and_file_only_reply_draw_their_file_cards(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = files_panel(cx);
+    for sel in ["file-card-P", "file-card-Z", "file-card-Q"] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+}
+
+#[gpui::test]
+fn thread_file_download_button_downloads_its_file(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = files_panel(cx);
+    click_file(vcx, "file-download-Z");
+    let got = vcx.read(|cx| src.read(cx).downloads.clone());
+    assert_eq!(got, [domain::FileId(Arc::from("Z"))]);
+}
+
+#[gpui::test]
+fn thread_picture_reveals_then_opens_the_thread_gallery(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = files_panel(cx);
+    // Without settings pictures wait for a click, as in the timeline.
+    click_file(vcx, "file-card-P");
+    assert!(vcx.read(|cx| src.read(cx).viewed.is_empty()));
+    click_file(vcx, "file-card-P");
+    let got = vcx.read(|cx| src.read(cx).viewed.clone());
+    assert_eq!(
+        got,
+        [vec![
+            domain::FileId(Arc::from("P")),
+            domain::FileId(Arc::from("Q"))
+        ]]
+    );
 }
 
 fn threads_caps() -> Capabilities {
