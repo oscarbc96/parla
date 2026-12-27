@@ -565,6 +565,62 @@ fn title_name(
     track_bounds(button, anchor).into_any_element()
 }
 
+/// What the header of `c` gives up beside the call pill.
+struct PillRow {
+    pill_row: Option<gpui::Pixels>,
+    narrow: bool,
+    tight: bool,
+    /// The people, the star and a live call's button go: the row is tight, or
+    /// it is narrow and also has another call to join.
+    crowded: bool,
+    bare: bool,
+}
+
+impl PillRow {
+    fn of(state: &WorkspaceState, c: &Conversation, actions: &HeaderActions) -> Self {
+        // With the pill in the title bar, a tight row of a call drops the same
+        // buttons, so the name stays.
+        let pill_row = actions.width.filter(|&w| {
+            actions.call.is_some() || (actions.in_call && crate::call_pill::header_is_tight(w))
+        });
+        let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
+        let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
+        let other_call = actions.live_call.is_some() && state.live_calls.contains_key(&c.id);
+        Self {
+            pill_row,
+            narrow,
+            tight,
+            crowded: tight || (narrow && other_call),
+            bare: actions.title_menu.is_some()
+                && pill_row.is_some_and(crate::call_pill::header_is_bare),
+        }
+    }
+}
+
+/// The buttons a narrow header leaves out, for More to offer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeaderDropped {
+    pub star: bool,
+    pub members: bool,
+    pub live_call: bool,
+    pub profile: bool,
+}
+
+/// What [`conversation_header`] leaves out of `c`'s row with these `actions`.
+pub fn header_dropped(
+    state: &WorkspaceState,
+    c: &Conversation,
+    actions: &HeaderActions,
+) -> HeaderDropped {
+    let row = PillRow::of(state, c, actions);
+    HeaderDropped {
+        star: row.crowded && actions.star.is_some(),
+        members: row.crowded && actions.members.is_some() && c.member_count.is_some(),
+        live_call: row.crowded && actions.live_call.is_some(),
+        profile: row.tight && actions.user.is_some() && c.peer.is_some(),
+    }
+}
+
 /// The header element for `c`.
 pub fn conversation_header(
     source: &dyn TimelineSource,
@@ -620,19 +676,18 @@ pub fn conversation_header(
         .and_then(|p| crate::external::org_label(state.members.get(p), &l));
     let in_titlebar = actions.titlebar.is_some();
     // The room the pill leaves. Narrow: the badge, which says the call again,
-    // goes. Tight: so do the people, the star, another call's button and a
-    // direct message's avatar and profile button. Beside a side panel, under the
+    // goes, and with another call to join so do the people, the star and its
+    // button. Tight: those go anyway, and a direct message's avatar and
+    // profile button. More offers what went. Beside a side panel, under the
     // centre pane's minimum, only the name, More and the pill stay: the two
     // menus open the rest.
-    // With the pill in the title bar, a tight row of a call drops the same
-    // buttons, so the name stays.
-    let pill_row = actions.width.filter(|&w| {
-        actions.call.is_some() || (actions.in_call && crate::call_pill::header_is_tight(w))
-    });
-    let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
-    let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
-    let bare =
-        actions.title_menu.is_some() && pill_row.is_some_and(crate::call_pill::header_is_bare);
+    let PillRow {
+        pill_row,
+        narrow,
+        tight,
+        crowded,
+        bare,
+    } = PillRow::of(state, c, actions);
     let mut title = div()
         .flex()
         .items_center()
@@ -662,7 +717,7 @@ pub fn conversation_header(
                     .child(org),
             )
         });
-    if let Some(toggle) = actions.star.clone().filter(|_| !tight) {
+    if let Some(toggle) = actions.star.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = if actions.starred {
             t!(&l, "header-unstar")
@@ -797,7 +852,7 @@ pub fn conversation_header(
                 .child(t!(&l, "header-read-only").into_owned()),
         );
     }
-    if let Some(n) = info.member_count.filter(|_| !tight) {
+    if let Some(n) = info.member_count.filter(|_| !crowded) {
         let (people, recent) = people_for_stack(state, c);
         let count = t!(&l, "header-members", count = n).into_owned();
         let tip = if recent {
@@ -870,7 +925,7 @@ pub fn conversation_header(
             .debug_selector(|| "header-live-call-live".into()),
         );
     }
-    if let Some(join) = actions.live_call.clone().filter(|_| !tight) {
+    if let Some(join) = actions.live_call.clone().filter(|_| !crowded) {
         let id = c.id.clone();
         let label = t!(&l, "header-live-call").into_owned();
         // A live call draws the success-filled "Join" (board

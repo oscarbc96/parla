@@ -207,8 +207,9 @@ pub use group_panel::{
     GroupBody, GroupMemberRow, GroupModel, GroupPanel, GroupPanelEvent, GroupSource, group_model,
 };
 pub use header::{
-    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
-    TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
+    ConversationTab, HeaderAction, HeaderActions, HeaderDropped, HeaderInfo, HeaderTitlebar,
+    NotifyMenuFn, PinsFn, TabFn, ToggleFn, conversation_header, dm_presence, header_dropped,
+    header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};

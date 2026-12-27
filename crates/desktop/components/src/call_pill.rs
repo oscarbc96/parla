@@ -1034,25 +1034,52 @@ impl Render for CallPill {
             .when(self.open, |d| d.bg(hover))
             .focus_visible(focus_style(&colors))
             .role(gpui::Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
+            // Under the closed panel only: it says the same and more.
+            .when(!self.open, |d| d.tooltip(tooltip_shared(label.into())))
             .aria_expanded(self.open)
-            .child(
+            // Connecting is a shape of its own, so colour is not all that
+            // says it when the words do not fit.
+            .child(if live {
                 div()
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
-                    .bg(mark),
-            )
+                    .bg(mark)
+            } else {
+                div()
+                    .debug_selector(|| "call-pill-connecting".to_string())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::Clock)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(mark),
+                    )
+            })
+            // Whole words or none, never a cut one: beside the empty first
+            // item, what does not fit wraps below the one line that shows.
+            // The accessible name and the tooltip still say it.
             .child(
                 div()
-                    .debug_selector(|| "call-pill-time".to_string())
+                    .debug_selector(|| "call-pill-words".to_string())
+                    .flex()
+                    .flex_wrap()
                     .flex_shrink_1()
                     .min_w_0()
+                    .h(metrics::LAYOUT_CALL_PILL_BUTTON)
                     .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_features(self.tabular.clone())
-                    .child(time),
+                    .child(div().flex_none().h(metrics::LAYOUT_CALL_PILL_BUTTON))
+                    .child(
+                        div()
+                            .debug_selector(|| "call-pill-time".to_string())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .h(metrics::LAYOUT_CALL_PILL_BUTTON)
+                            .whitespace_nowrap()
+                            .font_features(self.tabular.clone())
+                            .child(time),
+                    ),
             )
             .children(avatars)
             .when(chevron, |d| {

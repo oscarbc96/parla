@@ -777,6 +777,8 @@ pub struct RootView {
     titlebar_cache: Option<TitlebarCache>,
     /// The header's callbacks for the shown session, built once per session.
     header_fns: std::cell::RefCell<Option<(gpui::EntityId, components::HeaderActions)>>,
+    /// What the header's row left out when it was last drawn, for More.
+    header_dropped: std::cell::Cell<components::HeaderDropped>,
     /// The workspace name and whether it was online when the icon was last read:
     /// the icon is read again when either changes (the provider refreshes the
     /// row in the background after it connects), not on every frame.
@@ -928,6 +930,7 @@ impl RootView {
             rail_actions: None,
             titlebar_cache: None,
             header_fns: Default::default(),
+            header_dropped: Default::default(),
             rail_probe: None,
             rail_subs: Vec::new(),
             rail_marks: Default::default(),
@@ -5945,6 +5948,7 @@ impl RootView {
                 }),
             });
         }
+        extra.extend(self.dropped_actions(&session, &c, cx));
         self.open_menu(
             session,
             components::MenuKind::Actions(c),
@@ -5953,6 +5957,91 @@ impl RootView {
             window,
             cx,
         );
+    }
+
+    /// More's entries for the buttons the narrow header of `c` left out.
+    fn dropped_actions(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        c: &ConversationId,
+        cx: &mut Context<Self>,
+    ) -> Vec<components::MenuExtra> {
+        let dropped = self.header_dropped.get();
+        let l = i18n::gpui::localizer(cx);
+        let Some(conv) = session.read(cx).state().conversations.get(c).cloned() else {
+            return Vec::new();
+        };
+        let mut extra = Vec::new();
+        if dropped.star {
+            let starred = session.read(cx).is_starred(c);
+            let channel = components::NotifyControls::is_channel(session.read(cx), c);
+            let (id, s) = (c.clone(), session.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    match (starred, channel) {
+                        (true, true) => t!(l, "menu-unstar-channel"),
+                        (true, false) => t!(l, "menu-unstar"),
+                        (false, true) => t!(l, "menu-star-channel"),
+                        (false, false) => t!(l, "menu-star"),
+                    }
+                    .into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s.update(cx, |s, cx| s.set_starred(id.clone(), !starred, cx));
+                    }),
+                )
+                .icon(components::IconName::Star),
+            );
+        }
+        if let Some(count) = conv.member_count.filter(|_| dropped.members) {
+            let root = cx.entity().downgrade();
+            let mut args = i18n::FluentArgs::new();
+            args.set("count", count);
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-members", Some(&args))
+                        .into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.show_details(components::DetailsTab::Members, window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        if dropped.live_call {
+            let join = header_live_call(session);
+            let id = c.clone();
+            let label = if session.read(cx).state().live_calls.contains_key(c) {
+                "header-join-live-call"
+            } else {
+                "header-live-call"
+            };
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", label, None).into_owned(),
+                    std::rc::Rc::new(move |window, cx| join(&id, window, cx)),
+                )
+                .icon(components::IconName::Phone),
+            );
+        }
+        if let Some(peer) = conv.peer.filter(|_| dropped.profile) {
+            let s = session.clone();
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-profile", None).into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        let peer = peer.clone();
+                        s.update(cx, |s, cx| {
+                            components::TimelineSource::open_profile(s, peer, cx)
+                        });
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        extra
     }
 
     /// The shared menu is open and toggling button `b` opened it.
@@ -7132,6 +7221,8 @@ impl RootView {
                                 actions.bookmarks = Some(draw);
                             }
                             state.conversations.get(&chat.conversation).map(|c| {
+                                self.header_dropped
+                                    .set(components::header_dropped(state, c, &actions));
                                 components::conversation_header(
                                     sess,
                                     state,
