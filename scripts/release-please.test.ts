@@ -1,6 +1,7 @@
 // Covers release-please-config.json, the release manifest and the workspace versions.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { belongsTo, getComponent } from "./release-beta";
 
@@ -271,6 +272,38 @@ describe("beta channel", () => {
     expect(task).toContain("--draft --prerelease");
     expect(task).toContain("createCommitOnBranch");
     expect(read("scripts/release-beta.ts")).toContain("release-please-manifest.json");
+  });
+
+  // Runs detect's real script with a fake `mise` that reports every component changed.
+  const detectOutputs = (mobileBetas: string | undefined) => {
+    const dir = mkdtempSync(join(tmpdir(), "parla-beta-detect-"));
+    try {
+      writeFileSync(join(dir, "mise"), "#!/bin/sh\nprintf '%s\\n' desktop server web android ios client-plugin-giphy\n", { mode: 0o755 });
+      const output = join(dir, "output");
+      const env: Record<string, string> = { PATH: `${dir}:${process.env.PATH}`, GITHUB_SHA: "abc", BEFORE: "def", GITHUB_OUTPUT: output };
+      if (mobileBetas !== undefined) env.MOBILE_BETAS = mobileBetas;
+      const run = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", changedStep(beta.jobs.detect).run], { env, stdout: "pipe", stderr: "pipe" });
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      const lines = readFileSync(output, "utf8").trim().split("\n");
+      return Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf("=")), JSON.parse(l.slice(l.indexOf("=") + 1))]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("mobile betas are off unless the repository variable PARLA_MOBILE_BETAS is true: no android tag, no iOS build", () => {
+    expect(changedStep(beta.jobs.detect).env.MOBILE_BETAS).toBe("${{ vars.PARLA_MOBILE_BETAS }}");
+    for (const off of [undefined, "", "false", "1"]) {
+      expect(detectOutputs(off), String(off)).toEqual({
+        components: ["desktop", "server", "web", "client-plugin-giphy"],
+        tagged: ["desktop", "server", "web", "client-plugin-giphy"],
+      });
+    }
+    expect(detectOutputs("true")).toEqual({
+      components: ["desktop", "server", "web", "android", "ios", "client-plugin-giphy"],
+      tagged: ["desktop", "server", "web", "android", "client-plugin-giphy"],
+    });
   });
 
   test("the iOS beta needs only detect, calls ios-beta.yml with read permission only, and is TestFlight only", () => {
