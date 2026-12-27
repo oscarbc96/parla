@@ -2485,6 +2485,12 @@ impl WorkspaceSession {
         self.open_beside(c, Input::ReopenUnfocused, cx);
     }
 
+    /// The user opened a thread of `c` in its own window: a check whether
+    /// `c` is gone leaves it, as that window closes with it.
+    pub(crate) fn keep_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::Keep(c), cx);
+    }
+
     fn open_beside(
         &mut self,
         c: ConversationId,
@@ -3693,7 +3699,7 @@ impl WorkspaceSession {
                 // Typed or staged while the provider answered.
                 gone.retain(|c| {
                     !s.holds_typed_work(c)
-                        && !crate::popout::holds_typed_text(&s.state.workspace, c, cx)
+                        && !crate::popout::holds_composer_content(&s.state.workspace, c, cx)
                 });
                 if !gone.is_empty() {
                     s.apply(Input::ConversationsGone(gone), cx);

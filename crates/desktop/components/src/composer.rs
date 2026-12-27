@@ -3477,6 +3477,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// The composer holds something of the user's that closing its window
+    /// would lose: an edit, text, an external editor, a paste waiting in the
+    /// snippet dialog or too large to send, a clip, or a late editor result.
+    pub fn holds_user_content(&self, cx: &App) -> bool {
+        use crate::clip_recorder::RecorderState;
+        self.editing().is_some()
+            || self.external.is_some()
+            || self.snippet_offer.is_some()
+            || self.oversized.is_some()
+            || self.late.is_some()
+            || !matches!(
+                self.recorder.state,
+                RecorderState::Idle | RecorderState::Failed(_)
+            )
+            || !self.draft_text(cx).text.trim().is_empty()
+    }
+
     /// The draft is out in an external editor (the composer is read-only).
     pub fn external_editing(&self) -> bool {
         self.external.is_some()

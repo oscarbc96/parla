@@ -96,6 +96,9 @@ pub enum Input {
     /// restored at launch. Like `Reopen`, it leaves a check whether the
     /// conversation is gone running.
     ReopenUnfocused(ConversationId),
+    /// The user opened something of this conversation by hand (a thread
+    /// pop-out): a check whether it is gone is withdrawn, nothing else.
+    Keep(ConversationId),
     /// The pop-out showing this conversation closed: its marker goes and its
     /// window is no longer kept beyond the recent ones.
     CloseUnfocused(ConversationId),
@@ -1006,6 +1009,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             unread::capture_popout_marker(state, &c);
             open(state, c, &mut fx)
         }
+        // Only `keep_nominated` reads it.
+        Input::Keep(_) => {}
         Input::CloseUnfocused(c) => {
             state.unfocused.remove(&c);
             state.popout_markers.remove(&c);
@@ -1620,7 +1625,8 @@ fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
         }
         Input::Send { conversation, .. }
         | Input::Open(conversation)
-        | Input::OpenUnfocused(conversation) => touched.push(conversation),
+        | Input::OpenUnfocused(conversation)
+        | Input::Keep(conversation) => touched.push(conversation),
         _ => {}
     }
     for c in touched {

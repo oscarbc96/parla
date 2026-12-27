@@ -1298,6 +1298,10 @@ fn build_view(
                     conversation: conversation.clone(),
                     ts: root.clone(),
                 };
+                if let OpenedBy::User = by {
+                    let conversation = conversation.clone();
+                    session.update(cx, |s, cx| s.keep_conversation(conversation, cx));
+                }
                 let clock = cx
                     .global::<settings::SettingsStore>()
                     .current()
@@ -1501,10 +1505,10 @@ impl PopOutTarget {
     }
 }
 
-/// Whether a pop-out of `c` or of one of its threads holds text not yet saved
-/// as a draft, or an edit in progress. Staged files and drafts are the
-/// session's to know.
-pub(crate) fn holds_typed_text(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
+/// Whether the composer of a pop-out of `c` or of one of its threads holds
+/// something of the user's (`Composer::holds_user_content`). Staged files and
+/// drafts are the session's to know.
+pub(crate) fn holds_composer_content(ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) -> bool {
     let handles: Vec<_> = registry(cx)
         .map(|r| {
             r.entries
@@ -1520,8 +1524,7 @@ pub(crate) fn holds_typed_text(ws: &WorkspaceKey, c: &ConversationId, cx: &mut A
                 PopoutKind::Conversation { composer, .. } => composer.clone(),
                 PopoutKind::Thread { panel, .. } => panel.read(cx).composer().clone(),
             };
-            let composer = composer.read(cx);
-            composer.editing().is_some() || !composer.draft_text(cx).text.trim().is_empty()
+            composer.read(cx).holds_user_content(cx)
         })
         .unwrap_or(false)
     })
