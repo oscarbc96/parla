@@ -82,6 +82,12 @@ mod tests {
             "plugin_denied_toast",
             "channel_en_xa",
             "composer",
+            "timeline_rich",
+            "search_date_menu",
+            "sidebar_busy",
+            "profile_panel",
+            "sign_in_long_en_xa",
+            "rail_multi",
         ] {
             assert_eq!(Os::Macos.scale_for(name), 1.0, "{name}");
         }
