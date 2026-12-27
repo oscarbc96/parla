@@ -66,7 +66,7 @@ rebutja una càmera o una pantalla compartida nova. Els altres límits són
 `media.max_people`, `media.max_video_senders`, `media.max_screen_shares`,
 `media.max_sessions_per_person`, `media.max_bitrate_kbps` i
 `media.max_packet_bytes`; consulta
-[Configuració](/parla/ca/docs/server/configuration/#media). Un receptor que no
+[Configuració](/ca/docs/server/configuration/#media). Un receptor que no
 pot seguir el ritme perd paquets, mai memòria del servidor.
 
 ### Seminaris web
@@ -120,10 +120,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 La primera ordre compila l'app de navegador i el seu mòdul de trucades a
 `apps/web/dist` (la pàgina de la trucada fa uns 3 MB) i comprova cada
-dependència amb `cargo deny`; la segona els integra. L'antiga funcionalitat
-`guest-page` és un àlies obsolet de `web-client` i desapareixerà a la
-propera versió; fa fallar la compilació si `PARLA_GUEST_PAGE_DIST` està
-definida (ja no es llegeix) o si la compilació no té mòdul de trucades.
+dependència amb `cargo deny`; la segona els integra.
 
 Què cal saber quan la serveixes:
 
@@ -154,6 +151,14 @@ Què cal saber quan la serveixes:
   de manera que l'avís de permís arriba abans de la trucada. Si el navegador ho
   rebutja, el botó torna a desactivar-se i el convidat pot entrar igualment a
   escoltar.
+- Cada estat diu què ve després. Mentre espera, la càmera i el micròfon estan
+  apagats i el convidat pot sortir. A la trucada, cada requadre indica si
+  aquella persona està silenciada (sense marca mentre la pàgina no ho sàpiga) i
+  mostra les seves inicials quan no hi ha
+  imatge, i la pàgina avisa que no s'envia res fins que la trucada és segura.
+  En acabar, la pàgina ofereix tornar a entrar, tornar-ho a provar o copiar
+  l'enllaç (si el navegador no ho permet, el mostra per copiar-lo a mà), o
+  indica que es demani un enllaç nou a la persona que ha convidat.
 - La pàgina parla l'idioma del navegador del convidat (`navigator.languages`):
   anglès, castellà o català, i anglès per a qualsevol altre. No hi ha cap
   paràmetre ni idioma a l'enllaç.

@@ -420,3 +420,83 @@ fn a_toast_shows_in_the_window_that_was_active_when_it_was_pushed(cx: &mut TestA
     assert_eq!(b_stack.read_with(cx, |s, _| s.visible().len()), 1);
     assert_eq!(a_stack.read_with(cx, |s, _| s.visible().len()), 0);
 }
+
+#[gpui::test]
+fn a_keyed_toast_replaces_the_one_with_the_same_key(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let (a, b) = s.update(vcx, |s, cx| {
+        (
+            s.push(Toast::new(ToastKind::Error, "first").key("k"), cx),
+            s.push(Toast::new(ToastKind::Error, "second").key("k"), cx),
+        )
+    });
+    assert_eq!(a, b);
+    assert_eq!(titles(&s, vcx), ["second"]);
+}
+
+#[gpui::test]
+fn a_persistent_toast_never_times_out(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    s.update(vcx, |s, cx| {
+        s.push(Toast::new(ToastKind::Update, "new").persistent(), cx)
+    });
+    draw(vcx);
+    assert_eq!(s.read_with(vcx, |s, _| s.timers()), 0);
+    advance(vcx, Duration::from_secs(3600));
+    assert_eq!(titles(&s, vcx), ["new"]);
+}
+
+#[gpui::test]
+fn a_sticky_action_keeps_the_toast_and_close_runs_its_handler(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let (ran, closed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (r, c) = (ran.clone(), closed.clone());
+    s.update(vcx, |s, cx| {
+        s.push(
+            Toast::new(ToastKind::Update, "new")
+                .persistent()
+                .selector("t")
+                .primary_action("go", "Go", move |_| r.set(r.get() + 1))
+                .on_close("shut", move |_| c.set(c.get() + 1)),
+            cx,
+        )
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("t").is_some());
+    let b = vcx.debug_bounds("go").expect("action");
+    vcx.simulate_click(b.center(), Modifiers::none());
+    draw(vcx);
+    assert_eq!(ran.get(), 1);
+    assert_eq!(titles(&s, vcx), ["new"], "a sticky action keeps the toast");
+    let x = vcx.debug_bounds("shut").expect("close");
+    vcx.simulate_click(x.center(), Modifiers::none());
+    draw(vcx);
+    assert_eq!(closed.get(), 1);
+    assert!(titles(&s, vcx).is_empty());
+}
+
+#[gpui::test]
+fn a_toast_can_be_upserted_and_removed_by_key_across_windows(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let wa = cx.add_window(|_, _| gpui::Empty);
+    let wb = cx.add_window(|_, _| gpui::Empty);
+    let a = wa
+        .update(cx, |_, window, cx| Toasts::host(window, cx))
+        .unwrap();
+    let b = wb
+        .update(cx, |_, window, cx| Toasts::host(window, cx))
+        .unwrap();
+    wa.update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.update(|cx| Toasts::upsert(cx, Toast::new(ToastKind::Info, "one").key("k")));
+    wb.update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.update(|cx| Toasts::upsert(cx, Toast::new(ToastKind::Info, "two").key("k")));
+    assert_eq!(a.read_with(cx, |s, _| s.visible().len()), 1);
+    assert_eq!(b.read_with(cx, |s, _| s.visible().len()), 0, "no duplicate");
+    cx.update(|cx| Toasts::remove(cx, "k"));
+    assert_eq!(a.read_with(cx, |s, _| s.visible().len()), 0);
+}

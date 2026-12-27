@@ -1,6 +1,6 @@
 //! Import of the generic "channel-json" layout: one folder per channel with
 //! one JSON file per day, plus `users.json` and `channels.json`. See
-//! `server/docs/import-channel-json.md`.
+//! `docs/server/import-channel-json.md`.
 //!
 //! The import runs in one transaction on the organisation database, SQLite or
 //! PostgreSQL alike (rolled back by `--dry-run`), keeps the source `ts` order and authorship,

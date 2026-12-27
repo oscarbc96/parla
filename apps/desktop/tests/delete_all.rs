@@ -55,6 +55,41 @@ async fn delete_all_leaves_only_config(cx: &mut TestAppContext) {
     });
 }
 
+/// The semantic index lives in each workspace's database, so it goes too.
+#[gpui::test]
+async fn delete_all_takes_the_semantic_index(cx: &mut TestAppContext) {
+    use store::{Store as _, VectorIndex as _, VectorScope};
+    let e = env(cx, "{}");
+    let w = workspaces(cx, &e);
+    let ws = key("w1");
+    e.sqlite
+        .apply(
+            &ws,
+            domain::PersistOp::Messages {
+                conversation: domain::test_support::cid("C1"),
+                messages: vec![domain::test_support::msg("C1", "1.000000", "hello")],
+            },
+        )
+        .await
+        .unwrap();
+    let scope = VectorScope::new("m");
+    let pending = e.sqlite.vectors_pending(&ws, &scope, 10).await.unwrap();
+    e.sqlite
+        .vectors_put(&ws, &scope, vec![(pending[0].id.clone(), vec![1.0, 2.0])])
+        .await
+        .unwrap();
+    assert_eq!(
+        e.sqlite.vectors_stats(&ws, &scope).await.unwrap().indexed,
+        1
+    );
+    let file = e.sqlite.path(&ws);
+
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    task.await.unwrap();
+
+    assert!(!file.exists(), "the index went with the workspace store");
+}
+
 #[gpui::test]
 async fn delete_all_removes_every_plugin_secret(cx: &mut TestAppContext) {
     // `klipy` is installed; `giphy` only has an entry in settings.json.

@@ -359,15 +359,11 @@ pub(crate) fn view(
     let l = cx.localizer;
     let c = ConversationId(Arc::from(request.conversation.as_str()));
     let window = state.windows.get(&c);
-    let marker = state
-        .open_marker
-        .as_ref()
-        .filter(|m| m.conversation == c)
-        .and_then(|m| m.marker.as_ref());
+    let marker = state.opened_marker(&c).flatten();
     let (layout, top) = core::layout(
         window,
         core::history_status(state, &c),
-        marker,
+        marker.as_ref(),
         state.self_user.as_ref(),
         tz,
         request.now,

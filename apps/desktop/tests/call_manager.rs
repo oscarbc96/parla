@@ -4,11 +4,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::support::call_fake::{Fake, Silent};
-use components::{CallBarPhase, VideoControl};
+use components::{CallBarPhase, LiveCallHere, VideoControl};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
     CallSurface, Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, ProviderEvent,
@@ -208,8 +209,8 @@ async fn window_failure_opens_browser_once_with_toast(cx: &mut TestAppContext) {
         cx.opened_url().as_deref(),
         Some("https://fake.example.test/live-call/C1")
     );
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
     assert_eq!(phase(cx), None, "the failed call is over");
 }
 
@@ -357,6 +358,7 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
 
 use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, DeviceChange, Participant, RemoteVideo};
+use components::DevicePanel;
 use domain::NativeCallJoin;
 use domain::test_support::Op;
 use parla::call_manager::{CallDevices, NativeEngine, NativeHandle};
@@ -376,11 +378,11 @@ struct EngineState {
     /// Each reopen: the devices, and whether input and output reopened.
     reopens: Mutex<Vec<(CallDevices, bool, bool)>>,
     /// The call sends and receives video.
-    video: std::sync::atomic::AtomicBool,
+    video: AtomicBool,
     /// The call has video but no camera (screen only, as on Linux).
-    no_camera: std::sync::atomic::AtomicBool,
+    no_camera: AtomicBool,
     /// The system shows its own share dialog: no in-app picker.
-    system_dialog: std::sync::atomic::AtomicBool,
+    system_dialog: AtomicBool,
     /// Each camera or screen start (true) or stop asked of the engine.
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// The frame slots of the call being run.
@@ -389,10 +391,21 @@ struct EngineState {
     shares: Mutex<Vec<components::ShareChoice>>,
     /// The camera each camera start asked for (`None`: the system default).
     cameras: Mutex<Vec<Option<String>>>,
+    /// The connected cameras, when a test changes them.
+    camera_list: Mutex<Option<Vec<String>>>,
     /// Each hand request asked of the engine.
     hands: Mutex<Vec<bool>>,
     /// Each reaction asked of the engine.
     reactions: Mutex<Vec<String>>,
+    thumbnail_rounds: Mutex<Vec<Vec<components::ShareSource>>>,
+    /// The cancel flag each round was given.
+    thumbnail_cancels: Mutex<Vec<Arc<AtomicBool>>>,
+    /// The next round waits for this (a slow system).
+    thumbnail_gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+    /// The next round takes no still (a passing failure).
+    thumbnails_fail_once: AtomicBool,
+    /// A display share films Parla's windows whatever the option says.
+    display_shows_parla: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -463,12 +476,59 @@ impl NativeEngine for FakeEngine {
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
     }
+    fn camera_names(&self) -> Vec<String> {
+        let cameras = self.0.camera_list.lock().unwrap().clone();
+        cameras.unwrap_or_else(|| vec!["FaceTime HD Camera".into(), "USB Camera".into()])
+    }
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         let inputs = self.0.inputs.lock().unwrap().clone();
         (
             inputs.unwrap_or_else(|| vec!["Built-in Microphone".into(), "USB Mic".into()]),
             vec!["Built-in Speakers".into()],
         )
+    }
+    fn share_thumbnails(
+        &self,
+        sources: &[components::ShareSource],
+        cancel: &Arc<AtomicBool>,
+    ) -> parla::call_manager::ThumbnailRound {
+        self.0
+            .thumbnail_rounds
+            .lock()
+            .unwrap()
+            .push(sources.to_vec());
+        self.0
+            .thumbnail_cancels
+            .lock()
+            .unwrap()
+            .push(cancel.clone());
+        let gate = self.0.thumbnail_gate.lock().unwrap().take();
+        let stills: Vec<_> = if self.0.thumbnails_fail_once.swap(false, Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            sources
+                .iter()
+                .map(|s| {
+                    (
+                        *s,
+                        components::ShareThumbnail {
+                            width: 2,
+                            height: 2,
+                            bgra: vec![255; 16],
+                        },
+                    )
+                })
+                .collect()
+        };
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            stills
+        })
+    }
+    fn display_share_shows_parla(&self) -> bool {
+        self.0.display_shows_parla.load(Ordering::SeqCst)
     }
     fn share_sources(
         &self,
@@ -741,8 +801,8 @@ async fn native_failure_without_window_opens_the_browser(cx: &mut TestAppContext
         Some("https://fake.example.test/live-call/C1")
     );
     assert!(bar(cx).is_none());
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -758,8 +818,8 @@ async fn failure_after_media_is_an_error_without_fallback(cx: &mut TestAppContex
     assert_eq!(r.fake.spawns(), 0, "no fallback after media");
     assert_eq!(cx.opened_url(), None);
     assert!(bar(cx).is_none());
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -770,8 +830,10 @@ async fn missing_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCon
     e.say(CallEvent::CaptureUnavailable("no device".into()));
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert_eq!(notice.as_deref(), Some("call-native-no-mic"));
+    let kind = cx.read(|cx| crate::support::toast_kind(cx, "call-native-no-mic"));
+    assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
 #[gpui::test]
@@ -782,8 +844,10 @@ async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCont
     e.say(CallEvent::CaptureDenied);
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert_eq!(notice.as_deref(), Some("call-native-mic-denied"));
+    let kind = cx.read(|cx| crate::support::toast_kind(cx, "call-native-mic-denied"));
+    assert_eq!(kind, Some(components::ToastKind::Error));
 }
 
 #[gpui::test]
@@ -1063,7 +1127,7 @@ async fn stream_errors_reopen_the_failed_device(cx: &mut TestAppContext) {
         ]
     );
     // A reopened microphone is no failure: the call goes on without a notice.
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
+    let notice = cx.read(crate::support::newest_toast);
     assert!(notice.is_none(), "{notice:?}");
 }
 
@@ -1079,8 +1143,8 @@ async fn a_failing_device_is_not_reopened_forever(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     assert_eq!(e.reopens().len(), parla::call_manager::MAX_REOPENS);
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some());
 }
 
 #[gpui::test]
@@ -1107,6 +1171,7 @@ async fn a_default_device_change_reopens_what_follows_the_default(cx: &mut TestA
                 default_input: true,
                 default_output: true,
                 list: false,
+                cameras: false,
             },
             cx,
         )
@@ -1155,26 +1220,26 @@ async fn picking_a_device_saves_it_and_reopens_live(cx: &mut TestAppContext) {
         .unwrap()
         .devices
         .expect("native calls offer the picker");
-    assert!(!menu.open);
-    cx.update(CallManager::toggle_devices);
+    assert_eq!(menu.open, None);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(menu.open);
+    assert_eq!(menu.open, Some(DevicePanel::Audio));
     assert_eq!(menu.inputs, ["Built-in Microphone", "USB Mic"]);
     assert_eq!(menu.outputs, ["Built-in Speakers"]);
 
     // Escape or a click outside closes it without a pick.
     cx.update(CallManager::close_devices);
     cx.run_until_parked();
-    assert!(!bar(cx).unwrap().devices.unwrap().open);
+    assert_eq!(bar(cx).unwrap().devices.unwrap().open, None);
     assert!(e.reopens().is_empty());
-    cx.update(CallManager::toggle_devices);
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Audio, cx));
     cx.run_until_parked();
 
     cx.update(|cx| CallManager::pick_input(Some("USB Mic".into()), cx));
     cx.run_until_parked();
     let menu = bar(cx).unwrap().devices.unwrap();
-    assert!(!menu.open, "a pick closes the picker");
+    assert_eq!(menu.open, None, "a pick closes the picker");
     assert_eq!(menu.input.as_deref(), Some("USB Mic"));
     assert_eq!(e.reopens(), [(devices(Some("USB Mic"), None), true, false)]);
     let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
@@ -1235,7 +1300,6 @@ async fn the_reopen_budget_survives_unrelated_device_changes(cx: &mut TestAppCon
 
 #[gpui::test]
 async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
-    use components::TimelineSource as _;
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);
     e.say(CallEvent::Live);
@@ -1245,8 +1309,8 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     cx.run_until_parked();
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
-    r.session.update(cx, |s, cx| s.dismiss_file_notice(cx));
+    let mic = cx.read(crate::support::newest_toast).expect("a notice");
+    cx.update(|cx| components::Toasts::remove(cx, &mic));
     cx.run_until_parked();
     for _ in 0..5 {
         e.say(CallEvent::CaptureError("broken".into()));
@@ -1255,7 +1319,7 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     assert!(
-        r.session.read_with(cx, |s, _| s.file_notice()).is_none(),
+        cx.read(crate::support::newest_toast).is_none(),
         "the microphone notice is not repeated"
     );
     // The speaker has its own notice.
@@ -1265,7 +1329,7 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     cx.run_until_parked();
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
+    assert!(cx.read(crate::support::newest_toast).is_some());
 }
 
 #[gpui::test]
@@ -1688,6 +1752,174 @@ async fn cancel_closes_the_picker_without_sharing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn my_share_shows_a_self_preview_on_the_stage(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none());
+    share_first(cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera, "its frames are asked for");
+    assert_eq!(tile.name.as_ref(), "Display 1");
+    let key = cx.update(|cx| {
+        cx.global::<CallManagerHandle>()
+            .0
+            .read(cx)
+            .tile_key(&tile.id)
+    });
+    assert_eq!(key, Some(TileKey::own_screen()));
+
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(stage(cx).screen.is_none(), "Stop removes it");
+}
+
+#[gpui::test]
+async fn a_display_share_with_parla_windows_has_no_preview(cx: &mut TestAppContext) {
+    use components::SharePickerEvent as P;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::ToggleHideOwn, P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let _ = e;
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_display_share_that_films_parla_has_no_preview(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    // Hide Parla windows stays on, as by default.
+    share_first(cx);
+    let tile = stage(cx).screen.expect("a placeholder tile");
+    assert!(tile.own && !tile.camera, "no frames, so no hall of mirrors");
+}
+
+#[gpui::test]
+async fn a_window_share_keeps_its_preview_where_display_shares_film_parla(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareTab};
+    let (r, e) = video_setup(cx);
+    e.0.display_shows_parla.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    for ev in [P::Tab(ShareTab::Window), P::Share] {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    }
+    let tile = stage(cx).screen.expect("the self preview");
+    assert!(tile.own && tile.camera);
+}
+
+#[gpui::test]
+async fn a_slow_thumbnail_round_is_cancelled_and_never_overlapped(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let (release, gate) = futures::channel::oneshot::channel();
+    *e.0.thumbnail_gate.lock().unwrap() = Some(gate);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().len();
+    let cancelled = |i: usize| e.0.thumbnail_cancels.lock().unwrap()[i].load(Ordering::SeqCst);
+    assert_eq!((rounds(), cancelled(0)), (1, false));
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert!(cancelled(0), "the old tab's round is told to stop");
+    assert_eq!(rounds(), 1, "no second round while one is running");
+
+    release.send(()).expect("the round still runs");
+    cx.run_until_parked();
+    assert_eq!(rounds(), 2);
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Window(7)).is_some());
+    assert!(
+        p.thumbnail(ShareSource::Display(1)).is_none(),
+        "stills of a cancelled round are dropped"
+    );
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    assert!(cancelled(1), "closing the picker cancels");
+}
+
+#[gpui::test]
+async fn an_empty_thumbnail_round_is_tried_again(cx: &mut TestAppContext) {
+    use components::ShareSource;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.0.thumbnails_fail_once.store(true, Ordering::SeqCst);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_none()
+    );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Display(1))
+            .is_some()
+    );
+}
+
+#[gpui::test]
+async fn the_picker_fetches_thumbnails_only_while_open(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let rounds = || e.0.thumbnail_rounds.lock().unwrap().clone();
+    assert_eq!(
+        rounds(),
+        [vec![ShareSource::Display(1), ShareSource::Display(2)]],
+        "the shown tab's sources"
+    );
+    let p = picker(cx).unwrap();
+    assert!(p.thumbnail(ShareSource::Display(1)).is_some());
+
+    cx.update(|cx| CallManager::share_picker_event(P::Tab(ShareTab::Window), cx));
+    cx.run_until_parked();
+    assert_eq!(rounds().last().unwrap(), &vec![ShareSource::Window(7)]);
+    assert!(
+        picker(cx)
+            .unwrap()
+            .thumbnail(ShareSource::Window(7))
+            .is_some()
+    );
+
+    let before = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), before + 1, "refreshed at a low rate");
+
+    cx.update(|cx| CallManager::share_picker_event(P::Cancel, cx));
+    cx.run_until_parked();
+    let after = rounds().len();
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(rounds().len(), after, "stopped on close");
+}
+
+#[gpui::test]
 async fn stop_ends_the_share_and_the_pill(cx: &mut TestAppContext) {
     let (r, e) = video_setup(cx);
     join(&r.session, "C1", cx);
@@ -1910,10 +2142,8 @@ fn start(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) {
 }
 
 fn error_id(r: &Rig, cx: &mut TestAppContext) -> Option<String> {
-    match r.session.read_with(cx, |s, _| s.file_notice()) {
-        Some(components::FileNotice::Error(t)) => Some(t.id.to_string()),
-        _ => None,
-    }
+    let _ = r;
+    cx.read(crate::support::newest_toast)
 }
 
 #[gpui::test]
@@ -1992,6 +2222,151 @@ async fn a_start_without_native_says_so_and_opens_nothing(cx: &mut TestAppContex
     assert_eq!(r.fake.spawns(), 0);
     assert_eq!(cx.opened_url(), None);
     assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+}
+
+/// Start pressed without the reducer's own "a call runs here" shortcut, as when
+/// the provider has not reported the new call yet.
+fn start_unreported(r: &Rig, c: &str, cx: &mut TestAppContext) {
+    r.session.update(cx, |s, cx| {
+        s.start_live_call(&cid(c), cx);
+    });
+    cx.run_until_parked();
+}
+
+fn shows(r: &Rig) -> usize {
+    r.fake
+        .lines()
+        .iter()
+        .filter(|l| l.to_lowercase().contains("show"))
+        .count()
+}
+
+#[gpui::test]
+async fn a_start_in_the_window_calls_conversation_shows_the_window(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "window", true);
+    join(&r.session, "C1", cx);
+    r.fake.live();
+    cx.run_until_parked();
+    assert_eq!(shows(&r), 0);
+    start_unreported(&r, "C1", cx);
+    assert_eq!(error_id(&r, cx), None, "no start-failed while in the call");
+    assert_eq!(shows(&r), 1, "{:?}", r.fake.lines());
+    join(&r.session, "C1", cx);
+    assert_eq!(shows(&r), 2, "{:?}", r.fake.lines());
+    assert_eq!(r.fake.spawns(), 1, "still the one call");
+}
+
+#[gpui::test]
+async fn a_new_attempt_clears_the_failed_starts_notice(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+    start(&r.session, "D1", cx);
+    assert!(bar(cx).is_some(), "the second start connected");
+    assert_eq!(error_id(&r, cx), None, "the old failure is gone");
+}
+
+#[gpui::test]
+async fn joining_clears_the_failed_starts_notice(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    join(&r.session, "C1", cx);
+    assert_eq!(error_id(&r, cx), None);
+}
+
+fn here(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) -> LiveCallHere {
+    s.read_with(cx, |s, _| {
+        components::TimelineSource::live_call_here(s, &cid(c))
+    })
+}
+
+fn shown_rev(s: &Entity<WorkspaceSession>, cx: &mut TestAppContext) -> Option<u64> {
+    s.read_with(cx, |s, _| components::TimelineSource::shown_rev(s))
+}
+
+#[gpui::test]
+async fn the_timeline_follows_the_call_you_are_in(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+    let idle = shown_rev(&r.session, cx);
+    join(&r.session, "C1", cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Window);
+    assert_eq!(here(&r.session, "D1", cx), LiveCallHere::Out);
+    let joined = shown_rev(&r.session, cx);
+    assert_ne!(joined, idle, "the timeline draws the card again");
+
+    // The call's own chatter leaves the timeline alone.
+    e.say(CallEvent::Live);
+    e.say(CallEvent::Muted(false));
+    cx.run_until_parked();
+    assert_eq!(shown_rev(&r.session, cx), joined);
+
+    // A session created during the call (a re-login) knows it too.
+    let (_p, again) = session(cx, "w1", native_caps());
+    assert_eq!(here(&again, "C1", cx), LiveCallHere::Window);
+    drop(again);
+
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+}
+
+#[gpui::test]
+async fn leaving_the_call_gives_the_card_its_join_back(cx: &mut TestAppContext) {
+    let (r, _e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let joined = shown_rev(&r.session, cx);
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+    assert_ne!(shown_rev(&r.session, cx), joined);
+}
+
+#[gpui::test]
+async fn an_audio_call_has_no_window_to_open(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Audio);
+}
+
+#[gpui::test]
+async fn the_timeline_follows_a_window_call_and_a_failed_start(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "window", true);
+    join(&r.session, "C1", cx);
+    r.fake.live();
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Window);
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
+        .update(cx, |m, cx| {
+            m.shutdown();
+            cx.notify();
+        });
+    cx.run_until_parked();
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
+}
+
+#[gpui::test]
+async fn a_failed_start_leaves_no_in_call_state(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    assert_eq!(here(&r.session, "D1", cx), LiveCallHere::Out);
+}
+
+#[gpui::test]
+async fn a_failed_join_that_opens_the_browser_leaves_no_in_call_state(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", false);
+    r.provider
+        .fail_next(Op::NativeCallJoin, domain::ProviderError::Unsupported);
+    join(&r.session, "C1", cx);
+    assert!(cx.opened_url().is_some(), "the browser rung was taken");
+    assert!(bar(cx).is_none());
+    assert_eq!(here(&r.session, "C1", cx), LiveCallHere::Out);
 }
 
 // Share a region of a display (PAR-053).
@@ -2203,7 +2578,7 @@ async fn a_failed_region_share_stops_with_a_notice(cx: &mut TestAppContext) {
     assert!(sharing(cx).is_none());
     assert_eq!(video_controls(cx).screen, VideoControl::Off);
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
-    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
+    assert!(cx.read(crate::support::newest_toast).is_some());
 }
 
 #[gpui::test]
@@ -2248,7 +2623,7 @@ async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAp
         video_controls(cx).screen
     );
     assert!(
-        r.session.read_with(cx, |s, _| s.file_notice()).is_none(),
+        cx.read(crate::support::newest_toast).is_none(),
         "nothing was sharing, so nothing stopped"
     );
     assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
@@ -2375,13 +2750,10 @@ const NATIVE_MUTED: &str =
 const NATIVE_UNMUTED: &str = r#""join_with": "native", "mute_on_join": false"#;
 
 /// The call is over and the user was told.
-fn ended_with_notice(r: &Rig, cx: &mut TestAppContext) {
+fn ended_with_notice(_r: &Rig, cx: &mut TestAppContext) {
     assert!(bar(cx).is_none(), "the call ended");
-    let notice = r.session.read_with(cx, |s, _| s.file_notice());
-    assert!(
-        matches!(notice, Some(components::FileNotice::Error(_))),
-        "and the user was told"
-    );
+    let notice = cx.read(crate::support::newest_toast);
+    assert!(notice.is_some(), "and the user was told");
 }
 
 #[gpui::test]
@@ -2596,6 +2968,25 @@ async fn the_live_call_ending_during_a_rejoin_cancels_it(cx: &mut TestAppContext
         leaves_before,
         "the request was aborted: nothing late to undo"
     );
+}
+
+#[gpui::test]
+async fn a_rejoin_refused_after_the_live_call_is_gone_leaves_no_in_call_state(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    // A re-login while the credentials load: the new session is told of the
+    // call, but its state does not hold the live call.
+    let (_p, again) = session(cx, "w1", native_caps());
+    assert_ne!(here(&again, "C1", cx), LiveCallHere::Out);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "the rejoin was refused");
+    assert!(bar(cx).is_none());
+    assert_eq!(here(&again, "C1", cx), LiveCallHere::Out);
 }
 
 #[gpui::test]
@@ -3084,4 +3475,75 @@ async fn a_reaction_shows_on_its_tile_until_it_expires(cx: &mut TestAppContext) 
         m.stage_gestures(&model, later, cx)
     });
     assert!(g.reactions.is_empty() && g.next_expiry.is_none());
+}
+
+#[gpui::test]
+async fn picking_a_camera_saves_it_and_switches_the_live_video(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, Some(DevicePanel::Camera));
+    assert_eq!(menu.cameras, ["FaceTime HD Camera", "USB Camera"]);
+
+    // With the camera off the choice is only saved.
+    cx.update(|cx| CallManager::pick_camera(Some("FaceTime HD Camera".into()), cx));
+    cx.run_until_parked();
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    let menu = bar(cx).unwrap().devices.unwrap();
+    assert_eq!(menu.open, None);
+    assert_eq!(menu.camera.as_deref(), Some("FaceTime HD Camera"));
+
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::pick_camera(Some("USB Camera".into()), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        *e.0.cameras.lock().unwrap(),
+        [
+            Some("FaceTime HD Camera".to_string()),
+            Some("USB Camera".to_string())
+        ],
+        "the running camera switches"
+    );
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 0);
+    assert!(e.reopens().is_empty());
+    let file = std::fs::read_to_string(ConfigPaths::at(r._dir.path()).settings).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(v["calls"]["camera"], "USB Camera");
+
+    cx.update(|cx| CallManager::pick_camera(None, cx));
+    cx.run_until_parked();
+    assert_eq!(e.0.cameras.lock().unwrap().last(), Some(&None));
+}
+
+#[gpui::test]
+async fn a_hot_plugged_camera_appears_in_the_open_list(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::toggle_devices(DevicePanel::Camera, cx));
+    cx.run_until_parked();
+    *e.0.camera_list.lock().unwrap() = Some(vec!["iPhone Camera".into()]);
+    manager(cx).update(cx, |m, cx| {
+        m.audio_devices_changed(
+            DeviceChange {
+                cameras: true,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().devices.unwrap().cameras, ["iPhone Camera"]);
+    assert!(e.reopens().is_empty());
 }

@@ -117,14 +117,6 @@ impl CallError {
             CallError::Host(_) => None,
         }
     }
-
-    /// A trap leaves the instance unusable; its store must be dropped.
-    pub fn is_trap(&self) -> bool {
-        matches!(
-            self,
-            CallError::Deadline | CallError::MemoryLimit | CallError::Trap(_)
-        )
-    }
 }
 
 struct Parts {

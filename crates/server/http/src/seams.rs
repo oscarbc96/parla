@@ -158,6 +158,8 @@ impl Seams {
         org_id: Option<String>,
     ) -> Result<Self, String> {
         validate_extensions(&parts.extensions)?;
+        validate_job_sources(&parts.job_sources)?;
+        validate_record_names(&parts.extensions, &parts.job_sources)?;
         let keys: Arc<dyn KeyProvider> = parts.keys.unwrap_or_else(|| Arc::new(NoKeys));
         let sealer = match (keys.enabled(), org_id) {
             (true, Some(org)) => Some(Arc::new(Sealer::new(keys.clone(), org))),
@@ -566,11 +568,65 @@ pub const RESERVED_ROOTS: &[&str] = &[
     "mic_encoder_bg.wasm",
 ];
 
+/// The longest route extension name. An action name is at most 128 bytes, so
+/// this leaves 27 for what follows `ext.{name}.`.
+const MAX_EXTENSION_NAME: usize = 96;
+
 fn valid_name(n: &str) -> bool {
     (1..=32).contains(&n.len())
         && n.starts_with(|c: char| c.is_ascii_lowercase())
         && n.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Domain labels joined by `.`: 1 to 63 lower-case letters, digits and `-`,
+/// none starting or ending with `-`.
+fn valid_extension_name(n: &str) -> bool {
+    n.len() <= MAX_EXTENSION_NAME
+        && n.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+}
+
+/// A record is told apart by its name alone, so no name may be another one
+/// followed by `.` and more: the shorter could write as the longer.
+fn validate_record_names(
+    exts: &[Arc<dyn RouterExt>],
+    sources: &[Arc<dyn JobSource<dyn Storage>>],
+) -> Result<(), String> {
+    let names: Vec<&str> = exts
+        .iter()
+        .map(|e| e.name())
+        .chain(sources.iter().map(|s| s.name()))
+        .collect();
+    for short in &names {
+        let prefix = format!("{short}.");
+        if let Some(long) = names.iter().find(|n| n.starts_with(&prefix)) {
+            return Err(format!(
+                "the names `{short}` and `{long}` overlap: `{short}` could record actions as \
+                 `{long}`; rename one"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A job source records actions under `ext.{name}.`, so its name must fit one.
+fn validate_job_sources(sources: &[Arc<dyn JobSource<dyn Storage>>]) -> Result<(), String> {
+    let bad = |n: &str| !valid_name(&n.replace('_', "-"));
+    match sources.iter().map(|s| s.name()).find(|n| bad(n)) {
+        Some(n) => Err(format!(
+            "job source name `{n}` must start with a lower-case letter and hold at most 32 \
+             lower-case letters, digits, `-` and `_`"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Checks names and fixed prefixes. Called at start: a bad extension is a
@@ -580,9 +636,17 @@ pub fn validate_extensions(exts: &[Arc<dyn RouterExt>]) -> Result<(), String> {
     let mut prefixes = std::collections::BTreeSet::new();
     for e in exts {
         let n = e.name();
-        if !valid_name(n) {
+        if !valid_extension_name(n) {
             return Err(format!(
-                "extension name `{n}` must be lower-case letters, digits and `-`"
+                "extension name `{n}` must be reverse-DNS: labels of 1 to 63 lower-case letters, \
+                 digits and `-` (not at either end of a label) joined by `.`, starting with a \
+                 letter, at most {MAX_EXTENSION_NAME} characters"
+            ));
+        }
+        if !n.contains('.') {
+            return Err(format!(
+                "extension name `{n}` has no dot: names without a dot are reserved for the core \
+                 (protocol section 13); use a name such as `com.example.{n}`"
             ));
         }
         if !names.insert(n.to_owned()) {
@@ -804,6 +868,9 @@ impl ServerBuilder {
 
     /// Serves this storage instead of opening `org.db` in the data
     /// directory. This build's services need the SQLite implementation.
+    ///
+    /// Its `StoreLimits` are the caller's: set `record_source_address` when
+    /// `actions.source_address` is off.
     pub fn storage(mut self, s: Arc<dyn Storage>) -> Self {
         self.storage = Some(s);
         self
@@ -817,7 +884,8 @@ impl ServerBuilder {
 
     /// Maps requests to organisations. The storage and blob store are then
     /// the resolver's business: `storage`, `blob_store`, dev tokens and the
-    /// first-owner setup of the data directory are not used.
+    /// first-owner setup of the data directory are not used. Open each storage
+    /// with `record_source_address` matching `actions.source_address`.
     pub fn org_resolver(mut self, r: Arc<dyn parla_server_ext::OrgResolver<dyn Storage>>) -> Self {
         self.resolver = Some(r);
         self

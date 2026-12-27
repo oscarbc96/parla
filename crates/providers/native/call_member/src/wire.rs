@@ -33,11 +33,6 @@ pub fn group_id(e2ee: &p::CallE2ee) -> Option<Vec<u8>> {
     unb64(&e2ee.group_id).filter(|g| g.len() == 16)
 }
 
-/// The roster of a call object, as the engine takes it.
-pub fn roster(call: &p::Call) -> Vec<RosterDevice> {
-    roster_of(&call.roster)
-}
-
 /// A call's roster entries, as the engine takes them.
 pub fn roster_of(entries: &[p::CallRosterEntry]) -> Vec<RosterDevice> {
     entries
@@ -48,11 +43,6 @@ pub fn roster_of(entries: &[p::CallRosterEntry]) -> Vec<RosterDevice> {
             identity_key: r.identity_key.as_deref().and_then(unb64),
         })
         .collect()
-}
-
-/// The call's roster as an input.
-pub fn roster_input(call: &p::Call) -> Input {
-    Input::Roster(roster(call))
 }
 
 /// The input an event socket frame makes, with the id of the call it is for. `None` for any

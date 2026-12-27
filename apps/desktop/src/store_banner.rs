@@ -15,7 +15,7 @@ pub fn unavailable_text(l: &i18n::Localizer, display_name: &str) -> String {
 }
 
 /// Where Details leads: the offline docs' "Rebuild a cache" section.
-pub const DETAILS_URL: &str = "https://oscarbc96.github.io/parla/docs/offline/#rebuild-a-cache";
+pub const DETAILS_URL: &str = "https://justparla.com/docs/offline/#rebuild-a-cache";
 
 /// Renders the banner (board States): the surface ground, a shield in the
 /// danger colour, "Running without the cache" over what that means, and

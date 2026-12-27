@@ -12,7 +12,7 @@ use domain::{
 use js_sys::Array;
 use settings::WorkspaceKey;
 use store::StoreError;
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsValue;
 
 use crate::js::{self, Read, Row};
 use crate::messages::{mts, ts_text};
@@ -544,10 +544,4 @@ pub fn decode_extras(v: &JsValue) -> Result<(ConversationId, NotifyExtras), Stor
             mute_until: r.opt_int("mu"),
         },
     ))
-}
-
-/// Silences the unused-import lint for `JsCast` where `unchecked_into` is not used.
-#[allow(dead_code)]
-fn _cast(v: JsValue) -> Array {
-    v.unchecked_into()
 }

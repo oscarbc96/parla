@@ -276,6 +276,18 @@ fn click(fake: &FakeHost, view: &str, id: &str) -> Result<(), Error> {
     GithubPreviewer::view_event(view.into(), Event::Click(id.into()))
 }
 
+/// A click or Enter on a card's selectable row.
+fn select_card(fake: &FakeHost, id: &str) -> Result<(), Error> {
+    fake.set_invocation(Invocation::UserAction);
+    GithubPreviewer::view_event(
+        VIEW.into(),
+        Event::Select(IndexEvent {
+            node: id.into(),
+            index: 0,
+        }),
+    )
+}
+
 fn submit(
     fake: &FakeHost,
     view: &str,
@@ -416,7 +428,7 @@ fn repo() -> Repo {
 /// Opens the panel and gives its view with the tree it ends up showing (the
 /// panel opens with a loading tree and fills in).
 fn open_panel(fake: &FakeHost) -> (String, ViewTree) {
-    click(fake, VIEW, "open-panel|northwind/parla|385").unwrap();
+    select_card(fake, "open-panel|northwind/parla|385").unwrap();
     let (view, _) = opened_panel(fake);
     let tree = shown(fake, &view);
     (view, tree)
@@ -669,16 +681,36 @@ fn pull_request_card() {
         buttons(tree),
         [
             (
-                "open-panel|northwind/parla|385".to_string(),
-                "Open PR panel".to_string()
-            ),
-            (
                 "copy-checkout|385".to_string(),
                 "gh pr checkout 385".to_string()
             ),
             (format!("open|{PR_URL}"), "Open in browser".to_string()),
         ]
     );
+    // The body is one selectable list row, so it takes focus, Enter and clicks.
+    // The buttons sit outside it, so pressing one never opens the panel too.
+    let list = tree
+        .nodes
+        .iter()
+        .position(|n| matches!(&n.kind, NodeKind::List(l) if l.selectable))
+        .expect("a selectable list") as u32;
+    assert_eq!(
+        tree.nodes[list as usize].id.as_deref(),
+        Some("open-panel|northwind/parla|385")
+    );
+    assert_eq!(
+        tree.nodes.iter().filter(|n| n.parent == Some(list)).count(),
+        1
+    );
+    for (i, node) in tree.nodes.iter().enumerate() {
+        if matches!(node.kind, NodeKind::Button(_)) {
+            let mut up = tree.nodes[i].parent;
+            while let Some(parent) = up {
+                assert_ne!(parent, list, "a button sits inside the clickable row");
+                up = tree.nodes[parent as usize].parent;
+            }
+        }
+    }
     assert_eq!(rendered.cache_seconds, 60);
     assert!(fake.ui_calls().is_empty());
 }
@@ -747,6 +779,28 @@ fn issue_card() {
     assert_text(tree, "accessibility");
     assert_eq!(badges(tree), [("Open".to_string(), Tone::Success)]);
     assert_eq!(rendered.cache_seconds, 60);
+}
+
+/// The card is one selectable list row, so the host tints all of it and a
+/// click opens the issue in the browser.
+#[test]
+fn issue_card_opens_the_issue_in_the_browser() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let tree = render_in(&fake, ISSUE_URL).tree;
+    let id = format!("open|{ISSUE_URL}");
+    let list = tree
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.kind, NodeKind::List(l) if l.selectable))
+        .expect("a selectable list");
+    assert_eq!(list.id.as_deref(), Some(id.as_str()));
+    select_card(&fake, &id).unwrap();
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::OpenUrl { url } if url == ISSUE_URL))
+    );
 }
 
 #[test]
@@ -1628,7 +1682,7 @@ fn panel_tab_change_runs_nothing_and_refresh_loads_again() {
     assert_eq!(calls.borrow().len(), before * 2);
 
     // Another pull request reuses the open panel.
-    click(&fake, VIEW, "open-panel|northwind/parla|77").unwrap();
+    select_card(&fake, "open-panel|northwind/parla|77").unwrap();
     assert_eq!(
         fake.ui_calls()
             .iter()

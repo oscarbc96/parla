@@ -25,7 +25,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
 | Send a message | supported | `api/writes.rs` (`chat.postMessage`, outbox, retried on 429) | |
-| Edit own message | supported | `api/writes.rs` (`chat.update`), `components/timeline.rs` (inline editor) | |
+| Edit own message | supported | `api/writes.rs` (`chat.update`), `components/composer.rs` (edit mode) | |
 | Edit last message with Up | supported | `components/composer.rs`; works in the thread composer too | |
 | Delete own message | supported | `api/writes.rs` (`chat.delete`), `desktop/delete_confirm.rs` | |
 | Drafts | synced: local per conversation and thread, with a Drafts view, and kept on Slack's server drafts (`drafts.*`, `draft_*` events) | `slack/provider/src/drafts.rs`, `desktop/drafts.rs` | PAR-084 |

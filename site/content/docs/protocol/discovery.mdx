@@ -61,16 +61,16 @@ of at least 300) and looks like:
   metadata from the issuer itself (RFC 8414) and takes the authorisation,
   token and revocation endpoints from there, never from this document, so a
   server cannot pair someone else's sign-in page with its own token
-  endpoint ([§5.1](/parla/docs/protocol/authentication/#flow)).
+  endpoint ([§5.1](/docs/protocol/authentication/#flow)).
 - `web_url` and `permalink` let the client build and recognise message
-  links. `{uuid}` is the message's `uuid` ([§8.2](/parla/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  links. `{uuid}` is the message's `uuid` ([§8.2](/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
   resolves one to `{ workspace, conversation, ts, thread_root }`. Both
   fields are optional; a server with no web pages omits them. A server that
-  serves the browser client ([§5.1.1](/parla/docs/protocol/authentication/#browser-client)) sets `web_url` to its address
+  serves the browser client ([§5.1.1](/docs/protocol/authentication/#browser-client)) sets `web_url` to its address
   (`{public_url}/app/`) and may add `web: { "version" }`, the build of that
   client (diagnostics only).
 - `auth.web_client_id` names the public client a browser uses
-  ([§5.1.1](/parla/docs/protocol/authentication/#browser-client)). It is present whether or not this server serves the browser
+  ([§5.1.1](/docs/protocol/authentication/#browser-client)). It is present whether or not this server serves the browser
   client, so a client hosted elsewhere can sign in; it is absent only on
   servers that do not support browser sign-in.
 - `auth.methods` is informational, for the sign-in screen's wording only
@@ -78,13 +78,13 @@ of at least 300) and looks like:
   The client MUST NOT change its flow because of it. Known values:
   `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
 - `auth.dev_tokens: true` means the server accepts static bearer tokens for
-  development ([§5.5](/parla/docs/protocol/authentication/#other-credentials)). Production servers MUST send `false`.
+  development ([§5.5](/docs/protocol/authentication/#other-credentials)). Production servers MUST send `false`.
 - `capabilities` here are server-wide. Bootstrap returns the effective set
-  for the signed-in user and workspace ([§7.2](/parla/docs/protocol/workspace/#bootstrap)), which may be smaller.
+  for the signed-in user and workspace ([§7.2](/docs/protocol/workspace/#bootstrap)), which may be smaller.
 - `server.version` is for diagnostics. The client MUST NOT infer behaviour
   from it.
 - `extensions` is a list of `{ "name": "...", "version": 1, "url": "..." }`
-  ([§13](/parla/docs/protocol/extensions/)).
+  ([§13](/docs/protocol/extensions/)).
 
 If the address serves no discovery document, the sign-in screen says so and
 offers nothing else. There is no fallback guess.

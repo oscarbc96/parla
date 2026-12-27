@@ -391,7 +391,7 @@ literal = "Picker"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
-path = "crates/desktop/app_core/src/shortcuts.rs"
+path = "crates/desktop/components/src/keycap.rs"
 literal = "Esc"
 reason = "key cap label, printed on keyboards and kept like Ctrl and Shift"
 

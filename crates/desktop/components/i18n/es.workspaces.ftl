@@ -118,6 +118,7 @@ snippet-offer-language = Lenguaje
 snippet-offer-auto = detectado automáticamente
 snippet-offer-share = Crear fragmento
 snippet-offer-paste = Pegar como texto
+snippet-offer-code = Pegar como bloque de código
 snippet-offer-dismiss = Descartar lo pegado
 snippet-offer-dialog-title = Crear un fragmento de código
 snippet-offer-wrap = Ajustar líneas

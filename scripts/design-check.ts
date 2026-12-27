@@ -57,9 +57,9 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   return scale;
 }
 
-const ALLOW = /design:\s*allow\s+\S/;
+export const ALLOW = /design:\s*allow\s+\S/;
 
-const COLOUR_RULES: { re: RegExp; what: string }[] = [
+export const COLOUR_RULES: { re: RegExp; what: string }[] = [
   { re: /\brgba?\(\s*0x/, what: "rgb(0x..)/rgba(0x..)" },
   { re: /\bhsla\(\s*[-+]?[\d.]/, what: "hsla(<number>, ..)" },
   { re: /\brgb_to_hsla\(\s*rgb\(/, what: "rgb_to_hsla(rgb(..))" },
@@ -195,9 +195,10 @@ if (import.meta.main) {
     console.error(
       `${x.file}:${x.line}: [${x.rule}] ${x.message} (or add \`// design: allow <reason>\`)`,
     );
-  if (violations.length) {
-    console.error(`design-check: ${violations.length} violation(s)`);
-    process.exit(1);
-  }
+  if (violations.length) console.error(`design-check: ${violations.length} violation(s)`);
+  // The whole UI source against the theme ratchet. Imported here, since
+  // theme-coverage.ts takes the colour rules from this file.
+  const { checkRepo } = await import("./theme-coverage");
+  if (!checkRepo() || violations.length) process.exit(1);
   console.log("design-check: clean");
 }

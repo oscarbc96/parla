@@ -81,6 +81,8 @@ For example `encryption.master_key_file` or
 
 | Key                           | Environment variable                       | Type       | Default   | Meaning                                                                                                             |
 | ----------------------------- | ------------------------------------------ | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `actions.source_address`      | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`      | true/false | `true`    | Keep the source address in action records.                                                                          |
+| `actions.retention_days`      | `PARLA_SERVER_ACTIONS_RETENTION_DAYS`      | integer    | `90`      | Days action records are kept, at least 1. Reading from a trimmed cursor is an error.                                |
 | `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`    | Fetch link previews. Off: nothing is fetched and clients are told previews are not offered.                         |
 | `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | integer    | `3`       | Links of one message that get a card.                                                                               |
 | `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | integer    | `2`       | Fetch workers (a fixed number).                                                                                     |

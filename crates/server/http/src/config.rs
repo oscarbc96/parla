@@ -76,6 +76,30 @@ pub struct Config {
     pub blobs: crate::blob::BlobsConfig,
     /// Reverse proxies whose `X-Forwarded-For` is believed (CIDR ranges).
     pub trusted_proxies: Vec<Cidr>,
+    /// Action records.
+    pub actions: ActionsConfig,
+}
+
+/// `actions.*`.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionsConfig {
+    /// Whether records keep the source address. It covers [`ActionLog`] and the
+    /// storage the server opens itself; storage from `Server::storage` or an
+    /// organisation resolver follows its own `StoreLimits`.
+    ///
+    /// [`ActionLog`]: parla_server_ext::ActionLog
+    pub source_address: bool,
+    /// Records older than this are trimmed.
+    pub retention_days: u64,
+}
+
+impl Default for ActionsConfig {
+    fn default() -> Self {
+        Self {
+            source_address: true,
+            retention_days: 90,
+        }
+    }
 }
 
 /// An address range, `10.0.0.0/8` or `fd00::/8`.
@@ -156,6 +180,7 @@ impl Config {
             storage: crate::store::StorageConfig::default(),
             blobs: crate::blob::BlobsConfig::default(),
             trusted_proxies: vec![],
+            actions: ActionsConfig::default(),
         }
     }
 
@@ -164,9 +189,18 @@ impl Config {
     /// that is not itself a trusted proxy; otherwise the peer (the header is
     /// then attacker-controlled and ignored).
     pub fn client_addr(&self, peer: Option<std::net::IpAddr>, forwarded: Option<&str>) -> String {
-        let Some(peer) = peer else {
-            return "unknown".to_owned();
-        };
+        self.client_ip(peer, forwarded)
+            .map_or_else(|| "unknown".to_owned(), client_key)
+    }
+
+    /// The full address [`client_addr`](Self::client_addr) makes its key
+    /// from, for action records. `None` when the peer is not known.
+    pub fn client_ip(
+        &self,
+        peer: Option<std::net::IpAddr>,
+        forwarded: Option<&str>,
+    ) -> Option<std::net::IpAddr> {
+        let peer = peer?;
         let trusted = |ip: std::net::IpAddr| self.trusted_proxies.iter().any(|c| c.contains(ip));
         let mut ip = peer;
         if trusted(peer)
@@ -184,7 +218,7 @@ impl Config {
                 }
             }
         }
-        client_key(ip)
+        Some(ip)
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.
@@ -310,5 +344,20 @@ mod cidr_tests {
             "9.9.9.9"
         );
         assert_eq!(cfg.client_addr(peer, None), "10.0.0.5");
+    }
+
+    #[test]
+    fn the_full_address_and_the_throttle_key_come_from_the_same_hop() {
+        let mut cfg = Config::new("http://x", "/tmp");
+        cfg.trusted_proxies = vec![Cidr::parse("10.0.0.0/8").unwrap()];
+        let peer = Some("10.0.0.5".parse().unwrap());
+        let hops = Some("1.1.1.1, 2001:db8:1:2::9, 10.1.1.1");
+        let ip = "2001:db8:1:2::9".parse().unwrap();
+        assert_eq!(cfg.client_ip(peer, hops), Some(ip));
+        assert_eq!(cfg.client_addr(peer, hops), client_key(ip));
+        let direct = Some("9.9.9.9".parse().unwrap());
+        assert_eq!(cfg.client_ip(direct, hops), direct);
+        assert_eq!(cfg.client_ip(None, hops), None);
+        assert_eq!(cfg.client_addr(None, hops), "unknown");
     }
 }

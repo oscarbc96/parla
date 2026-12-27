@@ -5,7 +5,7 @@ description: L'app de Parla per a Android a la versió 0.0.1, com compilar-la, q
 
 Aquesta pàgina descriu l'app d'Android a la **versió 0.0.1**
 (`apps/android/version.txt`; consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
-Llegeix primer l'[estat a la visió general](/parla/ca/docs/mobile/): l'app és una
+Llegeix primer l'[estat a la visió general](/ca/docs/mobile/): l'app és una
 base inicial.
 
 ## Aconseguir-la
@@ -57,6 +57,10 @@ sessió tries quins espais de treball afegir: marca els que vulguis i
 confirma. Un espai que necessita que tornis a iniciar sessió es pot ometre, i
 Cancel·lar et porta de nou al formulari sense afegir res més.
 
+Amb un servidor Parla, l'app encara no mostra l'amfitrió de la pàgina d'inici de
+sessió quan és diferent de l'adreça que has escrit, com sí que fan les
+d'escriptori i web.
+
 Cada espai de treball afegit mostra després una pantalla de preparació: una
 barra de progrés i una llista de passos, cadascun marcat com a pendent, en curs
 o fet. Els altres espais de treball afegits apareixen a sota com a pendents o
@@ -64,7 +68,14 @@ fets. Si la preparació s'atura, la pantalla diu per què i Torna-ho a provar la
 reprèn; si la sessió ha caducat, ofereix tornar a iniciar sessió. Si l'app passa
 a segon pla abans que acabi la preparació, aquesta torna a començar en
 tornar. Enrere passa al següent espai de treball afegit; el que
-saltes continua afegit. En acabar s'obre Inici.
+saltes continua afegit. Obre Parla surt d'aquesta pantalla en qualsevol moment i
+obre Inici a l'espai de treball que es veu, on la seva preparació torna a
+començar. Els altres espais pendents es preparen quan els obres. En acabar la
+preparació, Inici s'obre sol.
+
+Per afegir un altre espai de treball més endavant, toca el nom de l'espai a
+Inici i tria Afegeix un espai de treball. Passa per les mateixes pantalles de
+servei, inici de sessió i preparació, i Enrere torna a la llista d'espais.
 
 ## Què funciona
 
@@ -84,8 +95,7 @@ saltes continua afegit. En acabar s'obre Inici.
   pantalla d'inici de sessió; la fletxa de tornar retorna a la pantalla
   anterior.
 - Inici llista les converses de l'espai de treball actual tal com les dona el
-  nucli: seccions plegables, insígnies de no llegits i mencions, silenciat,
-  presència, trucada en curs i estat, i cada fila es llegeix com una sola frase.
+  nucli: seccions plegables, insígnies de no llegits i mencions, silenciat (una campana ratllada), presència (els missatges directes mostren les inicials de la persona), trucada en curs i estat, i cada fila es llegeix com una sola frase.
   Les teves seccions, l'ordre i si apareix Sense llegir surten de la
   configuració de la barra lateral desada al telèfon; l'app encara no té cap
   pantalla per canviar-la i no se sincronitza des de l'escriptori.
@@ -104,7 +114,7 @@ saltes continua afegit. En acabar s'obre Inici.
 ## Límits
 
 - Encara sense adjunts en enviar, ni trucades ni notificacions.
-- Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
+- Sense connectors; consulta [Connectors](/ca/docs/plugins/) per a l'app
   d'escriptori.
 - Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista
   de Play llançant el flux **Android release** amb l'opció de botiga sobre una

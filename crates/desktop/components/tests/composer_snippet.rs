@@ -572,3 +572,71 @@ fn enter_on_the_focused_paste_as_file_button_attaches_and_does_not_send(cx: &mut
     );
     drop(l);
 }
+
+fn markup(comp: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
+    comp.read_with(vcx, |c, cx| {
+        c.composed(cx).text.trim_end_matches('\n').to_string()
+    })
+}
+
+#[gpui::test]
+fn paste_as_code_block_puts_a_fenced_block_in_the_draft(cx: &mut TestAppContext) {
+    let (comp, src, log, vcx) = setup(cx, false);
+    let text = long_rust(30);
+    paste(vcx, &text);
+    settle(&src, vcx);
+    let x = |vcx: &mut VisualTestContext, id: &'static str| vcx.debug_bounds(id).expect(id).left();
+    let (plain, code, share) = (
+        x(vcx, "composer-snippet-paste"),
+        x(vcx, "composer-snippet-code"),
+        x(vcx, "composer-snippet-share"),
+    );
+    assert!(plain < code && code < share, "between text and snippet");
+    click(vcx, "composer-snippet-code");
+    assert_eq!(markup(&comp, vcx), format!("```rust\n{text}```"));
+    comp.read_with(vcx, |c, _| assert!(c.snippet_offer_lines().is_none()));
+    assert!(log.borrow().is_empty(), "nothing staged or sent");
+    // The caret is below the block: typing goes on outside it.
+    settle(&src, vcx);
+    vcx.simulate_input("done");
+    assert_eq!(markup(&comp, vcx), format!("```rust\n{text}```\ndone"));
+}
+
+#[gpui::test]
+fn a_plain_text_paste_becomes_a_block_without_a_language(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    let text = "just prose\n".repeat(30);
+    paste(vcx, &text);
+    settle(&src, vcx);
+    click(vcx, "composer-snippet-code");
+    assert_eq!(markup(&comp, vcx), format!("```\n{text}```"));
+}
+
+#[gpui::test]
+fn the_code_block_goes_on_its_own_lines_with_the_chosen_language(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    let text = long_rust(30);
+    comp.update(vcx, |c, cx| c.set_text("intro".into(), cx));
+    paste(vcx, &text);
+    comp.update(vcx, |c, cx| c.set_snippet_language("python", cx));
+    settle(&src, vcx);
+    click(vcx, "composer-snippet-code");
+    assert_eq!(markup(&comp, vcx), format!("intro\n```python\n{text}```"));
+}
+
+#[gpui::test]
+fn enter_on_the_focused_code_block_button_inserts_and_does_not_send(cx: &mut TestAppContext) {
+    let (comp, src, log, vcx) = setup(cx, false);
+    let text = long_rust(30);
+    paste(vcx, &text);
+    settle(&src, vcx);
+    let at = vcx
+        .debug_bounds("composer-snippet-code")
+        .expect("button")
+        .center();
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_keystrokes("enter");
+    settle(&src, vcx);
+    assert_eq!(markup(&comp, vcx), format!("```rust\n{text}```"));
+    assert!(log.borrow().is_empty(), "nothing staged or sent");
+}
