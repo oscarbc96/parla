@@ -30,7 +30,7 @@ pub const MAX_REFERENCED: usize = 500;
 const MAX_FETCH: usize = 50;
 /// Items held in the saved list and in the inbox.
 const MAX_LIST: usize = 1000;
-/// Most pages one provider event reads of the saved list.
+/// Most pages one provider event reads of the Active and Archived lists.
 const MAX_MARK_PAGES: u8 = 5;
 const MAX_PINS: usize = 200;
 const MAX_BOOKMARKS: usize = 100;
@@ -89,8 +89,11 @@ pub(crate) struct CollectionsBook {
     saved_marks_only: bool,
     /// A save was written here while the read was out: its answer is older.
     saved_outdated: bool,
-    /// Held messages marked saved that the pages read so far do not list,
-    /// and how many pages those are.
+    /// An event arrived while the list was being read: a failure of that
+    /// read still leaves this one to make.
+    saved_event_waiting: bool,
+    /// Held messages marked saved that the pages read so far (Active, then
+    /// Archived) do not list, and how many pages those are.
     saved_missing: Option<(HashSet<MessageId>, u8)>,
     inbox: ListSync,
     /// The activity feed read.
@@ -326,6 +329,7 @@ fn pump_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     let blocked = !state.collections.save.is_empty();
     if state.collections.saved.pump(blocked) {
         state.collections.saved_outdated = false;
+        state.collections.saved_event_waiting = false;
         state.collections.saved_load_epoch = state.collections.saved_epoch;
         fx.push(Effect::Load(Load::Saved {
             filter: state.saved_filter,
@@ -410,7 +414,8 @@ pub(crate) fn more_saved(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
         return;
     }
     state.collections.saved.inflight = Some(Fetch::More);
-    state.collections.saved_outdated = false;
+    // A save still in flight may not be in this page.
+    state.collections.saved_outdated = !state.collections.save.is_empty();
     state.collections.saved_load_epoch = state.collections.saved_epoch;
     fx.push(Effect::Load(Load::Saved {
         filter: state.saved_filter,
@@ -804,15 +809,18 @@ pub(crate) fn handle_loaded(
             pump_bookmarks(state, c, fx);
         }
         Err((Load::Saved { filter, .. }, _)) => {
-            state.collections.saved.inflight = None;
+            let follow = state.collections.saved.inflight.take() == Some(Fetch::Follow);
             // A list not read to its end unmarks nothing.
             state.collections.saved_missing = None;
-            state.collections.saved_check = false;
             // A failed read for a tab left meanwhile keeps the new tab's
-            // pending first page.
-            if *filter == state.saved_filter {
-                state.collections.saved.stale = false;
+            // pending first page. Otherwise it is not tried again, unless an
+            // event arrived while it was out.
+            if (follow || *filter == state.saved_filter)
+                && state.collections.saved_load_epoch == state.collections.saved_epoch
+            {
+                state.collections.saved.stale = state.collections.saved_event_waiting;
             }
+            state.collections.saved_check &= state.collections.saved.stale;
             pump_saved(state, fx);
         }
         Err((Load::Activity { .. }, _)) => {
@@ -922,7 +930,9 @@ fn saved_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let kind = state.collections.saved.inflight.take();
-    if filter != state.saved_filter
+    // A page read for the marks may be of the Archived list, whatever the
+    // view shows.
+    if (kind != Some(Fetch::Follow) && filter != state.saved_filter)
         || state.collections.saved_load_epoch != state.collections.saved_epoch
     {
         // The tab changed while this was out: its first page is pending.
@@ -965,10 +975,11 @@ fn marked_saved(state: &WorkspaceState) -> HashSet<MessageId> {
         .collect()
 }
 
-/// Bring the saved marks of held messages up to date with one page of the
-/// list. A listed message gets the mark. Only the Active list, read to its
-/// end, takes it away. After a provider event, further pages are read while
-/// a marked message is still not found.
+/// Bring the saved marks of held messages up to date with one page of a
+/// list. A message in the Active list gets the mark. It loses it only when it
+/// is in neither that list nor the Archived one, both read to their end. An
+/// archived item keeps a mark and never adds one. After a provider event,
+/// further pages are read while a marked message is still not found.
 fn sync_marks(
     state: &mut WorkspaceState,
     filter: SavedFilter,
@@ -976,43 +987,49 @@ fn sync_marks(
     kind: Option<Fetch>,
     fx: &mut Vec<Effect>,
 ) {
-    // What an archived item's message shows is the provider's own say.
-    if filter == SavedFilter::Archived {
-        return;
-    }
-    for item in &page.items {
-        set_flag(state, &item.message, Flag::Saved, true).emit(&item.message, fx);
-    }
-    if filter != SavedFilter::Active || kind == Some(Fetch::More) {
-        return;
-    }
-    let (mut missing, mut pages) = match state.collections.saved_missing.take() {
-        Some(x) if kind == Some(Fetch::Follow) => x,
-        _ => (marked_saved(state), 0),
+    let chase = match kind {
+        Some(Fetch::Follow) => state.collections.saved_missing.take(),
+        _ => None,
     };
+    let archive = chase.is_some() && filter == SavedFilter::Archived;
+    if !archive {
+        // What an archived item's message shows is the provider's own say.
+        if filter == SavedFilter::Archived {
+            return;
+        }
+        for item in &page.items {
+            set_flag(state, &item.message, Flag::Saved, true).emit(&item.message, fx);
+        }
+        if filter != SavedFilter::Active || kind == Some(Fetch::More) {
+            return;
+        }
+    }
+    let (mut missing, mut pages) = chase.unwrap_or_else(|| (marked_saved(state), 0));
     pages += 1;
     for item in &page.items {
         missing.remove(&item.message);
     }
-    match &page.next {
-        // A newer change is waiting to be read: leave the rest to that read.
+    // A newer change waiting to be read is left to that read.
+    let next = match &page.next {
+        _ if missing.is_empty() => None,
+        Some(cursor) if state.collections.saved_check => Some((filter, Some(cursor.clone()))),
         None if !state.collections.saved.stale => {
-            for id in &missing {
-                set_flag(state, id, Flag::Saved, false).emit(id, fx);
+            if archive {
+                for id in &missing {
+                    set_flag(state, id, Flag::Saved, false).emit(id, fx);
+                }
+                None
+            } else {
+                Some((SavedFilter::Archived, None))
             }
         }
-        Some(cursor)
-            if state.collections.saved_check && !missing.is_empty() && pages < MAX_MARK_PAGES =>
-        {
-            state.collections.saved_missing = Some((missing, pages));
-            state.collections.saved.inflight = Some(Fetch::Follow);
-            fx.push(Effect::Load(Load::Saved {
-                filter,
-                cursor: Some(cursor.clone()),
-            }));
-            return;
-        }
-        _ => {}
+        _ => None,
+    };
+    if let Some((filter, cursor)) = next.filter(|_| pages < MAX_MARK_PAGES) {
+        state.collections.saved_missing = Some((missing, pages));
+        state.collections.saved.inflight = Some(Fetch::Follow);
+        fx.push(Effect::Load(Load::Saved { filter, cursor }));
+        return;
     }
     state.collections.saved_check = state.collections.saved.stale;
 }
@@ -1162,6 +1179,7 @@ pub(crate) fn saved_event(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
         }
     }
     state.collections.saved_check = true;
+    state.collections.saved_event_waiting |= state.collections.saved.inflight.is_some();
     request_saved(state, fx);
 }
 

@@ -113,7 +113,10 @@ Fixtures in `crates/providers/slack/realtime/tests/fixtures/later-web/` and `rem
 
 Every call is echoed to the user's own sockets, with fresh `counts`. Parla maps `saved_added` and `saved_updated` to a Later list refresh (`SlackEvent::SavedChanged`). The event names no message, so Parla reads
 `saved.list` once per burst and sets the saved mark on the messages it holds, following the cursor
-(5 pages at most) only while a marked message is not found. No delete or archive
+only while a marked message is not found. A
+message the Active list (read to its end) does not have is then looked up in the Archived list
+(`saved_with_archived`); it loses its mark only if it is in neither. One event reads 5 pages at most,
+both lists together. No delete or archive
 call was captured, so `saved_deleted` and archive are not documented. `client.counts` also
 carries `saved.*` counts ([threads](threads.md)).
 
