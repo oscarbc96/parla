@@ -1377,3 +1377,321 @@ fn due_only() -> SavedChange {
         ..SavedChange::default()
     }
 }
+
+// ---- marks after a change elsewhere ------------------------------------
+
+/// The Active tab (the default), Later never opened, `ids` on screen and saved.
+fn marked(ids: &[&str]) -> WorkspaceState {
+    let mut s = state();
+    s.caps.saved = true;
+    s.saved_filter = SavedFilter::Active;
+    let messages = ids
+        .iter()
+        .map(|t| {
+            let mut m = msg("c1", t, "hi");
+            m.saved = true;
+            m
+        })
+        .collect();
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages,
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    s
+}
+
+fn changed_elsewhere(s: &mut WorkspaceState) -> Vec<Effect> {
+    reduce(s, Input::Provider(ProviderEvent::SavedChanged))
+}
+
+fn tab_page(
+    s: &mut WorkspaceState,
+    filter: SavedFilter,
+    ids: &[&str],
+    next: Option<&str>,
+) -> Vec<Effect> {
+    let page = Page {
+        items: ids.iter().map(|t| item(t)).collect(),
+        next: next.map(Arc::from),
+    };
+    reduce(s, Input::Loaded(Ok(Loaded::Saved(filter, page))))
+}
+
+fn active(s: &mut WorkspaceState, ids: &[&str], next: Option<&str>) -> Vec<Effect> {
+    tab_page(s, SavedFilter::Active, ids, next)
+}
+
+/// The cursors of the list reads in `fx`; no message is ever asked for.
+fn list_reads(fx: &[Effect]) -> Vec<Option<Arc<str>>> {
+    assert_eq!(msg_load_count(fx), 0, "{fx:?}");
+    loads(fx)
+        .iter()
+        .filter_map(|l| match l {
+            Load::Saved { cursor, .. } => Some(cursor.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_unmarked_read_holds_no_list_and_asks_for_no_message() {
+    let mut s = marked(&["1.1"]);
+    assert_eq!(list_reads(&changed_elsewhere(&mut s)), [None]);
+    active(&mut s, &["9.9"], None);
+    archived(&mut s, &[], None);
+    assert!(!held(&s, "1.1").saved);
+    assert!(s.saved.is_none());
+}
+
+#[test]
+fn pages_are_followed_only_until_every_mark_is_found() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    assert!(list_reads(&active(&mut s, &["1.1"], Some("p2"))).is_empty());
+    changed_elsewhere(&mut s);
+    let fx = active(&mut s, &["9.9"], Some("p2"));
+    assert_eq!(list_reads(&fx), [Some(Arc::from("p2"))]);
+    assert!(list_reads(&active(&mut s, &["1.1"], Some("p3"))).is_empty());
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn a_mark_goes_only_when_the_list_was_read_to_its_end() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    active(&mut s, &["9.9"], Some("p2"));
+    assert!(held(&s, "1.1").saved);
+    active(&mut s, &["8.8"], None);
+    archived(&mut s, &[], None);
+    assert!(!held(&s, "1.1").saved);
+}
+
+#[test]
+fn five_pages_are_the_most_and_leave_the_mark() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    for _ in 0..4 {
+        assert_eq!(list_reads(&active(&mut s, &[], Some("n"))).len(), 1);
+    }
+    assert!(list_reads(&active(&mut s, &[], Some("n"))).is_empty());
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn a_failed_later_page_unmarks_nothing() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    active(&mut s, &[], Some("p2"));
+    reduce(
+        &mut s,
+        Input::Loaded(Err((
+            Load::Saved {
+                filter: SavedFilter::Active,
+                cursor: Some(Arc::from("p2")),
+            },
+            ProviderError::Network("down".into()),
+        ))),
+    );
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn a_save_made_here_during_the_read_wins() {
+    for saved in [true, false] {
+        let mut s = marked(&["1.1"]);
+        changed_elsewhere(&mut s);
+        let id = mid("c1", "1.1");
+        reduce(
+            &mut s,
+            Input::SetSaved {
+                id: id.clone(),
+                saved,
+            },
+        );
+        finish(&mut s, ProviderCall::SetSaved { id, saved }, true);
+        // The older list says the opposite; it is dropped and read again.
+        let older: &[&str] = if saved { &[] } else { &["1.1"] };
+        assert_eq!(list_reads(&active(&mut s, older, None)), [None]);
+        assert_eq!(held(&s, "1.1").saved, saved);
+    }
+}
+
+#[test]
+fn events_during_a_read_cause_one_follow_up() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    for _ in 0..3 {
+        assert!(list_reads(&changed_elsewhere(&mut s)).is_empty());
+    }
+    assert_eq!(list_reads(&active(&mut s, &[], None)), [None]);
+    active(&mut s, &[], None);
+    assert!(list_reads(&archived(&mut s, &[], None)).is_empty());
+    assert!(!held(&s, "1.1").saved);
+}
+
+#[test]
+fn other_later_tabs_take_no_mark_away() {
+    for filter in [
+        SavedFilter::InProgress,
+        SavedFilter::Completed,
+        SavedFilter::Archived,
+    ] {
+        let mut s = marked(&["1.1"]);
+        reduce(&mut s, Input::SavedFilter(filter));
+        tab_page(&mut s, filter, &[], None);
+        changed_elsewhere(&mut s);
+        tab_page(&mut s, filter, &[], None);
+        assert!(held(&s, "1.1").saved, "{filter:?}");
+    }
+}
+
+#[test]
+fn opening_later_during_a_marks_read_still_loads_the_list() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    reduce(&mut s, Input::OpenSaved);
+    active(&mut s, &["1.1"], None);
+    assert!(s.saved.is_some());
+}
+
+fn archived(s: &mut WorkspaceState, ids: &[&str], next: Option<&str>) -> Vec<Effect> {
+    tab_page(s, SavedFilter::Archived, ids, next)
+}
+
+/// Which lists `fx` reads.
+fn read_tabs(fx: &[Effect]) -> Vec<SavedFilter> {
+    loads(fx)
+        .iter()
+        .filter_map(|l| match l {
+            Load::Saved { filter, .. } => Some(*filter),
+            _ => None,
+        })
+        .collect()
+}
+
+fn read_fails(s: &mut WorkspaceState, filter: SavedFilter) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::Loaded(Err((
+            Load::Saved {
+                filter,
+                cursor: None,
+            },
+            ProviderError::Network("down".into()),
+        ))),
+    )
+}
+
+#[test]
+fn an_archived_save_keeps_its_mark_and_adds_none() {
+    let mut s = marked(&["1.1"]);
+    let other = msg("c1", "2.2", "hi");
+    reduce(&mut s, Input::Provider(ProviderEvent::MessagePosted(other)));
+    changed_elsewhere(&mut s);
+    let fx = active(&mut s, &[], None);
+    assert_eq!(read_tabs(&fx), [SavedFilter::Archived]);
+    assert!(held(&s, "1.1").saved, "not before the second list");
+    assert!(list_reads(&archived(&mut s, &["1.1", "2.2"], None)).is_empty());
+    assert!(held(&s, "1.1").saved);
+    assert!(!held(&s, "2.2").saved);
+    assert!(s.saved.is_none());
+}
+
+#[test]
+fn a_save_in_neither_list_loses_its_mark() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    active(&mut s, &[], None);
+    archived(&mut s, &["9.9"], None);
+    assert!(!held(&s, "1.1").saved);
+}
+
+#[test]
+fn a_failed_archived_read_unmarks_nothing() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    active(&mut s, &[], None);
+    assert!(list_reads(&read_fails(&mut s, SavedFilter::Archived)).is_empty());
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn five_pages_cover_both_lists_together() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    active(&mut s, &[], Some("a2"));
+    active(&mut s, &[], Some("a3"));
+    assert_eq!(
+        read_tabs(&active(&mut s, &[], None)),
+        [SavedFilter::Archived]
+    );
+    assert_eq!(list_reads(&archived(&mut s, &[], Some("z2"))).len(), 1);
+    assert!(list_reads(&archived(&mut s, &[], Some("z3"))).is_empty());
+    assert!(held(&s, "1.1").saved);
+}
+
+#[test]
+fn nothing_missing_reads_one_list_only() {
+    let mut s = marked(&["1.1"]);
+    assert_eq!(list_reads(&changed_elsewhere(&mut s)), [None]);
+    assert!(list_reads(&active(&mut s, &["1.1"], None)).is_empty());
+}
+
+#[test]
+fn the_archived_read_never_reaches_the_later_view() {
+    for tab in [SavedFilter::Completed, SavedFilter::Archived] {
+        let mut s = marked(&["1.1"]);
+        reduce(&mut s, Input::OpenSaved);
+        changed_elsewhere(&mut s);
+        active(&mut s, &[], None);
+        active(&mut s, &["9.9"], None);
+        let shown = s.saved.clone();
+        reduce(&mut s, Input::SavedFilter(tab));
+        // The answer to the read made for the marks, after the switch.
+        let fx = archived(&mut s, &["1.1"], None);
+        assert!(s.saved.is_none(), "{tab:?} {shown:?}");
+        assert_eq!(read_tabs(&fx), [tab]);
+    }
+    let mut s = marked(&["1.1"]);
+    reduce(&mut s, Input::OpenSaved);
+    active(&mut s, &["9.9"], None);
+    let shown = s.saved.clone();
+    archived(&mut s, &["1.1"], None);
+    assert_eq!(s.saved, shown);
+}
+
+#[test]
+fn more_saved_during_a_save_drops_the_older_page() {
+    let mut s = marked(&["1.1"]);
+    reduce(&mut s, Input::OpenSaved);
+    active(&mut s, &["1.1"], Some("p2"));
+    let id = mid("c1", "1.1");
+    reduce(
+        &mut s,
+        Input::SetSaved {
+            id: id.clone(),
+            saved: false,
+        },
+    );
+    reduce(&mut s, Input::MoreSaved);
+    finish(&mut s, ProviderCall::SetSaved { id, saved: false }, true);
+    assert_eq!(list_reads(&active(&mut s, &["1.1"], None)), [None]);
+    assert!(!held(&s, "1.1").saved);
+}
+
+#[test]
+fn an_event_during_a_failed_read_is_still_read_once() {
+    let mut s = marked(&["1.1"]);
+    changed_elsewhere(&mut s);
+    changed_elsewhere(&mut s);
+    changed_elsewhere(&mut s);
+    assert_eq!(list_reads(&read_fails(&mut s, SavedFilter::Active)), [None]);
+    assert!(list_reads(&read_fails(&mut s, SavedFilter::Active)).is_empty());
+}

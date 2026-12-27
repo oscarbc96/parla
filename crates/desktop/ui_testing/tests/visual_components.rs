@@ -2809,6 +2809,14 @@ fn settings_capture_then(
     assert_matches(SUITE, name, v, &img, Tolerance::default());
 }
 
+/// Draws every packaged plugin at one fixed version, so a plugin release
+/// (which bumps its manifest) changes no golden.
+fn pin_packaged_plugin_version(cx: &mut gpui::App) {
+    cx.set_global(parla::settings_window::PinnedPackagedVersion(
+        "0.0.9".parse().unwrap(),
+    ));
+}
+
 /// The Plugins page before install: `gh` is detected on the login PATH, no
 /// user override is set, so Install is enabled and the permission card is
 /// shown. The card state is pinned in a global: no real PATH or file decides
@@ -2941,6 +2949,7 @@ fn settings_github_previewer_stopped() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
                 cx.set_global(parla::settings_window::PinnedPluginStops(vec![(
                     "github".into(),
                     parla::plugins::PluginStop {
@@ -2974,6 +2983,7 @@ fn settings_github_previewer_blocked() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
                 cx.set_global(parla::settings_window::PinnedPluginBlocks(vec![(
                     "github".into(),
                     parla::plugins::PluginBlock {
@@ -3009,6 +3019,7 @@ fn settings_github_previewer_installed() {
                     installed: true,
                     enabled: true,
                 });
+                pin_packaged_plugin_version(cx);
             },
         );
     }
@@ -3048,6 +3059,7 @@ fn plugin_versions_capture(name: &str, open_menu: bool) {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
             if name.ends_with("_versions") {
                 cx.set_global(parla::settings_window::PinnedPluginVersions(
@@ -3136,6 +3148,7 @@ fn settings_gif_tab_order() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let dir = tempfile::tempdir().unwrap();
@@ -3211,6 +3224,7 @@ fn settings_plugin_browser() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             // With or without the plugin index, the golden is the same
             // (the UI job fetches no index).
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
@@ -3254,6 +3268,7 @@ fn settings_plugin_installing() {
                 installed: true,
                 enabled: true,
             });
+            pin_packaged_plugin_version(cx);
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let w = h.open_sized(

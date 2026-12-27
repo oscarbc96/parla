@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::{
     Addr, ClientIp, Form, FormMap, check_second_factor, close_devices, fail_account, fail_address,
-    fail_sign_in, locked, may_admin, valid_email,
+    fail_sign_in, locked, may_admin, passed, secret_sent, secret_used, valid_email,
 };
 use super::extract::{Org, OrgOnly, P, Q};
 use super::pages_ui::{self as ui, AccountValues, Ctx, SetupValues};
@@ -931,15 +931,11 @@ pub async fn signin(
         Some(id) => format!("acct:{id}"),
         None => format!("acct:~{}", random_token(12)),
     };
-    if let Some(s) = locked(
-        &st,
-        &org,
-        &[format!("addr:{addr}"), key.clone(), uid_key.clone()],
-    )
-    .await
-    {
-        return throttled(s);
-    }
+    let keys = [format!("addr:{addr}"), key.clone(), uid_key.clone()];
+    let held = match locked(&st, &org, &keys).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     // Same work, same answer for an unknown account and a wrong password
     // (the sign-in method decides; the built-in one checks a password).
     let form: std::collections::BTreeMap<String, String> =
@@ -960,18 +956,15 @@ pub async fn signin(
                 password_allowed(&st, &org, Some(&user_id)).await
             };
             if allowed {
-                st.auth
-                    .in_org(&org)
-                    .throttle_succeed_many(&[key.clone(), uid_key.clone()])
-                    .await;
-                let passed = FirstFactor {
+                passed(&st, &org, held, &[&key, &uid_key]).await;
+                let factor = FirstFactor {
                     user: &user_id,
                     mfa,
                     method: &method,
                     log: "password_ok",
                     ip: addr.ip,
                 };
-                return first_factor(&st, &org, &fl, &sess.hash, &authz, passed).await;
+                return first_factor(&st, &org, &fl, &sess.hash, &authz, factor).await;
             }
             (Some(user_id), "password_off")
         }
@@ -1021,9 +1014,10 @@ pub async fn signin_code(
     };
     let fl = flags(&st, &org).await;
     let key = format!("mfa:{user}");
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let (u, code, now) = (user.clone(), field(&f, "code").to_owned(), st.auth.now_s());
     let ok = st
         .read(&org, move |s| check_second_factor(s, &u, &code, now))
@@ -1054,7 +1048,7 @@ pub async fn signin_code(
             None,
         );
     }
-    st.auth.in_org(&org).throttle_succeed(&key).await;
+    passed(&st, &org, held, &[&key]).await;
     if let Some(r) = forced_reset(&st, &org, &fl, (&user, &method), addr.ip).await {
         return r;
     }
@@ -1372,9 +1366,10 @@ pub async fn setup_post(
     if !st.auth.in_org(&org).setup_open().await {
         return respond(StatusCode::CONFLICT, ui::setup_already(), None);
     }
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let fl = flags(&st, &org).await;
     let (workspace, handle, display, email) = setup_values(&f);
     let show = |status: StatusCode, msg: &str| {
@@ -1443,6 +1438,7 @@ pub async fn setup_post(
         }
         Err(_) => return server_error(),
     };
+    passed(&st, &org, held, &[]).await;
     st.auth.in_org(&org).close_setup().await;
     // The first channel, so the new workspace has somewhere to talk.
     let (w, o) = (ws.clone(), owner.id.clone());
@@ -1497,14 +1493,18 @@ pub async fn invite_get(
     headers: HeaderMap,
     P(token): P<String>,
 ) -> Response {
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(s);
+    // Any page may link here, so unknown links have a counter of their own:
+    // they never hold up a sign-in from the address.
+    let key = format!("addr:invite:{addr}");
+    if let Err(l) = locked(&st, &org, std::slice::from_ref(&key)).await {
+        return throttled(l);
     }
-    match invite_view(&st, &org, &token).await {
-        InviteView::Unknown => {
-            fail_address(&st, &org, &addr).await;
-            respond(StatusCode::NOT_FOUND, ui::not_found(), None)
-        }
+    let view = invite_view(&st, &org, &token).await;
+    if matches!(view, InviteView::Unknown) {
+        fail_sign_in(&st, &org, vec![key], None).await;
+    }
+    match view {
+        InviteView::Unknown => respond(StatusCode::NOT_FOUND, ui::not_found(), None),
         InviteView::Gone => respond(StatusCode::GONE, ui::invite_gone(), None),
         InviteView::Open(inv) => {
             let fl = flags(&st, &org).await;
@@ -1543,16 +1543,20 @@ pub async fn invite_post(
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(s);
+    // A guess here counts with the links (`invite_get`) and with sign-ins.
+    let keys = [format!("addr:{addr}"), format!("addr:invite:{addr}")];
+    let held = match locked(&st, &org, &keys).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
+    let view = invite_view(&st, &org, &token).await;
+    if matches!(view, InviteView::Unknown) {
+        fail_sign_in(&st, &org, keys.to_vec(), None).await;
     }
-    let inv = match invite_view(&st, &org, &token).await {
+    let inv = match view {
         InviteView::Open(i) => i,
         InviteView::Gone => return respond(StatusCode::GONE, ui::invite_gone(), None),
-        InviteView::Unknown => {
-            fail_address(&st, &org, &addr).await;
-            return respond(StatusCode::NOT_FOUND, ui::not_found(), None);
-        }
+        InviteView::Unknown => return respond(StatusCode::NOT_FOUND, ui::not_found(), None),
     };
     let fl = flags(&st, &org).await;
     let (handle, display, email) = (
@@ -1610,6 +1614,8 @@ pub async fn invite_post(
         .await
     {
         Ok(c) => {
+            // Only now: the answers above say which handles are taken.
+            passed(&st, &org, held, &[]).await;
             let (user, ws) = c.value;
             st.auth.log(
                 "invite_accepted",
@@ -1665,9 +1671,10 @@ pub async fn reset_post(
     }
     let email = field(&f, "email").to_lowercase();
     let key = format!("acct:reset:{email}");
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     // Every request counts, so mail cannot be used to flood an inbox.
     fail_account(&st, &org, &key).await;
     fail_address(&st, &org, &addr).await;
@@ -1681,7 +1688,8 @@ pub async fn reset_post(
     if let Some(u) = user {
         let token = random_token(32);
         let expires = st.auth.now_us() + st.auth.cfg.reset_ttl_s * SEC;
-        let (h, uid) = (sha256_hex(&token), u.id.clone());
+        let hash = sha256_hex(&token);
+        let (h, uid) = (hash.clone(), u.id.clone());
         let put = st
             .read(&org, move |s| {
                 sql(s).auth_tokens_delete_user(&uid, "reset")?;
@@ -1689,6 +1697,7 @@ pub async fn reset_post(
             })
             .await;
         if put.is_ok() {
+            secret_sent(&st, &org, &hash, held, expires).await;
             let url = format!("{}/reset/{token}", st.public_url(&org.org_id));
             let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
             let _ = mailer.send_in(
@@ -1731,9 +1740,10 @@ pub async fn reset_form_post(
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let fl = flags(&st, &org).await;
     let pw = f.get("password").map_or("", String::as_str);
     if let Err(m) = password::check_policy(pw, &[]) {
@@ -1746,7 +1756,8 @@ pub async fn reset_form_post(
     let Ok(phc) = st.auth.hash_password(&org.org_id, pw).await else {
         return server_error();
     };
-    let h = sha256_hex(&token);
+    let hash = sha256_hex(&token);
+    let h = hash.clone();
     let taken = st
         .read(&org, move |s| sql(s).auth_token_take(&h, "reset"))
         .await;
@@ -1754,12 +1765,14 @@ pub async fn reset_form_post(
         fail_address(&st, &org, &addr).await;
         return respond(StatusCode::GONE, ui::reset_gone(), None);
     };
+    passed(&st, &org, held, &[]).await;
     let (u, ip) = (user.clone(), addr.ip);
     let revoked = st
         .commit(&org, move |s| sql(s).reset_password(&u, &phc, ip))
         .await;
     match revoked {
         Ok(c) => {
+            secret_used(&st, &org, &hash).await;
             let ids = c.value;
             close_devices(&st, &org.org_id, &ids);
             st.auth.log("password_reset", &[("user", &user)]);
@@ -1822,9 +1835,10 @@ pub async fn signup_post(
     }
     let email = field(&f, "email").to_lowercase();
     let key = format!("acct:signup:{email}");
-    if let Some(s) = locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
-        return throttled(s);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}"), key.clone()]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let fl = flags(&st, &org).await;
     let mailer = st.auth.mailer();
     let blank = AccountValues {
@@ -1969,7 +1983,11 @@ pub async fn signup_post(
     match made {
         Ok(c) => {
             st.auth.in_org(&org).throttle_succeed(&key).await;
-            if !with_code {
+            if with_code {
+                // Only now: a form that is refused says whether a handle is
+                // taken, however right its code is.
+                passed(&st, &org, held, &[]).await;
+            } else {
                 // The address was typed, not proven: it never satisfies an
                 // invitation that is bound to an address.
                 let uid = c.value.id.clone();
@@ -2020,15 +2038,11 @@ pub async fn signin_email(
     let code = field(&f, "code").trim().to_owned();
     let key = format!("acct:emailcode:{email}");
     let guess_key = format!("acct:emailcode-guess:{email}");
-    if let Some(s) = locked(
-        &st,
-        &org,
-        &[format!("addr:{addr}"), key.clone(), guess_key.clone()],
-    )
-    .await
-    {
-        return throttled(s);
-    }
+    let keys = [format!("addr:{addr}"), key.clone(), guess_key.clone()];
+    let held = match locked(&st, &org, &keys).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     if code.is_empty() {
         // Every request counts against the address and the client, so the
         // endpoint cannot be used to flood a mailbox. The answer is the same
@@ -2047,7 +2061,8 @@ pub async fn signin_email(
             if let Some(u) = user.filter(|_| allowed) {
                 let code = random_digits(6);
                 let expires = st.auth.now_us() + EMAIL_CODE_TTL_S * 1_000_000;
-                let h = sha256_hex(&format!("signincode:{email}:{code}"));
+                let hash = sha256_hex(&format!("signincode:{email}:{code}"));
+                let h = hash.clone();
                 let (e, uid) = (email.clone(), u.id.clone());
                 let stored = st
                     .read(&org, move |s| {
@@ -2057,6 +2072,7 @@ pub async fn signin_email(
                     .await
                     .is_ok();
                 if stored {
+                    secret_sent(&st, &org, &hash, held, expires).await;
                     let l = crate::lang::for_mail(&st, &org, Some(&u.id), None).await;
                     let _ = st.auth.mailer().send_in(
                         &org.org_id,
@@ -2067,7 +2083,8 @@ pub async fn signin_email(
         }
         return ok_page(ui::email_code(&fl.ctx(), &sess.s.csrf, &email, None));
     }
-    let h = sha256_hex(&format!("signincode:{email}:{code}"));
+    let hash = sha256_hex(&format!("signincode:{email}:{code}"));
+    let h = hash.clone();
     let taken = st
         .read(&org, move |s| sql(s).auth_token_take(&h, "signin_code"))
         .await;
@@ -2113,20 +2130,20 @@ pub async fn signin_email(
             None,
         );
     };
-    st.auth.in_org(&org).throttle_succeed(&key).await;
-    st.auth.in_org(&org).throttle_succeed(&guess_key).await;
+    passed(&st, &org, held, &[&key, &guess_key]).await;
+    secret_used(&st, &org, &hash).await;
     let u = user_id.clone();
     let mfa = st
         .read(&org, move |s| sql(s).has_second_factor(&u))
         .await
         // Fail closed: when the lookup fails the second step is asked.
         .unwrap_or(true);
-    let passed = FirstFactor {
+    let factor = FirstFactor {
         user: &user_id,
         mfa,
         method: "email_code",
         log: "email_code_ok",
         ip: addr.ip,
     };
-    first_factor(&st, &org, &fl, &sess.hash, &authz, passed).await
+    first_factor(&st, &org, &fl, &sess.hash, &authz, factor).await
 }

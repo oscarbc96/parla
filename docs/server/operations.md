@@ -1208,6 +1208,53 @@ than letting the attempt through, so guesses are never unlimited. A failed
 password sign-in costs the same number of database writes whether or not the
 account exists, so its timing says nothing about it.
 
+### What the throttle counts
+
+| Counter | Free failures | What counts |
+|---|---|---|
+| Account | 5 | wrong passwords, emailed codes and second factors of that account |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms, and every request for an emailed code or a password reset |
+| Requests for mail, per mail address | 5 | requests for an emailed code, and requests for a password reset (counted apart) |
+| Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
+| Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
+
+Every failure after the free ones locks the counter for 2 seconds, then 4, 8 and
+so on up to 15 minutes. A counter without a failure for 30 minutes starts again
+at zero.
+
+- An attempt counts while it is being checked, so attempts sent at the same time
+  cannot pass the limit. When a sign-in or a token refresh succeeds, its own
+  count is taken back: many people behind one address do not lock each other out
+  by signing in. The failures already counted for the address stay, and a
+  success does not make them last longer.
+- A successful sign-in clears the counter of its own account only.
+- Asking for an emailed code or a password reset is counted as a failure of the
+  address and of the mail address, because nobody has proved anything yet. The
+  right code, or a finished reset, takes back the one failure its own request
+  left on the address, wherever it is entered; it takes back nothing else and
+  ends no lock-out. Requests that are never answered stay counted like every
+  other failure, until 30 minutes pass without one. So people who sign in with
+  emailed codes do not lock each other out, and the limit on asking for mail is
+  the same as without this. The server keeps what to take back for 4,096
+  requests of an organisation at most; past that a request simply stays counted.
+- What ends without a sign-in and without a wrong guess counts until two minutes
+  pass at that address without another attempt that did not succeed: starting a
+  sign-in on another site (taken back when the browser returns and is signed
+  in), the first step of the sign-up form, a sign-up form that is refused
+  although its emailed code is right (the handle is taken, for example), an
+  account made without an emailed code, an invite or setup form that is refused,
+  opening an invite link that is valid or has ended (for the invite counter
+  only), and revoking a token that was revoked before. Attempts that succeed do
+  not make this longer. Where the server cannot tell, it counts for longer, never
+  for less: while attempts at an address overlap without a gap, or while more
+  than 4,096 attempts of an organisation were answered out of order in the last
+  two minutes.
+- `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
+  browser sent from another site, before anything is counted. The check reads
+  the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and
+  command line clients send neither and are not affected. A reverse proxy must
+  pass both headers on, and `server.public_url` must be the address people use.
+
 ## Languages of pages and mail
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
@@ -1629,7 +1676,10 @@ They hold the network address, which is personal data, as
 - When a valid code is refused later on, `token_exchange.failed` names the
   account that let the app in, with `invalid_scope` when the app asked for more
   than was granted, `account_refused` when that account may not let it in (any
-  more), or `server_error`.
+  more), or `server_error`. An app's code ends when the person who approved it
+  is deactivated or leaves the workspace, and stays ended when they come back:
+  the app gets the answer for an invalid code, the record says `account_refused`
+  with their account, and no bot, grant or token is made.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1639,8 +1689,9 @@ They hold the network address, which is personal data, as
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Callbacks with an `invalid_state` have a throttle of
-  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  and password reset too. Callbacks with an `invalid_state` and invite links
+  have throttles of their own and `sign_in.throttled` records of their own.
+  Counts are kept for
   as many addresses as the throttle keeps rows; the rest share one record
   without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with

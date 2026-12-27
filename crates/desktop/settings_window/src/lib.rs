@@ -89,8 +89,8 @@ pub use ai_page::{AiChange, AiStatus};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::{TestState, video_picture};
 pub use gif_page::{
-    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginBlocks,
-    PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,
+    GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPackagedVersion,
+    PinnedPluginBlocks, PinnedPluginStops, PinnedPluginVersions, PluginChange, github_exec_lines,
     github_exec_write_lines, github_pattern_lines, install_failure_text, move_provider,
     path_problem_text,
 };

@@ -293,6 +293,13 @@ pub struct PinnedPluginVersions(pub Vec<semver::Version>);
 
 impl gpui::Global for PinnedPluginVersions {}
 
+/// The version a scenario pins as every official plugin's packaged one, in
+/// place of the manifest's, so a plugin release changes no golden.
+#[derive(Clone, Debug)]
+pub struct PinnedPackagedVersion(pub semver::Version);
+
+impl gpui::Global for PinnedPackagedVersion {}
+
 /// Plugin stops a scenario pins, ahead of the manager's record: the stopped
 /// card then shows without running a plugin until it fails.
 #[derive(Clone, Debug, Default)]

@@ -218,7 +218,8 @@ impl SqliteStorage {
     }
 
     /// Creates the grant (replacing the member's earlier one for the app) and
-    /// returns the token, shown once.
+    /// returns the token, shown once. `Gone` when the member's access ended
+    /// since they approved.
     pub fn create_app_grant(
         &self,
         client: &str,
@@ -229,6 +230,7 @@ impl SqliteStorage {
         self.write(|t| {
             let cl = super::integrations::client_row(t.conn, client)?
                 .ok_or_else(|| StoreError::NotFound("client".into()))?;
+            super::identity::require_app_approver(t.conn, &cl.workspace, user, code_hash)?;
             may_grant(t.conn, &cl, user)?;
             let scopes = normalize(scopes)?;
             if scopes.is_empty() || scopes.iter().any(|s| !cl.user_scopes.contains(s)) {

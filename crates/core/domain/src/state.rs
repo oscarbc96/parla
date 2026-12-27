@@ -102,8 +102,10 @@ pub struct WorkspaceState {
     /// `MAX_CONVERSATION_FETCHES`).
     pub(crate) conversation_fetching: HashMap<ConversationId, crate::model::ConversationMeta>,
     /// Live posts and counts that reached a conversation while it was being
-    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`,
-    /// posts per id by `unread::MAX_PENDING_POSTS`).
+    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`).
+    /// Before the first bootstrap, it holds instead the posts and read markers of
+    /// held conversations, which that bootstrap takes. The newest
+    /// `unread::MAX_PENDING_POSTS` posts are kept per id.
     pub(crate) conversation_pending: HashMap<ConversationId, crate::unread::PendingUnread>,
     /// The conversation opened last: what the user is looking at, refetched
     /// after a reconnect so edits, reactions and deletes from the gap land.
