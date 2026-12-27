@@ -1332,3 +1332,49 @@ fn thread_clip_that_cannot_be_fetched_opens_in_the_browser(cx: &mut TestAppConte
     click_file(vcx, "file-card-V");
     assert_eq!(vcx.opened_url().as_deref(), Some("https://chat.example/m"));
 }
+
+/// Every card stays inside the panel at its narrowest and default widths.
+#[gpui::test]
+fn thread_file_cards_fit_the_panel_width(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = files_panel(cx);
+    view.update(vcx, |p, cx| {
+        p.set_inline_images(settings::InlineImages::Always, cx)
+    });
+    for width in [
+        themes::metrics::LAYOUT_DETAIL_PANEL_MIN,
+        themes::metrics::LAYOUT_DETAIL_PANEL,
+    ] {
+        vcx.simulate_resize(gpui::size(width, gpui::px(900.0)));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        for sel in ["file-card-P", "file-card-Z", "file-card-Q"] {
+            let b = vcx.debug_bounds(sel).expect(sel);
+            assert!(
+                b.left() >= gpui::px(0.0) && b.right() <= width,
+                "{sel} {b:?} leaves a panel {width:?} wide"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn thread_pdf_draws_a_card_and_downloads(cx: &mut TestAppContext) {
+    let mut f = file("D", "plan.pdf", domain::FileKind::Pdf);
+    f.mime = Arc::from("application/pdf");
+    let (src, vcx) = one_file_panel(cx, f, false);
+    assert!(vcx.debug_bounds("file-card-D").is_some());
+    click_file(vcx, "file-download-D");
+    let got = vcx.read(|cx| src.read(cx).downloads.clone());
+    assert_eq!(got, [domain::FileId(Arc::from("D"))]);
+}
+
+#[gpui::test]
+fn thread_gif_opens_in_the_viewer(cx: &mut TestAppContext) {
+    let mut f = file("G", "wave.gif", domain::FileKind::Image);
+    f.mime = Arc::from("image/gif");
+    f.animated = f.thumbs.clone();
+    let (src, vcx) = one_file_panel(cx, f, false);
+    click_file(vcx, "file-card-G");
+    let got = vcx.read(|cx| src.read(cx).viewed.clone());
+    assert_eq!(got, [vec![domain::FileId(Arc::from("G"))]]);
+}
