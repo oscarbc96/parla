@@ -984,7 +984,7 @@ async fn spanish_cuts_nothing_while_connecting(cx: &mut TestAppContext) {
 }
 
 /// All unreads' own actions are whole at every width, with a call running.
-fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
+fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) {
     use components::AggregateKind;
     use themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
     let mut channel = conv("C1", "general");
@@ -996,7 +996,11 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
     let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
     vcx.run_until_parked();
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
-    join_session(&app.provider, &session, &app.engine, None, vcx);
+    // Without a call the header is laid out as where the pill sits in the
+    // title bar.
+    if call {
+        join_session(&app.provider, &session, &app.engine, None, vcx);
+    }
     view.update_in(vcx, |v, w, cx| {
         v.open_aggregate(AggregateKind::Unreads, w, cx)
     });
@@ -1013,7 +1017,7 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
         ids.map(|id| vcx.debug_bounds(id))
     };
     let whole = at(1600, vcx);
-    for (id, b) in ids.iter().zip(&whole).take(2) {
+    for (id, b) in ids.iter().zip(&whole) {
         assert!(b.is_some(), "{id}");
     }
     let mut bad = Vec::new();
@@ -1033,17 +1037,17 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
 
 #[gpui::test]
 async fn all_unreads_actions_are_whole_in_english(cx: &mut TestAppContext) {
-    unreads_actions_are_whole(cx, "en");
+    unreads_actions_are_whole(cx, "en", true);
 }
 
 #[gpui::test]
 async fn all_unreads_actions_are_whole_in_spanish(cx: &mut TestAppContext) {
-    unreads_actions_are_whole(cx, "es");
+    unreads_actions_are_whole(cx, "es", true);
 }
 
 #[gpui::test]
 async fn all_unreads_actions_are_whole_in_catalan(cx: &mut TestAppContext) {
-    unreads_actions_are_whole(cx, "ca");
+    unreads_actions_are_whole(cx, "ca", true);
 }
 
 /// The panes that are not a conversation carry the pill in their own header:
@@ -2106,4 +2110,19 @@ async fn a_raised_hand_and_a_reaction_show_on_the_tiles(cx: &mut TestAppContext)
     cx.run_until_parked();
     let vcx = window_context(cx);
     assert!(!any_tile_marked(vcx, "hand"));
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_without_a_call_in_english(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "en", false);
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_without_a_call_in_spanish(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "es", false);
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_without_a_call_in_catalan(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "ca", false);
 }

@@ -7099,6 +7099,7 @@ impl RootView {
                             );
                             actions.call = components::header_call_pill(window, cx);
                             actions.width = Some(self.pane_width(window, cx));
+                            actions.in_call = self.call_pill.is_some();
                             actions.canvas = chat.canvas.is_some();
                             actions.tab = if chat.files.is_some() {
                                 components::ConversationTab::Files
@@ -8366,6 +8367,7 @@ fn header_actions(
         live_call: Some(header_live_call(&session)),
         call: None,
         width: None,
+        in_call: false,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {

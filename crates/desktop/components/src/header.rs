@@ -236,6 +236,9 @@ pub struct HeaderActions {
     /// The row's width, from a host that knows it: with the pill in a narrow
     /// row the rest makes room, so its Mute and Leave never clip.
     pub width: Option<gpui::Pixels>,
+    /// The user is in a call, wherever its pill sits: in a tight row the
+    /// header's buttons make room for the channel name.
+    pub in_call: bool,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -621,7 +624,11 @@ pub fn conversation_header(
     // direct message's avatar and profile button. Beside a side panel, under the
     // centre pane's minimum, only the name, More and the pill stay: the two
     // menus open the rest.
-    let pill_row = actions.width.filter(|_| actions.call.is_some());
+    // With the pill in the title bar, a tight row of a call drops the same
+    // buttons, so the name stays.
+    let pill_row = actions.width.filter(|&w| {
+        actions.call.is_some() || (actions.in_call && crate::call_pill::header_is_tight(w))
+    });
     let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
     let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
     let bare =

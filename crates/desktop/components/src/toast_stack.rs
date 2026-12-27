@@ -517,7 +517,7 @@ impl Render for ToastStack {
             .w(metrics::LAYOUT_TOAST_WIDTH)
             .max_w_full();
         if self.shown.is_empty() {
-            return col;
+            return col.into_any_element();
         }
         for i in 0..self.shown.len() {
             if self.shown[i].subs.is_empty() {
@@ -701,7 +701,9 @@ impl Render for ToastStack {
                     .when(s.toast.closable, |d| d.child(close)),
             );
         }
-        col
+        // Painted after the deferred popovers, so the call's panel never
+        // covers a toast.
+        gpui::deferred(col).priority(1).into_any_element()
     }
 }
 

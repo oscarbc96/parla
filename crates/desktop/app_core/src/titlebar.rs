@@ -205,6 +205,7 @@ pub fn bar(
             })
             .role(gpui::Role::Button)
             .aria_label(label.clone())
+            .aria_disabled(!enabled)
             .tooltip(components::reactions::tooltip_view(label.to_string()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(enabled, |d| d.on_click(move |e, w, cx| on(e, w, cx)))
