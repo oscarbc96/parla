@@ -363,6 +363,10 @@ pub trait TimelineSource {
     fn open_profile(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the user group `id` (a group mention was clicked).
     fn open_user_group(&mut self, _id: Arc<str>, _cx: &mut App) {}
+    /// User mentions are links (the host can show a profile).
+    fn opens_profiles(&self) -> bool {
+        true
+    }
     /// User group mentions are links (the host can open a group).
     fn opens_user_groups(&self) -> bool {
         true

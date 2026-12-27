@@ -37,9 +37,13 @@ struct Src {
     parser: Option<Arc<dyn ContentParser>>,
     /// The host has no user group screen.
     no_groups: bool,
+    no_profiles: bool,
 }
 
 impl TimelineSource for Src {
+    fn opens_profiles(&self) -> bool {
+        !self.no_profiles
+    }
     fn opens_user_groups(&self) -> bool {
         !self.no_groups
     }
@@ -105,6 +109,7 @@ fn src() -> Src {
         copies: Arc::new(AtomicUsize::new(0)),
         parser: None,
         no_groups: false,
+        no_profiles: false,
     }
 }
 
@@ -644,6 +649,20 @@ impl ContentParser for GroupTopic {
     fn parse_text(&self, _: &str) -> RichText {
         para(vec![Inline::Group {
             id: "S1".into(),
+            label: None,
+        }])
+    }
+}
+
+struct UserTopic;
+
+impl ContentParser for UserTopic {
+    fn parse(&self, m: &Message) -> RichText {
+        RichText::plain(&m.text)
+    }
+    fn parse_text(&self, _: &str) -> RichText {
+        para(vec![Inline::User {
+            id: domain::UserId("u1".into()),
             label: None,
         }])
     }
@@ -1803,4 +1822,47 @@ fn only_the_first_lines_of_a_long_block_are_coloured() {
     let block = components::code_block(Some("rust"), &text);
     assert!(!block.lines[0].1.is_empty());
     assert!(block.lines[components::snippet::MAX_LINES].1.is_empty());
+}
+
+/// Without a profile to show, a user mention is no link.
+#[gpui::test]
+fn header_user_mention_is_not_a_link_without_a_profile_screen(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.parser = Some(Arc::new(UserTopic));
+    s.no_profiles = true;
+    let mut conversation = domain::test_support::conv("C1", "general");
+    conversation.topic = Arc::from("anything");
+    let actions = components::HeaderActions {
+        user: Some(Rc::new({
+            let o = opened.clone();
+            move |u, _, _| o.borrow_mut().push(format!("u:{}", u.0))
+        })),
+        group: Some(Rc::new({
+            let o = opened.clone();
+            move |g, _, _| o.borrow_mut().push(format!("g:{g}"))
+        })),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let topic = cx.debug_bounds("conversation-topic").expect("topic");
+    let y = topic.origin.y + topic.size.height / 2.0;
+    cx.simulate_click(
+        gpui::point(topic.origin.x + gpui::px(4.0), y),
+        gpui::Modifiers::none(),
+    );
+    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }

@@ -242,3 +242,10 @@ fn group_mentions_are_not_links(cx: &mut TestAppContext) {
     let s = shell.read_with(cx, |s, _| s.session().clone());
     assert!(!s.read_with(cx, |s, _| s.opens_user_groups()));
 }
+
+#[gpui::test]
+fn user_mentions_are_not_links(cx: &mut TestAppContext) {
+    let (shell, cx) = shell(cx);
+    let s = shell.read_with(cx, |s, _| s.session().clone());
+    assert!(!s.read_with(cx, |s, _| s.opens_profiles()));
+}
