@@ -3,9 +3,9 @@ use std::sync::Arc;
 use domain::sync::CatchUpResult;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
-    Bootstrap, ClientMsgId, ConversationCounts, HistoryPage, Input, Mention, Message, MessageTs,
-    ProviderEvent, WorkspaceRef, WorkspaceState, all_mentions, all_scheduled, all_unreads,
-    held_unread, reduce, unread_previews,
+    Bootstrap, ClientMsgId, ConversationCounts, Effect, Gap, HistoryPage, Input, Mention, Message,
+    MessageTs, PersistOp, ProviderError, ProviderEvent, WorkspaceRef, WorkspaceState, all_mentions,
+    all_scheduled, all_unreads, held_unread, reduce, unread_previews,
 };
 use settings::WorkspaceKey;
 
@@ -317,7 +317,7 @@ fn reconnected() -> WorkspaceState {
     s
 }
 /// A history page of C1 with posts by someone else at `times`.
-fn history(s: &mut WorkspaceState, times: &[&str], has_more: bool) {
+fn history(s: &mut WorkspaceState, times: &[&str], has_more: bool) -> Vec<Effect> {
     let page = HistoryPage {
         messages: times.iter().map(|t| theirs(t)).collect(),
         has_more,
@@ -329,7 +329,20 @@ fn history(s: &mut WorkspaceState, times: &[&str], has_more: bool) {
             conversation: cid("C1"),
             page,
         },
-    );
+    )
+}
+/// The timestamps C1's window holds, oldest first.
+fn rows(s: &WorkspaceState) -> Vec<&str> {
+    let w = &s.windows[&cid("C1")];
+    w.messages().iter().map(|m| &*m.id.ts.0).collect()
+}
+fn gaps(fx: &[Effect]) -> Vec<Gap> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Persist(PersistOp::AddGap(g)) => Some(g.clone()),
+            _ => None,
+        })
+        .collect()
 }
 fn theirs(t: &str) -> Message {
     let mut m = msg("C1", t, "x");
@@ -601,7 +614,81 @@ fn held_unread_stays_partial_when_the_newest_page_starts_above_the_stored_rows()
     let mut s = cached();
     history(&mut s, &["5.000001"], true);
     read_at_one(&mut s);
-    assert_eq!(held(&s), (2, true));
+    assert_eq!(held(&s), (1, true));
+}
+
+/// Joined to the stored rows, the page would hide what is missing between
+/// them, on screen and in the store.
+#[test]
+fn a_newest_page_above_the_stored_rows_records_the_gap_and_drops_them() {
+    let mut s = cached();
+    let fx = history(&mut s, &["5.000001", "6.000001"], true);
+    assert_eq!(
+        gaps(&fx),
+        [Gap {
+            conversation: cid("C1"),
+            after: ts("2.000001"),
+            before: ts("5.000001"),
+        }]
+    );
+    assert_eq!(rows(&s), ["5.000001", "6.000001"]);
+    assert!(s.windows[&cid("C1")].has_more_before());
+}
+
+#[test]
+fn a_newest_page_that_reaches_the_stored_rows_or_the_start_keeps_them() {
+    for (name, page, has_more, all) in [
+        (
+            "reaches the newest stored row",
+            ["2.000001", "3.000001"],
+            true,
+            ["1.000001", "2.000001", "3.000001"].as_slice(),
+        ),
+        (
+            "nothing older than the page",
+            ["5.000001", "6.000001"],
+            false,
+            ["1.000001", "2.000001", "5.000001", "6.000001"].as_slice(),
+        ),
+    ] {
+        let mut s = cached();
+        let fx = history(&mut s, &page, has_more);
+        assert!(gaps(&fx).is_empty(), "{name}");
+        assert_eq!(rows(&s), all, "{name}");
+    }
+}
+
+#[test]
+fn sends_not_delivered_stay_when_the_page_replaces_the_stored_rows() {
+    let mut s = cached();
+    for (id, at) in [("failed", "7.000001"), ("pending", "8.000001")] {
+        reduce(
+            &mut s,
+            Input::Send {
+                conversation: cid("C1"),
+                text: Arc::from("hi"),
+                thread: None,
+                id: ClientMsgId(Arc::from(id)),
+                now: ts(at),
+                now_ms: 7000,
+            },
+        );
+    }
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("C1"),
+            id: ClientMsgId(Arc::from("failed")),
+            result: Err(ProviderError::Other("no".into())),
+        },
+    );
+    history(&mut s, &["5.000001", "6.000001"], true);
+    let kept: Vec<_> = s.windows[&cid("C1")]
+        .messages()
+        .iter()
+        .map(|m| m.client_msg_id.as_ref().map(|c| &*c.0))
+        .collect();
+    assert_eq!(kept, [None, None, Some("failed"), Some("pending")]);
 }
 
 /// The page may have been asked for before the reconnect.

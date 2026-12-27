@@ -821,3 +821,64 @@ async fn leaving_lean_mode_over_a_stored_gap_keeps_the_count_partial(cx: &mut Te
     r.session.update(cx, |s, cx| s.set_lean(false, cx));
     assert_eq!(count_after_the_newest_page(cx, &r), Some((50, true)));
 }
+
+/// Lets a held newest page land and returns the unread count of C1 and
+/// whether it is partial.
+fn count_once_loaded(cx: &mut TestAppContext, r: &Rig) -> Option<(u32, bool)> {
+    r.provider.release();
+    settle_until(cx, |cx| {
+        r.session.read_with(cx, |s, _| {
+            let w = s.state().windows.get(&cid("C1"));
+            w.is_some_and(|w| w.is_loaded() && w.is_live())
+        })
+    });
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C1")).map(|h| (h.count, h.partial))
+    })
+}
+
+/// An old message opened from a search stores the rows around it, and nothing
+/// says how far they are from the newest ones. The newest page that lands far
+/// above them must record that, or the next paint from the store shows both
+/// as one block and counts it as complete.
+#[gpui::test]
+async fn a_newest_page_far_above_the_stored_rows_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    for n in 2..=200 {
+        r.provider.add_message(msg("C1", &t(n), "missed"));
+    }
+    r.session.update(cx, |s, cx| {
+        s.focus(cid("C1"), false, false, cx);
+        s.open_at(domain::test_support::mid("C1", &t(40)), cx);
+    });
+    settle_until(cx, |cx| {
+        r.session
+            .read_with(cx, |s, _| !s.state().windows[&cid("C1")].is_live())
+    });
+    settle(cx);
+    let top = window_newest(cx, &r);
+    assert!(top < Some(ts(&t(151))), "the page starts above {top:?}");
+    r.session.update(cx, |s, cx| {
+        // The first call makes 200 the latest, the second moves the marker to
+        // a row the store holds.
+        for n in [200, 40] {
+            s.mark_unread(domain::test_support::mid("C1", &t(n)), cx);
+        }
+    });
+    settle(cx);
+
+    r.provider.hold(Op::History);
+    r.session
+        .update(cx, |s, cx| s.jump_to_latest(cid("C1"), cx));
+    settle_until(cx, |cx| window_newest(cx, &r) == top);
+    let jumped = count_once_loaded(cx, &r);
+    assert!(jumped.is_some_and(|c| c.1), "after a jump: {jumped:?}");
+
+    settle(cx);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    r.provider.hold(Op::History);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| window_newest(cx, &r) == Some(ts(&t(200))));
+    assert_eq!(count_once_loaded(cx, &r), Some((50, true)), "after lean");
+}
