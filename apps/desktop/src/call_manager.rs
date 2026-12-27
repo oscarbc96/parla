@@ -681,6 +681,8 @@ struct Side {
     /// Whether the chosen named device was connected at the last listing;
     /// `None` before the first listing or when following the default.
     present: Option<bool>,
+    /// The message saying why the device is lost, until it is opened again.
+    lost: Option<&'static str>,
 }
 
 impl Side {
@@ -688,6 +690,8 @@ impl Side {
     fn reset(&mut self) {
         self.reopens = 0;
         self.noticed = false;
+        // Every reset goes with a reopen, which says so again if it fails.
+        self.lost = None;
     }
 
     /// Takes one reopen from the budget; `Err(true)` when spent and the
@@ -700,6 +704,12 @@ impl Side {
             Err(!std::mem::replace(&mut self.noticed, true))
         }
     }
+}
+
+/// Why `side`'s device is lost, in the user's language.
+fn why_lost(side: &Side, cx: &App) -> Option<SharedString> {
+    let text = LocalizedText::new("parla", side.lost?);
+    Some(i18n::gpui::localizer(cx).text(&text).into_owned().into())
 }
 
 /// The call being set up or running, with the routes left if the window fails.
@@ -1635,6 +1645,9 @@ impl CallManager {
         n.camera_start_pending = false;
         n.screen_start_pending = false;
         n.latest_refusal = None;
+        // The new engine opens the devices anew.
+        n.input.lost = None;
+        n.output.lost = None;
         n.close_picker(cx);
         n.share_name = None;
         cx.notify();
@@ -1759,10 +1772,12 @@ impl CallManager {
                 }
             }
             CallEvent::CaptureUnavailable(_) => {
+                n.input.lost = Some("call-native-no-mic");
                 // Non-blocking: the call goes on, receive-only.
                 notice(&ws, LocalizedText::new("parla", "call-native-no-mic"), cx);
             }
             CallEvent::CaptureDenied => {
+                n.input.lost = Some("call-native-mic-denied");
                 // Non-blocking: the call goes on, listen-only.
                 notice(
                     &ws,
@@ -1780,8 +1795,12 @@ impl CallManager {
                             h.reopen(&n.devices, true, false);
                         }
                     }
-                    Err(true) => notice(&ws, LocalizedText::new("parla", "call-native-no-mic"), cx),
-                    Err(false) => {}
+                    Err(due) => {
+                        n.input.lost = Some("call-native-no-mic");
+                        if due {
+                            notice(&ws, LocalizedText::new("parla", "call-native-no-mic"), cx);
+                        }
+                    }
                 }
             }
             CallEvent::PlaybackError(reason) => {
@@ -1792,12 +1811,16 @@ impl CallManager {
                             h.reopen(&n.devices, false, true);
                         }
                     }
-                    Err(true) => notice(
-                        &ws,
-                        LocalizedText::new("parla", "call-native-no-speaker"),
-                        cx,
-                    ),
-                    Err(false) => {}
+                    Err(due) => {
+                        n.output.lost = Some("call-native-no-speaker");
+                        if due {
+                            notice(
+                                &ws,
+                                LocalizedText::new("parla", "call-native-no-speaker"),
+                                cx,
+                            );
+                        }
+                    }
                 }
             }
             CallEvent::Failed {
@@ -2179,8 +2202,8 @@ impl CallManager {
                 started,
                 channel,
                 in_window: false,
-                mic_lost: None,
-                speaker_lost: None,
+                mic_lost: why_lost(&n.input, cx),
+                speaker_lost: why_lost(&n.output, cx),
                 title: self.title(&n.key, cx).into(),
                 phase: match n.phase {
                     NativePhase::Connecting => CallBarPhase::Loading,
@@ -2402,6 +2425,9 @@ impl CallManager {
         {
             h.reopen(&n.devices, input, output);
         }
+        if input || output {
+            cx.notify();
+        }
         let named = n.devices.input.is_some() || n.devices.output.is_some();
         if (change.list && (named || n.menu_open.is_some()))
             || (change.cameras && n.menu_open.is_some())
@@ -2436,6 +2462,9 @@ impl CallManager {
             && let Some(h) = &n.handle
         {
             h.reopen(&n.devices, input, output);
+        }
+        if input || output {
+            cx.notify();
         }
         if n.device_names != names || n.camera_names != cameras {
             n.device_names = names;

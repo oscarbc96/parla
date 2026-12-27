@@ -351,7 +351,15 @@ impl CallPill {
             None if self.model.phase == CallBarPhase::Live => self.count(cx),
             None => v.status,
         };
+        let status = self.lost().fold(status, |status, why| {
+            format!("{status}, {}", why.trim_end_matches('.'))
+        });
         t!(l, "call-pill-label", title = v.title, status = status).into_owned()
+    }
+
+    /// Why the microphone and the speaker are lost, for those that are.
+    fn lost(&self) -> impl Iterator<Item = &SharedString> {
+        self.model.mic_lost.iter().chain(&self.model.speaker_lost)
     }
 
     fn count(&self, cx: &App) -> String {
@@ -729,16 +737,17 @@ impl CallPill {
             .flex_none()
             .gap(metrics::SPACE_3);
         if let MuteControl::Button { label, muted } = &v.mute {
+            let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref());
             row = row.child(control(
                 "call-pill-panel-mute",
-                if *muted {
+                if muted {
                     IconName::MicOff
                 } else {
                     IconName::Mic
                 },
-                label.clone(),
+                label,
                 None,
-                *muted,
+                muted,
                 CallBarEvent::ToggleMute,
                 false,
             ));
@@ -874,6 +883,33 @@ impl CallPill {
                 MuteControl::InCallWindow(text) => Some((text.clone(), colors.text_muted)),
                 MuteControl::Button { .. } => None,
             });
+        // What is lost, written out: the panel may cover the toast that said so.
+        let lost = [
+            ("call-pill-mic-lost", IconName::MicOff, &self.model.mic_lost),
+            (
+                "call-pill-speaker-lost",
+                IconName::Alert,
+                &self.model.speaker_lost,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(id, icon, why)| why.clone().map(|why| (id, icon, why)))
+        .map(|(id, icon, why)| {
+            div()
+                .debug_selector(move || id.to_string())
+                .flex()
+                .flex_none()
+                .items_start()
+                .gap(metrics::SPACE_3)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(error)
+                .child(
+                    div()
+                        .flex_none()
+                        .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(error)),
+                )
+                .child(div().flex_1().min_w_0().child(why))
+        });
         let leave_label = t!(l, "call-bar-leave").into_owned();
         let leave = v.controls.then(|| {
             on_activate(
@@ -933,6 +969,7 @@ impl CallPill {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.set_open(false, cx)))
             .child(head)
             .children(middle)
+            .children(lost)
             .children(note.map(|(text, color)| {
                 div()
                     .debug_selector(|| "call-pill-note".to_string())
@@ -945,6 +982,15 @@ impl CallPill {
             .children(leave);
         // Under the pill, right-aligned with it, painted above everything.
         gpui::deferred(div().absolute().top_full().right_0().child(panel)).into_any_element()
+    }
+}
+
+/// The mute control of a lost microphone looks muted, whatever the mute
+/// state, and its name ends with why.
+fn mute_look(label: &str, muted: bool, lost: Option<&SharedString>) -> (String, bool) {
+    match lost {
+        Some(why) => (format!("{label}. {why}"), true),
+        None => (label.to_string(), muted),
     }
 }
 
@@ -1014,6 +1060,8 @@ impl Render for CallPill {
                 })
         });
         let label = self.label(cx);
+        let why: Vec<&str> = self.lost().map(|why| why.as_ref()).collect();
+        let why = (!why.is_empty()).then(|| SharedString::from(why.join("\n")));
         let main = div()
             .id("call-pill-main")
             .debug_selector(|| "call-pill-main".to_string())
@@ -1036,13 +1084,24 @@ impl Render for CallPill {
             .role(gpui::Role::Button)
             .aria_label(label)
             .aria_expanded(self.open)
-            .child(
-                div()
+            .when_some(why.clone(), |d, why| d.tooltip(tooltip_shared(why)))
+            // A lost device takes the live dot's place: no width to spare in a
+            // narrow title bar.
+            .child(match why {
+                Some(_) => div()
+                    .debug_selector(|| "call-pill-lost".to_string())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::Alert)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(error),
+                    ),
+                None => div()
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_FULL)
                     .bg(mark),
-            )
+            })
             .child(
                 div()
                     .debug_selector(|| "call-pill-time".to_string())
@@ -1109,7 +1168,8 @@ impl Render for CallPill {
         };
         let mute = match &v.mute {
             MuteControl::Button { label, muted } if v.controls => {
-                let (icon, bg, fg, over, edge) = if *muted {
+                let (label, muted) = mute_look(label, *muted, self.model.mic_lost.as_ref());
+                let (icon, bg, fg, over, edge) = if muted {
                     (
                         IconName::MicOff,
                         muted_ground(&tokens),
@@ -1130,7 +1190,7 @@ impl Render for CallPill {
                     )
                 };
                 Some(on_activate(
-                    round("call-pill-mute", icon, label.clone(), bg, fg, over, edge),
+                    round("call-pill-mute", icon, label, bg, fg, over, edge),
                     cx,
                     |_, _, cx| cx.emit(CallBarEvent::ToggleMute),
                 ))
