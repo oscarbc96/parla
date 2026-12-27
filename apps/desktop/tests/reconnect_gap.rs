@@ -713,6 +713,11 @@ async fn a_failed_counts_leaves_held_unread_counts_partial(cx: &mut TestAppConte
 #[gpui::test]
 async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(cx: &mut TestAppContext) {
     let r = held_in_the_background(cx);
+    // Uses up the start remembered below C2's messages, so that no later
+    // reconnect plans a catch-up of it: only the counts can clear the `+`.
+    reconnect(&r);
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(false));
     r.provider.hold(Op::Counts);
     reconnect(&r);
     settle(cx);
