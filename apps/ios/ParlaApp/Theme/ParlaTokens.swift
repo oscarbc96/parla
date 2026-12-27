@@ -4,14 +4,16 @@ import SwiftUI
 import UIKit
 
 /// Design tokens, named like the Android `ParlaTokens`/`ParlaColors` (camelCase of the token path).
-/// Colours follow the light/dark appearance and the increased-contrast setting.
+/// Colours follow the light/dark appearance and the increased-contrast setting;
+/// a picked theme's colours (`ThemeOverrides`) win over both.
 enum ParlaTokens {
     /// Light, dark, high-contrast light and high-contrast dark, as 0xAARRGGBB.
-    private static func dynamic(_ light: UInt32, _ dark: UInt32, _ highLight: UInt32, _ highDark: UInt32) -> Color {
+    private static func dynamic(_ name: String, _ light: UInt32, _ dark: UInt32, _ highLight: UInt32, _ highDark: UInt32) -> Color {
         Color(UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
             let isHigh = traits.accessibilityContrast == .high
-            let value = isHigh ? (isDark ? highDark : highLight) : (isDark ? dark : light)
+            let value = ThemeOverrides.value(name, dark: isDark)
+                ?? (isHigh ? (isDark ? highDark : highLight) : (isDark ? dark : light))
             return UIColor(
                 red: CGFloat((value >> 16) & 0xFF) / 255,
                 green: CGFloat((value >> 8) & 0xFF) / 255,
@@ -23,92 +25,92 @@ enum ParlaTokens {
 
     // MARK: Colours
 
-    static let bgApp = dynamic(0xFFF8F7F5, 0xFF121215, 0xFFFFFFFF, 0xFF000000)
-    static let bgSurface = dynamic(0xFFFFFFFF, 0xFF18181C, 0xFFFFFFFF, 0xFF000000)
-    static let bgRaised = dynamic(0xFFFFFFFF, 0xFF1E1E24, 0xFFFFFFFF, 0xFF0E0E11)
-    static let bgSunken = dynamic(0xFFF1EFEC, 0xFF0E0E11, 0xFFF2F2F2, 0xFF0E0E11)
-    static let bgHover = dynamic(0xFFF1EFEC, 0xFF25252D, 0xFFEBEBEB, 0xFF1E1E24)
-    static let bgActive = dynamic(0xFFE5E2DD, 0xFF2A2A33, 0xFFE3E3E3, 0xFF2A2A33)
-    static let bgSelected = dynamic(0xFFE8E7F5, 0xFF252447, 0xFFE8E7F5, 0xFF2E2D5E)
-    static let bgOverlay = dynamic(0x6B121027, 0x99000000, 0x33000000, 0xB3000000)
-    static let bgBroadcast = dynamic(0x0D211E4C, 0x148F8CC4, 0xFFF2F2F2, 0xFF14141A)
-    static let bgSkeleton = dynamic(0xFFD3CFC8, 0xFF2A2A33, 0xFFCCCCCC, 0xFF3D3D4A)
-    static let borderDefault = dynamic(0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFFFFFFFF)
-    static let borderSubtle = dynamic(0xFFEFEDE9, 0xFF212128, 0xFF767676, 0xFFA8A8B6)
-    static let borderStrong = dynamic(0xFFD3CFC8, 0xFF3D3D4A, 0xFF000000, 0xFFD0D0DA)
-    static let borderControl = dynamic(0xFF8A857C, 0xFF6B6B7B, 0xFF000000, 0xFFB4B4C2)
-    static let borderFocus = dynamic(0xFFE44A14, 0xFFFFFFFF, 0xFFB03B0D, 0xFFFFB800)
-    static let textDefault = dynamic(0xFF1A1917, 0xFFEDEDF3, 0xFF000000, 0xFFFFFFFF)
-    static let textMuted = dynamic(0xFF5A5650, 0xFFB4B4C2, 0xFF2B2926, 0xFFD0D0D0)
-    static let textSubtle = dynamic(0xFF6F6A62, 0xFF8A8A99, 0xFF3D3A36, 0xFFC8C8D2)
-    static let textLink = dynamic(0xFF4F4C99, 0xFFFF9A6B, 0xFF2E2A66, 0xFFFFB08F)
-    static let textOnAccent = dynamic(0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFFFFFFFF)
-    static let textInverse = dynamic(0xFFF8F7F5, 0xFF121215, 0xFFFFFFFF, 0xFF000000)
-    static let accentDefault = dynamic(0xFF211E4C, 0xFFFE6129, 0xFF121027, 0xFF9E3209)
-    static let accentHover = dynamic(0xFF2E2A66, 0xFFFF7A47, 0xFF000000, 0xFF8A2B07)
-    static let accentText = dynamic(0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFFFFFFFF)
-    static let accentSoft = dynamic(0xFFE8E7F5, 0x29FE6129, 0xFFE8E7F5, 0xFF3A1A0C)
-    static let accentSoftText = dynamic(0xFF2E2A66, 0xFFFFB08F, 0xFF211E4C, 0xFFFFB08F)
-    static let signalDefault = dynamic(0xFFFE6129, 0xFFFE6129, 0xFFB83A0F, 0xFFFF7A47)
-    static let signalSoft = dynamic(0xFFFFE6DB, 0x2EFE6129, 0xFFFFE6DB, 0xFF3A1A0C)
-    static let signalText = dynamic(0xFFB83A0F, 0xFFFFB08F, 0xFF8F2A07, 0xFFFFB08F)
-    static let viewerBg = dynamic(0xFF0E0D1F, 0xFF0E0D1F, 0xFF0E0D1F, 0xFF0E0D1F)
-    static let viewerStage = dynamic(0xFF08071A, 0xFF08071A, 0xFF08071A, 0xFF08071A)
-    static let viewerText = dynamic(0xFFEDEDF3, 0xFFEDEDF3, 0xFFFFFFFF, 0xFFFFFFFF)
-    static let viewerMuted = dynamic(0xFF9C99CF, 0xFF9C99CF, 0xFFD7D5EE, 0xFFD7D5EE)
-    static let viewerBorder = dynamic(0x14FFFFFF, 0x14FFFFFF, 0x80FFFFFF, 0x80FFFFFF)
-    static let viewerControlHover = dynamic(0x14FFFFFF, 0x14FFFFFF, 0x26FFFFFF, 0x26FFFFFF)
-    static let viewerNavBg = dynamic(0xB8121027, 0xB8121027, 0xE6121027, 0xE6121027)
-    static let viewerFocus = dynamic(0xFFFFA611, 0xFFFFA611, 0xFFFFA611, 0xFFFFA611)
-    static let viewerPaperSelection = dynamic(0x592F6BFF, 0x592F6BFF, 0x592F6BFF, 0x592F6BFF)
-    static let viewerPaperFocus = dynamic(0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8)
-    static let sidebarBg = dynamic(0xFF211E4C, 0xFF17162F, 0xFFF2F2F2, 0xFF000000)
-    static let sidebarText = dynamic(0xFFD7D5EE, 0xFFC9C7E6, 0xFF000000, 0xFFFFFFFF)
-    static let sidebarTextStrong = dynamic(0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF)
-    static let sidebarMuted = dynamic(0xFF9C99CF, 0xFF8F8CC4, 0xFF2B2926, 0xFFD7D5EE)
-    static let sidebarHover = dynamic(0x0FFFFFFF, 0x0DFFFFFF, 0x0A000000, 0x26FFFFFF)
-    static let sidebarActive = dynamic(0xFF3A3A78, 0xFF2E2D5E, 0xFFE0DEF4, 0xFF3A3A78)
-    static let sidebarBorder = dynamic(0x14FFFFFF, 0x0FFFFFFF, 0xFF595959, 0xFFA8A8B6)
-    static let sidebarRail = dynamic(0xFF17153A, 0xFF0E0D1F, 0xFFEBEBEB, 0xFF000000)
-    static let mentionBg = dynamic(0xFFFFE6DB, 0x2EFE6129, 0xFFFFE6DB, 0xFF3A1A0C)
-    static let mentionText = dynamic(0xFFB83A0F, 0xFFFFB08F, 0xFF8F2A07, 0xFFFFB08F)
-    static let mentionRow = dynamic(0xFFFFF8EA, 0x1AFFA611, 0xFFFFF1D6, 0xFF2E2000)
-    static let badgeBg = dynamic(0xFFDE1F45, 0xFFFD3459, 0xFF8A0F2B, 0xFFFF8FA3)
-    static let badgeText = dynamic(0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFF000000)
-    static let presenceActive = dynamic(0xFF1F9D6B, 0xFF3DD68C, 0xFF1F7A55, 0xFF5EE8A6)
-    static let presenceAway = dynamic(0xFFE08C00, 0xFFFFA611, 0xFFA15C00, 0xFFFFD27A)
-    static let presenceDnd = dynamic(0xFFDE1F45, 0xFFFD3459, 0xFF8A0F2B, 0xFFFF8FA3)
-    static let statusSuccess = dynamic(0xFF1F7A55, 0xFF3DD68C, 0xFF0F5A3C, 0xFF5EE8A6)
-    static let statusSuccessSoft = dynamic(0xFFE3F4EC, 0x243DD68C, 0xFFE3F4EC, 0xFF06261A)
-    static let statusWarning = dynamic(0xFFA15C00, 0xFFFFB840, 0xFF6B3D00, 0xFFFFD27A)
-    static let statusWarningSoft = dynamic(0xFFFFF1D6, 0x24FFA611, 0xFFFFF1D6, 0xFF2E2000)
-    static let statusDanger = dynamic(0xFFB5163A, 0xFFFF5C7A, 0xFF8A0F2B, 0xFFFF8FA3)
-    static let statusDangerSoft = dynamic(0xFFFFE1E7, 0x24FD3459, 0xFFFFE1E7, 0xFF3A0A14)
-    static let statusInfo = dynamic(0xFF4F4C99, 0xFFA9A6E8, 0xFF2E2A66, 0xFFC9C7F2)
-    static let statusInfoSoft = dynamic(0xFFE8E7F5, 0x404F4C99, 0xFFE8E7F5, 0xFF1C1B3A)
-    static let statusDangerText = dynamic(0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFF000000)
-    static let statusWarningText = dynamic(0xFF000000, 0xFF000000, 0xFFFFFFFF, 0xFF000000)
-    static let avatarText = dynamic(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
-    static let switchThumb = dynamic(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
-    static let scrollbarThumb = dynamic(0x331A1917, 0x33EDEDF3, 0x80000000, 0x80FFFFFF)
-    static let scrollbarThumbHover = dynamic(0x551A1917, 0x55EDEDF3, 0xB3000000, 0xB3FFFFFF)
-    static let codeBg = dynamic(0xFFF1EFEC, 0xFF0E0E11, 0xFFF2F2F2, 0xFF0E0E11)
-    static let codeText = dynamic(0xFF2E2A66, 0xFFFFB08F, 0xFF000000, 0xFFFFFFFF)
-    static let codeBorder = dynamic(0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFF9A9AA8)
-    static let codeKeyword = dynamic(0xFFB83A0F, 0xFFFF9A6B, 0xFF8C2907, 0xFFFFB08F)
-    static let codeString = dynamic(0xFF1E7652, 0xFF3DD68C, 0xFF0E573A, 0xFF5EE8A6)
-    static let codeFunction = dynamic(0xFF4F4C99, 0xFFA9A6E8, 0xFF2E2A66, 0xFFC9C7F2)
-    static let codeComment = dynamic(0xFF6C6760, 0xFF9595A3, 0xFF3D3A36, 0xFFC8C8D2)
-    static let codeNumber = dynamic(0xFF9A5800, 0xFFFFC966, 0xFF6B3D00, 0xFFFFD27A)
-    static let codeType = dynamic(0xFFB5163A, 0xFFFF5C7A, 0xFF8A0F2B, 0xFFFF8FA3)
+    static var bgApp: Color { dynamic("bgApp", 0xFFF8F7F5, 0xFF121215, 0xFFFFFFFF, 0xFF000000) }
+    static var bgSurface: Color { dynamic("bgSurface", 0xFFFFFFFF, 0xFF18181C, 0xFFFFFFFF, 0xFF000000) }
+    static var bgRaised: Color { dynamic("bgRaised", 0xFFFFFFFF, 0xFF1E1E24, 0xFFFFFFFF, 0xFF0E0E11) }
+    static var bgSunken: Color { dynamic("bgSunken", 0xFFF1EFEC, 0xFF0E0E11, 0xFFF2F2F2, 0xFF0E0E11) }
+    static var bgHover: Color { dynamic("bgHover", 0xFFF1EFEC, 0xFF25252D, 0xFFEBEBEB, 0xFF1E1E24) }
+    static var bgActive: Color { dynamic("bgActive", 0xFFE5E2DD, 0xFF2A2A33, 0xFFE3E3E3, 0xFF2A2A33) }
+    static var bgSelected: Color { dynamic("bgSelected", 0xFFE8E7F5, 0xFF252447, 0xFFE8E7F5, 0xFF2E2D5E) }
+    static var bgOverlay: Color { dynamic("bgOverlay", 0x6B121027, 0x99000000, 0x33000000, 0xB3000000) }
+    static var bgBroadcast: Color { dynamic("bgBroadcast", 0x0D211E4C, 0x148F8CC4, 0xFFF2F2F2, 0xFF14141A) }
+    static var bgSkeleton: Color { dynamic("bgSkeleton", 0xFFD3CFC8, 0xFF2A2A33, 0xFFCCCCCC, 0xFF3D3D4A) }
+    static var borderDefault: Color { dynamic("borderDefault", 0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFFFFFFFF) }
+    static var borderSubtle: Color { dynamic("borderSubtle", 0xFFEFEDE9, 0xFF212128, 0xFF767676, 0xFFA8A8B6) }
+    static var borderStrong: Color { dynamic("borderStrong", 0xFFD3CFC8, 0xFF3D3D4A, 0xFF000000, 0xFFD0D0DA) }
+    static var borderControl: Color { dynamic("borderControl", 0xFF8A857C, 0xFF6B6B7B, 0xFF000000, 0xFFB4B4C2) }
+    static var borderFocus: Color { dynamic("borderFocus", 0xFFE44A14, 0xFFFFFFFF, 0xFFB03B0D, 0xFFFFB800) }
+    static var textDefault: Color { dynamic("textDefault", 0xFF1A1917, 0xFFEDEDF3, 0xFF000000, 0xFFFFFFFF) }
+    static var textMuted: Color { dynamic("textMuted", 0xFF5A5650, 0xFFB4B4C2, 0xFF2B2926, 0xFFD0D0D0) }
+    static var textSubtle: Color { dynamic("textSubtle", 0xFF6F6A62, 0xFF8A8A99, 0xFF3D3A36, 0xFFC8C8D2) }
+    static var textLink: Color { dynamic("textLink", 0xFF4F4C99, 0xFFFF9A6B, 0xFF2E2A66, 0xFFFFB08F) }
+    static var textOnAccent: Color { dynamic("textOnAccent", 0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFFFFFFFF) }
+    static var textInverse: Color { dynamic("textInverse", 0xFFF8F7F5, 0xFF121215, 0xFFFFFFFF, 0xFF000000) }
+    static var accentDefault: Color { dynamic("accentDefault", 0xFF211E4C, 0xFFFE6129, 0xFF121027, 0xFF9E3209) }
+    static var accentHover: Color { dynamic("accentHover", 0xFF2E2A66, 0xFFFF7A47, 0xFF000000, 0xFF8A2B07) }
+    static var accentText: Color { dynamic("accentText", 0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFFFFFFFF) }
+    static var accentSoft: Color { dynamic("accentSoft", 0xFFE8E7F5, 0x29FE6129, 0xFFE8E7F5, 0xFF3A1A0C) }
+    static var accentSoftText: Color { dynamic("accentSoftText", 0xFF2E2A66, 0xFFFFB08F, 0xFF211E4C, 0xFFFFB08F) }
+    static var signalDefault: Color { dynamic("signalDefault", 0xFFFE6129, 0xFFFE6129, 0xFFB83A0F, 0xFFFF7A47) }
+    static var signalSoft: Color { dynamic("signalSoft", 0xFFFFE6DB, 0x2EFE6129, 0xFFFFE6DB, 0xFF3A1A0C) }
+    static var signalText: Color { dynamic("signalText", 0xFFB83A0F, 0xFFFFB08F, 0xFF8F2A07, 0xFFFFB08F) }
+    static var viewerBg: Color { dynamic("viewerBg", 0xFF0E0D1F, 0xFF0E0D1F, 0xFF0E0D1F, 0xFF0E0D1F) }
+    static var viewerStage: Color { dynamic("viewerStage", 0xFF08071A, 0xFF08071A, 0xFF08071A, 0xFF08071A) }
+    static var viewerText: Color { dynamic("viewerText", 0xFFEDEDF3, 0xFFEDEDF3, 0xFFFFFFFF, 0xFFFFFFFF) }
+    static var viewerMuted: Color { dynamic("viewerMuted", 0xFF9C99CF, 0xFF9C99CF, 0xFFD7D5EE, 0xFFD7D5EE) }
+    static var viewerBorder: Color { dynamic("viewerBorder", 0x14FFFFFF, 0x14FFFFFF, 0x80FFFFFF, 0x80FFFFFF) }
+    static var viewerControlHover: Color { dynamic("viewerControlHover", 0x14FFFFFF, 0x14FFFFFF, 0x26FFFFFF, 0x26FFFFFF) }
+    static var viewerNavBg: Color { dynamic("viewerNavBg", 0xB8121027, 0xB8121027, 0xE6121027, 0xE6121027) }
+    static var viewerFocus: Color { dynamic("viewerFocus", 0xFFFFA611, 0xFFFFA611, 0xFFFFA611, 0xFFFFA611) }
+    static var viewerPaperSelection: Color { dynamic("viewerPaperSelection", 0x592F6BFF, 0x592F6BFF, 0x592F6BFF, 0x592F6BFF) }
+    static var viewerPaperFocus: Color { dynamic("viewerPaperFocus", 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8, 0xFF1D4ED8) }
+    static var sidebarBg: Color { dynamic("sidebarBg", 0xFF211E4C, 0xFF17162F, 0xFFF2F2F2, 0xFF000000) }
+    static var sidebarText: Color { dynamic("sidebarText", 0xFFD7D5EE, 0xFFC9C7E6, 0xFF000000, 0xFFFFFFFF) }
+    static var sidebarTextStrong: Color { dynamic("sidebarTextStrong", 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF) }
+    static var sidebarMuted: Color { dynamic("sidebarMuted", 0xFF9C99CF, 0xFF8F8CC4, 0xFF2B2926, 0xFFD7D5EE) }
+    static var sidebarHover: Color { dynamic("sidebarHover", 0x0FFFFFFF, 0x0DFFFFFF, 0x0A000000, 0x26FFFFFF) }
+    static var sidebarActive: Color { dynamic("sidebarActive", 0xFF3A3A78, 0xFF2E2D5E, 0xFFE0DEF4, 0xFF3A3A78) }
+    static var sidebarBorder: Color { dynamic("sidebarBorder", 0x14FFFFFF, 0x0FFFFFFF, 0xFF595959, 0xFFA8A8B6) }
+    static var sidebarRail: Color { dynamic("sidebarRail", 0xFF17153A, 0xFF0E0D1F, 0xFFEBEBEB, 0xFF000000) }
+    static var mentionBg: Color { dynamic("mentionBg", 0xFFFFE6DB, 0x2EFE6129, 0xFFFFE6DB, 0xFF3A1A0C) }
+    static var mentionText: Color { dynamic("mentionText", 0xFFB83A0F, 0xFFFFB08F, 0xFF8F2A07, 0xFFFFB08F) }
+    static var mentionRow: Color { dynamic("mentionRow", 0xFFFFF8EA, 0x1AFFA611, 0xFFFFF1D6, 0xFF2E2000) }
+    static var badgeBg: Color { dynamic("badgeBg", 0xFFDE1F45, 0xFFFD3459, 0xFF8A0F2B, 0xFFFF8FA3) }
+    static var badgeText: Color { dynamic("badgeText", 0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFF000000) }
+    static var presenceActive: Color { dynamic("presenceActive", 0xFF1F9D6B, 0xFF3DD68C, 0xFF1F7A55, 0xFF5EE8A6) }
+    static var presenceAway: Color { dynamic("presenceAway", 0xFFE08C00, 0xFFFFA611, 0xFFA15C00, 0xFFFFD27A) }
+    static var presenceDnd: Color { dynamic("presenceDnd", 0xFFDE1F45, 0xFFFD3459, 0xFF8A0F2B, 0xFFFF8FA3) }
+    static var statusSuccess: Color { dynamic("statusSuccess", 0xFF1F7A55, 0xFF3DD68C, 0xFF0F5A3C, 0xFF5EE8A6) }
+    static var statusSuccessSoft: Color { dynamic("statusSuccessSoft", 0xFFE3F4EC, 0x243DD68C, 0xFFE3F4EC, 0xFF06261A) }
+    static var statusWarning: Color { dynamic("statusWarning", 0xFFA15C00, 0xFFFFB840, 0xFF6B3D00, 0xFFFFD27A) }
+    static var statusWarningSoft: Color { dynamic("statusWarningSoft", 0xFFFFF1D6, 0x24FFA611, 0xFFFFF1D6, 0xFF2E2000) }
+    static var statusDanger: Color { dynamic("statusDanger", 0xFFB5163A, 0xFFFF5C7A, 0xFF8A0F2B, 0xFFFF8FA3) }
+    static var statusDangerSoft: Color { dynamic("statusDangerSoft", 0xFFFFE1E7, 0x24FD3459, 0xFFFFE1E7, 0xFF3A0A14) }
+    static var statusInfo: Color { dynamic("statusInfo", 0xFF4F4C99, 0xFFA9A6E8, 0xFF2E2A66, 0xFFC9C7F2) }
+    static var statusInfoSoft: Color { dynamic("statusInfoSoft", 0xFFE8E7F5, 0x404F4C99, 0xFFE8E7F5, 0xFF1C1B3A) }
+    static var statusDangerText: Color { dynamic("statusDangerText", 0xFFFFFFFF, 0xFF16151F, 0xFFFFFFFF, 0xFF000000) }
+    static var statusWarningText: Color { dynamic("statusWarningText", 0xFF000000, 0xFF000000, 0xFFFFFFFF, 0xFF000000) }
+    static var avatarText: Color { dynamic("avatarText", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF) }
+    static var switchThumb: Color { dynamic("switchThumb", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF) }
+    static var scrollbarThumb: Color { dynamic("scrollbarThumb", 0x331A1917, 0x33EDEDF3, 0x80000000, 0x80FFFFFF) }
+    static var scrollbarThumbHover: Color { dynamic("scrollbarThumbHover", 0x551A1917, 0x55EDEDF3, 0xB3000000, 0xB3FFFFFF) }
+    static var codeBg: Color { dynamic("codeBg", 0xFFF1EFEC, 0xFF0E0E11, 0xFFF2F2F2, 0xFF0E0E11) }
+    static var codeText: Color { dynamic("codeText", 0xFF2E2A66, 0xFFFFB08F, 0xFF000000, 0xFFFFFFFF) }
+    static var codeBorder: Color { dynamic("codeBorder", 0xFFE5E2DD, 0xFF2A2A33, 0xFF595959, 0xFF9A9AA8) }
+    static var codeKeyword: Color { dynamic("codeKeyword", 0xFFB83A0F, 0xFFFF9A6B, 0xFF8C2907, 0xFFFFB08F) }
+    static var codeString: Color { dynamic("codeString", 0xFF1E7652, 0xFF3DD68C, 0xFF0E573A, 0xFF5EE8A6) }
+    static var codeFunction: Color { dynamic("codeFunction", 0xFF4F4C99, 0xFFA9A6E8, 0xFF2E2A66, 0xFFC9C7F2) }
+    static var codeComment: Color { dynamic("codeComment", 0xFF6C6760, 0xFF9595A3, 0xFF3D3A36, 0xFFC8C8D2) }
+    static var codeNumber: Color { dynamic("codeNumber", 0xFF9A5800, 0xFFFFC966, 0xFF6B3D00, 0xFFFFD27A) }
+    static var codeType: Color { dynamic("codeType", 0xFFB5163A, 0xFFFF5C7A, 0xFF8A0F2B, 0xFFFF8FA3) }
 
     // MARK: Accent presets
 
-    static let accentPresetBrand = dynamic(0xFF211E4C, 0xFFFE6129, 0xFF211E4C, 0xFFFE6129)
-    static let accentPresetEmber = dynamic(0xFFB83A0F, 0xFFFE6129, 0xFFB83A0F, 0xFFFE6129)
-    static let accentPresetAmber = dynamic(0xFFA15C00, 0xFFFFA611, 0xFFA15C00, 0xFFFFA611)
-    static let accentPresetCoral = dynamic(0xFFB5163A, 0xFFFD3459, 0xFFB5163A, 0xFFFD3459)
-    static let accentPresetInk = dynamic(0xFF4F4C99, 0xFFADAADB, 0xFF4F4C99, 0xFFADAADB)
+    static var accentPresetBrand: Color { dynamic("accentPresetBrand", 0xFF211E4C, 0xFFFE6129, 0xFF211E4C, 0xFFFE6129) }
+    static var accentPresetEmber: Color { dynamic("accentPresetEmber", 0xFFB83A0F, 0xFFFE6129, 0xFFB83A0F, 0xFFFE6129) }
+    static var accentPresetAmber: Color { dynamic("accentPresetAmber", 0xFFA15C00, 0xFFFFA611, 0xFFA15C00, 0xFFFFA611) }
+    static var accentPresetCoral: Color { dynamic("accentPresetCoral", 0xFFB5163A, 0xFFFD3459, 0xFFB5163A, 0xFFFD3459) }
+    static var accentPresetInk: Color { dynamic("accentPresetInk", 0xFF4F4C99, 0xFFADAADB, 0xFF4F4C99, 0xFFADAADB) }
 
     // MARK: Space, radius and font size (points)
 

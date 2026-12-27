@@ -178,6 +178,15 @@ export function generate(tokens: Tokens): string {
     ...fields.map((key) => `    val ${camel(key)}: Color,`),
     ")",
     "",
+    "/** These colours with a picked theme's overrides, by token name, as 0xAARRGGBB. */",
+    "fun ParlaColors.withOverrides(overrides: Map<String, UInt>): ParlaColors {",
+    "    if (overrides.isEmpty()) return this",
+    "    fun pick(name: String, base: Color) = overrides[name]?.let { Color(it.toInt()) } ?: base",
+    "    return ParlaColors(",
+    ...fields.map((key) => `        ${camel(key)} = pick("${camel(key)}", ${camel(key)}),`),
+    "    )",
+    "}",
+    "",
   ];
   for (const [theme, name] of THEMES) {
     const leaves = new Map(colorLeaves(tokens.theme[theme]!));
@@ -222,14 +231,16 @@ export function generateSwift(tokens: Tokens): string {
     "import UIKit",
     "",
     "/// Design tokens, named like the Android `ParlaTokens`/`ParlaColors` (camelCase of the token path).",
-    "/// Colours follow the light/dark appearance and the increased-contrast setting.",
+    "/// Colours follow the light/dark appearance and the increased-contrast setting;",
+    "/// a picked theme's colours (`ThemeOverrides`) win over both.",
     "enum ParlaTokens {",
     "    /// Light, dark, high-contrast light and high-contrast dark, as 0xAARRGGBB.",
-    "    private static func dynamic(_ light: UInt32, _ dark: UInt32, _ highLight: UInt32, _ highDark: UInt32) -> Color {",
+    "    private static func dynamic(_ name: String, _ light: UInt32, _ dark: UInt32, _ highLight: UInt32, _ highDark: UInt32) -> Color {",
     "        Color(UIColor { traits in",
     "            let isDark = traits.userInterfaceStyle == .dark",
     "            let isHigh = traits.accessibilityContrast == .high",
-    "            let value = isHigh ? (isDark ? highDark : highLight) : (isDark ? dark : light)",
+    "            let value = ThemeOverrides.value(name, dark: isDark)",
+    "                ?? (isHigh ? (isDark ? highDark : highLight) : (isDark ? dark : light))",
     "            return UIColor(",
     "                red: CGFloat((value >> 16) & 0xFF) / 255,",
     "                green: CGFloat((value >> 8) & 0xFF) / 255,",
@@ -248,7 +259,7 @@ export function generateSwift(tokens: Tokens): string {
       if (raw === undefined) throw new Error(`theme lacks ${key}`);
       return argb(resolveAlias(tokens, raw));
     });
-    out.push(`    static let ${camel(key)} = dynamic(${values.join(", ")})`);
+    out.push(`    static var ${camel(key)}: Color { dynamic("${camel(key)}", ${values.join(", ")}) }`);
   }
   out.push("", "    // MARK: Accent presets", "");
   for (const [key, value] of Object.entries(tokens["accent-presets"])) {
@@ -256,7 +267,8 @@ export function generateSwift(tokens: Tokens): string {
     const v = value as { light: string; dark: string };
     const l = argb(resolveAlias(tokens, v.light));
     const d = argb(resolveAlias(tokens, v.dark));
-    out.push(`    static let accentPreset${key[0]!.toUpperCase()}${key.slice(1)} = dynamic(${l}, ${d}, ${l}, ${d})`);
+    const name = `accentPreset${key[0]!.toUpperCase()}${key.slice(1)}`;
+    out.push(`    static var ${name}: Color { dynamic("${name}", ${l}, ${d}, ${l}, ${d}) }`);
   }
   out.push("", "    // MARK: Space, radius and font size (points)", "");
   for (const [name, px] of sizes(tokens, "ios")) out.push(`    static let ${name}: CGFloat = ${px}`);

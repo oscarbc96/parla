@@ -1,5 +1,11 @@
 package com.justparla.parla.home
 
+import com.justparla.parla.theme.AppearanceScreen
+import com.justparla.parla.theme.AppearanceModel
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,6 +102,7 @@ internal fun HomeScreen(
     onOpenSwitcher: () -> Unit,
     onSignInAgain: (WorkspaceEntry) -> Unit,
     onRetryList: () -> Unit,
+    appearance: AppearanceModel? = null,
 ) {
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
@@ -132,13 +139,27 @@ internal fun HomeScreen(
         }
         return
     }
+    var choosingTheme by rememberSaveable { mutableStateOf(false) }
+    if (appearance != null && choosingTheme) {
+        AppearanceScreen(strings, appearance) { choosingTheme = false }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bgApp)
             .safeDrawingPadding(),
     ) {
-        if (current != null) WorkspaceHeader(strings, current, onOpenSwitcher)
+        if (current != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { WorkspaceHeader(strings, current, onOpenSwitcher) }
+                if (appearance != null) {
+                    IconButton(onClick = { choosingTheme = true }) {
+                        Icon(PaletteGlyph, contentDescription = strings("mobile-appearance"), tint = colors.textMuted)
+                    }
+                }
+            }
+        }
         val state = controller?.state
         if (current == null) {
             if (coordinator.listFailed) {

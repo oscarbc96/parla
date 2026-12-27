@@ -16,7 +16,7 @@ describe("mobile tokens", () => {
     const swift = expectedFiles(tokens).get(SWIFT_OUTPUT)!;
     const kt = expectedFiles(tokens).get(OUTPUT)!;
     for (const name of ["bgSurface", "textMuted", "signalSoft", "statusSuccessSoft"]) {
-      expect(swift).toContain(`static let ${name} = dynamic(`);
+      expect(swift).toContain(`static var ${name}: Color { dynamic("${name}", `);
       expect(kt).toContain(`val ${name}: Color`);
     }
     for (const name of ["space6", "radiusLg", "radiusAvatar", "fontSizeMd"]) {
@@ -25,6 +25,12 @@ describe("mobile tokens", () => {
     }
     expect(swift).toContain("static let space6: CGFloat = 16");
     expect(swift).toContain("accessibilityContrast");
+  });
+
+  test("a picked theme overrides every colour by token name", () => {
+    const files = expectedFiles(tokens);
+    expect(files.get(SWIFT_OUTPUT)!).toContain("ThemeOverrides.value(name, dark: isDark)");
+    expect(files.get(OUTPUT)!).toContain('bgApp = pick("bgApp", bgApp),');
   });
 
   test("an optional mobile group emits screen metrics, aliases resolved", () => {
