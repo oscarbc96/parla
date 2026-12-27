@@ -6,6 +6,8 @@ run-name: Mobile screenshots of ${{ github.ref_name }}
 # (docs/mobile.md "Screenshots"). Started by hand only: macOS runners are the
 # bottleneck.
 on:
+  push: # temporary, to prove the workflow before it is on main
+    branches: [ci/par-399-mobile-screenshots]
   workflow_dispatch:
     inputs:
       platform:
