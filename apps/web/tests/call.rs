@@ -1730,3 +1730,166 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
         "live call bar drawn"
     );
 }
+
+// ------------------------------------------------ hands and the attendee list
+
+fn attendee(user: &str, hand: bool) -> domain::CallAttendee {
+    domain::CallAttendee {
+        user: user.into(),
+        display_name: user.to_uppercase(),
+        hand,
+        hand_ts: hand.then_some(1),
+        joined: 1,
+        ..domain::CallAttendee::default()
+    }
+}
+
+fn attendee_page(items: Vec<domain::CallAttendee>) -> domain::CallAttendeePage {
+    domain::CallAttendeePage {
+        items,
+        next_cursor: None,
+    }
+}
+
+fn webinar_ops(rig: &Rig) -> Vec<Call> {
+    rig.fake
+        .calls()
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c,
+                Call::SetCallHand { .. }
+                    | Call::SetCallRole { .. }
+                    | Call::RemoveCallParticipant { .. }
+            )
+        })
+        .collect()
+}
+
+fn role_set(user: &str, role: domain::CallRole) -> Call {
+    Call::SetCallRole {
+        call: "call-c1".into(),
+        user: user.into(),
+        role,
+    }
+}
+
+/// The user hosting with `items` in the audience, the panel open.
+fn moderating(
+    cx: &mut TestAppContext,
+    items: Vec<domain::CallAttendee>,
+) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    rig.fake.set_call_attendees(vec![attendee_page(items)]);
+    click(cx, "call-bar-attendees");
+    (rig, cx)
+}
+
+#[gpui::test]
+fn an_attendee_raises_and_lowers_a_hand(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    click(cx, "call-bar-hand");
+    click(cx, "call-bar-hand");
+    let up = |up| Call::SetCallHand {
+        call: "call-c1".into(),
+        up,
+    };
+    assert_eq!(webinar_ops(&rig), [up(true), up(false)]);
+    assert!(cx.debug_bounds("call-bar-attendees").is_none());
+}
+
+#[gpui::test]
+fn only_the_stage_is_offered_the_attendee_list(cx: &mut TestAppContext) {
+    let (_rig, cx) = in_webinar(cx, domain::CallRole::Host);
+    assert!(cx.debug_bounds("call-bar-attendees").is_some());
+    assert!(cx.debug_bounds("call-bar-hand").is_none());
+}
+
+#[gpui::test]
+fn the_host_invites_a_raised_hand_to_speak_and_moves_and_removes_people(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true), attendee("u4", false)]);
+    click(cx, "attendee-invite-u3");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-promote-u4");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-host-u4");
+    click(cx, "attendee-more-u4");
+    click(cx, "attendee-remove-u4");
+    assert_eq!(
+        webinar_ops(&rig),
+        [
+            role_set("u3", domain::CallRole::Panelist),
+            role_set("u4", domain::CallRole::Panelist),
+            role_set("u4", domain::CallRole::Host),
+            Call::RemoveCallParticipant {
+                call: "call-c1".into(),
+                user: "u4".into(),
+            },
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_host_moves_a_panelist_back_to_the_audience(cx: &mut TestAppContext) {
+    // `live` puts u2 on the stage.
+    let (rig, cx) = moderating(cx, Vec::new());
+    click(cx, "attendee-more-u2");
+    click(cx, "attendee-demote-u2");
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u2", domain::CallRole::Attendee)]
+    );
+}
+
+#[gpui::test]
+fn a_panelist_sees_the_list_without_controls_and_may_leave_the_stage(cx: &mut TestAppContext) {
+    let (rig, cx) = in_webinar(cx, domain::CallRole::Attendee);
+    give_role(&rig, cx, "u1", domain::CallRole::Panelist);
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", true)])]);
+    click(cx, "call-bar-attendees");
+    assert!(cx.debug_bounds("attendee-row-u3").is_some());
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    assert!(cx.debug_bounds("attendee-more-u3").is_none());
+    click(cx, "call-bar-step-down");
+    assert_eq!(
+        webinar_ops(&rig),
+        [role_set("u1", domain::CallRole::Attendee)]
+    );
+}
+
+#[gpui::test]
+fn audience_and_hand_signals_update_the_open_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", false)]);
+    assert!(cx.debug_bounds("attendee-invite-u3").is_none());
+    rig.fake
+        .set_call_attendees(vec![attendee_page(vec![attendee("u3", true)])]);
+    rig.fake.push_call_signal(domain::CallSignal::Hand {
+        user: "u3".into(),
+        up: true,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-invite-u3").is_some());
+    rig.fake.set_call_attendees(vec![attendee_page(vec![
+        attendee("u3", true),
+        attendee("u4", false),
+    ])]);
+    rig.fake.push_call_signal(domain::CallSignal::Audience {
+        attendees: 2,
+        hands: 1,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-row-u4").is_some());
+}
+
+#[gpui::test]
+fn losing_the_stage_closes_the_attendee_list(cx: &mut TestAppContext) {
+    let (rig, cx) = moderating(cx, vec![attendee("u3", true)]);
+    assert!(cx.debug_bounds("attendee-panel").is_some());
+    give_role(&rig, cx, "u1", domain::CallRole::Attendee);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("attendee-panel").is_none());
+    assert!(cx.debug_bounds("call-bar-attendees").is_none());
+}
