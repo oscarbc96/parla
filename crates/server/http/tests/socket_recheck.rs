@@ -17,7 +17,7 @@ use serde_json::json;
 use server_http::config::Config;
 use server_http::media::RelayConfig;
 use server_http::store::sql;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -508,6 +508,40 @@ async fn a_validator_that_hangs_is_asked_a_fixed_number_of_times_and_then_again(
     for ws in &mut open {
         assert_eq!(ended(ws, WAIT).await, Some(Some(4003)));
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_store_that_hangs_signs_nobody_out_and_the_checks_recover() {
+    let srv = quick().await;
+    let kept = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let gone = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let mut w1 = kept.client(&srv).await.live().await;
+    let mut w2 = gone.client(&srv).await.live().await;
+    // More reads than the store does at once, each until told otherwise.
+    let hang = Arc::new(AtomicBool::new(true));
+    let busy: Vec<_> = (0..64)
+        .map(|_| {
+            let (storage, hang) = (srv.storage(), hang.clone());
+            std::thread::spawn(move || {
+                let hold = |_: &_| {
+                    while hang.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(())
+                };
+                sql(&*storage).read(hold).unwrap();
+            })
+        })
+        .collect();
+    assert_eq!(ended(&mut w1, Duration::from_secs(8)).await, None);
+    assert_eq!(srv.state.fanout.socket_count(), 2);
+    hang.store(false, Ordering::SeqCst);
+    for t in busy {
+        t.join().unwrap();
+    }
+    sql(&*srv.storage()).revoke_device(&gone.device_id).unwrap();
+    assert_eq!(ended(&mut w2, WAIT).await, Some(Some(4003)));
+    assert_eq!(ended(&mut w1, SEVERAL).await, None);
 }
 
 async fn rename(srv: &TestServer, from: &str, to: &str) {

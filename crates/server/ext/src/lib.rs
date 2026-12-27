@@ -151,7 +151,9 @@ pub struct AuthDescription {
 
 /// Decides whether a bearer token is valid, and for whom (spec 5.3 step 3).
 pub trait TokenValidator: Send + Sync + 'static {
-    /// `org` is the organisation id the request resolved to.
+    /// `org` is the organisation id the request resolved to. The regular check
+    /// of an open socket waits for the answer and does not repeat the call, so
+    /// give whatever you ask in turn a time limit.
     fn validate<'a>(
         &'a self,
         org: &'a str,

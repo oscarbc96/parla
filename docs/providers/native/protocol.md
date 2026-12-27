@@ -561,8 +561,12 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   socket's access again within 60 seconds and closes it with `4003` when the
   session, the account or the membership has ended, so a revocation made
   elsewhere ends the socket too; while the check cannot be answered (a storage
-  failure) the socket stays open and the server asks again soon. This check
-  does not count as use of the session. When the server forces a close
+  failure) the socket stays open and the server asks again soon. A socket whose
+  access ended can so stay open for as long as an outage of the server's
+  database lasts, at most until its token expires, and closes within about 20
+  seconds after it. A socket that waits for a check gets no events meanwhile,
+  for 5 seconds at most. This check does not count as use of the session. When
+  the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
   queued later are not, because the server stops queueing for the socket as

@@ -424,9 +424,13 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   l'accés de cada sòcol obert en un termini de 60 segons i el tanca amb `4003`
   quan la sessió, el compte o la pertinença s'han acabat, de manera que una
   revocació feta en un altre lloc també acaba el sòcol; mentre la comprovació no
-  es pugui respondre (una fallada d'emmagatzematge), el sòcol continua obert i el
-  servidor torna a preguntar aviat. Aquesta comprovació no compta com a ús de la
-  sessió. Quan el servidor força un tancament
+  es pugui respondre (una fallada d'emmagatzematge), el sòcol continua obert i
+  el servidor torna a preguntar aviat. Un sòcol l'accés del qual s'ha acabat pot
+  així continuar obert mentre duri una caiguda de la base de dades del servidor,
+  com a màxim fins que caduqui el seu testimoni, i es tanca en uns 20 segons
+  després d'aquesta. Un sòcol que espera una comprovació no rep esdeveniments
+  mentrestant, durant 5 segons com a màxim. Aquesta comprovació no compta com a
+  ús de la sessió. Quan el servidor força un tancament
   (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
   sol·licita el tancament s'envien primer, en la mesura del possible dins del
   temps màxim d'escriptura; les que s'encuen després no, perquè el servidor deixa

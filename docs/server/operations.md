@@ -36,18 +36,32 @@ last active organisation owner is refused.
 Access ended through the API closes the open event sockets with `4003` at once.
 In case that notice is lost, each open event socket also checks again whether
 its token, account and membership still stand, every 40 to 50 seconds, and
-closes with `4003` within 60 seconds of the change. Sockets that fall due
-together ask the store together, up to 256 in one read; only a socket whose
-session is not plainly open there is then looked at on its own. A session or account found ended this way also
-loses its call media in that process. The check goes through the server's token
-validator, so a custom `TokenValidator` (`parla_server_ext`) can end an open
-socket: it is asked for every socket, unless it says with
-`trusts_store_sessions` that it adds nothing to the store's answer. When the store or the validator gives no answer the socket stays open
-and asks again after a quarter of the interval. The check shares the socket's
-keepalive timer and does not count as use of the session. After a client
-refreshes its token its socket goes on with the replaced one: `Invalid` from a
-validator is then expected and keeps the socket, `Revoked` still ends it, and
-the socket closes at the old token's own expiry at the latest.
+closes with `4003` within 60 seconds of the change. Queued events wait while a
+check runs (5 seconds at most), and the check goes on while a client reads
+slowly, so not reading keeps no socket open. Sockets that fall due together ask
+the store together, up to 256 in one read; only a socket whose session is not
+plainly open there is then looked at on its own. A session or account found
+ended this way also loses its call media in that process.
+
+The check goes through the server's token validator, so a custom
+`TokenValidator` (`parla_server_ext`) can end an open socket: it is asked for
+every socket, unless it says with `trusts_store_sessions` that it adds nothing
+to the store's answer. The check shares the socket's keepalive timer and does
+not count as use of the session. After a client refreshes its token its socket
+goes on with the replaced one: `Invalid` from a validator is then expected and
+keeps the socket, `Revoked` still ends it, and the socket closes at the old
+token's own expiry at the latest.
+
+When the store or the validator fails or does not answer, nobody is signed out:
+the socket stays open for as long as that lasts, at most until its token expires
+(an hour after it was issued by default) and without a limit for a personal or
+app token that has no expiry. It asks again after a quarter of the interval, and
+once the store answers again a socket whose access ended closes within about 20
+seconds. To cut every socket during an outage, stop the server. A store that
+hangs gets no pile of reads: per organisation at most 4 shared reads and 32
+sockets asking alone are under way, and a socket asks nothing new before its own
+last question is answered. A custom validator should give its own calls a time
+limit; one that never returns counts as lost after 10 minutes.
 
 ## Data directory layout
 
