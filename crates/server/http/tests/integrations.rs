@@ -2354,7 +2354,7 @@ async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
     let srv = server_with_carol().await;
     let a = srv.client("alice").await;
     // An app that acts for a member: a wider scope, then an account that is
-    // deactivated between the approval and the exchange.
+    // removed from the workspace between the approval and the exchange.
     let c = register_user_scopes(&a, &["status_write", "search_read"]).await;
     let bob = uid(&srv, "bob");
     for (scope, ask) in [("search_read", "scope"), ("status_write", "gone")] {
@@ -2363,9 +2363,9 @@ async fn a_valid_code_that_is_refused_later_is_recorded_with_its_account() {
         let (mut b, page) = to_consent(&srv, "bob", &path).await;
         let q = decide(&mut b, &page, "allow").await;
         if ask == "gone" {
-            a.patch_member(&bob, &json!({ "deactivated": true }))
+            a.delete(&a.wpath(&format!("/admin/members/{bob}")))
                 .await
-                .expect(200);
+                .expect(204);
         }
         let extra = [("scope", scope)];
         exchange_user_code(&srv, &c, &q["code"], &f.pkce.verifier, CB, &extra)
