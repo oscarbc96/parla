@@ -391,8 +391,93 @@ the new key and rewrites no file. Then remove the old key from the
 configuration. `--new-data-key` also starts a new data key generation: new
 files and secrets use it, old ones are still read with theirs.
 
+The command works on the configured database. With `storage.backend = postgres`
+the data keys are the rows of `enc_keys` in PostgreSQL, and an `org.db` in the
+data directory is neither read nor created. PostgreSQL is not vacuumed: after
+sealing secrets that were in the clear, run `VACUUM FULL credentials;` to drop
+their old row versions.
+
 A wrong or missing key stops the server at start with an error that names
 the setting and never prints a key.
+
+### After a rotation with an older version on PostgreSQL
+
+In server 0.0.11-beta.14 and earlier, `admin rotate-key` read the data keys from
+`org.db` in the data directory even with PostgreSQL storage. SQLite installs are not affected.
+
+- **No `org.db`:** it stopped with `no such table: enc_keys` before changing
+  anything, and left an empty `org.db`. Delete that file (0 bytes) and rotate
+  again with a newer version.
+- **An `org.db` from before a move to PostgreSQL:** when the configured master
+  keys opened its data keys, the command re-wrapped the keys in PostgreSQL
+  correctly, but encrypted the files and sealed the authenticator-app secrets
+  that were still in the clear with the keys of `org.db`. The server cannot read
+  those. What was encrypted before is fine, and so are the secrets of a run with
+  `--new-data-key` (its files are not).
+
+**Check.** You are affected only if all of these hold: PostgreSQL storage,
+encryption on, `rotate-key` finished with an older version and printed more
+than 0 for `secrets sealed` or `blobs encrypted`, and
+`sqlite3 org.db "SELECT id, master_id FROM enc_keys"` lists a key (work on a
+copy of `org.db`). The files then answer as missing, `parla-server export`
+counts them as `missing_blobs` in the `scope` of its manifest, and the people
+whose secrets were sealed cannot sign in with their code.
+
+**Keep `org.db` and the master key it was used with.** They are the only way to
+read those files: do not delete either before the recovery is done.
+
+**Recover.**
+
+1. Stop the server. Back up the PostgreSQL database (`pg_dump`), the data
+   directory with `org.db`, and the master keys. Install a newer version.
+2. Make a scratch copy: restore the dump into a new, empty database, copy the
+   data directory, and write a configuration that names both copies. Put the
+   master key that `org.db` was used with in `encryption.previous_master_keys`
+   there. Never change the keys of the real database.
+3. In the scratch database, put the keys of `org.db` in place of those with the
+   same id. This prints the statements (the keys in them are still wrapped by
+   the master key); run them with `psql`:
+
+   ```sh
+   sqlite3 scratch/org.db "SELECT 'UPDATE enc_keys SET wrapped = decode(''' || hex(wrapped)
+     || ''', ''hex''), master_id = ''' || master_id || ''' WHERE id = ' || id || ';' FROM enc_keys"
+   ```
+
+   If the old rotation used `--new-data-key`, leave out the statement for the id
+   it printed as the new generation. If an id is not in PostgreSQL (`UPDATE 0`),
+   insert the row instead.
+4. Still in the scratch database, list the pictures made from files, which an
+   export leaves out:
+
+   ```sql
+   INSERT INTO files (id, name, state, created, sha256)
+   SELECT 'recover-' || k, k, 'attached', 0, k
+   FROM (SELECT thumb_key AS k FROM file_thumbs
+         UNION SELECT blob_key FROM file_previews
+         UNION SELECT sha256 FROM preview_images) AS derived;
+   ```
+
+5. Run `parla-server export recovered` with the scratch configuration.
+   `recovered/blobs/` now holds the affected files in the clear, each named by
+   its SHA-256. `missing_blobs` counts the others, which the real server reads.
+6. Copy each of them to `files/blobs/<first two characters>/<name>` in the real
+   data directory, owned by the user of the server:
+
+   ```sh
+   for f in recovered/blobs/*; do
+     n=$(basename "$f"); d="$DATA_DIR/files/blobs/$(printf %.2s "$n")"
+     install -d -m 700 "$d" && install -m 600 "$f" "$d/$n"
+   done
+   ```
+
+7. With the real configuration, run `parla-server admin rotate-key`. It encrypts
+   them with the keys in PostgreSQL. Start the server and open a few files.
+8. Authenticator-app secrets are not in an export. Run
+   `parla-server admin reset-second-factor <login>` for each person whose code
+   is refused; it also ends their sessions, and they set the app up again.
+9. Delete `recovered`, the scratch database and the scratch directory: they hold
+   files in the clear. Then move `org.db` to a backup. What the old command
+   wrote stays in `files/blobs` as files that nothing reads.
 
 ## Calls
 
@@ -1269,6 +1354,9 @@ administrative changes, the actor is the person, or the app when it was a bot.
   change gives one record, stored with it. `list-users`, `test-mail` and a
   command that changes nothing give none, but each `rotate-key` gives one. An
   invite's link, token and address, and the keys, are never in a record.
+- `encryption.key_rotated` is stored with the new keys, before the command seals
+  old secrets and encrypts old files. It says nothing about a later failure of
+  that step: check the exit status of the command, and run it again.
 - Settings give one record for each setting whose value really changed, never the
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.

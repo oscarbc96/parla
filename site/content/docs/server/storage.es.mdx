@@ -108,3 +108,9 @@ nunca muestra la clave.
 `rotate-key --new-data-key` inicia además una nueva generación de claves de
 datos: los archivos y secretos nuevos la usan, y los anteriores se siguen
 leyendo con las suyas.
+
+Ambos funcionan con SQLite y con PostgreSQL, donde las claves de datos están en
+la base de datos y no se usa un `org.db` antiguo del directorio de datos. El
+servidor 0.0.11-beta.14 y los anteriores lo hacían mal: si ejecutaste
+`rotate-key` con uno de ellos en PostgreSQL, conserva `org.db` y sigue
+[los pasos de recuperación](https://github.com/oscarbc96/parla/blob/main/docs/server/operations.md#after-a-rotation-with-an-older-version-on-postgresql) (en inglés).

@@ -953,6 +953,149 @@ impl PgInstall {
     }
 }
 
+/// The recovery of `docs/server/operations.md` ("After a rotation with an older
+/// version"): what goes with the keys of the old `org.db` in the scratch copy.
+/// A picture made from a file is not in an export of its own, so it gets a row.
+const EXPORT_DERIVED: &str = "INSERT INTO files (id, name, state, created, sha256)
+    SELECT 'recover-' || k, k, 'attached', 0, k
+    FROM (SELECT thumb_key AS k FROM file_thumbs
+          UNION SELECT blob_key FROM file_previews
+          UNION SELECT sha256 FROM preview_images) AS derived";
+
+impl PgInstall {
+    fn sql(&self, statements: &str) {
+        parla_server::store::pg_off_runtime(|| {
+            let mut c = self.db.cfg.connect().unwrap();
+            c.batch_execute(statements).unwrap();
+        });
+    }
+
+    /// What `rotate-key` did before it read its keys from PostgreSQL.
+    fn old_rotation(&self, next: &str, new_data_key: bool) {
+        let st = self.bare();
+        let org = st.get_org().unwrap().id;
+        let keys = provider(self.d.path(), next, &[&self.master]);
+        st.operator_rotate_keys(&keys, new_data_key).unwrap();
+        st.configure_sealer(Arc::new(Sealer::new(keys.clone(), org.clone())));
+        assert_eq!(st.seal_existing().unwrap(), 1);
+        let files = self.d.path().join("files");
+        DiskBlobStore::open_encrypted(files, BlobCrypto::new(keys, org))
+            .unwrap()
+            .encrypt_plain()
+            .unwrap();
+    }
+
+    /// The key rows of `org.db` as an `UPDATE` of the ones in PostgreSQL.
+    fn org_db_keys(&self) -> String {
+        let c = rusqlite::Connection::open(self.d.path().join("org.db")).unwrap();
+        c.query_row(
+            "SELECT group_concat('UPDATE enc_keys SET wrapped = decode(''' || hex(wrapped)
+                 || ''', ''hex''), master_id = ''' || master_id || ''' WHERE id = ' || id, ';')
+             FROM enc_keys",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    async fn recover(new_data_key: bool) {
+        let Some(i) = Self::new().await else { return };
+        i.leave_org_db();
+        let thumb = DiskBlobStore::open(i.d.path().join("files")).unwrap();
+        let thumb = thumb.put(body(pattern(3_000)), u64::MAX, None).await;
+        let thumb = thumb.unwrap().key;
+        i.sql(&format!(
+            "INSERT INTO files (id, name, state, created, sha256) VALUES
+                 ('f_1', 'old', 'attached', 1, '{}'), ('f_2', 'plain', 'attached', 1, '{}');
+             INSERT INTO file_thumbs (sha256, width, thumb_key, out_w, out_h, mime)
+                 VALUES ('{}', 360, '{thumb}', 1, 1, 'image/png')",
+            i.old_file, i.plain_file, i.plain_file
+        ));
+        let next = new_key();
+        i.old_rotation(&next, new_data_key);
+
+        // The damage: what was in the clear is lost to the server.
+        let state = parla_server::AppState::open(i.config(&next, &[])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let secret = sql(&*org.storage).credential(&i.newcomer, "totp");
+        assert_eq!(secret.is_ok(), new_data_key);
+        for k in [&i.plain_file, &thumb] {
+            assert!(read(&*blobs_of(&state), k, None).await.is_err());
+        }
+        drop((org, state));
+
+        // In a scratch copy (here the same database, put back afterwards), the
+        // keys of org.db open the files, and the export has them in the clear.
+        i.sql("CREATE TABLE kept AS SELECT * FROM enc_keys");
+        i.sql(&i.org_db_keys());
+        i.sql(EXPORT_DERIVED);
+        let state = parla_server::AppState::open(i.config(&next, &[&i.master])).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let out = i.d.path().join("recovered");
+        let opts = parla_server::archive::ExportOptions {
+            workspace: None,
+            since: None,
+            no_files: false,
+            user: None,
+            public_only: false,
+        };
+        let m = parla_server::archive::export::export(org.storage.clone(), opts, out.clone());
+        let m = m.await.unwrap();
+        assert_eq!((m.blobs, &m.scope["missing_blobs"]), (2, &json!(1)));
+        drop((org, state));
+        i.sql(
+            "DELETE FROM enc_keys; INSERT INTO enc_keys SELECT * FROM kept; DROP TABLE kept;
+             DELETE FROM files WHERE id LIKE 'recover-%'",
+        );
+
+        // Back in the real one, the fixed command encrypts them with its keys.
+        for f in all_files(&out.join("blobs")) {
+            let name = f.file_name().unwrap().to_str().unwrap();
+            let to = i.d.path().join("files/blobs").join(&name[..2]);
+            std::fs::create_dir_all(&to).unwrap();
+            std::fs::copy(&f, to.join(name)).unwrap();
+        }
+        let cfg = i.config(&next, &[]);
+        parla_server::cli::admin::run(
+            &cfg,
+            AdminCmd::RotateKey {
+                new_data_key: false,
+            },
+        )
+        .unwrap();
+        let state = parla_server::AppState::open(cfg.clone()).unwrap();
+        let blobs = blobs_of(&state);
+        let plain = read(&*blobs, &i.plain_file, None).await.unwrap();
+        assert_eq!(plain, CANARY.repeat(50).into_bytes());
+        for (k, len) in [(&i.old_file, 70_000), (&thumb, 3_000)] {
+            assert_eq!(read(&*blobs, k, None).await.unwrap(), pattern(len));
+        }
+        drop((blobs, state));
+        let census = DiskBlobStore::census(i.d.path().join("files")).unwrap();
+        assert_eq!(census.plain, 0);
+
+        // A secret sealed with the wrong key is set up again by its owner.
+        let login = "yan".to_owned();
+        parla_server::cli::admin::run(&cfg, AdminCmd::ResetSecondFactor { login }).unwrap();
+        let state = parla_server::AppState::open(cfg).unwrap();
+        let org = state.resolver.resolve(None, "/").unwrap();
+        let s = sql(&*org.storage);
+        assert_eq!(s.credential(&i.newcomer, "totp").unwrap(), None);
+        let kept = s.credential(&i.user, "totp").unwrap().unwrap();
+        assert!(kept.contains(OLD_SECRET));
+    }
+}
+
+#[tokio::test]
+async fn the_old_org_db_recovers_the_files_of_an_old_rotation() {
+    PgInstall::recover(false).await;
+}
+
+#[tokio::test]
+async fn the_old_org_db_recovers_the_files_of_an_old_rotation_with_a_new_data_key() {
+    PgInstall::recover(true).await;
+}
+
 #[tokio::test]
 async fn a_rotation_on_postgres_creates_no_org_db() {
     PgInstall::rotate_without_org_db(false).await;

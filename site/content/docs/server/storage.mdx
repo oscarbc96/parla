@@ -98,3 +98,9 @@ setting and never prints the key.
 
 `rotate-key --new-data-key` also starts a new data key generation: new files
 and secrets use it, older ones are still read with theirs.
+
+Both work with SQLite and with PostgreSQL, where the data keys are in the
+database and an old `org.db` in the data directory is not used. Server
+0.0.11-beta.14 and earlier got this wrong: if you ran `rotate-key` with one of
+them on PostgreSQL, keep `org.db` and follow
+[the recovery steps](https://github.com/oscarbc96/parla/blob/main/docs/server/operations.md#after-a-rotation-with-an-older-version-on-postgresql).
