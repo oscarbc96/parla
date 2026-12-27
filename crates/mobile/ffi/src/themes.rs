@@ -232,7 +232,7 @@ impl ParlaCore {
 
     /// Removes the imported file that holds `name`; a slot that had picked one
     /// of its themes goes back to Parla's.
-    pub fn remove_theme(&self, name: String) -> Result<(), ParlaError> {
+    pub fn remove_theme(&self, _dark: bool, name: String) -> Result<(), ParlaError> {
         let (held, kept): (Vec<Stored>, Vec<Stored>) = self
             .stored_themes()
             .into_iter()

@@ -92,9 +92,9 @@ internal fun AppearanceScreen(strings: Strings, model: AppearanceModel, onDone: 
             Text(it, color = colors.statusDanger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         ThemeSlot(strings, strings("mobile-theme-light"), model.choices.light,
-            { model.select(false, it, failed) }, { model.remove(it, failed) })
+            { model.select(false, it, failed) }, { model.remove(false, it, failed) })
         ThemeSlot(strings, strings("mobile-theme-dark"), model.choices.dark,
-            { model.select(true, it, failed) }, { model.remove(it, failed) })
+            { model.select(true, it, failed) }, { model.remove(true, it, failed) })
         TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
             Text(strings("mobile-theme-import"), color = colors.textLink)
         }

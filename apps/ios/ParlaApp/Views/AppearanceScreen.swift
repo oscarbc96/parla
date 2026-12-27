@@ -78,7 +78,7 @@ struct AppearanceScreen: View {
                 .swipeActions {
                     if choice.removable {
                         Button(strings("mobile-theme-remove"), role: .destructive) {
-                            model.remove(name: choice.name, failed: strings("mobile-theme-error-save"))
+                            model.remove(dark: dark, name: choice.name, failed: strings("mobile-theme-error-save"))
                         }
                     }
                 }

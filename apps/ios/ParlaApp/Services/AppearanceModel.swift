@@ -6,7 +6,7 @@ protocol ThemePort {
     func choices() -> ThemeChoices
     func importTheme(_ data: Data) -> ThemeImport
     func select(dark: Bool, name: String) throws
-    func remove(name: String) throws
+    func remove(dark: Bool, name: String) throws
     func colors(dark: Bool) -> [String: UInt32]
 }
 
@@ -16,7 +16,7 @@ struct CoreThemes: ThemePort {
     func choices() -> ThemeChoices { core.themeChoices() }
     func importTheme(_ data: Data) -> ThemeImport { core.importTheme(bytes: data) }
     func select(dark: Bool, name: String) throws { try core.selectTheme(dark: dark, name: name) }
-    func remove(name: String) throws { try core.removeTheme(name: name) }
+    func remove(dark: Bool, name: String) throws { try core.removeTheme(dark: dark, name: name) }
     func colors(dark: Bool) -> [String: UInt32] { core.themeColors(dark: dark) }
 }
 
@@ -62,8 +62,8 @@ final class AppearanceModel: ObservableObject {
         change(failed) { try port.select(dark: dark, name: name) }
     }
 
-    func remove(name: String, failed: String) {
-        change(failed) { try port.remove(name: name) }
+    func remove(dark: Bool, name: String, failed: String) {
+        change(failed) { try port.remove(dark: dark, name: name) }
     }
 
     /// At most `readLimit` bytes of the file; nil when it cannot be read.

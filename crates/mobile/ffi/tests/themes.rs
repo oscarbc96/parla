@@ -318,7 +318,7 @@ fn removing_the_picked_theme_goes_back_to_parla() {
         family(&[("T", "light", json!({ "background": "#000000" }))]),
     );
     core.select_theme(false, "T".into()).unwrap();
-    core.remove_theme("T".into()).unwrap();
+    core.remove_theme(false, "T".into()).unwrap();
     let choices = core.theme_choices();
     assert_eq!(names(&choices.light), ["Parla Light"]);
     assert_eq!(selected(&choices.light), "Parla Light");
@@ -337,7 +337,120 @@ fn only_a_theme_on_offer_can_be_picked() {
     import(&core, family(&[("Night", "dark", json!({}))]));
     assert!(core.select_theme(false, "Night".into()).is_err());
     assert!(core.select_theme(false, "Missing".into()).is_err());
-    assert!(core.remove_theme("Parla Light".into()).is_err());
+    assert!(core.remove_theme(false, "Parla Light".into()).is_err());
     let colors: HashMap<String, u32> = core.theme_colors(false);
     assert!(colors.is_empty());
+}
+
+/// How many files the theme store holds.
+fn files(dir: &tempfile::TempDir) -> usize {
+    std::fs::read_dir(dir.path().join("themes"))
+        .unwrap()
+        .count()
+}
+
+#[test]
+fn removing_a_theme_keeps_the_others_of_its_file() {
+    let (dir, core) = core();
+    import(
+        &core,
+        family(&[
+            ("Sea", "light", json!({ "background": "#102030" })),
+            ("Deep", "dark", json!({ "background": "#010203" })),
+        ]),
+    );
+    core.select_theme(false, "Sea".into()).unwrap();
+    core.select_theme(true, "Deep".into()).unwrap();
+
+    core.remove_theme(false, "Sea".into()).unwrap();
+    drop(core);
+    let core = open(&dir);
+    let choices = core.theme_choices();
+    assert_eq!(names(&choices.light), ["Parla Light"]);
+    assert_eq!(selected(&choices.light), "Parla Light");
+    assert_eq!(names(&choices.dark), ["Parla Dark", "Deep"]);
+    assert_eq!(selected(&choices.dark), "Deep");
+    assert_eq!(core.theme_colors(true)["bgApp"], 0xff010203);
+    assert_eq!(files(&dir), 1);
+
+    core.remove_theme(true, "Deep".into()).unwrap();
+    assert_eq!(names(&core.theme_choices().dark), ["Parla Dark"]);
+    assert_eq!(files(&dir), 0);
+}
+
+#[test]
+fn a_light_and_a_dark_theme_of_one_name_are_removed_apart() {
+    let (_dir, core) = core();
+    import(
+        &core,
+        family(&[("Two", "light", json!({})), ("Two", "dark", json!({}))]),
+    );
+    core.select_theme(true, "Two".into()).unwrap();
+    core.remove_theme(false, "Two".into()).unwrap();
+    let choices = core.theme_choices();
+    assert_eq!(names(&choices.light), ["Parla Light"]);
+    assert_eq!(selected(&choices.dark), "Two");
+    assert!(core.remove_theme(false, "Two".into()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_cannot_be_written_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, core) = core();
+    import(
+        &core,
+        family(&[
+            ("Sea", "light", json!({ "background": "#102030" })),
+            ("Deep", "dark", json!({})),
+        ]),
+    );
+    core.select_theme(false, "Sea".into()).unwrap();
+    let before = (core.theme_choices(), core.theme_colors(false));
+    let themes = dir.path().join("themes");
+    let mode = |m| std::fs::set_permissions(&themes, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    let removed = core.remove_theme(false, "Sea".into());
+    mode(0o700);
+    assert!(removed.is_err());
+    assert_eq!((core.theme_choices(), core.theme_colors(false)), before);
+}
+
+#[test]
+fn a_corrupt_stored_file_gives_the_default_theme() {
+    let (dir, core) = core();
+    import(
+        &core,
+        family(&[("T", "light", json!({ "background": "#000000" }))]),
+    );
+    core.select_theme(false, "T".into()).unwrap();
+    drop(core);
+    for entry in std::fs::read_dir(dir.path().join("themes")).unwrap() {
+        std::fs::write(entry.unwrap().path(), b"{ \"themes\": [ \0\xff").unwrap();
+    }
+    let core = open(&dir);
+    let choices = core.theme_choices();
+    assert_eq!(names(&choices.light), ["Parla Light"]);
+    assert_eq!(selected(&choices.light), "Parla Light");
+    assert!(core.theme_colors(false).is_empty());
+}
+
+#[test]
+fn names_are_trimmed_and_hold_no_control_or_bidi_characters() {
+    let (_dir, core) = core();
+    for name in ["a\nb", "a\u{0}b", "a\u{202e}b", "a\u{2066}b", "a\u{200f}b", "a\u{2028}b"] {
+        assert_eq!(
+            rejected(&core, family(&[(name, "light", json!({}))])),
+            "A theme in the file has no name, one that is too long, or one with control characters."
+        );
+    }
+    assert_eq!(
+        rejected(&core, family(&[(" Parla Light ", "light", json!({}))])),
+        "A theme in the file has the name of a Parla theme."
+    );
+    assert_eq!(
+        import(&core, family(&[("  Sea ", "light", json!({}))])),
+        ["Sea"]
+    );
+    assert_eq!(names(&core.theme_choices().light), ["Parla Light", "Sea"]);
 }

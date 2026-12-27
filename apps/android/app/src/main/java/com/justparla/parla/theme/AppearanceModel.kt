@@ -12,7 +12,7 @@ internal interface ThemePort {
     fun choices(): ThemeChoices
     fun import(bytes: ByteArray): ThemeImport
     fun select(dark: Boolean, name: String)
-    fun remove(name: String)
+    fun remove(dark: Boolean, name: String)
     fun colors(dark: Boolean): Map<String, UInt>
 }
 
@@ -20,7 +20,7 @@ internal class CoreThemes(private val core: ParlaCore) : ThemePort {
     override fun choices() = core.themeChoices()
     override fun import(bytes: ByteArray) = core.importTheme(bytes)
     override fun select(dark: Boolean, name: String) = core.selectTheme(dark, name)
-    override fun remove(name: String) = core.removeTheme(name)
+    override fun remove(dark: Boolean, name: String) = core.removeTheme(dark, name)
     override fun colors(dark: Boolean) = core.themeColors(dark)
 }
 
@@ -45,7 +45,7 @@ internal class AppearanceModel(private val port: ThemePort) {
 
     fun select(dark: Boolean, name: String, failed: String) = change(failed) { port.select(dark, name) }
 
-    fun remove(name: String, failed: String) = change(failed) { port.remove(name) }
+    fun remove(dark: Boolean, name: String, failed: String) = change(failed) { port.remove(dark, name) }
 
     private fun change(failed: String, block: () -> Unit) {
         message = try {
