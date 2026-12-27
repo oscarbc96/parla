@@ -2249,12 +2249,16 @@ impl RootView {
                 .unwrap_or_else(|| key.id.0.clone())
         };
         // What only this device holds; unknown until the session has read it.
-        // Text still in a composer is saved first, so it is counted.
+        // Each draft counts once, stored or still only in a composer. A stored
+        // draft whose composer was just emptied still counts.
         let session = self.workspaces.read(cx).session(&key);
-        if let Some(session) = &session {
-            self.save_all_composers(session, window, cx);
-        }
-        let unsent = session.and_then(|s| s.read(cx).unsent_counts());
+        let unsent = session.and_then(|session| {
+            let composing = self.composing_drafts(&session, window, cx);
+            let s = session.read(cx);
+            let (drafts, scheduled) = s.unsent_counts()?;
+            let unsaved = composing.iter().filter(|k| s.draft(k).is_none()).count();
+            Some((drafts + unsaved, scheduled))
+        });
         let l = i18n::gpui::localizer(cx);
         let drafts_row = match unsent {
             Some((drafts, scheduled)) => t!(
@@ -2953,15 +2957,14 @@ impl RootView {
         texts
     }
 
-    /// Saves what every composer of `session` holds, in all main windows and
-    /// pop-outs, so its drafts can be counted. Blank ones go first: an empty
-    /// composer must not delete what another one holds for the same draft.
-    fn save_all_composers(
+    /// The drafts a composer of `session` holds text for, in any main window
+    /// or pop-out. Only reads: counting must change no draft.
+    fn composing_drafts(
         &self,
         session: &Entity<WorkspaceSession>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> std::collections::HashSet<DraftKey> {
         let shows = |v: &Self| v.ready.as_ref().is_some_and(|r| r.session == *session);
         let mut texts = Vec::new();
         if shows(self) {
@@ -2984,10 +2987,11 @@ impl RootView {
             }
         }
         texts.extend(crate::popout::composer_texts_of(session, cx));
-        texts.sort_by_key(|(_, text)| domain::can_send(&text.text));
-        for (key, text) in texts {
-            session.update(cx, |s, cx| s.set_draft(key, text, cx));
-        }
+        texts
+            .into_iter()
+            .filter(|(_, text)| domain::can_send(&text.text))
+            .map(|(key, _)| key)
+            .collect()
     }
 
     /// `sidebar::NextUnread` from anywhere in the window: opens the next unread conversation.
