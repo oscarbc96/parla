@@ -61,7 +61,10 @@ seconds. To cut every socket during an outage, stop the server. A store that
 hangs gets no pile of reads: per organisation at most 4 shared reads and 32
 sockets asking alone are under way, and a socket asks nothing new before its own
 last question is answered. A custom validator should give its own calls a time
-limit; one that never returns counts as lost after 10 minutes.
+limit; one that never returns counts as lost after 10 minutes. Even one that
+answers can take a check past the 60 seconds when it is slow: with calls of 2
+seconds the 32 places serve about 64 sockets before the others give up and ask
+again 10 to 13 seconds later.
 
 ## Data directory layout
 
