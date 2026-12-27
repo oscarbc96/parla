@@ -1415,7 +1415,9 @@ describe("jobs that do not package leave cargo-packager out", () => {
   const PACKAGER = "cargo:cargo-packager";
   const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
   const disables = (env: any) => String(env?.MISE_DISABLE_TOOLS ?? "").split(",").includes(PACKAGER);
-  const packages = (job: any) => job.steps.some((s: any) => /release:(app|linux|windows)\b/.test(s.run ?? ""));
+  // `release:app -- --binary` only compiles; the packager runs in the other modes.
+  const packages = (job: any) =>
+    job.steps.some((s: any) => /release:(app|linux|windows)\b(?! -- --binary\b)/.test(s.run ?? ""));
   // A full install (no tool list) installs everything mise.toml pins, and so
   // does a later `mise run` or `mise exec` unless the tool is disabled.
   const installs = (step: any) => {
@@ -1425,8 +1427,8 @@ describe("jobs that do not package leave cargo-packager out", () => {
     return list === "" || list.split(/\s+/).includes(PACKAGER);
   };
 
-  // The workflows whose jobs run on pull requests and never package.
-  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml"]) {
+  // The workflows whose jobs never package.
+  for (const file of ["ci.yml", "visual-baselines.yml", "web-dist.yml", "release-client-plugin.yml"]) {
     test(`${file} never installs it`, () => {
       const wf = Bun.YAML.parse(read(`.github/workflows/${file}`)) as any;
       const bad: string[] = [];
@@ -1442,10 +1444,18 @@ describe("jobs that do not package leave cargo-packager out", () => {
     });
   }
 
+  test("release-build.yml macos-build, which only compiles, never installs it", () => {
+    const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+    const job = wf.jobs["macos-build"];
+    expect(packages(job)).toBe(false);
+    expect(job.steps.some(installs)).toBe(true);
+    expect(disables({ ...wf.env, ...job.env })).toBe(true);
+  });
+
   test("the packaging jobs still install it", () => {
     const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
     const packaging = Object.entries(wf.jobs as Record<string, any>).filter(([, job]) => job.steps && packages(job));
-    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-build", "macos-bundle", "windows-build"]);
+    expect(packaging.map(([name]) => name).sort()).toEqual(["linux-build", "macos-bundle", "windows-build"]);
     for (const [name, job] of packaging) {
       expect(disables({ ...wf.env, ...job.env }), name).toBe(false);
       expect(job.steps.some(installs), name).toBe(true);
