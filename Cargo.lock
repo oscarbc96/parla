@@ -11393,17 +11393,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "theme_file"
+version = "0.0.32"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_json_lenient",
+]
+
+[[package]]
 name = "themes"
 version = "0.0.32"
 dependencies = [
  "anyhow",
  "gpui-base",
  "gpui-fast",
- "serde",
  "serde_json",
- "serde_json_lenient",
  "settings",
  "tempfile",
+ "theme_file",
 ]
 
 [[package]]
