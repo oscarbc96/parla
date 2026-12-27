@@ -841,7 +841,7 @@ pub fn conversation_header(
     // Signed out: what shows is the local copy and nothing can be sent (board
     // States, "Session expired"). The workspace's rail tile and the composer say
     // it too, so a row with the pill leaves it out.
-    if state.session == domain::Session::Expired && pill_row.is_none() {
+    if state.session == domain::Session::Expired && actions.call.is_none() {
         row = row.child(
             div()
                 .debug_selector(|| "header-read-only".into())

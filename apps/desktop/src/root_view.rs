@@ -7327,8 +7327,9 @@ impl RootView {
     }
 
     /// The call manager changed: the pill takes the new model itself (it
-    /// repaints only when the model differs); only a pill that appears or goes
-    /// repaints the window, once, with the cached header rows in it.
+    /// repaints only when the model differs); only a pill that appears, goes or
+    /// changes how many marks its slot holds repaints the window, once, with
+    /// the cached header rows in it.
     fn call_changed(&mut self, cx: &mut Context<Self>) {
         if self.sync_call_pill(None, cx) {
             if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
@@ -7339,7 +7340,7 @@ impl RootView {
     }
 
     /// Creates, updates or drops the pill from the call manager's model. True
-    /// when it appeared or went. `row` is the width of the header row it sits
+    /// when it appeared or went, or its two marks did. `row` is the width of the header row it sits
     /// in, known at render.
     fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
@@ -7349,13 +7350,14 @@ impl RootView {
         });
         match (call, &self.call_pill) {
             (Some((model, me)), Some(h)) => {
+                let two_marks = h.pill.read(cx).two_marks();
                 h.pill.update(cx, |p, cx| {
                     p.set_call(model, me, cx);
                     if let Some(row) = row {
                         p.set_row(row, cx);
                     }
                 });
-                return false;
+                return h.pill.read(cx).two_marks() != two_marks;
             }
             (None, None) => return false,
             (Some((model, me)), None) => {
@@ -7697,6 +7699,11 @@ impl Render for RootView {
                 .border_color(colors.border)
                 .child(titlebar::body(div().size_full().child(p)))
         });
+
+        let call_panel = self
+            .call_pill()
+            .is_some_and(|p| p.read_untracked(cx).is_open());
+        components::Toasts::set_call_panel(window, call_panel, cx);
 
         let titlebar_bar = cfg!(target_os = "macos").then(|| {
             let call = (components::CALL_PILL_PLACE == components::CallPillPlace::Titlebar)

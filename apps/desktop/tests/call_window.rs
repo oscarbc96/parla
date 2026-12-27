@@ -652,6 +652,8 @@ async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
         "the panel took the click"
     );
     // With the panel gone, the toasts are under the dialogs again.
+    vcx.simulate_click(main.center(), gpui::Modifiers::none());
+    draw(vcx);
     assert!(vcx.debug_bounds("call-pill-panel").is_none(), "closed");
     vcx.update(|_, cx| {
         components::Toasts::push(
@@ -867,7 +869,8 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
                 "{shown:?}: {id} {b:?} past {main:?} {mute:?}"
             );
         }
-        let close = vcx.debug_bounds("header-details").unwrap();
+        // The narrow header has no details button: the panel closes itself.
+        let close = vcx.debug_bounds("details-close").unwrap();
         vcx.simulate_click(close.center(), gpui::Modifiers::none());
         draw(vcx);
     }
