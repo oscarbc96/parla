@@ -32,8 +32,7 @@ identifier `com.justparla.parla`. The Xcode project is generated from
 ## Sign in
 
 After the splash the app shows a Welcome screen and a "Choose where you chat"
-screen that lists the services Parla supports, with the ones that are not ready
-dimmed. Continuing opens the Sign in screen for the service you picked. It shows
+screen that lists the services Parla supports, with the ones that are not ready in a quieter list below. Continuing opens the Sign in screen for the service you picked. It shows
 the numbered steps, the fields to fill in and, when a service offers more than
 one way to sign in, a switch between them. Fields are checked as you type, and
 the Sign in button starts the sign-in and shows the latest progress line under
@@ -53,9 +52,7 @@ it yourself cancels. Nothing from that window is kept once the sign-in ends.
 
 ## Your workspaces
 
-After signing in, the app opens the workspace you just added. When you open the
-app later it opens the first workspace that is still signed in. A plain progress
-screen shows the first sync, then the sidebar: Unreads, Starred, your own
+After signing in, the app opens the workspace you just added. When you open the app later it opens the workspace you used last (if its sign-in has expired, it asks you to sign in again). A progress screen with the workspace's initials shows the first sync, then the sidebar: Unreads, Starred, your own
 sections, Channels and Direct messages, in the order and with the names the
 desktop app uses. Your own sections, the sort order and whether Unreads shows
 come from the sidebar settings stored on the phone. The app has no screen to
@@ -79,19 +76,18 @@ Tapping a row opens the conversation's messages. Days are separated by
 a divider (Today, Yesterday or the date), and a "New" divider marks where the
 unread messages start. The newest message is at the bottom and the list starts
 there; when you scroll up to the top it loads the older page, and a failed first
-page offers "Try again". The start of a conversation shows its introduction.
+page offers "Try again". The bar at the top shows the conversation's name with its member count, or whether a person is active. The start of a conversation shows its introduction, and an empty channel does too. While messages load, placeholder rows stand in for them.
 Messages show the author's initials, name and time, then the text with bold,
 italic, strikethrough, code, quotes, lists, links and mentions as the core words
 them; messages from the same person in a row share one header. Pictures and files
-are placeholders with their name and kind (nothing is downloaded), and reactions are shown but do not open yet. You cannot react from the phone yet. Tapping a thread summary ("3 replies") opens the thread: its title, the root message, then the replies, with a Reply field under them. A thread that is still loading says so, and one that failed has a Try again button. When the thread allows it, an "Also send to #channel" switch above the field also posts your reply in the conversation; it is off again after each send. A link to a reply opens the thread at that reply. Tapping a link opens it in the system (web and mail links only); tapping a channel name or a link to a message in the same workspace opens that conversation, scrolled to the message when the link names one. Tapping a person opens their profile (see below), and links from other apps do not open Parla yet. A message that is sending or
+are placeholders with their name and kind (nothing is downloaded), and reactions are shown but do not open yet. You cannot react from the phone yet. Tapping a thread summary ("3 replies") opens the thread: "Thread" with the conversation's name, the root message, the reply count, then the replies, with a Reply field under them. A thread that is still loading says so, and one that failed has a Try again button. When the thread allows it, an "Also send to #channel" switch above the field also posts your reply in the conversation; it is off again after each send. A link to a reply opens the thread at that reply. Tapping a link opens it in the system (web and mail links only); tapping a channel name or a link to a message in the same workspace opens that conversation, scrolled to the message when the link names one. Tapping a person opens their profile (see below), and links from other apps do not open Parla yet. A message that is sending or
 could not be sent says so. Relative times ("2 minutes ago") and "Today" update
 by themselves, without polling. VoiceOver reads each message as one phrase:
 author, time, text, attachments, reactions and replies, and offers each link and
 mention of the message as an action. A "Load older messages" button at the top does the same as
 scrolling there, for VoiceOver users.
 
-At the bottom a field lets you write a message (the send button sends it, and so
-does Command-Return on a keyboard; the field grows up to five lines): its hint
+At the bottom a field lets you write a message (the send button appears once you type and sends it, and so does Command-Return on a keyboard; the field grows up to five lines): its hint
 says where it goes, the draft is kept for each conversation (also when you go
 back or switch app), and a message that cannot be sent keeps your text and says
 why. A message that failed to send shows Retry sending and Discard message under
@@ -113,9 +109,7 @@ Tapping a person (a mention, or a person in a profile field) opens their profile
   Welcome screen introduces Parla: a promise, three reasons (light on battery,
   encrypted on the phone, every workspace in one inbox) and a Get started button.
 - The Choose where you chat screen lists the services: Slack and Parla Server
-  are available, with chips for what each does, and the planned ones (Microsoft
-  Teams, Google Chat, Mattermost, Matrix, Discord) are dimmed and cannot be
-  picked. Continue with the selected service opens the Sign in screen, which lets you
+  are available, with chips for what each does, and the planned ones (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) are short rows marked "Planned" and cannot be picked. Continue with the selected service opens the Sign in screen, which lets you
   choose the workspaces to add once the sign-in works.
 
 ## Limits

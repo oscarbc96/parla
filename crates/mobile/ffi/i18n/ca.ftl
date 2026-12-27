@@ -69,3 +69,11 @@ mobile-profile-deactivated = Desactivat
 mobile-profile-message = Missatge
 mobile-profile-message-opening = Obrint la conversa
 mobile-profile-retry = Torna-ho a provar
+mobile-header-members = { $count ->
+    [one] 1 membre
+   *[other] { $count } membres
+  }
+mobile-thread-heading = Fil
+mobile-first-sync-key = Clau desada { $keystore }
+mobile-first-sync-failed = { $workspace } no s'ha acabat de configurar. Torna-ho a provar.
+mobile-loading-history = Carregant l'historial d'aquest telèfon i després del servidor

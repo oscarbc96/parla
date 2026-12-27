@@ -69,3 +69,11 @@ mobile-profile-deactivated = Desactivado
 mobile-profile-message = Mensaje
 mobile-profile-message-opening = Abriendo la conversación
 mobile-profile-retry = Reintentar
+mobile-header-members = { $count ->
+    [one] 1 miembro
+   *[other] { $count } miembros
+  }
+mobile-thread-heading = Hilo
+mobile-first-sync-key = Clave guardada en { $keystore }
+mobile-first-sync-failed = { $workspace } no terminó de configurarse. Vuelve a intentarlo.
+mobile-loading-history = Cargando el historial de este teléfono y luego del servidor

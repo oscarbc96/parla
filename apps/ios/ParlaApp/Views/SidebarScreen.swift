@@ -26,8 +26,9 @@ struct SidebarScreen: View {
     var body: some View {
         Group {
             switch model.phase {
-            case .opening: ProgressView().tint(ParlaTokens.accentDefault)
-            case .firstSync(let view): FirstSyncScreen(view: view)
+            case .opening:
+                SkeletonRows(label: strings("mobile-home-loading"))
+            case .firstSync(let view): FirstSyncScreen(view: view, initials: model.initials)
             case .failed(let failure):
                 FailureScreen(
                     strings: strings, failure: failure, retry: model.retry, signInAgain: signInAgain)
@@ -231,24 +232,30 @@ struct FailureActions: View {
 /// The plain first-sync view: the core's title, body, progress and steps.
 struct FirstSyncScreen: View {
     let view: FirstSyncView
+    let initials: String
+    @ScaledMetric private var mark = ParlaTokens.mobileFirstSyncStepMark
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: ParlaTokens.space6) {
+                InitialsTile(initials: initials, side: ParlaTokens.mobileFirstSyncTile)
                 Text(view.title)
-                    .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title2)
+                    .parlaFont(ParlaTokens.mobileFontFirstSyncTitle, .bold, relativeTo: .title)
                     .foregroundStyle(ParlaTokens.textDefault)
                 Text(view.body)
                     .parlaFont(ParlaTokens.mobileFontBody)
                     .foregroundStyle(ParlaTokens.textMuted)
                 ProgressView(value: Double(view.percent), total: 100)
-                    .tint(ParlaTokens.accentDefault)
+                    .progressViewStyle(ThickBarStyle())
                 Text(view.percentText)
                     .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
                     .foregroundStyle(ParlaTokens.textMuted)
                 ForEach(Array(view.steps.enumerated()), id: \.offset) { _, step in
                     HStack(alignment: .top, spacing: ParlaTokens.space5) {
                         Image(systemName: icon(step.state))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: mark, height: mark)
                             .foregroundStyle(
                                 step.state == .done ? ParlaTokens.statusSuccess : ParlaTokens.textMuted
                             )
@@ -280,6 +287,23 @@ struct FirstSyncScreen: View {
         case .now: "circle.dotted"
         case .done: "checkmark.circle.fill"
         }
+    }
+}
+
+/// The first sync's bar, thicker than the system's. It keeps giving
+/// VoiceOver the value.
+private struct ThickBarStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GeometryReader { space in
+            ZStack(alignment: .leading) {
+                Capsule().fill(ParlaTokens.bgSunken)
+                Capsule().fill(ParlaTokens.accentDefault)
+                    .frame(width: space.size.width * (configuration.fractionCompleted ?? 0))
+            }
+        }
+        .frame(height: ParlaTokens.mobileFirstSyncBar)
+        .accessibilityElement()
+        .accessibilityValue(Text(configuration.fractionCompleted ?? 0, format: .percent))
     }
 }
 

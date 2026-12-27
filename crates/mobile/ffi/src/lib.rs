@@ -63,9 +63,9 @@ pub use signin::{
 pub use taps::TapAction;
 pub use thread::{ThreadRequest, ThreadView};
 pub use timeline::{
-    BroadcastContext, Delivery, FilePart, FilePartKind, MessageRow, ReactionView, RunBlock,
-    RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView, TimelineItem, TimelineItemKind,
-    TimelineRequest, TimelineView, TopEdgeView,
+    BroadcastContext, ConversationHeader, Delivery, FilePart, FilePartKind, MessageRow,
+    ReactionView, RunBlock, RunBlockKind, RunTarget, ScrollTo, TextRun, ThreadSummaryView,
+    TimelineItem, TimelineItemKind, TimelineRequest, TimelineView, TopEdgeView,
 };
 pub use web::{CookiesResult, EvalResult, SignInWebView, WebFailure};
 pub use welcome::{MobilePlatform, WelcomeFeature};

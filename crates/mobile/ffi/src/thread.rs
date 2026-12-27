@@ -48,6 +48,13 @@ pub struct ThreadView {
     pub refresh_at: Option<i64>,
     /// The replies end at the newest one.
     pub live: bool,
+    /// "Thread", for an app that shows the conversation under it (`subtitle`)
+    /// instead of `title`.
+    #[uniffi(default = "")]
+    pub heading: String,
+    /// The conversation, "#general" for a channel.
+    #[uniffi(default = "")]
+    pub subtitle: String,
 }
 
 pub(crate) fn root_id(conversation: &str, root: &str) -> MessageId {
@@ -127,6 +134,10 @@ pub(crate) fn view(
             .into_owned(),
         refresh_at,
         live: replies.is_none_or(MessageWindow::is_live),
+        heading: l
+            .format("mobile", "mobile-thread-heading", None)
+            .into_owned(),
+        subtitle: conversation_name(state, &c),
     }
 }
 

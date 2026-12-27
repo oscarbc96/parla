@@ -402,7 +402,10 @@ impl Shared {
                 .map(|(kind, state)| SyncStepView {
                     kind: step_kind(kind),
                     label: fs::step_label(&l, kind),
-                    detail: fs::step_detail(&l, kind, &p),
+                    detail: match kind {
+                        fs::SyncStepKind::Store if p.store_ready => phone_key_text(&l),
+                        _ => fs::step_detail(&l, kind, &p),
+                    },
                     state: step_state(state),
                     state_text: fs::state_text(&l, state),
                 })
@@ -413,7 +416,7 @@ impl Shared {
                 fs::SyncPhase::Ready => FirstSyncPhase::Ready,
             },
             done: p.done() && !p.failed,
-            failed_text: p.failed.then(|| fs::failed_text(&l, &name)),
+            failed_text: p.failed.then(|| phone_failed_text(&l, &name)),
         }
     }
 
@@ -424,6 +427,27 @@ impl Shared {
     fn note(&self, f: impl FnOnce(&mut fs::SyncProgress)) {
         f(&mut locked(&self.progress));
     }
+}
+
+/// Where the store's key is, on this phone (the core's line is the desktop's).
+fn phone_key_text(l: &i18n::Localizer) -> String {
+    let id = if cfg!(target_os = "ios") {
+        "mobile-keystore-ios"
+    } else {
+        "mobile-keystore-android"
+    };
+    let mut args = i18n::FluentArgs::new();
+    args.set("keystore", l.format("mobile", id, None).into_owned());
+    l.format("mobile", "mobile-first-sync-key", Some(&args))
+        .into_owned()
+}
+
+/// The failed first sync without the desktop's "main window".
+fn phone_failed_text(l: &i18n::Localizer, workspace: &str) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("workspace", workspace.to_string());
+    l.format("mobile", "mobile-first-sync-failed", Some(&args))
+        .into_owned()
 }
 
 fn step_kind(k: fs::SyncStepKind) -> SyncStepKind {

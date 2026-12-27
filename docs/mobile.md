@@ -199,6 +199,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   reading `a11y_name`, with one action per tappable run (the core's `action_label`). The avatar and code
   text scale with Dynamic Type, and the avatar column is dropped at accessibility
   sizes.
+- While there is nothing to show, the screen draws still placeholder rows (`SkeletonRows`, with `mobile-loading-history`), never a spinner; loading an older page keeps a spinner. The navigation bar shows the name (a "#" or lock for a channel) over `header.subtitle`. The composer field floats on glass over a fade, and its send button appears once there is text.
 - `RunText` turns `TextRun`s into an `AttributedString` (bold, italic, code,
   strike, underline, muted, mention colours). There is no scheme list in Swift:
   every run with a target links to `x-parla-run:<index>` (its place in the
@@ -274,10 +275,10 @@ The shared core of thread replies (the screens are "Thread screen (iOS)" and
   connection stopped is dropped). `TapAction::OpenThread` stays as is: apps
   call `open_thread` with its `reply`.
 - `Session.thread(ThreadRequest { conversation, root, now, tz })` returns
-  `ThreadView { root, top, items, scroll_to, title, refresh_at, live }`. The
+  `ThreadView { root, top, items, scroll_to, title, refresh_at, live, heading, subtitle }`. The
   root row and the replies come from the timeline's own row builder, with its
   day dividers and the same `MessageRow`/`TimelineItem` records. `title` is
-  "Thread in #general" (`mobile-thread-title`). `top` is `Loading` until the
+  "Thread in #general" (`mobile-thread-title`); `heading` ("Thread") and `subtitle` ("#general") are the same in two lines, for a navigation bar. `top` is `Loading` until the
   first page lands, `Failed` (draw the retry button calling
   `Session.retry_thread`) when it failed, else `None`. `refresh_at` and `live`
   read as in `TimelineView`.
@@ -333,7 +334,7 @@ with its own `open_thread`.
   composer can push the newest reply up; reading pauses until the person scrolls.
 - `leave` (route popped, session ended) sends the one `close_thread`; a thread
   that never opened sends none.
-- The screen: title from `ThreadView.title`, the root row, a rule, the top edge
+- The screen: `heading` over `subtitle` in the navigation bar, the root row (without its thread summary), a rule carrying that summary ("3 replies"), the top edge
   (`Loading` with its text, `Failed` with the core's retry button calling
   `retry_thread`, id `mobile-thread-retry`), the replies as the timeline's
   `ItemView`, the bottom marker, and the composer (`ComposerRequest.thread`).
@@ -999,7 +1000,7 @@ encrypted store and the sidebar snapshot come later.
     `LoadOlder` and `LoadingOlder` (`Session.load_older`) and `Intro { title,
     line }` (the heading and the line under it: the channel's "start of
     #name", or the name and line of a direct message, group or self
-    conversation; the avatar and buttons are the app's). A
+    conversation; the avatar and buttons are the app's). An empty channel is an `Intro` too; other empty conversations are `Empty`. `TimelineView.header` is `ConversationHeader { kind, subtitle }` (the member count, or a person's presence; empty when unknown), `None` before the conversation is known. A
     `MessageRow` carries `ts`, `author`, `author_id`, `initials`, `time_text`,
     `grouped` (draw it without a header), `notice`, `broadcast`, `ephemeral`,
     `ephemeral_text` (the muted line under a private reply), `broadcast_context`
@@ -1428,8 +1429,7 @@ for screenshots.
 The sidebar screen is `SessionModel` over the generated `SessionProtocol`. Which
 workspace opens: after a sign-in or the picker's `on_done`, the one just added
 (`CandidateView.key`, matched against `Workspaces.list()`, the first of them
-that is Ready); at launch, the first Ready entry, and only when the user has not
-already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
+that is Ready); at launch, the one `Workspaces.launch_key()` names (as on Android; an expired one offers "Sign in again"), and only when the user has not already navigated (`path.isEmpty`). `Workspaces.open` reads account files, so
 the model runs it in `Task.detached` and binds the `SessionRelay` listener
 afterwards (a `ready` that comes first is kept: binding pulls). The relay hops
 every callback to the main actor (weak model, dropped after `end()`). Phase is

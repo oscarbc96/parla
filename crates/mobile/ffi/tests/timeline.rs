@@ -10,10 +10,9 @@ use domain::{
     ProviderEvent, Reaction,
 };
 use parla_ffi::{
-    SidebarKind,
     BroadcastContext, ChangeKind, FirstSyncView, RunBlockKind, RunTarget, Session, SessionFailure,
-    SessionListener, SessionProviders, TimelineItemKind, TimelineRequest, TimelineView,
-    TopEdgeView, Workspaces, timeline_affected,
+    SessionListener, SessionProviders, SidebarKind, TimelineItemKind, TimelineRequest,
+    TimelineView, TopEdgeView, Workspaces, timeline_affected,
 };
 use settings::WorkspaceKey;
 
