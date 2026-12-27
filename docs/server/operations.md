@@ -66,6 +66,26 @@ answers can take a check past the 60 seconds when it is slow: with calls of 2
 seconds the 32 places serve about 64 sockets before the others give up and ask
 again 10 to 13 seconds later.
 
+Call media on the built-in relay is checked the same way, by the same check, so
+a device in a call without an event socket is covered too: when the session, the
+account or the membership ended, the media connection closes with `4003`,
+normally within 60 seconds, and nothing still queued for it is sent. Media
+packets never wait for a check. A device with both connections is asked for once:
+the media connection checks itself only when no event socket of the same device
+has found the access open in the interval. Two things differ from event sockets:
+
+- Call media does not end because an access token expired, so a long call goes
+  on. The check then goes by the session: it stands while its device is signed
+  in and can still get a new token. With a custom `TokenValidator` whose
+  sessions are not in the server's store, a revocation made after the token
+  expired cannot be seen that way; the deactivated account, the ended membership
+  and a revoked device still end the call.
+- During an outage of the store or the validator the call goes on without a time
+  limit. The checks go on too, and close the connections whose access ended
+  within about 20 seconds after it.
+
+Guests who joined with a call link have no account and are not checked.
+
 ## Data directory layout
 
 ```text
@@ -269,6 +289,49 @@ both back ends and move an organisation between them.
 The server runs as one process per organisation; two processes on one
 database, and two SQLite instances on one file, are not supported. A process
 still drains with close code `4010` (see Shutdown).
+
+### PostgreSQL time limits
+
+A database that stops answering, for example behind a network that drops packets
+without closing connections, fails the calls that wait for it instead of holding
+them for ever. A call that times out is a server error, never a refusal or an
+ended session (a token the database cannot look up gets `503`, not `401`); a write whose commit got no answer is reported as failed, never
+as saved (the database may still have committed it, as after any lost
+connection). The connection is closed and the next call opens a new one.
+
+| Limit | Default | What it covers | Set your own in `storage.postgres_url` |
+|---|---|---|---|
+| connect | 10 s per host | the TCP connection, TLS and sign in | `connect_timeout` (seconds) |
+| statement (server) | 2 min | a slow or blocked statement, including the wait for the write lock | `options=-c%20statement_timeout%3D300000` (milliseconds) |
+| answer (server's statement limit plus as much again, at most 30 s) | 2 min 30 s | a silent database or pooler, which the server limit cannot see | follows `statement_timeout` |
+| idle in transaction | 2 min | a session the server still holds for a client that is gone, with its locks | `options=-c%20idle_in_transaction_session_timeout%3D300000` |
+| TCP user timeout | 30 s | data the other host never acknowledged (not on every system, not on Unix sockets) | `tcp_user_timeout` (milliseconds) |
+| TCP keepalive | 30 s idle, every 10 s, 3 probes | a dead host while nothing is being sent | `keepalives_idle`, `keepalives_interval`, `keepalives_retries` |
+
+The server applies the two statement limits with `SET` after it connects. A
+value you set in the connection string, or on the role or the database
+(`ALTER ROLE ... SET`), is kept, and so is a non-zero one from the server's
+configuration file. `statement_timeout = 0` in the connection string, role or
+database removes both the server limit and the answer limit. `0` for
+`connect_timeout` or `tcp_user_timeout` does not turn that limit off: it counts
+as unset and the default applies, so write a large value instead.
+
+Migrations (`serve` without `--no-migrate`, and `parla-server migrate`) have no
+statement, answer or idle limit: they may wait for another server that is
+migrating, and may build tables and indexes over much data. The connect and TCP
+limits still apply.
+
+An export reads, and an import writes, in one transaction, and copies files
+between its statements. Those two transactions have no idle-in-transaction
+limit, and their connection is closed afterwards; the statement, answer and TCP
+limits still apply to each call.
+
+Every other statement fits well within two minutes: retention and workspace
+deletion remove rows in batches and search indexes are maintained as rows are
+written. An import holds the write lock until it ends, so other writes that wait
+for it longer than `statement_timeout` fail. If a long import or a very large
+organisation makes that happen, raise `statement_timeout`. `pg_dump` and other tools
+of your own are not affected. SQLite has none of these settings.
 
 ## Link previews
 
@@ -1145,6 +1208,53 @@ than letting the attempt through, so guesses are never unlimited. A failed
 password sign-in costs the same number of database writes whether or not the
 account exists, so its timing says nothing about it.
 
+### What the throttle counts
+
+| Counter | Free failures | What counts |
+|---|---|---|
+| Account | 5 | wrong passwords, emailed codes and second factors of that account |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms, and every request for an emailed code or a password reset |
+| Requests for mail, per mail address | 5 | requests for an emailed code, and requests for a password reset (counted apart) |
+| Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
+| Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
+
+Every failure after the free ones locks the counter for 2 seconds, then 4, 8 and
+so on up to 15 minutes. A counter without a failure for 30 minutes starts again
+at zero.
+
+- An attempt counts while it is being checked, so attempts sent at the same time
+  cannot pass the limit. When a sign-in or a token refresh succeeds, its own
+  count is taken back: many people behind one address do not lock each other out
+  by signing in. The failures already counted for the address stay, and a
+  success does not make them last longer.
+- A successful sign-in clears the counter of its own account only.
+- Asking for an emailed code or a password reset is counted as a failure of the
+  address and of the mail address, because nobody has proved anything yet. The
+  right code, or a finished reset, takes back the one failure its own request
+  left on the address, wherever it is entered; it takes back nothing else and
+  ends no lock-out. Requests that are never answered stay counted like every
+  other failure, until 30 minutes pass without one. So people who sign in with
+  emailed codes do not lock each other out, and the limit on asking for mail is
+  the same as without this. The server keeps what to take back for 4,096
+  requests of an organisation at most; past that a request simply stays counted.
+- What ends without a sign-in and without a wrong guess counts until two minutes
+  pass at that address without another attempt that did not succeed: starting a
+  sign-in on another site (taken back when the browser returns and is signed
+  in), the first step of the sign-up form, a sign-up form that is refused
+  although its emailed code is right (the handle is taken, for example), an
+  account made without an emailed code, an invite or setup form that is refused,
+  opening an invite link that is valid or has ended (for the invite counter
+  only), and revoking a token that was revoked before. Attempts that succeed do
+  not make this longer. Where the server cannot tell, it counts for longer, never
+  for less: while attempts at an address overlap without a gap, or while more
+  than 4,096 attempts of an organisation were answered out of order in the last
+  two minutes.
+- `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
+  browser sent from another site, before anything is counted. The check reads
+  the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and
+  command line clients send neither and are not affected. A reverse proxy must
+  pass both headers on, and `server.public_url` must be the address people use.
+
 ## Languages of pages and mail
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
@@ -1566,7 +1676,10 @@ They hold the network address, which is personal data, as
 - When a valid code is refused later on, `token_exchange.failed` names the
   account that let the app in, with `invalid_scope` when the app asked for more
   than was granted, `account_refused` when that account may not let it in (any
-  more), or `server_error`.
+  more), or `server_error`. An app's code ends when the person who approved it
+  is deactivated or leaves the workspace, and stays ended when they come back:
+  the app gets the answer for an invalid code, the record says `account_refused`
+  with their account, and no bot, grant or token is made.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1576,8 +1689,9 @@ They hold the network address, which is personal data, as
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Callbacks with an `invalid_state` have a throttle of
-  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  and password reset too. Callbacks with an `invalid_state` and invite links
+  have throttles of their own and `sign_in.throttled` records of their own.
+  Counts are kept for
   as many addresses as the throttle keeps rows; the rest share one record
   without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with

@@ -1216,7 +1216,9 @@ encrypted store and the sidebar snapshot come later.
   can enable the feature the same way for its debug build.
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
-  the desktop. `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
+  the desktop, except that the phone has no store step and words its own `body`:
+  it keeps messages in memory only (restore both when the persistent store lands).
+  `phase` is `Syncing`, `Failed` or `Ready` (an app assigns it, it
   derives nothing from `done` and `failed_text`), and each of `steps` is
   `{ kind, label, detail, state, state_text }` where `state_text` is "Waiting",
   "In progress" or "Done" in the current language. Failure text comes from

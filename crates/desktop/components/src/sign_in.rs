@@ -71,6 +71,8 @@ pub struct SignInScreen {
     running: Option<Task<()>>,
     /// The rest of the sign-in that waits at `Step::ConfirmHost`.
     proceed: Option<Proceed>,
+    /// The option of the latest run, to reopen its form.
+    ran: Option<String>,
     picker: Option<Subscription>,
     /// Refreshed workspaces reported during the current run.
     reported_refresh: Vec<WorkspaceKey>,
@@ -110,6 +112,7 @@ impl SignInScreen {
             error: None,
             running: None,
             proceed: None,
+            ran: None,
             picker: None,
             reported_refresh: Vec::new(),
             reauth: None,
@@ -469,6 +472,7 @@ impl SignInScreen {
         };
         let task = cx.spawn(async move |_, _| work.await);
         self.step = Step::Waiting;
+        self.ran = Some(option);
         self.running = Some(self.drive(task, rx, cx, |this, r, cx| this.finished(r, cx)));
         cx.notify();
     }
@@ -502,7 +506,10 @@ impl SignInScreen {
 
     fn finished(&mut self, result: Result<SignInResult, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
-        if result.is_ok() {
+        if result
+            .as_ref()
+            .is_ok_and(|r| !matches!(r, SignInResult::ConfirmHost(_)))
+        {
             // Typed values can hold tokens or cookies; keep them only while a retry may need them.
             self.inputs.clear();
         }
@@ -598,6 +605,27 @@ impl SignInScreen {
         cx.notify();
     }
 
+    /// Goes from [`Step::ConfirmHost`] back to the form it came from, with what
+    /// was typed still in it. `false` at any other step, or when no form led
+    /// there.
+    pub fn back_to_form(&mut self, cx: &mut Context<Self>) -> bool {
+        if !matches!(self.step, Step::ConfirmHost { .. }) || !self.reported_refresh.is_empty() {
+            return false;
+        }
+        let Some(option) = self
+            .ran
+            .clone()
+            .filter(|id| self.option(id).is_some_and(|o| !o.fields.is_empty()))
+        else {
+            return false;
+        };
+        self.proceed = None;
+        self.step = Step::Form(option);
+        self.refocus = true;
+        cx.notify();
+        true
+    }
+
     fn fail(&mut self, message: SignInText) {
         self.step = Step::Options;
         self.error = Some(message);
@@ -628,8 +656,12 @@ impl SignInScreen {
     }
 
     /// Abandons a running sign-in (drops its task, which closes any window).
-    /// Any refreshed workspaces already reported are restarted.
+    /// Any refreshed workspaces already reported are restarted. At the other
+    /// host's step it only goes back to the form (see [`Self::back_to_form`]).
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.back_to_form(cx) {
+            return;
+        }
         // Its focused button goes away: the keyboard stays on the screen.
         self.refocus |= matches!(self.step, Step::ConfirmHost { .. });
         let reported = self.take_reported_refresh(cx);
@@ -675,7 +707,7 @@ impl SignInScreen {
                     window.focus_next(cx);
                 }
             }
-            "enter" if self.active_field().is_some() => return self.submit(window, cx),
+            "enter" if self.active_field().is_some() => self.submit(window, cx),
             "escape" if self.active_field().is_some() => {
                 self.step = Step::Options;
                 window.focus(&self.focus, cx);

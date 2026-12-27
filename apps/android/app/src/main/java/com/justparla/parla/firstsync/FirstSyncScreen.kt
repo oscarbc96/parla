@@ -70,7 +70,6 @@ internal fun FirstSyncScreen(
     ) {
         state.view?.let { SyncBody(it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
-        Text(text = strings("mobile-first-sync-note"), color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
         // Home opens this workspace and its setup starts again there; others still
         // waiting are set up when they are opened. After a failure with a button of
         // its own, this one is not the filled one.

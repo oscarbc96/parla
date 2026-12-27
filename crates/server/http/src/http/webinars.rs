@@ -80,26 +80,25 @@ fn key(org: &str, ws: &str) -> WsKey {
     }
 }
 
+/// Whether an admitted guest may share a screen (`call_guest_screen`). No,
+/// when the setting cannot be read.
+pub async fn guest_screen(st: &AppState, org: &crate::http::extract::Org, ws: &str) -> bool {
+    let ws = ws.to_owned();
+    st.read(org, move |s| {
+        sql(s).call_guest_policy(&ws).map(|p| p.screen)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 /// The effects of a role change outside the store: the person is told on
-/// every socket, and their media sessions get the new rights at once.
+/// every socket, and their media sessions get the rights of the role the
+/// store holds now, which a later change may have set already.
 pub async fn announce_role(st: &AppState, org: &crate::http::extract::Org, change: &RoleChange) {
-    let screen = if change.user.starts_with("guest:") {
-        let ws = change.workspace.clone();
-        st.read(org, move |s| {
-            sql(s).call_guest_policy(&ws).map(|p| p.screen)
-        })
-        .await
-        .unwrap_or(true)
-    } else {
-        true
-    };
     if let Some(relay) = st.features.relay() {
-        relay.set_rights(
-            &org.org_id,
-            &change.call,
-            &change.user,
-            rights(&change.role, screen),
-        );
+        relay
+            .settle_rights(&org.org_id, &change.call, &change.user)
+            .await;
     }
     if let Some(guest) = change.user.strip_prefix("guest:") {
         st.guests.send(
@@ -232,16 +231,24 @@ pub async fn put_role(
     auth.require_write()?;
     workspace_role(&st, &auth, &w).await?;
     let (actor, lim) = (auth.user().to_owned(), limits(&st));
-    let change = st
-        .commit(&auth.org, move |s| {
-            sql(s).set_call_role(&w, &actor, &id, &user, &req.role, lim)
-        })
-        .await?
-        .value;
-    if let Some(c) = change {
-        announce_role(&st, &auth.org, &c).await;
+    // In a task of its own: a client that hangs up drops this handler, and a
+    // committed change must still reach the media sessions.
+    let done = tokio::spawn(async move {
+        let change = st
+            .commit(&auth.org, move |s| {
+                sql(s).set_call_role(&w, &actor, &id, &user, &req.role, lim)
+            })
+            .await?
+            .value;
+        if let Some(c) = change {
+            announce_role(&st, &auth.org, &c).await;
+        }
+        Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+    });
+    match done.await {
+        Ok(r) => r,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
     }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

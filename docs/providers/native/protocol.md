@@ -538,6 +538,9 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   `invalid_grant` (bad, spent, expired or mismatched code or refresh token,
   wrong verifier) and `unsupported_grant_type`. Too many failures from one
   address answer `429 rate_limited` with `Retry-After`.
+  A request that a browser sends from another site is `403 invalid_request`,
+  here and on the revocation endpoint. Clients that send neither
+  `Sec-Fetch-Site` nor `Origin` are not affected.
 - **Tokens.** Access tokens are opaque and live one hour; refresh tokens
   are opaque and rotate on every use. Presenting a refresh token that was
   already rotated revokes the device (the whole family) and closes its
@@ -554,7 +557,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
 - **Throttling.** Failed sign-ins are slowed per account and per address
   with exponential backoff, answering `429` and `Retry-After`. An unknown
   account is indistinguishable from a wrong password in body, status and
-  timing.
+  timing. An attempt that succeeds does not count against its address and
+  does not clear the failures counted there.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
   without the client having to send anything. The server also checks each open
@@ -566,7 +570,8 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   database lasts, at most until its token expires, and closes within about 20
   seconds after it. A server with a slow token validator of its own can take
   longer than the 60 seconds. A socket that waits for a check gets no events meanwhile,
-  for 5 seconds at most. This check does not count as use of the session. When
+  for 5 seconds at most. Call media is checked the same way
+  (§9.5.1). This check does not count as use of the session. When
   the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
@@ -2181,7 +2186,13 @@ No media is stored.
   conversation, the end of the call, deactivation of the account and the end
   of the session or token the media was opened with close the media sessions
   at once, with `4023` (left, removed or ended) or `4003` (account or
-  session ended). The relay does not enforce the `muted` flag: mute is a
+  session ended). The server also checks the access behind each open media
+  connection again, normally within 60 seconds, and closes it with `4003` when
+  the session, the account or the membership has ended, so a revocation made
+  elsewhere ends the media of a device without an event socket too. While the
+  check cannot be answered (a storage failure) the call goes on; the connection
+  closes within about 20 seconds after it. An access token that only expired
+  does not end a call. Guests from a link are not part of this check. The relay does not enforce the `muted` flag: mute is a
   request the clients honour.
 - **Reactions stay on the event socket.** The wire format of `videocall-types`
   7.0.0 has no reaction or emoji packet (the packet types are media, key

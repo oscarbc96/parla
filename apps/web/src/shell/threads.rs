@@ -93,11 +93,16 @@ impl Shell {
         let clock = settings::Settings::default().messages.clock;
         let session = self.session.clone();
         let r = root.clone();
+        let caps_files = self.session.read(cx).state().caps.files;
         let draft = self.session.read(cx).thread_draft(&root).cloned();
         let panel = cx.new(|cx| {
             let mut p = ThreadPanel::new(session, r, clock, cx);
             // A browser tab has no second window to pop it out to.
             p.set_can_pop_out(false);
+            // Thumbnails show as they come, as in the web timeline.
+            if caps_files {
+                p.set_inline_images(settings::InlineImages::Always, cx);
+            }
             p
         });
         let sub = cx.subscribe_in(

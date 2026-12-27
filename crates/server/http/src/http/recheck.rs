@@ -1,5 +1,6 @@
-//! The check of an open event socket (protocol 5.7, "Sockets"): whether its
-//! token and its person would still be let in.
+//! The check of an open event socket and of call media (protocol 5.7,
+//! "Sockets", and 9.5.1): whether the token and the person would still be let
+//! in.
 //!
 //! A revocation closes the sockets it ends at once, but only those of the
 //! process that took it, and not one that was still being opened. So every
@@ -18,6 +19,12 @@
 //! validator that hangs: a read that was started is waited for and never
 //! repeated, and only so many are started at once ([`Places`]).
 //!
+//! Call media ([`call_media`]) is checked the same way, with two differences.
+//! It leaves the check to the event socket of the same device while there is
+//! one ([`Together::stands`]), and it outlives its access token: the session
+//! counts ([`Subject::signed_in`]), because nothing makes a client in a call
+//! ask for a new token.
+//!
 //! [`TokenValidator`]: parla_server_ext::TokenValidator
 
 use std::collections::HashMap;
@@ -30,6 +37,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
+use super::extract::Authed;
 use crate::auth::validator::{store_failed, without_recording};
 use crate::state::AppState;
 use crate::store::{SocketSession, Storage, StoreError, blocking, sql};
@@ -66,6 +74,36 @@ pub struct Subject {
     pub hash: String,
     /// The shared read that did not answer this socket in time.
     pub unread: Unread,
+    /// For call media; `None` for an event socket.
+    pub call: Option<InCall>,
+}
+
+/// What the check of call media needs besides.
+pub struct InCall {
+    /// When the token of the join ends by itself.
+    expires_us: Option<u64>,
+    stood: Stood,
+}
+
+/// When the access of a device was last seen to stand.
+type Stood = Arc<Mutex<Instant>>;
+
+/// Whose access it is. The answer of one connection counts for another only
+/// when all of it is the same.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Holder {
+    org: String,
+    ws: String,
+    user: String,
+    device: String,
+    /// The hash of the token when the validator may tell the tokens of one
+    /// session apart, else empty.
+    token: String,
+}
+
+fn seen(stood: &Stood, at: Instant) {
+    let mut stood = stood.lock().unwrap_or_else(PoisonError::into_inner);
+    *stood = at.max(*stood);
 }
 
 pub type Unread = Mutex<Option<oneshot::Receiver<bool>>>;
@@ -124,9 +162,35 @@ pub(crate) struct Together {
     gathering: Mutex<HashMap<String, Vec<Waiting>>>,
     reads: Places,
     alone: Places,
+    /// The devices with call media here. An entry goes with the last of it.
+    in_call: Mutex<HashMap<Holder, Weak<Mutex<Instant>>>>,
 }
 
 impl Together {
+    /// Call media of `who`, let in at `at`.
+    fn joined(&self, who: Holder, at: Instant) -> Stood {
+        let mut all = self.in_call.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(stood) = all.get(&who).and_then(Weak::upgrade) {
+            seen(&stood, at);
+            return stood;
+        }
+        all.retain(|_, stood| stood.strong_count() > 0);
+        let stood = Arc::new(Mutex::new(at));
+        all.insert(who, Arc::downgrade(&stood));
+        stood
+    }
+
+    /// An event socket found at `at` that the access of `who` stands: call
+    /// media of the same device need not ask for that interval.
+    fn stands(&self, who: impl FnOnce() -> Option<Holder>, at: Instant) {
+        let all = self.in_call.lock().unwrap_or_else(PoisonError::into_inner);
+        if !all.is_empty()
+            && let Some(stood) = who().and_then(|w| all.get(&w)?.upgrade())
+        {
+            seen(&stood, at);
+        }
+    }
+
     /// Whether the store calls the session plainly open. `false` also when it
     /// gave no answer within [`SHARED_LIMIT`]; the socket then takes part in
     /// no other read until that one, kept in `unread`, is over.
@@ -253,11 +317,15 @@ impl Checks {
     /// Waits for the running check: the code to close the socket with when
     /// access ended. Dropping the wait does not drop the check.
     pub async fn answer(&mut self) -> Option<u16> {
-        let (_, check) = self.running.as_mut()?;
+        let (began, check) = self.running.as_mut()?;
+        let began = *began;
         let access = check.await;
         self.running = None;
         match access {
-            Access::Open => None,
+            Access::Open => {
+                self.subject.stands(began);
+                None
+            }
             Access::Ended(code, whose) => {
                 self.subject.end(code, whose);
                 Some(code)
@@ -274,6 +342,12 @@ impl Checks {
         loop {
             if !self.running() {
                 sleep_until(self.when.at()).await;
+                if let Some(call) = &self.subject.call {
+                    let stood = *call.stood.lock().unwrap_or_else(PoisonError::into_inner);
+                    if self.when.put_off(stood) {
+                        continue;
+                    }
+                }
                 self.start();
             }
             if let Some(code) = self.answer().await {
@@ -314,8 +388,31 @@ impl Schedule {
         }
     }
 
+    /// For call media let in at `joined`. It goes a tick longer than an event
+    /// socket, so the socket of the same device has asked by then.
+    fn in_call(every: Duration, joined: Instant) -> Self {
+        let tick = every / 20;
+        let every = every + tick;
+        Self {
+            every,
+            tick,
+            at: on_tick(joined + every, tick),
+        }
+    }
+
     fn at(&self) -> Instant {
         self.at
+    }
+
+    /// Plans the check from when access was last seen to stand; whether that
+    /// is still ahead.
+    fn put_off(&mut self, stood: Instant) -> bool {
+        let at = on_tick(stood + self.every, self.tick);
+        let ahead = at > Instant::now();
+        if ahead {
+            self.at = at;
+        }
+        ahead
     }
 
     fn is_due(&self) -> bool {
@@ -341,7 +438,76 @@ fn on_tick(at: Instant, tick: Duration) -> Instant {
     at - Duration::from_nanos(u64::try_from(past).unwrap_or(0))
 }
 
+/// Checks the access of someone let into a call now, who holds `bearer` in
+/// workspace `ws`: done, with the close code, once it has ended. It does
+/// nothing before the media connection waits for it.
+pub fn call_media(
+    st: &Arc<AppState>,
+    auth: &Authed,
+    ws: &str,
+    bearer: &str,
+) -> BoxFuture<'static, u16> {
+    let joined = Instant::now();
+    // The relay is part of the state and holds this until the ticket is
+    // spent, so this must not hold the state before.
+    let st = Arc::downgrade(st);
+    let (org, p) = (auth.org.clone(), auth.principal.clone());
+    let (ws, bearer) = (ws.to_owned(), bearer.to_owned());
+    Box::pin(async move {
+        let Some(st) = st.upgrade() else {
+            return std::future::pending().await;
+        };
+        let every = st.config.events_recheck;
+        let mut subject = Subject {
+            st: st.clone(),
+            org,
+            ws,
+            user: p.user_id,
+            device: p.device_id,
+            hash: crate::auth::tokens::sha256_hex(&bearer),
+            bearer,
+            unread: Default::default(),
+            call: None,
+        };
+        let stood = match subject.holder() {
+            Some(who) => st.rechecks.joined(who, joined),
+            None => Arc::new(Mutex::new(joined)),
+        };
+        subject.call = Some(InCall {
+            expires_us: p.expires_us,
+            stood,
+        });
+        let when = Schedule::in_call(every, joined);
+        Checks::new(Arc::new(subject), when).ended().await
+    })
+}
+
 impl Subject {
+    /// `None` without a device: then nothing says which connections belong
+    /// together.
+    fn holder(&self) -> Option<Holder> {
+        let by_session = self.st.tokens.trusts_store_sessions();
+        (!self.device.is_empty()).then(|| Holder {
+            org: self.org.org_id.clone(),
+            ws: self.ws.clone(),
+            user: self.user.clone(),
+            device: self.device.clone(),
+            token: if by_session {
+                String::new()
+            } else {
+                self.hash.clone()
+            },
+        })
+    }
+
+    /// A check that began at `began` found access open.
+    fn stands(&self, began: Instant) {
+        match &self.call {
+            Some(call) => seen(&call.stood, began),
+            None => self.st.rechecks.stands(|| self.holder(), began),
+        }
+    }
+
     async fn access(self: &Arc<Self>) -> Access {
         if self.plainly_open().await {
             return Access::Open;
@@ -389,7 +555,11 @@ impl Subject {
     }
 
     async fn ask(&self) -> Access {
-        let token = match self.validate().await {
+        let first = self.validate().await;
+        if self.only_expired(&first) {
+            return self.signed_in().await;
+        }
+        let token = match first {
             // A refresh replaces the access token, and the session goes on: so
             // does its socket. Anything else is asked twice, because a custom
             // validator may also say `Invalid` when something of its own fails.
@@ -429,6 +599,39 @@ impl Subject {
             Ok(_) => Ok(Err(AuthError::Revoked)),
             Err(_) if store_failed() => Err(NoAnswer),
             Err(e) => Ok(Err(e)),
+        }
+    }
+
+    /// Whether the validator refused the token of call media only because of
+    /// its age. Past its time a token may also be unknown: a refresh or the
+    /// clean-up took it.
+    fn only_expired(&self, found: &Result<Result<(), AuthError>, NoAnswer>) -> bool {
+        match (&self.call, found) {
+            (Some(_), Ok(Err(AuthError::Expired))) => true,
+            (Some(call), Ok(Err(AuthError::Invalid))) => {
+                call.expires_us.is_some_and(|e| e <= self.st.clock.now_us())
+            }
+            _ => false,
+        }
+    }
+
+    /// The access of call media whose token expired: the session it came from.
+    /// A session the store does not know (a custom validator's) counts as
+    /// standing, as nobody can say more; the account is still looked at.
+    async fn signed_in(&self) -> Access {
+        let ours = self.st.tokens.trusts_store_sessions();
+        let (d, u) = (self.device.clone(), self.user.clone());
+        let found = blocking(&self.org.storage, move |s| {
+            let s = sql(s);
+            let stands = s.device_signed_in(&d, &u)?
+                || (!ours && s.get_device(&d)?.is_none_or(|d| !d.revoked));
+            Ok::<_, StoreError>(stands)
+        })
+        .await;
+        match found {
+            Ok(true) => self.person().await,
+            Ok(false) => Access::Ended(CLOSE_TOKEN_REVOKED, Whose::Socket),
+            Err(_) => Access::Unknown,
         }
     }
 
@@ -559,6 +762,56 @@ mod tests {
         let unread = Unread::default();
         together.open("org", &storage, session(), &unread).await;
         assert!(unread.lock().unwrap().is_none(), "the read did not answer");
+    }
+
+    /// The event socket of a device asks first, and the media still ends
+    /// within the minute.
+    #[test]
+    fn call_media_leaves_the_check_to_the_event_socket() {
+        let every = crate::config::Config::new("http://x", ".").events_recheck;
+        for late in 0..60 {
+            let now = Instant::now() + Duration::from_millis(late * 97);
+            let media = Schedule::in_call(every, now);
+            for socket in 0..4 {
+                let socket = Schedule::new(every, now, socket);
+                assert!(socket.at() + socket.tick <= media.at());
+            }
+            let cut = LIMIT + Duration::from_secs(1);
+            assert!(media.at() + cut <= now + Duration::from_secs(60));
+        }
+        let long_ago = Instant::now() - every * 2;
+        let mut media = Schedule::in_call(every, long_ago);
+        assert!(!media.put_off(long_ago));
+        assert!(media.is_due());
+        assert!(media.put_off(Instant::now() - every / 2));
+        assert!(!media.is_due());
+    }
+
+    #[test]
+    fn an_answer_counts_only_for_the_same_holder_and_nothing_stays_behind() {
+        let together = Together::default();
+        let who = |device: &str, token: &str| Holder {
+            org: "o".into(),
+            ws: "w".into(),
+            user: "u".into(),
+            device: device.into(),
+            token: token.into(),
+        };
+        let start = Instant::now();
+        let later = start + Duration::from_secs(5);
+        let mine = together.joined(who("d", "t"), start);
+        let other = together.joined(who("e", "t"), start);
+        together.stands(|| Some(who("d", "another")), later);
+        assert_eq!(*mine.lock().unwrap(), start);
+        together.stands(|| Some(who("d", "t")), later);
+        assert_eq!(*mine.lock().unwrap(), later);
+        assert_eq!(*other.lock().unwrap(), start);
+        // An older answer takes nothing back.
+        together.stands(|| Some(who("d", "t")), start);
+        assert_eq!(*mine.lock().unwrap(), later);
+        drop((mine, other));
+        let _last = together.joined(who("f", "t"), start);
+        assert_eq!(together.in_call.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

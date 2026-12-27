@@ -35,12 +35,15 @@
 //! This repository is single node: the bus is in process and PostgreSQL is a
 //! storage option, not a way to run several servers.
 
+pub(crate) mod client;
 mod config;
 pub mod doctor;
 
 pub use config::{PostgresConfig, StorageBackend, StorageConfig};
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+
+use client::{Client, PgError};
 
 use super::db::pg::{Handle, PgConn, StmtCache, to_sqlite_error};
 use super::error::{Result, StoreError};
@@ -65,7 +68,7 @@ pub fn off_runtime<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 pub(crate) const WRITE_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('parla:write', 0))";
 
-fn pg(e: postgres::Error) -> StoreError {
+fn pg(e: PgError) -> StoreError {
     StoreError::from(to_sqlite_error(e))
 }
 
@@ -85,8 +88,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A bounded set of connections: at most `max` are open, a caller waits
-/// (blocked, not polling) when all are in use, a broken connection is
-/// dropped and replaced on demand.
+/// (blocked, not polling) when all are in use, a broken connection (closed, or
+/// given up on after a timeout) is dropped and replaced on demand.
 struct Pool {
     cfg: PostgresConfig,
     state: Mutex<PoolState>,
@@ -100,24 +103,37 @@ struct PoolState {
 
 /// A connection and the statements prepared on it.
 pub(crate) struct PgClient {
-    client: postgres::Client,
+    client: Client,
     cache: StmtCache,
 }
 
 pub(crate) struct Lease<'a> {
     pool: &'a Pool,
     client: Option<PgClient>,
+    /// Close the connection instead of pooling it.
+    discard: bool,
 }
 
 impl Lease<'_> {
-    pub(crate) fn parts(&mut self) -> (&mut postgres::Client, &mut StmtCache) {
+    /// Lifts the idle-in-transaction limit, for a transaction that does other
+    /// I/O between its statements. The connection is closed afterwards, so the
+    /// setting never reaches another caller.
+    pub(crate) fn lift_idle_limit(&mut self) -> Result<()> {
+        self.discard = true;
+        let (client, _) = self.parts();
+        client
+            .batch_execute("SET idle_in_transaction_session_timeout = 0")
+            .map_err(pg)
+    }
+
+    pub(crate) fn parts(&mut self) -> (&mut Client, &mut StmtCache) {
         let c = self.client.as_mut().expect("held until drop");
         (&mut c.client, &mut c.cache)
     }
 }
 
 impl std::ops::Deref for Lease<'_> {
-    type Target = postgres::Client;
+    type Target = Client;
     fn deref(&self) -> &Self::Target {
         &self.client.as_ref().expect("held until drop").client
     }
@@ -131,13 +147,16 @@ impl std::ops::DerefMut for Lease<'_> {
 
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
+        let mut client = self.client.take();
         let mut st = lock(&self.pool.state);
-        match self.client.take() {
-            Some(c) if !c.client.is_closed() => st.idle.push(c),
-            _ => st.open -= 1,
+        match client.take_if(|c| !self.discard && !c.client.is_closed()) {
+            Some(c) => st.idle.push(c),
+            None => st.open -= 1,
         }
         drop(st);
         self.pool.freed.notify_one();
+        // Closing talks to the server: not under the lock.
+        drop(client);
     }
 }
 
@@ -164,18 +183,20 @@ impl Pool {
                 return Ok(Lease {
                     pool: self,
                     client: Some(c),
+                    discard: false,
                 });
             }
             if st.open < self.cfg.pool {
                 st.open += 1;
                 drop(st);
-                return match self.cfg.connect() {
+                return match self.cfg.client() {
                     Ok(c) => Ok(Lease {
                         pool: self,
                         client: Some(PgClient {
                             client: c,
                             cache: StmtCache::default(),
                         }),
+                        discard: false,
                     }),
                     Err(e) => {
                         lock(&self.state).open -= 1;
@@ -201,7 +222,14 @@ impl PgPool {
         let pool = Pool::new(cfg.clone());
         let schema = {
             let mut c = pool.get()?;
-            migrate(&mut c, migrate_now)?
+            if migrate_now {
+                c.unlimit().map_err(pg)?;
+            }
+            let schema = migrate(&mut c, migrate_now);
+            if migrate_now {
+                c.discard();
+            }
+            schema?
         };
         Ok((Self { pool }, schema))
     }
@@ -216,14 +244,27 @@ impl PgPool {
         now: u64,
         f: impl FnOnce(&super::db::Connection) -> Result<T>,
     ) -> Result<T> {
+        Self::read_on(self.pool.get()?, now, f)
+    }
+
+    /// [`Self::read`] without the idle limit (see [`Lease::lift_idle_limit`]).
+    pub(crate) fn read_across_io<T>(
+        &self,
+        now: u64,
+        f: impl FnOnce(&super::db::Connection) -> Result<T>,
+    ) -> Result<T> {
         let mut lease = self.pool.get()?;
+        lease.lift_idle_limit()?;
+        Self::read_on(lease, now, f)
+    }
+
+    fn read_on<T>(
+        mut lease: Lease<'_>,
+        now: u64,
+        f: impl FnOnce(&super::db::Connection) -> Result<T>,
+    ) -> Result<T> {
         let (client, cache) = lease.parts();
-        let t = client
-            .build_transaction()
-            .isolation_level(postgres::IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .map_err(pg)?;
+        let t = client.snapshot().map_err(pg)?;
         let conn = PgConn::new(Handle::Tx(t), cache, now);
         let v = f(&conn)?;
         if let Some(t) = conn.into_tx() {
@@ -258,7 +299,7 @@ impl Drop for PgPool {
     }
 }
 
-fn migrate(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
+fn migrate(c: &mut Client, migrate: bool) -> Result<SchemaInfo> {
     debug_assert_eq!(latest_pg_version(), latest_version());
     // The schema is migrated under a session lock, so a second starter that
     // runs at the same moment waits here and then finds nothing to do.
@@ -269,7 +310,7 @@ fn migrate(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
     r
 }
 
-fn migrate_locked(c: &mut postgres::Client, migrate: bool) -> Result<SchemaInfo> {
+fn migrate_locked(c: &mut Client, migrate: bool) -> Result<SchemaInfo> {
     c.batch_execute(
         "CREATE TABLE IF NOT EXISTS schema_meta (
            id BIGINT PRIMARY KEY CHECK (id = 1), version BIGINT NOT NULL, min_binary BIGINT NOT NULL);

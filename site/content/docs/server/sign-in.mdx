@@ -19,6 +19,15 @@ state is kept in the database, so a restart does not reset a lock-out. If it
 cannot be written (a full disk, a read-only database), sign-in answers `503`
 rather than letting the attempt through.
 
+A completed sign-in does not count against an address, so many people can sign
+in from one office. Asking for an emailed code or a password reset counts as a
+failure until the code is entered or the reset is finished; if that never
+happens, it stays counted until 30 minutes pass without a failure. Pressing the
+button of a sign-in on another site counts until you come back signed in, or
+until two minutes pass without another unsuccessful attempt from that address. A
+success does not clear the other attempts counted there, and does not make them
+count for longer.
+
 Recovering an account from the command line, with the server stopped:
 
 ```sh

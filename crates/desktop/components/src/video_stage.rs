@@ -9,6 +9,7 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -1106,5 +1107,49 @@ impl VideoPicture {
                 .into_any_element(),
         };
         div().size_full().overflow_hidden().child(picture)
+    }
+}
+
+/// The newest picture of a live video, with whether a paint has used it. Only
+/// a painted image has an atlas texture to drop. A window that is covered or
+/// minimised never paints while frames keep coming, so a view that kept every
+/// replaced image for the next paint would grow without limit.
+pub struct LivePicture {
+    picture: VideoPicture,
+    painted: Cell<bool>,
+}
+
+impl From<VideoPicture> for LivePicture {
+    fn from(picture: VideoPicture) -> Self {
+        Self {
+            picture,
+            painted: Cell::new(false),
+        }
+    }
+}
+
+impl LivePicture {
+    pub fn picture(&self) -> &VideoPicture {
+        &self.picture
+    }
+
+    /// Whether a paint has used it.
+    pub fn painted(&self) -> bool {
+        self.painted.get()
+    }
+
+    /// The picture for a paint: from now on it may have an atlas texture.
+    pub fn paint(&self) -> VideoPicture {
+        self.painted.set(true);
+        self.picture.clone()
+    }
+
+    /// The image to drop from the atlas; `None`, freeing it here, when no
+    /// paint has used it.
+    pub fn retire(self) -> Option<Arc<RenderImage>> {
+        self.painted
+            .get()
+            .then_some(self.picture)
+            .and_then(VideoPicture::into_image)
     }
 }
