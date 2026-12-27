@@ -1385,7 +1385,8 @@ owner).
 - `devices` counts the signed-in devices that ended, not browser sessions or
   tokens.
 - `account.created` has the `method` the person signs in with. By a method an
-  extension adds, it has no address; the `sign_in.completed` that follows does.
+  extension adds, neither it nor its `member.joined` has an address; the
+  `sign_in.completed` that follows does.
 - A passkey is never named: neither its id nor the name the person gave it.
 - A request that changed nothing gives none, such as signing out a device that
   was signed out already. A wrong current password or code gives none either;
