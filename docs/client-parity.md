@@ -86,7 +86,7 @@ to it.
 | Pins and bookmarks | done `C/pins_popover.rs`, `C/bookmarks_bar.rs` | missing: capability off `W/session.rs` | missing | missing |
 | Channel administration, join a channel | done `C/channel_admin.rs` | missing: no override of `must_join`, `join_conversation` | missing | missing |
 | Group direct messages, close a DM | done `D/session.rs` | partial: opens one-to-one only `W/session/direct.rs` | partial: reads existing only `F/sidebar.rs` | partial: reads existing only `F/sidebar.rs` |
-| Profile panel | done `C/profile_panel.rs` | missing: no `ProfileSource`; clicking a name or mention does nothing (browser) | done `I/Views/ProfileScreen.swift` | done `A/conversation/ProfileScreen.kt` |
+| Profile panel | done `C/profile_panel.rs` | missing: no `ProfileSource`; mentions are not links and clicking a name does nothing (browser) | done `I/Views/ProfileScreen.swift` | done `A/conversation/ProfileScreen.kt` |
 | Edit own profile and photo, set status | done `C/profile_editor.rs`, `C/status_dialog.rs` | missing | missing | missing |
 | Presence, typing indicator | done `D/session.rs` | done `W/session/presence.rs`, `W/session/typing.rs` | partial: presence only, no typing line `I/Theme/PresenceMark.swift` | partial: presence on profile and rows, no typing line `A/home/HomeScreen.kt` |
 | Channel links and user group mentions | done `C/group_panel.rs` | partial: channels open; group mentions are not links (no group panel) `W/session/timeline.rs` | partial: channels open, groups do not `F/taps.rs` | partial: channels open, groups do not `F/taps.rs` |

@@ -18,6 +18,11 @@ impl TimelineSource for WebSession {
         });
     }
 
+    /// The browser app has no profile screen yet.
+    fn opens_profiles(&self) -> bool {
+        false
+    }
+
     /// The browser app has no user group screen yet.
     fn opens_user_groups(&self) -> bool {
         false

@@ -704,7 +704,7 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
                 ranges.push(s.range.clone());
                 targets.push(Target::Conversation(c.clone()));
             }
-            Some(Role::Mention { user: Some(u), .. }) => {
+            Some(Role::Mention { user: Some(u), .. }) if cx.source.opens_profiles() => {
                 ranges.push(s.range.clone());
                 targets.push(Target::User(u.clone()));
             }
