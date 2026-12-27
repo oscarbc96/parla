@@ -1041,15 +1041,16 @@ async fn the_configured_setup_token_claims_no_other_organisation(backend: Backen
 /// setup page can answer in between: it shows as soon as the token is stored.
 async fn the_setup_page_can_answer_before_the_token_is_printed(backend: Backend) {
     let w = World::start(backend, false, None).await;
-    let (stored, held) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let (console, at, gate) = (w.console.clone(), stored.clone(), held.clone());
+    let stored = Arc::new(Notify::new());
+    // Held until `hold` is dropped, by a failing test too.
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    let (console, at, held) = (w.console.clone(), stored.clone(), Mutex::new(held));
     w.state.auth.set_console(move |l| {
         // The start-up task stops here, with the token stored.
         at.notify_one();
         tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(gate.notified());
+            let _ = held.lock().unwrap().recv();
         });
-        gate.notify_one(); // the next line passes
         console.send_modify(|v| v.push(l.to_owned()));
     });
     w.state.start_background();
@@ -1058,7 +1059,7 @@ async fn the_setup_page_can_answer_before_the_token_is_printed(backend: Backend)
     assert_eq!(p.status, 200, "{}", p.body);
     assert_eq!(*w.console.borrow(), Vec::<String>::new());
     // The printing goes on only once the test looks for the token.
-    let (token, ()) = tokio::join!(w.setup_token(&w.a), async { held.notify_one() });
+    let (token, ()) = tokio::join!(w.setup_token(&w.a), async move { drop(hold) });
     assert_eq!(w.a.snapshot().setup_token, Some(token));
 }
 
