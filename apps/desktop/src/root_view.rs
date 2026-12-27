@@ -6884,7 +6884,6 @@ impl RootView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = *cx.theme().colors();
         let Some(r) = &self.ready else {
             return col.into_any_element();
         };

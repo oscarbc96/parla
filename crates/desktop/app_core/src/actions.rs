@@ -42,12 +42,16 @@ actions!(
         ShowMiniWindow
     ]
 );
-actions!(
-    pane,
-    [
-        SplitRight, SplitDown, Close, FocusLeft, FocusRight, FocusUp, FocusDown
-    ]
-);
+/// The split window's actions, in their own module: `Close` alone would not say
+/// what it closes.
+pub mod pane {
+    gpui::actions!(
+        pane,
+        [
+            SplitRight, SplitDown, Close, FocusLeft, FocusRight, FocusUp, FocusDown
+        ]
+    );
+}
 actions!(store, [RebuildCache]);
 actions!(mcp, [RebuildAuditLog, OpenAuditLog]);
 actions!(ai, [Ask]);

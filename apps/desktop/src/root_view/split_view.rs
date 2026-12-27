@@ -8,14 +8,14 @@
 use components::SwitchItem;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, Focusable as _, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, relative,
 };
 use themes::ActiveTheme as _;
 use themes::metrics as m;
 
-use super::{Pane, RightPanel, RootView, replace_collection, thread_key};
+use super::{Pane, RightPanel, RootView, replace_collection};
 use crate::split::pane::{PaneContent, PaneView};
 use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
 
