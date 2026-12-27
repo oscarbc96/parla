@@ -176,7 +176,13 @@ impl<D: Clone + 'static> Roster<D> {
     }
 }
 
-/// An avatar as it arrives: `face` is the settled avatar of `size`, `ml` its
+/// Gives an avatar `size`, for faces that already draw what is in them.
+pub(crate) fn resize(face: gpui::Stateful<gpui::Div>, size: Pixels) -> gpui::Stateful<gpui::Div> {
+    face.size(size)
+}
+
+/// An avatar as it arrives: `face` is the settled avatar of `size`, which
+/// `sized` draws at a given size, `ml` its
 /// overlap with the one before it. A fading one is found by `fading` in tests.
 pub(crate) fn arrive(
     face: gpui::Stateful<gpui::Div>,
@@ -184,9 +190,10 @@ pub(crate) fn arrive(
     size: Pixels,
     ml: Pixels,
     fading: String,
+    sized: impl Fn(gpui::Stateful<gpui::Div>, Pixels) -> gpui::Stateful<gpui::Div> + 'static,
 ) -> AnyElement {
     match arrival {
-        None => face.ml(ml).into_any_element(),
+        None => sized(face, size).ml(ml).into_any_element(),
         // A fixed slot, so the pop moves nothing around it.
         Some((epoch, true)) => div()
             .flex()
@@ -197,7 +204,7 @@ pub(crate) fn arrive(
             .ml(ml)
             .child(
                 face.with_animation(("call-pop", epoch), motion::pop(), move |el, t| {
-                    el.size(size * (0.6 + 0.4 * t))
+                    sized(el, size * (0.6 + 0.4 * t))
                 }),
             )
             .into_any_element(),
@@ -205,11 +212,11 @@ pub(crate) fn arrive(
             .debug_selector(move || fading)
             .flex_none()
             .ml(ml)
-            .child(
-                face.with_animation(("call-fade-in", epoch), motion::enter(), |el, t| {
-                    el.opacity(t)
-                }),
-            )
+            .child(sized(face, size).with_animation(
+                ("call-fade-in", epoch),
+                motion::enter(),
+                |el, t| el.opacity(t),
+            ))
             .into_any_element(),
     }
 }

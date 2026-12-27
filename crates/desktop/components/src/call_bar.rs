@@ -25,7 +25,7 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::badge::initials;
 use crate::call_motion::{
-    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, quiet, slide_down,
+    IconFades, Marks, Roster, Toggle, arrive, crossfade, leave, quiet, resize, slide_down,
 };
 use crate::controls::{focus_style, on_activate};
 use crate::icon::{Icon, IconName};
@@ -1689,6 +1689,7 @@ impl Render for CallBar {
                     metrics::LAYOUT_AVATAR_SM,
                     overlap(i),
                     format!("call-bar-avatar-{i}-fading"),
+                    resize,
                 ));
             }
             for (j, (epoch, a)) in self.roster.gone.iter().enumerate() {
