@@ -5,7 +5,8 @@ use super::*;
 impl Shell {
     pub(super) fn focus_call_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((bar, _)) = &self.call_bar {
-            window.focus(bar.read(cx).focus_handle(), cx);
+            let handle = bar.read(cx).focus_handle().clone();
+            window.focus(&handle, cx);
         }
     }
 
