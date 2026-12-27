@@ -695,6 +695,30 @@ impl Relay {
         lock(&r).rights.get(user).copied()
     }
 
+    /// Brings the person's live sessions to the rights the signalling side
+    /// gives them now, and cuts them when it gives none. Every role change
+    /// calls this after its commit, and a session once it is open.
+    ///
+    /// Calls that overlap may write an older answer over a newer one, so a
+    /// call that wrote reads again, and ends only on an answer the sessions
+    /// already hold: the last to write is the one that checks it.
+    pub async fn settle_rights(&self, org: &str, room: &str, user: &str) {
+        while let Some(held) = self.live_rights(org, room, user) {
+            match self.current_rights(org, room, user, held).await {
+                None => {
+                    self.cut(org, room, user);
+                    break;
+                }
+                Some(now) if now == held => break,
+                Some(now) => {
+                    if !self.set_rights(org, room, user, now) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------ tickets
 
     /// Issues a ticket: opaque, random, single use, sixty seconds. One
@@ -1180,10 +1204,11 @@ impl Relay {
 
     // -------------------------------------------------- end of access
 
-    /// A role change in a webinar (P 9.5.5): the person's live sessions get
-    /// `rights` at once. Moving to the stage announces them to everyone;
-    /// moving to the audience frees their camera and screen slots and tells
-    /// everyone they left the stage. False when they have no session here.
+    /// The person's live sessions in a webinar (P 9.5.5) get `rights` at
+    /// once. A role change goes through [`settle_rights`](Self::settle_rights),
+    /// which keeps changes close together in order. Moving to the stage
+    /// announces them to everyone; moving to the audience frees their camera
+    /// and screen slots and tells everyone they left the stage. False when they have no session here.
     pub fn set_rights(&self, org: &str, room: &str, user: &str, rights: MediaRights) -> bool {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let Some(r) = read(&self.state).rooms.get(&key).cloned() else {

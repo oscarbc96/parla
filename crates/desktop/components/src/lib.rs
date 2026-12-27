@@ -71,6 +71,7 @@ pub mod month_picker;
 pub mod motion;
 pub use app_form::{AppFormDialog, AppFormEvent};
 pub mod message_actions;
+mod message_files;
 pub mod message_row;
 pub mod nav_stack;
 pub mod notify_menu;

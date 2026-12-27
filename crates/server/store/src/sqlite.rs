@@ -170,10 +170,28 @@ impl SqlStorage {
         &self,
         f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
     ) -> Result<Committed<T>> {
+        self.write_in(false, f)
+    }
+
+    /// [`Self::write`] for a transaction that does other I/O between its
+    /// statements (an import stores files): on PostgreSQL it has no
+    /// idle-in-transaction limit.
+    pub fn write_across_io<T: Send>(
+        &self,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
+    ) -> Result<Committed<T>> {
+        self.write_in(true, f)
+    }
+
+    fn write_in<T: Send>(
+        &self,
+        across_io: bool,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<T> + Send,
+    ) -> Result<Committed<T>> {
         let Backend::Sqlite { writer, .. } = &self.backend else {
             // Read here: the write runs on another thread.
             let source = super::actions::source();
-            return super::pg::off_runtime(|| self.write_pg(source, f));
+            return super::pg::off_runtime(|| self.write_pg(source, across_io, f));
         };
         let mut guard = lock(writer);
         let now = self.clock.now_us();
@@ -211,12 +229,16 @@ impl SqlStorage {
     fn write_pg<T>(
         &self,
         source: super::actions::RecordSource,
+        across_io: bool,
         f: impl FnOnce(&mut Tx<'_>) -> Result<T>,
     ) -> Result<Committed<T>> {
         let Backend::Postgres(pool) = &self.backend else {
             unreachable!("write_pg is for PostgreSQL");
         };
         let mut lease = pool.get()?;
+        if across_io {
+            lease.lift_idle_limit()?;
+        }
         let (client, cache) = lease.parts();
         let mut t = client
             .transaction()
@@ -272,11 +294,31 @@ impl SqlStorage {
 
     /// One consistent snapshot on a pooled reader.
     pub fn read<T: Send>(&self, f: impl FnOnce(&Db) -> Result<T> + Send) -> Result<T> {
+        self.read_in(false, f)
+    }
+
+    /// [`Self::read`] for a snapshot held across other I/O (an export copies
+    /// files): on PostgreSQL it has no idle-in-transaction limit.
+    pub fn read_across_io<T: Send>(&self, f: impl FnOnce(&Db) -> Result<T> + Send) -> Result<T> {
+        self.read_in(true, f)
+    }
+
+    fn read_in<T: Send>(
+        &self,
+        across_io: bool,
+        f: impl FnOnce(&Db) -> Result<T> + Send,
+    ) -> Result<T> {
         let (readers, next) = match &self.backend {
             Backend::Sqlite { readers, next, .. } => (readers, next),
             Backend::Postgres(pool) => {
                 let now = self.clock.now_us();
-                return super::pg::off_runtime(|| pool.read(now, f));
+                return super::pg::off_runtime(|| {
+                    if across_io {
+                        pool.read_across_io(now, f)
+                    } else {
+                        pool.read(now, f)
+                    }
+                });
             }
         };
         let n = readers.len();

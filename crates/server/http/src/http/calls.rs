@@ -709,13 +709,7 @@ async fn announce_reset(
     if reset.guests.is_empty() {
         return;
     }
-    let ws = w.to_owned();
-    let screen = st
-        .read(&auth.org, move |s| {
-            sql(s).call_guest_policy(&ws).map(|p| p.screen)
-        })
-        .await
-        .unwrap_or(true);
+    let screen = super::webinars::guest_screen(st, &auth.org, w).await;
     for guest in reset.guests {
         if let Some(frame) = super::call_guests::tickets(st, &auth.org, id, &guest, screen).await {
             st.guests

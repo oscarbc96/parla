@@ -108,25 +108,9 @@ pub async fn serve<W: Wire>(
     };
     // A removal or a role change that landed between the check above and the
     // session found nothing to cut or to change: ask again now that the
-    // session is there. From here a role change reaches the session itself,
-    // after its commit, so the loop ends on an answer that is still true: an
-    // older answer that overwrote a newer role is read again and corrected.
+    // session is there. From here a role change reaches the session itself.
     // No packet of the client is read before this is settled.
-    while let Some(held) = relay.live_rights(&data.org, &data.room, &data.user) {
-        match relay
-            .current_rights(&data.org, &data.room, &data.user, held)
-            .await
-        {
-            None => {
-                relay.cut(&data.org, &data.room, &data.user);
-                break;
-            }
-            Some(now) if now == held => break,
-            Some(now) => {
-                relay.set_rights(&data.org, &data.room, &data.user, now);
-            }
-        }
-    }
+    relay.settle_rights(&data.org, &data.room, &data.user).await;
     wire.admitted();
     let mut access = access.unwrap_or_else(|| Box::pin(std::future::pending()));
     let ended: Option<u16> = loop {
