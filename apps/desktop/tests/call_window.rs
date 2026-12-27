@@ -615,6 +615,44 @@ async fn a_call_shows_as_a_pill_and_pushes_nothing_down(cx: &mut TestAppContext)
     assert_eq!(layout(vcx), before);
 }
 
+/// The call's panel floats over the content, but not over a toast.
+#[gpui::test]
+async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let app = boot(cx, native_caps());
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    vcx.simulate_resize(gpui::size(
+        LAYOUT_WINDOW_MIN_WIDTH,
+        LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    draw(vcx);
+    let main = vcx.debug_bounds("call-pill-main").unwrap();
+    vcx.simulate_click(main.center(), gpui::Modifiers::none());
+    vcx.update(|_, cx| {
+        components::Toasts::push(
+            cx,
+            components::Toast::new(components::ToastKind::Error, "one").detail("two ".repeat(60)),
+        );
+    });
+    draw(vcx);
+    let panel = vcx.debug_bounds("call-pill-panel").expect("the panel");
+    let dismiss = vcx.debug_bounds("toast-dismiss-0").expect("the toast");
+    assert!(panel.contains(&dismiss.center()), "{panel:?} {dismiss:?}");
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("toast-0").is_none(),
+        "the panel took the click"
+    );
+}
+
 /// A narrow window's header has less room than its buttons and the pill want:
 /// Mute and Leave are the ones that stay whole.
 #[gpui::test]
@@ -968,7 +1006,7 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
         "aggregate-mark-read-0",
         "aggregate-open-channel-0",
     ];
-    let mut at = |width: i32, vcx: &mut VisualTestContext| {
+    let at = |width: i32, vcx: &mut VisualTestContext| {
         vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
         vcx.run_until_parked();
         draw(vcx);
