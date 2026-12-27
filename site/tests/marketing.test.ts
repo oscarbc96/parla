@@ -64,4 +64,15 @@ describe("marketing pages", () => {
       expect(html).toContain("releases?q=web-v");
     }
   });
+
+  // No Android or iOS pre-release exists (PAR-398). Drop this when one does.
+  test("downloads and update docs offer no mobile beta", async () => {
+    for (const { code, ui } of locales) {
+      for (const text of [ui.downloads.betaText, ui.downloads.betaOthersText])
+        expect(text).not.toMatch(/android|\bios\b/i);
+      const suffix = code === "en" ? "" : `.${code}`;
+      const doc = await read(`content/docs/(desktop)/updates${suffix}.mdx`);
+      expect(doc).not.toMatch(/\.apk|testflight|android-v|ios-v/i);
+    }
+  });
 });
