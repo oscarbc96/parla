@@ -1558,6 +1558,15 @@ administrative changes, the actor is the person, or the app when it was a bot.
 - No record holds a name, a secret, the address of a webhook or a subscription,
   an invite link, the email address of an invite or the end date of a guest.
 - A refused rotation of a bot token gives one record, `token.revoked`.
+- What ends with something else has no record of its own. `app.installed` stands
+  for the token an app gets, and for the older one it replaces. `bot.deleted`,
+  `app.uninstalled` and the record of a bot's owner who left, was removed or
+  was deactivated stand for the bot's tokens and subscriptions,
+  `app.deleted` for the app's installations and their bots,
+  `bot.scopes_narrowed` for a token left with no scope, `conversation.deleted`
+  for its webhooks and `workspace.deleted` for all that is in the workspace.
+- The server disables a subscription whose deliveries keep failing. That
+  `subscription.changed` has the actor `system` and no address.
 - A record has the caller's device or token id and their full source address,
   unless `actions.source_address` is off. A page opened without a token, such as
   an invite link, gives no device; housekeeping gives neither. The address is
@@ -1567,7 +1576,8 @@ administrative changes, the actor is the person, or the app when it was a bot.
   change: the record has `unknown` in its place.
 - An app made by an earlier server has a shorter id, `ic_` and 16 characters.
   Records name it as it is.
-- Not recorded yet: imports.
+- Not recorded yet: imports; the commands, shortcuts and link domains of a bot;
+  the email addresses of a channel; and workflows.
 
 ### Retention runs
 
@@ -1670,7 +1680,7 @@ They hold the network address, which is personal data, as
 | `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
 | `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
 | `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
-| `token.created` | A personal access token was made | `token` | |
+| `token.created` | A personal access token was made, or one of a bot ([above](#administrative-changes)) | `token` | `account`, for a bot |
 | `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
 | `token.expired` | It ran out | `token` | `account` |
 

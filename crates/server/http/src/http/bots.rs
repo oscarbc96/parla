@@ -64,7 +64,7 @@ pub async fn create(
     let u = auth.user().to_owned();
     let name = req.display_name.unwrap_or_else(|| req.handle.clone());
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_bot(
                 &w,
                 &u,
@@ -135,7 +135,7 @@ pub async fn patch(
         let keep = pat::normalize(keep).map_err(|m| ApiError::field("scopes", m))?;
         let (w2, u2, i2) = (w.clone(), u.clone(), id.clone());
         let r = st
-            .commit(&auth.org, move |s| {
+            .commit_by(&auth, move |s| {
                 sql(s).narrow_bot_scopes(&w2, &u2, admin, &i2, &keep)
             })
             .await?;
@@ -146,7 +146,7 @@ pub async fn patch(
         }
     }
     let r = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).patch_bot(
                 &w,
                 &u,
@@ -178,7 +178,7 @@ pub async fn delete(
         })
         .await?
     };
-    st.commit(&auth.org, move |s| sql(s).delete_bot(&w, &u, admin, &id2))
+    st.commit_by(&auth, move |s| sql(s).delete_bot(&w, &u, admin, &id2))
         .await?;
     for t in tokens {
         st.fanout
@@ -268,12 +268,13 @@ pub async fn token_create(
     let hash = sha256_hex(&token);
     let u = auth.user().to_owned();
     let row = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_bot_token(
                 &w, &u, admin, &id, &req.name, &shown, &hash, &scopes, expires,
             )
         })
-        .await?;
+        .await?
+        .value;
     let mut body = pat_json(&row);
     body["token"] = json!(token);
     Ok((StatusCode::CREATED, Json(body)))
@@ -307,7 +308,7 @@ pub async fn token_revoke(
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let t2 = tid.clone();
-    st.read(&auth.org, move |s| {
+    st.commit_by(&auth, move |s| {
         sql(s).revoke_bot_token(&w, &u, admin, &id, &t2)
     })
     .await?;
@@ -332,10 +333,11 @@ pub async fn token_rotate(
     let u = auth.user().to_owned();
     let t2 = tid.clone();
     let row = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).rotate_bot_token(&w, &u, admin, &id, &t2, &shown, &hash)
         })
-        .await?;
+        .await?
+        .value;
     st.fanout
         .close_device(&auth.org.org_id, &tid, protocol::CLOSE_TOKEN_REVOKED);
     let mut body = pat_json(&row);
@@ -428,7 +430,7 @@ pub async fn takeover(
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let r = st
-        .commit(&auth.org, move |s| sql(s).takeover_bot(&w, &u, &id))
+        .commit_by(&auth, move |s| sql(s).takeover_bot(&w, &u, &id))
         .await?;
     Ok(Json(r.value.json()))
 }

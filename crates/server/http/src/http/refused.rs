@@ -26,7 +26,8 @@ use super::extract::Caller;
 use crate::ops::log::Level;
 use crate::state::AppState;
 use crate::store::{
-    AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing, known, sql,
+    AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing, known, refused_digest,
+    sql,
 };
 
 /// How long to wait for the rest of a body the handler did not read.
@@ -129,10 +130,14 @@ enum Kind {
     /// A built-in command; only `rename` and `archive` record something.
     Command,
     NewInvite,
+    NewWebhook,
+    Approval,
     /// The action it records and the kind of the thing it makes.
     New(&'static str, &'static str),
     /// The same for what it does to a thing that is there.
     Thing(&'static str, &'static str),
+    /// The same for a change of its values, and their names in the body.
+    Patch(&'static str, &'static str, &'static [&'static str]),
 }
 
 impl Kind {
@@ -168,6 +173,7 @@ impl Kind {
     fn of_thing(method: &str, route: &str) -> Option<Self> {
         let path = match route {
             "/v1/admin/invites/{id}/resend" => "/admin/invites/{id}/resend",
+            "/v1/me/app-grants/{id}" => "/app-grants/{id}",
             "/v1/admin/workspaces" if method == "POST" => {
                 return Some(Self::New("workspace.created", "workspace"));
             }
@@ -193,6 +199,52 @@ impl Kind {
             ("POST", "/invite-requests/{id}/deny") => {
                 Self::Thing("invite_request.denied", "invite_request")
             }
+            ("POST", "/integrations/requests/{id}/approve") => {
+                Self::Thing("app_request.approved", "app_request")
+            }
+            ("POST", "/integrations/requests/{id}/deny") => {
+                Self::Thing("app_request.denied", "app_request")
+            }
+            ("POST", "/integrations/clients") => Self::New("app.created", "app"),
+            ("PATCH", "/integrations/clients/{id}") => {
+                Self::Patch("app.scopes_narrowed", "app", &["scopes"])
+            }
+            ("DELETE", "/integrations/clients/{id}") => Self::Thing("app.deleted", "app"),
+            ("POST", "/integrations/clients/{id}/rotate") => {
+                Self::Thing("app.secret_rotated", "app")
+            }
+            ("PUT", "/integrations/clients/{id}/approval") => Self::Approval,
+            ("DELETE", "/integrations/{id}") => Self::Thing("app.uninstalled", "installation"),
+            ("DELETE", "/app-grants/{id}") => Self::Thing("app.access_revoked", "grant"),
+            ("POST", "/bots") => Self::New("bot.created", "bot"),
+            ("PATCH", "/bots/{id}") => Self::Patch(
+                "bot.updated",
+                "bot",
+                &["display_name", "description", "avatar_file"],
+            ),
+            ("DELETE", "/bots/{id}") => Self::Thing("bot.deleted", "bot"),
+            ("POST", "/bots/{id}/takeover") => Self::Thing("bot.taken_over", "bot"),
+            ("POST", "/bots/{id}/tokens") => Self::New("token.created", "token"),
+            // The first of its two records: the old token goes.
+            ("POST", "/bots/{id}/tokens/{tid}/rotate") | ("DELETE", "/bots/{id}/tokens/{tid}") => {
+                Self::Thing("token.revoked", "token")
+            }
+            ("POST", "/webhooks") => Self::NewWebhook,
+            ("PATCH", "/webhooks/{id}") => Self::Patch("webhook.renamed", "webhook", &["name"]),
+            ("DELETE", "/webhooks/{id}") => Self::Thing("webhook.revoked", "webhook"),
+            ("POST", "/webhooks/{id}/rotate") => Self::Thing("webhook.secret_rotated", "webhook"),
+            ("POST", "/subscriptions") => Self::New("subscription.created", "subscription"),
+            ("PATCH", "/subscriptions/{id}") => Self::Patch(
+                "subscription.changed",
+                "subscription",
+                &["events", "url", "enabled"],
+            ),
+            ("DELETE", "/subscriptions/{id}") => {
+                Self::Thing("subscription.deleted", "subscription")
+            }
+            ("POST", "/subscriptions/{id}/rotate") => {
+                Self::Thing("subscription.secret_rotated", "subscription")
+            }
             _ => return None,
         })
     }
@@ -209,6 +261,9 @@ impl Kind {
                 | Self::Conversation
                 | Self::Command
                 | Self::NewInvite
+                | Self::NewWebhook
+                | Self::Approval
+                | Self::Patch(..)
         )
     }
 
@@ -227,8 +282,18 @@ impl Kind {
             ws: (!matches!(action, "workspace.created" | "workspace.restored"))
                 .then(|| param("w"))
                 .filter(|w| w != "unknown"),
-            id: Some(param(if kind == "workspace" { "w" } else { "id" })),
+            id: Some(param(match kind {
+                "token" => "tid",
+                "workspace" => "w",
+                _ => "id",
+            })),
+            of: (kind == "token").then(|| ("bot", param("id"))),
             word: None,
+            // Only a deleted workspace is restored.
+            asked: (action == "workspace.restored")
+                .then(|| ("deleted", refused_digest(&false.into())))
+                .into_iter()
+                .collect(),
         };
         let new = |action, kind, word| Thing {
             id: None,
@@ -312,8 +377,43 @@ impl Kind {
                 .map(AdminRequest::Thing)
                 .into_iter()
                 .collect(),
+            Self::NewWebhook => vec![AdminRequest::Thing(Thing {
+                of: text("conversation").map(|c| ("conversation", c)),
+                ..new("webhook.created", "webhook", None)
+            })],
             Self::New(action, kind) => vec![AdminRequest::Thing(new(action, kind, None))],
             Self::Thing(action, kind) => vec![AdminRequest::Thing(thing(action, kind))],
+            Self::Approval => body["approved"]
+                .as_bool()
+                .map(|approved| {
+                    let action = if approved {
+                        "app.approved"
+                    } else {
+                        "app.unapproved"
+                    };
+                    AdminRequest::Thing(Thing {
+                        asked: vec![("approved", refused_digest(&approved.into()))],
+                        ..thing(action, "app")
+                    })
+                })
+                .into_iter()
+                .collect(),
+            Self::Patch(_, "bot", _) if body["scopes"].is_array() => {
+                vec![AdminRequest::Thing(thing("bot.scopes_narrowed", "bot"))]
+            }
+            Self::Patch(action, kind, fields) => {
+                let asked: Vec<_> = fields
+                    .iter()
+                    .filter_map(|f| Some((*f, refused_digest(body.get(*f)?))))
+                    .collect();
+                if asked.is_empty() {
+                    return vec![];
+                }
+                vec![AdminRequest::Thing(Thing {
+                    asked,
+                    ..thing(action, kind)
+                })]
+            }
         }
     }
 }
