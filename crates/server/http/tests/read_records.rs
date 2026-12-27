@@ -17,7 +17,11 @@ use common::files_search::png;
 use common::http::{Client, TestServer};
 
 fn all(srv: &TestServer) -> Vec<ActionRecord> {
-    srv.storage().read_actions(None, 1000).unwrap().records
+    let mut records = srv.storage().read_actions(None, 1000).unwrap().records;
+    // The users a test server signs in join, which is recorded too
+    // (`admin_records` checks that).
+    records.retain(|r| r.action.action != "member.joined");
+    records
 }
 
 fn named(srv: &TestServer, name: &str) -> Vec<ActionRecord> {
