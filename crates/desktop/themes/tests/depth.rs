@@ -2,6 +2,7 @@
 //! dropped, and that a change of them alone counts as a change.
 
 use gpui::{App, TestAppContext};
+use serde_json::json;
 use settings::{Settings, ThemeMode};
 use themes::{ThemeRegistry, apply, init, load_user_themes, to_family_json, typography_generation};
 
@@ -34,21 +35,32 @@ fn load(cx: &mut App, style: &str) -> Settings {
 fn saved(cx: &mut App, style: &str) -> String {
     load(cx, style);
     let theme = ThemeRegistry::global(cx).get("Depth").unwrap();
-    to_family_json("Copy", "me", &theme, &[])
+    to_family_json(&theme, "Copy", &[])
 }
 
 #[gpui::test]
 fn a_saved_copy_keeps_the_shadow_and_ring_keys(cx: &mut TestAppContext) {
     let json = cx.update(|cx| saved(cx, SET));
-    for line in [
-        r#""shadow.sm": "none""#,
-        r##""shadow.md": {"blur":3.0,"color":"#11223344","spread":4.0,"x":1.0,"y":2.0}"##,
-        r##""shadow.lg": {"blur":0.0,"color":"#ff0000","spread":0.0,"x":0.0,"y":0.0}"##,
-        r#""shadow.2xl""#,
-        r#""ring.width": 4"#,
-        r#""ring.offset": 2"#,
+    let family: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let style = &family["themes"][0]["style"];
+    for (key, want) in [
+        ("shadow.sm", json!("none")),
+        (
+            "shadow.md",
+            json!({"color": "#11223344", "x": 1.0, "y": 2.0, "blur": 3.0, "spread": 4.0}),
+        ),
+        (
+            "shadow.lg",
+            json!({"color": "#ff0000", "x": 0.0, "y": 0.0, "blur": 0.0, "spread": 0.0}),
+        ),
+        (
+            "shadow.2xl",
+            json!({"color": "#000000", "x": 0.0, "y": 20.0, "blur": 40.0, "spread": -8.0}),
+        ),
+        ("ring.width", json!(4)),
+        ("ring.offset", json!(2)),
     ] {
-        assert!(json.contains(line), "{line} missing in {json}");
+        assert_eq!(style[key], want, "{key} in {json}");
     }
 }
 

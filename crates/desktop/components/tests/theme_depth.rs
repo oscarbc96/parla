@@ -39,10 +39,7 @@ fn a_panel_shadow_follows_the_theme(cx: &mut TestAppContext) {
     });
     let got = floating_shadow();
     assert_eq!(got.len(), 1);
-    assert_eq!(
-        got[0].color,
-        themes::parse_color("#ff0000").unwrap()
-    );
+    assert_eq!(got[0].color, themes::parse_color("#ff0000").unwrap());
     assert_eq!(
         (got[0].offset.y, got[0].blur_radius, got[0].spread_radius),
         (px(5.0), px(7.0), px(1.0))
