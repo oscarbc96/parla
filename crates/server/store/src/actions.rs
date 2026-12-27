@@ -16,6 +16,9 @@ use super::ops::{self, Tx, i, u};
 /// Most records in one page.
 const PAGE_MAX: u32 = 1000;
 
+/// Stands for an id a record may not or cannot name.
+pub(crate) const UNKNOWN: &str = "unknown";
+
 const COLUMNS: &str = "seq, id, time, workspace, action, actor_kind, actor_id, target_kind, \
                        target_id, source_ip, device_id, outcome, ids_json, \
                        counts_json";
@@ -98,7 +101,9 @@ impl Tx<'_> {
 impl Tx<'_> {
     /// Writes the record of an administrative change by `actor`, a user id.
     /// `target` is a kind and an id, `ids` further identifiers: names and
-    /// ids only, never a value someone typed.
+    /// ids only, never a value someone typed. An id in another form than the
+    /// server's (an import may keep one) never stops the change: see
+    /// [`only_ids`].
     pub(crate) fn record_admin(
         &mut self,
         name: &str,
@@ -108,7 +113,7 @@ impl Tx<'_> {
         ids: &[(&str, &str)],
     ) -> Result<()> {
         let actor = actor_of(self.conn, actor)?;
-        self.record(admin_action(name, actor, ws, target, ids))?;
+        self.record(only_ids(admin_action(name, actor, ws, target, ids)))?;
         Ok(())
     }
 
@@ -169,6 +174,30 @@ pub(crate) fn changed_settings<'a>(
         }
     }
     out
+}
+
+/// `id` when a record can hold it, or the word that stands for any other.
+pub fn id_or_unknown(id: &str) -> &str {
+    let probe = NewAction::new("id", Actor::System, "id", id);
+    if probe.validate().is_ok() {
+        id
+    } else {
+        UNKNOWN
+    }
+}
+
+/// Makes a record hold only ids it can: the target and the actor become
+/// `unknown`, and anything else in another form is left out.
+pub(crate) fn only_ids(mut a: NewAction) -> NewAction {
+    let fits = |id: &String| id_or_unknown(id) == id;
+    a.target.id = id_or_unknown(&a.target.id).to_owned();
+    if let Actor::User(id) | Actor::App(id) = &mut a.actor {
+        *id = id_or_unknown(id).to_owned();
+    }
+    a.workspace = a.workspace.filter(fits);
+    a.device = a.device.filter(fits);
+    a.ids.retain(|_, id| fits(id));
+    a
 }
 
 /// Who a user id is in a record: a bot is an app.

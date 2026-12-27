@@ -179,7 +179,8 @@ A load balancer that drains a process works with the server's close code
 `SIGTERM` and `SIGINT` start a drain: `/readyz` turns to `503` (so a load
 balancer stops sending traffic), the listener stops accepting, every event
 socket is closed with code `4010` ("going away", clients resume elsewhere),
-and in-flight requests get `server.drain_seconds` to finish. The exit status
+and in-flight requests, and the action records of requests just refused, get
+`server.drain_seconds` to finish. The exit status
 is 0 after a clean stop.
 
 ## Monitoring
@@ -1119,6 +1120,9 @@ administrative change listed below; an extension adds its own, under
   value. `icon_url` stands for the workspace picture. A request that repeats the
   current role or value, and a profile edit, give no record.
 - These records carry no source address and no device.
+- An id in another form than the server's (an import may keep one) never stops a
+  change: the target or the actor is then `unknown`, and any other such id is
+  left out.
 - Not recorded yet: imports, changes made with the command line (a person it adds
   to a workspace does give `member.joined`), deleting and restoring a workspace,
   signing a member out, a forced password reset and removing a second factor.
@@ -1134,14 +1138,20 @@ owner).
   unless `actions.source_address` is off. An IPv6 address is that of its /64
   network, as for the rate limits.
 - The target and the conversation are named only when they exist in a workspace
-  the caller is in. Otherwise the target id is `unknown`; a workspace the caller
-  is not in is left out too.
+  the caller is in, and their ids have the server's form. Otherwise the target
+  id is `unknown`; a workspace the caller is not in is left out too.
 - A refused settings request gives one record. It names the setting when it asked
-  to change one, and has the count `settings` when it asked for more.
+  to change one, and has the count `settings` when it asked for more. A request with more than 128
+  settings gives a record with neither.
 - Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
   would have changed nothing give none. Closing your own account and accepting an
   invite give none when they are refused.
-- The record is written in a transaction of its own. If that fails, the answer is
-  still the same `403` and the server logs a warning.
+- A refused request whose body never arrives in full, and a `403` because the
+  caller must set up a second factor first, give none.
+- The record is written after the answer, in a transaction of its own, so it can
+  appear a moment later. If that fails, the server logs a warning. At most four
+  are under way at once: a refusal over that gives no record, and one warning
+  says how many (`count`). A shutdown waits for those under way, within
+  `server.drain_seconds`.
 - The `write` rate limit bounds how many a caller can cause, and trimming removes
   them like any other record.

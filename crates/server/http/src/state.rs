@@ -44,6 +44,8 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
+    /// The records of refused administrative requests being written.
+    pub refused: crate::http::refused::Writes,
     started: std::sync::Once,
 }
 
@@ -328,6 +330,7 @@ impl AppState {
             guests: Arc::new(crate::guests::GuestHub::default()),
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
+            refused: Default::default(),
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());

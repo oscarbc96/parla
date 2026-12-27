@@ -3,7 +3,8 @@
 //!
 //! It sits around the few routes that write an administrative record and
 //! looks at the answer: only a `403` to a signed-in caller is of interest. The
-//! answer itself never changes.
+//! answer itself never changes and never waits for the record, which a task of
+//! its own writes.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,14 +20,71 @@ use axum::response::Response;
 use futures_util::StreamExt;
 use futures_util::stream::poll_fn;
 use serde_json::Value;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::extract::Caller;
 use crate::ops::log::Level;
 use crate::state::AppState;
-use crate::store::{AdminRequest, RefusedCaller, sql};
+use crate::store::{AdminRequest, AskedSettings, RefusedCaller, id_or_unknown, sql};
 
 /// How long to wait for the rest of a body the handler did not read.
 const BODY_WAIT: Duration = Duration::from_secs(5);
+
+/// Records under way at once, the one being written and those that wait for it;
+/// over it a record is dropped.
+const MAX_WRITES: u32 = 4;
+
+/// The records being written after their answer was sent.
+pub struct Writes {
+    slots: Arc<Semaphore>,
+    /// Held to write one: those that wait hold no connection of the store.
+    turn: tokio::sync::Mutex<()>,
+    /// Records dropped since the last warning. Slots are taken and given back
+    /// under this lock, so the write that ends last always sees the count.
+    dropped: Mutex<u64>,
+}
+
+impl Default for Writes {
+    fn default() -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(MAX_WRITES as usize)),
+            turn: Default::default(),
+            dropped: Mutex::new(0),
+        }
+    }
+}
+
+impl Writes {
+    /// A place for one more write, or `None` (and counted) when all are taken.
+    fn begin(&self) -> Option<OwnedSemaphorePermit> {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let slot = self.slots.clone().try_acquire_owned().ok();
+        if slot.is_none() {
+            *dropped += 1;
+        }
+        slot
+    }
+
+    /// Gives a place back and warns once of what was dropped meanwhile.
+    fn end(&self, slot: OwnedSemaphorePermit, log: &crate::ops::log::Logger) {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = std::mem::take(&mut *dropped);
+        if count > 0 {
+            log.log(
+                Level::Warn,
+                "refused administrative requests were not recorded, too many at once",
+                &[],
+                &[("count", count)],
+            );
+        }
+        drop(slot);
+    }
+
+    /// Waits until no write is under way.
+    pub async fn idle(&self) {
+        let _all = self.slots.acquire_many(MAX_WRITES).await;
+    }
+}
 
 /// Puts the layer around `routes`.
 pub fn recorded(state: &Arc<AppState>, routes: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
@@ -75,9 +133,12 @@ impl Kind {
         )
     }
 
-    /// What was asked for; nothing when the body does not say.
-    fn requests(self, param: impl Fn(&str) -> String, body: Value) -> Vec<AdminRequest> {
-        let text = |key: &str| body[key].as_str().map(str::to_owned);
+    /// What was asked for; nothing when the body does not say. It keeps ids,
+    /// role names, setting names and digests, nothing else the caller sent.
+    fn requests(self, param: impl Fn(&str) -> String, body: &Value) -> Vec<AdminRequest> {
+        let param = |key: &str| id_or_unknown(&param(key)).to_owned();
+        let text = |key: &str| body[key].as_str().map(|v| id_or_unknown(v).to_owned());
+        let asked = || AskedSettings::of(body);
         let (ws, user) = (param("w"), param("u"));
         match self {
             Self::Member => {
@@ -116,8 +177,8 @@ impl Kind {
                 user,
                 deactivated: matches!(self, Self::Deactivate),
             }],
-            Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, patch: body }],
-            Self::OrgSettings => vec![AdminRequest::OrgSettings { patch: body }],
+            Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, asked: asked() }],
+            Self::OrgSettings => vec![AdminRequest::OrgSettings { asked: asked() }],
         }
     }
 }
@@ -244,10 +305,13 @@ async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Res
         let found = params.iter().find(|(k, _)| k == key);
         found.map(|(_, v)| v.clone()).unwrap_or_default()
     };
-    let requests = kind.requests(param, body);
+    let requests = kind.requests(param, &body);
     if requests.is_empty() {
         return response;
     }
+    let Some(slot) = st.refused.begin() else {
+        return response;
+    };
     let who = RefusedCaller {
         user: principal.user_id,
         device: principal.device_id,
@@ -258,16 +322,21 @@ async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Res
             .parse()
             .ok(),
     };
-    let written = st
-        .commit(&org, move |s| sql(s).record_refused(&who, &requests))
-        .await;
-    if written.is_err() {
-        st.ops.log.log(
-            Level::Warn,
-            "a refused administrative request was not recorded",
-            &[],
-            &[],
-        );
-    }
+    tokio::spawn(async move {
+        let turn = st.refused.turn.lock().await;
+        let written = st
+            .commit(&org, move |s| sql(s).record_refused(&who, &requests))
+            .await;
+        drop(turn);
+        if written.is_err() {
+            st.ops.log.log(
+                Level::Warn,
+                "a refused administrative request was not recorded",
+                &[],
+                &[],
+            );
+        }
+        st.refused.end(slot, &st.ops.log);
+    });
     response
 }

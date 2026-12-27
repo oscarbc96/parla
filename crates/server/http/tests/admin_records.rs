@@ -1,7 +1,7 @@
 //! The records the server writes for administrative changes: roles, members,
 //! settings, and the same requests when they are refused.
 
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use parla_server_ext::{ActionCursor, ActionRecord, Actor, Outcome};
@@ -12,8 +12,8 @@ use test_support as common;
 use common::accounts::{PW, invite_token, labs_with_member, new_ws};
 use common::adm::{pat_client, uid};
 use common::auth::{clock, give_password, start, start_clocked};
-use common::convs_people::{T0, poll};
-use common::http::{Client, TestServer};
+use common::convs_people::{T0, WAIT, poll};
+use common::http::{Client, Resp, TestServer};
 use common::role_path;
 
 const SEC: u64 = 1_000_000;
@@ -65,6 +65,18 @@ impl<'a> Log<'a> {
             .unwrap();
         self.from = page.cursor;
         page.records
+    }
+
+    /// Checks that `r` refused its request and waits for its record, if any.
+    async fn refused(&self, r: Resp) {
+        r.expect(403);
+        self.settle().await;
+    }
+
+    /// Waits for the records written after their answer.
+    async fn settle(&self) {
+        let idle = tokio::time::timeout(WAIT, self.srv.state.refused.idle());
+        idle.await.expect("the records of refusals are written");
     }
 
     /// `action outcome actor -> kind:target @workspace key=value ..`, one
@@ -345,40 +357,50 @@ async fn a_request_refused_for_the_role_is_recorded_as_denied() {
     log.name(&conv.id, "plans");
     log.name(&srv.storage().get_org().unwrap().id, "org");
 
-    b.patch_member(&carol, &json!({ "role": "admin" }))
-        .await
-        .expect(403);
-    b.patch_member(&carol, &json!({ "deactivated": true }))
-        .await
-        .expect(403);
-    b.delete(&b.wpath(&member(&carol))).await.expect(403);
-    b.post_json(
-        &b.wpath("/admin/transfer-ownership"),
-        &json!({ "user_id": carol }),
+    log.refused(b.patch_member(&carol, &json!({ "role": "admin" })).await)
+        .await;
+    log.refused(
+        b.patch_member(&carol, &json!({ "deactivated": true }))
+            .await,
     )
-    .await
-    .expect(403);
-    b.patch_json(
-        &b.wpath(&role_path(&conv.id, &carol)),
-        &json!({ "role": "manager" }),
+    .await;
+    log.refused(b.delete(&b.wpath(&member(&carol))).await).await;
+    log.refused(
+        b.post_json(
+            &b.wpath("/admin/transfer-ownership"),
+            &json!({ "user_id": carol }),
+        )
+        .await,
     )
-    .await
-    .expect(403);
-    b.patch_settings(&json!({ "delete_own": false }))
-        .await
-        .expect(403);
-    b.patch_settings(&json!({ "delete_own": false, "name": "Mine", "edit_own": true }))
-        .await
-        .expect(403);
-    b.patch_json("/v1/admin/org", &json!({ "session_lifetime_hours": 12 }))
-        .await
-        .expect(403);
-    b.post_json(
-        &format!("/v1/admin/accounts/{alice}/deactivate"),
-        &json!({}),
+    .await;
+    log.refused(
+        b.patch_json(
+            &b.wpath(&role_path(&conv.id, &carol)),
+            &json!({ "role": "manager" }),
+        )
+        .await,
     )
-    .await
-    .expect(403);
+    .await;
+    log.refused(b.patch_settings(&json!({ "delete_own": false })).await)
+        .await;
+    log.refused(
+        b.patch_settings(&json!({ "delete_own": false, "name": "Mine", "edit_own": true }))
+            .await,
+    )
+    .await;
+    log.refused(
+        b.patch_json("/v1/admin/org", &json!({ "session_lifetime_hours": 12 }))
+            .await,
+    )
+    .await;
+    log.refused(
+        b.post_json(
+            &format!("/v1/admin/accounts/{alice}/deactivate"),
+            &json!({}),
+        )
+        .await,
+    )
+    .await;
     let records = log.records();
     let lines: Vec<_> = records.iter().map(|r| log.line(r)).collect();
     assert_eq!(
@@ -410,6 +432,7 @@ async fn a_token_without_the_scope_is_recorded_as_denied() {
         .patch_member(&bob, &json!({ "role": "admin" }))
         .await
         .expect(403);
+    log.settle().await;
     assert_eq!(
         log.lines(),
         ["member.role_changed denied alice -> member:bob @ws new_role=admin old_role=member"]
@@ -441,6 +464,85 @@ async fn a_refusal_is_answered_before_its_record_is_written() {
 }
 
 #[tokio::test]
+async fn a_refused_settings_request_names_the_picture_and_never_compares_too_many() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let b = srv.client("bob").await;
+    let mut log = Log::open(&srv, &a);
+    let icon = json!({ "icon_file": "f_other" });
+    log.refused(b.patch_settings(&icon).await).await;
+    let many: serde_json::Map<_, _> = (0..129).map(|i| (format!("s{i}"), json!(i))).collect();
+    log.refused(b.patch_settings(&many.into()).await).await;
+    assert_eq!(
+        log.lines(),
+        [
+            "workspace.setting_changed denied bob -> workspace:ws @ws setting=icon_url",
+            "workspace.setting_changed denied bob -> workspace:ws @ws",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn refusals_over_the_bound_are_dropped_with_one_warning() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let token = token.on(&a.ws);
+    let (bob, role) = (uid(&srv, "bob"), json!({ "role": "admin" }));
+    let mut log = Log::open(&srv, &a);
+    let warnings = Arc::new(Mutex::new(vec![]));
+    let sink = warnings.clone();
+    srv.state.ops.log.set_sink(move |line| {
+        if line.contains("not_recorded") {
+            sink.lock().unwrap().push(line.to_owned());
+        }
+    });
+    let writes = hold_writes(&srv);
+    for _ in 0..7 {
+        let answer = tokio::time::timeout(Duration::from_secs(5), token.patch_member(&bob, &role));
+        answer.await.expect("no wait for the store").expect(403);
+    }
+    drop(writes);
+    log.settle().await;
+    assert_eq!(log.lines().len(), 4);
+    let warned = warnings.lock().unwrap().clone();
+    assert!(
+        warned.len() == 1 && warned[0].contains("count=3"),
+        "{warned:?}"
+    );
+
+    // Room again.
+    log.refused(token.patch_member(&bob, &role).await).await;
+    assert_eq!(log.lines().len(), 1);
+}
+
+#[tokio::test]
+async fn a_shutdown_waits_for_the_records_of_refusals() {
+    let mut srv = start().await;
+    let a = srv.client("alice").await;
+    let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let token = token.on(&a.ws);
+    let bob = uid(&srv, "bob");
+    let from = Log::open(&srv, &a).from;
+    let writes = hold_writes(&srv);
+    let role = json!({ "role": "admin" });
+    token.patch_member(&bob, &role).await.expect(403);
+    let st = srv.state.clone();
+    let release = tokio::spawn(async move {
+        poll("the drain", || {
+            let draining = st.ops.is_draining();
+            async move { draining.then_some(()) }
+        })
+        .await;
+        drop(writes);
+    });
+    srv.stop().await;
+    release.await.unwrap();
+    let page = srv.storage().read_actions(Some(&from), 10).unwrap();
+    assert_eq!(page.records.len(), 1);
+}
+
+#[tokio::test]
 async fn a_denied_record_names_only_a_target_the_caller_shares_a_workspace_with() {
     let srv = start().await;
     let a = srv.client("alice").await;
@@ -453,7 +555,7 @@ async fn a_denied_record_names_only_a_target_the_caller_shares_a_workspace_with(
     let absent = format!("u_{}", "0".repeat(32));
     // Not an id, an id nobody has, and a person of another workspace.
     for who in ["someone%40example.org", "owner", &absent, &c.user_id] {
-        b.patch_member(who, &role).await.expect(403);
+        log.refused(b.patch_member(who, &role).await).await;
     }
     let unknown = "member.role_changed denied bob -> member:unknown @ws new_role=admin";
     assert_eq!(log.lines(), [unknown; 4]);
@@ -466,6 +568,7 @@ async fn a_denied_record_names_only_a_target_the_caller_shares_a_workspace_with(
         .patch_member(&c.user_id, &role)
         .await
         .expect(403);
+    log.settle().await;
     assert_eq!(
         log.lines(),
         ["member.role_changed denied bob -> member:unknown new_role=admin"]
@@ -501,12 +604,14 @@ async fn reads_bad_requests_and_requests_that_change_nothing_give_no_denied_reco
         Value::Null,
     ] {
         b.patch_member(&carol, &body).await;
+        log.settle().await;
     }
     for body in [json!({ "delete_own": true }), json!({ "no_such": 1 })] {
-        b.patch_settings(&body).await.expect(403);
+        log.refused(b.patch_settings(&body).await).await;
     }
     let raw = b.wpath(&member(&carol));
     b.send(reqwest::Method::PATCH, &raw, Some(b"{".to_vec()))
         .await;
+    log.settle().await;
     assert_eq!(log.lines(), Vec::<String>::new());
 }

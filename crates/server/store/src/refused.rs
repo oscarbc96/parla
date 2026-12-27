@@ -11,7 +11,9 @@ use std::net::IpAddr;
 use parla_server_ext::{NewAction, Outcome};
 use serde_json::Value;
 
-use super::actions::{actor_of, admin_action, changed_settings, settings_target};
+use super::actions::{
+    UNKNOWN, actor_of, admin_action, changed_settings, only_ids, settings_target,
+};
 use super::admin::{self, ROLES};
 use super::db::{Connection, OptionalExtension};
 use super::error::Result;
@@ -20,8 +22,9 @@ use super::people::user_workspaces;
 use super::sqlite::SqliteStorage;
 use super::types::Committed;
 
-/// The target of a record that may not say which one it was.
-const UNKNOWN: &str = "unknown";
+/// Most settings compared for one refused request, and the longest name.
+const MAX_SETTINGS: usize = 128;
+const MAX_NAME: usize = 64;
 
 /// Who made a refused request, and from where.
 pub struct RefusedCaller {
@@ -62,11 +65,56 @@ pub enum AdminRequest {
     },
     WorkspaceSettings {
         ws: String,
-        patch: Value,
+        asked: AskedSettings,
     },
     OrgSettings {
-        patch: Value,
+        asked: AskedSettings,
     },
+}
+
+/// The settings a refused request asked for: their names and a digest of each
+/// value, enough to tell which would have changed without keeping a value.
+pub struct AskedSettings {
+    digests: Value,
+    /// There were more than are ever compared.
+    too_many: bool,
+}
+
+impl AskedSettings {
+    pub fn of(patch: &Value) -> Self {
+        let count = |v: &Value| v.as_object().map_or(0, |o| o.len());
+        let too_many = count(patch) + count(&patch["permissions"]) > MAX_SETTINGS;
+        let digests = if too_many {
+            Value::Null
+        } else {
+            digests(patch)
+        };
+        Self { digests, too_many }
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.too_many && self.digests.as_object().is_none_or(|d| d.is_empty())
+    }
+}
+
+/// `settings` with a digest for each value, the permissions one by one.
+fn digests(settings: &Value) -> Value {
+    let Some(settings) = settings.as_object() else {
+        return Value::Null;
+    };
+    settings
+        .iter()
+        .filter(|(name, _)| name.len() <= MAX_NAME)
+        .map(|(name, value)| {
+            let digest = if name == "permissions" && value.is_object() {
+                digests(value)
+            } else {
+                Value::from(ops::hash_of(value))
+            };
+            (name.clone(), digest)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 impl SqliteStorage {
@@ -88,19 +136,6 @@ impl SqliteStorage {
             Ok(())
         })
     }
-}
-
-/// Drops what is not in the form of an id: a store of the operator's own may
-/// use another.
-fn only_ids(mut a: NewAction) -> NewAction {
-    if a.validate().is_err() {
-        a.device = None;
-    }
-    if a.validate().is_err() {
-        a.target.id = UNKNOWN.to_owned();
-        a.ids.remove("conversation");
-    }
-    a
 }
 
 /// The record `request` would have given, or `None` when it would have
@@ -234,53 +269,59 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
             }
             on_member("workspace.ownership_transferred", ws, user, &[])
         }
-        AdminRequest::WorkspaceSettings { ws, patch } => {
+        AdminRequest::WorkspaceSettings { ws, asked } => {
             if !inside(ws)? {
-                if patch.as_object().is_none_or(|p| p.is_empty()) {
+                if asked.is_empty() {
                     return Ok(None);
                 }
                 let (name, (kind, _)) = settings_target(Some(ws), "");
                 return action(name, None, (kind, UNKNOWN), &[]);
             }
-            let mut patch = patch.clone();
-            // The view shows the picture under another name.
-            if let Some(p) = patch.as_object_mut()
-                && let Some(file) = p.remove("icon_file")
+            let mut now = admin::settings(conn, ws, caller)?;
+            // A request names the picture, the view shows its address.
+            if let Some(n) = now.as_object_mut()
+                && let Some(icon) = n.remove("icon_url")
             {
-                p.insert("icon_url".into(), file);
+                n.insert("icon_file".into(), icon);
             }
             let (name, target) = settings_target(Some(ws), "");
-            let asked = action(name, Some(ws), target, &[])?;
-            Ok(with_settings(
-                asked,
-                &admin::settings(conn, ws, caller)?,
-                &patch,
-            ))
+            let record = action(name, Some(ws), target, &[])?;
+            Ok(with_settings(record, &now, asked))
         }
-        AdminRequest::OrgSettings { patch } => {
+        AdminRequest::OrgSettings { asked } => {
             let org = ops::org(conn)?.id;
             let (name, target) = settings_target(None, &org);
-            let asked = action(name, None, target, &[])?;
+            let record = action(name, None, target, &[])?;
             let mut now = admin::org_view(conn)?;
             // Shown there, but no setting: a request cannot change it.
             if let Some(n) = now.as_object_mut() {
                 n.remove("name");
             }
-            Ok(with_settings(asked, &now, patch))
+            Ok(with_settings(record, &now, asked))
         }
     }
 }
 
 /// One record for the whole request: it names the setting when there is one,
-/// and counts them otherwise.
-fn with_settings(asked: Option<NewAction>, now: &Value, patch: &Value) -> Option<NewAction> {
-    let mut a = asked?;
-    match changed_settings(now, patch).as_slice() {
+/// counts them when there are more, and says neither when there were too many
+/// to compare.
+fn with_settings(
+    record: Option<NewAction>,
+    now: &Value,
+    asked: &AskedSettings,
+) -> Option<NewAction> {
+    let mut a = record?;
+    if asked.too_many {
+        return Some(a);
+    }
+    match changed_settings(&digests(now), &asked.digests).as_slice() {
         [] => return None,
         [one] => {
             a.ids = one
                 .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                // The record of the change names the picture as the view does.
+                .map(|(k, v)| (*k, if *v == "icon_file" { "icon_url" } else { *v }))
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect();
         }
         many => {
