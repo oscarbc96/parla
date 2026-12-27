@@ -244,6 +244,7 @@ pub(crate) fn once<E: IntoElement + 'static>(
     let animation = if running {
         animation
     } else {
+        // design: allow not a length of motion, only the shortest animation there is
         Animation::new(Duration::from_nanos(1))
     };
     el.with_animation(
