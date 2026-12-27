@@ -317,7 +317,7 @@ pub(crate) fn also_send_label(
     let mut a = i18n::FluentArgs::new();
     a.set(
         "conversation",
-        crate::thread::conversation_name(state, &key.conversation),
+        crate::thread::conversation_name(state, &key.conversation, l),
     );
     Some(
         l.format("mobile", "mobile-thread-also-send", Some(&a))

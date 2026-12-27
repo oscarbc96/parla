@@ -13,7 +13,7 @@ use common::http::TestServer;
 use parla_server_ext::{BoxFuture, JobSchedule};
 use serde_json::json;
 use server_http::services::jobs::{JobClass, Probe};
-use server_http::store::sql;
+use server_http::store::{KindFilter, LEASE_US, sql};
 use tokio::sync::Notify;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -110,7 +110,7 @@ async fn a_running_job_renews_its_lease_and_is_not_claimed_twice() {
         .jobs
         .set_probe(hold("export", release.clone(), started.clone()));
     let st = srv.storage();
-    sql(&*st)
+    let export = sql(&*st)
         .enqueue_job("export", T0 - 1, &json!({"id": "x_none"}), None)
         .unwrap();
     srv.state.wake_timers();
@@ -124,16 +124,28 @@ async fn a_running_job_renews_its_lease_and_is_not_claimed_twice() {
             clk.set(target);
             srv.state.wake_timers();
             tokio::time::sleep(Duration::from_millis(25)).await;
-            // The lease must reach beyond the clock by most of a lease.
-            let due = sql(&*st).next_job_due().unwrap().unwrap();
-            if due > target + 30 * SEC {
+            // The export's lease (no other job's) starts again at the clock.
+            let lapses = sql(&*st)
+                .next_job_due_in(&KindFilter::In(&["export"]))
+                .unwrap();
+            if lapses == Some(target + LEASE_US) {
                 renewed = true;
                 break;
             }
         }
         assert!(renewed, "the lease was not renewed at step {step}");
+        // Another job falls due before the second worker looks, as the
+        // housekeeping jobs do when the server queues them late.
+        sql(&*st)
+            .enqueue_job("poll_close", target, &json!({"id": "p_none"}), None)
+            .unwrap();
+        // The second worker takes every job it can get: never the export.
+        let mut taken = vec![];
+        while let Some(job) = sql(&*st).lease_job("other", LEASE_US).unwrap() {
+            taken.push(job.id);
+        }
         assert!(
-            sql(&*st).lease_job("other", 60 * SEC).unwrap().is_none(),
+            !taken.contains(&export),
             "a second worker claimed the running job at step {step}"
         );
     }

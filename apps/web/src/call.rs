@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use domain::{ConversationId, RelayCallJoin};
+use domain::{CallRole, ConversationId, RelayCallJoin};
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Context, WeakEntity};
@@ -52,6 +52,10 @@ pub trait CallPort {
     fn leave(&self, conversation: &ConversationId);
     fn set_mic(&self, on: bool);
     fn set_camera(&self, on: bool);
+    /// The server gave this person another role in the webinar: an attendee
+    /// stops sending at once; brought on stage, the microphone and camera are
+    /// allowed again and stay off until asked for.
+    fn set_role(&self, _role: CallRole) {}
     /// Where the app reserved room for the call's video, in window pixels
     /// (`None`: no room, show nothing). The page puts the video there.
     fn place_stage(&self, _rect: Option<StageRect>) {}
@@ -90,6 +94,9 @@ pub enum CallReport {
     /// The person's microphone or camera is not what the session thinks: the
     /// module turned one off itself (permission refused, device gone).
     Media { mic: bool, camera: bool },
+    /// This person's role in the webinar, as a new join of it says (a role
+    /// change the event socket missed).
+    Role(CallRole),
     /// The tiles on the stage changed (none: nothing to show).
     Video(Vec<VideoTile>),
     /// The in-page call cannot run here (the module did not load, or the

@@ -232,14 +232,14 @@ impl Render for SettingsPanel {
             div()
                 .id(SharedString::from(format!("{}-heading", text.id)))
                 .role(gpui::Role::Heading)
-                .text_size(metrics::FONT_SIZE_MD)
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_size(metrics::font_size_md())
+                .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
                 .child(say(text))
         };
         let help = |text: i18n::LocalizedText| {
             div()
-                .text_size(metrics::FONT_SIZE_XS)
+                .text_size(metrics::font_size_xs())
                 .text_color(subtle)
                 .child(say(text))
         };
@@ -631,7 +631,7 @@ impl Render for SettingsPanel {
             .flex()
             .items_start()
             .gap(metrics::SPACE_2)
-            .text_size(metrics::FONT_SIZE_XS)
+            .text_size(metrics::font_size_xs())
             .text_color(if denied {
                 parla_tokens(&theme).warning_text
             } else {

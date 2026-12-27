@@ -83,6 +83,9 @@ pub enum VideoError {
     /// The graphics card's codec failed (a driver or libva call), as opposed to the stream.
     #[error("gpu codec: {0}")]
     Gpu(String),
+    /// The system would not leave Parla's own windows out of the share.
+    #[error("the system did not hide Parla's own windows from the share")]
+    OwnWindows,
     /// The person dismissed the system's share dialog: not a failure.
     #[error("cancelled")]
     Cancelled,

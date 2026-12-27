@@ -341,9 +341,9 @@ async fn permalink_for_signed_in_workspace_jumps(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C1")))
         );
     });
@@ -373,9 +373,9 @@ async fn provider_scheme_link_opens_the_conversation(cx: &mut TestAppContext) {
         v.open_link_url("fakechat://channel?team=w1&id=C2".into(), window, cx);
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C2")))
         );
     });
@@ -454,12 +454,12 @@ async fn reply_permalink_opens_thread_at_reply(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C1")))
         );
-        let panel = v.thread_panel().expect("thread panel opened");
+        let panel = v.thread_panel(cx).expect("thread panel opened");
         panel.read_with(cx, |panel, _| {
             assert_eq!(
                 panel.root(),
@@ -501,12 +501,12 @@ async fn parla_thread_link_opens_thread(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C1")))
         );
-        let panel = v.thread_panel().expect("thread panel opened");
+        let panel = v.thread_panel(cx).expect("thread panel opened");
         panel.read_with(cx, |panel, _| {
             assert_eq!(
                 panel.root(),
@@ -546,9 +546,9 @@ async fn handle_open_url_delivers_to_window(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(shown.get(), "show callback should run");
     handle
-        .update(cx, |v, _, _| {
+        .update(cx, |v, _, cx| {
             assert_eq!(
-                v.shown_conversation(),
+                v.shown_conversation(cx),
                 Some(&ConversationId(Arc::from("C1")))
             );
         })
@@ -576,9 +576,9 @@ async fn handle_open_url_with_no_window_queues_link(cx: &mut TestAppContext) {
     assert!(shown.get(), "show callback should run");
     let _ = start.send(());
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C2"))),
             "queued link should open once session is ready"
         );
@@ -740,14 +740,14 @@ async fn timeline_link_handler_falls_back_to_browser(cx: &mut TestAppContext) {
     let registry = registry_for(p.clone());
     let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
     cx.run_until_parked();
-    let before = view.read_with(cx, |v, _| v.shown_conversation().cloned());
+    let before = view.read_with(cx, |v, cx| v.shown_conversation(cx).cloned());
     view.update_in(cx, |v, window, cx| {
         v.open_link_url("https://example.com/docs".into(), window, cx);
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.shown_conversation().cloned(), before);
-        assert!(v.thread_panel().is_none());
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.shown_conversation(cx).cloned(), before);
+        assert!(v.thread_panel(cx).is_none());
     });
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/docs"));
 }
@@ -780,27 +780,27 @@ async fn back_forward_after_permalink_jump(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C1")))
         );
     });
 
     view.update_in(cx, |v, window, cx| v.go_back(window, cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C2")))
         );
     });
 
     view.update_in(cx, |v, window, cx| v.go_forward(window, cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C1")))
         );
     });
@@ -832,9 +832,9 @@ async fn parla_conversation_link_received_before_session_ready_is_queued(cx: &mu
     });
     let _ = start.send(());
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
+    view.read_with(cx, |v, cx| {
         assert_eq!(
-            v.shown_conversation(),
+            v.shown_conversation(cx),
             Some(&ConversationId(Arc::from("C2"))),
             "queued link should open once session is ready"
         );
@@ -858,10 +858,10 @@ async fn parla_link_for_workspace_that_never_starts_is_dropped_after_start(
         );
     });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(v.shown_conversation().is_none());
+    view.read_with(cx, |v, cx| {
+        assert!(v.shown_conversation(cx).is_none());
         assert!(v.session().is_none(), "workspace never started");
-        assert!(v.thread_panel().is_none());
+        assert!(v.thread_panel(cx).is_none());
     });
 }
 
@@ -894,9 +894,9 @@ async fn queued_https_permalink_with_no_matching_workspace_opens_in_browser_afte
     );
     let _ = start.send(());
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(v.shown_conversation().is_none());
-        assert!(v.thread_panel().is_none());
+    view.read_with(cx, |v, cx| {
+        assert!(v.shown_conversation(cx).is_none());
+        assert!(v.thread_panel(cx).is_none());
     });
     assert_eq!(
         cx.opened_url().as_deref(),

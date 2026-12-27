@@ -37,6 +37,12 @@ concurrency:
 # Cargo settings come from .github/actions/setup (one source for the cache key).
 env:
   TURBO_TELEMETRY_DISABLED: "1"
+  # No job here packages the app, so none installs cargo-packager: it is a
+  # prebuilt fetched through cargo-binstall from QuickInstall, no job caches it,
+  # and a refused download turned jobs red that never use it. Disabling it also
+  # stops `mise run` and `mise exec` from installing it later.
+  # scripts/repo-config.test.ts checks this.
+  MISE_DISABLE_TOOLS: cargo:cargo-packager
 
 jobs:
   changes:

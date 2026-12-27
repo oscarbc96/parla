@@ -260,7 +260,8 @@ Regles de les converses.
   els missatges d'aquesta conversa (d'1 a 36500; `null` vol dir el valor per defecte de l'espai de treball). Requereix
   el permís `set_conversation_retention` ([§11](/ca/docs/protocol/administration/); `admins` per
   defecte, `403` amb `detail.policy` `set_conversation_retention`
-  en cas contrari, i a `policies.can`). `conversation_updated` porta el valor
+  en cas contrari, i a `policies.can`); un administrador amb un testimoni sense
+  l'àmbit `admin` hi compta com un membre. `conversation_updated` porta el valor
   a `policies.retention_days` de la conversa; la purga ([§9.4.1](/ca/docs/protocol/kept-lists/#kept-list-rules)) ja
   el respecta.
 - **Eliminació.** `DELETE /conversations/{c}` (propietari o administrador, `204`) elimina la

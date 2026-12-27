@@ -1,5 +1,7 @@
 //! Right-hand panel showing one thread: the root, its replies and a reply composer.
 
+use std::rc::Rc;
+
 use domain::{Capabilities, EmojiRef, Member, MessageId, ThreadWindow, UserId};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
@@ -82,6 +84,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     cache: RenderCache,
     /// Row density, refreshed from the settings global (never read per row).
     density: settings::Density,
+    /// The theme typography the rows were measured with.
+    typography: u64,
     /// Code font and avatar switch, refreshed from the settings global.
     code_font: gpui::SharedString,
     show_avatars: bool,
@@ -137,8 +141,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         }));
         subs.push(cx.observe_global::<settings::SettingsStore>(|this, cx| {
             let density = crate::density::current(cx);
-            let mut changed = density != this.density;
+            let typography = themes::typography_generation();
+            let mut changed = density != this.density || typography != this.typography;
             this.density = density;
+            this.typography = typography;
             if let Some(d) = crate::live_settings::display(cx) {
                 changed |= d.clock != this.clock
                     || d.code_font != this.code_font
@@ -199,6 +205,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             follow_focus: cx.focus_handle().tab_stop(true),
             cache: RenderCache::new(),
             density: crate::density::current(cx),
+            typography: themes::typography_generation(),
             code_font: crate::live_settings::code_font(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
@@ -522,6 +529,21 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        // Links open as in the timeline.
+        let (for_channel, for_user, for_group) = (
+            self.session.clone(),
+            self.session.clone(),
+            self.session.clone(),
+        );
+        rcx.on_open_conversation = Some(Rc::new(move |id, _, cx| {
+            for_channel.update(cx, |s, cx| TimelineSource::open_conversation(s, id, cx))
+        }));
+        rcx.on_open_user = Some(Rc::new(move |user, _, cx| {
+            for_user.update(cx, |s, cx| TimelineSource::open_profile(s, user, cx))
+        }));
+        rcx.on_open_group = Some(Rc::new(move |group, _, cx| {
+            for_group.update(cx, |s, cx| TimelineSource::open_user_group(s, group, cx))
+        }));
         let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
         });
@@ -622,7 +644,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
                     .pr(inset)
                     .pt(themes::metrics::SPACE_2)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_size(themes::metrics::font_size_xs())
                     .text_color(theme.colors().text_muted)
                     .child(text)
             }))
@@ -662,14 +684,14 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
             themes::metrics::SPACE_7,
             themes::metrics::SPACE_3,
             themes::metrics::SPACE_5,
-            themes::metrics::FONT_WEIGHT_SEMIBOLD,
+            themes::metrics::font_weight_semibold(),
         )
     } else {
         (
             themes::metrics::SPACE_6,
             themes::metrics::SPACE_4,
             themes::metrics::LAYOUT_MSG_PAD_COZY,
-            themes::metrics::FONT_WEIGHT_REGULAR,
+            themes::metrics::font_weight_regular(),
         )
     };
     div()
@@ -680,7 +702,7 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .gap(gap)
         .px(px)
         .py(py)
-        .text_size(themes::metrics::FONT_SIZE_XS)
+        .text_size(themes::metrics::font_size_xs())
         .font_weight(weight)
         .text_color(parla_tokens(theme).text_subtle)
         .child(domain::timeline::replies_text(count as u32, l).into_owned())
@@ -781,7 +803,15 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         // buttons'.
                         .pl(themes::metrics::SPACE_6)
                         .pr(themes::metrics::SPACE_5)
-                        .h(themes::metrics::LAYOUT_HEADER)
+                        .h(themes::metrics::ruled_rows(
+                            themes::metrics::LAYOUT_HEADER,
+                            &[
+                                themes::metrics::font_size_lg(),
+                                themes::metrics::font_size_xs(),
+                            ],
+                            1,
+                        ))
+                        .debug_selector(|| "thread-header".into())
                         .bg(colors.surface_background)
                         .border_b_1()
                         .border_color(parla_tokens(&theme).border_subtle)
@@ -792,8 +822,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(themes::metrics::FONT_SIZE_LG)
-                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                .text_size(themes::metrics::font_size_lg())
+                                .font_weight(themes::metrics::font_weight_bold())
                                 .child(
                                     div()
                                         .debug_selector(|| "thread-title".into())
@@ -805,8 +835,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                         div()
                                             .debug_selector(|| "thread-subtitle".into())
                                             .truncate()
-                                            .text_size(themes::metrics::FONT_SIZE_XS)
-                                            .font_weight(themes::metrics::FONT_WEIGHT_REGULAR)
+                                            .text_size(themes::metrics::font_size_xs())
+                                            .font_weight(themes::metrics::font_weight_regular())
                                             .text_color(parla_tokens(&theme).text_subtle)
                                             .child(line),
                                     )

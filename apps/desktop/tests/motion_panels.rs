@@ -149,7 +149,7 @@ fn close(view: &Entity<RootView>, panel: Panel, vcx: &mut VisualTestContext) {
     match panel {
         Panel::Details => view.update_in(vcx, |v, w, cx| v.toggle_details(w, cx)),
         Panel::Group => {
-            let panel = view.read_with(vcx, |v, _| v.group_panel().unwrap().clone());
+            let panel = view.read_with(vcx, |v, cx| v.group_panel(cx).unwrap().clone());
             panel.update(vcx, |p, cx| p.close(cx));
         }
         _ => vcx.simulate_keystrokes("escape"),
@@ -389,7 +389,7 @@ fn members_held(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> bool {
 }
 
 fn thread_texts(view: &Entity<RootView>, vcx: &mut VisualTestContext) -> Vec<String> {
-    let panel = view.read_with(vcx, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(vcx, |v, cx| v.thread_panel(cx).unwrap().clone());
     panel.read_with(vcx, |p, cx| p.texts(cx))
 }
 
@@ -407,7 +407,7 @@ fn a_closing_thread_panel_keeps_its_messages(cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
     open(&view, Panel::Thread, vcx);
     settle(vcx);
-    let panel = view.read_with(vcx, |v, _| v.thread_panel().unwrap().clone());
+    let panel = view.read_with(vcx, |v, cx| v.thread_panel(cx).unwrap().clone());
     close(&view, Panel::Thread, vcx);
     advance(vcx, DURATION_FAST / 2);
     assert!(width(vcx, "side-panel") > px(0.0), "still sliding");
@@ -497,9 +497,9 @@ fn a_closing_thread_takes_no_keys(cx: &mut TestAppContext) {
     open(&view, Panel::Thread, vcx);
     settle(vcx);
     let thread = view.read_with(vcx, |v, cx| {
-        v.thread_panel().unwrap().read(cx).composer().clone()
+        v.thread_panel(cx).unwrap().read(cx).composer().clone()
     });
-    let main = view.read_with(vcx, |v, _| v.composer().unwrap().clone());
+    let main = view.read_with(vcx, |v, cx| v.composer(cx).unwrap().clone());
     vcx.simulate_input("half reply");
     close(&view, Panel::Thread, vcx);
     advance(vcx, DURATION_FAST / 2);
@@ -546,7 +546,7 @@ fn tick(vcx: &mut VisualTestContext, by: Duration) {
 #[gpui::test]
 fn the_timeline_is_drawn_at_most_once_a_frame_of_a_slide(cx: &mut TestAppContext) {
     let (view, vcx) = window(cx);
-    let timeline = view.read_with(vcx, |v, _| v.timeline().unwrap().clone());
+    let timeline = view.read_with(vcx, |v, cx| v.timeline(cx).unwrap().clone());
     let renders = |vcx: &mut VisualTestContext| timeline.read_with(vcx, |t, _| t.renders());
     for _ in 0..2 {
         view.update_in(vcx, |v, w, cx| v.toggle_details(w, cx));
@@ -578,7 +578,7 @@ fn row_top(vcx: &mut VisualTestContext, ts: &'static str) -> Option<Pixels> {
 #[gpui::test]
 fn a_slide_does_not_move_the_timeline(cx: &mut TestAppContext) {
     let (view, _, vcx) = window_with(cx, 60);
-    let timeline = view.read_with(vcx, |v, _| v.timeline().unwrap().clone());
+    let timeline = view.read_with(vcx, |v, cx| v.timeline(cx).unwrap().clone());
     let at = vcx.debug_bounds("center-pane").unwrap().center();
     vcx.simulate_event(ScrollEvent {
         position: at,

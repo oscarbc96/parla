@@ -34,6 +34,8 @@ use tokio_tungstenite::tungstenite::Message as Ws;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{HeartbeatMetadata, MediaPacket, VideoMetadata};
+use videocall_types::protos::meeting_packet::MeetingPacket;
+use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
 
@@ -389,6 +391,87 @@ async fn a_removal_between_the_check_and_the_session_still_removes() {
     assert_eq!(r.room_members(ORG, ROOM), vec!["u_bob".to_owned()]);
 }
 
+/// The signalling side's answers, in turn; the last one stays.
+struct RoleAnswers {
+    answers: Vec<MediaRights>,
+    asked: AtomicUsize,
+}
+
+impl MediaSink for RoleAnswers {
+    fn media_left(&self, _: &str, _: &str, _: &str) {}
+    fn media_empty(&self, _: &str, _: &str) {}
+    fn is_participant<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+    fn rights<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        let n = self.asked.fetch_add(1, Ordering::SeqCst);
+        let now = self.answers[n.min(self.answers.len() - 1)];
+        Box::pin(async move { Some(now) })
+    }
+}
+
+/// A connection that sends one packet and goes away.
+struct OnePacketWire(Option<Vec<u8>>);
+
+impl Wire for OnePacketWire {
+    async fn recv(&mut self) -> Option<Inbound> {
+        self.0.take().map(|p| Inbound::Packet(p.into()))
+    }
+    async fn send(&mut self, _: bytes::Bytes) -> bool {
+        true
+    }
+    async fn close(&mut self, _: u16) {}
+}
+
+/// A role changed between the check and the session start, when the change
+/// finds no session to reach, still decides what the session may send.
+#[tokio::test]
+async fn a_role_change_between_the_check_and_the_session_still_counts() {
+    use parla_server_ext::MediaServer as _;
+    let stage = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let audience = MediaRights {
+        publish: false,
+        screen: false,
+        audience: true,
+    };
+    for (before, after) in [(stage, audience), (audience, stage)] {
+        let (r, _) = relay_with(|_| {});
+        let sink = Arc::new(RoleAnswers {
+            answers: vec![before, after],
+            asked: AtomicUsize::new(0),
+        });
+        r.attach(sink.clone());
+        let mut b = open_ok(&r, "u_bob");
+        queued(&mut b);
+        let mut req = request(ORG, ROOM, "u_alice", "dev_a");
+        req.rights = before;
+        let t = r.issue(&req).unwrap().0;
+        let wire = OnePacketWire(Some(media(MediaType::AUDIO, b"hello")));
+        let served = tokio::time::timeout(
+            Duration::from_secs(5),
+            serve(&r, None, ROOM, wire, Some(t), None),
+        )
+        .await;
+        assert!(served.is_ok(), "the role settles");
+        let got = queued(&mut b);
+        let heard = got.iter().filter(|w| is_media(w)).count();
+        assert_eq!(heard, usize::from(!after.audience), "{after:?}");
+        assert_eq!(
+            stage_events(&got).last(),
+            Some(&("u_alice".to_owned(), !after.audience))
+        );
+        // Asked when the ticket is spent, after the session opened, and once
+        // more because the role had changed; never for a packet.
+        assert_eq!(sink.asked.load(Ordering::SeqCst), 3);
+    }
+}
+
 // ------------------------------------------------------ the whole server
 
 struct Certs {
@@ -539,6 +622,92 @@ async fn webtransport_before_the_ticket_is_bounded() {
         parse(&b).packet_type.enum_value(),
         Ok(PacketType::SESSION_ASSIGNED)
     );
+}
+
+/// Over WebTransport too, a ticket waits with the role of its person: a
+/// change before the connection is the one that counts.
+#[tokio::test]
+async fn a_role_change_reaches_a_waiting_ticket_over_webtransport() {
+    let c = certs();
+    let srv = TestServer::start_with(opts(Some(&c))).await;
+    let alice = srv.client("alice").await;
+    let (bob, carol) = (srv.client("bob").await, srv.client("carol").await);
+    let g = alice.conversation("general").await;
+    let r = alice
+        .call_start(&g.id, &json!({ "webinar": { "panelists": [bob.user_id] } }))
+        .await;
+    r.expect(201);
+    let host: StartCallResponse = r.typed();
+    let call = host.call.id.clone();
+    let mut tickets = vec![];
+    for (who, role) in [(&bob, "attendee"), (&carol, "panelist")] {
+        let r = who.call_action(&call, "join").await;
+        r.expect(200);
+        tickets.push(r.typed::<StartCallResponse>());
+        alice
+            .wput(
+                &format!("/calls/{call}/roles/{}", who.user_id),
+                &json!({ "role": role }),
+            )
+            .await
+            .expect(204);
+    }
+    let relay = srv.state.features.relay().unwrap();
+    let t = relay.redeem(&host.join.transports[0].ticket).unwrap();
+    let mut a = relay.open_session(&t).expect("the host's session");
+
+    let mut open = vec![];
+    for (j, data) in tickets.iter().zip([&b"from bob"[..], b"from carol"]) {
+        let t = j
+            .join
+            .transports
+            .iter()
+            .find(|t| t.kind == "webtransport")
+            .expect("webtransport");
+        let s = wt_connect(&t.url, &c.der).await.expect("connects");
+        let mut st = s.open_uni().await.unwrap();
+        st.write_all(t.ticket.as_bytes()).await.unwrap();
+        st.finish().unwrap();
+        // The relay speaks first: the session is in the room.
+        let mut first = s.accept_uni().await.expect("the relay speaks");
+        first.read_to_end(1 << 16).await.unwrap();
+        let mut st = s.open_uni().await.unwrap();
+        st.write_all(&media(MediaType::AUDIO, data)).await.unwrap();
+        st.finish().unwrap();
+        open.push(s);
+    }
+    let mut got = vec![];
+    for _ in 0..50 {
+        got.extend(queued(&mut a));
+        if got.iter().any(is_media) && relay.stats().no_right >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let heard: Vec<Vec<u8>> = got
+        .iter()
+        .filter(|w| is_media(w))
+        .map(|w| MediaPacket::parse_from_bytes(&w.data).unwrap().data)
+        .collect();
+    assert_eq!(heard, vec![b"from carol".to_vec()]);
+    assert_eq!(relay.stats().no_right, 1);
+    assert_eq!(stage_events(&got), vec![(carol.user_id.clone(), true)]);
+}
+
+/// Who the `MEETING` packets say came on the stage (true) or left it.
+fn stage_events(got: &[PacketWrapper]) -> Vec<(String, bool)> {
+    got.iter()
+        .filter(|w| w.packet_type.enum_value() == Ok(PacketType::MEETING))
+        .map(|w| MeetingPacket::parse_from_bytes(&w.data).unwrap())
+        .filter_map(|p| {
+            let joined = match p.event_type.enum_value() {
+                Ok(MeetingEventType::PARTICIPANT_JOINED) => true,
+                Ok(MeetingEventType::PARTICIPANT_LEFT) => false,
+                _ => return None,
+            };
+            Some((String::from_utf8(p.target_user_id).unwrap(), joined))
+        })
+        .collect()
 }
 
 fn wt_code(e: &web_transport_quinn::SessionError) -> Option<u16> {

@@ -103,7 +103,7 @@ async fn toasts_follow_the_composer_as_it_grows_and_stack_upward(cx: &mut TestAp
         cx.debug_bounds("toast-1").unwrap(),
     );
     assert!(first.bottom() <= second.top(), "the newest is lowest");
-    let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
     let before = cx.debug_bounds("composer-frame").unwrap().top();
     composer.update(cx, |c, cx| c.set_text("a\nb\nc\nd\ne".into(), cx));
     draw(cx);

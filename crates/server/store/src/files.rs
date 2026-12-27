@@ -704,14 +704,18 @@ pub(crate) fn expire_file(tx: &mut Tx, ws: &str, file: &str) -> Result<()> {
 }
 
 /// Like [`on_message_deleting`] without events: for the retention purge.
-pub(crate) fn drop_message_files(conn: &Connection, conv: &str, ts: u64) -> Result<()> {
-    let mut st =
-        conn.prepare_cached("SELECT file FROM message_files WHERE conversation = ?1 AND ts = ?2")?;
-    let ids: Vec<String> = st
-        .query_map(params![conv, i(ts)], |r| r.get(0))?
+/// Returns how many files went.
+pub(crate) fn drop_message_files(conn: &Connection, conv: &str, ts: u64) -> Result<usize> {
+    let mut st = conn.prepare_cached(
+        "SELECT m.file, f.deleted FROM message_files m JOIN files f ON f.id = m.file
+         WHERE m.conversation = ?1 AND m.ts = ?2",
+    )?;
+    let ids: Vec<(String, bool)> = st
+        .query_map(params![conv, i(ts)], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
     drop(st);
-    for id in ids {
+    let mut n = 0;
+    for (id, gone) in ids {
         let elsewhere: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM message_files WHERE file = ?1
                AND NOT (conversation = ?2 AND ts = ?3))",
@@ -720,9 +724,10 @@ pub(crate) fn drop_message_files(conn: &Connection, conv: &str, ts: u64) -> Resu
         )?;
         if !elsewhere {
             mark_deleted(conn, &id)?;
+            n += usize::from(!gone);
         }
     }
-    Ok(())
+    Ok(n)
 }
 
 // ------------------------------------------------------------- the store

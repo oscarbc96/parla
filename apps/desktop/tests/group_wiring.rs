@@ -66,7 +66,7 @@ fn window(
 }
 
 fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<Arc<str>> {
-    view.read_with(cx, |v, _| v.group_panel().cloned())
+    view.read_with(cx, |v, cx| v.group_panel(cx).cloned())
         .map(|p| p.read_with(cx, |p, _| p.group_id().clone()))
 }
 
@@ -106,7 +106,7 @@ async fn a_people_search_group_row_opens_the_panel(cx: &mut TestAppContext) {
     session.update(cx, |s, cx| s.open_people(cx));
     cx.run_until_parked();
     let dir = view
-        .read_with(cx, |v, _| v.people_directory().cloned())
+        .read_with(cx, |v, cx| v.people_directory(cx).cloned())
         .expect("directory open");
     dir.update(cx, |_, cx| cx.emit(PeopleEvent::ViewGroup("S2".into())));
     cx.run_until_parked();
@@ -121,13 +121,13 @@ async fn a_member_opens_the_profile_and_the_group_slot_clears(cx: &mut TestAppCo
     session.update(cx, |s, cx| s.open_user_group("S1".into(), cx));
     cx.run_until_parked();
     let panel = view
-        .read_with(cx, |v, _| v.group_panel().cloned())
+        .read_with(cx, |v, cx| v.group_panel(cx).cloned())
         .expect("group open");
     panel.update(cx, |_, cx| cx.emit(GroupPanelEvent::ViewProfile(uid("u2"))));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| {
-        assert!(v.group_panel().is_none());
-        assert!(v.profile_panel().is_some());
+    view.read_with(cx, |v, cx| {
+        assert!(v.group_panel(cx).is_none());
+        assert!(v.profile_panel(cx).is_some());
     });
     assert_eq!(slot(&view, cx), None);
 }
@@ -148,10 +148,10 @@ async fn closing_clears_the_slot_and_a_second_group_replaces_the_first(cx: &mut 
         "the slot kept the new group"
     );
     let panel = view
-        .read_with(cx, |v, _| v.group_panel().cloned())
+        .read_with(cx, |v, cx| v.group_panel(cx).cloned())
         .expect("group open");
     panel.update(cx, |p, cx| p.close(cx));
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.group_panel().is_none()));
+    view.read_with(cx, |v, cx| assert!(v.group_panel(cx).is_none()));
     assert_eq!(slot(&view, cx), None);
 }
