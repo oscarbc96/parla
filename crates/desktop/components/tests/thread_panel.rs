@@ -1346,6 +1346,8 @@ fn thread_deleted_file_offers_nothing(cx: &mut TestAppContext) {
     f.tombstone = true;
     let (src, vcx) = one_file_panel(cx, f, false);
     assert!(vcx.debug_bounds("file-download-T").is_none());
+    click_file(vcx, "file-card-T");
+    click_file(vcx, "file-card-T");
     let got = vcx.read(|cx| src.read(cx).downloads.len() + src.read(cx).viewed.len());
     assert_eq!(got, 0);
 }

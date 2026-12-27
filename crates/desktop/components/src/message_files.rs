@@ -238,7 +238,6 @@ pub(crate) trait FileHost: Sized + 'static {
         }
     }
 
-    /// Runs a clip control from the card.
     /// Runs a clip control from the card; returns whether it applied.
     fn clip_control(
         &mut self,
@@ -1168,9 +1167,9 @@ pub(crate) trait FileHost: Sized + 'static {
                     },
                 ));
             }
+            let sel = f.id.0.clone();
+            card = card.debug_selector(move || format!("file-card-{sel}"));
             if c != files::Card::Tombstone {
-                let sel = f.id.0.clone();
-                card = card.debug_selector(move || format!("file-card-{sel}"));
                 if let files::Card::List { name } | files::Card::Canvas { name } = &c {
                     // A list or canvas card opens its viewer: a tab stop
                     // that Enter and Space activate, named for a screen
