@@ -2974,7 +2974,11 @@ impl RootView {
             }
             if let Some(other) = other.downcast::<RootView>() {
                 let theirs = other.update(cx, |v, _, cx| {
-                    shows(v).then(|| v.composer_texts(cx)).unwrap_or_default()
+                    if shows(v) {
+                        v.composer_texts(cx)
+                    } else {
+                        Vec::new()
+                    }
                 });
                 texts.extend(theirs.unwrap_or_default());
             }
