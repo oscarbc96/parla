@@ -1,5 +1,5 @@
-//! Call motion: the bar slides in, people pop in and fade out, the ring
-//! banner slides in and its rings pulse, the mute and camera icons crossfade.
+//! Call motion: the bar slides in and the pill fades in, people pop in and fade
+//! out, the ring banner slides in and its rings pulse, the mute and camera icons crossfade.
 //! Each ends, draws no more frames, and is at its end state at once under
 //! reduced motion, a frozen harness or an inactive window.
 
@@ -9,8 +9,9 @@ use std::time::Duration;
 use components::call_bar::MAX_CALL_AVATARS;
 use components::live_call_bar::MAX_AVATARS;
 use components::{
-    CallBar, CallBarModel, CallBarPhase, CallMini, CallPerson, LiveCallBar, LiveCallSource,
-    MediaState, RingBannerData, VideoControl, VideoControls, ring_banner, ring_pulse_renders,
+    CallBar, CallBarModel, CallBarPhase, CallMini, CallPerson, CallPill, LiveCallBar,
+    LiveCallSource, MediaState, RingBannerData, VideoControl, VideoControls, ring_banner,
+    ring_pulse_renders,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, LiveCall, LiveCallId, Member, UserId, WorkspaceState};
@@ -398,6 +399,190 @@ fn the_mini_window_icons_swap_at_once_under_reduce_motion(cx: &mut TestAppContex
 #[gpui::test]
 fn the_mini_window_icons_swap_at_once_when_frozen(cx: &mut TestAppContext) {
     mini_icons_swap_at_once(cx, Mode::Frozen);
+}
+
+// The call pill.
+
+/// A call pill, with this user in it, shown in an already open window.
+fn call_pill(
+    cx: &mut TestAppContext,
+    mode: Mode,
+    m: CallBarModel,
+) -> (Entity<CallPill>, &mut VisualTestContext) {
+    init(cx, mode);
+    let (h, vcx) = host::<CallPill>(cx, mode);
+    let pill = vcx.update(|_, cx| cx.new(|cx| CallPill::new(m, Some(person("Me")), cx)));
+    show(&h, pill.clone(), vcx);
+    (pill, vcx)
+}
+
+fn set_pill(pill: &Entity<CallPill>, m: CallBarModel, vcx: &mut VisualTestContext) {
+    pill.update(vcx, |p, cx| p.set_call(m, Some(person("Me")), cx));
+    draw(vcx);
+}
+
+#[gpui::test]
+fn the_call_pill_fades_in_then_stops(cx: &mut TestAppContext) {
+    let (_pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada"]));
+    assert!(bounds(vcx, "call-pill-fading").is_some());
+    assert!(frames_requested(vcx) > 0);
+    advance(vcx, DURATION_BASE + MS);
+    assert!(bounds(vcx, "call-pill-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+fn the_call_pill_is_there_at_once(cx: &mut TestAppContext, mode: Mode) {
+    let (_pill, vcx) = call_pill(cx, mode, model(&["Ada"]));
+    assert!(bounds(vcx, "call-pill").is_some());
+    assert!(bounds(vcx, "call-pill-fading").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn the_call_pill_does_not_fade_under_reduce_motion(cx: &mut TestAppContext) {
+    the_call_pill_is_there_at_once(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn the_call_pill_does_not_fade_when_frozen(cx: &mut TestAppContext) {
+    the_call_pill_is_there_at_once(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn the_call_pill_does_not_fade_in_an_inactive_window(cx: &mut TestAppContext) {
+    the_call_pill_is_there_at_once(cx, Mode::Inactive);
+}
+
+#[gpui::test]
+fn someone_joining_the_pill_pops_in_then_stops(cx: &mut TestAppContext) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada"]));
+    advance(vcx, DURATION_BASE + MS);
+    set_pill(&pill, model(&["Ada", "Bob"]), vcx);
+    let small = bounds(vcx, "call-pill-avatar-1").expect("Bob");
+    assert!(small.size.width < metrics::LAYOUT_AVATAR_2XS, "{small:?}");
+    assert!(frames_requested(vcx) > 0);
+    advance(vcx, DURATION_BASE + MS);
+    let end = bounds(vcx, "call-pill-avatar-1").expect("Bob");
+    assert_eq!(end.size.width, metrics::LAYOUT_AVATAR_2XS);
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn someone_leaving_the_pill_fades_out_then_is_gone(cx: &mut TestAppContext) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada", "Bob"]));
+    advance(vcx, DURATION_BASE + MS);
+    set_pill(&pill, model(&["Ada"]), vcx);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_some());
+    assert!(frames_requested(vcx) > 0);
+    advance(vcx, DURATION_FAST + MS);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn a_pill_name_that_resolves_late_animates_nothing(cx: &mut TestAppContext) {
+    let (pill, vcx) = call_pill(cx, Mode::Live, roster(&[("p1", "unknown person")]));
+    advance(vcx, DURATION_BASE + MS);
+    set_pill(&pill, roster(&[("p1", "Bob")]), vcx);
+    let bob = bounds(vcx, "call-pill-avatar-0").expect("Bob");
+    assert_eq!(bob.size.width, metrics::LAYOUT_AVATAR_2XS);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn someone_coming_into_the_pill_from_the_overflow_does_not_pop(cx: &mut TestAppContext) {
+    // Three avatars with you in them: the third other is behind the "+N".
+    let (pill, vcx) = call_pill(cx, Mode::Live, model(&["Ada", "Bob", "Cleo"]));
+    advance(vcx, DURATION_BASE + MS);
+    set_pill(&pill, model(&["Bob", "Cleo"]), vcx);
+    let cleo = bounds(vcx, "call-pill-avatar-1").expect("Cleo");
+    assert_eq!(cleo.size.width, metrics::LAYOUT_AVATAR_2XS);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_some());
+    advance(vcx, DURATION_FAST + MS);
+    assert_no_frames(vcx);
+}
+
+fn pill_people_change_at_once(cx: &mut TestAppContext, mode: Mode) {
+    let (pill, vcx) = call_pill(cx, mode, model(&["Ada"]));
+    set_pill(&pill, model(&["Ada", "Bob"]), vcx);
+    let bob = bounds(vcx, "call-pill-avatar-1").expect("Bob");
+    assert_eq!(bob.size.width, metrics::LAYOUT_AVATAR_2XS);
+    assert_no_frames(vcx);
+    set_pill(&pill, model(&["Ada"]), vcx);
+    assert!(bounds(vcx, "call-pill-avatar-leaving-0").is_none());
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn pill_people_change_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    pill_people_change_at_once(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn pill_people_change_at_once_when_frozen(cx: &mut TestAppContext) {
+    pill_people_change_at_once(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn pill_people_change_at_once_in_an_inactive_window(cx: &mut TestAppContext) {
+    pill_people_change_at_once(cx, Mode::Inactive);
+}
+
+const PILL_FADING: [&str; 3] = [
+    "call-pill-mute-fading",
+    "call-pill-panel-mute-fading",
+    "call-pill-camera-fading",
+];
+
+/// An open pill after mute and camera were both toggled.
+fn pill_toggled(cx: &mut TestAppContext, mode: Mode) -> &mut VisualTestContext {
+    let (pill, vcx) = call_pill(cx, mode, model(&["Ada"]));
+    pill.update(vcx, |p, cx| p.set_open(true, cx));
+    draw(vcx);
+    advance(vcx, DURATION_BASE + MS);
+    for id in PILL_FADING {
+        assert!(bounds(vcx, id).is_none(), "{id}");
+    }
+    set_pill(&pill, muted_and_filming(), vcx);
+    vcx
+}
+
+#[gpui::test]
+fn the_pill_icons_crossfade_then_stop(cx: &mut TestAppContext) {
+    let vcx = pill_toggled(cx, Mode::Live);
+    for id in PILL_FADING {
+        assert!(bounds(vcx, id).is_some(), "{id}");
+    }
+    assert!(frames_requested(vcx) > 0);
+    advance(vcx, DURATION_FAST + MS);
+    for id in PILL_FADING {
+        assert!(bounds(vcx, id).is_none(), "{id}");
+    }
+    assert_no_frames(vcx);
+}
+
+fn pill_icons_swap_at_once(cx: &mut TestAppContext, mode: Mode) {
+    let vcx = pill_toggled(cx, mode);
+    for id in PILL_FADING {
+        assert!(bounds(vcx, id).is_none(), "{id}");
+    }
+    assert_no_frames(vcx);
+}
+
+#[gpui::test]
+fn pill_icons_swap_at_once_under_reduce_motion(cx: &mut TestAppContext) {
+    pill_icons_swap_at_once(cx, Mode::Reduced);
+}
+
+#[gpui::test]
+fn pill_icons_swap_at_once_when_frozen(cx: &mut TestAppContext) {
+    pill_icons_swap_at_once(cx, Mode::Frozen);
+}
+
+#[gpui::test]
+fn pill_icons_swap_at_once_in_an_inactive_window(cx: &mut TestAppContext) {
+    pill_icons_swap_at_once(cx, Mode::Inactive);
 }
 
 // The bar above the timeline.
