@@ -205,7 +205,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   outbox messages leave the outbox and become drafts, older first, ahead of a
   newer draft. Nothing is resent, and "also send to the conversation" is not
   kept. Drafts also belong to the signed-in user (`Composer::claim`, after the
-  bootstrap): until the session knows who that is, none is read or written, and
+  bootstrap): until the session knows who that is, no stored draft is read or written, and
   another user of the workspace signing in drops them. All of it is in the
   bridge, so Android shares it.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then

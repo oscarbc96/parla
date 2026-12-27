@@ -10,8 +10,9 @@
 //! provider yet.
 //!
 //! The workspace key is the same for every member, so drafts also belong to
-//! the signed-in user: nothing is read or written until the session says who
-//! that is, and another user's sign-in drops them (`Composer::claim`).
+//! the signed-in user: the store is not read or written until the session
+//! says who that is, and another user's sign-in drops them
+//! (`Composer::claim`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -194,6 +195,11 @@ impl Composer {
     /// What the field starts with: the unsaved text, else the saved draft.
     pub(crate) fn draft(&self, key: &DraftKey) -> String {
         let inner = locked(&self.inner);
+        // Before the session knows its user, only what was typed into this
+        // one shows: the stored drafts may be someone else's.
+        if inner.user.is_none() {
+            return inner.pending.get(key).cloned().unwrap_or_default();
+        }
         let Some(_owner) = self.mine(&inner) else {
             return String::new();
         };
@@ -205,6 +211,14 @@ impl Composer {
     /// does not come back (see `Inner::sent`).
     pub(crate) fn set(&self, key: &DraftKey, text: &str) -> bool {
         let mut inner = locked(&self.inner);
+        // Kept in memory until the user is known and a flush can save it.
+        if inner.user.is_none() {
+            if inner.closed || inner.pending.get(key).map_or("", String::as_str) == text {
+                return false;
+            }
+            inner.pending.insert(key.clone(), text.to_string());
+            return true;
+        }
         let Some(_owner) = self.mine(&inner) else {
             return false;
         };
