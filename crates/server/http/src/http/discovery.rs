@@ -31,6 +31,9 @@ pub async fn discovery(
     {
         auth.methods.push("email_code".to_owned());
     }
+    for m in st.seams.offered_redirects(&org.org_id) {
+        auth.methods.push(m.name().to_owned());
+    }
     // Passkeys need a secure context: https, or a loopback address.
     let url = st.public_url(&org.org_id);
     if crate::auth::passkey::allowed_for_url(&url) && !auth.methods.iter().any(|m| m == "passkey") {

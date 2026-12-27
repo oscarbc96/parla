@@ -522,3 +522,14 @@ superarlo. `auth.methods` lista `email_code` solo cuando el método está
 disponible; el servidor puede añadir otros valores para métodos que aporta una extensión. El restablecimiento de contraseña mediante enlace enviado por correo
 (`{issuer}/reset`) existe solo cuando el servidor puede enviar correo; un restablecimiento
 cierra la sesión del usuario en todas partes, incluidos los tokens de acceso personal.
+
+Una extensión del servidor puede añadir **métodos de inicio de sesión que
+redirigen el navegador**. La página de inicio de sesión tiene entonces un botón
+para cada uno (`{issuer}/signin/with/{name}`) que lleva a otro sitio y vuelve. El
+cliente no necesita nada para esto: el navegador acaba en la dirección de
+redirección del cliente con un código, como tras una contraseña. El inicio de
+sesión pertenece al navegador que lo empezó, funciona una vez y caduca a los 10
+minutos, y una cuenta con un segundo factor todavía tiene que superarlo. Un método
+así puede desactivar las contraseñas y los códigos por correo para algunas
+cuentas; la página responde como con credenciales incorrectas, así que no revela
+cuáles.

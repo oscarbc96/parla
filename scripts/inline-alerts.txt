@@ -26,6 +26,7 @@ crates/desktop/components/src/composer.rs 7
 crates/desktop/components/src/composer/recorder.rs 3
 crates/desktop/components/src/confirm_write.rs 1
 crates/desktop/components/src/gif_picker/picker.rs 3
+crates/desktop/components/src/list_view.rs 3
 crates/desktop/components/src/load_state.rs 1
 crates/desktop/components/src/message_row.rs 2
 crates/desktop/components/src/plugin_header.rs 3

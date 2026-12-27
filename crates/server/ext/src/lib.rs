@@ -17,6 +17,7 @@ pub mod media;
 pub mod policy;
 pub mod presence;
 pub mod push;
+pub mod redirect;
 pub mod router;
 
 mod actions;
@@ -39,6 +40,10 @@ pub use media::{
 pub use policy::{PolicyContext, PolicyProvider, RolePolicies};
 pub use presence::{PresenceSink, PresenceSource};
 pub use push::{NoPush, PushError, PushOutcome, PushRequest, PushSender};
+pub use redirect::{
+    AccountError, NewAccount, PendingSignIn, RedirectSignIn, RedirectStart, RedirectTo,
+    SignInServer, StartFailed,
+};
 pub use router::{ExtRequest, RouterExt};
 
 use std::future::Future;

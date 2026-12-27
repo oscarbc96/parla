@@ -8,16 +8,21 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use domain::{ColumnKind, FileId, ListCell, ListDoc, MAX_LIST_ROWS, SortDir, UserId};
+use domain::{
+    ChoiceTone, ColumnKind, ColumnRole, ConversationKind, FileId, ImageRef, ListCell, ListDoc,
+    MAX_LIST_ROWS, SortDir, UserId,
+};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Pixels, Render,
     ScrollHandle, SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*,
     uniform_list,
 };
+use i18n::Localizer;
+use jiff::civil::Date;
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_SM,
-    LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W, RADIUS_FULL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-    SPACE_5, SPACE_6,
+    LAYOUT_AVATAR_THREAD, LAYOUT_LIST_COLUMN_W, LAYOUT_LIST_FILTER_W, RADIUS_FULL, SPACE_1,
+    SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -66,8 +71,31 @@ enum Cell {
     Text(SharedString),
     Number(SharedString),
     Check(bool),
-    Choices(Vec<SharedString>),
+    Date(DateCell),
+    People {
+        faces: Vec<Face>,
+        names: SharedString,
+    },
+    Choices(Vec<(SharedString, ChoiceTone)>),
     Links(Vec<LinkCell>),
+}
+
+/// The most avatars a people cell draws; the names still list everyone.
+const MAX_FACES: usize = 3;
+
+/// One person of a people cell.
+struct Face {
+    name: SharedString,
+    initials: SharedString,
+    image: Option<ImageRef>,
+}
+
+/// A date as drawn, against the day the cells were built.
+struct DateCell {
+    text: SharedString,
+    /// "Overdue: ..." when it is a due date in the past on an open row.
+    overdue: Option<SharedString>,
+    selector: &'static str,
 }
 
 /// The texts of the view, built when they change (the list, the sort, the
@@ -75,6 +103,8 @@ enum Cell {
 #[derive(Default)]
 struct Labels {
     title: SharedString,
+    /// "in #channel", when the list is shared in one we know.
+    channel: Option<SharedString>,
     open: Option<SharedString>,
     count: SharedString,
     truncated: SharedString,
@@ -131,36 +161,105 @@ fn member_name<S: ListSource>(s: &S) -> impl Fn(&UserId) -> Option<Arc<str>> + '
     }
 }
 
+/// A `YYYY-MM-DD` value as drawn: the days around `today` as words, others
+/// in the active language; `due` marks a due date of a row not yet done.
+fn date_cell(iso: &str, today: Date, due: bool, l: &Localizer) -> DateCell {
+    let date = crate::datetime_picker::parse_date(iso);
+    let (text, selector) = match date {
+        Some(d) if d == today => (t!(l, "list-date-today").into_owned(), "list-date-today"),
+        Some(d) if Some(d) == today.tomorrow().ok() => (
+            t!(l, "list-date-tomorrow").into_owned(),
+            "list-date-tomorrow",
+        ),
+        Some(d) if Some(d) == today.yesterday().ok() => (
+            t!(l, "list-date-yesterday").into_owned(),
+            "list-date-yesterday",
+        ),
+        _ => (crate::datetime_picker::date_text(iso, l), "list-date"),
+    };
+    let overdue = (due && date.is_some_and(|d| d < today))
+        .then(|| SharedString::from(t!(l, "list-date-overdue", date = text.clone()).into_owned()));
+    DateCell {
+        selector: if overdue.is_some() {
+            "list-date-overdue"
+        } else {
+            selector
+        },
+        text: text.into(),
+        overdue,
+    }
+}
+
 /// The cells of `list` as drawn.
-fn build_cells(
+fn build_cells<S: ListSource>(
     list: &ListDoc,
-    name: &dyn Fn(&UserId) -> Option<Arc<str>>,
-    link_label: &dyn Fn(&str) -> SharedString,
+    source: &S,
+    today: Date,
+    l: &Localizer,
 ) -> Vec<Vec<Cell>> {
+    let name = member_name(source);
     let empty = ListCell::Empty;
     list.rows
         .iter()
         .map(|row| {
-            (0..list.columns.len())
-                .map(|c| match row.cells.get(c).unwrap_or(&empty) {
+            let done = list.columns.iter().enumerate().any(|(c, col)| {
+                col.role == ColumnRole::Done && row.cells.get(c) == Some(&ListCell::Check(true))
+            });
+            list.columns
+                .iter()
+                .enumerate()
+                .map(|(c, column)| match row.cells.get(c).unwrap_or(&empty) {
                     ListCell::Empty => Cell::Empty,
                     ListCell::Check(b) => Cell::Check(*b),
-                    ListCell::Number(_) => Cell::Number(row.cells[c].display(name).into()),
+                    ListCell::Number(_) => Cell::Number(row.cells[c].display(&name).into()),
+                    ListCell::Date(d) => Cell::Date(date_cell(
+                        d,
+                        today,
+                        column.role == ColumnRole::Due && !done,
+                        l,
+                    )),
+                    ListCell::People(p) if !p.is_empty() => Cell::People {
+                        faces: p
+                            .iter()
+                            .take(MAX_FACES)
+                            .map(|u| {
+                                let n = name(u).unwrap_or_else(|| u.0.clone());
+                                Face {
+                                    initials: crate::badge::initials_shared(&n),
+                                    image: source
+                                        .member(u)
+                                        .and_then(|m| m.avatar_for(f32::from(LAYOUT_AVATAR_THREAD)))
+                                        .cloned(),
+                                    name: SharedString::from(n.to_string()),
+                                }
+                            })
+                            .collect(),
+                        names: row.cells[c].display(&name).into(),
+                    },
                     ListCell::Choices(v) => Cell::Choices(
                         v.iter()
-                            .map(|s| SharedString::from(s.to_string()))
+                            .map(|s| {
+                                let tone = column
+                                    .tones
+                                    .iter()
+                                    .find(|(label, _)| label == s)
+                                    .map_or(ChoiceTone::Neutral, |(_, t)| *t);
+                                (SharedString::from(s.to_string()), tone)
+                            })
                             .collect(),
                     ),
                     ListCell::Links(v) => Cell::Links(
                         v.iter()
                             .map(|u| LinkCell {
                                 url: SharedString::from(u.to_string()),
-                                label: link_label(u),
+                                label: SharedString::from(
+                                    t!(l, "list-link-open", url = u.to_string()).into_owned(),
+                                ),
                             })
                             .collect(),
                     ),
                     other => {
-                        let text = other.display(name);
+                        let text = other.display(&name);
                         if text.is_empty() {
                             Cell::Empty
                         } else {
@@ -199,8 +298,9 @@ impl<S: ListSource> ListView<S> {
         let locale_sub = cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
             let placeholder = t!(cx, "list-filter-placeholder").into_owned();
             this.input.update(cx, |i, _| i.set_placeholder(placeholder));
-            this.relabel(cx);
-            cx.notify();
+            this.rebuild_cells(cx);
+            // The filter matches the text as drawn, which just changed.
+            this.refresh(cx);
         });
         let mut this = Self {
             session,
@@ -285,27 +385,16 @@ impl<S: ListSource> ListView<S> {
         }
         match r {
             Ok(list) => {
-                let (cells, names) = {
-                    let s = self.session.read(cx);
-                    let name = member_name(s);
-                    let l = i18n::gpui::localizer(cx);
-                    let link_label = |u: &str| {
-                        SharedString::from(
-                            t!(l, "list-link-open", url = u.to_string()).into_owned(),
-                        )
-                    };
-                    let names = list
-                        .columns
-                        .iter()
-                        .map(|c| SharedString::from(c.name.to_string()))
-                        .collect();
-                    (build_cells(&list, &name, &link_label), names)
-                };
+                let names = list
+                    .columns
+                    .iter()
+                    .map(|c| SharedString::from(c.name.to_string()))
+                    .collect();
                 self.table_w = LAYOUT_LIST_COLUMN_W * list.columns.len() as f32;
-                self.cells = cells;
                 self.names = names;
                 self.sort = None;
                 self.list = Some(list);
+                self.rebuild_cells(cx);
                 self.load = ListLoad::Ready;
                 self.refresh(cx);
             }
@@ -322,13 +411,31 @@ impl<S: ListSource> ListView<S> {
         }
     }
 
+    /// Builds the drawn cells (on a new list or locale). Dates read against
+    /// today as of now: the window is short-lived, so no timer at midnight.
+    fn rebuild_cells(&mut self, cx: &mut Context<Self>) {
+        let Some(list) = &self.list else {
+            return;
+        };
+        let today = crate::now(cx)
+            .to_zoned_datetime(crate::time_zone(cx))
+            .date();
+        let l = i18n::gpui::localizer(cx);
+        self.cells = build_cells(list, self.session.read(cx), today, &l);
+    }
+
     /// Works out the rows shown for the sort and the filter, and the texts
     /// that depend on them. Called when one of them (or the list) changes.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if let Some(list) = &self.list {
             let s = self.session.read(cx);
             let name = member_name(s);
-            self.shown = list.visible_rows(self.sort, &self.query, &name);
+            // Dates are drawn unlike they are stored.
+            let drawn = |r: usize, c: usize| match self.cells.get(r)?.get(c)? {
+                Cell::Date(d) => Some(Arc::from(&*d.text)),
+                _ => None,
+            };
+            self.shown = list.visible_rows(self.sort, &self.query, &name, &drawn);
             if !self.shown.is_empty() {
                 self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
@@ -359,6 +466,16 @@ impl<S: ListSource> ListView<S> {
         } else {
             SharedString::from(list.title.to_string())
         };
+        let channel = list.channels.iter().find_map(|id| {
+            let c = self.session.read(cx).conversation(id)?;
+            matches!(
+                c.kind,
+                ConversationKind::Channel | ConversationKind::PrivateChannel
+            )
+            .then(|| c.name.to_string())
+        });
+        self.labels.channel = channel
+            .map(|c| SharedString::from(t!(cx, "list-in-channel", channel = c).into_owned()));
         self.labels.open = list
             .web_url
             .is_some()
@@ -477,6 +594,53 @@ impl<S: ListSource> ListView<S> {
                         Cell::Empty => frame,
                         Cell::Text(t) => frame.child(div().truncate().child(t.clone())),
                         Cell::Number(t) => frame.child(div().truncate().child(t.clone())),
+                        Cell::Date(d) => match &d.overdue {
+                            None => frame.child(
+                                div()
+                                    .debug_selector({
+                                        let key = d.selector;
+                                        move || key.into()
+                                    })
+                                    .truncate()
+                                    .child(d.text.clone()),
+                            ),
+                            // An icon too: colour alone says nothing.
+                            Some(label) => frame.child(
+                                div()
+                                    .id(gpui::ElementId::named_usize("list-date", r * ncols + c))
+                                    .debug_selector({
+                                        let key = d.selector;
+                                        move || key.into()
+                                    })
+                                    .role(gpui::Role::Label)
+                                    .aria_label(label.clone())
+                                    .flex()
+                                    .items_center()
+                                    .gap(SPACE_2)
+                                    .min_w_0()
+                                    .text_color(theme.status().error)
+                                    .child(
+                                        Icon::new(IconName::Alert)
+                                            .size(ICON_SIZE_SM)
+                                            .color(theme.status().error),
+                                    )
+                                    .child(div().truncate().child(d.text.clone())),
+                            ),
+                        },
+                        Cell::People { faces, names } => frame
+                            .children(faces.iter().map(|f| {
+                                div()
+                                    .debug_selector(|| "list-person".into())
+                                    .flex_none()
+                                    .child(crate::message_row::avatar_decorative(
+                                        f.name.clone(),
+                                        f.initials.clone(),
+                                        &theme,
+                                        LAYOUT_AVATAR_THREAD,
+                                        f.image.as_ref(),
+                                    ))
+                            }))
+                            .child(div().min_w_0().truncate().child(names.clone())),
                         Cell::Check(on) => {
                             let label = if *on {
                                 self.labels.check_on.clone()
@@ -504,7 +668,7 @@ impl<S: ListSource> ListView<S> {
                                     )),
                             )
                         }
-                        Cell::Choices(v) => frame.children(v.iter().map(|s| {
+                        Cell::Choices(v) => frame.children(v.iter().map(|(s, tone)| {
                             div()
                                 .flex_none()
                                 .max_w_full()
@@ -514,7 +678,13 @@ impl<S: ListSource> ListView<S> {
                                 .rounded(RADIUS_FULL)
                                 .border_1()
                                 .border_color(tokens.border_subtle)
-                                .bg(tokens.bg_sunken)
+                                .bg(match tone {
+                                    ChoiceTone::Neutral => tokens.bg_sunken,
+                                    ChoiceTone::Success => tokens.success_soft,
+                                    ChoiceTone::Warning => tokens.warning_soft,
+                                    ChoiceTone::Danger => tokens.danger_soft,
+                                    ChoiceTone::Info => tokens.info_soft,
+                                })
                                 .text_size(FONT_SIZE_XS)
                                 .text_color(colors.text)
                                 .child(s.clone())
@@ -700,6 +870,11 @@ impl<S: ListSource> Render for ListView<S> {
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .child(
+                        Icon::new(IconName::Grid)
+                            .size(ICON_SIZE_BASE)
+                            .color(tokens.text_subtle),
+                    )
+                    .child(
                         div()
                             .debug_selector(|| "list-title".into())
                             .min_w_0()
@@ -709,6 +884,15 @@ impl<S: ListSource> Render for ListView<S> {
                             .text_color(colors.text)
                             .child(self.labels.title.clone()),
                     )
+                    .children(self.labels.channel.clone().map(|c| {
+                        div()
+                            .debug_selector(|| "list-channel".into())
+                            .min_w_0()
+                            .truncate()
+                            .text_size(FONT_SIZE_SM)
+                            .text_color(tokens.text_subtle)
+                            .child(c)
+                    }))
                     .child(
                         div()
                             .debug_selector(|| "list-count".into())

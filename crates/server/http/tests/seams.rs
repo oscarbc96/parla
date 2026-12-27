@@ -228,6 +228,9 @@ async fn the_authenticator_replaces_the_password_flow() {
         .await;
     assert_eq!(r.status, 401);
     let s = sign_in(&srv, "alice", "open sesame").await;
+    // The records name the method that let her in.
+    let r = crate::sign_in_records::one(&srv, "sign_in.completed");
+    assert_eq!(crate::sign_in_records::id_of(&r, "method"), "sesame");
     let who = s
         .client(&srv)
         .await

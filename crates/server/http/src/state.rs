@@ -335,6 +335,10 @@ impl AppState {
             started: std::sync::Once::new(),
         });
         st.webinars.attach(Arc::downgrade(&st), st.clock.clone());
+        for m in &st.seams.redirect_sign_ins {
+            let handle = crate::http::redirect_sign_in::Handle::new(Arc::downgrade(&st), m.name());
+            m.attach(Arc::new(handle));
+        }
         if let Some(m) = smtp {
             m.attach(Arc::downgrade(&st));
         }

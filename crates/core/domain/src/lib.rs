@@ -124,7 +124,10 @@ pub use interact::{
     AppShortcut, ControlInput, Form, FormField, FormFieldKind, FormFieldValue, FormId, FormOutcome,
     FormValue, InteractBook, InteractFailure, ShortcutScope,
 };
-pub use list_doc::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS, SortDir};
+pub use list_doc::{
+    ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow, MAX_LIST_ROWS,
+    SortDir,
+};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;

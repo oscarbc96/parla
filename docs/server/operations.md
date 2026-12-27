@@ -260,6 +260,49 @@ The program's `main` must handle the extraction child (`isolate::CHILD_CMD`)
 before it starts a runtime; `apps/server/examples/custom.rs` is a complete
 program that does both.
 
+### Sign-in methods that redirect the browser
+
+`Server::builder(config).redirect_sign_in(method)` adds a button to the sign-in
+page for a method that sends the browser to another site (the
+`RedirectSignIn` trait of `parla_server_ext`). The method also needs a callback
+route, from a public `RouterExt`:
+
+1. `start` gets a one-time `state` and answers with the address to go to
+   (`https`, or `http` on a loopback host) and up to 4096 bytes to keep. What is
+   kept stays on the server.
+2. The other site sends the browser to the callback with that `state`. It has to
+   be a top-level `GET`: the session cookie is `SameSite=Lax`, so it is missing
+   from a form posted by another site.
+3. The callback calls `take(parts, state)` on the handle from `attach`. That works
+   once, within 10 minutes, and only in the browser that started.
+4. It checks the answer, finds the user or makes one with `create_account`, and
+   returns what `complete(user_id)` or `fail(reason)` gives.
+
+The method's name is words of lower-case letters joined by `_`, without digits,
+and has at most 26 characters. The server refuses any other name at start.
+
+`create_account` ignores the sign-up setting and the list of sign-up domains, so
+the method decides who may have an account. It answers `Taken` when an account
+has the handle or the address already. That account's address may never have been
+verified, and the server cannot tell, so do not link by address or handle alone:
+somebody else may have typed the address. Store the other site's stable id for
+the person next to the user id, and make that link only once the person has
+signed in to the account in another way, or when an administrator does it. Until
+then, answer with `fail`.
+
+A callback without a valid `state` (unknown, used, expired or from another
+browser) gets the "expired" page and is recorded as a failed sign-in with the
+reason `invalid_state`. Any web page can make a browser send one, so these have
+a counter of their own per address. When it is full, bad callbacks get a "too
+many attempts" page. A valid callback still works, and so do passwords, emailed
+codes and token refresh.
+
+The server asks for the second factor, changes the session, records the method
+and goes on to the app. `password_allowed` turns off passwords and emailed codes
+for a user; the page answers as for wrong credentials. It is only asked while the
+method is offered to the organisation. It does not turn off passkeys, reset links
+or personal access tokens.
+
 ## Several organisations in one process
 
 An embedding that serves several organisations through the resolver seam
@@ -1188,7 +1231,7 @@ owner).
 |---|---|---|---|
 | `sign_in.completed` | A browser is signed in | `account` | `method`, `second_factor` |
 | `sign_in.first_factor_passed` | A second factor is asked next | `account` | `method` |
-| `sign_in.failed` | A password, code or passkey was refused | `account` | `method`, `second_factor`, `reason` |
+| `sign_in.failed` | A password, code, passkey or added method was refused | `account` | `method`, `second_factor`, `reason` |
 | `sign_in.throttled` | Attempts were refused without a check | `account`, always `unknown` | count `attempts` |
 | `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
 | `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
@@ -1197,13 +1240,19 @@ owner).
 | `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
 | `token.expired` | It ran out | `token` | `account` |
 
-- `method` is `password`, `email_code`, `passkey` or `unknown`. In
-  `token_exchange.failed` it is the grant type. `second_factor` is `code` when
-  an authenticator or recovery code was asked.
+- `method` is `password`, `email_code`, `passkey`, the name of a sign-in method
+  an extension adds, or `unknown`. In `token_exchange.failed` it is the grant
+  type. `second_factor` is `code` when an authenticator or recovery code was
+  asked.
 - `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
-  `invalid_code`, `code_mismatch`, `code_reused` or `refresh_reused`. A reused
+  `invalid_code`, `invalid_state`, `code_mismatch`, `code_reused` or
+  `refresh_reused`. `invalid_state` is a callback of an added method that no
+  waiting sign-in belongs to. A reused
   code or refresh token also names the device it signed out, or for an app the
-  `token`.
+  `token`. `password_off` is a right password or code for an account that a
+  sign-in method does not let use them. An added method gives its own word, or
+  `no_account`, `deactivated` or `bot` when it named an account that cannot sign
+  in.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1213,8 +1262,10 @@ owner).
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Counts are kept for as many addresses as the throttle
-  keeps rows; the rest share one record without an address.
+  and password reset too. Callbacks with an `invalid_state` have a throttle of
+  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  as many addresses as the throttle keeps rows; the rest share one record
+  without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with
   several nodes on one database. Tokens that expired before the first run of a
   server with this feature get none.
