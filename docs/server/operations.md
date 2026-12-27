@@ -1629,7 +1629,10 @@ They hold the network address, which is personal data, as
 - When a valid code is refused later on, `token_exchange.failed` names the
   account that let the app in, with `invalid_scope` when the app asked for more
   than was granted, `account_refused` when that account may not let it in (any
-  more), or `server_error`.
+  more), or `server_error`. An app's code ends when the person who approved it
+  is deactivated or leaves the workspace, and stays ended when they come back:
+  the app gets the answer for an invalid code, the record says `account_refused`
+  with their account, and no bot, grant or token is made.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.

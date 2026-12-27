@@ -576,6 +576,14 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &Client) 
                 None,
             );
         }
+        // Only an app's code is ever withdrawn, and this client is no app.
+        TakeCode::Withdrawn { user } => {
+            return because(
+                oauth_error(400, "invalid_grant", "The code is invalid or has expired."),
+                "account_refused",
+                Some(&user),
+            );
+        }
     };
     let client = if web {
         &cfg.web_client_id
@@ -1710,16 +1718,11 @@ async fn integration_grant(
                 "The code was already used.",
             ));
         }
-        Ok(_) => {
-            return because(
-                oauth_error(
-                    400,
-                    "invalid_grant",
-                    "The code is invalid, used or expired.",
-                ),
-                "invalid_code",
-                None,
-            );
+        Ok(TakeCode::Withdrawn { user }) => {
+            return because(dead_app_code(), "account_refused", Some(&user));
+        }
+        Ok(TakeCode::Expired | TakeCode::Unknown) => {
+            return because(dead_app_code(), "invalid_code", None);
         }
         Err(_) => return oauth_error(500, "server_error", "Try again."),
     };
@@ -1754,10 +1757,10 @@ async fn integration_grant(
             asked.join(" ")
         }
     };
-    let user = row.user.clone();
+    let (user, h2) = (row.user.clone(), hash.clone());
     let installed = st
         .commit_as(org, from(ip), move |s| {
-            sql(s).install_integration(&cid, &user, &scope)
+            sql(s).install_integration(&cid, &user, &scope, &h2)
         })
         .await;
     match installed {
@@ -1776,6 +1779,8 @@ async fn integration_grant(
                 .into_response(),
             )
         }
+        // Their access ended since they approved: the code went with it.
+        Err(StoreError::Gone(_)) => because(dead_app_code(), "account_refused", Some(&row.user)),
         Err(e) => because(
             oauth_error(
                 400,
@@ -1786,6 +1791,16 @@ async fn integration_grant(
             Some(&row.user),
         ),
     }
+}
+
+/// The answer to an app's code that is unknown, expired or withdrawn: the app
+/// does not learn which.
+fn dead_app_code() -> Response {
+    oauth_error(
+        400,
+        "invalid_grant",
+        "The code is invalid, used or expired.",
+    )
 }
 
 /// A valid code of `user`, exchanged for more than they granted.
@@ -1856,6 +1871,8 @@ async fn user_grant(
                 .into_response(),
             )
         }
+        // Their access ended since they approved: the code went with it.
+        Err(StoreError::Gone(_)) => because(dead_app_code(), "account_refused", Some(&row.user)),
         Err(e) => because(
             oauth_error(
                 400,

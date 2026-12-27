@@ -79,9 +79,9 @@ impl World {
         )
     }
 
-    fn install(&self, _code: &str) -> Result<Installed> {
+    fn install(&self, code: &str) -> Result<Installed> {
         self.s
-            .install_integration(&self.bot_app, &self.bob, "channels_read")
+            .install_integration(&self.bot_app, &self.bob, "channels_read", code)
             .map(|c| c.value)
     }
 
