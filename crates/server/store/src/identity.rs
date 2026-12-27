@@ -564,6 +564,28 @@ impl SqliteStorage {
         self.write(|t| make_account(t, ws, new, "member", Some(password_hash), true))
     }
 
+    /// A new member who signs in another way than with a password. An address
+    /// nobody checked is marked, so it never satisfies an invitation that is
+    /// bound to an address.
+    pub fn create_account_without_password(
+        &self,
+        ws: &str,
+        new: NewUser,
+        email_verified: bool,
+    ) -> Result<Committed<User>> {
+        self.write(|t| {
+            let user = make_account(t, ws, new, "member", None, true)?;
+            if user.email.is_some() && !email_verified {
+                t.conn.execute(
+                    "INSERT INTO credentials (user, kind, data, created)
+                     VALUES (?1, 'email_unverified', '1', ?2)",
+                    params![user.id, i(t.now)],
+                )?;
+            }
+            Ok(user)
+        })
+    }
+
     // ---- credentials ----
 
     pub fn credential(&self, user: &str, kind: &str) -> Result<Option<String>> {

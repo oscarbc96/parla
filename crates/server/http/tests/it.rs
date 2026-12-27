@@ -77,6 +77,7 @@ mod rate_limit;
 mod reactions;
 mod read_state;
 mod realtime;
+mod redirect_sign_in;
 mod reminders;
 mod resilience;
 mod retention;

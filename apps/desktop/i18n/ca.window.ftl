@@ -13,6 +13,13 @@ shell-remove-confirm = Treu l'espai de treball
 shell-open-in-new-window = Obre en una finestra nova
 shell-remove-item-messages = Els seus missatges i fitxers a la memòria cau
 shell-remove-item-drafts = Els seus esborranys i els missatges en cua que no s'han enviat
+shell-remove-item-drafts-counted = { $drafts ->
+        [one] 1 esborrany
+       *[other] { $drafts } esborranys
+    }, { $scheduled ->
+        [one] 1 missatge programat desat
+       *[other] { $scheduled } missatges programats desats
+    } en aquest dispositiu, i els missatges en cua sense enviar
 shell-remove-item-sign-in = El seu inici de sessió desat
 shell-set-status = Estableix un estat...
 shell-set-away = Posa't com a absent
@@ -24,8 +31,12 @@ shell-delete-all-export = Exporta la configuració abans
 shell-delete-all-export-pick = Exporta
 shell-delete-all-exported = Configuració exportada a { $path }
 shell-delete-all-export-failed = No s'ha pogut exportar la configuració: { $reason }
-shell-delete-all-item-workspaces = Els espais de treball i els seus magatzems xifrats
+shell-delete-all-item-workspaces = { $count ->
+        [one] 1 espai de treball i el seu magatzem xifrat
+       *[other] { $count } espais de treball i els seus magatzems xifrats
+    }
 shell-delete-all-item-credentials = Les credencials i les claus dels magatzems
+shell-delete-all-item-ai-index = Índex de cerca d'IA
 shell-delete-all-item-plugins = Els connectors i les seves dades
 shell-delete-all-item-settings = La configuració, les dreceres i els teus temes
 shell-delete-message-title = Vols eliminar el missatge?
