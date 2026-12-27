@@ -479,7 +479,9 @@ impl CallPill {
         let tokens = parla_tokens(theme);
         let error = theme.status().error;
         let l = i18n::Translate::localizer(&**cx);
-        let scrolls = self.model.people.len() + usize::from(self.me.is_some()) > PANEL_ROWS;
+        // The lines of a lost device take height from the list too.
+        let scrolls = self.model.people.len() + usize::from(self.me.is_some()) > PANEL_ROWS
+            || self.lost().next().is_some();
         let you: SharedString = t!(l, "call-pill-you").into_owned().into();
         let mut list = div()
             .id("call-pill-people")
