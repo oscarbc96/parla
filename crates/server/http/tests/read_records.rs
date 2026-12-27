@@ -245,8 +245,8 @@ async fn a_failed_read_is_recorded_and_hides_no_later_download() {
     let f = a
         .upload("n.txt", "text/plain", b"hello world".to_vec())
         .await;
-    let blobs = srv.dir.path().join("blobs");
-    let aside = srv.dir.path().join("blobs-aside");
+    let blobs = srv.dir.path().join("files/blobs");
+    let aside = srv.dir.path().join("files/blobs-aside");
     std::fs::rename(&blobs, &aside).unwrap();
     let range = [("range", "bytes=0-3")];
     assert_ne!(a.content_resp(&f.id, "", &range).await.status, 206);
