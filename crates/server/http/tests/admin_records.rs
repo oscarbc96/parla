@@ -1,8 +1,12 @@
 //! The records the server writes for administrative changes: roles, members,
 //! settings, and the same requests when they are refused.
 
+use std::sync::mpsc;
+use std::time::Duration;
+
 use parla_server_ext::{ActionCursor, ActionRecord, Actor, Outcome};
 use serde_json::{Value, json};
+use server_http::store::sql;
 use test_support as common;
 
 use common::accounts::{PW, invite_token, labs_with_member, new_ws};
@@ -13,6 +17,24 @@ use common::http::{Client, TestServer};
 use common::role_path;
 
 const SEC: u64 = 1_000_000;
+
+/// Keeps the write lock of the store until the value is dropped.
+fn hold_writes(srv: &TestServer) -> mpsc::Sender<()> {
+    let storage = srv.storage();
+    let (held, is_held) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    std::thread::spawn(move || {
+        sql(&*storage)
+            .write(move |_| {
+                held.send(()).unwrap();
+                let _ = released.recv();
+                Ok(())
+            })
+            .unwrap();
+    });
+    is_held.recv().unwrap();
+    release
+}
 
 /// The records written after it was opened, with ids shown as names.
 struct Log<'a> {
@@ -390,6 +412,30 @@ async fn a_token_without_the_scope_is_recorded_as_denied() {
         .expect(403);
     assert_eq!(
         log.lines(),
+        ["member.role_changed denied alice -> member:bob @ws new_role=admin old_role=member"]
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_is_answered_before_its_record_is_written() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let token = token.on(&a.ws);
+    let (bob, role) = (uid(&srv, "bob"), json!({ "role": "admin" }));
+    let mut log = Log::open(&srv, &a);
+    let writes = hold_writes(&srv);
+    let answer = tokio::time::timeout(Duration::from_secs(5), token.patch_member(&bob, &role));
+    let answer = answer.await;
+    drop(writes);
+    answer.expect("the answer waited for the store").expect(403);
+    let lines = poll("the record", || {
+        let l = log.lines();
+        async move { (!l.is_empty()).then_some(l) }
+    })
+    .await;
+    assert_eq!(
+        lines,
         ["member.role_changed denied alice -> member:bob @ws new_role=admin old_role=member"]
     );
 }
