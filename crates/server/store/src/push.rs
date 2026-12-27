@@ -937,8 +937,6 @@ impl SqliteStorage {
         })
     }
 
-    /// Keeps the claimed push job `id` for later: it runs again at `until`
-    /// and remembers the activity it saw (`since`).
     /// The user a held push job waits for (`None` when it is not held).
     pub fn held_user_of(&self, id: &str) -> Result<Option<String>> {
         self.read(|c| {
@@ -952,32 +950,38 @@ impl SqliteStorage {
         })
     }
 
+    /// Keeps the claimed push job `id` for later: it runs again at `until`
+    /// and remembers the activity it saw (`since`). Only the holder of `claim`
+    /// can hold it; false when nothing was changed.
     pub fn hold_push(&self, id: &str, claim: &str, until: u64, since: u64) -> Result<bool> {
-        let _ = claim;
-        self.write(|t| {
-            let payload: Option<String> = t
-                .conn
-                .query_row("SELECT payload_json FROM jobs WHERE id = ?1", [id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            let Some(payload) = payload else {
-                return Ok(());
-            };
-            let mut v: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
-            v["since"] = json!(since);
-            if v["held_at"].as_u64().is_none() {
-                v["held_at"] = json!(i(t.now));
-            }
-            let user = v["user"].as_str().map(str::to_owned);
-            t.conn.execute(
-                "UPDATE jobs SET due = ?2, payload_json = ?3, attempts = 0, lease_owner = NULL,
-                        lease_until = NULL, last_error = NULL, held_user = ?4 WHERE id = ?1",
-                params![id, i(until), v.to_string(), user],
-            )?;
-            Ok(())
-        })?;
-        Ok(true)
+        Ok(self
+            .write(|t| {
+                let payload: Option<String> = t
+                    .conn
+                    .query_row(
+                        "SELECT payload_json FROM jobs
+                         WHERE id = ?1 AND lease_owner = ?2 AND lease_until IS NOT NULL",
+                        params![id, claim],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(payload) = payload else {
+                    return Ok(false);
+                };
+                let mut v: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+                v["since"] = json!(since);
+                if v["held_at"].as_u64().is_none() {
+                    v["held_at"] = json!(i(t.now));
+                }
+                let user = v["user"].as_str().map(str::to_owned);
+                Ok(t.conn.execute(
+                    "UPDATE jobs SET due = ?3, payload_json = ?4, attempts = 0, lease_owner = NULL,
+                            lease_until = NULL, last_error = NULL, held_user = ?5
+                     WHERE id = ?1 AND lease_owner = ?2 AND lease_until IS NOT NULL",
+                    params![id, claim, i(until), v.to_string(), user],
+                )? > 0)
+            })?
+            .value)
     }
 
     #[allow(clippy::too_many_arguments)]
