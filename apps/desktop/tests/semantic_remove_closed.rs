@@ -91,7 +91,7 @@ fn save(cx: &mut TestAppContext, e: &Env, settings: &str) {
     settle(cx);
 }
 
-fn stored(e: &Env, ws: &WorkspaceKey) -> Result<u64, StoreError> {
+fn stored(e: &Env, ws: &WorkspaceKey) -> Result<usize, StoreError> {
     futures::executor::block_on(e.sqlite.vectors_stored(ws)).map(|s| s.indexed)
 }
 
@@ -117,7 +117,7 @@ fn row(cx: &mut TestAppContext, ws: &WorkspaceKey) -> Option<u64> {
 }
 
 /// Opens the database the lean session closed and reads what is left.
-fn left(e: &Env, ws: &WorkspaceKey) -> u64 {
+fn left(e: &Env, ws: &WorkspaceKey) -> usize {
     futures::executor::block_on(e.sqlite.open(ws, Arc::new(domain::NoExtCodec))).unwrap();
     stored(e, ws).unwrap()
 }
