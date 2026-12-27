@@ -1006,6 +1006,10 @@ fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str, call: bool) 
     let mut channel = conv("C1", "general");
     channel.unread = true;
     let app = boot_locale(cx, native_caps(), channel, locale);
+    // A group only offers Mark read for a message it shows as unread.
+    let mut unread = msg("C1", "1.000000", "hello there");
+    unread.author = Some(uid("u2"));
+    app.provider.add_message(unread);
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(app.provider.clone()));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
