@@ -261,7 +261,7 @@ async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Res
                 .collect()
         })
         .unwrap_or_default();
-    let addr = st.config.client_addr(
+    let source_ip = st.config.client_ip(
         parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
@@ -315,12 +315,7 @@ async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Res
     let who = RefusedCaller {
         user: principal.user_id,
         device: principal.device_id,
-        // An IPv6 client is known by its /64 network.
-        source_ip: addr
-            .strip_suffix("/64")
-            .unwrap_or(addr.as_str())
-            .parse()
-            .ok(),
+        source_ip,
     };
     tokio::spawn(async move {
         let turn = st.refused.turn.lock().await;

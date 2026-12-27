@@ -1123,8 +1123,7 @@ adds its own, under
   current role or value, and a profile edit, give no record.
 - These records carry no source address and no device.
 - An id in another form than the server's (an import may keep one) never stops a
-  change: the target or the actor is then `unknown`, and any other such id is
-  left out.
+  change: the record has `unknown` in its place.
 - Not recorded yet: imports, changes made with the command line (a person it adds
   to a workspace does give `member.joined`), deleting and restoring a workspace,
   signing a member out, a forced password reset and removing a second factor.
@@ -1136,15 +1135,15 @@ the same action with the outcome `denied`, because they lack the role, their
 token lacks the scope, or a rule protects the target (for example the primary
 owner).
 
-- The record has the caller's device or token id, and their source address
-  unless `actions.source_address` is off. An IPv6 address is that of its /64
-  network, as for the rate limits.
+- The record has the caller's device or token id, and their full source address
+  unless `actions.source_address` is off. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
 - The target and the conversation are named only when they exist in a workspace
   the caller is in, and their ids have the server's form. Otherwise the target
   id is `unknown`; a workspace the caller is not in is left out too.
 - A refused settings request gives one record. It names the setting when it asked
-  to change one, and has the count `settings` when it asked for more. A request with more than 128
-  settings gives a record with neither.
+  to change one, and has the count `settings` when it asked for more. A request
+  with more than 128 settings gives a record with neither.
 - Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
   would have changed nothing give none. Closing your own account and accepting an
   invite give none when they are refused.
