@@ -2430,7 +2430,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md();
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md));
         if threads {
             bar = bar.child(hover_bar_button(
                 ix,
@@ -2660,7 +2660,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .text_size(themes::metrics::font_size_sm())
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .children(rows);
         // At the pointer after a right click. Otherwise anchored to a zero-size
         // box at the row's top right, so the menu's right edge lines up with
@@ -3423,13 +3423,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
                         .rounded(themes::metrics::RADIUS_AVATAR)
                         // The stack's ring is the ground it sits on, not a layout border.
-                        .shadow(vec![gpui::BoxShadow {
-                            color: colors.background,
-                            offset: gpui::point(px(0.0), px(0.0)),
-                            blur_radius: px(0.0),
-                            spread_radius: themes::metrics::SPACE_1,
-                            inset: false,
-                        }])
+                        .shadow(vec![crate::controls::ring_band(
+                            colors.background,
+                            themes::metrics::SPACE_1,
+                            false,
+                        )])
                         .child(crate::message_row::avatar_decorative(
                             a.name.clone(),
                             a.initials.clone(),
@@ -3837,7 +3835,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .text_size(themes::metrics::font_size_sm())
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(rows)
             .child(
                 div()

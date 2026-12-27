@@ -286,7 +286,9 @@ pub fn render(
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(components::controls::shadow(
+            components::controls::Shadow::Lg,
+        ))
         .child(
             div()
                 .flex()

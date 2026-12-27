@@ -358,13 +358,11 @@ impl Render for WorkspacePicker {
                 .bg(ground)
                 .when(ticked, |d| {
                     // The selected row's soft accent halo (board .wsrow.on).
-                    d.shadow(vec![gpui::BoxShadow {
-                        color: colors.accent_soft,
-                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        blur_radius: gpui::px(0.0),
-                        spread_radius: metrics::LAYOUT_SELECTION_HALO,
-                        inset: false,
-                    }])
+                    d.shadow(vec![crate::controls::ring_band(
+                        colors.accent_soft,
+                        metrics::LAYOUT_SELECTION_HALO,
+                        false,
+                    )])
                 })
                 .when(selectable && !adding, |d| d.cursor_pointer())
                 .tab_stop(true)

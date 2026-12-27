@@ -688,7 +688,7 @@ impl Render for ToastStack {
                     .bg(colors.elevated_surface_background)
                     .border_1()
                     .border_color(tokens.border_subtle)
-                    .shadow_lg()
+                    .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
                     .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(

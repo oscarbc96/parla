@@ -5095,7 +5095,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "completion-header".into())
@@ -5689,7 +5689,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .debug_selector(|| "slash-header".into())
@@ -6089,7 +6089,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
-                .shadow_md()
+                .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
                 .child(filter_row)
                 .children(rows)
                 .when(matches.is_empty(), |d| {
@@ -6211,7 +6211,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .child(
                 div()
                     .flex()
@@ -7417,7 +7417,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .border_color(border)
                     .bg(colors.surface_background)
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
-                    .when(!focused, |d| d.shadow_sm())
+                    .when(!focused, |d| {
+                        d.shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
+                    })
                     .child(toolbar)
                     .children(link_editor)
                     .children(link_card)
@@ -8071,7 +8073,7 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
 }
 
 /// An icon of the composer's rows, in the muted text colour of its button (the

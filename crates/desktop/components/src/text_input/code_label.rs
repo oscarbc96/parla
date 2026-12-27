@@ -326,7 +326,7 @@ pub(super) fn code_label(
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .on_mouse_down_out(move |_, _, cx| {
             outside.update(cx, |i, cx| i.close_code_menu_outside(cx));
         })

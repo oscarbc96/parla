@@ -72,7 +72,7 @@ where
         .border_1()
         .border_color(colors.border)
         .rounded(metrics::RADIUS_TILE)
-        .shadow_lg()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
         .child(avatar)
         .child(
             div()
