@@ -2956,6 +2956,7 @@ dependencies = [
  "slack_auth",
  "store",
  "tempfile",
+ "theme_file",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
@@ -6804,6 +6805,7 @@ dependencies = [
  "log",
  "native_call_member",
  "protocol",
+ "raw-window-handle",
  "rcgen",
  "reqwest",
  "send_wrapper",
@@ -6865,6 +6867,7 @@ dependencies = [
  "log",
  "native",
  "protocol",
+ "raw-window-handle",
  "send_wrapper",
  "serde",
  "serde_json",
@@ -11393,17 +11396,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "theme_file"
+version = "0.0.32"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_json_lenient",
+]
+
+[[package]]
 name = "themes"
 version = "0.0.32"
 dependencies = [
  "anyhow",
  "gpui-base",
  "gpui-fast",
- "serde",
  "serde_json",
  "serde_json_lenient",
  "settings",
  "tempfile",
+ "theme_file",
 ]
 
 [[package]]

@@ -283,10 +283,10 @@ private fun PlannedRow(strings: Strings, card: SignInOption) {
             .semantics(mergeDescendants = true) { stateDescription = hint }
             .padding(
                 horizontal = ParlaTokens.space7,
-                vertical = ParlaTokens.mobileAndroidPlannedPaddingY,
+                vertical = ParlaTokens.mobilePlannedPaddingY,
             ),
     ) {
-        InitialsTile(card.initials, ParlaTokens.mobileAndroidPlannedTile, ParlaTokens.fontSizeMd)
+        InitialsTile(card.initials, ParlaTokens.mobilePlannedTile, ParlaTokens.fontSizeMd)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1),

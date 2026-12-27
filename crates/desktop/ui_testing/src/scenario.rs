@@ -419,6 +419,9 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: the provider's page is open, under the browser bar.
     pub sign_in_waiting: bool,
+    /// With `sign_in`: the sign-in page is on another host than the typed
+    /// address, so the screen names it and asks.
+    pub sign_in_other_host: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -700,6 +703,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_waiting: false,
+        sign_in_other_host: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1058,6 +1062,8 @@ enum PillShot {
     /// The panel with the device picker, a refused share and a share Parla
     /// cannot show (Open in browser).
     Devices,
+    /// The panel after the microphone was denied and the speaker went away.
+    Lost,
 }
 
 /// The live call's card while you are in that call: "In call" and Open.
@@ -1137,6 +1143,13 @@ fn call_pill_in(name: &'static str, channel: domain::Conversation, shot: PillSho
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: false,
+        mic_lost: (shot == PillShot::Lost).then(|| {
+            "The microphone is blocked; you can listen but not speak. Allow it in System \
+             Settings, Privacy & Security, Microphone, then rejoin."
+                .into()
+        }),
+        speaker_lost: (shot == PillShot::Lost)
+            .then(|| "The speaker is unavailable; check your audio output".into()),
         title: "general".into(),
         phase: if connecting {
             CallBarPhase::Loading
@@ -1515,6 +1528,8 @@ fn call_window_screen() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1621,6 +1636,8 @@ fn call_window_live_call_named(name: &'static str) -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Muted,
@@ -1712,6 +1729,8 @@ fn call_window_avatars() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1802,6 +1821,8 @@ fn call_window_speaker() -> Scenario {
         started: Some(NOW_SECS as i64 - 372),
         channel: true,
         in_window: true,
+        mic_lost: None,
+        speaker_lost: None,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -1900,6 +1921,25 @@ fn sign_in_waiting() -> Scenario {
     let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_waiting = true;
+    s
+}
+
+fn sign_in_other_host() -> Scenario {
+    let mut s = scenario("sign_in_other_host", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s
+}
+
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
     s
 }
 
@@ -4946,6 +4986,30 @@ fn thread_open() -> Scenario {
     s
 }
 
+/// A thread open beside the channel, whose root carries a wide picture: the
+/// channel column is narrower than the preview box, so the card must not leave
+/// a gap under the picture.
+fn thread_file_preview() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "The header alone.");
+    let mut picture = file("F1", "header.png", "image/png", 52_000, FileKind::Image);
+    picture.thumbs = Arc::from([domain::Rendition {
+        url: domain::RemoteUrl(Arc::from("https://avatars.example.test/page-720x200")),
+        width: 720,
+        height: 200,
+    }]);
+    root.files = Arc::from([picture]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_file_preview", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s.images_inline = true;
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -7080,7 +7144,20 @@ fn list_view() -> Scenario {
     );
     s.provider.add_member(member("U1", "Ana Reyes"));
     s.provider.add_member(member("U2", "Ben Okafor"));
-    s.list = Some(domain::test_support::sample_list("L1"));
+    let mut list = domain::test_support::sample_list("L1");
+    // The list is shared in `#general`, so the header names it.
+    list.channels = vec![cid("C1")];
+    // Dates around the frozen clock (2023-11-16): an overdue one, a done one
+    // that is not, today and tomorrow.
+    for (row, date) in [
+        (0, "2023-11-10"),
+        (1, "2023-11-01"),
+        (2, "2023-11-16"),
+        (4, "2023-11-17"),
+    ] {
+        list.rows[row].cells[2] = domain::ListCell::Date(date.into());
+    }
+    s.list = Some(list);
     s
 }
 
@@ -8162,11 +8239,27 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    // The list is one array of every scenario, built on the stack before it
+    // moves to the heap: in a debug build it does not fit the 1 MiB main
+    // thread of Windows, which the retention oracle calls this from.
+    std::thread::Builder::new()
+        .stack_size(LIST_STACK_BYTES)
+        .spawn(list)
+        .expect("a thread to list the scenarios")
+        .join()
+        .expect("every scenario builds")
+}
+
+const LIST_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn list() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
         sign_in_error(),
         sign_in_waiting(),
+        sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8212,6 +8305,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_file_preview(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
@@ -8408,6 +8502,11 @@ pub fn all() -> Vec<Scenario> {
             PillShot::Devices,
         ),
         call_pill_short(
+            "call_pill_lost",
+            themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
+            PillShot::Lost,
+        ),
+        call_pill_short(
             "call_pill_narrow",
             themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
             PillShot::Closed,
@@ -8509,7 +8608,7 @@ pub fn all() -> Vec<Scenario> {
                 icon: Some(components::icon::IconName::Trash),
                 checklist: &[
                     "Its cached messages and files",
-                    "Its drafts and queued messages that were not sent",
+                    "2 drafts, 1 scheduled message kept on this device, and queued messages that were not sent",
                     "Its saved sign-in",
                 ],
                 optional: &[],
@@ -8527,8 +8626,9 @@ pub fn all() -> Vec<Scenario> {
                 danger: true,
                 icon: Some(components::icon::IconName::Refresh),
                 checklist: &[
-                    "Workspaces and their encrypted stores",
+                    "3 workspaces and their encrypted stores",
                     "Credentials and store keys",
+                    "AI search index",
                     "Plugins and their storage",
                 ],
                 optional: &["Settings, keymap and your themes"],

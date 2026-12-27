@@ -107,6 +107,62 @@ class HomeCoordinatorTest {
     }
 
     @Test
+    fun openingWithAPreferredKeyBeatsTheOneReadyLast() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/2") { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(listOf("demo/2"), port.opened)
+    }
+
+    @Test
+    fun aPreferredKeyNoLongerSavedFallsBackToTheCoreLaunchKey() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/2"
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/9") { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+        assertEquals("demo/2", c.current?.key)
+    }
+
+    @Test
+    fun theFirstRunWithOneWorkspaceOpensItWithOrWithoutAPreferredKey() {
+        port.entries = listOf(entry("demo/1"))
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/1") { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+        c.end()
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+    }
+
+    @Test
+    fun aTapOnAWorkspaceIsNotOverriddenByARunningLaunch() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        val bg = QueueExecutor()
+        val posts = QueueExecutor()
+        val c = HomeCoordinator(port, { posts.execute(it) }, bg, FakeScheduler()) { 0L }
+        c.launch { }
+        bg.runAll()
+        posts.runAll()
+        // Home ended (Add a workspace), launching again while the list is still shown.
+        c.end()
+        var got: Launch? = null
+        c.launch { got = it }
+        c.switchTo("demo/2")
+        bg.runAll()
+        posts.runAll()
+        assertNull(got)
+        assertEquals("demo/2", c.current?.key)
+        assertEquals(false, c.loading)
+    }
+
+    @Test
     fun endEndsTheSessionAndIgnoresALaterLaunchResult() {
         port.entries = listOf(entry("demo/1"))
         val c = coordinator()

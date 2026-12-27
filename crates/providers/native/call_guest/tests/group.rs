@@ -174,6 +174,26 @@ fn a_fresh_guest_identity_sends_its_key_package_once_started() {
     assert_ne!(other.fingerprint(), guest.fingerprint());
 }
 
+/// The page says "Nothing you say is sent until the call is secured": the
+/// media hook seals with these keys and drops what it cannot seal.
+#[test]
+fn nothing_can_be_sealed_for_sending_until_the_welcome() {
+    let mut alice = member();
+    let (mut guest, kp, _) = started();
+    let me = format!("guest:{GUEST}");
+    assert_eq!(
+        guest.keys().seal(me.as_bytes(), &audio(1, b"hello")),
+        Err(Refusal::Refused)
+    );
+    assert!(secured(&welcome(&mut alice, &mut guest, &kp)));
+    assert!(
+        guest
+            .keys()
+            .seal(me.as_bytes(), &audio(2, b"hello"))
+            .is_ok()
+    );
+}
+
 #[test]
 fn the_welcome_secures_the_call_with_the_members_keys_and_code() {
     let mut alice = member();

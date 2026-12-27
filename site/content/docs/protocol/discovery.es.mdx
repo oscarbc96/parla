@@ -77,7 +77,9 @@ de al menos 300) y tiene este aspecto:
 - `auth.methods` es informativo, solo para el texto de la pantalla de inicio de
   sesión (por ejemplo, "Inicia sesión con tu cuenta de empresa" cuando contiene `sso`).
   El cliente NO DEBE cambiar su flujo por ello. Valores conocidos:
-  `password`, `passkey`, `sso`, `token`. Los valores desconocidos se muestran de forma genérica.
+  `password`, `email_code`, `passkey`, `sso`, `token`. Un método que añade una
+  extensión del servidor aparece con su propio nombre. Los valores desconocidos
+  se muestran de forma genérica.
 - `auth.dev_tokens: true` significa que el servidor acepta tokens de portador estáticos para
   desarrollo ([§5.5](/es/docs/protocol/authentication/#other-credentials)). Los servidores de producción DEBEN enviar `false`.
 - `capabilities` aquí son de todo el servidor. El arranque devuelve el conjunto efectivo

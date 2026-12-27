@@ -177,6 +177,52 @@ fn open_thread_shows_the_root_the_replies_and_the_title() {
     )));
 }
 
+/// I-20: the bar's second line names the conversation as the sidebar does.
+fn subtitle_of(u: &Up, c: &str) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let v = u.s.thread(ThreadRequest {
+            conversation: c.into(),
+            ..req()
+        });
+        if !v.subtitle.is_empty() && v.subtitle != c {
+            return v.subtitle;
+        }
+        assert!(Instant::now() < deadline, "no name: {:?}", v.subtitle);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_group_thread_is_subtitled_with_its_people() {
+    let u = start_with(|p| {
+        p.add_member(member("U3", "Cy"));
+        p.add_conversation(domain::Conversation {
+            kind: domain::ConversationKind::Group,
+            member_ids: vec![uid("U1"), uid("U2"), uid("U3")].into(),
+            ..conv("G1", "mpdm-ann--bo--cy-1")
+        });
+    });
+    u.rec.wait("ready", |_| true);
+    let deadline = Instant::now() + WAIT;
+    while subtitle_of(&u, "G1") != "Bo, Cy" {
+        assert!(Instant::now() < deadline, "{}", subtitle_of(&u, "G1"));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_thread_with_an_unknown_person_shows_no_id() {
+    let u = start_with(|p| {
+        p.add_conversation(domain::Conversation {
+            kind: domain::ConversationKind::Direct,
+            peer: Some(uid("U9")),
+            ..conv("D9", "")
+        });
+    });
+    assert_eq!(subtitle_of(&u, "D9"), "Unknown");
+}
+
 #[test]
 fn thread_affected_matches_its_thread_and_members_only() {
     let t = |c: &str, r: &str| ChangeKind::Thread {
@@ -472,4 +518,16 @@ fn a_reply_changes_the_thread_and_the_parent_timeline() {
         _ => None,
     });
     assert_eq!(count, Some(3));
+}
+
+/// I-11: "Thread" with the conversation under it; `title` stays for Android.
+#[test]
+fn a_thread_has_a_heading_and_the_conversation_under_it() {
+    let u = start();
+    u.s.open("C1".into());
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    let v = wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
+    assert_eq!(v.heading, "Thread");
+    assert_eq!(v.subtitle, "#general");
+    assert_eq!(v.title, "Thread in #general");
 }

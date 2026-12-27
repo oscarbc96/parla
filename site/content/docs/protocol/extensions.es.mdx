@@ -9,7 +9,9 @@ desarrolladas fuera del servidor de referencia llegan a los clientes.
 
 - **Nombre.** Estilo DNS inverso, propiedad de quien controle el dominio, por
   ejemplo `com.example.wiki`. Los nombres sin punto están reservados para el
-  núcleo.
+  núcleo. Cada etiqueta tiene de 1 a 63 letras minúsculas, cifras y `-`, sin
+  `-` al principio ni al final; el nombre entero tiene como máximo 96
+  caracteres.
 - **Descubrimiento.** Se lista en `extensions` como `{ name, version, url }`.
   `url` es la base de los endpoints HTTP de la extensión y PUEDE estar en otro
   host. Por convención es `{api_url}/v1/ext/{name}`.

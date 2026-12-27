@@ -325,6 +325,25 @@ pub(crate) fn require_not_above(
     Ok(())
 }
 
+/// The record of a member who became a manager of `conv` or stopped being one.
+pub(crate) fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    conv: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "conversation.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("conversation", conv), ("old_role", old), ("new_role", new)],
+    )
+}
+
 /// `PATCH /conversations/{c}/members/{u}`: a member becomes a manager or
 /// stops being one. Whoever may manage the conversation may do it.
 pub(crate) fn set_member_role(
@@ -401,6 +420,12 @@ pub(crate) fn set_member_role(
     )?;
     if moved > 0 {
         changed_conversation(tx, ws, conv, &row.kind)?;
+        let was = if role == "manager" {
+            "member"
+        } else {
+            "manager"
+        };
+        record_role(tx, ws, actor, conv, target, was, role)?;
     }
     ops::conversation_for(tx.conn, actor, &row)
 }

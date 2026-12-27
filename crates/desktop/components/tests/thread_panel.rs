@@ -10,8 +10,9 @@ use components::{
 };
 use domain::test_support::{cid, member, mid, msg, uid};
 use domain::{
-    Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Input, Member, MessageId,
-    MessageWindow, ThreadWindow, UserId, WorkspaceState, reduce,
+    Block, Capabilities, ContentParser, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Inline,
+    Input, Member, MessageId, MessageWindow, RichText, ThreadWindow, UserId, WorkspaceState,
+    reduce,
 };
 use gpui::{
     App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualContext as _,
@@ -34,6 +35,47 @@ struct Src {
     follows: Vec<(MessageId, bool)>,
     me: Option<UserId>,
     edits: Vec<(MessageId, String)>,
+    /// Messages carry a link each, see [`LinkParser`].
+    links: bool,
+    no_groups: bool,
+    group_links: bool,
+    /// What the clicked links asked to open.
+    linked: Vec<String>,
+}
+
+/// The root and the first reply link a channel, the second reply mentions a
+/// person, or a group when the text says so.
+struct LinkParser {
+    group: bool,
+}
+
+impl ContentParser for LinkParser {
+    fn parse(&self, m: &domain::Message) -> RichText {
+        let inline = match &*m.text {
+            "the root" => Inline::Conversation {
+                id: cid("C2"),
+                label: None,
+            },
+            "first reply" => Inline::Conversation {
+                id: cid("C3"),
+                label: None,
+            },
+            _ if self.group => Inline::Group {
+                id: "S1".into(),
+                label: None,
+            },
+            _ => Inline::User {
+                id: uid("u3"),
+                label: None,
+            },
+        };
+        RichText {
+            blocks: Arc::from(vec![Block::Paragraph(vec![inline])]),
+        }
+    }
+    fn parse_text(&self, text: &str) -> RichText {
+        RichText::plain(text)
+    }
 }
 
 impl TimelineSource for Src {
@@ -69,6 +111,27 @@ impl TimelineSource for Src {
     }
     fn conversation(&self, _: &ConversationId) -> Option<&domain::Conversation> {
         self.conversation.as_ref()
+    }
+    fn content(&self) -> Arc<dyn ContentParser> {
+        if self.links {
+            Arc::new(LinkParser {
+                group: self.no_groups || self.group_links,
+            })
+        } else {
+            Arc::new(domain::PlainParser)
+        }
+    }
+    fn open_conversation(&mut self, id: ConversationId, _: &mut App) {
+        self.linked.push(format!("c:{}", id.0));
+    }
+    fn open_profile(&mut self, user: UserId, _: &mut App) {
+        self.linked.push(format!("u:{}", user.0));
+    }
+    fn open_user_group(&mut self, id: Arc<str>, _: &mut App) {
+        self.linked.push(format!("g:{id}"));
+    }
+    fn opens_user_groups(&self) -> bool {
+        !self.no_groups
     }
 }
 
@@ -222,6 +285,10 @@ fn new_src_bc(
         follows: vec![],
         me: None,
         edits: vec![],
+        links: false,
+        no_groups: false,
+        group_links: false,
+        linked: vec![],
     }
 }
 
@@ -1024,4 +1091,70 @@ fn the_app_tag_scales_with_its_text(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     let tag = vcx.debug_bounds("message-app-tag").expect("tag");
     assert_eq!(tag.size.height, gpui::px(24.0));
+}
+
+/// Clicks across the row of the message at `ts` until a link answers, as a
+/// pointer looking for it would.
+fn click_link_in_row(
+    cx: &mut TestAppContext,
+    set: impl FnOnce(&mut Src),
+    row: &'static str,
+) -> Vec<String> {
+    init(cx);
+    let mut s = new_src(threads_caps());
+    s.links = true;
+    set(&mut s);
+    let src = cx.new(|_| s);
+    let s2 = src.clone();
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(s2, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let b = vcx
+        .debug_bounds(row)
+        .unwrap_or_else(|| panic!("{row} not drawn"));
+    let mut y = b.top() + gpui::px(2.);
+    while y < b.bottom() {
+        let mut x = b.left() + gpui::px(2.);
+        while x < b.right() {
+            vcx.simulate_click(gpui::point(x, y), gpui::Modifiers::none());
+            let linked = src.read_with(vcx, |s, _| s.linked.clone());
+            if !linked.is_empty() {
+                return linked;
+            }
+            x += gpui::px(6.);
+        }
+        y += gpui::px(4.);
+    }
+    Vec::new()
+}
+
+#[gpui::test]
+fn a_channel_link_in_the_thread_root_opens_the_channel(cx: &mut TestAppContext) {
+    let linked = click_link_in_row(cx, |_| {}, "thread-row-1000.000001");
+    assert_eq!(linked, ["c:C2"]);
+}
+
+#[gpui::test]
+fn a_channel_link_in_a_reply_opens_the_channel(cx: &mut TestAppContext) {
+    let linked = click_link_in_row(cx, |_| {}, "thread-row-1100.000001");
+    assert_eq!(linked, ["c:C3"]);
+}
+
+#[gpui::test]
+fn a_mention_in_a_reply_opens_the_profile(cx: &mut TestAppContext) {
+    let linked = click_link_in_row(cx, |_| {}, "thread-row-1200.000001");
+    assert_eq!(linked, ["u:u3"]);
+}
+
+#[gpui::test]
+fn a_group_mention_in_a_reply_opens_the_group(cx: &mut TestAppContext) {
+    let linked = click_link_in_row(cx, |s| s.group_links = true, "thread-row-1200.000001");
+    assert_eq!(linked, ["g:S1"]);
+}
+
+#[gpui::test]
+fn a_group_mention_in_a_reply_is_no_link_without_a_group_screen(cx: &mut TestAppContext) {
+    let linked = click_link_in_row(cx, |s| s.no_groups = true, "thread-row-1200.000001");
+    assert_eq!(linked, [""; 0]);
 }

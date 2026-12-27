@@ -165,6 +165,8 @@ pub enum CallEvent {
     CaptureError(String),
     /// The speaker stream failed mid-call; the owner may reopen it.
     PlaybackError(String),
+    /// A reopened microphone is capturing again.
+    CaptureOpened,
     /// Someone raised (`up`) or lowered their hand. A person's own hand is not
     /// reported. Coalesces per attendee (the latest wins).
     Hand {
@@ -1021,6 +1023,9 @@ impl Engine {
                                                 }
                                                 PipelineEvent::PlaybackError(m) => {
                                                     CallEvent::PlaybackError(m)
+                                                }
+                                                PipelineEvent::CaptureOpened => {
+                                                    CallEvent::CaptureOpened
                                                 }
                                             });
                                         });

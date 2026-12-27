@@ -1102,6 +1102,37 @@ fn popout_opened(
 /// composer is handed on (see `Composer::release_draft`); on quit the
 /// composer is only read, the release follows when its window closes.
 fn save_draft(view: &PopoutView, release: bool, cx: &mut App) -> Option<gpui::Task<()>> {
+    let (key, text) = draft_of(view, release, cx)?;
+    Some(view.session.update(cx, |s, cx| s.save_draft(key, text, cx)))
+}
+
+/// The drafts the composers of `session`'s pop-outs hold.
+pub(crate) fn composer_texts_of(
+    session: &Entity<WorkspaceSession>,
+    cx: &mut App,
+) -> Vec<(DraftKey, domain::ComposedText)> {
+    let handles: Vec<_> = registry(cx)
+        .map(|r| r.entries.iter().map(|e| e.handle).collect())
+        .unwrap_or_default();
+    handles
+        .into_iter()
+        .filter_map(|h| {
+            h.update(cx, |view, _, cx| {
+                (view.session == *session)
+                    .then(|| draft_of(view, false, cx))
+                    .flatten()
+            })
+            .ok()
+            .flatten()
+        })
+        .collect()
+}
+
+fn draft_of(
+    view: &PopoutView,
+    release: bool,
+    cx: &mut App,
+) -> Option<(DraftKey, domain::ComposedText)> {
     let (key, text) = match &view.kind {
         PopoutKind::Conversation {
             conversation,
@@ -1126,7 +1157,7 @@ fn save_draft(view: &PopoutView, release: bool, cx: &mut App) -> Option<gpui::Ta
             )
         }
     };
-    Some(view.session.update(cx, |s, cx| s.save_draft(key, text, cx)))
+    Some((key, text))
 }
 
 fn composer_text(

@@ -363,6 +363,14 @@ pub trait TimelineSource {
     fn open_profile(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the user group `id` (a group mention was clicked).
     fn open_user_group(&mut self, _id: Arc<str>, _cx: &mut App) {}
+    /// User mentions are links (the host can show a profile).
+    fn opens_profiles(&self) -> bool {
+        true
+    }
+    /// User group mentions are links (the host can open a group).
+    fn opens_user_groups(&self) -> bool {
+        true
+    }
     /// Downloads `file` through the provider (host-checked) into the downloads folder.
     fn download(&mut self, _file: &FileRef, _cx: &mut App) {}
     /// Opens the media viewer on `gallery` (an image or PDF was clicked). A
@@ -443,6 +451,10 @@ pub trait TimelineSource {
     fn set_saved(&mut self, _id: MessageId, _saved: bool, _cx: &mut App) {}
     /// Marks everything from `id` on as unread again (the read marker moves before it).
     fn mark_unread(&mut self, _id: MessageId, _cx: &mut App) {}
+    /// "Open in new window" is offered (the host has windows to open).
+    fn can_open_window(&self) -> bool {
+        true
+    }
     /// "Remind me about this" is offered: Parla keeps the reminders itself, or
     /// the provider keeps reminders about a message.
     fn can_remind(&self) -> bool {
@@ -2568,6 +2580,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             is_own(&m, s.self_user()),
             s.web_url(id).is_some(),
         );
+        if !s.can_open_window() {
+            out.retain(|a| *a != MessageAction::OpenInNewWindow);
+        }
         if s.can_remind() && !out.is_empty() {
             // After Save for later, as in the board's menu.
             let at = out

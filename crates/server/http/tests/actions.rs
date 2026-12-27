@@ -43,7 +43,7 @@ struct Demo(Mutex<Option<Arc<dyn ActionLog>>>);
 
 impl RouterExt for Demo {
     fn name(&self) -> &str {
-        "demo"
+        "com.example.demo"
     }
     fn router(&self) -> Router {
         Router::new()
@@ -82,7 +82,7 @@ async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
         assert!(matches!(r, Err(ActionError::Invalid(_))), "{bad}: {r:?}");
     }
     let written = log
-        .record(&org, action("ext.demo.done", &tid(1)))
+        .record(&org, action("ext.com.example.demo.done", &tid(1)))
         .await
         .unwrap();
     assert_eq!(written.org, org);
@@ -90,8 +90,9 @@ async fn an_extension_record_reaches_the_observer_under_the_extension_name() {
         *watcher.seen.lock().unwrap(),
         std::slice::from_ref(&written)
     );
-    let page = watcher.log().read(&org, None, 10).await.unwrap();
-    assert_eq!(page.records, [written]);
+    // After the records of the people the demo organisation starts with.
+    let page = watcher.log().read(&org, None, 1000).await.unwrap();
+    assert_eq!(page.records.last(), Some(&written));
 }
 
 #[tokio::test]
@@ -196,7 +197,7 @@ impl JobSource<dyn Storage> for Named {
 
 #[tokio::test]
 async fn names_with_a_hyphen_can_record() {
-    let ext = Arc::new(Named("link-tools", Mutex::default()));
+    let ext = Arc::new(Named("com.example.link-tools", Mutex::default()));
     let job = Arc::new(Named("tick_tock-2", Mutex::default()));
     let srv = TestServer::start_built(
         |_| {},
@@ -205,7 +206,7 @@ async fn names_with_a_hyphen_can_record() {
     .await;
     let org = org_of(&srv.storage());
     for (named, name) in [
-        (&ext, "ext.link-tools.done"),
+        (&ext, "ext.com.example.link-tools.done"),
         (&job, "ext.tick_tock-2.done"),
     ] {
         let log = named.1.lock().unwrap().clone().expect("attached");
@@ -224,4 +225,100 @@ async fn a_job_source_name_that_cannot_record_is_refused_at_start() {
         let err = built.err().expect(bad);
         assert!(err.contains("job source"), "{err}");
     }
+}
+
+/// Why a server with these route extensions and job sources does not start.
+fn start_error(exts: &[&'static str], jobs: &[&'static str]) -> Option<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config::new("http://127.0.0.1:1", dir.path());
+    let mut b = server_http::Server::builder(cfg);
+    for n in exts {
+        b = b.router_ext(Arc::new(Named(n, Mutex::default())));
+    }
+    for n in jobs {
+        b = b.job_source(Arc::new(Named(n, Mutex::default())));
+    }
+    b.build().err()
+}
+
+#[test]
+fn names_whose_record_names_overlap_are_refused_at_start() {
+    for (exts, jobs, a, b) in [
+        (
+            vec!["com.example", "com.example.audit"],
+            vec![],
+            "com.example",
+            "com.example.audit",
+        ),
+        (
+            vec!["com.example.audit", "com.example"],
+            vec![],
+            "com.example",
+            "com.example.audit",
+        ),
+        (
+            vec!["com.example.audit"],
+            vec!["com"],
+            "com",
+            "com.example.audit",
+        ),
+    ] {
+        let e = start_error(&exts, &jobs).expect("refused");
+        assert!(
+            e.contains(&format!("`{a}`")) && e.contains(&format!("`{b}`")),
+            "{e}"
+        );
+    }
+    assert_eq!(start_error(&["com.example", "com.example2"], &[]), None);
+}
+
+#[tokio::test]
+async fn the_log_holds_what_follows_a_name_to_the_strict_rule() {
+    let demo = Arc::new(Named("demo", Mutex::default()));
+    let tick = Arc::new(Named("tick", Mutex::default()));
+    let ext = Arc::new(Named("com.example.audit", Mutex::default()));
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| {
+            b.job_source(demo.clone())
+                .job_source(tick.clone())
+                .router_ext(ext.clone())
+        },
+    )
+    .await;
+    let org = org_of(&srv.storage());
+    let mut accepted = vec![];
+    for (who, name) in [
+        (&demo, "ext.demo.10.0.0.1"),
+        (&tick, "ext.tick.192.168.1.20"),
+        (&demo, "ext.demo.2026-12-27.done"),
+        (&demo, "ext.demo.00000000-0000-4000-8000-000000000000.done"),
+        (&demo, "ext.demo.done-x"),
+        (&ext, "ext.com.example.audit.10.0.0.1"),
+    ] {
+        let log = who.1.lock().unwrap().clone().expect("attached");
+        let r = log.record(&org, action(name, &tid(1))).await;
+        if !matches!(r, Err(ActionError::Invalid(_))) {
+            accepted.push(name);
+        }
+    }
+    assert!(accepted.is_empty(), "{accepted:?}");
+}
+
+#[tokio::test]
+async fn a_name_of_96_characters_can_record() {
+    let name: &'static str = format!("com.{}.{}", "a".repeat(63), "b".repeat(28)).leak();
+    assert_eq!(start_error(&[name], &[]), None);
+    let ext = Arc::new(Named(name, Mutex::default()));
+    let srv = TestServer::start_built(|_| {}, |b| b.router_ext(ext.clone())).await;
+    let org = org_of(&srv.storage());
+    let log = ext.1.lock().unwrap().clone().expect("attached");
+    log.record(&org, action(&format!("ext.{name}.done"), &tid(1)))
+        .await
+        .unwrap();
+    // 128 bytes is the longest action name, as before.
+    let long = format!("ext.{name}.{}", "x".repeat(28));
+    assert_eq!(long.len(), 129);
+    let r = log.record(&org, action(&long, &tid(2))).await;
+    assert!(matches!(r, Err(ActionError::Invalid(_))), "{r:?}");
 }

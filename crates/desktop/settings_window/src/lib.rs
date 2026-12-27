@@ -3888,7 +3888,7 @@ impl SettingsView {
                     t!(l, "shell-delete-all-confirm").into_owned(),
                     true,
                     Some(components::icon::IconName::Refresh),
-                    host(cx).delete_all_extras(&l),
+                    host(cx).delete_all_extras(&l, cx),
                     window,
                     cx,
                     |_, ticked, _, cx| {

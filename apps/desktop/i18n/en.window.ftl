@@ -13,6 +13,13 @@ shell-remove-confirm = Remove workspace
 shell-open-in-new-window = Open in new window
 shell-remove-item-messages = Its cached messages and files
 shell-remove-item-drafts = Its drafts and queued messages that were not sent
+shell-remove-item-drafts-counted = { $drafts ->
+        [one] 1 draft
+       *[other] { $drafts } drafts
+    }, { $scheduled ->
+        [one] 1 scheduled message
+       *[other] { $scheduled } scheduled messages
+    } kept on this device, and queued messages that were not sent
 shell-remove-item-sign-in = Its saved sign-in
 shell-set-status = Set a status...
 shell-set-away = Set yourself as away
@@ -24,8 +31,12 @@ shell-delete-all-export = Export settings first
 shell-delete-all-export-pick = Export
 shell-delete-all-exported = Settings exported to { $path }
 shell-delete-all-export-failed = The settings could not be exported: { $reason }
-shell-delete-all-item-workspaces = Workspaces and their encrypted stores
+shell-delete-all-item-workspaces = { $count ->
+        [one] 1 workspace and its encrypted store
+       *[other] { $count } workspaces and their encrypted stores
+    }
 shell-delete-all-item-credentials = Credentials and store keys
+shell-delete-all-item-ai-index = AI search index
 shell-delete-all-item-plugins = Plugins and their storage
 shell-delete-all-item-settings = Settings, keymap and your themes
 shell-delete-message-title = Delete message?
