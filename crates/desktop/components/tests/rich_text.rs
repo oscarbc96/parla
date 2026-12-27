@@ -1866,3 +1866,29 @@ fn header_user_mention_is_not_a_link_without_a_profile_screen(cx: &mut TestAppCo
     );
     assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }
+
+/// A tight row of a call whose pill is elsewhere (the title bar) still says the
+/// workspace is read only.
+#[gpui::test]
+fn a_tight_header_without_the_pill_keeps_read_only(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut s = src();
+    s.state.session = domain::Session::Expired;
+    let actions = components::HeaderActions {
+        in_call: true,
+        width: Some(gpui::px(500.0)),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("header-read-only").is_some());
+}

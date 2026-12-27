@@ -651,6 +651,24 @@ async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
         vcx.debug_bounds("toast-0").is_none(),
         "the panel took the click"
     );
+    // With the panel gone, the toasts are under the dialogs again.
+    assert!(vcx.debug_bounds("call-pill-panel").is_none(), "closed");
+    vcx.update(|_, cx| {
+        components::Toasts::push(
+            cx,
+            components::Toast::new(components::ToastKind::Error, "three"),
+        );
+    });
+    draw(vcx);
+    let dismiss = vcx.debug_bounds("toast-dismiss-0").expect("the toast");
+    vcx.update(|window, cx| view.update(cx, |v, cx| v.open_quick_switcher(window, cx)));
+    draw(vcx);
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("toast-0").is_some(),
+        "the scrim took the click"
+    );
 }
 
 /// A narrow window's header has less room than its buttons and the pill want:
@@ -822,10 +840,36 @@ fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
     } else {
         join_session(&app.provider, &session, &app.engine, None, vcx);
     }
+    // Lost in the narrowest row: the pill's slot follows without a resize.
     if lost {
+        session.update(vcx, |s, cx| s.open(open.clone(), cx));
+        vcx.simulate_resize(gpui::size(gpui::px(1500.0), LAYOUT_WINDOW_MIN_HEIGHT));
+        draw(vcx);
+        let details = vcx.debug_bounds("header-details").unwrap();
+        vcx.simulate_click(details.center(), gpui::Modifiers::none());
+        draw(vcx);
+        vcx.simulate_resize(gpui::size(
+            LAYOUT_WINDOW_MIN_WIDTH,
+            LAYOUT_WINDOW_MIN_HEIGHT,
+        ));
+        draw(vcx);
         app.engine.say(CallEvent::CaptureDenied);
         app.engine.say(CallEvent::PlaybackError("gone".into()));
-        vcx.run_until_parked();
+        draw(vcx);
+        let main = vcx.debug_bounds("call-pill-main").expect("the pill");
+        let mute = vcx.debug_bounds("call-pill-mute").expect("mute");
+        let mut marks = vec!["call-pill-lost"];
+        marks.extend(connecting.then_some("call-pill-connecting"));
+        for id in marks {
+            let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+            assert!(
+                b.right() <= main.right() && b.right() <= mute.left(),
+                "{shown:?}: {id} {b:?} past {main:?} {mute:?}"
+            );
+        }
+        let close = vcx.debug_bounds("header-details").unwrap();
+        vcx.simulate_click(close.center(), gpui::Modifiers::none());
+        draw(vcx);
     }
     if shown == Shown::SignedOut {
         app.provider
@@ -2250,6 +2294,52 @@ async fn more_offers_what_a_narrow_header_drops(cx: &mut TestAppContext) {
         vcx.debug_bounds("details-members-search").is_some(),
         "members"
     );
+    // Join, last: it leaves the call of `C1` for the one of `C2`.
+    draw(vcx);
+    click(vcx, "header-more");
+    draw(vcx);
+    click(vcx, "notify-extra-4");
+    draw(vcx);
+    assert_eq!(app.engine.0.joins.load(Ordering::SeqCst), 2, "Join");
+}
+
+/// The profile of a direct message's peer, dropped from a tight header, opens
+/// from More.
+#[gpui::test]
+async fn more_opens_the_profile_a_narrow_header_drops(cx: &mut TestAppContext) {
+    use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
+    let app = boot(cx, native_caps());
+    let mut dm = conv("D1", "Ada");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    app.provider.add_conversation(dm);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    draw(vcx);
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    session.update(vcx, |s, cx| s.open(cid("D1"), cx));
+    vcx.simulate_resize(gpui::size(
+        LAYOUT_WINDOW_MIN_WIDTH,
+        LAYOUT_WINDOW_MIN_HEIGHT,
+    ));
+    draw(vcx);
+    assert!(vcx.debug_bounds("side-panel").is_none(), "no panel yet");
+    click(vcx, "header-more");
+    draw(vcx);
+    // The profile is More's last extra entry.
+    let last = (0..12)
+        .map(|i| &*Box::leak(format!("notify-extra-{i}").into_boxed_str()))
+        .filter(|id| vcx.debug_bounds(id).is_some())
+        .last()
+        .expect("extra entries");
+    click(vcx, last);
+    draw(vcx);
+    assert!(vcx.debug_bounds("side-panel").is_some(), "the profile");
 }
 
 #[gpui::test]
