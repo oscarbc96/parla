@@ -110,7 +110,7 @@ pub struct CameraPreview {
     camera: Option<String>,
     running: Option<Box<dyn Send>>,
     picture: Option<LivePicture>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    /// The painted image replaced since the last paint, to drop from the atlas.
     retired: Vec<Arc<RenderImage>>,
     tasks: Vec<Task<()>>,
 }

@@ -36,7 +36,8 @@ pub struct CallVideoView {
     /// The tiles painted now and the slot each reads.
     shown: Vec<(SharedString, TileKey)>,
     images: HashMap<TileKey, LivePicture>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    /// Painted images replaced since the last paint, to drop from the atlas:
+    /// at most the tiles of that paint.
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,

@@ -1144,8 +1144,12 @@ impl LivePicture {
         self.picture.clone()
     }
 
-    /// The image to drop from the atlas, when it may be there.
+    /// The image to drop from the atlas; `None`, freeing it here, when no
+    /// paint has used it.
     pub fn retire(self) -> Option<Arc<RenderImage>> {
-        self.picture.into_image()
+        self.painted
+            .get()
+            .then_some(self.picture)
+            .and_then(VideoPicture::into_image)
     }
 }
