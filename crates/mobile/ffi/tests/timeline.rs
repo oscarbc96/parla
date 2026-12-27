@@ -453,7 +453,7 @@ fn the_top_edge_follows_the_history() {
         u.s.timeline(req("C1", "UTC")).top,
         TopEdgeView::Intro {
             title: "This is the start of #general".into(),
-            line: "Here are a few ways to get going.".into(),
+            line: "Messages in this channel show up here.".into(),
         }
     );
     // A channel with no messages starts the same way (I-13).
@@ -462,7 +462,7 @@ fn the_top_edge_follows_the_history() {
         u.s.timeline(req("C3", "UTC")).top,
         TopEdgeView::Intro {
             title: "This is the start of #quiet".into(),
-            line: "Here are a few ways to get going.".into(),
+            line: "Messages in this channel show up here.".into(),
         }
     );
 }

@@ -47,7 +47,7 @@ use crate::profile::{self, MessageOutcome, ProfileRequest, ProfileView};
 use crate::sidebar::{self, SidebarRequest, SidebarView};
 use crate::signin::{CandidateView, RunGate};
 use crate::thread::{self, ThreadRequest, ThreadView};
-use crate::timeline::{self, TimelineRequest, TimelineView};
+use crate::timeline::{self, ConversationHeader, TimelineRequest, TimelineView};
 use crate::{ParlaError, localizer_for};
 
 // ---------- what the registry hands over ----------
@@ -226,6 +226,21 @@ pub enum ChangeKind {
     Profile {
         user: String,
     },
+    /// Only the navigation bar of `conversation` changed (its peer's
+    /// presence): pull `header` and leave the timeline alone. Check a batch
+    /// with `header_affected`.
+    Header {
+        conversation: String,
+    },
+}
+
+/// Whether `kinds` (one `on_changed` batch) says the header of
+/// `conversation` changed and the timeline did not have to.
+#[uniffi::export]
+pub fn header_affected(kinds: Vec<ChangeKind>, conversation: String) -> bool {
+    kinds
+        .iter()
+        .any(|k| matches!(k, ChangeKind::Header { conversation: c } if *c == conversation))
 }
 
 /// Whether `kinds` (one `on_changed` batch) says the timeline of
@@ -1202,6 +1217,16 @@ impl Session {
     /// their `key` across calls. Call it off the main thread, like `sidebar`:
     /// it holds the session's state lock while it builds the rows (the lock
     /// covers only that build, never a callback).
+    /// The navigation bar of `conversation` as it stands, without building
+    /// its timeline; `None` until the conversation is known.
+    pub fn header(&self, conversation: String) -> Option<ConversationHeader> {
+        let l = self.shared.localizer();
+        let id = ConversationId(Arc::from(conversation));
+        let state = locked(&self.state);
+        let c = state.conversations.get(&id)?;
+        Some(timeline::header(&state, c, &l))
+    }
+
     pub fn timeline(&self, request: TimelineRequest) -> TimelineView {
         let l = self.shared.localizer();
         let clock = self.settings.as_ref().map_or(settings::Clock::H24, |s| {

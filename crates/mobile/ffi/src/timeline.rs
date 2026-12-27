@@ -405,7 +405,7 @@ pub(crate) fn view(
     }
 }
 
-fn header(
+pub(crate) fn header(
     state: &WorkspaceState,
     c: &domain::Conversation,
     l: &i18n::Localizer,
