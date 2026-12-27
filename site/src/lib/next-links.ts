@@ -42,7 +42,6 @@ export function nextDocsLinks(
 
   /** The target of a link written in `file`. */
   function url(link: string, file: string): string {
-    if (link) return link; // stub: the test fails first
     const match = DOCS_LINK.exec(link);
     if (!match || !inNext(file)) return link;
     const [, locale = "", path = "", suffix = ""] = match;
