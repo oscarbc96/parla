@@ -722,9 +722,9 @@ enum Shown {
     SignedOut,
 }
 
-/// Everything the header can carry, in the language with the longest labels:
-/// at no width do Mute and Leave leave the row, nor the star the name.
-fn sweep(cx: &mut TestAppContext, shown: Shown) {
+/// Everything the header can carry: at no width do Mute and Leave leave the
+/// row, nor the star the name.
+fn sweep(cx: &mut TestAppContext, shown: Shown, locale: &str) {
     use themes::metrics::{LAYOUT_WINDOW_MIN_HEIGHT, LAYOUT_WINDOW_MIN_WIDTH};
     let caps = Capabilities {
         pins: true,
@@ -732,11 +732,6 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
     };
     let mut channel = conv("C1", "general");
     channel.member_count = Some(128);
-    // "Connecting" is longest in Catalan.
-    let locale = match shown {
-        Shown::Connecting => "ca",
-        _ => "es",
-    };
     let app = boot_locale(cx, caps, channel, locale);
     let open = match shown {
         Shown::Call | Shown::Connecting | Shown::SignedOut => cid("C1"),
@@ -825,6 +820,11 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
             let chip = vcx.debug_bounds("header-read-only").is_some();
             assert_eq!(chip, !PILL_IN_HEADER, "Read only");
         }
+        // What the widest window shows of the words, which no width may cut.
+        let whole: Vec<_> = ["call-pill-time", "header-name"]
+            .into_iter()
+            .map(|id| (id, vcx.debug_bounds(id).map(|b| b.size.width)))
+            .collect();
         // The steps themselves, where each form has the least room.
         let pane = vcx.debug_bounds("conversation-header").unwrap().size.width;
         if panel {
@@ -871,6 +871,19 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
                     over.push(format!("{id} by {:?}", b.right() - main.right()));
                 }
             }
+            for &(id, whole) in &whole {
+                // Beside a side panel the name may shorten under the centre
+                // pane's minimum; the pill's words never do.
+                if id == "header-name" && pane.size.width < themes::metrics::LAYOUT_CENTER_MIN {
+                    continue;
+                }
+                let now = vcx.debug_bounds(id).map(|b| b.size.width);
+                if let (Some(now), Some(whole)) = (now, whole)
+                    && now + gpui::px(0.5) < whole
+                {
+                    over.push(format!("{id} cut to {now:?} of {whole:?}"));
+                }
+            }
             // Below the row's own steps a keyboard still reaches the rest.
             if vcx.debug_bounds("header-more").is_none() {
                 over.push("no More menu".into());
@@ -884,32 +897,115 @@ fn sweep(cx: &mut TestAppContext, shown: Shown) {
             }
         }
     }
-    assert!(bad.is_empty(), "{shown:?}: {bad:#?}");
+    assert!(bad.is_empty(), "{shown:?} {locale}: {bad:#?}");
 }
 
 #[gpui::test]
 async fn the_calls_own_channel_never_clips_mute_and_leave(cx: &mut TestAppContext) {
-    sweep(cx, Shown::Call);
+    sweep(cx, Shown::Call, "es");
 }
 
 #[gpui::test]
 async fn a_direct_message_never_clips_mute_and_leave(cx: &mut TestAppContext) {
-    sweep(cx, Shown::Direct);
+    sweep(cx, Shown::Direct, "es");
 }
 
 #[gpui::test]
 async fn another_live_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
-    sweep(cx, Shown::OtherCall);
+    sweep(cx, Shown::OtherCall, "es");
 }
 
 #[gpui::test]
 async fn a_connecting_call_never_clips_mute_and_leave(cx: &mut TestAppContext) {
-    sweep(cx, Shown::Connecting);
+    sweep(cx, Shown::Connecting, "ca");
 }
 
 #[gpui::test]
 async fn a_signed_out_workspace_never_clips_mute_and_leave(cx: &mut TestAppContext) {
-    sweep(cx, Shown::SignedOut);
+    sweep(cx, Shown::SignedOut, "es");
+}
+
+#[gpui::test]
+async fn english_cuts_nothing_in_the_calls_channel(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Call, "en");
+}
+
+#[gpui::test]
+async fn catalan_cuts_nothing_in_the_calls_channel(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Call, "ca");
+}
+
+#[gpui::test]
+async fn english_cuts_nothing_while_connecting(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Connecting, "en");
+}
+
+#[gpui::test]
+async fn spanish_cuts_nothing_while_connecting(cx: &mut TestAppContext) {
+    sweep(cx, Shown::Connecting, "es");
+}
+
+/// All unreads' own actions are whole at every width, with a call running.
+fn unreads_actions_are_whole(cx: &mut TestAppContext, locale: &str) {
+    use components::AggregateKind;
+    use themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT;
+    let mut channel = conv("C1", "general");
+    channel.unread = true;
+    let app = boot_locale(cx, native_caps(), channel, locale);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    join_session(&app.provider, &session, &app.engine, None, vcx);
+    view.update_in(vcx, |v, w, cx| {
+        v.open_aggregate(AggregateKind::Unreads, w, cx)
+    });
+    let ids = [
+        "aggregate-chip-mentions",
+        "aggregate-mark-all",
+        "aggregate-mark-read-0",
+        "aggregate-open-channel-0",
+    ];
+    let mut at = |width: i32, vcx: &mut VisualTestContext| {
+        vcx.simulate_resize(gpui::size(gpui::px(width as f32), LAYOUT_WINDOW_MIN_HEIGHT));
+        vcx.run_until_parked();
+        draw(vcx);
+        ids.map(|id| vcx.debug_bounds(id))
+    };
+    let whole = at(1600, vcx);
+    for (id, b) in ids.iter().zip(&whole).take(2) {
+        assert!(b.is_some(), "{id}");
+    }
+    let mut bad = Vec::new();
+    for width in (800..=1500).step_by(10) {
+        for ((id, whole), now) in ids.iter().zip(&whole).zip(at(width, vcx)) {
+            let Some(whole) = whole else { continue };
+            match now {
+                Some(b)
+                    if b.right() <= gpui::px(width as f32)
+                        && b.size.width + gpui::px(0.5) >= whole.size.width => {}
+                b => bad.push(format!("{id} at {width}: {b:?} of {:?}", whole.size.width)),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{locale}: {bad:#?}");
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_in_english(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "en");
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_in_spanish(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "es");
+}
+
+#[gpui::test]
+async fn all_unreads_actions_are_whole_in_catalan(cx: &mut TestAppContext) {
+    unreads_actions_are_whole(cx, "ca");
 }
 
 /// The panes that are not a conversation carry the pill in their own header:

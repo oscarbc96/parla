@@ -499,6 +499,7 @@ fn title_name(
         })
         .child(
             div()
+                .debug_selector(|| "header-name".into())
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
