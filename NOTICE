@@ -75,6 +75,11 @@ The notify crate (CC0-1.0) is vendored in third_party/notify at the exact
 version pinned in Cargo.toml; Parla's changes to it are patches in
 third_party/notify/patches.
 
+gpui-base (Apache-2.0) is vendored in third_party/gpui-base at the exact version
+pinned in Cargo.toml, with its LICENSE-APACHE file; it ships no NOTICE file.
+Parla's change to it is a patch in third_party/gpui-base/patches that names the
+Parla contributors as the modifier (Apache-2.0 section 4(b)).
+
 The app statically links these native libraries, each under a permissive
 licence:
 
