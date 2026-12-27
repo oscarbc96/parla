@@ -860,7 +860,8 @@ fn lost(cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
 }
 
 fn said(cx: &mut TestAppContext, key: &'static str) -> Option<String> {
-    Some(cx.read(|cx| i18n::LocalizedText::new("parla", key).resolve(cx)))
+    let text = i18n::LocalizedText::new("parla", key);
+    Some(cx.read(|cx| i18n::gpui::localizer(cx).text(&text).into_owned()))
 }
 
 #[gpui::test]

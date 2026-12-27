@@ -602,3 +602,29 @@ fn the_focus_stays_on_the_pill_when_the_call_window_takes_over(cx: &mut TestAppC
     r.cx.run_until_parked();
     assert!(r.shown("call-pill-panel"), "Enter opens it again");
 }
+
+/// Never colour alone: a lost device has an icon on the pill, its reason in the
+/// pill's name and written out in the panel.
+#[gpui::test]
+fn a_lost_device_is_shown_with_its_reason(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.mic_lost = Some("The microphone is blocked".into());
+    m.speaker_lost = Some("The speaker is unavailable".into());
+    let mut r = rig(cx, m);
+    assert!(r.shown("call-pill-lost"));
+    let name = r.pill.read_with(r.cx, |p, cx| p.label(cx));
+    assert!(name.contains("The microphone is blocked"), "{name}");
+    assert!(name.contains("The speaker is unavailable"), "{name}");
+    r.click("call-pill-main");
+    assert!(r.shown("call-pill-mic-lost"));
+    assert!(r.shown("call-pill-speaker-lost"));
+    let nodes = crate::common::a11y_nodes(r.cx);
+    assert!(
+        crate::common::has_node(&nodes, "Button", "Mute. The microphone is blocked"),
+        "{nodes:?}"
+    );
+    r.cx.update(|_, cx| r.pill.update(cx, |p, cx| p.set_call(model(), None, cx)));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-lost"));
+    assert!(!r.shown("call-pill-mic-lost"));
+}
