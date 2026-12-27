@@ -81,6 +81,8 @@
       "outputs": []
     },
     "verify": {
+      // Never replayed: it type-checks files outside site/ (../scripts/lib.ts).
+      "cache": false,
       "dependsOn": ["build"],
       "inputs": [
         "src/**",
