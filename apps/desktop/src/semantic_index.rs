@@ -1,10 +1,12 @@
 //! Semantic search's index: while Settings › AI › Semantic search is on
 //! (AI on, an embeddings model chosen, a cloud provider only with its
-//! consent) and the app runs, the indexer embeds each workspace's stored
+//! consent, a workspace opted in) and the app runs, the indexer embeds each
+//! opted-in workspace's stored
 //! messages, newest first, in batches of [`BATCH`] texts, one request at a
 //! time, and keeps the vectors in the workspace's encrypted store
 //! ([`store::VectorIndex`], bounded to the newest [`store::VECTOR_CAP`]
-//! messages). Event driven: once a workspace is done the indexer waits for
+//! messages). Direct messages are skipped when they are withheld from the
+//! model. Event driven: once a workspace is done the indexer waits for
 //! a [`Wake`] (new messages persisted, Resume, the workspace list) and never
 //! polls. Pause holds a workspace between batches, until Resume or the next
 //! launch. Off, nothing runs and message arrival only reads one flag
@@ -15,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ai::{AiClient, AiError};
+use domain::ConversationKind;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Global, Task};
@@ -60,6 +63,9 @@ pub struct Indexer {
     pub client: Arc<dyn AiClient>,
     pub scope: VectorScope,
     pub batch: usize,
+    /// Set when direct messages are withheld from the model: the store that
+    /// says which conversations are channels. Nothing else is embedded.
+    pub no_dms: Option<Arc<dyn Store>>,
 }
 
 /// Lets other tasks run between two batches.
@@ -89,6 +95,8 @@ pub async fn run(
     let mut known = workspaces.clone();
     let mut dirty: VecDeque<WorkspaceKey> = workspaces.into_iter().collect();
     let mut last_first: Option<domain::MessageId> = None;
+    // Workspaces whose current walk has embedded something.
+    let mut embedded: HashSet<WorkspaceKey> = HashSet::new();
     // Where each workspace's walk over its pending rows stands, and the
     // progress shown while it runs (exact stats are read when a walk starts
     // and when it ends, not after every batch).
@@ -197,7 +205,10 @@ pub async fn run(
                 continue;
             }
         };
-        if pending.is_empty() && after.is_some() {
+        if after.is_none() {
+            embedded.remove(&ws);
+        }
+        if pending.is_empty() && after.is_some() && embedded.remove(&ws) {
             // The walk reached the end: look once more from the newest
             // before calling it done, in case a wake was missed.
             cursors.remove(&ws);
@@ -205,16 +216,56 @@ pub async fn run(
         }
         if pending.is_empty() {
             last_first = None;
+            cursors.remove(&ws);
             progress.remove(&ws);
             dirty.remove(at);
             send(&ws, stats(ws.clone()).await, IndexState::Done);
+            continue;
+        }
+        let walked = pending.last().map(|p| p.cursor.clone());
+        let pending = match &ix.no_dms {
+            None => pending,
+            Some(store) => match store.conversations(&ws).await {
+                Ok(list) => {
+                    // A conversation of unknown kind could be a DM.
+                    let channels: HashSet<_> = list
+                        .into_iter()
+                        .filter(|c| {
+                            matches!(
+                                c.kind,
+                                ConversationKind::Channel | ConversationKind::PrivateChannel
+                            )
+                        })
+                        .map(|c| c.id)
+                        .collect();
+                    pending
+                        .into_iter()
+                        .filter(|p| channels.contains(&p.id.conversation))
+                        .collect()
+                }
+                Err(_) => {
+                    dirty.remove(at);
+                    send(&ws, VectorStats::default(), IndexState::Waiting);
+                    continue;
+                }
+            },
+        };
+        if after.is_none() {
+            progress.insert(ws.clone(), stats(ws.clone()).await);
+        }
+        if pending.is_empty() {
+            if let Some(c) = walked {
+                cursors.insert(ws.clone(), c);
+            }
+            yield_now().await;
             continue;
         }
         // A walk from the newest that starts on the same unindexed message
         // as the last one means the store kept nothing: stop rather than
         // embed it over and over. (Within a walk the cursor moves on.)
         let first = pending.first().map(|p| p.id.clone());
-        if after.is_none() && first.is_some() && first == last_first {
+        let starts_walk = !embedded.contains(&ws);
+        if starts_walk && first.is_some() && first == last_first {
             dirty.remove(at);
             cursors.remove(&ws);
             progress.remove(&ws);
@@ -222,9 +273,6 @@ pub async fn run(
             send(&ws, stats(ws.clone()).await, failed);
             last_first = None;
             continue;
-        }
-        if after.is_none() {
-            progress.insert(ws.clone(), stats(ws.clone()).await);
         }
         let texts: Vec<String> = pending
             .iter()
@@ -249,7 +297,6 @@ pub async fn run(
             send(&ws, stats(ws.clone()).await, failed);
             continue;
         }
-        let next = pending.last().map(|p| p.cursor.clone());
         let added: u64 = pending
             .iter()
             .zip(&vectors)
@@ -271,10 +318,11 @@ pub async fn run(
             send(&ws, VectorStats::default(), state);
             continue;
         }
-        if after.is_none() {
+        if starts_walk {
             last_first = first;
         }
-        if let Some(c) = next {
+        embedded.insert(ws.clone());
+        if let Some(c) = walked {
             cursors.insert(ws.clone(), c);
         }
         let shown = progress.entry(ws.clone()).or_default();
@@ -403,6 +451,7 @@ impl Global for SemanticStore {}
 pub fn wanted(s: &AiSettings) -> Option<String> {
     let model = s.embeddings_model.clone().filter(|m| !m.is_empty())?;
     (s.enabled
+        && !s.opted_in.is_empty()
         && s.semantic_search
         && s.provider != AiProvider::Anthropic
         && s.has_consent(s.provider))
@@ -415,6 +464,8 @@ struct RunKey {
     provider: AiProvider,
     endpoint: String,
     model: String,
+    opted_in: Vec<String>,
+    withholds_dms: bool,
 }
 
 struct Running {
@@ -426,6 +477,10 @@ struct Running {
 #[derive(Default)]
 pub struct SemanticIndexer {
     /// Signed-in workspaces and their names, in the app's order.
+    signed_in: Vec<(WorkspaceKey, String)>,
+    /// `ai.opted_in` as last synced.
+    opted_in: Vec<String>,
+    /// The signed-in workspaces that opted in: the ones indexed and shown.
     workspaces: Vec<(WorkspaceKey, String)>,
     progress: HashMap<WorkspaceKey, (VectorStats, IndexState)>,
     /// Paused this session (Pause, Remove index).
@@ -440,6 +495,23 @@ pub struct SemanticIndexer {
 impl Global for SemanticIndexer {}
 
 impl SemanticIndexer {
+    /// Recomputes the workspaces indexed; true when they changed.
+    fn narrow(&mut self) -> bool {
+        let workspaces: Vec<(WorkspaceKey, String)> = self
+            .signed_in
+            .iter()
+            .filter(|(k, _)| self.opted_in.contains(&k.to_string()))
+            .cloned()
+            .collect();
+        if self.workspaces == workspaces {
+            return false;
+        }
+        self.progress
+            .retain(|k, _| workspaces.iter().any(|(w, _)| w == k));
+        self.workspaces = workspaces;
+        true
+    }
+
     pub fn is_running(&self) -> bool {
         self.running.is_some()
     }
@@ -545,13 +617,15 @@ pub fn install(cx: &mut App) {
 /// The signed-in workspaces changed (sign in, Remove workspace).
 pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
-    if g.workspaces == list {
+    if g.signed_in == list {
         return;
     }
-    let keys: Vec<WorkspaceKey> = list.iter().map(|(k, _)| k.clone()).collect();
-    g.progress.retain(|k, _| keys.contains(k));
-    g.paused.retain(|k| keys.contains(k));
-    g.workspaces = list;
+    g.paused.retain(|k| list.iter().any(|(w, _)| w == k));
+    g.signed_in = list;
+    if !g.narrow() {
+        return;
+    }
+    let keys: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
     cx.default_global::<SemanticWake>()
         .0
         .send(Wake::Workspaces(keys));
@@ -577,13 +651,21 @@ pub fn sync(cx: &mut App) {
         provider: s.provider,
         endpoint: ai_backend::endpoint(&s).to_owned(),
         model,
+        opted_in: s.opted_in.clone(),
+        withholds_dms: ai_backend::withholds_dms(&s),
     });
+    let g = cx.default_global::<SemanticIndexer>();
+    g.opted_in = s.opted_in.clone();
+    let changed = g.narrow();
     let store = cx.try_global::<SemanticStore>().cloned();
     let current = cx
         .try_global::<SemanticIndexer>()
         .and_then(|g| g.running.as_ref().map(|r| r.key.clone()));
     let want = want.filter(|_| store.is_some());
     if want == current {
+        if changed {
+            refresh_stats(cx);
+        }
         return;
     }
     let wake = cx.default_global::<SemanticWake>().0.clone();
@@ -652,6 +734,7 @@ fn start(
             client,
             scope: VectorScope::new(key.model.clone()),
             batch: BATCH,
+            no_dms: key.withholds_dms.then(|| store.store.clone()),
         };
         let work = run(ix, workspaces, paused, wakes, rtx);
         // Kept here: dropping this task (the switch off, a model change)
@@ -827,10 +910,12 @@ pub fn search_scope(cx: &App) -> Option<SearchScope> {
 #[doc(hidden)]
 pub fn pin_rows(rows: Vec<WorkspaceIndex>, cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
-    g.workspaces = rows
+    g.signed_in = rows
         .iter()
         .map(|r| (r.workspace.clone(), r.name.clone()))
         .collect();
+    g.opted_in = rows.iter().map(|r| r.workspace.to_string()).collect();
+    g.narrow();
     g.progress = rows
         .into_iter()
         .map(|r| (r.workspace, (r.stats, r.state)))

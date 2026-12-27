@@ -25,7 +25,7 @@ use domain::{
 };
 use futures::StreamExt as _;
 use gpui::{App, AsyncApp, Entity, SharedString, Task, WeakEntity};
-use settings::{AiSettings, SettingsStore};
+use settings::{AiSettings, SettingsStore, WorkspaceKey};
 
 use crate::session::WorkspaceSession;
 
@@ -441,7 +441,8 @@ pub fn start(
     let l = i18n::gpui::localizer(cx);
     let snap = snapshot(session.read(cx), cx);
     let provider = session.read(cx).provider.clone();
-    let model = match ready_model(&ai) {
+    let workspace = session.read(cx).state().workspace.clone();
+    let model = match ready_model(&ai).and_then(|m| opted_in(&ai, &workspace).map(|()| m)) {
         Ok(m) => m,
         Err(p) => {
             fill(
@@ -502,6 +503,15 @@ pub(crate) fn ready_model(ai: &AiSettings) -> Result<String, AiProblem> {
         .clone()
         .filter(|m| !m.trim().is_empty())
         .ok_or(AiProblem::NoModel)
+}
+
+/// Nothing of a workspace that did not opt in is sent.
+pub(crate) fn opted_in(ai: &AiSettings, workspace: &WorkspaceKey) -> Result<(), AiProblem> {
+    if ai.is_opted_in(workspace) {
+        Ok(())
+    } else {
+        Err(AiProblem::NotOptedIn)
+    }
 }
 
 /// Where the key saved for this very endpoint is read from, if its server
@@ -695,6 +705,14 @@ async fn run(
             }
         });
         if count == 0 {
+            continue;
+        }
+        if !crate::ai_backend::may_send(&ai, p.kind) {
+            set(&view, cx, |d| {
+                if let Some(i) = channel(d, &c) {
+                    d.channels[i].state = SummaryState::Skipped;
+                }
+            });
             continue;
         }
         let req = request(&model, system.clone(), conversation_text(&p.label, &ls));

@@ -154,7 +154,7 @@ impl T {
     }
 }
 
-const LOCAL: &str = r#"{ "ai": { "enabled": true, "model": "llama3.1",
+const LOCAL: &str = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "model": "llama3.1",
     "embeddings_model": "nomic-embed-text", "semantic_search": true } }"#;
 
 fn open(cx: &mut TestAppContext, settings: &str, embed_fails: bool) -> T {
@@ -373,7 +373,7 @@ fn remove_index_during_an_embed_call_leaves_the_index_empty(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_cloud_provider_indexes_only_with_consent(cx: &mut TestAppContext) {
-    let no_consent = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let no_consent = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, no_consent, false);
     t.vcx.run_until_parked();
@@ -389,7 +389,7 @@ fn a_cloud_provider_indexes_only_with_consent(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_cloud_provider_with_consent_names_the_company(cx: &mut TestAppContext) {
-    let consent = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let consent = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "cloud_consent": ["openai"],
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, consent, true);
@@ -403,6 +403,7 @@ fn a_cloud_provider_with_consent_names_the_company(cx: &mut TestAppContext) {
 fn wanted_needs_every_switch() {
     let mut s = settings::AiSettings {
         enabled: true,
+        opted_in: vec!["fake/W1".into()],
         embeddings_model: Some("e".into()),
         semantic_search: true,
         ..Default::default()
@@ -428,7 +429,7 @@ fn wanted_needs_every_switch() {
 
 #[gpui::test]
 fn restarting_the_indexer_rebuilds_its_client_with_the_saved_key(cx: &mut TestAppContext) {
-    let cloud = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+    let cloud = r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "openai", "model": "gpt-4.1-mini",
         "cloud_consent": ["openai"],
         "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
     let mut t = open(cx, cloud, true);

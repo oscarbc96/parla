@@ -25,7 +25,7 @@ use parla::root_view::RootView;
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use store::{MemoryStore, Store};
 
-const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1" } }"#;
+const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1", "opted_in": ["fake/w1", "fake/w2"] } }"#;
 /// The pinned clock: 1700100000 (2023-11-16 02:00 UTC).
 const NOW: i64 = 1_700_100_000;
 
@@ -464,4 +464,15 @@ async fn requests_are_bounded_per_workspace(cx: &mut TestAppContext) {
         assert!(s.lines().count() <= MAX_MESSAGES + 1);
     }
     assert!(d.workspaces[0].messages as usize <= MAX_PER_WORKSPACE * MAX_MESSAGES);
+}
+
+#[gpui::test]
+async fn a_workspace_that_did_not_opt_in_is_not_summarised(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let e = setup(cx, &AI_ON.replace(r#", "fake/w2""#, ""), &fake, providers());
+    let (view, cx) = window(cx, &e);
+    let d = open_until(&view, cx, ready);
+    assert_eq!(d.workspaces[1].state, SummaryState::Skipped);
+    assert!(d.workspaces[1].bullets.is_empty());
+    assert!(!d.workspaces[0].bullets.is_empty());
 }

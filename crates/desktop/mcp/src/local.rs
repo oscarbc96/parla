@@ -3,7 +3,7 @@
 //! without a transport.
 //!
 //! Reads: Ask's scope is not the MCP settings: it sees every signed-in
-//! workspace, direct messages included. Its reads are not written to the
+//! workspace and direct messages, unless narrowed by a [`ReadScope`]. Its reads are not written to the
 //! MCP audit log (Ask shows its own trace). Every message in a result is
 //! labelled `"cite": "[n]"` so the answer can cite it.
 //!
@@ -14,7 +14,10 @@
 //! whatever the workspace's "confirm writes" says, and every write is
 //! audited.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 use serde_json::{Map, Value, json};
 use settings::{McpSettings, McpWorkspaceSettings, WorkspaceKey};
@@ -28,6 +31,14 @@ use crate::{
     policy::{Policy, SettingsSource},
     server::{DenyAllConfirmer, ParlaServer, tools},
 };
+
+/// What Ask may read, when the app narrows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadScope {
+    pub workspaces: Vec<WorkspaceKey>,
+    /// Direct and group messages.
+    pub include_dms: bool,
+}
 
 /// The client name Ask's calls carry (rate limiter, spans).
 pub const CLIENT_NAME: &str = "parla-ask";
@@ -113,19 +124,26 @@ pub struct LocalWrites {
 
 /// The MCP settings as Ask's writes see them: unchanged, except that every
 /// write is confirmed.
-struct AskWriteScope(Arc<dyn SettingsSource>);
+struct AskWriteScope {
+    mcp: Arc<dyn SettingsSource>,
+    roster: Arc<Roster>,
+}
 
 impl SettingsSource for AskWriteScope {
     fn mcp(&self) -> Arc<McpSettings> {
-        let mut s = (*self.0.mcp()).clone();
-        for w in s.workspaces.values_mut() {
+        let mut s = (*self.mcp.mcp()).clone();
+        for (key, w) in &mut s.workspaces {
             w.confirm_writes = true;
+            if let Some(scope) = self.roster.scope.get() {
+                w.enabled &= scope.workspaces.iter().any(|k| k.to_string() == *key);
+                w.include_dms &= scope.include_dms;
+            }
         }
         Arc::new(s)
     }
 
     fn include_content(&self) -> bool {
-        self.0.include_content()
+        self.mcp.include_content()
     }
 }
 
@@ -134,25 +152,29 @@ impl SettingsSource for AskWriteScope {
 /// once per call, off the async workers, and the sync settings read below
 /// only copies this.
 #[derive(Default)]
-struct Roster(std::sync::Mutex<Arc<Vec<WorkspaceKey>>>);
+struct Roster {
+    keys: std::sync::Mutex<Arc<Vec<WorkspaceKey>>>,
+    scope: OnceLock<ReadScope>,
+}
 
 impl Roster {
     fn keys(&self) -> Arc<Vec<WorkspaceKey>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.keys.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn set(&self, keys: Vec<WorkspaceKey>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(keys);
+        *self.keys.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(keys);
     }
 }
 
-/// Every workspace the backend has, readable with DMs, never writable.
+/// Every workspace of the roster, never writable; DMs unless the scope says not.
 struct AskScope {
     roster: Arc<Roster>,
 }
 
 impl SettingsSource for AskScope {
     fn mcp(&self) -> Arc<McpSettings> {
+        let include_dms = self.roster.scope.get().is_none_or(|s| s.include_dms);
         let workspaces: BTreeMap<String, McpWorkspaceSettings> = self
             .roster
             .keys()
@@ -163,7 +185,7 @@ impl SettingsSource for AskScope {
                     McpWorkspaceSettings {
                         enabled: true,
                         allow_writes: false,
-                        include_dms: true,
+                        include_dms,
                         ..McpWorkspaceSettings::default()
                     },
                 )
@@ -242,10 +264,21 @@ impl LocalTools {
         }
     }
 
+    /// The same tools, reading and writing only within `scope`. Set once,
+    /// before the first call.
+    pub fn with_scope(self, scope: ReadScope) -> Self {
+        // A fresh roster: nothing has been read into it yet.
+        let _ = self.roster.scope.set(scope);
+        self
+    }
+
     /// The same tools with the write tools, through `writes`. Writes draw
     /// on the same limiter as the reads.
     pub fn with_writes(mut self, writes: LocalWrites) -> Self {
-        let scope: Arc<dyn SettingsSource> = Arc::new(AskWriteScope(writes.settings.clone()));
+        let scope: Arc<dyn SettingsSource> = Arc::new(AskWriteScope {
+            mcp: writes.settings.clone(),
+            roster: self.roster.clone(),
+        });
         let server = ParlaServer::new(
             self.backend.clone(),
             scope,
@@ -275,7 +308,13 @@ impl LocalTools {
     pub async fn refresh(&self) {
         let backend = self.backend.clone();
         if let Ok(list) = tokio::task::spawn_blocking(move || backend.workspaces()).await {
-            self.roster.set(list.into_iter().map(|w| w.key).collect());
+            let scope = self.roster.scope.get();
+            self.roster.set(
+                list.into_iter()
+                    .map(|w| w.key)
+                    .filter(|k| scope.is_none_or(|s| s.workspaces.contains(k)))
+                    .collect(),
+            );
         }
     }
 

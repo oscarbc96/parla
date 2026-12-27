@@ -85,7 +85,7 @@ async fn delete_all_without_settings_keeps_them_but_removes_plugins(cx: &mut Tes
 async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut TestAppContext) {
     let e = env(
         cx,
-        r#"{ "ai": { "enabled": true, "provider": "anthropic", "cloud_consent": ["anthropic"],
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "cloud_consent": ["anthropic"], "opted_in": ["fake/W1"],
             "endpoint": "https://api.anthropic.com/v1", "model": "claude-haiku-4-5" } }"#,
     );
     let w = workspaces(cx, &e);
@@ -94,6 +94,7 @@ async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut 
 
     let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
     assert!(!text.contains("cloud_consent"), "{text}");
+    assert!(!text.contains("opted_in"), "{text}");
     // The cloud provider and its model go too: back to Ollama's defaults.
     assert!(!text.contains("anthropic"), "{text}");
     assert!(!text.contains("claude"), "{text}");

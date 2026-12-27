@@ -4,7 +4,8 @@ description: Conecta Parla con un modelo en tu ordenador (Ollama, LM Studio, com
 ---
 
 Las funciones de IA de Parla (puesta al día, resúmenes y Preguntar) usan el
-modelo de lenguaje que elijas. Están desactivadas hasta que las actives. El
+modelo de lenguaje que elijas. Están desactivadas hasta que las actives, y
+luego en cada espacio de trabajo hasta que [lo actives](#activar-cada-espacio-de-trabajo). El
 modelo puede ejecutarse en tu propio ordenador, con Ollama, LM Studio o
 cualquier servidor que hable la API compatible con OpenAI, o, si lo aceptas, en
 la nube de Anthropic, OpenAI o Google. Parla no tiene un servicio de IA propio ni envía nada a
@@ -20,6 +21,7 @@ uno.
 3. Abre **Ajustes > IA**, activa **Usar funciones de IA** y elige **Ollama**.
 4. Elige el **Modelo de chat** y el **Modelo de embeddings** en las listas y
    pulsa **Probar conexión**.
+5. En **Espacios de trabajo**, activa los que la IA pueda leer.
 
 ## Configurar LM Studio
 
@@ -82,6 +84,33 @@ redirección; la clave de Google nunca va en la URL. Anthropic no tiene API de
 embeddings, así que la fila **Modelo de embeddings** se oculta mientras
 Anthropic está elegido.
 
+## Activar cada espacio de trabajo
+
+Activar **Usar funciones de IA** todavía no permite que la IA lea nada. En
+**Ajustes > IA > Espacios de trabajo**, activa cada espacio de trabajo que la IA
+pueda leer. Todos empiezan desactivados, incluidos los que añadas después y,
+tras una actualización, los que ya usabas: actívalos de nuevo.
+
+Un espacio de trabajo sin activar queda fuera de la puesta al día, de Preguntar
+y de la búsqueda semántica: ninguno de sus mensajes se envía a un modelo ni se
+indexa. Si te pones al día en él, Parla dice **La IA está desactivada en este
+espacio de trabajo**, con **Ajustes de IA**.
+
+## No enviar nunca mensajes directos a proveedores remotos
+
+**No enviar nunca mensajes directos a proveedores remotos**, en **Privacidad**,
+está activado por defecto. Mientras lo está y el modelo no está en este
+ordenador, no se le envía ningún mensaje directo ni de grupo:
+
+- la puesta al día deja los mensajes directos y de grupo fuera de los resúmenes
+  (las tarjetas siguen ahí para abrirlas o marcarlas como leídas);
+- las herramientas de Preguntar no los leen, y `semantic_search` no los devuelve;
+- la búsqueda semántica no los indexa.
+
+«En este ordenador» significa un endpoint en `localhost`, `127.0.0.1` o `::1`;
+cualquier otra dirección, incluidos los proveedores en la nube, es remota. Con un
+modelo local, el interruptor no cambia nada.
+
 ## La página de IA
 
 - **Usar funciones de IA** es el interruptor general. Mientras está desactivado,
@@ -116,7 +145,7 @@ Cuando algo falla, la página dice qué pasa y cómo arreglarlo:
 ## Ponerse al día en un espacio de trabajo
 
 La puesta al día resume lo que te has perdido en el espacio de trabajo que estás
-viendo. Ábrela con **Ir > Ponerse al día en este espacio de trabajo**, la paleta
+viendo, una vez que está [activado](#activar-cada-espacio-de-trabajo). Ábrela con **Ir > Ponerse al día en este espacio de trabajo**, la paleta
 de comandos o `cmd-shift-y` (`ctrl-shift-y` en Linux y Windows); el mismo atajo
 la cierra.
 
@@ -149,7 +178,8 @@ Las tarjetas siguen ahí para abrirlas o marcarlas como leídas.
 
 **Ir > Ponerse al día en todos los espacios de trabajo** (o la paleta de
 comandos) abre un resumen de todos los espacios de trabajo a la vez; pedirlo de
-nuevo lo cierra.
+nuevo lo cierra. Solo se resumen los espacios de trabajo activados; los demás
+siguen mostrando sus tarjetas, sin puntos.
 
 - **Hoy**, **24 h** y **Semana** eligen qué mensajes sin leer se leen: los
   enviados desde medianoche, en las últimas 24 horas (por defecto) o en los
@@ -183,10 +213,12 @@ haz otra pregunta en la misma casilla.
 Para responder, el modelo busca con las herramientas de lectura de Parla, las
 mismas que ofrece el servidor MCP: `search_messages`,
 `read_channel`, `read_thread`, `list_channels`, `get_unreads` y las de personas.
-Leen todos los espacios de trabajo con sesión iniciada, mensajes directos
-incluidos, primero de la copia local. Preguntar no está limitado por los ajustes
-de Integraciones de IA externas: lee todo lo que puedes leer en Parla, incluidos tus mensajes directos, y
-envía lo que devuelven las herramientas al modelo de la página de IA.
+Leen todos los espacios de trabajo [activados](#activar-cada-espacio-de-trabajo),
+mensajes directos incluidos, primero de la copia local. Preguntar no está
+limitado por los ajustes de Integraciones de IA externas: lee lo que puedes leer
+en esos espacios de trabajo, incluidos tus mensajes directos salvo que
+[se queden fuera de los modelos remotos](#no-enviar-nunca-mensajes-directos-a-proveedores-remotos),
+y envía lo que devuelven las herramientas al modelo de la página de IA.
 
 - **Traza de herramientas**: encima de la respuesta, **Se usaron 3 herramientas
   · 1.8 s** lista cada llamada con sus argumentos y el tamaño de lo que devolvió.
@@ -230,7 +262,8 @@ La **búsqueda semántica** permite a Preguntar encontrar mensajes por su
 significado, no solo por sus palabras: una pregunta sobre «la versión que salió
 mal» encuentra «el despliegue falló y volvimos atrás». Está desactivada por
 defecto. Actívala en **Ajustes › IA › Búsqueda semántica**; el interruptor
-funciona cuando la IA está activada y hay un **Modelo de embeddings** elegido
+funciona cuando la IA está activada, hay un espacio de trabajo activado y un
+**Modelo de embeddings** elegido
 (Anthropic no tiene API de embeddings, así que no se puede usar con él).
 
 - **Qué se guarda**: para cada espacio de trabajo, un embedding (una lista de
@@ -241,6 +274,10 @@ funciona cuando la IA está activada y hay un **Modelo de embeddings** elegido
   modelo de 768 números como `nomic-embed-text` son unos 60 MB por espacio de
   trabajo completo; un modelo de 1.536 números ocupa el doble. La tabla de la
   página de IA muestra el tamaño de cada espacio de trabajo.
+- **Qué queda fuera**: los espacios de trabajo sin activar y, con un modelo
+  remoto, los mensajes directos y de grupo mientras **No enviar nunca mensajes
+  directos a proveedores remotos** está activado (la cuenta de indexados queda
+  entonces por debajo del total).
 - **Cómo se construye**: solo mientras el interruptor está activado y Parla
   está abierto. Parla procesa primero los mensajes más recientes, de 32 en 32,
   una petición cada vez, y después cada mensaje nuevo cuando llega. Cambiar el
@@ -265,14 +302,17 @@ funciona cuando la IA está activada y hay un **Modelo de embeddings** elegido
   índice hasta que lo elimines.
 
 Con un proveedor en la nube (OpenAI o Google), construir el índice envía el
-texto de **cada mensaje indexado**, hasta 20.000 por espacio de trabajo, a esa
+texto de **cada mensaje indexado** (los directos y de grupo solo si desactivas
+**No enviar nunca mensajes directos a proveedores remotos**), hasta 20.000 por
+espacio de trabajo, a esa
 empresa, no solo de los mensajes sobre los que preguntas. La página lo indica
 bajo el interruptor, y requiere el permiso del proveedor como todo lo demás.
 
 ## Privacidad
 
 La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al
-proveedor de la página de IA, y solo cuando usas una función de IA. Un servidor
+proveedor de la página de IA, solo desde los espacios de trabajo activados, y
+solo cuando usas una función de IA. Un servidor
 en `localhost`, `127.0.0.1` o `::1` lo mantiene todo en tu ordenador. Si
 escribes un endpoint en otra máquina, la página te avisa de que el texto que
 envíes a las funciones de IA sale de tu ordenador. Las peticiones nunca siguen
@@ -286,8 +326,9 @@ envía, adónde y cuándo:
   nombres de los autores y de las conversaciones, dentro de los límites de
   arriba); en Preguntar, tu pregunta, las preguntas y respuestas anteriores de
   la misma conversación y lo que devuelven las herramientas de lectura de Parla
-  (mensajes, nombres de conversaciones y de personas, mensajes directos
-  incluidos); con la búsqueda semántica activada, el texto de cada mensaje
+  (mensajes, nombres de conversaciones y de personas); los mensajes directos y
+  de grupo solo si desactivas **No enviar nunca mensajes directos a proveedores
+  remotos**; con la búsqueda semántica activada, el texto de cada mensaje
   indexado y de cada consulta de `semantic_search`; y la clave de API.
 - **Adónde**: solo a la dirección del proveedor elegido en la tabla de arriba
   (`api.anthropic.com`, `api.openai.com` o
@@ -316,5 +357,7 @@ Los ajustes se guardan en `settings.json` bajo `ai`:
 | `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                                            |
 | `ai.semantic_search`  | Guardar un índice local para la búsqueda semántica en Preguntar, `false` por defecto      |
 | `ai.cloud_consent`    | Los proveedores en la nube que aceptaste, como `["anthropic", "google"]`                  |
+| `ai.opted_in`         | Los espacios de trabajo que la IA puede leer, como `"<provider>/<id>"`; vacío por defecto |
+| `ai.never_send_dms`   | No enviar mensajes directos ni de grupo a modelos remotos, `true` por defecto             |
 
 La clave de API no es un ajuste: nunca se escribe en `settings.json`.

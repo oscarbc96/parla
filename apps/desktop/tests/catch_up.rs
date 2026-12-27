@@ -21,7 +21,7 @@ use parla::secret_store::{AppSecrets, MemoryKeychain};
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
-const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1" } }"#;
+const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1", "opted_in": ["fake/w1"] } }"#;
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -446,7 +446,7 @@ async fn an_openai_compatible_server_gets_its_saved_key(cx: &mut TestAppContext)
     let fake = Fake::new(Mode::Answer);
     let _dir = init(
         cx,
-        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "openai_compatible",
+        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "openai_compatible", "opted_in": ["fake/w1"],
             "endpoint": "http://localhost:8080/v1", "model": "qwen" } }"#,
         &fake,
     );
@@ -465,7 +465,7 @@ async fn google_gets_its_own_key_and_the_chip_names_google(cx: &mut TestAppConte
     let fake = Fake::new(Mode::Answer);
     let _dir = init(
         cx,
-        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "google",
+        r#"{ "locale": "en", "ai": { "enabled": true, "opted_in": ["fake/w1"], "provider": "google",
             "cloud_consent": ["google"], "model": "gemini-2.5-flash" } }"#,
         &fake,
     );
@@ -495,7 +495,7 @@ async fn anthropic_gets_its_key_and_the_chip_names_the_company(cx: &mut TestAppC
     let fake = Fake::new(Mode::Answer);
     let _dir = init(
         cx,
-        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "anthropic",
+        r#"{ "locale": "en", "ai": { "enabled": true, "opted_in": ["fake/w1"], "provider": "anthropic",
             "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
         &fake,
     );
@@ -532,4 +532,82 @@ async fn ollama_gets_no_key(cx: &mut TestAppContext) {
     open(&view, cx);
     assert_eq!(status(&view, cx), CatchUpStatus::Ready);
     assert_eq!(fake.keys.lock().unwrap().as_slice(), [None]);
+}
+
+const REMOTE: &str = r#"{ "locale": "en", "ai": { "enabled": true, "provider": "openai",
+    "model": "gpt", "cloud_consent": ["openai"], "opted_in": ["fake/w1"] } }"#;
+
+/// `provider()` plus an unread direct message and an unread group message.
+fn provider_with_dms() -> Arc<FakeProvider> {
+    let p = provider();
+    for (id, kind, text) in [
+        (
+            "D1",
+            domain::ConversationKind::Direct,
+            "dm: the pin is 4321",
+        ),
+        ("G1", domain::ConversationKind::Group, "group: salary talk"),
+    ] {
+        let mut c = conv(id, "bob");
+        c.kind = kind;
+        c.unread = true;
+        c.last_read = Some(ts("1700000000.000000"));
+        c.latest = Some(ts("1700000400.000000"));
+        p.add_conversation(c);
+        p.add_message(msg(id, "1700000400.000000", text));
+    }
+    p
+}
+
+fn sent(fake: &Fake) -> String {
+    fake.requests().iter().map(user_text).collect()
+}
+
+#[gpui::test]
+async fn dm_text_never_reaches_a_remote_provider(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(cx, REMOTE, &fake);
+    let (view, cx) = window(cx, provider_with_dms());
+    open(&view, cx);
+    let all = sent(&fake);
+    assert!(all.contains("we ship on friday"), "channels are sent");
+    assert!(!all.contains("4321"), "{all}");
+    assert!(!all.contains("salary"), "{all}");
+}
+
+#[gpui::test]
+async fn a_local_provider_still_reads_dms(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(cx, AI_ON, &fake);
+    let (view, cx) = window(cx, provider_with_dms());
+    open(&view, cx);
+    assert!(sent(&fake).contains("4321"));
+}
+
+#[gpui::test]
+async fn with_the_switch_off_a_remote_provider_reads_dms(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let settings = REMOTE.replace(r#""opted_in""#, r#""never_send_dms": false, "opted_in""#);
+    let _dir = init(cx, &settings, &fake);
+    let (view, cx) = window(cx, provider_with_dms());
+    open(&view, cx);
+    assert!(sent(&fake).contains("4321"));
+}
+
+#[gpui::test]
+async fn a_workspace_that_did_not_opt_in_sends_nothing(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(
+        cx,
+        r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1", "opted_in": ["fake/w2"] } }"#,
+        &fake,
+    );
+    let (view, cx) = window(cx, provider());
+    open(&view, cx);
+    assert_eq!(
+        status(&view, cx),
+        CatchUpStatus::Problem(AiProblem::NotOptedIn)
+    );
+    assert_eq!(fake.clients.load(Ordering::SeqCst), 0);
+    assert!(fake.requests().is_empty());
 }

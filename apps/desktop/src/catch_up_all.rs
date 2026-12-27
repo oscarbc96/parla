@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use ai::AiClient;
+use components::ai_problem::AiProblem;
 use components::catch_up::{CatchUpStatus, SummaryState};
 use components::catch_up_all::{
     ActionItems, CatchUpAllData, CatchUpAllView, CatchUpBullet, CatchUpPeriod, CatchUpWorkspace,
@@ -83,6 +84,8 @@ struct Plan {
     provider: Arc<dyn domain::ChatProvider>,
     me: Option<UserId>,
     picks: Vec<Pick>,
+    /// Whether AI is opted in here; nothing of the workspace is sent if not.
+    opted_in: bool,
 }
 
 /// The unread conversations of the period worth reading, mentions first,
@@ -208,7 +211,9 @@ fn threads_of(
 fn plan(tag: WorkspaceTag, session: &Entity<WorkspaceSession>, cutoff: i64, cx: &App) -> Plan {
     let s = session.read(cx);
     let state = s.state();
+    let settings = cx.global::<SettingsStore>().current();
     Plan {
+        opted_in: settings.ai.is_opted_in(&state.workspace),
         picks: picks(state, cutoff)
             .into_iter()
             .map(|c| {
@@ -306,12 +311,14 @@ pub fn start(
         .iter()
         .flat_map(|(tag, s)| threads_of(tag, s.read(cx), cutoff, cx))
         .collect();
-    let model = ready_model(&ai);
-    let summary = if model.is_ok() {
-        SummaryState::Waiting
-    } else {
-        SummaryState::Skipped
-    };
+    // Nothing is sent when no workspace opted in.
+    let model = ready_model(&ai).and_then(|m| {
+        if plans.iter().any(|p| p.opted_in) {
+            Ok(m)
+        } else {
+            Err(AiProblem::NotOptedIn)
+        }
+    });
     let mut data = CatchUpAllData::new(period);
     data.model = ai.model.clone().map(Into::into);
     data.local = ai::is_local_endpoint(crate::ai_backend::endpoint(&ai));
@@ -341,7 +348,11 @@ pub fn start(
                 state: if p.picks.is_empty() {
                     SummaryState::Done
                 } else {
-                    summary
+                    if model.is_ok() && p.opted_in {
+                        SummaryState::Waiting
+                    } else {
+                        SummaryState::Skipped
+                    }
                 },
                 bullets: Vec::new(),
                 chip: if p.picks.is_empty() {
@@ -415,7 +426,9 @@ async fn run(
         if plan.picks.is_empty() {
             continue;
         }
-        if client.is_some() {
+        // A workspace that did not opt in is read for "Needs your reply" only.
+        let summariser = client.as_ref().filter(|_| plan.opted_in);
+        if summariser.is_some() {
             set(&view, cx, |d| {
                 if let Some(w) = card(d, &key) {
                     w.state = SummaryState::Writing;
@@ -460,10 +473,10 @@ async fn run(
                 }
                 d.replies = shown.into_iter().take(MAX_REPLIES).collect();
             });
-            let Some((model, client)) = &client else {
+            let Some((model, client)) = summariser else {
                 continue;
             };
-            if lines.is_empty() {
+            if lines.is_empty() || !crate::ai_backend::may_send(&ai, p.kind) {
                 continue;
             }
             let req = request(model, system.clone(), conversation_text(&p.label, &lines));
@@ -510,7 +523,7 @@ async fn run(
         set(&view, cx, |d| {
             if let Some(w) = card(d, &key) {
                 w.bullets = done;
-                if client.is_some() {
+                if summariser.is_some() {
                     w.state = SummaryState::Done;
                 }
                 w.chip = chip(asked, decision, messages);

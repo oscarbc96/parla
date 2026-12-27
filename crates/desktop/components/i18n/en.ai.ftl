@@ -27,6 +27,8 @@ ai-problem-retry = Retry
 ai-problem-other-model = Use another model
 ai-problem-off-title = AI is off
 ai-problem-off-body = Turn on AI features in AI settings to use catch-up and Ask.
+ai-problem-not-opted-in-title = AI is off for this workspace
+ai-problem-not-opted-in-body = Opt the workspace in under AI settings to use catch-up and Ask here.
 ai-problem-no-model-title = No model chosen
 ai-problem-no-model-body = Choose a chat model in AI settings.
 

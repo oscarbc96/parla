@@ -45,6 +45,9 @@ pub enum AiChange {
     SemanticSearch(bool),
     /// The cloud providers the user consented to (`["anthropic"]`).
     CloudConsent(Vec<String>),
+    NeverSendDms(bool),
+    /// The workspaces (`<provider>/<id>`) opted in.
+    OptedIn(Vec<String>),
 }
 
 impl SettingChange for AiChange {
@@ -57,16 +60,18 @@ impl SettingChange for AiChange {
             Self::EmbeddingsModel(_) => &["ai", "embeddings_model"],
             Self::SemanticSearch(_) => &["ai", "semantic_search"],
             Self::CloudConsent(_) => &["ai", "cloud_consent"],
+            Self::NeverSendDms(_) => &["ai", "never_send_dms"],
+            Self::OptedIn(_) => &["ai", "opted_in"],
         })
     }
 
     fn raw_json(&self) -> String {
         match self {
-            Self::Enabled(v) | Self::SemanticSearch(v) => json_text(v),
+            Self::Enabled(v) | Self::SemanticSearch(v) | Self::NeverSendDms(v) => json_text(v),
             Self::Provider(v) => json_text(v),
             Self::Endpoint(v) => json_text(v),
             Self::Model(v) | Self::EmbeddingsModel(v) => json_text(v),
-            Self::CloudConsent(v) => json_text(v),
+            Self::CloudConsent(v) | Self::OptedIn(v) => json_text(v),
         }
     }
 }
@@ -119,6 +124,11 @@ pub(super) struct AiUi {
     _key_task: Option<Task<()>>,
     /// Redraws the index table as the indexer reports.
     _index_sub: Option<Subscription>,
+}
+
+/// Dims a section that does nothing while AI is off.
+fn dim_off(section: gpui::Div, on: bool) -> gpui::Div {
+    if on { section } else { section.opacity(0.6) }
 }
 
 fn provider_icon(p: AiProvider) -> IconName {
@@ -905,6 +915,26 @@ impl SettingsView {
             )
             .children(problem);
 
+        let never_dms = self.wire(
+            switch(
+                "settings-ai-never-dms",
+                s.never_send_dms,
+                &colors,
+                tokens.switch_thumb,
+            )
+            .a11y_switch(
+                self.a11y,
+                || t!(l, "settings-ai-never-dms").into_owned(),
+                s.never_send_dms,
+            ),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).ai.never_send_dms;
+                v.apply(AiChange::NeverSendDms(on), cx);
+            },
+        );
+        let workspaces_body = self.ai_workspaces(&s, l, cx);
+
         // Privacy: local only, and a warning when the endpoint is not; a
         // cloud provider names the company the messages go to.
         let remote = !ai::is_local_endpoint(ai_backend::endpoint(&s));
@@ -913,6 +943,13 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(metrics::SPACE_4)
+            .child(settings_row(
+                t!(l, "settings-ai-never-dms").into_owned(),
+                Some(t!(l, "settings-ai-never-dms-help").into_owned().into()),
+                never_dms,
+                &colors,
+                subtle,
+            ))
             .child(
                 div()
                     .debug_selector(|| "settings-ai-local-note".into())
@@ -987,6 +1024,17 @@ impl SettingsView {
                 true,
                 cx,
             ))
+            .child({
+                let workspaces = Self::section(
+                    l,
+                    "settings-ai-workspaces-title",
+                    "settings-ai-workspaces-desc",
+                    workspaces_body,
+                    false,
+                    cx,
+                );
+                dim_off(workspaces, on)
+            })
             .child(Self::section(
                 l,
                 "settings-ai-providers-title",
@@ -1009,7 +1057,7 @@ impl SettingsView {
                     false,
                     cx,
                 );
-                if on { semantic } else { semantic.opacity(0.6) }
+                dim_off(semantic, on)
             })
             .child(Self::section(
                 l,
@@ -1109,6 +1157,58 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    /// One "Opt in" row per signed-in workspace.
+    fn ai_workspaces(
+        &mut self,
+        s: &settings::AiSettings,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let subtle = tokens.text_subtle;
+        let accounts = super::host(cx).account_infos(cx);
+        let mut body = div()
+            .debug_selector(|| "settings-ai-workspaces".into())
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4);
+        if accounts.is_empty() {
+            return body.child(
+                div()
+                    .text_size(metrics::font_size_sm())
+                    .text_color(colors.text_muted)
+                    .child(t!(l, "settings-ai-workspaces-none").into_owned()),
+            );
+        }
+        for a in accounts {
+            let key = a.key.to_string();
+            let name = a.name.to_string();
+            let on = s.opted_in.contains(&key);
+            let label = t!(l, "settings-ai-opt-in", workspace = name.clone()).into_owned();
+            let toggle = switch(
+                format!("settings-ai-opt-{key}"),
+                on,
+                &colors,
+                tokens.switch_thumb,
+            )
+            .a11y_switch(self.a11y, move || label.clone(), on);
+            let toggle = self.wire(toggle, cx, move |v, _, cx| {
+                let mut list = v.settings(cx).ai.opted_in;
+                match list.iter().position(|k| *k == key) {
+                    Some(at) => {
+                        list.remove(at);
+                    }
+                    None => list.push(key.clone()),
+                }
+                v.apply(AiChange::OptedIn(list), cx);
+            });
+            body = body.child(settings_row(name, None, toggle, &colors, subtle));
+        }
+        body
+    }
+
     /// Semantic search: the switch (usable with AI on, an embeddings model
     /// and, for a cloud provider, its consent), what it sends, and the
     /// per-workspace index table with Pause/Resume and Remove index.
@@ -1123,6 +1223,7 @@ impl SettingsView {
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
         let usable = s.enabled
+            && !s.opted_in.is_empty()
             && offers_embeddings(s.provider)
             && s.embeddings_model.as_deref().is_some_and(|m| !m.is_empty())
             && s.has_consent(s.provider);

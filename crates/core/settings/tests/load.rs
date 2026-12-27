@@ -627,3 +627,30 @@ fn an_old_file_with_sound_off_keeps_every_sound_off() {
     assert_eq!(chosen.notifications.mention_sound, "pop");
     assert_eq!(chosen.calls.ringtone, "marimba");
 }
+
+/// PAR-262 migration: the global `ai.enabled` stays the master switch, but no
+/// workspace is opted in for the user, and DMs are withheld from remote
+/// providers.
+#[test]
+fn a_global_ai_setting_from_before_opt_in_turns_no_workspace_on() {
+    let s = parse_layers(&[
+        default_layer(),
+        user(r#"{ "ai": { "enabled": true, "model": "llama3.1" } }"#),
+    ])
+    .unwrap();
+    assert!(s.ai.enabled);
+    assert!(s.ai.never_send_dms);
+    assert!(s.ai.opted_in.is_empty());
+    assert!(!s.ai.is_opted_in(&WorkspaceKey::new("fake", "W1")));
+}
+
+#[test]
+fn a_workspace_is_on_only_once_listed() {
+    let s = parse_layers(&[
+        default_layer(),
+        user(r#"{ "ai": { "opted_in": ["fake/W1"] } }"#),
+    ])
+    .unwrap();
+    assert!(s.ai.is_opted_in(&WorkspaceKey::new("fake", "W1")));
+    assert!(!s.ai.is_opted_in(&WorkspaceKey::new("fake", "W2")));
+}

@@ -27,6 +27,8 @@ ai-problem-retry = Torna-ho a provar
 ai-problem-other-model = Fes servir un altre model
 ai-problem-off-title = La IA està desactivada
 ai-problem-off-body = Activa les funcions d'IA als paràmetres d'IA per fer servir Posar-se al dia i Preguntar.
+ai-problem-not-opted-in-title = La IA està desactivada en aquest espai de treball
+ai-problem-not-opted-in-body = Activa aquest espai de treball als paràmetres d'IA per fer servir aquí Posar-se al dia i Preguntar.
 ai-problem-no-model-title = No hi ha cap model triat
 ai-problem-no-model-body = Tria un model de xat als paràmetres d'IA.
 
