@@ -10,6 +10,7 @@ use domain::{
     ProviderEvent, Reaction,
 };
 use parla_ffi::{
+    SidebarKind,
     BroadcastContext, ChangeKind, FirstSyncView, RunBlockKind, RunTarget, Session, SessionFailure,
     SessionListener, SessionProviders, TimelineItemKind, TimelineRequest, TimelineView,
     TopEdgeView, Workspaces, timeline_affected,
@@ -456,12 +457,35 @@ fn the_top_edge_follows_the_history() {
             line: "Here are a few ways to get going.".into(),
         }
     );
-    // A conversation with no messages.
+    // A channel with no messages starts the same way (I-13).
     opened(&u, "C3");
-    assert!(matches!(
+    assert_eq!(
         u.s.timeline(req("C3", "UTC")).top,
-        TopEdgeView::Empty { .. }
-    ));
+        TopEdgeView::Intro {
+            title: "This is the start of #quiet".into(),
+            line: "Here are a few ways to get going.".into(),
+        }
+    );
+}
+
+/// I-07: the navigation bar's kind and subtitle come from the core.
+#[test]
+fn the_timeline_header_names_the_kind_and_the_members() {
+    let p = FakeProvider::new("acme", uid("U1"));
+    p.add_conversation(Conversation {
+        member_count: Some(42),
+        ..conv("C1", "general")
+    });
+    p.add_conversation(conv("C2", "random"));
+    p.add_member(member("U1", "Ann"));
+    let u = up(p);
+    opened(&u, "C1");
+    let header = u.s.timeline(req("C1", "UTC")).header.expect("a header");
+    assert_eq!(header.kind, SidebarKind::Channel);
+    assert_eq!(header.subtitle, "42 members");
+    opened(&u, "C2");
+    let header = u.s.timeline(req("C2", "UTC")).header.expect("a header");
+    assert_eq!(header.subtitle, "");
 }
 
 #[test]

@@ -913,3 +913,23 @@ fn navigation_follows_the_stored_sidebar_settings() {
         Some(rows(&s)[0].clone())
     );
 }
+
+/// I-16: the phone says where its key is, not the desktop's words.
+#[test]
+fn first_sync_words_the_key_and_the_failure_for_a_phone() {
+    let f = fixture();
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_ready);
+    let store = s.first_sync().steps[3].detail.clone();
+    assert!(store.starts_with("Key kept in the "), "{store}");
+
+    let f = fixture();
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (s, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    assert_eq!(
+        s.first_sync().failed_text.as_deref(),
+        Some("Acme Inc did not finish setting up. Try again.")
+    );
+}

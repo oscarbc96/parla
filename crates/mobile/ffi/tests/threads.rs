@@ -473,3 +473,15 @@ fn a_reply_changes_the_thread_and_the_parent_timeline() {
     });
     assert_eq!(count, Some(3));
 }
+
+/// I-11: "Thread" with the conversation under it; `title` stays for Android.
+#[test]
+fn a_thread_has_a_heading_and_the_conversation_under_it() {
+    let u = start();
+    u.s.open("C1".into());
+    u.s.open_thread("C1".into(), ROOT.into(), None);
+    let v = wait_view(&u.s, "the replies", |v| texts(v).len() == 2);
+    assert_eq!(v.heading, "Thread");
+    assert_eq!(v.subtitle, "#general");
+    assert_eq!(v.title, "Thread in #general");
+}
