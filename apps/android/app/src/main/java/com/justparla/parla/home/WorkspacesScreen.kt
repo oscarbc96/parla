@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,13 +52,14 @@ internal fun WorkspacesScreen(
     currentKey: String?,
     onBack: () -> Unit,
     onChoose: (WorkspaceEntry) -> Unit,
+    onAdd: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     Column(modifier = Modifier.fillMaxSize().background(colors.bgApp).safeDrawingPadding()) {
         TopAppBar(
             title = {
                 Text(
-                    text = strings("onboarding-value-workspaces-title"),
+                    text = strings("mobile-home-workspaces"),
                     color = colors.textDefault,
                     fontSize = ParlaTokens.fontSize2xl,
                     fontWeight = FontWeight.SemiBold,
@@ -117,6 +119,20 @@ internal fun WorkspacesScreen(
                     if (open) {
                         Icon(Icons.Filled.Check, contentDescription = null, tint = colors.accentDefault, modifier = Modifier.size(ParlaTokens.space8))
                     }
+                }
+            }
+            item(key = "add") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = ParlaTokens.space12)
+                        .clickable(role = Role.Button, onClick = onAdd)
+                        .padding(horizontal = ParlaTokens.mobileCardMargin, vertical = ParlaTokens.space4),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = colors.accentDefault, modifier = Modifier.size(ParlaTokens.space8))
+                    Text(text = strings("mobile-workspaces-add"), color = colors.textLink, fontSize = ParlaTokens.mobileFontBody, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

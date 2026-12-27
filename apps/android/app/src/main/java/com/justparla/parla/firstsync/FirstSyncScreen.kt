@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import com.justparla.parla.Strings
 import com.justparla.parla.core.FirstSyncListView
 import com.justparla.parla.core.FirstSyncView
 import com.justparla.parla.core.SessionFailure
+import com.justparla.parla.core.SyncStepKind
 import com.justparla.parla.core.SyncStepState
 import com.justparla.parla.core.SyncStepView
 import com.justparla.parla.theme.ParlaThemeTokens
@@ -54,6 +57,7 @@ internal fun FirstSyncScreen(
     list: FirstSyncListView?,
     onRetry: () -> Unit,
     onSignInAgain: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val colors = ParlaThemeTokens.colors
     Column(
@@ -65,13 +69,19 @@ internal fun FirstSyncScreen(
             .padding(ParlaTokens.mobileCardMargin),
         verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6),
     ) {
-        state.view?.let { SyncBody(it, list) }
+        state.view?.let { SyncBody(strings, it, list) }
         state.failure?.let { Failure(strings, providerName, it, onRetry, onSignInAgain) }
+        Text(text = strings("mobile-first-sync-note"), color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+        // Home opens this workspace and its setup starts again there; others still
+        // waiting are set up when they are opened. After a failure with a button of
+        // its own, this one is not the filled one.
+        val failureHasButton = state.failure?.let { it.expired || it.canRetry } == true
+        ActionButton(strings("mobile-first-sync-open"), onOpen, filled = !failureHasButton)
     }
 }
 
 @Composable
-private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
+private fun SyncBody(strings: Strings, view: FirstSyncView, list: FirstSyncListView?) {
     val colors = ParlaThemeTokens.colors
     Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space6)) {
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space4)) {
@@ -98,7 +108,8 @@ private fun SyncBody(view: FirstSyncView, list: FirstSyncListView?) {
             Text(text = view.percentText, color = colors.textMuted, fontSize = ParlaTokens.fontSizeMd)
         }
         Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space5)) {
-            view.steps.forEach { StepRow(it) }
+            val keystore = strings("mobile-first-sync-store-android")
+            view.steps.forEach { StepRow(it, stepDetail(it, keystore)) }
         }
         if (list != null && list.others.isNotEmpty()) OtherWorkspaces(list)
     }
@@ -129,7 +140,7 @@ private fun OtherWorkspaces(list: FirstSyncListView) {
 }
 
 @Composable
-private fun StepRow(step: SyncStepView) {
+private fun StepRow(step: SyncStepView, detail: String) {
     val colors = ParlaThemeTokens.colors
     val stateText = step.stateText
     Row(
@@ -145,12 +156,16 @@ private fun StepRow(step: SyncStepView) {
                 fontSize = ParlaTokens.mobileFontBody,
                 fontWeight = if (step.state == SyncStepState.NOW) FontWeight.SemiBold else FontWeight.Normal,
             )
-            if (step.detail.isNotEmpty()) {
-                Text(text = step.detail, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
+            if (detail.isNotEmpty()) {
+                Text(text = detail, color = colors.textSubtle, fontSize = ParlaTokens.fontSizeSm)
             }
         }
     }
 }
+
+/** The core's detail, except the opened store's: Android keeps keys in the Keystore, not a keychain. */
+internal fun stepDetail(step: SyncStepView, keystore: String): String =
+    if (step.kind == SyncStepKind.STORE && step.state == SyncStepState.DONE) keystore else step.detail
 
 /** Todo: empty ring. Now: ring with a dot. Done: filled disc with a tick. */
 @Composable
@@ -209,14 +224,22 @@ private fun Failure(
 }
 
 @Composable
-private fun ActionButton(text: String, onClick: () -> Unit) {
+private fun ActionButton(text: String, onClick: () -> Unit, filled: Boolean = true) {
     val colors = ParlaThemeTokens.colors
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileButtonHeight),
-        shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.accentDefault, contentColor = colors.accentText),
-    ) {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = ParlaTokens.mobileButtonHeight)
+    val shape = RoundedCornerShape(ParlaTokens.mobileButtonRadius)
+    val label: @Composable RowScope.() -> Unit = {
         Text(text = text, fontSize = ParlaTokens.mobileFontBody, fontWeight = FontWeight.SemiBold)
     }
+    if (!filled) {
+        OutlinedButton(onClick = onClick, modifier = modifier, shape = shape, content = label)
+        return
+    }
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accentDefault, contentColor = colors.accentText),
+        content = label,
+    )
 }

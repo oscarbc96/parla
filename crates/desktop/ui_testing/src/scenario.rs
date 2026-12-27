@@ -419,6 +419,9 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: the provider's page is open, under the browser bar.
     pub sign_in_waiting: bool,
+    /// With `sign_in`: the sign-in page is on another host than the typed
+    /// address, so the screen names it and asks.
+    pub sign_in_other_host: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
     /// Show the native workspace picker instead of a workspace.
@@ -700,6 +703,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_waiting: false,
+        sign_in_other_host: false,
         sign_in_long: false,
         workspace_picker: None,
         open: None,
@@ -1900,6 +1904,25 @@ fn sign_in_waiting() -> Scenario {
     let mut s = scenario("sign_in_waiting", FakeProvider::new("w0", uid(SELF)));
     s.sign_in = true;
     s.sign_in_waiting = true;
+    s
+}
+
+fn sign_in_other_host() -> Scenario {
+    let mut s = scenario("sign_in_other_host", FakeProvider::new("w0", uid(SELF)));
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s
+}
+
+/// The other host's name is wider than its card: it wraps, whole.
+fn sign_in_other_host_long() -> Scenario {
+    let mut s = scenario(
+        "sign_in_other_host_long",
+        FakeProvider::new("w0", uid(SELF)),
+    );
+    s.sign_in = true;
+    s.sign_in_other_host = true;
+    s.sign_in_long = true;
     s
 }
 
@@ -8191,6 +8214,8 @@ pub fn all() -> Vec<Scenario> {
         sign_in_form(),
         sign_in_error(),
         sign_in_waiting(),
+        sign_in_other_host(),
+        sign_in_other_host_long(),
         sign_in_long(),
         sign_in_form_long(),
         workspace_picker(),
@@ -8534,7 +8559,7 @@ pub fn all() -> Vec<Scenario> {
                 icon: Some(components::icon::IconName::Trash),
                 checklist: &[
                     "Its cached messages and files",
-                    "Its drafts and queued messages that were not sent",
+                    "2 drafts, 1 scheduled message kept on this device, and queued messages that were not sent",
                     "Its saved sign-in",
                 ],
                 optional: &[],
@@ -8552,8 +8577,9 @@ pub fn all() -> Vec<Scenario> {
                 danger: true,
                 icon: Some(components::icon::IconName::Refresh),
                 checklist: &[
-                    "Workspaces and their encrypted stores",
+                    "3 workspaces and their encrypted stores",
                     "Credentials and store keys",
+                    "AI search index",
                     "Plugins and their storage",
                 ],
                 optional: &["Settings, keymap and your themes"],

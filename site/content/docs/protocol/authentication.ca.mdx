@@ -8,9 +8,11 @@ description: "OAuth amb PKCE al navegador del sistema, testimonis, àmbits, sess
 Codi d'autorització OAuth 2 amb PKCE per a un client natiu públic (RFC 6749,
 RFC 7636 amb `S256`, redirecció de bucle local RFC 8252, pràctica segons RFC 9700).
 
-0. El client obté les metadades de l'emissor (RFC 8414). Si l'amfitrió de
-   l'emissor difereix de l'adreça del servidor que l'usuari ha escrit, la
-   pantalla d'inici de sessió mostra aquest amfitrió abans que s'obri el navegador.
+0. El client obté les metadades de l'emissor (RFC 8414). Si l'amfitrió del seu
+   `authorization_endpoint`, la pàgina que obre el navegador, difereix de
+   l'adreça del servidor que l'usuari ha escrit, la pantalla d'inici de sessió
+   mostra aquest amfitrió abans que s'obri el navegador. L'amfitrió del mateix
+   emissor no compta.
 1. El client escolta a `http://127.0.0.1:{random port}/callback` i obre
    el navegador del sistema a l'`authorization_endpoint` de l'emissor amb `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,

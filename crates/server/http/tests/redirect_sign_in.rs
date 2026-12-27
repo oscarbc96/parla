@@ -139,17 +139,20 @@ impl RedirectSignIn<dyn Storage> for Door {
 }
 
 /// The public callback of a [`Door`].
-struct Callback(Arc<Door>);
+struct Callback {
+    name: String,
+    door: Arc<Door>,
+}
 
 impl RouterExt for Callback {
     fn name(&self) -> &str {
-        self.0.name
+        &self.name
     }
     fn public(&self) -> bool {
         true
     }
     fn router(&self) -> Router {
-        let door = self.0.clone();
+        let door = self.door.clone();
         Router::new().route(
             "/callback",
             get(move |parts: Parts| async move { door.callback(parts).await }),
@@ -159,7 +162,10 @@ impl RouterExt for Callback {
 
 fn install(b: ServerBuilder, door: &Arc<Door>) -> ServerBuilder {
     b.redirect_sign_in(door.clone())
-        .router_ext(Arc::new(Callback(door.clone())))
+        .router_ext(Arc::new(Callback {
+            name: format!("org.example.{}", door.name),
+            door: door.clone(),
+        }))
 }
 
 async fn serve() -> (TestServer, Arc<Door>, Arc<ManualClock>) {
@@ -202,7 +208,7 @@ async fn left(srv: &TestServer, method: &str) -> (Browser, String) {
 }
 
 fn back(method: &str, state: &str, answer: &str) -> String {
-    format!("/v1/ext/{method}/callback?state={state}&{answer}")
+    format!("/v1/ext/org.example.{method}/callback?state={state}&{answer}")
 }
 
 fn assert_signed_in(p: &Page) {

@@ -125,8 +125,17 @@ impl NewAction {
             s.len() <= MAX_LEN && chars(s, b"_")
         }
         fn action_name(s: &str) -> bool {
-            match s.strip_prefix("ext.").and_then(|r| r.split_once('.')) {
-                Some((ext, rest)) => s.len() <= MAX_LEN && chars(ext, b"_-") && name(rest),
+            // The extension name holds dots itself, so it ends at the last one.
+            match s.strip_prefix("ext.").and_then(|r| r.rsplit_once('.')) {
+                Some((ext, last)) => {
+                    s.len() <= MAX_LEN
+                        && ext.split('.').all(|l| chars(l, b"_-"))
+                        && name(last)
+                        // No address after any `.`.
+                        && !s
+                            .match_indices('.')
+                            .any(|(i, _)| s[i + 1..].parse::<IpAddr>().is_ok())
+                }
                 None => name(s),
             }
         }

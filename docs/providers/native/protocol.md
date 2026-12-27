@@ -165,9 +165,10 @@ offers nothing else. There is no fallback guess.
 OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
 RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 
-0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
-   differs from the server address the user typed, the sign-in screen shows
-   that host before the browser opens.
+0. The client fetches the issuer's metadata (RFC 8414). If the host of its
+   `authorization_endpoint`, the page the browser opens, differs from the
+   server address the user typed, the sign-in screen shows that host before the
+   browser opens. The issuer's own host does not count.
 1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
    the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
    `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
@@ -5551,7 +5552,9 @@ reference server reach clients.
 
 - **Name.** Reverse-DNS style, owned by whoever controls the domain, for
   example `com.example.wiki`. Names without a dot are
-  reserved for the core.
+  reserved for the core. Each label is 1 to 63 lower-case letters, digits and
+  `-`, with no `-` at its start or end; the whole name is at most 96
+  characters.
 - **Discovery.** Listed in `extensions` as `{ name, version, url }`. `url`
   is the base for the extension's HTTP endpoints and MAY be on another host.
   Conventionally it is `{api_url}/v1/ext/{name}`.
