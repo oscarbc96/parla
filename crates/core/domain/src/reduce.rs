@@ -2134,6 +2134,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             crate::user_groups::members_changed(state, &id, &added, &removed, fx)
         }
         ProviderEvent::ReadMarker { conversation, ts } => {
+            unread::hold_marker(state, &conversation, &ts);
             if let Some(c) = state.conversations.get_mut(&conversation) {
                 c.last_read = Some(ts.clone());
                 unread::recompute(state, &conversation);

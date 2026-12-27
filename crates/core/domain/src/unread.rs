@@ -100,6 +100,8 @@ pub(crate) const MAX_PENDING_POSTS: usize = 20;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PendingUnread {
     counts: Option<ConversationCounts>,
+    /// A read marker that came before the first bootstrap.
+    marker: Option<MessageTs>,
     posts: Vec<Message>,
 }
 
@@ -197,14 +199,28 @@ pub(crate) fn counts_loaded(
 
 impl PendingUnread {
     fn push_post(&mut self, m: &Message) {
-        if self.posts.len() < MAX_PENDING_POSTS {
-            self.posts.push(m.clone());
+        if self.posts.len() >= MAX_PENDING_POSTS {
+            self.posts.remove(0);
         }
+        self.posts.push(m.clone());
     }
 }
 
-/// Posts that arrived before the first bootstrap named the user: counted now,
-/// unless the bootstrap row (`listed`: its `latest` as answered) covers them.
+/// Before the first bootstrap, a held conversation's read marker is kept for
+/// it: the bootstrap's answer may be older.
+pub(crate) fn hold_marker(state: &mut WorkspaceState, c: &ConversationId, ts: &MessageTs) {
+    if state.self_user.is_none() && state.conversations.contains_key(c) {
+        state
+            .conversation_pending
+            .entry(c.clone())
+            .or_default()
+            .marker = Some(ts.clone());
+    }
+}
+
+/// What arrived before the first bootstrap named the user: a marker beyond the
+/// bootstrap's is applied, then the posts are counted, unless the bootstrap row
+/// (`listed`: its `latest` as answered) covers them.
 pub(crate) fn count_early_posts(
     state: &mut WorkspaceState,
     early: HashMap<ConversationId, PendingUnread>,
@@ -213,6 +229,13 @@ pub(crate) fn count_early_posts(
 ) {
     for (c, p) in early {
         let covered = listed.get(&c).and_then(Option::as_ref);
+        if let Some(marker) = p.marker
+            && let Some(conv) = state.conversations.get_mut(&c)
+            && conv.last_read.as_ref().is_none_or(|r| *r < marker)
+        {
+            conv.last_read = Some(marker);
+            recompute(state, &c);
+        }
         for m in &p.posts {
             if covered.is_none_or(|l| *l < m.id.ts) {
                 live_post(state, m, fx);
@@ -266,6 +289,7 @@ pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Ef
                 .or_default()
                 .push_post(m);
         }
+        maybe_mark_read(state, c, fx);
         return;
     }
     let badge = |s: &WorkspaceState| s.conversations.get(c).map(|x| (x.unread, x.mentions));
