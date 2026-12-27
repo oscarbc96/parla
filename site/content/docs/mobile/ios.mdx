@@ -117,13 +117,15 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
   Spanish or Catalan), light and dark mode and larger text sizes.
 - The core starts with its data in the app's Application Support folder, and the
   Welcome screen introduces Parla: a promise, three reasons (light on battery,
-  encrypted on the phone, every workspace in one inbox) and a Get started button.
+  your sign-in stays on the phone, every workspace in one inbox) and a Get started button.
 - The Choose where you chat screen lists the services: Slack and Parla Server
   are available, with chips for what each does, and the planned ones (Microsoft Teams, Google Chat, Mattermost, Matrix, Discord) are short rows marked "Planned" and cannot be picked. Continue with the selected service opens the Sign in screen, which lets you
   choose the workspaces to add once the sign-in works.
 
 ## Limits
 
+- Messages are kept in memory only: they are gone when the app closes, and the
+  next launch fetches them again. Your sign-in is protected by the iOS Keychain.
 - No reactions, pictures or file downloads; no calls and no
   notifications.
 - No plugins; see [Plugins](/docs/plugins/) for the desktop app.
