@@ -962,6 +962,21 @@ const EXPORT_DERIVED: &str = "INSERT INTO files (id, name, state, created, sha25
           UNION SELECT blob_key FROM file_previews
           UNION SELECT sha256 FROM preview_images) AS derived";
 
+/// The same recovery: prints the key rows of `org.db` for the scratch copy.
+const ORG_DB_KEYS: &str = "SELECT 'INSERT INTO enc_keys (id, wrapped, master_id, created) VALUES ('
+    || id || ', decode(''' || hex(wrapped) || ''', ''hex''), ''' || master_id || ''', '
+    || created || ') ON CONFLICT (id) DO UPDATE SET wrapped = excluded.wrapped,
+    master_id = excluded.master_id, created = excluded.created;' FROM enc_keys";
+
+/// The two ways `rotate-key` got a PostgreSQL install wrong.
+#[derive(Clone, Copy, PartialEq)]
+enum OldForm {
+    /// Re-wrapped the keys and added the new one in `org.db`, not in PostgreSQL.
+    OrgDbOnly,
+    /// Did that in PostgreSQL, then encrypted with the keys of `org.db`.
+    MixedKeys,
+}
+
 impl PgInstall {
     fn sql(&self, statements: &str) {
         parla_server::store::pg_off_runtime(|| {
@@ -971,11 +986,19 @@ impl PgInstall {
     }
 
     /// What `rotate-key` did before it read its keys from PostgreSQL.
-    fn old_rotation(&self, next: &str, new_data_key: bool) {
+    fn old_rotation(&self, form: OldForm, next: &str, new_data_key: bool) {
         let st = self.bare();
         let org = st.get_org().unwrap().id;
         let keys = provider(self.d.path(), next, &[&self.master]);
-        st.operator_rotate_keys(&keys, new_data_key).unwrap();
+        let org_db = self.d.path().join("org.db");
+        let (_, printed) = match form {
+            OldForm::MixedKeys => st.operator_rotate_keys(&keys, new_data_key),
+            OldForm::OrgDbOnly => SqliteStorage::open(org_db, OpenOptions::default())
+                .unwrap()
+                .operator_rotate_keys(&keys, new_data_key),
+        }
+        .unwrap();
+        assert_eq!(printed, new_data_key.then_some(2));
         st.configure_sealer(Arc::new(Sealer::new(keys.clone(), org.clone())));
         assert_eq!(st.seal_existing().unwrap(), 1);
         let files = self.d.path().join("files");
@@ -985,20 +1008,40 @@ impl PgInstall {
             .unwrap();
     }
 
-    /// The key rows of `org.db` as an `UPDATE` of the ones in PostgreSQL.
-    fn org_db_keys(&self) -> String {
+    /// The statements that `ORG_DB_KEYS` prints, less the row of `except`.
+    fn org_db_keys(&self, except: Option<u32>) -> String {
         let c = rusqlite::Connection::open(self.d.path().join("org.db")).unwrap();
-        c.query_row(
-            "SELECT group_concat('UPDATE enc_keys SET wrapped = decode(''' || hex(wrapped)
-                 || ''', ''hex''), master_id = ''' || master_id || ''' WHERE id = ' || id, ';')
-             FROM enc_keys",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
+        let filter = except.map_or(String::new(), |id| format!(" WHERE id <> {id}"));
+        let mut q = c.prepare(&format!("{ORG_DB_KEYS}{filter}")).unwrap();
+        let rows = q.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join("\n")
     }
 
-    async fn recover(new_data_key: bool) {
+    /// PostgreSQL still has its one key under the old master key: without that
+    /// one no server starts, with it the fixed command moves the key over.
+    async fn put_the_old_master_key_back(&self, next: &str) {
+        let st = crypt::inspect_pg(&self.db.cfg, &key(&self.master), &[]).unwrap();
+        assert_eq!((st.generations, st.under_previous_master), (1, 0));
+        let e = parla_server::AppState::open(self.config(next, &[]))
+            .err()
+            .expect("refused");
+        assert!(e.contains("no configured master key opens"), "{e}");
+        assert!(!e.contains(next) && !e.contains(&self.master));
+
+        let cfg = self.config(next, &[&self.master]);
+        let state = parla_server::AppState::open(cfg.clone()).unwrap();
+        let old = read(&*blobs_of(&state), &self.old_file, None).await;
+        assert_eq!(old.unwrap(), pattern(70_000));
+        drop(state);
+        let again = AdminCmd::RotateKey {
+            new_data_key: false,
+        };
+        parla_server::cli::admin::run(&cfg, again).unwrap();
+        let st = crypt::inspect_pg(&self.db.cfg, &key(next), &[]).unwrap();
+        assert_eq!((st.generations, st.under_previous_master), (1, 0));
+    }
+
+    async fn recover(form: OldForm, new_data_key: bool) {
         let Some(i) = Self::new().await else { return };
         i.leave_org_db();
         let thumb = DiskBlobStore::open(i.d.path().join("files")).unwrap();
@@ -1012,13 +1055,18 @@ impl PgInstall {
             i.old_file, i.plain_file, i.plain_file
         ));
         let next = new_key();
-        i.old_rotation(&next, new_data_key);
+        i.old_rotation(form, &next, new_data_key);
+        if form == OldForm::OrgDbOnly {
+            i.put_the_old_master_key_back(&next).await;
+        }
 
         // The damage: what was in the clear is lost to the server.
         let state = parla_server::AppState::open(i.config(&next, &[])).unwrap();
         let org = state.resolver.resolve(None, "/").unwrap();
         let secret = sql(&*org.storage).credential(&i.newcomer, "totp");
-        assert_eq!(secret.is_ok(), new_data_key);
+        // Only a new key that is in PostgreSQL too opens what it sealed.
+        let new_in_both = form == OldForm::MixedKeys && new_data_key;
+        assert_eq!(secret.is_ok(), new_in_both);
         for k in [&i.plain_file, &thumb] {
             assert!(read(&*blobs_of(&state), k, None).await.is_err());
         }
@@ -1027,7 +1075,7 @@ impl PgInstall {
         // In a scratch copy (here the same database, put back afterwards), the
         // keys of org.db open the files, and the export has them in the clear.
         i.sql("CREATE TABLE kept AS SELECT * FROM enc_keys");
-        i.sql(&i.org_db_keys());
+        i.sql(&i.org_db_keys(new_in_both.then_some(2)));
         i.sql(EXPORT_DERIVED);
         let state = parla_server::AppState::open(i.config(&next, &[&i.master])).unwrap();
         let org = state.resolver.resolve(None, "/").unwrap();
@@ -1087,13 +1135,33 @@ impl PgInstall {
 }
 
 #[tokio::test]
-async fn the_old_org_db_recovers_the_files_of_an_old_rotation() {
-    PgInstall::recover(false).await;
+async fn a_rotation_that_changed_only_org_db_is_recovered() {
+    PgInstall::recover(OldForm::OrgDbOnly, false).await;
 }
 
 #[tokio::test]
-async fn the_old_org_db_recovers_the_files_of_an_old_rotation_with_a_new_data_key() {
-    PgInstall::recover(true).await;
+async fn a_rotation_that_changed_only_org_db_is_recovered_with_its_new_data_key() {
+    PgInstall::recover(OldForm::OrgDbOnly, true).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_mixed_keys_is_recovered() {
+    PgInstall::recover(OldForm::MixedKeys, false).await;
+}
+
+#[tokio::test]
+async fn a_rotation_with_mixed_keys_and_a_new_data_key_is_recovered() {
+    PgInstall::recover(OldForm::MixedKeys, true).await;
+}
+
+#[test]
+fn the_recovery_statements_are_the_documented_ones() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/server/operations.md");
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let docs = words(&std::fs::read_to_string(docs).unwrap());
+    for sql in [EXPORT_DERIVED, ORG_DB_KEYS] {
+        assert!(docs.contains(&words(sql)), "not in the docs: {sql}");
+    }
 }
 
 #[tokio::test]

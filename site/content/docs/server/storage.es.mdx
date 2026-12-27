@@ -110,7 +110,9 @@ datos: los archivos y secretos nuevos la usan, y los anteriores se siguen
 leyendo con las suyas.
 
 Ambos funcionan con SQLite y con PostgreSQL, donde las claves de datos están en
-la base de datos y no se usa un `org.db` antiguo del directorio de datos. El
-servidor 0.0.11-beta.14 y los anteriores lo hacían mal: si ejecutaste
-`rotate-key` con uno de ellos en PostgreSQL, conserva `org.db` y sigue
+la base de datos y no se usa un `org.db` antiguo del directorio de datos. Las
+versiones del servidor anteriores a la 0.0.11, y las betas de la 0.0.11 sin esta
+corrección, lo hacían mal: si ejecutaste `rotate-key` con una de ellas en
+PostgreSQL, conserva la clave maestra anterior (aunque el comando dijera que
+puedes quitarla) y `org.db`, y sigue
 [los pasos de recuperación](https://github.com/oscarbc96/parla/blob/main/docs/server/operations.md#after-a-rotation-with-an-older-version-on-postgresql) (en inglés).
