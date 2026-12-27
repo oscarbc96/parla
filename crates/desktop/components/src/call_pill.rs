@@ -1080,6 +1080,9 @@ impl Render for CallPill {
         // The words of a call that is not live yet are longer than a time: in a
         // title bar without room for avatars they take the chevron's place.
         let chevron = chevron && (live || faces > 0 || self.place == CallPillPlace::Header);
+        // Without avatars the second mark takes the chevron's place: the name
+        // beside the pill keeps its room.
+        let chevron = chevron && !(faces == 0 && self.two_marks());
         let others = faces.saturating_sub(usize::from(self.me.is_some()));
         let (bottom, pill) = (self.bottom.clone(), cx.entity_id());
         let avatars = (total > 0 && faces > 0).then(|| {

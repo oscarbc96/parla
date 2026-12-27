@@ -1118,7 +1118,11 @@ pub fn conversation_header(
             in_titlebar,
         ));
     }
-    let chevron = !actions.width.is_some_and(crate::call_pill::header_is_bare);
+    // A narrow pill with two marks gives the chevron's place to the second.
+    let chevron = !actions.width.is_some_and(|w| {
+        crate::call_pill::header_is_bare(w)
+            || (actions.call_two_marks && crate::call_pill::header_is_narrow(w))
+    });
     row = row.children(
         actions
             .call
