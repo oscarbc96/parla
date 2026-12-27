@@ -217,7 +217,48 @@ struct Shared {
     reactions: std::sync::Mutex<std::collections::VecDeque<String>>,
     /// The audio counters, once the devices opened.
     audio: std::sync::OnceLock<StatsReader>,
+    /// What a screen share's own call sends its media through.
+    media: Arc<MediaGate>,
     wake: Notify,
+}
+
+/// Lets the owner of a screen share cut its media at once, from another
+/// thread and without waiting for the network: once [`MediaGate::close`] has
+/// returned, no datagram goes out.
+#[derive(Default)]
+struct MediaGate {
+    closed: std::sync::Mutex<bool>,
+}
+
+impl MediaGate {
+    fn close(&self) {
+        *self
+            .closed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+    }
+
+    /// Sends one datagram, or drops it when the gate is closed. The lock is
+    /// held for the send itself, which never blocks, so closing waits for at
+    /// most one.
+    async fn send(&self, sock: &UdpSocket, data: &[u8], to: SocketAddr) -> std::io::Result<()> {
+        loop {
+            let sent = {
+                let closed = self
+                    .closed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if *closed {
+                    return Ok(());
+                }
+                sock.try_send_to(data, to)
+            };
+            match sent {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => sock.writable().await?,
+                sent => return sent.map(drop),
+            }
+        }
+    }
 }
 
 /// Reactions queued to send at most; later ones are dropped until some go out.
@@ -229,13 +270,20 @@ pub(crate) const MAX_PENDING_REACTIONS: usize = 8;
 struct VideoRequests {
     camera: Option<Option<VideoInput>>,
     screen: Option<Option<VideoInput>>,
+    /// A screen stop was replaced by the start after it before it ran: it
+    /// still gets its own answer.
+    screen_stopped: bool,
 }
 
 impl VideoRequests {
     fn put(&mut self, kind: VideoKind, input: Option<VideoInput>) {
         match kind {
             VideoKind::Camera => self.camera = Some(input),
-            VideoKind::Screen => self.screen = Some(input),
+            VideoKind::Screen => {
+                self.screen_stopped =
+                    input.is_some() && (self.screen_stopped || matches!(self.screen, Some(None)));
+                self.screen = Some(input);
+            }
         }
     }
 
@@ -580,6 +628,12 @@ impl NativeCall {
         drop(self.thread.take());
     }
 
+    /// Sends no more media from here on; the signalling goes on, so the call
+    /// can still leave. Only a screen share's own call has a gate.
+    fn cut_media(&self) {
+        self.shared.media.close();
+    }
+
     fn shutdown(&mut self) {
         let Some(thread) = self.thread.take() else {
             return;
@@ -849,6 +903,9 @@ impl Engine {
             Ok(r) => r,
             Err(e) => return End::Failed(e),
         };
+        if self.role == Role::Content {
+            rtp.gate = Some(self.shared.media.clone());
+        }
         let offer = rtp.offer.take().unwrap_or_default();
 
         let now = Instant::now();
@@ -957,7 +1014,11 @@ impl Engine {
             }
             self.send_gestures(machine, &mut hello_sent, &mut hand_up, &mut out);
             self.apply_reopen(rtp);
-            self.apply_video_requests(video, &mut content, &status_tx, &sender_tx);
+            if leave_deadline.is_some() {
+                self.end_share(video, &mut content);
+            } else {
+                self.apply_video_requests(video, &mut content, &status_tx, &sender_tx);
+            }
             self.check_camera(video, rtp);
 
             // Run every due output, renegotiating video after each round
@@ -1138,6 +1199,9 @@ impl Engine {
                         }
                         Output::Event(SignalEvent::TurnCredentials(_)) => {}
                     }
+                }
+                if leave_deadline.is_some() {
+                    break;
                 }
                 let now = Instant::now();
                 match self.negotiate(video, rtp, machine, now, &key_tx, &mut out) {
@@ -1469,6 +1533,21 @@ impl Engine {
         }
     }
 
+    /// The call is leaving: its screen share sends nothing more, no other one
+    /// starts, and a share's own call stops capturing without waiting for the
+    /// leave.
+    fn end_share(&mut self, video: &mut Option<Video>, content: &mut Option<Content>) {
+        self.pending_screen = None;
+        if let Some(c) = content.as_mut() {
+            c.stop();
+        }
+        if self.role == Role::Content
+            && let Some(cam) = video.as_mut().and_then(|v| v.camera.take())
+        {
+            stop_detached(cam);
+        }
+    }
+
     /// Starts and stops the camera and screen the owner asked for.
     fn apply_video_requests(
         &mut self,
@@ -1483,14 +1562,12 @@ impl Engine {
             .lock()
             .ok()
             .and_then(|mut slot| slot.take(VideoKind::Camera));
-        let screen = if self.role == Role::Normal {
-            self.shared
-                .video
-                .lock()
-                .ok()
-                .and_then(|mut slot| slot.take(VideoKind::Screen))
-        } else {
-            None
+        let (screen, screen_stopped) = match self.shared.video.lock() {
+            Ok(mut slot) if self.role == Role::Normal => (
+                slot.take(VideoKind::Screen),
+                std::mem::take(&mut slot.screen_stopped),
+            ),
+            _ => (None, false),
         };
         let Some(v) = video.as_mut() else {
             // Without codecs `set_video` already reported the failure.
@@ -1500,11 +1577,7 @@ impl Engine {
             v.camera_generation = v.camera_generation.wrapping_add(1);
             let generation = v.camera_generation;
             if let Some(cam) = v.camera.take() {
-                // Never block the engine on a capture thread winding down.
-                let sender = cam.sender;
-                tokio::task::spawn_blocking(move || {
-                    let _ = sender.stop_within(VIDEO_STOP_WITHIN);
-                });
+                stop_detached(cam);
             }
             match request {
                 Some(input) => {
@@ -1533,6 +1606,15 @@ impl Engine {
             }
         }
         if let Some(request) = screen {
+            if screen_stopped {
+                if let Some(c) = content.as_mut() {
+                    c.stop();
+                }
+                self.emit(CallEvent::LocalVideo {
+                    kind: VideoKind::Screen,
+                    state: LocalVideoState::Off,
+                });
+            }
             match request {
                 Some(input) => {
                     if let Some(c) = content.as_mut() {
@@ -1784,6 +1866,14 @@ fn failure_state(error: &crate::video::VideoError) -> LocalVideoState {
         crate::video::VideoError::Cancelled => LocalVideoState::Off,
         other => LocalVideoState::Failed(other.to_string()),
     }
+}
+
+/// Stops a camera or screen without blocking the engine on a capture thread
+/// winding down.
+fn stop_detached(cam: Camera) {
+    tokio::task::spawn_blocking(move || {
+        let _ = cam.sender.stop_within(VIDEO_STOP_WITHIN);
+    });
 }
 
 /// Starts one camera sender, delivering its events into the engine queues.
@@ -2093,6 +2183,8 @@ struct Rtp {
     first_answered: bool,
     pipeline: Option<MediaPipeline>,
     connected: bool,
+    /// On a screen share's own call: what its datagrams go out through.
+    gate: Option<Arc<MediaGate>>,
     /// Set when the media path died.
     lost: Option<String>,
     tracker: StreamTracker,
@@ -2156,6 +2248,7 @@ impl Rtp {
             first_answered: false,
             pipeline: None,
             connected: false,
+            gate: None,
             lost: None,
             tracker: StreamTracker::default(),
             deadline: now,
@@ -2444,7 +2537,11 @@ impl Rtp {
                     return;
                 }
                 Ok(RtcOutput::Transmit(t)) => {
-                    if let Err(e) = sock.send_to(&t.contents, t.destination).await {
+                    let sent = match &self.gate {
+                        Some(gate) => gate.send(sock, &t.contents, t.destination).await,
+                        None => sock.send_to(&t.contents, t.destination).await.map(drop),
+                    };
+                    if let Err(e) = sent {
                         tracing::debug!("media send failed: {e}");
                     }
                 }
@@ -2848,10 +2945,13 @@ struct Content {
 }
 
 impl Content {
-    /// Asks the child to leave but keeps its events: the parent waits for
+    /// Ends the share: no frame goes out once this returns, though the child's
+    /// leave takes a while longer. Its events are kept: the parent waits for
     /// `Left` (or the end of the stream) before starting another share.
     fn stop(&mut self) {
         if let Some(call) = self.call.take() {
+            call.cut_media();
+            // Never block the parent's engine on the child's leave.
             call.leave_detached();
         }
     }
@@ -2859,10 +2959,7 @@ impl Content {
 
 impl Drop for Content {
     fn drop(&mut self) {
-        if let Some(call) = self.call.take() {
-            // Never block the parent's engine on the child's leave.
-            call.leave_detached();
-        }
+        self.stop();
     }
 }
 
