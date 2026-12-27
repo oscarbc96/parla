@@ -1206,7 +1206,13 @@ impl Stage {
                 ts: root.clone(),
             };
             let ss = session.clone();
-            cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx))
+            let panel = cx.new(|cx| ThreadPanel::new(ss, id, Clock::H24, cx));
+            if s.images_inline {
+                panel.update(cx, |p, cx| {
+                    p.set_inline_images(settings::InlineImages::Always, cx)
+                });
+            }
+            panel
         });
         if opts.popout
             && let Some(panel) = thread.clone()
