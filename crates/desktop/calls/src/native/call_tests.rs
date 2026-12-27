@@ -2458,7 +2458,7 @@ async fn a_share_sends_no_frame_after_the_call_dropped() {
     until(&mut live.events, |e| {
         matches!(
             e,
-            CallEvent::Dropped { .. } | CallEvent::Failed(_) | CallEvent::Left
+            CallEvent::Dropped { .. } | CallEvent::Failed { .. } | CallEvent::Left
         )
     })
     .await;
