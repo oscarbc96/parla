@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Entity, FontWeight,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Element, ElementId, Entity,
     GlobalElementId, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
     ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, div, point,
     prelude::FluentBuilder as _, px,
@@ -125,9 +125,9 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .debug_selector(|| "rail-mentions".into())
         .absolute()
         .right(metrics::SPACE_2)
-        .top(px(-4.0))
-        .min_w(px(16.0))
-        .h(px(16.0))
+        .top(-metrics::SPACE_2)
+        .min_w(metrics::SPACE_6)
+        .h(metrics::SPACE_6)
         .px(metrics::SPACE_2)
         .flex()
         .items_center()
@@ -138,7 +138,7 @@ pub(crate) fn rail_pill(cx: &App) -> Div {
         .bg(cx.theme().status().error)
         .text_color(tokens.danger_text)
         .text_size(metrics::FONT_SIZE_3XS)
-        .font_weight(FontWeight::BOLD)
+        .font_weight(metrics::FONT_WEIGHT_BOLD)
 }
 
 /// The rail tile's unread bar.

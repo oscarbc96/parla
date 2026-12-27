@@ -20,6 +20,7 @@ crates/desktop/components/src/app_form.rs helper 1
 crates/desktop/components/src/app_form.rs shadow 1
 crates/desktop/components/src/audit_log.rs font 3
 crates/desktop/components/src/badge.rs font 1
+crates/desktop/components/src/badge_motion.rs helper 3
 crates/desktop/components/src/bookmarks_bar.rs helper 1
 crates/desktop/components/src/call_bar.rs alpha 3
 crates/desktop/components/src/call_bar.rs helper 2
@@ -72,9 +73,9 @@ crates/desktop/components/src/profile_panel.rs alpha 1
 crates/desktop/components/src/profile_panel.rs helper 9
 crates/desktop/components/src/profile_panel.rs shadow 1
 crates/desktop/components/src/rail.rs alpha 2
-crates/desktop/components/src/rail.rs font 2
-crates/desktop/components/src/rail.rs helper 14
-crates/desktop/components/src/rail.rs size 16
+crates/desktop/components/src/rail.rs font 1
+crates/desktop/components/src/rail.rs helper 12
+crates/desktop/components/src/rail.rs size 13
 crates/desktop/components/src/reactions.rs helper 9
 crates/desktop/components/src/region_overlay.rs shadow 1
 crates/desktop/components/src/reminders_view.rs helper 5
@@ -100,7 +101,7 @@ crates/desktop/components/src/settings_controls.rs shadow 10
 crates/desktop/components/src/share_picker.rs shadow 2
 crates/desktop/components/src/shortcuts_sheet.rs shadow 1
 crates/desktop/components/src/sidebar.rs alpha 1
-crates/desktop/components/src/sidebar.rs helper 16
+crates/desktop/components/src/sidebar.rs helper 15
 crates/desktop/components/src/sidebar.rs shadow 2
 crates/desktop/components/src/sidebar.rs size 1
 crates/desktop/components/src/sign_in.rs font 1
