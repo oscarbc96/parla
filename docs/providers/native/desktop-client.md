@@ -132,9 +132,7 @@ nothing below that names them is built. What is built, and where:
   `StopSending`. This is what a well behaved client does. What an attendee may
   not do is refused by the server (relay rights per role, `403` for a commit):
   `crates/server/http/tests/calls_webinar_members.rs` tries it with a tampered
-  attendee. One gap is left on the server: a media ticket issued before a role
-  change still opens a session with the old rights. The desktop app does not
-  drive this yet.
+  attendee. The desktop app does not drive this yet.
 - `call_role` is sent once and is not replayed, so the provider's signal stream
   (`provider/src/signals.rs`) reads the role from `GET /calls/{id}`
   (`webinar.roles`; who is not in it is an attendee) after the event socket came
