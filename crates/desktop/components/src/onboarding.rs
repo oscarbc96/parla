@@ -310,8 +310,7 @@ impl Onboarding {
     }
 
     /// Back from the provider page: stops the running sign-in without reporting
-    /// it and returns to the provider picker. From the step that names another
-    /// host it goes back to the form, with the typed address.
+    /// it and returns to the provider picker.
     pub fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
         if self.step != OnboardingStep::SignIn
             || self
