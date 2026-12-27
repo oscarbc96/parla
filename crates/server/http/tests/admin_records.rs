@@ -39,14 +39,14 @@ fn hold_writes(srv: &TestServer) -> mpsc::Sender<()> {
 }
 
 /// The records written after it was opened, with ids shown as names.
-struct Log<'a> {
+pub(crate) struct Log<'a> {
     srv: &'a TestServer,
     from: ActionCursor,
     names: Vec<(String, String)>,
 }
 
 impl<'a> Log<'a> {
-    fn open(srv: &'a TestServer, a: &Client) -> Self {
+    pub(crate) fn open(srv: &'a TestServer, a: &Client) -> Self {
         let mut names = vec![(a.ws.clone(), "ws".to_owned())];
         for who in ["alice", "bob", "carol"] {
             names.push((uid(srv, who), who.to_owned()));
@@ -55,11 +55,11 @@ impl<'a> Log<'a> {
         Self { srv, from, names }
     }
 
-    fn name(&mut self, id: &str, name: &str) {
+    pub(crate) fn name(&mut self, id: &str, name: &str) {
         self.names.push((id.to_owned(), name.to_owned()));
     }
 
-    fn records(&mut self) -> Vec<ActionRecord> {
+    pub(crate) fn records(&mut self) -> Vec<ActionRecord> {
         let page = self
             .srv
             .storage()
@@ -70,25 +70,25 @@ impl<'a> Log<'a> {
     }
 
     /// Checks that `r` refused its request and waits for its record, if any.
-    async fn refused(&self, r: Resp) {
+    pub(crate) async fn refused(&self, r: Resp) {
         r.expect(403);
         self.settle().await;
     }
 
     /// Waits for the records written after their answer.
-    async fn settle(&self) {
+    pub(crate) async fn settle(&self) {
         let idle = tokio::time::timeout(WAIT, self.srv.state.refused.idle());
         idle.await.expect("the records of refusals are written");
     }
 
     /// `action outcome actor -> kind:target @workspace key=value ..`, one
     /// line per record since the last call.
-    fn lines(&mut self) -> Vec<String> {
+    pub(crate) fn lines(&mut self) -> Vec<String> {
         let records = self.records();
         records.iter().map(|r| self.line(r)).collect()
     }
 
-    fn line(&self, r: &ActionRecord) -> String {
+    pub(crate) fn line(&self, r: &ActionRecord) -> String {
         let show = |id: &str| {
             let named = self.names.iter().find(|(i, _)| i == id);
             named.map_or(id.to_owned(), |(_, n)| n.clone())
@@ -224,6 +224,8 @@ async fn joining_leaving_and_removal_are_recorded() {
     let mut log = Log::open(&srv, &a);
     log.name(&labs.ws, "labs");
     let token = invite_token(&labs, json!({ "role": "member" })).await;
+    let invites = labs.wget("/admin/invites").await.expect(200).json();
+    log.name(invites["items"][0]["id"].as_str().unwrap(), "invite");
     b.post_json("/v1/invites/accept", &json!({ "token": token }))
         .await
         .expect(200);
@@ -235,7 +237,9 @@ async fn joining_leaving_and_removal_are_recorded() {
     assert_eq!(
         lines,
         [
+            "invite.created ok alice -> invite:invite @labs role=member",
             "member.joined ok bob -> member:bob @labs role=member",
+            "invite.accepted ok bob -> invite:invite @labs",
             "member.left ok bob -> member:bob @labs",
             "member.removed ok alice -> member:carol @ws",
         ]
