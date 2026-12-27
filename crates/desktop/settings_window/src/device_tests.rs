@@ -13,9 +13,9 @@ use components::a11y::Named as _;
 use std::sync::Arc;
 
 use calls::frames::{FramePixels, TileKey, VideoFrame, VideoFrames};
-use components::VideoPicture;
 use components::controls::{ButtonKind, on_activate_app, small_button_with_icon};
 use components::icon::{Icon, IconName};
+use components::{LivePicture, VideoPicture};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
@@ -109,8 +109,8 @@ pub struct CameraPreview {
     state: TestState,
     camera: Option<String>,
     running: Option<Box<dyn Send>>,
-    picture: Option<VideoPicture>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    picture: Option<LivePicture>,
+    /// The painted image replaced since the last paint, to drop from the atlas.
     retired: Vec<Arc<RenderImage>>,
     tasks: Vec<Task<()>>,
 }
@@ -119,7 +119,7 @@ impl CameraPreview {
     pub fn new(camera: Option<String>, cx: &mut Context<Self>) -> Self {
         cx.on_release(|p, cx| {
             release(p.running.take(), cx);
-            let last = p.picture.take().and_then(VideoPicture::into_image);
+            let last = p.picture.take().and_then(LivePicture::retire);
             for image in p.retired.drain(..).chain(last) {
                 cx.drop_image(image, None);
             }
@@ -208,7 +208,7 @@ impl CameraPreview {
     fn halt(&mut self, cx: &mut Context<Self>) {
         self.tasks.clear();
         release(self.running.take(), cx);
-        let last = self.picture.take().and_then(VideoPicture::into_image);
+        let last = self.picture.take().and_then(LivePicture::retire);
         self.retired.extend(last);
     }
 
@@ -216,8 +216,8 @@ impl CameraPreview {
         let Some(picture) = picture else {
             return;
         };
-        let old = self.picture.replace(picture);
-        self.retired.extend(old.and_then(VideoPicture::into_image));
+        let old = self.picture.replace(picture.into());
+        self.retired.extend(old.and_then(LivePicture::retire));
         self.state = TestState::On;
         cx.notify();
     }
@@ -244,7 +244,7 @@ impl Render for CameraPreview {
             (Some(picture), TestState::On) => div()
                 .debug_selector(|| "settings-calls-preview-frame".into())
                 .size_full()
-                .child(picture.clone().element(ObjectFit::Cover))
+                .child(picture.paint().element(ObjectFit::Cover))
                 .into_any_element(),
             (_, state) => {
                 let (icon, color, key) = match state {
@@ -593,5 +593,68 @@ mod tests {
         assert_eq!(lit_bars(0.5), 4);
         assert_eq!(lit_bars(1.0), METER_BARS);
         assert_eq!(lit_bars(7.0), METER_BARS);
+    }
+
+    /// Draws the preview only while `drawn`, as [`CameraPreview`] in a window
+    /// another app covers: no paint comes, the camera goes on.
+    struct Covered {
+        preview: gpui::Entity<CameraPreview>,
+        drawn: bool,
+    }
+
+    impl Render for Covered {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().children(self.drawn.then(|| self.preview.clone()))
+        }
+    }
+
+    #[gpui::test]
+    fn a_covered_preview_holds_no_backlog_of_frames(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            themes::init_default(cx);
+            components::init(cx);
+        });
+        let (host, vcx) = cx.add_window_view(|_, cx| Covered {
+            preview: cx.new(|cx| CameraPreview::new(None, cx)),
+            drawn: true,
+        });
+        let preview = host.read_with(vcx, |h, _| h.preview.clone());
+        let show = |v: u8, vcx: &mut gpui::VisualTestContext| {
+            preview.update(vcx, |p, cx| {
+                p.show(VideoPicture::bgra(2, 2, vec![v; 16]), cx);
+            });
+            vcx.run_until_parked();
+        };
+        let cover = |drawn: bool, vcx: &mut gpui::VisualTestContext| {
+            host.update(vcx, |h, cx| {
+                h.drawn = drawn;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        let newest = |p: &CameraPreview| {
+            let picture = p.picture.as_ref().unwrap().picture().clone();
+            picture.into_image().unwrap().as_bytes(0).unwrap()[0]
+        };
+        show(1, vcx);
+        preview.read_with(vcx, |p, _| {
+            assert!(p.picture.as_ref().unwrap().painted());
+        });
+
+        cover(false, vcx);
+        for v in 0..50 {
+            show(v, vcx);
+        }
+        preview.read_with(vcx, |p, _| {
+            assert_eq!(p.retired.len(), 1, "only the painted frame waits");
+            assert!(!p.picture.as_ref().unwrap().painted());
+        });
+
+        cover(true, vcx);
+        preview.read_with(vcx, |p, _| {
+            assert_eq!(newest(p), 49, "the newest frame shows at once");
+            assert!(p.picture.as_ref().unwrap().painted());
+            assert_eq!(p.retired.len(), 0);
+        });
     }
 }

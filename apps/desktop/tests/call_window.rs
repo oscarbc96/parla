@@ -17,6 +17,7 @@ use parla::call_manager::{
     CallDevices, CallManager, CallManagerHandle, NativeEngine, NativeHandle,
 };
 use parla::call_video::CallVideoView;
+use parla::call_window::CallWindow;
 use parla::notifications::{GpuiNotifier, Notifications};
 use parla::providers::ProviderRegistry;
 use parla::ringer::Ringer;
@@ -1011,6 +1012,169 @@ async fn the_pill_stays_when_no_conversation_shows(cx: &mut TestAppContext) {
     draw(vcx);
     assert!(vcx.debug_bounds("call-pill").is_some());
     assert!(vcx.debug_bounds("call-pill-leave").is_some());
+}
+
+/// Paints the call window only while `drawn`: a window another app covers gets
+/// no frames from the system, so its views stop rendering while video goes on.
+struct Covered {
+    shell: Entity<CallWindow>,
+    drawn: bool,
+}
+
+impl gpui::Render for Covered {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .children(self.drawn.then(|| self.shell.clone()))
+    }
+}
+
+/// The call window over one camera, in a [`Covered`] root.
+struct CoveredCall {
+    rig: Rig,
+    host: Entity<Covered>,
+    video: Entity<CallVideoView>,
+    ada: TileKey,
+}
+
+impl CoveredCall {
+    fn open(cx: &mut TestAppContext) -> Self {
+        let rig = setup(cx);
+        join(&rig, cx);
+        rig.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+        cx.update(CallManager::show_window);
+        cx.run_until_parked();
+        let video = cx.update(window_video);
+        let window = cx.update(|cx| {
+            let manager = &cx.global::<CallManagerHandle>().0;
+            manager.read(cx).video_window().expect("the call window")
+        });
+        let any = gpui::AnyWindowHandle::from(window);
+        let host = cx
+            .update(|cx| {
+                any.update(cx, |root, window, cx| {
+                    let shell = root.downcast::<CallWindow>().expect("its root");
+                    window.replace_root(cx, |_, _| Covered { shell, drawn: true })
+                })
+            })
+            .expect("the call window");
+        cx.run_until_parked();
+        Self {
+            rig,
+            host,
+            video,
+            ada: TileKey::new("a-ada", VideoKind::Camera),
+        }
+    }
+
+    fn draw(&self, drawn: bool, cx: &mut TestAppContext) {
+        self.host.update(cx, |h, cx| {
+            h.drawn = drawn;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    fn put(&self, frame: VideoFrame, cx: &mut TestAppContext) {
+        assert!(self.rig.engine.frames().put(&self.ada, frame));
+        cx.run_until_parked();
+    }
+
+    /// Whether a paint has used the newest picture.
+    fn painted(&self, cx: &mut TestAppContext) -> bool {
+        self.video
+            .read_with(cx, |v, _| v.picture(&self.ada).unwrap().painted())
+    }
+
+    fn retired(&self, cx: &mut TestAppContext) -> usize {
+        self.video.read_with(cx, |v, _| v.retired())
+    }
+
+    /// The image the tile holds now.
+    fn image(&self, cx: &mut TestAppContext) -> Arc<gpui::RenderImage> {
+        self.video.read_with(cx, |v, _| {
+            let picture = v.picture(&self.ada).unwrap().picture().clone();
+            picture.into_image().expect("a BGRA frame")
+        })
+    }
+}
+
+/// Frames the CPU converted: Linux, Windows and the macOS fallback.
+#[gpui::test]
+async fn a_covered_window_holds_no_backlog_of_frames(cx: &mut TestAppContext) {
+    let call = CoveredCall::open(cx);
+    call.put(frame(1), cx);
+    assert!(call.painted(cx));
+
+    call.draw(false, cx);
+    let mut unpainted = Vec::new();
+    for v in 0..200u8 {
+        call.put(frame(v), cx);
+        unpainted.push(Arc::downgrade(&call.image(cx)));
+    }
+    assert!(!call.painted(cx));
+    let held = unpainted.iter().filter(|i| i.strong_count() > 0).count();
+    assert_eq!(
+        (held, call.retired(cx)),
+        (1, 1),
+        "the newest frame, and the painted one that waits for the next paint"
+    );
+
+    // Uncovered: the newest frame paints and nothing waits any more.
+    call.draw(true, cx);
+    assert!(call.painted(cx), "the newest frame shows at once");
+    assert_eq!(call.image(cx).as_bytes(0).unwrap()[0], 199);
+    assert_eq!(call.retired(cx), 0);
+}
+
+/// Frames the GPU paints where they are: a surface has no atlas texture, so
+/// nothing keeps it once a newer one replaced it.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn a_covered_window_holds_no_backlog_of_surfaces(cx: &mut TestAppContext) {
+    use calls::frames::FramePixels;
+
+    let call = CoveredCall::open(cx);
+    let mut painter = calls::video::Painter::default();
+    let (w, h) = (64u32, 36u32);
+    let mut surface = |v: u8| {
+        let data = vec![v; (w * h * 3 / 2) as usize];
+        let picture =
+            painter.picture(&calls::video::I420Frame::new(w, h, u64::from(v), data).unwrap());
+        let FramePixels::Surface(s) = &picture.pixels else {
+            panic!("macOS makes surfaces");
+        };
+        // A second reference, to count the others.
+        let mine = s.clone().into_buffer();
+        (picture, mine)
+    };
+    let (first, _) = surface(1);
+    call.put(first, cx);
+    assert!(call.painted(cx));
+
+    call.draw(false, cx);
+    let mut sent = Vec::new();
+    for v in 0..200u8 {
+        let (picture, mine) = surface(v);
+        // What stays when the window lets go: all but the frame's own.
+        let rest = mine.retain_count() - 1;
+        call.put(picture, cx);
+        sent.push((mine, rest));
+    }
+    assert!(!call.painted(cx));
+    assert_eq!(call.retired(cx), 0);
+    let held: Vec<usize> = (0..sent.len())
+        .filter(|&i| sent[i].0.retain_count() > sent[i].1)
+        .collect();
+    assert_eq!(held, [199], "only the newest surface is held");
+
+    call.draw(true, cx);
+    assert!(call.painted(cx), "the newest surface shows at once");
 }
 
 #[gpui::test]
