@@ -8,9 +8,9 @@
 use components::SwitchItem;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use themes::ActiveTheme as _;
 use themes::metrics as m;
