@@ -33,6 +33,20 @@ Each of these ends the account's browser sessions, devices and tokens (with
 their push registrations) in the same write as the change. Deactivating the
 last active organisation owner is refused.
 
+Access ended through the API closes the open event sockets with `4003` at once.
+In case that notice is lost, each open event socket also checks again whether
+its token, account and membership still stand, every 40 to 50 seconds (spread,
+so sockets that opened together do not check together), and closes with `4003`
+within 60 seconds of the change. A session or account found ended this way also
+loses its call media in that process. The check goes through the server's token
+validator, so a custom `TokenValidator` (`parla_server_ext`) can end an open
+socket. When the store or the validator gives no answer the socket stays open
+and asks again after a quarter of the interval. The check shares the socket's
+keepalive timer and does not count as use of the session. After a client
+refreshes its token its socket goes on with the replaced one: `Invalid` from a
+validator is then expected and keeps the socket, `Revoked` still ends it, and
+the socket closes at the old token's own expiry at the latest.
+
 ## Data directory layout
 
 ```text

@@ -46,6 +46,7 @@ mod previews;
 mod push;
 mod reactions;
 mod read_state;
+mod recheck;
 pub(crate) mod refused;
 mod scheduled;
 mod search;

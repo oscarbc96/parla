@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::http::Uri;
+use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
-use parla_server_ext::OrgContext;
+use parla_server_ext::{BoxFuture, OrgContext};
 use protocol::{ClientFrame, ServerFrame};
 use serde::Deserialize;
 use serde_json::json;
@@ -19,8 +19,9 @@ use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
-use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q};
+use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q, bearer};
 use super::pages::ClientAddr;
+use super::recheck::{Access, Schedule, Subject};
 use crate::ratelimit::Class;
 use crate::realtime::{Registration, WsKey};
 use crate::state::AppState;
@@ -58,6 +59,7 @@ pub async fn events(
     MaybeAuthed(auth): MaybeAuthed,
     ClientAddr(addr): ClientAddr,
     uri: Uri,
+    headers: HeaderMap,
     P(w): P<String>,
     Q(q): Q<EventsParams>,
     upgrade: WebSocketUpgrade,
@@ -65,7 +67,8 @@ pub async fn events(
     let upgrade = super::small_buffers(upgrade.max_message_size(64 * 1024));
     match auth {
         Some(auth) => {
-            let (org, who) = who_of(&st, auth, &w).await?;
+            let token = bearer(&headers).unwrap_or_default().to_owned();
+            let (org, who) = who_of(&st, auth, token, &w).await?;
             Ok(upgrade.on_upgrade(move |socket| run(st, org, w, who, q, socket)))
         }
         // A browser cannot set the header: the token comes in the first
@@ -90,6 +93,7 @@ pub async fn events(
 async fn who_of(
     st: &Arc<AppState>,
     auth: Authed,
+    bearer: String,
     w: &str,
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
@@ -115,6 +119,7 @@ async fn who_of(
         expires_us: principal.expires_us,
         scope,
         admin,
+        bearer,
     };
     Ok((org, who))
 }
@@ -162,7 +167,7 @@ async fn framed(
     };
     let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path, None).await;
     let who = match authed {
-        Ok(a) => who_of(&st, a, &w).await,
+        Ok(a) => who_of(&st, a, token, &w).await,
         Err(e) => Err(e),
     };
     match who {
@@ -219,6 +224,9 @@ struct Who {
     scope: Option<String>,
     /// The session or token holds the `admin` scope.
     admin: bool,
+    /// The token itself, to check it again while the socket is open. Never
+    /// logged.
+    bearer: String,
 }
 
 async fn run(
@@ -236,7 +244,9 @@ async fn run(
         expires_us,
         scope,
         admin,
+        bearer,
     } = who;
+    let opened = Instant::now();
     let keepalive = Duration::from_secs(st.config.limits.keepalive_s.max(1));
     let dead_after = keepalive.mul_f64(2.5);
     let storage = org.storage.clone();
@@ -272,6 +282,15 @@ async fn run(
         admin,
         head0,
     );
+    let mut recheck = Schedule::new(st.config.events_recheck, opened, reg.id());
+    let subject = Subject {
+        st: &st,
+        org: &org,
+        ws: &ws,
+        user: &user,
+        device: &device,
+        bearer: &bearer,
+    };
     if member_expires_us.is_some() {
         st.fanout.set_expiring(&key, reg.id());
     }
@@ -361,6 +380,19 @@ async fn run(
                 }
             }
             for f in frames {
+                // A long replay to a slow reader is checked as the live
+                // socket is.
+                if recheck.is_due() {
+                    recheck.started();
+                    match subject.access().await {
+                        Access::Open => {}
+                        Access::Ended(code) => {
+                            let _ = out.send(close(code)).await;
+                            return;
+                        }
+                        Access::Unknown => recheck.retry(),
+                    }
+                }
                 if !out.send(text(&ServerFrame::Event(f))).await {
                     return;
                 }
@@ -372,20 +404,14 @@ async fn run(
         }
     }
 
-    let ctx = Live {
-        user: &user,
-        device: &device,
-        st: &st,
-        org: &org,
-        ws: &ws,
-    };
     live(
         &mut out,
         &mut reg,
         last_seq,
         keepalive,
         dead_after,
-        &ctx,
+        &subject,
+        &mut recheck,
         (expires_us, member_expires_us),
     )
     .await;
@@ -393,15 +419,6 @@ async fn run(
 
 async fn fail(mut socket: WebSocket) {
     let _ = socket.send(close(1011)).await;
-}
-
-/// What the live loop needs to answer client frames.
-struct Live<'a> {
-    user: &'a str,
-    device: &'a str,
-    st: &'a Arc<AppState>,
-    org: &'a OrgContext<dyn Storage>,
-    ws: &'a str,
 }
 
 /// Ends the socket with `code` after the frames already queued for it when
@@ -442,13 +459,15 @@ async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_se
     let _ = tokio::time::timeout(budget, work).await;
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn live(
     out: &mut Out<'_>,
     reg: &mut Registration,
     mut last_seq: u64,
     keepalive: Duration,
     dead_after: Duration,
-    ctx: &Live<'_>,
+    ctx: &Subject<'_>,
+    recheck: &mut Schedule,
     (expires_us, member_expires_us): (Option<u64>, Option<u64>),
 ) {
     let mut clock_moved = ctx.st.auth.clock_watch();
@@ -459,6 +478,8 @@ async fn live(
     // When this socket last made the server write its device's activity.
     let mut active_written: Option<u64> = None;
     let mut hold_epoch = crate::store::hold_epoch(&ctx.org.org_id);
+    // A check of the socket's access in progress; frames flow meanwhile.
+    let mut checking: Option<BoxFuture<'_, Access>> = None;
     loop {
         let requested = *reg.close.borrow();
         if let Some(code) = requested {
@@ -488,11 +509,22 @@ async fn live(
             }
             (a, None) => a,
         };
+        // Looked at here and not in the `select!`, where a busy socket would
+        // never get to it.
+        if checking.is_none() && recheck.is_due() {
+            recheck.started();
+            checking = Some(Box::pin(ctx.access()));
+        }
         // One deadline: the ping after a silent period, then the cut-off.
         let deadline = if pinged {
             last_in + dead_after
         } else {
             last_in.max(out.last_out) + keepalive
+        };
+        // The next check shares the timer.
+        let wake = match checking {
+            Some(_) => deadline,
+            None => deadline.min(recheck.at()),
         };
         tokio::select! {
             biased;
@@ -500,6 +532,24 @@ async fn live(
             _ = clock_moved.changed() => {}
             _ = async { tokio::time::sleep(until_expiry.unwrap_or_default()).await },
                 if until_expiry.is_some() => {}
+            access = async {
+                match checking.as_mut() {
+                    Some(c) => c.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                checking = None;
+                match access {
+                    Access::Open => {}
+                    // Nothing queued goes out first, as it would for a notice:
+                    // it may be from after access ended.
+                    Access::Ended(code) => {
+                        let _ = out.send(close(code)).await;
+                        return;
+                    }
+                    Access::Unknown => recheck.retry(),
+                }
+            }
             item = reg.rx.recv() => {
                 let Some(item) = item else { return };
                 if let Some(seq) = item.seq {
@@ -576,7 +626,8 @@ async fn live(
                     _ => {}
                 }
             }
-            _ = tokio::time::sleep_until(deadline) => {
+            _ = tokio::time::sleep_until(wake) => {
+                if Instant::now() < deadline { continue; }
                 if pinged { return; }
                 pinged = true;
                 if !out.send(Message::Ping(Default::default())).await { return; }

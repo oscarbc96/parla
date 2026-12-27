@@ -11,6 +11,21 @@ use super::tokens::sha256_hex;
 use crate::orgs::DevTokens;
 use crate::store::{Clock, Storage, blocking, sql};
 
+tokio::task_local! {
+    static NOT_A_USE: ();
+}
+
+/// Runs `f` with the built-in validator recording no use of the tokens it
+/// checks: the server looking after an open socket is not the person using
+/// their session, and must not write to the store for it.
+pub(crate) async fn without_recording<F: Future>(f: F) -> F::Output {
+    NOT_A_USE.scope((), f).await
+}
+
+fn recording() -> bool {
+    NOT_A_USE.try_with(|()| ()).is_err()
+}
+
 /// Where a token is looked up: the one storage the validator was built with,
 /// or the storage of the organisation the request resolved to.
 enum Source {
@@ -86,9 +101,10 @@ impl Validator {
         if info.expires.is_some_and(|e| e <= now) {
             return Err(AuthError::Expired);
         }
-        if info
-            .last_used
-            .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
+        if recording()
+            && info
+                .last_used
+                .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
         {
             let id = info.id.clone();
             let _ = blocking(&storage, move |s| sql(s).touch_pat(&id)).await;
@@ -116,9 +132,10 @@ impl Validator {
             return Err(AuthError::Revoked);
         }
         let now = self.clock.now_us();
-        if info
-            .last_used
-            .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
+        if recording()
+            && info
+                .last_used
+                .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
         {
             let id = info.id.clone();
             let _ = blocking(&storage, move |s| sql(s).touch_grant(&id)).await;
@@ -168,9 +185,10 @@ impl TokenValidator for Validator {
             if expires <= now {
                 return Err(AuthError::Expired);
             }
-            if info
-                .last_seen
-                .is_none_or(|l| l + crate::store::LAST_SEEN_GRAIN <= now)
+            if recording()
+                && info
+                    .last_seen
+                    .is_none_or(|l| l + crate::store::LAST_SEEN_GRAIN <= now)
             {
                 let d = info.device.clone();
                 let _ = blocking(&storage, move |s| sql(s).touch_device(&d)).await;

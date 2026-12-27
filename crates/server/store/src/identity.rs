@@ -995,6 +995,23 @@ impl SqliteStorage {
         })
     }
 
+    /// Whether `hash` is an access token of `user`'s `device` that a refresh
+    /// replaced (a refresh deletes the ones before it): the store does not know
+    /// it, and the device is signed in with another.
+    pub fn access_token_replaced(&self, hash: &str, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ?1)
+                    AND EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                        WHERE d.id = ?2 AND d.user = ?3 AND d.revoked = 0
+                          AND k.kind = 'access' AND k.expires > ?4)",
+                params![hash, device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })
+    }
+
     /// Records activity, at most once per [`LAST_SEEN_GRAIN`].
     pub fn touch_device(&self, device: &str) -> Result<()> {
         self.write(|t| {

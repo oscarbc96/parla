@@ -555,7 +555,12 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   timing.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
-  without the client having to send anything. When the server forces a close
+  without the client having to send anything. The server also checks each open
+  socket's access again within 60 seconds and closes it with `4003` when the
+  session, the account or the membership has ended, so a revocation made
+  elsewhere ends the socket too; while the check cannot be answered (a storage
+  failure) the socket stays open and the server asks again soon. This check
+  does not count as use of the session. When the server forces a close
   (such as `4003`), the frames already queued for that socket when the close
   is requested are sent first, best effort within the write timeout; frames
   queued later are not, because the server stops queueing for the socket as
