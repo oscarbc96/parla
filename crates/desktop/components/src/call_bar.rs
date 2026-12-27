@@ -105,6 +105,11 @@ pub struct CallBarModel {
     /// The bar is the call window's control row: full width under the video,
     /// larger controls centred, no title (the window's top strip has it).
     pub in_window: bool,
+    /// Why the microphone is lost (denied, missing or failing), in the user's
+    /// language; `None` while it works.
+    pub mic_lost: Option<SharedString>,
+    /// Why the speaker is lost, as [`Self::mic_lost`].
+    pub speaker_lost: Option<SharedString>,
 }
 
 /// A camera or screen share as the host knows it.

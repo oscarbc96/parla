@@ -1,6 +1,7 @@
 //! The built-in `TokenValidator`: opaque access tokens checked against the
 //! database on every request, plus the optional development tokens.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use parla_server_ext::{
@@ -9,7 +10,36 @@ use parla_server_ext::{
 
 use super::tokens::sha256_hex;
 use crate::orgs::DevTokens;
-use crate::store::{Clock, Storage, blocking, sql};
+use crate::store::{Clock, Storage, StoreError, blocking, sql};
+
+tokio::task_local! {
+    /// Set while the server looks after an open socket: whether the store
+    /// failed since.
+    static NOT_A_USE: Cell<bool>;
+}
+
+/// Runs `f` with the built-in validator recording no use of the tokens it
+/// checks: the server looking after an open socket is not the person using
+/// their session, and must not write to the store for it.
+pub(crate) async fn without_recording<F: Future>(f: F) -> F::Output {
+    NOT_A_USE.scope(Cell::new(false), f).await
+}
+
+fn recording() -> bool {
+    NOT_A_USE.try_with(|_| ()).is_err()
+}
+
+/// Whether, within [`without_recording`], the store failed to answer the
+/// built-in validator: its refusal then says nothing about the token.
+pub(crate) fn store_failed() -> bool {
+    NOT_A_USE.try_with(Cell::get).unwrap_or(false)
+}
+
+/// A request is refused when the store cannot say whose token it carries.
+fn unknown(_: StoreError) -> AuthError {
+    let _ = NOT_A_USE.try_with(|failed| failed.set(true));
+    AuthError::Invalid
+}
 
 /// Where a token is looked up: the one storage the validator was built with,
 /// or the storage of the organisation the request resolved to.
@@ -77,7 +107,7 @@ impl Validator {
         let hash = sha256_hex(bearer);
         let info = blocking(&storage, move |s| sql(s).pat_info(&hash))
             .await
-            .map_err(|_| AuthError::Invalid)?
+            .map_err(unknown)?
             .ok_or(AuthError::Invalid)?;
         if info.revoked || info.user_deactivated {
             return Err(AuthError::Revoked);
@@ -86,9 +116,10 @@ impl Validator {
         if info.expires.is_some_and(|e| e <= now) {
             return Err(AuthError::Expired);
         }
-        if info
-            .last_used
-            .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
+        if recording()
+            && info
+                .last_used
+                .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
         {
             let id = info.id.clone();
             let _ = blocking(&storage, move |s| sql(s).touch_pat(&id)).await;
@@ -110,15 +141,16 @@ impl Validator {
         let hash = sha256_hex(bearer);
         let info = blocking(&storage, move |s| sql(s).grant_token_lookup(&hash))
             .await
-            .map_err(|_| AuthError::Invalid)?
+            .map_err(unknown)?
             .ok_or(AuthError::Invalid)?;
         if info.revoked || info.user_deactivated || !info.member || !info.allowed {
             return Err(AuthError::Revoked);
         }
         let now = self.clock.now_us();
-        if info
-            .last_used
-            .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
+        if recording()
+            && info
+                .last_used
+                .is_none_or(|l| l + crate::store::PAT_LAST_USED_GRAIN <= now)
         {
             let id = info.id.clone();
             let _ = blocking(&storage, move |s| sql(s).touch_grant(&id)).await;
@@ -155,7 +187,7 @@ impl TokenValidator for Validator {
             let h = hash.clone();
             let info = blocking(&storage, move |s| sql(s).token_info(&h))
                 .await
-                .map_err(|_| AuthError::Invalid)?
+                .map_err(unknown)?
                 .ok_or(AuthError::Invalid)?;
             if info.kind != "access" {
                 return Err(AuthError::Invalid);
@@ -168,9 +200,10 @@ impl TokenValidator for Validator {
             if expires <= now {
                 return Err(AuthError::Expired);
             }
-            if info
-                .last_seen
-                .is_none_or(|l| l + crate::store::LAST_SEEN_GRAIN <= now)
+            if recording()
+                && info
+                    .last_seen
+                    .is_none_or(|l| l + crate::store::LAST_SEEN_GRAIN <= now)
             {
                 let d = info.device.clone();
                 let _ = blocking(&storage, move |s| sql(s).touch_device(&d)).await;
@@ -182,6 +215,10 @@ impl TokenValidator for Validator {
                 expires_us: info.expires,
             })
         })
+    }
+
+    fn trusts_store_sessions(&self) -> bool {
+        true
     }
 
     fn describe(&self) -> AuthDescription {

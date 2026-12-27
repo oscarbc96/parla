@@ -130,6 +130,7 @@ pub use actions::action_error;
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
+    narrow_token_policies,
 };
 pub use app_events::{AppCard, MAX_APP_LINKS, event_scope, valid_domain};
 pub use automation::{

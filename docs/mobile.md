@@ -37,6 +37,27 @@ platforms (camelCase token paths: `space6`, `mobileWelcomeTopPadding`,
 `opacityDimmed`); `ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
 `parla_background` resources must equal the light and dark `bg.app` tokens.
 
+## Theme files
+
+Appearance (opened from the Home header on both apps) imports a theme file
+through the system file picker, and picks a Light and a Dark theme as the
+desktop does (`/theme/light`, `/theme/dark`). The bridge
+(`crates/mobile/ffi/src/themes.rs`) does the work: it reads the file with the
+desktop's format crate (`crates/core/theme_file`), refuses one over 256 KiB,
+with more than 32 themes, a built-in name, or a name that is empty, over-long or
+holds control or bidi characters (names are trimmed), stores
+it under the data directory's `themes/`, and gives `theme_colors(dark)`: the
+overrides of the generated tokens, by token name, as ARGB. The fallback table
+there mirrors the desktop's; a test checks that a full theme reaches every
+mobile colour token, so a new token needs a row. Native code only applies the
+map. Removing a theme rewrites its file without it, and deletes the file with
+its last theme. `ThemeOverrides` behind the Swift `ParlaTokens` colours and
+`ParlaColors.withOverrides` in Compose. Each iOS token is one `Color` whose
+provider reads the overrides when UIKit resolves it, so `ThemeStore` sets a
+window trait that affects colour appearance to have views on screen redrawn
+(below iOS 17 it flips the window's interface style and back). Launch screens
+never change.
+
 ## Layout
 
 ```

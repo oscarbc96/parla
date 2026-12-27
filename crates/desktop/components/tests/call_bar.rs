@@ -31,6 +31,8 @@ fn model() -> CallBarModel {
         started: None,
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 

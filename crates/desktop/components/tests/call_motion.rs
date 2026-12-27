@@ -132,6 +132,8 @@ fn model(people: &[&str]) -> CallBarModel {
         started: None,
         channel: true,
         in_window: false,
+        mic_lost: None,
+        speaker_lost: None,
     }
 }
 
@@ -548,6 +550,23 @@ fn pill_toggled(cx: &mut TestAppContext, mode: Mode) -> &mut VisualTestContext {
     }
     set_pill(&pill, muted_and_filming(), vcx);
     vcx
+}
+
+/// A lost microphone already draws the muted icon, so a mute changes nothing.
+#[gpui::test]
+fn muting_a_lost_microphone_does_not_fade_the_icon(cx: &mut TestAppContext) {
+    let lost = |mic| {
+        let mut m = model(&["Ada"]);
+        m.mic = mic;
+        m.mic_lost = Some("The microphone is blocked".into());
+        m
+    };
+    let (pill, vcx) = call_pill(cx, Mode::Live, lost(MediaState::Active));
+    advance(vcx, DURATION_BASE + MS);
+    set_pill(&pill, lost(MediaState::Muted), vcx);
+    assert!(bounds(vcx, "call-pill-mute-fading").is_none());
+    set_pill(&pill, model(&["Ada"]), vcx);
+    assert!(bounds(vcx, "call-pill-mute-fading").is_some());
 }
 
 #[gpui::test]
