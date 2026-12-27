@@ -605,26 +605,33 @@ struct PillRow {
     narrow: bool,
     tight: bool,
     /// The people, the star and a live call's button go: the row is tight, or
-    /// it is narrow and also has another call to join.
+    /// it is narrow and also has another call to join or the Read only chip.
     crowded: bool,
     bare: bool,
 }
 
 impl PillRow {
     fn of(state: &WorkspaceState, c: &Conversation, actions: &HeaderActions) -> Self {
+        let other_call = actions.live_call.is_some() && state.live_calls.contains_key(&c.id);
+        // With the pill in the title bar the Read only chip stays, and takes
+        // the room a narrow row of a call needs for the name.
+        let chip = state.session == domain::Session::Expired && actions.call.is_none();
         // With the pill in the title bar, a tight row of a call drops the same
-        // buttons, so the name stays.
+        // buttons, and so does a narrow one with Join or the chip in it, so the
+        // name stays.
         let pill_row = actions.width.filter(|&w| {
-            actions.call.is_some() || (actions.in_call && crate::call_pill::header_is_tight(w))
+            actions.call.is_some()
+                || (actions.in_call
+                    && (crate::call_pill::header_is_tight(w)
+                        || (crate::call_pill::header_is_narrow(w) && (other_call || chip))))
         });
         let narrow = pill_row.is_some_and(crate::call_pill::header_is_narrow);
         let tight = pill_row.is_some_and(crate::call_pill::header_is_tight);
-        let other_call = actions.live_call.is_some() && state.live_calls.contains_key(&c.id);
         Self {
             pill_row,
             narrow,
             tight,
-            crowded: tight || (narrow && other_call),
+            crowded: tight || (narrow && (other_call || chip)),
             bare: actions.title_menu.is_some()
                 && pill_row.is_some_and(crate::call_pill::header_is_bare),
         }

@@ -641,16 +641,34 @@ async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
     draw(vcx);
     let panel = vcx.debug_bounds("call-pill-panel").expect("the panel");
     let dismiss = vcx.debug_bounds("toast-dismiss-0").expect("the toast");
-    assert!(panel.contains(&dismiss.center()), "{panel:?} {dismiss:?}");
+    if PILL_IN_HEADER {
+        assert!(panel.contains(&dismiss.center()), "{panel:?} {dismiss:?}");
+    } else {
+        // Under the title bar's pill the panel stops left of the toast's
+        // button; the toast's body lies over Leave.
+        let toast = vcx.debug_bounds("toast-0").expect("the toast");
+        let leave = vcx.debug_bounds("call-pill-panel-leave").expect("leave");
+        let both = toast.intersect(&leave);
+        assert!(!both.is_empty(), "{toast:?} {leave:?}");
+        vcx.simulate_click(both.center(), gpui::Modifiers::none());
+        draw(vcx);
+        assert!(
+            vcx.debug_bounds("call-pill-panel").is_some(),
+            "the panel took the click"
+        );
+    }
     vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     draw(vcx);
     assert!(
         vcx.debug_bounds("toast-0").is_none(),
         "the panel took the click"
     );
-    // With the panel gone, the toasts are under the dialogs again.
-    vcx.simulate_click(main.center(), gpui::Modifiers::none());
-    draw(vcx);
+    // With the panel gone, the toasts are under the dialogs again. Where the
+    // button was outside the panel, that click closed it already.
+    if PILL_IN_HEADER {
+        vcx.simulate_click(main.center(), gpui::Modifiers::none());
+        draw(vcx);
+    }
     assert!(vcx.debug_bounds("call-pill-panel").is_none(), "closed");
     vcx.update(|_, cx| {
         components::Toasts::push(
