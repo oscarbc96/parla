@@ -261,7 +261,8 @@ Conversation rules.
   conversation are kept (1 to 36500; `null` means the workspace default). It
   needs the permission `set_conversation_retention` ([§11](/docs/protocol/administration/); `admins` by
   default, `403` with `detail.policy` `set_conversation_retention`
-  otherwise, and in `policies.can`). `conversation_updated` carries the value
+  otherwise, and in `policies.can`); an administrator whose token has no
+  `admin` scope counts as a member here. `conversation_updated` carries the value
   in the conversation's `policies.retention_days`; the purge ([§9.4.1](/docs/protocol/kept-lists/#kept-list-rules)) already
   honours it.
 - **Delete.** `DELETE /conversations/{c}` (owner or admin, `204`) removes the

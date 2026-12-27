@@ -39,11 +39,13 @@ use crate::{
 /// A sample list: Task, Owner, Due, Status, Done, Estimate and Link columns
 /// and six rows with varied values, some empty.
 pub fn sample_list(id: &str) -> crate::ListDoc {
-    use crate::{ColumnKind, ListCell, ListColumn, ListDoc, ListRow};
+    use crate::{ChoiceTone, ColumnKind, ColumnRole, ListCell, ListColumn, ListDoc, ListRow};
     let col = |id: &str, name: &str, kind| ListColumn {
         id: Arc::from(id),
         name: Arc::from(name),
         kind,
+        role: ColumnRole::Plain,
+        tones: Vec::new(),
     };
     let t = |s: &str| ListCell::Text(Arc::from(s));
     let d = |s: &str| ListCell::Date(Arc::from(s));
@@ -60,9 +62,23 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
         columns: vec![
             col("c1", "Task", ColumnKind::Text),
             col("c2", "Owner", ColumnKind::People),
-            col("c3", "Due", ColumnKind::Date),
-            col("c4", "Status", ColumnKind::Choice),
-            col("c5", "Done", ColumnKind::Checkbox),
+            ListColumn {
+                role: ColumnRole::Due,
+                ..col("c3", "Due", ColumnKind::Date)
+            },
+            ListColumn {
+                tones: vec![
+                    (Arc::from("In progress"), ChoiceTone::Info),
+                    (Arc::from("Done"), ChoiceTone::Success),
+                    (Arc::from("Blocked"), ChoiceTone::Danger),
+                    (Arc::from("Urgent"), ChoiceTone::Warning),
+                ],
+                ..col("c4", "Status", ColumnKind::Choice)
+            },
+            ListColumn {
+                role: ColumnRole::Done,
+                ..col("c5", "Done", ColumnKind::Checkbox)
+            },
             col("c6", "Estimate", ColumnKind::Number),
             col("c7", "Link", ColumnKind::Link),
         ],
@@ -129,6 +145,7 @@ pub fn sample_list(id: &str) -> crate::ListDoc {
                 ],
             ),
         ],
+        channels: Vec::new(),
         web_url: Some(Arc::from("https://example.test/lists/launch")),
         truncated: false,
     }
@@ -815,6 +832,8 @@ struct Inner {
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
+    /// The webinar joins' signal streams (`push_call_signal`).
+    call_signals: Vec<mpsc::UnboundedSender<crate::CallSignal>>,
     /// The attendee list's pages, from the first (`call_attendees`).
     attendee_pages: Vec<crate::CallAttendeePage>,
     /// What `call_questions` answers.
@@ -833,6 +852,15 @@ struct Inner {
     inbox: Vec<InboxThread>,
     next_id: u64,
     web_origin: Option<String>,
+}
+
+impl Inner {
+    /// The signals of one webinar join, fed by `push_call_signal`.
+    fn signals(&mut self) -> crate::CallSignals {
+        let (tx, rx) = mpsc::unbounded();
+        self.call_signals.push(tx);
+        crate::CallSignals(rx.boxed())
+    }
 }
 
 /// The fake's channel name rule: lowercase, spaces become hyphens, only
@@ -931,6 +959,20 @@ impl FakeProvider {
     /// but a meeting's panelist makes the join a webinar's, with signals.
     pub fn set_relay_role(&self, role: crate::CallRole) {
         self.lock().relay_role = role;
+    }
+
+    /// Sends `ev` to the signals of every webinar join still listened to.
+    pub fn push_call_signal(&self, ev: crate::CallSignal) {
+        self.lock()
+            .call_signals
+            .retain(|tx| tx.unbounded_send(ev.clone()).is_ok());
+    }
+
+    /// How many webinar joins still have a listener for their signals.
+    pub fn call_signal_listeners(&self) -> usize {
+        let mut g = self.lock();
+        g.call_signals.retain(|tx| !tx.is_closed());
+        g.call_signals.len()
     }
 
     /// The attendee list `call_attendees` pages through: page `n` is
@@ -3137,8 +3179,7 @@ impl ChatProvider for FakeProvider {
                 e2ee: None,
                 role: g.relay_role,
                 // A role other than a meeting's is a webinar's: it has signals.
-                signals: (g.relay_role != crate::CallRole::Panelist)
-                    .then(|| crate::CallSignals(futures::stream::pending().boxed())),
+                signals: (g.relay_role != crate::CallRole::Panelist).then(|| g.signals()),
             })
         });
         Box::pin(async move { r.await? })
@@ -3192,8 +3233,7 @@ impl ChatProvider for FakeProvider {
                 reconnect_close_codes: Vec::new(),
                 e2ee: None,
                 role: crate::CallRole::Host,
-                // A webinar's signals; the fake sends none.
-                signals: Some(crate::CallSignals(futures::stream::pending().boxed())),
+                signals: Some(g.signals()),
             }
         })
     }

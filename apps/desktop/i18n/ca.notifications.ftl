@@ -57,6 +57,7 @@ call-video-unavailable = No s'ha pogut activar la càmera
 call-screen-unavailable = No s'ha pogut compartir la pantalla
 call-video-permission = Parla no pot fer servir la càmera: permet-ho a Configuració del Sistema, Privadesa i seguretat, Càmera
 call-screen-permission = Parla no pot gravar la pantalla: permet-ho a Configuració del Sistema, Privadesa i seguretat, Gravació de pantalla, i reinicia Parla
+call-screen-own-windows = No es comparteix res: Windows no ha pogut amagar les finestres de Parla. Per compartir igualment, desactiva Amaga les finestres de Parla en compartir
 action-call-toggle-mute = Silencia o activa el micròfon
 action-call-leave = Surt de la trucada
 action-call-show-window = Mostra la finestra de la trucada

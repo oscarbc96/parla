@@ -661,13 +661,27 @@ impl Relay {
         read(&self.sink).clone()
     }
 
-    /// Whether `user` is still a participant of the call, as the signalling
-    /// side sees it (true when nothing is attached to ask).
-    pub async fn still_participant(&self, org: &str, room: &str, user: &str) -> bool {
+    /// What `user` may do in the call now, as the signalling side sees it;
+    /// `None` when they are no longer in it. `held` is what their ticket or
+    /// session has (and the answer when nothing is attached to ask).
+    pub(super) async fn current_rights(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+        held: MediaRights,
+    ) -> Option<MediaRights> {
         match self.sink() {
-            Some(s) => s.is_participant(org, room, user).await,
-            None => true,
+            Some(s) => s.rights(org, room, user, held).await,
+            None => Some(held),
         }
+    }
+
+    /// The rights the relay holds `user` to in the room, when they are there.
+    pub(super) fn live_rights(&self, org: &str, room: &str, user: &str) -> Option<MediaRights> {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let r = read(&self.state).rooms.get(&key).cloned()?;
+        lock(&r).rights.get(user).copied()
     }
 
     // ------------------------------------------------------------ tickets

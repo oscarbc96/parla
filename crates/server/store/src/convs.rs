@@ -325,6 +325,25 @@ pub(crate) fn require_not_above(
     Ok(())
 }
 
+/// The record of a member who became a manager of `conv` or stopped being one.
+pub(crate) fn record_role(
+    tx: &mut Tx,
+    ws: &str,
+    actor: &str,
+    conv: &str,
+    target: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    tx.record_admin(
+        "conversation.role_changed",
+        actor,
+        Some(ws),
+        ("member", target),
+        &[("conversation", conv), ("old_role", old), ("new_role", new)],
+    )
+}
+
 /// `PATCH /conversations/{c}/members/{u}`: a member becomes a manager or
 /// stops being one. Whoever may manage the conversation may do it.
 pub(crate) fn set_member_role(
@@ -401,6 +420,12 @@ pub(crate) fn set_member_role(
     )?;
     if moved > 0 {
         changed_conversation(tx, ws, conv, &row.kind)?;
+        let was = if role == "manager" {
+            "member"
+        } else {
+            "manager"
+        };
+        record_role(tx, ws, actor, conv, target, was, role)?;
     }
     ops::conversation_for(tx.conn, actor, &row)
 }
@@ -792,7 +817,13 @@ pub(crate) fn patch_conversation(
         if !manage {
             return Err(need_manage());
         }
-        super::admin::require_policy(tx.conn, ws, actor, "set_conversation_retention")?;
+        super::admin::require_policy_scoped(
+            tx.conn,
+            ws,
+            actor,
+            admin_ok,
+            "set_conversation_retention",
+        )?;
         if days.is_some_and(|d| !(1..=36500).contains(&d)) {
             return Err(StoreError::InvalidRequest(
                 "retention_days is 1 to 36500 or null".into(),

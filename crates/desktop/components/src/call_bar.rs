@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, IntoElement,
+    App, Context, EventEmitter, FocusHandle, FontFeatureTag, FontFeatures, Hsla, IntoElement,
     KeyDownEvent, Render, SharedString, Stateful, Task, Window, div, prelude::*, px,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
@@ -67,6 +67,8 @@ pub enum MediaState {
     Inactive,
     Active,
     Muted,
+    /// This person sends none (a webinar's audience): no control and no hint.
+    Unavailable,
 }
 
 /// What the bar shows.
@@ -102,6 +104,11 @@ pub struct CallBarModel {
     /// The bar is the call window's control row: full width under the video,
     /// larger controls centred, no title (the window's top strip has it).
     pub in_window: bool,
+    /// Why the microphone is lost (denied, missing or failing), in the user's
+    /// language; `None` while it works.
+    pub mic_lost: Option<SharedString>,
+    /// Why the speaker is lost, as [`Self::mic_lost`].
+    pub speaker_lost: Option<SharedString>,
 }
 
 /// A camera or screen share as the host knows it.
@@ -157,6 +164,20 @@ pub struct VideoButtons {
     pub screen: VideoButton,
     /// The refusal that happened last, when both have a note.
     pub latest: Option<VideoSide>,
+}
+
+impl VideoButtons {
+    /// The refusal to show: the only one there is, else the one that
+    /// happened last.
+    pub(crate) fn note(&self) -> Option<(VideoSide, &str)> {
+        let camera = self.camera.note.as_deref().map(|n| (VideoSide::Camera, n));
+        let screen = self.screen.note.as_deref().map(|n| (VideoSide::Screen, n));
+        if self.latest == Some(VideoSide::Screen) {
+            screen.or(camera)
+        } else {
+            camera.or(screen)
+        }
+    }
 }
 
 /// One person in the call.
@@ -317,11 +338,22 @@ pub struct GuestLinkNote {
     pub failed: bool,
 }
 
+/// The person's part in a webinar, in a line under the bar's controls, with
+/// its words already in the user's language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRoleNote {
+    pub text: SharedString,
+    /// The label of its close button; `None` keeps the line while it holds.
+    pub close: Option<SharedString>,
+}
+
 /// What a click on the bar asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallBarEvent {
     /// The guest link button was pressed.
     GuestLink,
+    /// The role line's close button was pressed.
+    CloseRoleNote,
     ToggleMute,
     Leave,
     ShowWindow,
@@ -411,6 +443,8 @@ pub enum MuteControl {
     Button { label: String, muted: bool },
     /// No control: the call window cannot report the microphone.
     InCallWindow(String),
+    /// Neither a control nor a hint: this person has no microphone here.
+    Hidden,
 }
 
 /// The bar's content, for painting and tests.
@@ -463,6 +497,8 @@ pub struct CallBar {
     shortcuts: Vec<CallShortcut>,
     /// The guest link action and its note, when the host offers one.
     guest_link: Option<GuestLinkControl>,
+    /// The webinar role line, when the host has one.
+    role_note: Option<CallRoleNote>,
     /// The call window's chat panel: `None` when the call has no known thread
     /// (Chat opens the conversation in the main window), else whether the
     /// panel is open.
@@ -487,6 +523,92 @@ pub struct CallBar {
     first_reaction: FocusHandle,
     /// Move the focus into the popover on the next paint.
     focus_reaction: bool,
+}
+
+/// The wash behind a call's mark, in the mark's own colour.
+// design: allow a return type, not a colour literal
+pub(crate) fn call_mark_ground(mark: Hsla) -> Hsla {
+    mark.opacity(0.16)
+}
+
+/// The ground of a control that is off (the muted microphone), under an icon
+/// in the error colour. A control's state, not an alert.
+// design: allow a return type, not a colour literal
+pub(crate) fn muted_ground(tokens: &themes::ParlaTokens) -> Hsla {
+    tokens.danger_soft
+}
+
+/// The fill of a soft red control under the pointer.
+// design: allow a return type, not a colour literal
+pub(crate) fn danger_soft_hover(error: Hsla) -> Hsla {
+    error.opacity(0.24)
+}
+
+/// The fill of a solid red control under the pointer.
+// design: allow a return type, not a colour literal
+pub(crate) fn danger_hover(error: Hsla) -> Hsla {
+    error.opacity(0.9)
+}
+
+/// The ring round a person in the call: `signal` while they speak, else `rest`.
+pub(crate) fn speaking_ring<E: Styled>(face: E, speaking: bool, signal: Hsla, rest: Hsla) -> E {
+    face.border_2()
+        .border_color(if speaking { signal } else { rest })
+}
+
+/// To the next turn of the second, plus a little so an elapsed label has
+/// turned when it paints: one repaint per second, never two.
+pub(crate) fn until_next_second(cx: &App) -> Duration {
+    let into = crate::now(cx).subsec_millisecond().clamp(0, 999) as u64;
+    Duration::from_millis(1000 - into + 10)
+}
+
+/// A row of a device picker: the device's name and a check when it is the
+/// choice. The caller makes it a tab stop and gives it its press.
+pub(crate) fn device_row(
+    id: (&'static str, usize),
+    r: &DeviceRow,
+    colors: &themes::ThemeColors,
+) -> Stateful<gpui::Div> {
+    let colors = *colors;
+    div()
+        .id(id)
+        .debug_selector(move || format!("{}-{}", id.0, id.1))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(metrics::SPACE_4)
+        .h(metrics::LAYOUT_MENU_ROW)
+        .px(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_SM)
+        .text_color(colors.text)
+        .cursor_pointer()
+        .hover(move |h| h.bg(colors.element_hover))
+        .focus_visible(focus_style(&colors))
+        .role(gpui::Role::MenuItemRadio)
+        .aria_label(r.label.clone())
+        .aria_toggled(if r.selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .when(r.selected, |d| d.bg(colors.element_selected))
+        .child(div().min_w_0().truncate().child(r.label.clone()))
+        // A fixed slot, so labels line up whether checked or not.
+        .child(
+            div()
+                .flex_none()
+                .size(metrics::ICON_SIZE_MD)
+                .when(r.selected, |d| {
+                    d.child(
+                        Icon::new(IconName::Check)
+                            .size(metrics::ICON_SIZE_MD)
+                            .color(colors.text),
+                    )
+                }),
+        )
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -589,6 +711,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
         MediaState::Unsupported => {
             MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
         }
+        MediaState::Unavailable => MuteControl::Hidden,
         MediaState::Muted => MuteControl::Button {
             label: t!(l, "call-bar-unmute").into_owned(),
             muted: true,
@@ -666,7 +789,7 @@ pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
         // With the video buttons the camera button shows whether it is
         // on; the separate status text would only take its width.
         camera_on: match (m.video.is_some(), m.camera) {
-            (true, _) | (false, MediaState::Unsupported) => None,
+            (true, _) | (false, MediaState::Unsupported | MediaState::Unavailable) => None,
             (false, s) => Some(s == MediaState::Active),
         },
         open_in_browser: m.load_slow || m.screen_share_unavailable,
@@ -732,6 +855,7 @@ impl CallBar {
             renders: 0,
             shortcuts: Vec::new(),
             guest_link: None,
+            role_note: None,
             chat: None,
             invite: false,
             add_people_focus: cx.focus_handle().tab_stop(true),
@@ -798,6 +922,24 @@ impl CallBar {
         }
     }
 
+    /// The webinar role line under the controls (`None`: none); repaints only
+    /// when it changes.
+    pub fn set_role_note(&mut self, note: Option<CallRoleNote>, cx: &mut Context<Self>) {
+        if self.role_note != note {
+            self.role_note = note;
+            cx.notify();
+        }
+    }
+
+    /// The webinar role line as shown (tests).
+    pub fn role_note(&self) -> Option<&CallRoleNote> {
+        self.role_note.as_ref()
+    }
+
+    pub fn close_role_note(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::CloseRoleNote);
+    }
+
     /// The guest link action as shown (tests).
     pub fn guest_link(&self) -> Option<&GuestLinkControl> {
         self.guest_link.as_ref()
@@ -830,10 +972,7 @@ impl CallBar {
         if !counting || crate::motion(cx) == crate::Motion::Frozen {
             self.tick = None;
         } else if self.tick.is_none() {
-            // To the next turn of the second, plus a little so the label has
-            // turned when it paints: one repaint per second, never two.
-            let into = crate::now(cx).subsec_millisecond().clamp(0, 999) as u64;
-            let wait = Duration::from_millis(1000 - into + 10);
+            let wait = until_next_second(cx);
             self.tick = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 this.update(cx, |b, cx| {
@@ -1025,43 +1164,7 @@ impl CallBar {
         let first = self.first_row.clone();
         let chevron = self.chevrons[panel as usize].clone();
         let row = |id: (&'static str, usize), r: &DeviceRow| {
-            let el = div()
-                .id(id)
-                .debug_selector(move || format!("{}-{}", id.0, id.1))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_MENU_ROW)
-                .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
-                .text_size(metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(|h| h.bg(colors.element_hover))
-                .focus_visible(focus_style(&colors))
-                .role(gpui::Role::MenuItemRadio)
-                .aria_label(r.label.clone())
-                .aria_toggled(if r.selected {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
-                .when(r.selected, |d| d.bg(colors.element_selected))
-                .child(div().min_w_0().truncate().child(r.label.clone()))
-                // A fixed slot, so labels line up whether checked or not.
-                .child(
-                    div()
-                        .flex_none()
-                        .size(metrics::ICON_SIZE_MD)
-                        .when(r.selected, |d| {
-                            d.child(
-                                Icon::new(IconName::Check)
-                                    .size(metrics::ICON_SIZE_MD)
-                                    .color(colors.text),
-                            )
-                        }),
-                );
+            let el = device_row(id, r, &colors);
             if id.1 == 0 && id.0 != "call-bar-output" {
                 el.track_focus(&first)
             } else {
@@ -1304,27 +1407,13 @@ impl Render for CallBar {
         // A refused camera or screen says why where the status goes. When both
         // have a note, the one that was refused last wins.
         let note = v.video.as_ref().and_then(|video| {
-            let camera = video
-                .camera
-                .note
-                .clone()
-                .map(|n| ("call-bar-camera-note", n));
-            let screen = video
-                .screen
-                .note
-                .clone()
-                .map(|n| ("call-bar-screen-note", n));
-            match (camera, screen) {
-                (Some(c), Some(s)) => {
-                    if video.latest == Some(VideoSide::Screen) {
-                        Some(s)
-                    } else {
-                        Some(c)
-                    }
-                }
-                (c, None) => c,
-                (None, s) => s,
-            }
+            video.note().map(|(side, text)| {
+                let id = match side {
+                    VideoSide::Camera => "call-bar-camera-note",
+                    VideoSide::Screen => "call-bar-screen-note",
+                };
+                (id, text.to_string())
+            })
         });
         // "06:12 · Bob Reyes is speaking": the time first, while live.
         let status = match &v.elapsed {
@@ -1338,7 +1427,7 @@ impl Render for CallBar {
             |id: &'static str, icon: IconName, label: String, toggled: Option<bool>, look: Look| {
                 let colors = theme_colors;
                 let (bg, fg) = match look {
-                    Look::Soft => (tokens.danger_soft, error),
+                    Look::Soft => (muted_ground(&tokens), error),
                     Look::Neutral if toggled == Some(true) => {
                         (tokens.sidebar_active, tokens.sidebar_text_strong)
                     }
@@ -1369,7 +1458,7 @@ impl Render for CallBar {
                     })
                     .bg(bg)
                     .hover(move |s| match look {
-                        Look::Soft => s.bg(error.opacity(0.24)),
+                        Look::Soft => s.bg(danger_soft_hover(error)),
                         Look::Neutral => s.bg(tokens.sidebar_active),
                     })
                     .child(Icon::new(icon).size(icon_size).color(fg))
@@ -1495,7 +1584,7 @@ impl Render for CallBar {
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_TILE)
                 .rounded(metrics::RADIUS_MD)
-                .bg(mark.opacity(0.16))
+                .bg(call_mark_ground(mark))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_LG)
@@ -1558,11 +1647,8 @@ impl Render for CallBar {
                         .items_center()
                         .justify_center()
                         .rounded(metrics::RADIUS_SM)
-                        .border_2()
-                        .border_color(if a.speaking {
-                            tokens.signal
-                        } else {
-                            tokens.sidebar_background
+                        .map(|d| {
+                            speaking_ring(d, a.speaking, tokens.signal, tokens.sidebar_background)
                         })
                         .bg(tokens.sidebar_active)
                         .text_color(tokens.sidebar_text_strong)
@@ -1658,6 +1744,7 @@ impl Render for CallBar {
                             .child(text),
                     );
                 }
+                MuteControl::Hidden => {}
             }
             if let Some(video) = &v.video {
                 for (id, b, camera) in [
@@ -1881,7 +1968,7 @@ impl Render for CallBar {
                     .focus_visible(focus_style(&theme_colors))
                     .bg(error)
                     .text_color(tokens.danger_text)
-                    .hover(|s| s.opacity(0.9))
+                    .hover(move |s| s.bg(danger_hover(error)))
                     .child(
                         Icon::new(IconName::PhoneOff)
                             .size(metrics::ICON_SIZE_BASE)
@@ -2043,21 +2130,59 @@ impl Render for CallBar {
                     })
                     .child(n.text.clone())
             });
-        let bar = match note {
+        // The webinar role: a status line, above the guest link's.
+        let role = self.role_note.as_ref().map(|n| {
+            div()
+                .id("call-bar-role")
+                .debug_selector(|| "call-bar-role".to_string())
+                .role(gpui::Role::Status)
+                .aria_label(n.text.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .px(metrics::SPACE_5)
+                .pb(metrics::SPACE_4)
+                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .bg(tokens.sidebar_background)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.sidebar_text)
+                .child(div().min_w_0().child(n.text.clone()))
+                .children(n.close.clone().map(|label| {
+                    div()
+                        .id("call-bar-role-close")
+                        .debug_selector(|| "call-bar-role-close".to_string())
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .flex_none()
+                        .px(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_SM)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_color(tokens.sidebar_text_strong)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(focus_style(&theme_colors))
+                        .hover(move |s| s.bg(tokens.sidebar_hover))
+                        .child(label)
+                        .pipe_activate(cx, |this, _, cx| this.close_role_note(cx))
+                }))
+        });
+        let bar = match (role, note) {
+            (None, None) => bar
+                .rounded(metrics::RADIUS_LG)
+                .shadow_md()
+                .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
-            // and the note, so the note sits inside the same box.
-            Some(note) => div()
+            // and the notes, so the notes sit inside the same box.
+            (role, note) => div()
                 .debug_selector(|| "call-bar-box".to_string())
                 .flex()
                 .flex_col()
                 .rounded(metrics::RADIUS_LG)
                 .shadow_md()
                 .child(bar.rounded_t(metrics::RADIUS_LG))
-                .child(note)
-                .into_any_element(),
-            None => bar
-                .rounded(metrics::RADIUS_LG)
-                .shadow_md()
+                .children(role)
+                .children(note)
                 .into_any_element(),
         };
         div()

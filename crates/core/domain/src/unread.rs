@@ -138,7 +138,9 @@ pub(crate) fn counts_loaded(
             .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
-            // A snapshot older than a live post must not move `latest` back.
+            // A snapshot older than a live post must not move `latest` back,
+            // nor call that post read unless its marker reaches it.
+            let newer_post = c.unread && k.latest < c.latest && k.last_read < c.latest;
             c.latest = c.latest.take().max(k.latest);
             // The provider keeps the thread badge apart from the marker.
             c.thread_mentions = k.thread_mentions;
@@ -150,6 +152,10 @@ pub(crate) fn counts_loaded(
                 continue;
             }
             c.last_read = k.last_read;
+            if newer_post {
+                c.mentions = c.mentions.max(k.mentions);
+                continue;
+            }
             c.unread = k.unread;
             c.mentions = k.mentions;
         } else if k.unread {

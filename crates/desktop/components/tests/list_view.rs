@@ -43,6 +43,9 @@ impl TimelineSource for Src {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
+    fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
+        self.state.conversations.get(id)
+    }
 }
 
 impl ListSource for Src {
@@ -72,6 +75,10 @@ fn open(
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("U1"), member("U1", "Ann"));
     state.members.insert(uid("U2"), member("U2", "Bob"));
+    state.conversations.insert(
+        ConversationId("C1".into()),
+        domain::test_support::conv("C1", "general"),
+    );
     let reads = Rc::new(RefCell::new(0));
     let r = reads.clone();
     let src = cx.new(move |_| Src {
@@ -222,4 +229,79 @@ fn retry_reads_the_list_again_after_a_failure(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(vcx, |v, _| v.load()), ListLoad::Ready);
     assert!(vcx.debug_bounds("list-error").is_none());
     assert_eq!(view.read_with(vcx, |v, _| v.shown_rows().len()), 6);
+}
+
+#[gpui::test]
+fn people_cells_draw_avatars(cx: &mut TestAppContext) {
+    let (_, _, vcx) = open(cx, vec![Ok(sample_list("F1"))]);
+    assert!(vcx.debug_bounds("list-person").is_some());
+}
+
+#[gpui::test]
+fn a_date_near_today_reads_as_a_word(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date();
+    l.rows[0].cells[2] = domain::ListCell::Date(today.to_string().into());
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-date-today").is_some());
+}
+
+#[gpui::test]
+fn a_past_due_date_is_overdue_until_the_row_is_done(cx: &mut TestAppContext) {
+    // One open row, due long ago.
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    let mut done = l.clone();
+    done.rows[0].cells[4] = domain::ListCell::Check(true);
+    l.rows[0].cells[2] = domain::ListCell::Date("2020-01-01".into());
+    done.rows[0].cells[2] = l.rows[0].cells[2].clone();
+    let (view, _, vcx) = open(cx, vec![Ok(l), Ok(done)]);
+    assert!(vcx.debug_bounds("list-date-overdue").is_some());
+    view.update(vcx, |v, cx| v.reload(cx));
+    redraw(vcx);
+    assert!(vcx.debug_bounds("list-date-overdue").is_none());
+    assert!(vcx.debug_bounds("list-date").is_some());
+}
+
+#[gpui::test]
+fn a_list_shared_in_a_channel_names_it(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channels = vec![ConversationId("C1".into())];
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
+}
+
+#[gpui::test]
+fn the_filter_matches_dates_as_drawn_in_the_language(cx: &mut TestAppContext) {
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
+        .to_string();
+    let mut l = sample_list("F1");
+    l.rows.truncate(1);
+    l.rows[0].cells[2] = domain::ListCell::Date(today.as_str().into());
+    let (view, _, vcx) = open(cx, vec![Ok(l)]);
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap())));
+    redraw(vcx);
+    let input = view.read_with(vcx, |v, _| v.filter_input().clone());
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.shown_rows().len());
+    for (query, rows) in [("Today", 1), (today.as_str(), 1), ("Hoy", 0)] {
+        input.update(vcx, |i, cx| i.set_text(query, cx));
+        redraw(vcx);
+        assert_eq!(shown(vcx), rows, "{query}");
+    }
+    // The typed filter is applied again to what the new language draws.
+    vcx.update(|_, cx| i18n::gpui::set_pref(cx, i18n::LocalePref::Code("es".parse().unwrap())));
+    redraw(vcx);
+    assert_eq!(shown(vcx), 1);
+}
+
+#[gpui::test]
+fn a_list_names_the_first_shared_channel_the_user_knows(cx: &mut TestAppContext) {
+    let mut l = sample_list("F1");
+    l.channels = vec![ConversationId("C9".into()), ConversationId("C1".into())];
+    let (_, _, vcx) = open(cx, vec![Ok(l)]);
+    assert!(vcx.debug_bounds("list-channel").is_some());
 }

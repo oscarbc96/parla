@@ -1,0 +1,368 @@
+//! Records administrative requests that were refused for lack of a role or of
+//! a token scope (`denied` in the action records).
+//!
+//! It sits around the few routes that write an administrative record and
+//! looks at the answer: only a `403` to a signed-in caller is of interest. The
+//! answer itself never changes and never waits for the record, which a task of
+//! its own writes.
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, BodyDataStream, Bytes};
+use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, RawPathParams, Request, State};
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::Response;
+use futures_util::StreamExt;
+use futures_util::stream::poll_fn;
+use serde_json::Value;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+use super::extract::Caller;
+use crate::ops::log::Level;
+use crate::state::AppState;
+use crate::store::{AdminRequest, AskedSettings, RefusedCaller, known, sql};
+
+/// How long to wait for the rest of a body the handler did not read.
+const BODY_WAIT: Duration = Duration::from_secs(5);
+
+/// Records under way at once, the one being written and those that wait for it;
+/// over it a record is dropped.
+const MAX_WRITES: u32 = 4;
+
+/// The records being written after their answer was sent.
+pub struct Writes {
+    slots: Arc<Semaphore>,
+    /// Held to write one: those that wait hold no connection of the store.
+    turn: tokio::sync::Mutex<()>,
+    /// Records dropped since the last warning. Slots are taken and given back
+    /// under this lock, so the write that ends last always sees the count.
+    dropped: Mutex<u64>,
+}
+
+impl Default for Writes {
+    fn default() -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(MAX_WRITES as usize)),
+            turn: Default::default(),
+            dropped: Mutex::new(0),
+        }
+    }
+}
+
+impl Writes {
+    /// A place for one more write, or `None` (and counted) when all are taken.
+    fn begin(&self) -> Option<OwnedSemaphorePermit> {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let slot = self.slots.clone().try_acquire_owned().ok();
+        if slot.is_none() {
+            *dropped += 1;
+        }
+        slot
+    }
+
+    /// Gives a place back and warns once of what was dropped meanwhile.
+    fn end(&self, slot: OwnedSemaphorePermit, log: &crate::ops::log::Logger) {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = std::mem::take(&mut *dropped);
+        if count > 0 {
+            log.log(
+                Level::Warn,
+                "refused administrative requests were not recorded, too many at once",
+                &[],
+                &[("count", count)],
+            );
+        }
+        drop(slot);
+    }
+
+    /// The drain ended: warns of the records that are lost with the process,
+    /// the waiting ones and the dropped ones.
+    pub fn abandon(&self, log: &crate::ops::log::Logger) {
+        let mut dropped = self.dropped.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = (MAX_WRITES as usize).saturating_sub(self.slots.available_permits());
+        let count = std::mem::take(&mut *dropped) + waiting as u64;
+        if count > 0 {
+            log.log(
+                Level::Warn,
+                "refused administrative requests were not recorded, the drain ended first",
+                &[],
+                &[("count", count)],
+            );
+        }
+    }
+
+    /// Waits until no write is under way.
+    pub async fn idle(&self) {
+        let _all = self.slots.acquire_many(MAX_WRITES).await;
+    }
+}
+
+/// Puts the layer around `routes`.
+pub fn recorded(state: &Arc<AppState>, routes: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
+    routes.layer(axum::middleware::from_fn_with_state(state.clone(), layer))
+}
+
+/// The requests that write an administrative record when they are allowed.
+#[derive(Clone, Copy)]
+enum Kind {
+    Member,
+    ConversationRole,
+    Removal,
+    Leaving,
+    Transfer,
+    Deactivate,
+    Reactivate,
+    WorkspaceSettings,
+    OrgSettings,
+    /// A change to the security of someone's account: the action it records.
+    Account(&'static str),
+}
+
+impl Kind {
+    /// `route`: the matched pattern without the public URL's path prefix.
+    fn of(method: &str, route: &str) -> Option<Self> {
+        Some(match (method, route) {
+            ("PATCH", "/v1/workspaces/{w}/admin/members/{u}") => Self::Member,
+            ("DELETE", "/v1/workspaces/{w}/admin/members/{u}") => Self::Removal,
+            ("PATCH", "/v1/workspaces/{w}/conversations/{c}/members/{u}") => Self::ConversationRole,
+            ("POST", "/v1/workspaces/{w}/leave") => Self::Leaving,
+            ("POST", "/v1/workspaces/{w}/admin/transfer-ownership") => Self::Transfer,
+            ("POST", "/v1/admin/accounts/{u}/deactivate") => Self::Deactivate,
+            ("POST", "/v1/admin/accounts/{u}/reactivate") => Self::Reactivate,
+            ("PATCH", "/v1/workspaces/{w}/settings") => Self::WorkspaceSettings,
+            ("PATCH", "/v1/admin/org") => Self::OrgSettings,
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/sign-out" | "/v1/admin/accounts/{u}/sign-out",
+            ) => Self::Account("account.signed_out"),
+            ("POST", "/v1/workspaces/{w}/admin/members/{u}/force-password-reset") => {
+                Self::Account("password.reset_required")
+            }
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/reset-second-factor"
+                | "/v1/admin/accounts/{u}/reset-second-factor",
+            ) => Self::Account("second_factor.reset"),
+            _ => return None,
+        })
+    }
+
+    fn has_body(self) -> bool {
+        matches!(
+            self,
+            Self::Member
+                | Self::ConversationRole
+                | Self::Transfer
+                | Self::WorkspaceSettings
+                | Self::OrgSettings
+        )
+    }
+
+    /// What was asked for; nothing when the body does not say. It keeps ids,
+    /// role names, setting names and digests, nothing else the caller sent.
+    fn requests(self, param: impl Fn(&str) -> String, body: &Value) -> Vec<AdminRequest> {
+        let param = |key: &str| known(&param(key));
+        let text = |key: &str| body[key].as_str().map(known);
+        let asked = || AskedSettings::of(body);
+        let (ws, user) = (param("w"), param("u"));
+        match self {
+            Self::Member => {
+                let role = text("role").map(|role| AdminRequest::Role {
+                    ws: ws.clone(),
+                    user: user.clone(),
+                    role,
+                });
+                let active =
+                    body["deactivated"]
+                        .as_bool()
+                        .map(|deactivated| AdminRequest::Deactivation {
+                            ws: Some(ws),
+                            user,
+                            deactivated,
+                        });
+                role.into_iter().chain(active).collect()
+            }
+            Self::ConversationRole => text("role")
+                .map(|role| AdminRequest::ConversationRole {
+                    ws,
+                    conversation: param("c"),
+                    user,
+                    role,
+                })
+                .into_iter()
+                .collect(),
+            Self::Transfer => text("user_id")
+                .map(|user| AdminRequest::Transfer { ws, user })
+                .into_iter()
+                .collect(),
+            Self::Removal => vec![AdminRequest::Removal { ws, user }],
+            Self::Leaving => vec![AdminRequest::Leaving { ws }],
+            Self::Deactivate | Self::Reactivate => vec![AdminRequest::Deactivation {
+                ws: None,
+                user,
+                deactivated: matches!(self, Self::Deactivate),
+            }],
+            Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, asked: asked() }],
+            Self::OrgSettings => vec![AdminRequest::OrgSettings { asked: asked() }],
+            Self::Account(action) => vec![AdminRequest::Account { action, ws, user }],
+        }
+    }
+}
+
+/// A request body that keeps what was read of it. It is read no earlier than
+/// without this layer, so a caller who is not signed in cannot fill memory.
+struct Tee {
+    body: BodyDataStream,
+    seen: Vec<u8>,
+    /// `Some(true)` once all of it was read, `Some(false)` when it failed.
+    ended: Option<bool>,
+}
+
+impl Tee {
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, axum::Error>>> {
+        if self.ended.is_some() {
+            return Poll::Ready(None);
+        }
+        let next = ready!(self.body.poll_next_unpin(cx));
+        match &next {
+            Some(Ok(chunk)) => self.seen.extend_from_slice(chunk),
+            Some(Err(_)) => self.ended = Some(false),
+            None => self.ended = Some(true),
+        }
+        Poll::Ready(next)
+    }
+}
+
+type SharedTee = Arc<Mutex<Tee>>;
+
+fn poll_tee(tee: &SharedTee, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, axum::Error>>> {
+    tee.lock().unwrap_or_else(PoisonError::into_inner).poll(cx)
+}
+
+/// The JSON of a body, reading what the handler left of it, up to `max` bytes.
+async fn json_of(tee: SharedTee, max: usize) -> Option<Value> {
+    let rest = async {
+        let mut chunks = poll_fn(|cx| poll_tee(&tee, cx));
+        loop {
+            if tee
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .seen
+                .len()
+                > max
+            {
+                return;
+            }
+            if chunks.next().await.is_none() {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(BODY_WAIT, rest).await.ok()?;
+    let tee = tee.lock().unwrap_or_else(PoisonError::into_inner);
+    if tee.ended != Some(true) || tee.seen.len() > max {
+        return None;
+    }
+    serde_json::from_slice(&tee.seen).ok()
+}
+
+async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let prefix = st.config.prefix();
+    let kind = req.extensions().get::<MatchedPath>().and_then(|p| {
+        let p = p.as_str();
+        Kind::of(
+            req.method().as_str(),
+            p.strip_prefix(prefix.as_str()).unwrap_or(p),
+        )
+    });
+    let Some(kind) = kind else {
+        return next.run(req).await;
+    };
+    let (mut parts, body) = req.into_parts();
+    let params: Vec<(String, String)> = RawPathParams::from_request_parts(&mut parts, &())
+        .await
+        .map(|p| {
+            p.iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let source_ip = st.config.client_ip(
+        parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip()),
+        parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|h| h.to_str().ok()),
+    );
+    let caller = Caller::default();
+    parts.extensions.insert(caller.clone());
+    let (body, tee) = if kind.has_body() {
+        let tee: SharedTee = Arc::new(Mutex::new(Tee {
+            body: body.into_data_stream(),
+            seen: vec![],
+            ended: None,
+        }));
+        let read = tee.clone();
+        let body = Body::from_stream(poll_fn(move |cx| poll_tee(&read, cx)));
+        (body, Some(tee))
+    } else {
+        (body, None)
+    };
+
+    let response = next.run(Request::from_parts(parts, body)).await;
+
+    if response.status() != StatusCode::FORBIDDEN {
+        return response;
+    }
+    let Some((org, principal)) = caller.0.get().cloned() else {
+        return response;
+    };
+    let body = match tee {
+        Some(tee) => json_of(tee, st.config.max_body_bytes()).await,
+        None => Some(Value::Null),
+    };
+    let Some(body) = body else {
+        return response;
+    };
+    let param = |key: &str| {
+        let found = params.iter().find(|(k, _)| k == key);
+        found.map(|(_, v)| v.clone()).unwrap_or_default()
+    };
+    let requests = kind.requests(param, &body);
+    if requests.is_empty() {
+        return response;
+    }
+    let Some(slot) = st.refused.begin() else {
+        return response;
+    };
+    let who = RefusedCaller {
+        user: principal.user_id,
+        device: principal.device_id,
+        source_ip,
+    };
+    tokio::spawn(async move {
+        let turn = st.refused.turn.lock().await;
+        let written = st
+            .commit(&org, move |s| sql(s).record_refused(&who, &requests))
+            .await;
+        drop(turn);
+        if written.is_err() {
+            st.ops.log.log(
+                Level::Warn,
+                "a refused administrative request was not recorded",
+                &[],
+                &[],
+            );
+        }
+        st.refused.end(slot, &st.ops.log);
+    });
+    response
+}

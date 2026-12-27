@@ -66,7 +66,7 @@ async fn start(
 }
 
 fn send(view: &Entity<RootView>, cx: &mut VisualTestContext, text: &str) {
-    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).cloned().expect("composer"));
     cx.update(|window, cx| {
         let h = composer.read(cx).focus_handle(cx);
         window.focus(&h, cx);
@@ -80,7 +80,7 @@ fn send(view: &Entity<RootView>, cx: &mut VisualTestContext, text: &str) {
 #[gpui::test]
 async fn a_sent_message_is_drawn_in_the_timeline(cx: &mut TestAppContext) {
     let (view, cx) = start(cx, 0).await;
-    let timeline = view.read_with(cx, |v, _| v.timeline().cloned().expect("timeline"));
+    let timeline = view.read_with(cx, |v, cx| v.timeline(cx).cloned().expect("timeline"));
     let before = timeline.read_with(cx, |t, _| t.leads().len());
     send(&view, cx, "hello there");
     let after = timeline.read_with(cx, |t, _| t.leads().len());
@@ -90,7 +90,7 @@ async fn a_sent_message_is_drawn_in_the_timeline(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn sending_scrolls_back_down_after_scrolling_up(cx: &mut TestAppContext) {
     let (view, cx) = start(cx, 80).await;
-    let timeline = view.read_with(cx, |v, _| v.timeline().cloned().expect("timeline"));
+    let timeline = view.read_with(cx, |v, cx| v.timeline(cx).cloned().expect("timeline"));
     assert!(
         timeline.read_with(cx, |t, _| t.is_at_bottom()),
         "opens at the newest"
@@ -167,7 +167,7 @@ async fn start_editable(
 #[gpui::test]
 async fn up_edits_the_last_message_in_the_composer(cx: &mut TestAppContext) {
     let (view, p, cx) = start_editable(cx).await;
-    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
+    let composer = view.read_with(cx, |v, cx| v.composer(cx).cloned().expect("composer"));
     cx.update(|window, cx| {
         let h = composer.read(cx).focus_handle(cx);
         window.focus(&h, cx);

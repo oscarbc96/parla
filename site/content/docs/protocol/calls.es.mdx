@@ -759,8 +759,9 @@ true`; una descartada solo al escenario y a su autor) y
   `MEETING` nombran solo al escenario, la cola llena de un asistente nunca
   envía `CONGESTION`, los paquetes de control llegan solo al escenario y un
   cambio de rol concede o retira al instante publicar y compartir pantalla en
-  las sesiones abiertas (liberando las plazas de cámara y pantalla). El
-  escenario cuenta para `media.max_people` y los asistentes para
+  las sesiones abiertas (liberando las plazas de cámara y pantalla). Una sesión
+  se abre con el rol que la persona tiene al conectarse, no con el de cuando se
+  emitió su ticket. El escenario cuenta para `media.max_people` y los asistentes para
   `media.webinar_attendees` (500 por defecto, como mucho 900); `4021` por
   encima de cualquiera de los dos.
 - **Cifrado de extremo a extremo.** Todo el seminario es un único grupo MLS.

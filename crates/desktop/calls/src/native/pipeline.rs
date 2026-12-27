@@ -8,7 +8,7 @@
 //! Two independent clocks drive it, both owned by the devices:
 //!
 //! - the microphone callback fills a capture ring and wakes the thread, which
-//!   cleans and encodes each full 20 ms frame;
+//!   cleans and encodes one full 20 ms frame per turn;
 //! - the speaker callback asks for more audio when its queue runs low, and the
 //!   thread then decodes frames from the jitter buffer into the sink.
 //!
@@ -93,6 +93,8 @@ pub enum PipelineEvent {
     /// The speaker stream failed while running, or a reopened speaker did
     /// not start; the worker may reopen it.
     PlaybackError(String),
+    /// A reopened microphone is capturing again.
+    CaptureOpened,
 }
 
 /// Receives [`PipelineEvent`]s; runs on the media thread, so it must not
@@ -185,6 +187,12 @@ impl CaptureTx {
             return false;
         }
         let written = self.ring.push_slice(pcm);
+        self.wake() && written == pcm.len()
+    }
+
+    /// Queues a wake-up unless one is waiting; false when the pipeline is
+    /// gone.
+    fn wake(&self) -> bool {
         if !self.pending.swap(true, Ordering::AcqRel) {
             match self.tx.try_send(Event::Capture) {
                 Ok(()) => {}
@@ -193,7 +201,7 @@ impl CaptureTx {
                 Err(TrySendError::Disconnected(_)) => return false,
             }
         }
-        written == pcm.len()
+        true
     }
 
     /// A second handle for the stream's error callback. It shares the queue
@@ -733,6 +741,7 @@ impl Worker {
                 self.shared
                     .capture_unavailable
                     .store(false, Ordering::Relaxed);
+                (self.events)(PipelineEvent::CaptureOpened);
             }
             Err(e) => {
                 tracing::warn!("microphone did not reopen, receiving only: {e}");
@@ -744,19 +753,23 @@ impl Worker {
         }
     }
 
-    /// Cleans and encodes every full 20 ms frame waiting in the ring.
+    /// Cleans and encodes one 20 ms frame. More of them wait their turn behind
+    /// the events already queued: on a loaded machine a frame can take longer
+    /// than 20 ms, and emptying the ring here would then never end and leave
+    /// the speaker without audio.
     fn on_capture(&mut self) {
+        self.capfill += self.ring.pop_slice(&mut self.capframe[self.capfill..]);
+        if self.capfill < FRAME_SAMPLES {
+            return;
+        }
+        self.capfill = 0;
         self.apm.set_stream_delay_ms(self.sink.delay_ms());
         let mut frame = std::mem::take(&mut self.capframe);
-        loop {
-            self.capfill += self.ring.pop_slice(&mut frame[self.capfill..]);
-            if self.capfill < FRAME_SAMPLES {
-                break;
-            }
-            self.capfill = 0;
-            self.encode_frame(&mut frame);
-        }
+        self.encode_frame(&mut frame);
         self.capframe = frame;
+        if self.ring.len() >= FRAME_SAMPLES {
+            self.capture.wake();
+        }
     }
 
     fn encode_frame(&mut self, captured: &mut [f32]) {
@@ -820,8 +833,8 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
+    use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     const WAIT: Duration = Duration::from_secs(2);
@@ -1040,6 +1053,70 @@ mod tests {
         play_stream(&rig, &remote_packets(30));
         assert_440hz(&rig);
         assert!(rig.packets.try_recv().is_err());
+        rig.pipeline.stop();
+    }
+
+    /// On a loaded machine a frame can take longer to clean and encode than to
+    /// capture, so the microphone always has another one ready. The speaker's
+    /// request must still get its turn.
+    #[test]
+    fn a_microphone_that_outruns_the_thread_does_not_stop_playback() {
+        // Where the microphone gives up, so a failure ends the test.
+        const LIMIT: usize = 50;
+        let (ctx, crx) = mpsc::channel();
+        let (dtx, drx) = mpsc::channel();
+        let (wtx, wrote) = mpsc::channel();
+        let level = Arc::new(AtomicUsize::new(0));
+        let sink = TestSink {
+            played: Arc::default(),
+            level: level.clone(),
+            demand: dtx,
+            wrote: wtx,
+        };
+        let devices = Arc::new(OnceLock::<(CaptureTx, PlayoutTx)>::new());
+        let captured = Arc::new(AtomicUsize::new(0));
+        let (out_devices, out_captured) = (devices.clone(), captured.clone());
+        let pipeline = MediaPipeline::start(
+            Box::new(move || Ok(Box::new(TestSource(ctx)) as Box<dyn AudioSource>)),
+            Box::new(move || Ok(Box::new(sink) as Box<dyn AudioSink>)),
+            // Runs on the media thread after each frame: the speaker has
+            // asked by then, and the next frame is already there.
+            Box::new(move |_| {
+                let n = out_captured.fetch_add(1, Ordering::Relaxed) + 1;
+                let (mic, speaker) = out_devices.get().unwrap();
+                if level.load(Ordering::Relaxed) == 0 && n < LIMIT {
+                    speaker.request();
+                    mic.send(&tone_chunk(n * FRAME_SAMPLES, FRAME_SAMPLES));
+                }
+            }),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let mic = crx.recv_timeout(WAIT).unwrap();
+        let first = mic.clone_for_errors();
+        let speaker = drx.recv_timeout(WAIT).unwrap();
+        assert!(devices.set((mic, speaker)).is_ok());
+        for (seq, payload) in remote_packets(4).into_iter().enumerate() {
+            pipeline.push_packet(RtpPacket {
+                seq: seq as u16,
+                payload,
+            });
+        }
+        first.send(&tone_chunk(0, FRAME_SAMPLES));
+        wrote.recv_timeout(WAIT).expect("the speaker got no audio");
+        pipeline.stop();
+        let frames = captured.load(Ordering::Relaxed);
+        assert!(frames <= 3, "playback waited for {frames} captured frames");
+    }
+
+    /// One wake-up can stand for several frames: none may be left behind.
+    #[test]
+    fn a_burst_from_the_microphone_is_all_encoded() {
+        let rig = rig();
+        assert!(rig.capture().send(&tone_chunk(0, 5 * FRAME_SAMPLES)));
+        for _ in 0..5 {
+            rig.packets.recv_timeout(WAIT).unwrap();
+        }
         rig.pipeline.stop();
     }
 
@@ -1512,6 +1589,24 @@ mod tests {
         assert!(matches!(e, PipelineEvent::CaptureUnavailable(_)), "{e:?}");
     }
 
+    /// The owner hears a microphone come back, after the failure before it.
+    #[test]
+    fn a_failed_reopen_and_then_a_good_one_report_in_that_order() {
+        let rig = rig();
+        let (ctx, _crx) = mpsc::channel();
+        let sources: [SourceFactory; 2] = [
+            Box::new(|| Err(PipelineError::Device("gone".into()))),
+            Box::new(move || Ok(Box::new(TestSource(ctx)) as Box<dyn AudioSource>)),
+        ];
+        for source in sources {
+            assert!(rig.pipeline.replace_devices(Some(source), None).is_ok());
+        }
+        let e = rig.events.recv_timeout(WAIT).unwrap();
+        assert!(matches!(e, PipelineEvent::CaptureUnavailable(_)), "{e:?}");
+        let e = rig.events.recv_timeout(WAIT);
+        assert_eq!(e, Ok(PipelineEvent::CaptureOpened));
+    }
+
     #[test]
     fn a_playback_stream_error_is_reported() {
         let rig = rig();
@@ -1535,6 +1630,8 @@ mod tests {
         // The old microphone's late error says nothing about the new one.
         rig.capture().report_error("old stream".into());
         fresh.report_error("new stream".into());
+        let e = rig.events.recv_timeout(WAIT);
+        assert_eq!(e, Ok(PipelineEvent::CaptureOpened));
         let e = rig.events.recv_timeout(WAIT).unwrap();
         assert_eq!(e, PipelineEvent::CaptureError("new stream".into()));
         assert!(rig.events.recv_timeout(Duration::from_millis(100)).is_err());

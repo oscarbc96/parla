@@ -1,5 +1,7 @@
 //! Right-hand panel showing one thread: the root, its replies and a reply composer.
 
+use std::rc::Rc;
+
 use domain::{Capabilities, EmojiRef, Member, MessageId, ThreadWindow, UserId};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
@@ -522,6 +524,21 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
+        // Links open as in the timeline.
+        let (for_channel, for_user, for_group) = (
+            self.session.clone(),
+            self.session.clone(),
+            self.session.clone(),
+        );
+        rcx.on_open_conversation = Some(Rc::new(move |id, _, cx| {
+            for_channel.update(cx, |s, cx| TimelineSource::open_conversation(s, id, cx))
+        }));
+        rcx.on_open_user = Some(Rc::new(move |user, _, cx| {
+            for_user.update(cx, |s, cx| TimelineSource::open_profile(s, user, cx))
+        }));
+        rcx.on_open_group = Some(Rc::new(move |group, _, cx| {
+            for_group.update(cx, |s, cx| TimelineSource::open_user_group(s, group, cx))
+        }));
         let gutter_tip = (grouped && self.hovered.as_ref() == Some(&m.id)).then(|| {
             crate::message_row::format_date_time(&m.id.ts, self.clock, &self.tz, l).into()
         });

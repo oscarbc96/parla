@@ -278,7 +278,7 @@ impl RootView {
         if self.admin.take().is_none() {
             return;
         }
-        match self.ready.as_ref().and_then(|r| r.chat.as_ref()) {
+        match self.shown(cx).chat.as_ref() {
             Some(chat) => {
                 let focus = chat.composer.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);

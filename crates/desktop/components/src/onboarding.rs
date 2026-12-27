@@ -1277,7 +1277,7 @@ impl Render for SignInPage {
         });
         let screen = sign_in.read(cx).step().clone();
         let n = match screen {
-            Step::Options | Step::Form(_) | Step::Waiting => 3,
+            Step::Options | Step::Form(_) | Step::Waiting | Step::ConfirmHost { .. } => 3,
             Step::Pick(_) => 4,
             // The native workspace list keeps the flow's header (board
             // WorkspacePicker: "Step 4 of 6, Pick workspaces", no language
@@ -1382,7 +1382,7 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
     let danger = cx.theme().status().error;
     let step = |state: u8, number: &str, title: String, detail: Option<String>| {
         let (ground, ink) = match state {
-            0 => (success, colors.text_on_accent),
+            0 => (success, tokens.on_success),
             1 => (colors.element_background, colors.text_on_accent),
             _ => (tokens.bg_sunken, tokens.text_subtle),
         };

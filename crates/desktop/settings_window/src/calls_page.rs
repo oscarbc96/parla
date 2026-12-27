@@ -141,7 +141,10 @@ impl SettingsView {
             l,
             cx,
             |v, id, cx| v.apply(CallsChange::Ringtone(id.into()), cx),
-            |v, id, cx| v.play_ringtone_once(id, None, cx),
+            |v, id, cx| {
+                let output = v.settings(cx).calls.output_device;
+                v.play_ringtone_once(id, output.as_deref(), cx)
+            },
         );
         let ringing_body = div()
             .flex()

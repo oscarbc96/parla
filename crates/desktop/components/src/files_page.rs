@@ -483,6 +483,7 @@ impl<S: FilesSource> FilesPage<S> {
             LAYOUT_FILTER_BUTTON,
             rows,
             &self.input,
+            None,
             first,
             self.texts.no_matches.clone(),
             &colors,
@@ -544,6 +545,7 @@ impl<S: FilesSource> Render for FilesPage<S> {
                             .font_weight(FONT_WEIGHT_SEMIBOLD)
                             .child(self.texts.title.clone()),
                     )
+                    .children(crate::header_call_pill(window, cx))
                     .child(crate::controls::icon_button(
                         "files-page-close",
                         IconName::X,

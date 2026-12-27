@@ -2,11 +2,11 @@
 //! size limit, and query and path parsing that answer with the protocol
 //! error body.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
-use axum::http::{header, request::Parts};
+use axum::http::{HeaderMap, header, request::Parts};
 use parla_server_ext::{AuthError, OrgContext, Principal};
 use protocol::ErrorCode;
 use serde::de::DeserializeOwned;
@@ -55,6 +55,44 @@ impl FromRequestParts<Arc<AppState>> for MaybeAuthed {
             Ok(Self(None))
         }
     }
+}
+
+/// The address a request came from (through trusted proxies), for records.
+pub struct SourceIp(pub Option<std::net::IpAddr>);
+
+impl SourceIp {
+    fn of(parts: &Parts, st: &AppState) -> Self {
+        let peer = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0.ip());
+        let forwarded = parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|h| h.to_str().ok());
+        Self(st.config.client_ip(peer, forwarded))
+    }
+}
+
+impl FromRequestParts<Arc<AppState>> for SourceIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        st: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self::of(parts, st))
+    }
+}
+
+/// The bearer token of a request.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, t)| t.trim())
+        .filter(|t| !t.is_empty())
 }
 
 /// An authenticated request: organisation and principal.
@@ -125,6 +163,16 @@ impl Authed {
         }
     }
 
+    /// Whether the caller is a person signed in, and not a personal or bot
+    /// token or an app's user token (those are checked by their named scopes).
+    pub(crate) fn is_session(&self) -> bool {
+        !self
+            .principal
+            .device_id
+            .starts_with(crate::auth::pat::ID_PREFIX)
+            && !self.is_user_token()
+    }
+
     /// Whether the caller is an app acting for a member (a user token).
     pub fn is_user_token(&self) -> bool {
         self.principal
@@ -160,20 +208,21 @@ fn open_while_enrolling(path: &str) -> bool {
         || rest.starts_with("/v1/devices")
 }
 
+/// In the extensions of a request, filled with who made it once their token
+/// is valid: before its scope is checked, so a layer that put it there also
+/// knows the caller of a request that was refused.
+#[derive(Clone, Default)]
+pub struct Caller(pub Arc<OnceLock<(Org, Principal)>>);
+
 impl FromRequestParts<Arc<AppState>> for Authed {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, st: &Arc<AppState>) -> ApiResult<Self> {
         let org = resolve_org(st, parts)?;
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|h| h.to_str().ok())
-            .and_then(|h| h.split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .map(|(_, t)| t.trim())
-            .filter(|t| !t.is_empty())
+        let token = bearer(&parts.headers)
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
-        Self::from_token(st, org, token, &parts.method, parts.uri.path()).await
+        let caller = parts.extensions.get::<Caller>();
+        let ip = SourceIp::of(parts, st).0;
+        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller, ip).await
     }
 }
 
@@ -187,6 +236,8 @@ impl Authed {
         token: &str,
         method: &axum::http::Method,
         path: &str,
+        caller: Option<&Caller>,
+        ip: Option<std::net::IpAddr>,
     ) -> ApiResult<Self> {
         match st.tokens.validate(&org.org_id, token).await {
             Ok(principal) => {
@@ -258,6 +309,9 @@ impl Authed {
                     )
                     .with_policy("require_two_factor"));
                 }
+                if let Some(c) = caller {
+                    let _ = c.0.set((org.clone(), principal.clone()));
+                }
                 if principal
                     .device_id
                     .starts_with(crate::store::app_grants::ID_PREFIX)
@@ -281,7 +335,26 @@ impl Authed {
                         .with_detail(serde_json::json!({ "scope": name })));
                     }
                 }
-                Ok(Self { org, principal })
+                let auth = Self { org, principal };
+                // A person's own session: administration needs the `admin`
+                // scope here, for every route of the table, and the role in
+                // the store. A browser's session is `chat` whatever the role.
+                if auth.is_session()
+                    && !auth.has_scope("admin")
+                    && crate::auth::scopes::session_needs_admin(method, path)
+                {
+                    return Err(ApiError::needs_admin_scope());
+                }
+                // Personal, bot and app user tokens; not people's sessions.
+                if !auth.is_session() {
+                    st.reads.token_used(
+                        &auth.org.org_id,
+                        auth.user(),
+                        &auth.principal.device_id,
+                        ip,
+                    );
+                }
+                Ok(auth)
             }
             Err(AuthError::Invalid) => Err(ApiError::unauthenticated("The token is not valid.")),
             Err(AuthError::Expired) => Err(ApiError::new(
