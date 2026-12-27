@@ -32,6 +32,7 @@ pub mod orgs;
 pub mod previews;
 pub mod push;
 pub mod ratelimit;
+pub mod read_records;
 pub use server_realtime as realtime;
 pub mod seams;
 pub mod services;
@@ -119,6 +120,9 @@ pub async fn serve_with_shutdown(
         r = served => r,
         () = deadline_passed => Ok(()),
     };
+    let reads = drained.reads.clone();
+    let _ =
+        tokio::task::spawn_blocking(move || reads.flush(std::time::Duration::from_secs(5))).await;
     // A reading that was still going when the server stopped was cut short by
     // the shutdown, not by its file: its marker must not count as a strike.
     for org in drained.orgs() {

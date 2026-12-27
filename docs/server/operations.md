@@ -1151,8 +1151,9 @@ the old name.
 A durable, typed record of who did what, for programs that observe the server
 through the extension API (`parla_server_ext`). The server writes one for each
 [administrative change](#administrative-changes), each
-[account security change](#account-security-records) and each
-[sign-in and token event](#sign-in-and-token-records) listed below; an extension
+[account security change](#account-security-records), each
+[sign-in and token event](#sign-in-and-token-records) and records of
+[data leaving it](#downloads-exports-and-token-use), listed below; an extension
 adds its own, under `ext.<name>.`.
 
 - A record holds an id, the organisation, an optional workspace, the time, the
@@ -1205,6 +1206,43 @@ adds its own, under `ext.<name>.`.
   `StoreLimits` it opens that storage with.
 - Deleting a workspace keeps its records. Organisation archives do not include
   them; database backups do.
+
+### Downloads, exports and token use
+
+Each group has its own setting, all on by default. As in the records of
+administrative changes, the actor is the person, or the app when it was a bot.
+
+| Action | When | Setting |
+|---|---|---|
+| `file.downloaded` | A file's content is served, or refused | `actions.file_downloads` |
+| `export.requested`, `export.completed`, `export.linked`, `export.downloaded` | An export is asked for, finished, linked or fetched | `actions.exports` |
+| `members.csv_downloaded`, `list.csv_downloaded` | A CSV is downloaded | `actions.csv_downloads` |
+| `token.used` | A personal, bot or app user token signs a request in | `actions.token_use` |
+
+- `file.downloaded` names the file, the member, the source address and the
+  outcome: `ok`, `denied` (no such file for that member) or `failed` (the bytes
+  could not be read). A public link has the `system` actor and `via` =
+  `public_link`. Range requests for one file by one member from one address are
+  one record for a minute; a request for the whole file is always its own.
+  Thumbnails, previews, `HEAD` and "not modified" answers give no record.
+  Repeats of a refused request within that minute are one record; every
+  failure is recorded. An id from an import that a record may not hold is
+  `unknown`, and so is the file of a refused request when the workspace has no
+  such file: what was typed is not recorded.
+- Export records have the export's id as their target, `scope` (`admin`,
+  `member` or `workspace`) and, for a scheduled one, `schedule`. A download
+  link has no sign-in, so `export.downloaded` has the `system` actor and `via`
+  = `link`. A link sent by mail is `export.linked` with `via` = `mail`.
+- `token.used` names the token and its owner, at most once per token and source
+  address every `actions.token_use_interval_seconds` (default 3600).
+- The repeat windows are held in memory, per process, for at most 4096 files
+  and tokens each: after a restart, or past that, a repeat is recorded again.
+- `export.requested`, `export.completed` and `export.linked` are written with
+  the change. The others are written in batches after the request: a crash
+  loses at most 1280 of them, and they are dropped (with a warning in the log)
+  when the database cannot keep up. A shutdown writes what is queued, waiting at
+  most five seconds. Observers see these from their own thread.
+- Exports run from the command line are not recorded.
 
 ### Administrative changes
 

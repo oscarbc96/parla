@@ -99,7 +99,7 @@ impl Client {
             .and_then(|h| h.to_str().ok());
         Self {
             key: st.config.client_addr(peer, fwd),
-            ip: st.config.client_ip(peer, fwd).map(|ip| ip.to_canonical()),
+            ip: st.config.client_ip(peer, fwd),
         }
     }
 }
