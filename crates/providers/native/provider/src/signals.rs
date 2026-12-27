@@ -118,6 +118,9 @@ pub fn signals_of(who: Follower, queue: SignalRx) -> BoxStream<'static, CallSign
 impl Following {
     async fn next(&mut self) -> Option<CallSignal> {
         loop {
+            if self.queue.role_missed.swap(false, Ordering::AcqRel) {
+                log::debug!("native calls: a webinar role change may be missed");
+            }
             let answer = tokio::select! {
                 biased;
                 m = self.queue.rx.recv() => {
