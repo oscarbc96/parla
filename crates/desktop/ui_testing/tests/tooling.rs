@@ -128,10 +128,14 @@ fn github_text(key: &str) -> String {
         .unwrap_or_else(|| panic!("no {key} in the GitHub catalog"))
 }
 
-/// Whether `text` is `message`, where `{ $n }` stands for a number. A message
-/// with any other placeable matches nothing: no fixture draws one yet.
+/// Whether `text` is `message`, where `{ $n }` or `{ $number }` stands for a
+/// number. A message with any other placeable matches nothing: no fixture
+/// draws one yet.
 fn is_message(message: &str, text: &str) -> bool {
-    match message.split_once("{ $n }") {
+    match ["{ $n }", "{ $number }"]
+        .iter()
+        .find_map(|placeable| message.split_once(placeable))
+    {
         None => message == text,
         Some((head, tail)) => text
             .strip_prefix(head)
@@ -326,6 +330,74 @@ fn is_panel_remark(catalog: &[(String, String)], text: &str) -> bool {
         .any(|when| catalog.iter().any(|(_, m)| is_message(m, when)))
 }
 
+/// The trees of the GitHub panel, issue form and window fixtures.
+fn github_trees() -> Vec<(&'static str, std::sync::Arc<ViewTree>)> {
+    let mut trees = Vec::new();
+    for s in scenario::all() {
+        let Some(p) = s.plugin_panel else { continue };
+        if p.plugin == "GitHub" {
+            trees.push((s.name, p.tree.expect("a GitHub panel fixture has a tree")));
+        }
+    }
+    assert!(!trees.is_empty());
+    trees.extend([
+        ("plugin_issue_form", scenario::plugin_issue_form_tree()),
+        (
+            "plugin_window_pr_files",
+            scenario::plugin_pr_files_tree(false, false),
+        ),
+        (
+            "github_pr_window_conversation",
+            scenario::github_pr_window_conversation_tree(),
+        ),
+        (
+            "github_pr_window_files",
+            scenario::github_pr_window_files_tree(),
+        ),
+    ]);
+    trees
+}
+
+/// A file has one Viewed mark, so its tree row and its diff agree; and a
+/// button without an id is drawn disabled, which only the fixtures that mean
+/// it may do.
+#[test]
+fn github_fixtures_have_one_viewed_mark_and_live_buttons() {
+    let mut wrong = Vec::new();
+    for (name, tree) in github_trees() {
+        let files: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                NodeKind::Tree(tree) => Some(&tree.entries),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|e| Some((e.label.as_str(), e.checked?)))
+            .collect();
+        for node in &tree.nodes {
+            match &node.kind {
+                NodeKind::Diff(diff) if !files.is_empty() => {
+                    let (Some(path), Some(viewed)) = (diff.title.as_deref(), diff.viewed) else {
+                        continue;
+                    };
+                    let row = files
+                        .iter()
+                        .find(|(label, _)| path == *label || path.ends_with(&format!("/{label}")));
+                    if row.map(|(_, checked)| *checked) != Some(viewed) {
+                        wrong.push(format!("{name}: {path} viewed {viewed}, tree row {row:?}"));
+                    }
+                }
+                NodeKind::Button(button) if node.id.is_none() && !button.disabled => {
+                    wrong.push(format!("{name}: button {:?} has no id", button.label));
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Every word a GitHub panel or window fixture draws is a message of the
 /// plugin's `en.ftl` or listed sample data, so one the plugin does not say
 /// fails here. Structure is not checked: what is drawn where, in which order,
@@ -342,39 +414,28 @@ fn github_fixtures_match_the_plugin() {
         "pr-tab-files",
     ]);
 
-    let mut trees = Vec::new();
-    for s in scenario::all() {
-        let Some(p) = s.plugin_panel else { continue };
-        if p.plugin != "GitHub" {
-            continue;
+    let trees = github_trees();
+    for (name, tree) in &trees {
+        if name.starts_with("plugin_panel") {
+            assert!(tree.header.is_some(), "{name}: no header");
+            assert_eq!(tab_names(tree), panel, "{name}");
+        } else if *name != "plugin_issue_form" {
+            assert_eq!(tab_names(tree), window, "{name}");
         }
-        let tree = p.tree.expect("a GitHub panel fixture has a tree");
-        assert!(tree.header.is_some(), "{}: no header", s.name);
-        assert_eq!(tab_names(&tree), panel, "{}", s.name);
-        trees.push((s.name, tree));
-    }
-    assert!(!trees.is_empty());
-    trees.push(("plugin_issue_form", scenario::plugin_issue_form_tree()));
-    for (name, tree) in [
-        (
-            "plugin_window_pr_files",
-            scenario::plugin_pr_files_tree(false, false),
-        ),
-        (
-            "github_pr_window_conversation",
-            scenario::github_pr_window_conversation_tree(),
-        ),
-        (
-            "github_pr_window_files",
-            scenario::github_pr_window_files_tree(),
-        ),
-    ] {
-        assert_eq!(tab_names(&tree), window, "{name}");
-        trees.push((name, tree));
     }
 
     let catalog = github_catalog();
     let mut unknown = Vec::new();
+    // What the panel says in place of its tree while the plugin loads.
+    for s in scenario::all() {
+        let Some(p) = s.plugin_panel else { continue };
+        if let ("GitHub", scenario::PanelPhase::Loading(text) | scenario::PanelPhase::Slow(text)) =
+            (p.plugin, p.phase)
+            && !catalog.iter().any(|(_, m)| is_message(m, text))
+        {
+            unknown.push(format!("{}: {text:?}", s.name));
+        }
+    }
     for (name, tree) in &trees {
         let drawn = drawn_text(&tree.nodes, tree.header.as_ref());
         // `plugin_panel_markdown` shows a description, which is data as a whole.

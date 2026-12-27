@@ -3886,7 +3886,7 @@ fn github_markdown_description(t: &mut TreeBuilder, parent: u32) {
         parent,
         ViewNodeKind::Code(client_plugin_view::CodeBlock {
             text: "mise run test\nmise run test:visual -- plugin_panel plugin_panel_markdown \
-                   plugin_panel_conversation plugin_window --no-fail-fast"
+                   plugin_panel_conversation --no-fail-fast"
                 .into(),
             language: Some("shell".into()),
             line_numbers: false,
@@ -4046,7 +4046,7 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             expanded,
             selected,
             checked: (!expandable).then(|| viewed_file(label)),
-            note: (!expandable).then(|| "+12 \u{2212}3".to_owned()),
+            note: (!expandable).then(|| "+2 \u{2212}1".to_owned()),
         };
     // Main pane first, then the side pane (the tree, drawn at the start).
     let main = t.add(files, ViewNodeKind::Column);
@@ -4063,7 +4063,7 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                     entry("metrics.rs", 2, false, false, true),
                     entry("lib.rs", 2, false, false, false),
                     entry("docs", 0, true, true, false),
-                    entry("tokens.json", 1, false, false, false),
+                    entry("parla.tokens.json", 1, false, false, false),
                 ]
             } else {
                 vec![
@@ -4333,7 +4333,11 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
                 ..vspan(sha)
             }]),
         );
-        t.add(row, vbutton("Copy", ButtonLook::Ghost));
+        t.id(
+            row,
+            &format!("copy-{sha}"),
+            vbutton("Copy", ButtonLook::Ghost),
+        );
     }
 
     // Checks: the picked check's steps and annotations beside the list.
@@ -4384,7 +4388,11 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
             highlight: None,
         }),
     );
-    t.add(cmain, vbutton("Re-run job", ButtonLook::Default));
+    t.id(
+        cmain,
+        "rerun-job",
+        vbutton("Re-run job", ButtonLook::Default),
+    );
     for (status, tone, name) in [
         ("Failed", Tone::Danger, "test (ubuntu-latest)"),
         ("Passed", Tone::Success, "lint"),
@@ -4418,7 +4426,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         expanded: false,
         selected,
         checked: Some(viewed),
-        note: Some("+12 \u{2212}3".to_owned()),
+        note: Some("+1 \u{2212}1".to_owned()),
     };
     t.id(
         files,
