@@ -914,14 +914,24 @@ fn navigation_follows_the_stored_sidebar_settings() {
     );
 }
 
-/// I-16: the phone says where its key is, not the desktop's words.
+/// I-16: the phone words its own sign-in and failure, not the desktop's.
+///
+/// PAR-395: phones keep messages in `MemoryStore`, so no step may claim to
+/// encrypt or save them. Restore the store step and the claim when the
+/// persistent store lands.
 #[test]
-fn first_sync_words_the_key_and_the_failure_for_a_phone() {
+fn first_sync_claims_no_encrypted_or_saved_messages() {
     let f = fixture();
     let (s, rec) = open(&f, "fake/acme");
     rec.wait(is_ready);
-    let store = s.first_sync().steps[3].detail.clone();
-    assert!(store.starts_with("Key kept in the "), "{store}");
+    let view = s.first_sync();
+    assert!(
+        view.steps.iter().all(|s| s.kind != SyncStepKind::Store),
+        "{:?}",
+        view.steps
+    );
+    assert!(view.body.contains("Android Keystore"), "{}", view.body);
+    assert!(view.body.contains("in memory"), "{}", view.body);
 
     let f = fixture();
     f.acme

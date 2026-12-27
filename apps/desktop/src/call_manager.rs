@@ -3678,6 +3678,7 @@ impl CallManager {
             return;
         };
         let title = window_title(cx, &self.title(&n.key, cx));
+        let workspace = n.key.workspace.clone();
         let bounds = Bounds::centered(
             None,
             size(
@@ -3696,7 +3697,8 @@ impl CallManager {
             crate::window_options::call(bounds),
             move |window, cx| {
                 window.set_window_title(&title);
-                crate::call_window::CallWindow::new(cx)
+                let id = window.window_handle().window_id();
+                crate::call_window::CallWindow::new(id, &workspace, cx)
             },
             move |opened, cx| {
                 let _ = this.update(cx, |m, cx| m.video_window_opened(opened, epoch, cx));

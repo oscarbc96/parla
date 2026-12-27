@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoPicture,
+    LayoutToggle, LivePicture, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout,
     VideoStageContent, VideoStageModel, video_stage_full,
 };
 use futures::StreamExt as _;
@@ -35,8 +35,9 @@ pub struct CallVideoView {
     content: VideoStageContent,
     /// The tiles painted now and the slot each reads.
     shown: Vec<(SharedString, TileKey)>,
-    images: HashMap<TileKey, VideoPicture>,
-    /// Images replaced since the last paint, to drop from the atlas.
+    images: HashMap<TileKey, LivePicture>,
+    /// Painted images replaced since the last paint, to drop from the atlas:
+    /// at most the tiles of that paint.
     retired: Vec<Arc<RenderImage>>,
     frames: Option<Arc<VideoFrames>>,
     _wake: Option<Task<()>>,
@@ -147,6 +148,11 @@ impl CallVideoView {
         self.images.len()
     }
 
+    /// The picture a tile holds now (tests).
+    pub fn picture(&self, key: &TileKey) -> Option<&LivePicture> {
+        self.images.get(key)
+    }
+
     /// The tiles painted now, with the slot each reads (tests).
     pub fn shown(&self) -> &[(SharedString, TileKey)] {
         &self.shown
@@ -252,7 +258,7 @@ impl CallVideoView {
                 if !keys.iter().any(|(_, n)| n == k) {
                     f.set_visible(k, false);
                     let old = self.images.remove(k);
-                    self.retired.extend(old.and_then(VideoPicture::into_image));
+                    self.retired.extend(old.and_then(LivePicture::retire));
                 }
             }
             // This view owns visibility now: anything else marked on these
@@ -311,8 +317,7 @@ impl CallVideoView {
 
     fn retire_all(&mut self) {
         let images = self.images.drain().map(|(_, picture)| picture);
-        self.retired
-            .extend(images.filter_map(VideoPicture::into_image));
+        self.retired.extend(images.filter_map(LivePicture::retire));
     }
 
     /// Drops the images this view still holds from every window's atlas.
@@ -335,8 +340,8 @@ impl CallVideoView {
                 continue;
             };
             if let Some(picture) = video_picture(frame) {
-                let old = self.images.insert(k.clone(), picture);
-                self.retired.extend(old.and_then(VideoPicture::into_image));
+                let old = self.images.insert(k.clone(), picture.into());
+                self.retired.extend(old.and_then(LivePicture::retire));
                 changed = true;
             }
         }
@@ -399,7 +404,7 @@ impl Render for CallVideoView {
                     .iter()
                     .find(|(i, _)| i == id)
                     .and_then(|(_, k)| images.get(k))
-                    .cloned()
+                    .map(LivePicture::paint)
             },
             available,
             viewer,

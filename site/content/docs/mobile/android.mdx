@@ -88,7 +88,7 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
   Spanish or Catalan) and light and dark mode.
 - The core starts with its data in the app's private files folder. The Welcome
   screen introduces Parla: a promise, three reasons (light on battery,
-  encrypted on the phone, every workspace in one inbox) and a Get started
+  your sign-in stays on the phone, every workspace in one inbox) and a Get started
   button. It scrolls only when the text does not fit.
 - The Choose where you chat screen lists the services: Slack and Parla Server
   are available, with chips for what each does, and the planned ones (Microsoft
@@ -116,6 +116,9 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
 
 ## Limits
 
+- Messages and drafts are kept in memory only: they are gone when the app closes, and the
+  next launch fetches the messages again. Your sign-in is protected by the Android
+  Keystore.
 - No attachments when sending, no calls and no notifications.
 - No plugins; see [Plugins](/docs/plugins/) for the desktop app.
 - No Google Play listing. A maintainer can upload a signed bundle to a Play track

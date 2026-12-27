@@ -251,7 +251,7 @@ fn export_with_sink(
     mut sink: Sink<'_>,
 ) -> Result<(Manifest, Option<BlobPut>), String> {
     let r = sq
-        .read(|c| {
+        .read_across_io(|c| {
             run(c, &mut sink, blobs, handle, opts).map_err(crate::store::StoreError::Internal)
         })
         .map_err(|e| e.to_string());

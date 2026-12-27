@@ -18,7 +18,7 @@ use parla_server_ext::{
     SignInServer,
 };
 
-use super::auth::{Client, Form, FormMap, fail_sign_in, locked, valid_email};
+use super::auth::{Client, Form, FormMap, fail_sign_in, locked, secret_used, valid_email};
 use super::extract::{Org, OrgOnly, P};
 use super::pages::{
     self, ClientAddr, FirstFactor, Sess, first_factor, flags, guard, load, load_hash, respond,
@@ -76,9 +76,10 @@ pub async fn start(
     if sess.s.authz.is_none() {
         return respond(StatusCode::BAD_REQUEST, ui::authorize_error(), None);
     }
-    if let Some(l) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(l);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let state = random_token(32);
     let start = RedirectStart::new(state.clone(), crate::lang::current().code());
     let to = method
@@ -99,16 +100,22 @@ pub async fn start(
     };
     let hash = pending_hash(&name, &sess.hash, &state);
     let expires = st.auth.now_us() + PENDING_TTL_S * 1_000_000;
-    let (session, data) = (sess.hash, to.data);
+    let (session, data, id) = (sess.hash, to.data, hash.clone());
     let stored = st
         .read(&org, move |s| {
             // One at a time per browser session: a new start voids the last.
             sql(s).auth_tokens_delete_user(&session, KIND)?;
-            sql(s).auth_token_put(&hash, KIND, Some(&session), &data, expires)
+            sql(s).auth_token_put(&id, KIND, Some(&session), &data, expires)
         })
         .await;
     if stored.is_err() {
         return server_error();
+    }
+    // Nothing is proven yet: the start counts, and is taken back when the
+    // browser returns and is signed in.
+    for hold in held {
+        let auth = st.auth.in_org(&org);
+        auth.throttle_keep_attempt(&hash, hold, expires).await;
     }
     let mut r = respond(StatusCode::OK, ui::leaving(&to.url), None);
     r.headers_mut().insert(header::REFRESH, refresh);
@@ -159,7 +166,7 @@ fn expired() -> Response {
 /// these answers and their records; a state that is right is never held up.
 async fn no_pending(st: &AppState, org: &Org, method: &str, client: &Client) -> Response {
     let key = format!("addr:callback:{client}");
-    if let Some(l) = locked(st, org, std::slice::from_ref(&key)).await {
+    if let Err(l) = locked(st, org, std::slice::from_ref(&key)).await {
         return throttled(l);
     }
     let record = sign_in_failed(None, method, "invalid_state", client.ip);
@@ -203,19 +210,21 @@ impl Handle {
         let taken = match load(&st, &org, &parts.headers).await {
             Some(sess) => {
                 let hash = pending_hash(&self.method, &sess.hash, state);
-                st.read(&org, move |s| sql(s).auth_token_take(&hash, KIND))
+                let id = hash.clone();
+                st.read(&org, move |s| sql(s).auth_token_take(&id, KIND))
                     .await
-                    .map(|t| t.map(|(_, data)| (sess.hash, data)))
+                    .map(|t| t.map(|(_, data)| (sess.hash, hash, data)))
             }
             None => Ok(None),
         };
         match taken {
-            Ok(Some((session, data))) => Ok(Box::new(Pending {
+            Ok(Some((session, hash, data))) => Ok(Box::new(Pending {
                 client: Client::of(parts, &st),
                 st,
                 org,
                 method: self.method.clone(),
                 session,
+                hash,
                 data,
                 look,
             })),
@@ -312,6 +321,8 @@ struct Pending {
     method: String,
     /// The hash of the browser session that started it.
     session: String,
+    /// The row it waited in ([`pending_hash`]).
+    hash: String,
     data: String,
     client: Client,
     look: Look,
@@ -352,6 +363,7 @@ impl Pending {
             Ok(None) => return self.refused(None, "no_account").await,
             Err(_) => return server_error(),
         };
+        secret_used(st, org, &self.hash).await;
         let fl = flags(st, org).await;
         let passed = FirstFactor {
             user: &user.id,

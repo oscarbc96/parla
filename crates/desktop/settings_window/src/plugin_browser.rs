@@ -20,7 +20,8 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::SettingsView;
 use super::gif_page::{
-    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, install_button,
+    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, PinnedPackagedVersion,
+    install_button,
 };
 use crate::plugins::PluginManager;
 use crate::plugins::browser::{
@@ -100,6 +101,7 @@ pub(super) fn listings(
     let manager = cx.try_global::<PluginManager>();
     let pinned = cx.try_global::<GithubExecState>();
     let packaged = cx.has_global::<PinnedCatalogPackaged>();
+    let pinned_version = cx.try_global::<PinnedPackagedVersion>();
     let plugins = cx
         .try_global::<settings::SettingsStore>()
         .map(|s| s.current().plugins.clone())
@@ -112,7 +114,10 @@ pub(super) fn listings(
             let latest = package
                 .map(|p| p.version)
                 .filter(|_| !packaged)
-                .or_else(|| official::manifest(o.id).map(|m| m.version.clone()));
+                .or_else(|| match pinned_version {
+                    Some(pin) => Some(pin.0.clone()),
+                    None => official::manifest(o.id).map(|m| m.version.clone()),
+                });
             let installed_manifest = manager.and_then(|m| m.installed_manifest(o.id));
             let installed = match (&installed_manifest, pinned) {
                 (Some(m), _) => Some(m.version.clone()),

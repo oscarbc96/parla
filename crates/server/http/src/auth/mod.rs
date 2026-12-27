@@ -283,7 +283,10 @@ impl Auth {
     }
 
     /// [`OrgAuth::throttle_reserve`] for the default organisation.
-    pub async fn throttle_reserve(&self, keys: &[(&str, u32)]) -> Result<(), Denied> {
+    pub async fn throttle_reserve(
+        &self,
+        keys: &[(&str, u32)],
+    ) -> Result<Vec<crate::store::ThrottleHold>, Denied> {
         self.default_org().throttle_reserve(keys).await
     }
 
@@ -648,7 +651,10 @@ impl OrgAuth<'_> {
     /// `Err` while one of `keys` is locked out ([`Denied::Locked`]) or when
     /// the counters cannot be written ([`Denied::Unavailable`]); otherwise
     /// charges an attempt to each (see [`Throttle::reserve`]).
-    pub async fn throttle_reserve(&self, keys: &[(&str, u32)]) -> Result<(), Denied> {
+    pub async fn throttle_reserve(
+        &self,
+        keys: &[(&str, u32)],
+    ) -> Result<Vec<crate::store::ThrottleHold>, Denied> {
         let now = self.auth.now_us();
         let (t, keys) = (
             self.auth.throttle.clone(),
@@ -657,15 +663,54 @@ impl OrgAuth<'_> {
                 .collect::<Vec<_>>(),
         );
         let observers = self.auth.observers.get().cloned();
-        self.off(Ok(()), move |s| {
+        self.off(Ok(Vec::new()), move |s| {
             let keys: Vec<(&str, u32)> = keys.iter().map(|(k, f)| (k.as_str(), *f)).collect();
-            let records = t.reserve(s, &keys, now)?;
+            let (held, records) = t.reserve(s, &keys, now)?;
             if let Some(o) = observers {
                 deliver(&o, &records);
             }
-            Ok(())
+            Ok(held)
         })
         .await
+    }
+
+    /// Ends a reserved attempt that succeeded (see [`Throttle::settle`]).
+    pub async fn throttle_settle(&self, held: Vec<crate::store::ThrottleHold>, clear: Vec<String>) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        self.off((), move |s| t.settle(s, &held, &clear, now)).await;
+    }
+
+    /// See [`Throttle::keep_failure`].
+    pub async fn throttle_keep_failure(
+        &self,
+        id: &str,
+        hold: crate::store::ThrottleHold,
+        expires: u64,
+    ) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.keep_failure(s, &id, &hold, now, expires))
+            .await;
+    }
+
+    /// See [`Throttle::keep_attempt`].
+    pub async fn throttle_keep_attempt(
+        &self,
+        id: &str,
+        hold: crate::store::ThrottleHold,
+        expires: u64,
+    ) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.keep_attempt(s, &id, &hold, now, expires))
+            .await;
+    }
+
+    /// See [`Throttle::take_back`].
+    pub async fn throttle_take_back(&self, id: &str) {
+        let (t, now) = (self.auth.throttle.clone(), self.auth.now_us());
+        let id = id.to_owned();
+        self.off((), move |s| t.take_back(s, &id, now)).await;
     }
 
     pub async fn throttle_fail(&self, key: &str, free: u32) {

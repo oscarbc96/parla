@@ -54,7 +54,7 @@ mod search;
 mod share;
 mod subs;
 mod threads;
-pub(crate) mod webinars;
+pub mod webinars;
 mod ws_buffers;
 
 use std::sync::Arc;
@@ -85,7 +85,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     }
     if parts.contains(Part::Identity) {
         r = r
-            .merge(auth::identity_routes(&state.config.prefix()))
+            .merge(auth::identity_routes(&state))
             .merge(account_pages(&state, pages::routes()))
             .merge(passkeys::routes())
             .merge(account_pages(&state, passkeys::web_routes()))

@@ -472,6 +472,75 @@ async fn a_role_change_between_the_check_and_the_session_still_counts() {
     }
 }
 
+/// The stored role, and a newer change that runs in full while the first
+/// question is still on its way back with the older role.
+struct ChangedWhileAsked {
+    relay: std::sync::Weak<Relay>,
+    stored: std::sync::Mutex<MediaRights>,
+    newer: MediaRights,
+    asked: AtomicUsize,
+}
+
+impl MediaSink for ChangedWhileAsked {
+    fn media_left(&self, _: &str, _: &str, _: &str) {}
+    fn media_empty(&self, _: &str, _: &str) {}
+    fn is_participant<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+    fn rights<'a>(
+        &'a self,
+        org: &'a str,
+        room: &'a str,
+        user: &'a str,
+        _: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        Box::pin(async move {
+            let answer = *self.stored.lock().unwrap();
+            if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                *self.stored.lock().unwrap() = self.newer;
+                let relay = self.relay.upgrade().unwrap();
+                relay.settle_rights(org, room, user).await;
+            }
+            Some(answer)
+        })
+    }
+}
+
+/// An answer that was read before a newer role change and arrives after it
+/// does not stay: the live session ends on the newer role.
+#[tokio::test]
+async fn an_older_answer_that_arrives_last_is_corrected() {
+    use parla_server_ext::MediaServer as _;
+    let stage = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let audience = MediaRights {
+        publish: false,
+        screen: false,
+        audience: true,
+    };
+    for (older, newer) in [(stage, audience), (audience, stage)] {
+        let (r, _) = relay_with(|_| {});
+        let mut b = open_ok(&r, "u_bob");
+        // The session starts on the newer role, so the older answer is the
+        // one that changes it.
+        let a = open_ok(&r, "u_alice");
+        r.set_rights(ORG, ROOM, "u_alice", newer);
+        queued(&mut b);
+        let sink = Arc::new(ChangedWhileAsked {
+            relay: Arc::downgrade(&r),
+            stored: std::sync::Mutex::new(older),
+            newer,
+            asked: AtomicUsize::new(0),
+        });
+        r.attach(sink.clone());
+        r.settle_rights(ORG, ROOM, "u_alice").await;
+        r.ingest(ORG, ROOM, a.session, &media(MediaType::AUDIO, b"hello"));
+        let heard = queued(&mut b).iter().filter(|w| is_media(w)).count();
+        assert_eq!(heard, usize::from(!newer.audience), "{newer:?}");
+        // The first question, the newer change's, and one after each write.
+        assert_eq!(sink.asked.load(Ordering::SeqCst), 4);
+    }
+}
+
 // ------------------------------------------------------ the whole server
 
 struct Certs {

@@ -1,11 +1,16 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
 # mobile-welcome-* ids are deliberate platform variants of the desktop onboarding wording (keystore, native rendering); the shared wording lives in the core i18n catalog.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-other-host mobile-signin-other-host-label mobile-signin-other-host-hint mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-workspaces-add mobile-first-sync-open mobile-first-sync-note
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-title mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-keystore-android mobile-continue mobile-signin-retry mobile-signin-done mobile-signin-copy-label mobile-signin-other-host mobile-signin-other-host-label mobile-signin-other-host-hint mobile-signin-method mobile-signin-result-body mobile-sidebar-expanded mobile-sidebar-collapsed mobile-session-sign-in-again mobile-home-workspaces mobile-home-loading mobile-home-load-failed mobile-timeline-a11y-head mobile-timeline-a11y-file mobile-timeline-a11y-reaction mobile-timeline-sending mobile-timeline-image mobile-timeline-call mobile-timeline-call-titled mobile-timeline-file-image mobile-timeline-file-video mobile-timeline-file-audio mobile-timeline-file-pdf mobile-timeline-file-snippet mobile-timeline-file-list mobile-timeline-file-canvas mobile-timeline-file-other mobile-timeline-file-removed mobile-timeline-load-older mobile-composer-send mobile-composer-retry mobile-composer-discard mobile-composer-send-failed mobile-timeline-action-link mobile-timeline-action-user mobile-timeline-action-conversation mobile-workspaces-add mobile-first-sync-open
 mobile-welcome-title = Tu chat de equipo, ligero en el móvil.
 mobile-welcome-subtitle = Una aplicación independiente y de código abierto para los servicios de chat que ya usas.
 mobile-welcome-battery-title = Ligera con la batería
 mobile-welcome-battery-text = Dibujo nativo, sin vista web en la aplicación y sin nada en marcha mientras no la usas.
-mobile-welcome-encrypted-text = Los mensajes se guardan en un almacén cifrado. Las claves se quedan en { $keystore }.
+# PAR-395: phones keep messages in memory only. Restore the encrypted-store claim
+# when the persistent store lands, with the first sync store step: that needs
+# mobile-first-sync-key and `phone_key_text` back (else the desktop's
+# "SQLCipher" detail shows), and a true mobile-first-sync-note if wanted.
+mobile-welcome-encrypted-title = Tu inicio de sesión se queda en tu dispositivo
+mobile-welcome-encrypted-text = Tu inicio de sesión está protegido por { $keystore }. Los mensajes solo están en memoria y desaparecen al cerrar la app.
 mobile-welcome-workspaces-text = Cada espacio de trabajo mantiene la sesión iniciada, con una única bandeja combinada.
 mobile-service-planned = Previstos
 mobile-signin-method = Método de inicio de sesión
@@ -78,12 +83,13 @@ mobile-header-members = { $total ->
   }
 mobile-channel-intro-line = Los mensajes de este canal aparecen aquí.
 mobile-thread-heading = Hilo
-mobile-first-sync-key = Clave guardada en { $keystore }
+mobile-first-sync-body = Solo se descarga lo necesario para empezar. Tu inicio de sesión está protegido por { $keystore }. Los mensajes solo están en memoria y desaparecen al cerrar la app.
 mobile-first-sync-failed = { $workspace } no terminó de configurarse. Vuelve a intentarlo.
-mobile-loading-history = Cargando el historial de este teléfono y luego del servidor
+# PAR-395: nothing is stored on the phone. When the persistent store lands, say
+# it loads from this phone first, then the server.
+mobile-loading-history = Cargando el historial del servidor
 mobile-workspaces-add = Añadir un espacio de trabajo
 mobile-first-sync-open = Abrir Parla
-mobile-first-sync-note = La caché tiene un límite por espacio de trabajo.
 mobile-appearance = Apariencia
 mobile-appearance-follows-system = La aplicación sigue la apariencia clara u oscura del sistema.
 mobile-theme-light = Tema claro

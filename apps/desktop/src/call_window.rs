@@ -48,6 +48,7 @@ use crate::notifications::Notifications;
 use crate::root_view::thread_key;
 use crate::session::{SessionEvent, WorkspaceSession};
 use crate::window_state::PopOutTarget;
+use crate::workspaces::WorkspacesHandle;
 
 /// The thread of the running call's message, where the session knows one.
 #[derive(Clone)]
@@ -160,13 +161,20 @@ pub struct CallWindow {
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
+    /// This window, and the workspace whose images it loads: the call's.
+    id: gpui::WindowId,
+    bound: Option<WorkspaceKey>,
     _bar: Subscription,
     _manager: Option<Subscription>,
 }
 
 impl CallWindow {
-    /// Builds the window's view for the running call.
-    pub fn new(cx: &mut App) -> Entity<Self> {
+    /// Builds the view of window `id` for the running call of `workspace`.
+    pub fn new(id: gpui::WindowId, workspace: &WorkspaceKey, cx: &mut App) -> Entity<Self> {
+        // Bound before the first draw: its images load through the call's
+        // workspace, not the active one.
+        bind_media(id, workspace, cx);
+        let bound = Some(workspace.clone());
         let video = cx.new(CallVideoView::new_fill);
         let bar = cx.new(|cx| CallBar::new(empty_model(), cx));
         cx.new(|cx| {
@@ -185,6 +193,7 @@ impl CallWindow {
                 if let Some(c) = this.chat.take() {
                     release_chat(&c, cx);
                 }
+                crate::media::unbind_window(cx, this.id);
             })
             .detach();
             // Quit saves the text in the chat and waits for the store to have it.
@@ -221,6 +230,8 @@ impl CallWindow {
                 invite: None,
                 restore_focus: false,
                 renders: 0,
+                id,
+                bound,
                 _bar: bar_sub,
                 _manager: manager,
             }
@@ -442,6 +453,14 @@ impl CallWindow {
             }
             return;
         };
+        // Another call may be another workspace's.
+        let call = handle.read(cx).call_key(cx).map(|k| k.workspace);
+        if let Some(ws) = call.filter(|ws| self.bound.as_ref() != Some(ws)) {
+            // Unbinding first drops the cache no window shows any more.
+            crate::media::unbind_window(cx, self.id);
+            bind_media(self.id, &ws, cx);
+            self.bound = Some(ws);
+        }
         let m = handle.read(cx);
         let key = m.call_key(cx);
         let invites = key.as_ref().and_then(|k| call_invites(k, cx));
@@ -517,6 +536,13 @@ impl CallWindow {
         if changed {
             cx.notify();
         }
+    }
+}
+
+/// The images of window `id` load through `ws`'s cache.
+fn bind_media(id: gpui::WindowId, ws: &WorkspaceKey, cx: &mut App) {
+    if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
+        wh.update(cx, |w, cx| w.bind_media_window(ws, id, cx));
     }
 }
 
