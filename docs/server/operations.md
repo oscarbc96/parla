@@ -278,6 +278,22 @@ route, from a public `RouterExt`:
 4. It checks the answer, finds the user or makes one with `create_account`, and
    returns what `complete(user_id)` or `fail(reason)` gives.
 
+The method's name is words of lower-case letters and digits joined by `_`. It
+starts with a letter and has at most 26 characters.
+
+`create_account` ignores the sign-up setting and the list of sign-up domains, so
+the method decides who may have an account. It answers `Taken` when an account
+has the handle or the address already. That account's address may never have been
+verified, and the server cannot tell, so do not link by address or handle alone:
+somebody else may have typed the address. Store the other site's stable id for
+the person next to the user id, and make that link only once the person has
+signed in to the account in another way, or when an administrator does it. Until
+then, answer with `fail`.
+
+A callback without a valid `state` (unknown, used, expired or from another
+browser) gets the "expired" page. It counts as a failed sign-in of the client's
+address and is recorded with the reason `invalid_state`.
+
 The server asks for the second factor, changes the session, records the method
 and goes on to the app. `password_allowed` turns off passwords and emailed codes
 for a user; the page answers as for wrong credentials. It is only asked while the
@@ -1201,7 +1217,9 @@ owner).
   type. `second_factor` is `code` when an authenticator or recovery code was
   asked.
 - `reason` is one fixed word, such as `wrong_credentials`, `wrong_code`,
-  `invalid_code`, `code_mismatch`, `code_reused` or `refresh_reused`. A reused
+  `invalid_code`, `invalid_state`, `code_mismatch`, `code_reused` or
+  `refresh_reused`. `invalid_state` is a callback of an added method that no
+  waiting sign-in belongs to. A reused
   code or refresh token also names the device it signed out, or for an app the
   `token`. `password_off` is a right password or code for an account that a
   sign-in method does not let use them. An added method gives its own word, or

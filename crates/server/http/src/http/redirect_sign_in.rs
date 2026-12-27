@@ -153,6 +153,20 @@ fn expired() -> Response {
     respond(StatusCode::FORBIDDEN, ui::session_expired(), None)
 }
 
+/// A callback whose state names no pending sign-in: a failed sign-in of the
+/// client's address, recorded one by one only while the throttle lets the
+/// address through. A state that is right is no guess, so it is never held up.
+async fn no_pending(st: &AppState, org: &Org, method: &str, client: &Client) -> Response {
+    let key = format!("addr:{client}");
+    if let Some(l) = locked(st, org, std::slice::from_ref(&key)).await {
+        return throttled(l);
+    }
+    let record = sign_in_failed(None, method, "invalid_state", client.ip);
+    fail_sign_in(st, org, vec![key], Some(record)).await;
+    st.auth.log("sign_in_failed", &[("user", "-")]);
+    expired()
+}
+
 fn unavailable() -> Response {
     respond(StatusCode::SERVICE_UNAVAILABLE, ui::unavailable(), None)
 }
@@ -204,7 +218,11 @@ impl Handle {
                 data,
                 look,
             })),
-            Ok(None) => Err(look.page(&st, &org, async { expired() }).await),
+            Ok(None) => {
+                let client = Client::of(parts, &st);
+                let page = no_pending(&st, &org, &self.method, &client);
+                Err(look.page(&st, &org, page).await)
+            }
             Err(_) => Err(look.page(&st, &org, async { server_error() }).await),
         }
     }
