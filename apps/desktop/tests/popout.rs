@@ -1598,6 +1598,7 @@ fn gone_channel_under_check(cx: &mut TestAppContext) -> (Env, gpui::Entity<Works
     p.hold(Op::Conversation);
     let e = env_with(cx, "{}", vec![p]);
     let ws = e.providers[0].workspace().clone();
+    futures::executor::block_on(e.sqlite.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
     futures::executor::block_on(e.sqlite.apply(
         &ws,
         domain::PersistOp::Conversations(vec![conv("C1", "general"), conv("C2", "random")]),
