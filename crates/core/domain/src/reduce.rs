@@ -1822,12 +1822,12 @@ fn history_loaded(
         return;
     }
     let emptied = painted && page.messages.is_empty() && !page.has_more;
-    if refetch || painted {
-        let hole = state
-            .windows
-            .get(&conversation)
-            .filter(|_| painted && page.has_more)
-            .and_then(|w| hole_below(w, &page.messages));
+    let hole = state
+        .windows
+        .get(&conversation)
+        .filter(|_| newest && page.has_more)
+        .and_then(|w| hole_below(w, &page.messages));
+    if refetch || painted || hole.is_some() {
         if let Some((after, before)) = hole {
             // The page does not reach the kept rows: showing both would hide
             // a hole that scrolling up never crosses. Start from the page and
@@ -1940,11 +1940,15 @@ fn start_refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Ef
     });
 }
 
-/// `(newest row the store painted, oldest row of the page)` when a newest
-/// page starts above every row the window was painted with: the rows between
-/// are unknown. A post that landed live since the paint does not count.
+/// `(newest row from the store, oldest row of the page)` when a newest page
+/// starts above every row the store gave the window: the rows between are
+/// unknown. A post that landed live since does not count.
 fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, MessageTs)> {
-    let after = w.painted_top().filter(|_| w.is_live())?.clone();
+    let after = w
+        .painted_top()
+        .or_else(|| w.stored_top())
+        .filter(|_| w.is_live())?
+        .clone();
     let lo = page.iter().map(|m| &m.id.ts).min()?;
     (*lo > after).then(|| (after, lo.clone()))
 }

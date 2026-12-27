@@ -318,6 +318,15 @@ impl MessageWindow {
         }
     }
 
+    /// The newest row the store gave, while its mark ([`Self::mark_stored`])
+    /// is set.
+    pub(crate) fn stored_top(&self) -> Option<&MessageTs> {
+        self.unconfirmed
+            .as_ref()
+            .filter(|mark| mark.stored)
+            .and_then(|mark| mark.after.as_ref())
+    }
+
     /// Clears the mark if nothing newer than it exists (`latest`), or, with
     /// `None`, because the missed messages arrived.
     pub(crate) fn confirm(&mut self, latest: Option<&MessageTs>) {
