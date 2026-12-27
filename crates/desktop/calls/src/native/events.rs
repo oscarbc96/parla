@@ -1,6 +1,7 @@
 //! The queue that carries [`CallEvent`]s from the call engine to its owner.
 //!
-//! One-shot events (connecting, live, a missing or refused microphone, a
+//! One-shot events (connecting, live, a missing, refused or reopened
+//! microphone, a
 //! camera or screen that failed or was refused, the final `Failed`, `Left` or `Dropped`)
 //! are never dropped. Repeatable updates coalesce: mute, attendees, speakers,
 //! remote videos, screen share, this person's camera or screen turning on or
@@ -66,6 +67,11 @@ fn slot(event: &CallEvent) -> Option<(Slot, bool)> {
         CallEvent::VideoStreams(_) => Some((Slot::VideoStreams, true)),
         CallEvent::ScreenShare(_) => Some((Slot::ScreenShare, true)),
         CallEvent::CaptureError(_) => Some((Slot::CaptureError, true)),
+        // A later error must not merge into one queued before these: the
+        // owner reads the microphone's failures and openings in order.
+        CallEvent::CaptureUnavailable(_) | CallEvent::CaptureDenied | CallEvent::CaptureOpened => {
+            Some((Slot::CaptureError, false))
+        }
         CallEvent::PlaybackError(_) => Some((Slot::PlaybackError, true)),
         CallEvent::LocalVideo { kind, state } => Some((
             Slot::LocalVideo(*kind),
@@ -73,9 +79,6 @@ fn slot(event: &CallEvent) -> Option<(Slot, bool)> {
         )),
         CallEvent::Connecting
         | CallEvent::Live
-        | CallEvent::CaptureUnavailable(_)
-        | CallEvent::CaptureDenied
-        | CallEvent::CaptureOpened
         | CallEvent::Failed { .. }
         | CallEvent::Dropped { .. }
         | CallEvent::Hand { .. }

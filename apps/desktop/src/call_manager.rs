@@ -690,7 +690,9 @@ impl Side {
     fn reset(&mut self) {
         self.reopens = 0;
         self.noticed = false;
-        // Every reset goes with a reopen, which says so again if it fails.
+        // Every reset goes with a reopen. A failure still in flight from the
+        // open before it may set this again; the microphone that then opens
+        // clears it (`CallEvent::CaptureOpened`).
         self.lost = None;
     }
 
@@ -1803,7 +1805,7 @@ impl CallManager {
                     }
                 }
             }
-            CallEvent::CaptureOpened => {}
+            CallEvent::CaptureOpened => n.input.lost = None,
             CallEvent::PlaybackError(reason) => {
                 crate::log::warn(&format!("native call playback error: {reason}"));
                 match n.output.take() {

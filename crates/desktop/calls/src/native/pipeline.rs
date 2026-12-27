@@ -741,6 +741,7 @@ impl Worker {
                 self.shared
                     .capture_unavailable
                     .store(false, Ordering::Relaxed);
+                (self.events)(PipelineEvent::CaptureOpened);
             }
             Err(e) => {
                 tracing::warn!("microphone did not reopen, receiving only: {e}");

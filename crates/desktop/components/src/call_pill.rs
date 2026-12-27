@@ -505,14 +505,19 @@ impl CallPill {
                         }
                     }))
             });
+        // A lost microphone shows this user muted, as the button does.
         let rows = self
             .model
             .people
             .iter()
-            .map(|p| (p, p.name.clone()))
-            .chain(self.me.iter().map(|p| (p, you.clone())));
-        for (i, (p, name)) in rows.enumerate() {
-            let state = if p.muted {
+            .map(|p| (p, p.name.clone(), p.muted))
+            .chain(
+                self.me
+                    .iter()
+                    .map(|p| (p, you.clone(), p.muted || self.model.mic_lost.is_some())),
+            );
+        for (i, (p, name, muted)) in rows.enumerate() {
+            let state = if muted {
                 Some((t!(l, "call-pill-muted").into_owned(), error))
             } else if p.speaking {
                 Some((t!(l, "call-pill-speaking").into_owned(), colors.text_muted))
@@ -574,7 +579,7 @@ impl CallPill {
                             .gap(metrics::SPACE_2)
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(color)
-                            .when(p.muted, |d| {
+                            .when(muted, |d| {
                                 d.child(
                                     Icon::new(IconName::MicOff)
                                         .size(metrics::ICON_SIZE_SM)
