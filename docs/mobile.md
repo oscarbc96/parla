@@ -1323,7 +1323,7 @@ starts at `initial-version` 0.0.1 without a compare link. The `ios-v*` tag start
 `.github/workflows/android-release.yml`, so each runs only when that app's
 package released.
 The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
-Android release attaches nothing yet, because the tag build is unsigned and an
+stable Android release attaches nothing, because the tag build is unsigned and an
 unsigned APK/AAB is never published (the signed AAB goes to Google Play, see
 Stores). Both workflows publish the release (`gh release edit --draft=false
 --latest=false`) once their assets are uploaded, so a mobile release never stays
@@ -1337,7 +1337,17 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Store publishing lives in the matching release workflow: dispatch **iOS
+Betas upload on their own: `.github/workflows/beta.yml` runs on every merge to
+`main` that changes an app's build inputs. iOS goes to TestFlight only
+(`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
+an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
+`PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
+GitHub prerelease (`release-android` environment). Neither environment has its
+secrets yet, so the iOS job ends with a notice and the Android draft and tag are
+deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+channel".
+
+Stable store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
 Play track. The store jobs use the approved `release-ios` and `release-android`
 environments, which hold the store secrets and admit only `ios-v*` and
@@ -1367,8 +1377,8 @@ a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
 3. Dispatch **Android release** on an `android-v*` tag with `store: true` and a track. It builds a
-   signed AAB (`versionCode` from the workflow run number) and uploads it with
-   the upload-google-play action. The first release also needs the Play store
+   signed AAB (`versionCode` is the minutes since the
+   Unix epoch) and uploads it with the upload-google-play action. The first release also needs the Play store
    listing and a manual rollout.
 
 ### Not wired yet

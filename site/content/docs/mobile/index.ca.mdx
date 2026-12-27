@@ -16,9 +16,14 @@ connexió escrit a mà ni una segona implementació del model.
 d'escriptori.** Avui:
 
 - **Sense fitxa a les botigues.** Cap de les dues és a l'App Store ni a Google
-  Play. Els fluxos de llançament només poden pujar a TestFlight i a una pista de
-  Google Play quan un mantenidor els llança amb l'opció de botiga, i les botigues
-  encara necessiten les seves fitxes abans que algú hi pugui instal·lar.
+  Play. Les versions estables només arriben a TestFlight o a una pista de
+  Google Play quan un mantenidor llança el flux amb l'opció de botiga, i les botigues encara necessiten les
+  seves fitxes abans que algú hi pugui instal·lar.
+- **Encara no hi ha betes.** Una fusió a `main` que canvia allò amb què es
+  compila una app inicia una beta automàtica: iOS a TestFlight, Android a una
+  pista de proves de Google Play més un prellançament a GitHub amb un APK
+  signat. Els secrets de botiga i de signatura no estan configurats, així que
+  totes dues s'ometen i no es publica res.
 - **Compilar des del codi font.** Avui l'única manera d'executar qualsevol de les
   dues apps és compilar-la des del repositori.
 - **El que funciona:** pots iniciar sessió i afegir espais de treball, veure la
@@ -45,7 +50,7 @@ etiqueta. Cadascuna té:
 
 La versió d'iOS a GitHub adjunta el nucli Rust com a XCFramework
 (`ParlaFFI.xcframework.zip`) i els enllaços de Swift generats (`ParlaKit.swift`),
-no una app instal·lable. La versió d'Android no adjunta res: un paquet sense
+no una app instal·lable. La versió estable d'Android no adjunta res: un paquet sense
 signar mai es publica.
 
 ## Pàgines
