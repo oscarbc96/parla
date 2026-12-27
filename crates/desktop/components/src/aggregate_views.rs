@@ -1755,7 +1755,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .gap(m::SPACE_5)
                     .min_w_0()
                     .min_h(m::LAYOUT_HEADER)
-                    .py(m::SPACE_2)
+                    .py(m::SPACE_5)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
                     // Activity's tab strip draws the rule under the header, and
