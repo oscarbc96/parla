@@ -385,3 +385,11 @@ fn held_unread_is_exact_when_nothing_was_missed() {
     post(&mut s, "5.000001");
     assert_eq!(held(&s), (2, false));
 }
+
+/// The newest held row is the newest known one, but nobody has said yet that
+/// nothing was posted while away (a counts request still out, or failed).
+#[test]
+fn held_unread_is_partial_before_any_counts_answer() {
+    let s = reconnected();
+    assert_eq!(held(&s), (1, true));
+}

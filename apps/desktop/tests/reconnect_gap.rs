@@ -667,3 +667,62 @@ async fn a_conversation_pending_from_two_syncs_is_fetched_once(cx: &mut TestAppC
         "{calls:?}"
     );
 }
+
+/// C2 held but not on screen, with one unread message: a reconnect does not
+/// refetch it.
+fn held_in_the_background(cx: &mut TestAppContext) -> Rig {
+    let r = rig_with(cx, &["C2"]);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    settle(cx);
+    r.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle(cx);
+    let mut m = msg("C2", &t(2), "new");
+    m.author = Some(uid("u2"));
+    r.provider.add_message(m.clone());
+    r.provider.push(ProviderEvent::MessagePosted(m));
+    r.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C2"),
+        latest: Some(ts(&t(2))),
+        last_read: Some(ts(&t(1))),
+        unread: true,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    settle_until(cx, |cx| c2_partial(cx, &r) == Some(false));
+    r
+}
+
+fn c2_partial(cx: &mut TestAppContext, r: &Rig) -> Option<bool> {
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C2")).map(|h| h.partial)
+    })
+}
+
+#[gpui::test]
+async fn a_failed_counts_leaves_held_unread_counts_partial(cx: &mut TestAppContext) {
+    let r = held_in_the_background(cx);
+    r.provider
+        .fail_next(Op::Counts, ProviderError::Network("down".into()));
+    reconnect(&r);
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(true));
+}
+
+/// Counts asked for before a disconnect say nothing about what was posted
+/// during it, however late they answer.
+#[gpui::test]
+async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(
+    cx: &mut TestAppContext,
+) {
+    let r = held_in_the_background(cx);
+    r.provider.hold(Op::Counts);
+    reconnect(&r);
+    settle(cx);
+    reconnect(&r);
+    settle(cx);
+    r.provider.release_oldest();
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(true));
+    r.provider.release();
+    settle_until(cx, |cx| c2_partial(cx, &r) == Some(false));
+}
