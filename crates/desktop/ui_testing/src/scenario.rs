@@ -5010,6 +5010,37 @@ fn thread_file_preview() -> Scenario {
     s
 }
 
+/// The same narrow channel column with a plain file and a PDF whose names are
+/// longer than it: each name shortens and the download buttons stay inside.
+fn thread_file_rows() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "Both reports.");
+    root.files = Arc::from([
+        file(
+            "F1",
+            "quarterly-planning-export-final.bin",
+            "application/octet-stream",
+            12_345,
+            FileKind::Other,
+        ),
+        file(
+            "F2",
+            "quarterly-planning-report-final.pdf",
+            "application/pdf",
+            2_400_000,
+            FileKind::Pdf,
+        ),
+    ]);
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut reply = from("C1", &at(T0 + 60, 1), "u3", "Looks right to me.");
+    reply.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_file_rows", vec![root, reply]);
+    s.thread = Some(ts(&root_ts));
+    s
+}
+
 /// A channel with two thread replies also sent to it: one whose root is in the
 /// window ("Replied to a thread: ...") and one whose root is not loaded.
 fn thread_broadcast_channel() -> Scenario {
@@ -8306,6 +8337,7 @@ fn list() -> Vec<Scenario> {
         reactions(),
         thread_open(),
         thread_file_preview(),
+        thread_file_rows(),
         thread_broadcast_channel(),
         thread_broadcast_panel(),
         popout_thread(),
