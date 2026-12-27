@@ -1431,7 +1431,9 @@ pub async fn setup_post(
     };
     let (name, ip) = (workspace.clone(), addr.ip);
     let made = st
-        .commit(&org, move |s| sql(s).setup_owner(&name, new, &phc, ip))
+        .commit_as(&org, super::auth::from(addr.ip), move |s| {
+            sql(s).setup_owner(&name, new, &phc, ip)
+        })
         .await;
     let (owner, ws) = match made {
         Ok(c) => c.value,
@@ -1445,7 +1447,7 @@ pub async fn setup_post(
     // The first channel, so the new workspace has somewhere to talk.
     let (w, o) = (ws.clone(), owner.id.clone());
     let _ = st
-        .commit(&org, move |s| {
+        .commit_as(&org, super::auth::from(addr.ip), move |s| {
             let c = s.create_conversation(
                 &w,
                 &o,
@@ -1602,7 +1604,9 @@ pub async fn invite_post(
     };
     let th = sha256_hex(&token);
     match st
-        .commit(&org, move |s| sql(s).accept_invite(&th, new, &phc))
+        .commit_as(&org, super::auth::from(addr.ip), move |s| {
+            sql(s).accept_invite(&th, new, &phc)
+        })
         .await
     {
         Ok(c) => {

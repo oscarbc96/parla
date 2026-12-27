@@ -109,7 +109,7 @@ pub async fn patch_settings(
     }
     let u = auth.user().to_owned();
     let c = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).patch_workspace_settings_full(&w, &u, &body)
         })
         .await?;
@@ -141,7 +141,7 @@ pub async fn members(
         limit: q.limit,
     };
     let c = st
-        .commit(&auth.org, move |s| sql(s).admin_members(&w, &u, &f))
+        .commit_by(&auth, move |s| sql(s).admin_members(&w, &u, &f))
         .await?;
     let (items, next) = c.value;
     Ok(Json(json!({ "items": items, "next_cursor": next })))
@@ -356,7 +356,7 @@ pub async fn patch_member(
     };
     let deactivate = ch.deactivated == Some(true);
     let c = st
-        .commit(&auth.org, move |s| sql(s).change_member(&w, &u, &t, ch))
+        .commit_by(&auth, move |s| sql(s).change_member(&w, &u, &t, ch))
         .await?;
     if deactivate {
         st.people.presence.user_removed(&auth.org.org_id, &target);
@@ -426,10 +426,8 @@ pub async fn remove_member(
     admin_scope(&auth)?;
     let u = auth.user().to_owned();
     let (w2, t2) = (w.clone(), target.clone());
-    st.commit(&auth.org, move |s| {
-        sql(s).remove_from_workspace(&w2, &u, &t2)
-    })
-    .await?;
+    st.commit_by(&auth, move |s| sql(s).remove_from_workspace(&w2, &u, &t2))
+        .await?;
     let key = WsKey {
         org: auth.org.org_id.clone(),
         ws: w.clone(),
@@ -456,7 +454,7 @@ pub async fn transfer(
     auth.require_write()?;
     admin_scope(&auth)?;
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| {
+    st.commit_by(&auth, move |s| {
         sql(s).transfer_ownership(&w, &u, &req.user_id)
     })
     .await?;
@@ -472,7 +470,7 @@ pub async fn overview(
     let u = auth.user().to_owned();
     let w2 = w.clone();
     let c = st
-        .commit(&auth.org, move |s| sql(s).admin_overview(&w2, &u))
+        .commit_by(&auth, move |s| sql(s).admin_overview(&w2, &u))
         .await?;
     let mut v = c.value;
     let usage = st.read(&auth.org, move |s| files_of(s)?.usage(&w)).await?;
@@ -488,7 +486,7 @@ pub async fn leave(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let w2 = w.clone();
-    st.commit(&auth.org, move |s| sql(s).leave_workspace(&w2, &u))
+    st.commit_by(&auth, move |s| sql(s).leave_workspace(&w2, &u))
         .await?;
     let key = WsKey {
         org: auth.org.org_id.clone(),
@@ -529,7 +527,7 @@ pub async fn create_workspace(
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
     let c = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_workspace_as(&u, admin, &req.name)
         })
         .await?;
@@ -567,7 +565,7 @@ pub async fn delete_workspace(
     }
     let (u, w2) = (auth.user().to_owned(), w.clone());
     let c = match st
-        .commit(&auth.org, move |s| sql(s).delete_workspace(&w2, Some(&u)))
+        .commit_by(&auth, move |s| sql(s).delete_workspace(&w2, Some(&u)))
         .await
     {
         Ok(c) => c,
@@ -604,7 +602,7 @@ pub async fn restore_workspace(
     auth.require_write()?;
     admin_scope(&auth)?;
     let (u, w2) = (auth.user().to_owned(), w.clone());
-    st.commit(&auth.org, move |s| sql(s).restore_workspace(&w2, Some(&u)))
+    st.commit_by(&auth, move |s| sql(s).restore_workspace(&w2, Some(&u)))
         .await?;
     st.auth.log(
         "workspace_restored",
@@ -643,7 +641,7 @@ pub async fn patch_org(
     let u = auth.user().to_owned();
     let enabling = body.get("require_two_factor").and_then(Value::as_bool) == Some(true);
     let c = st
-        .commit(&auth.org, move |s| sql(s).patch_org_settings(&u, &body))
+        .commit_by(&auth, move |s| sql(s).patch_org_settings(&u, &body))
         .await?;
     if enabling {
         // Members without a second factor are held at enrolment from now on,
@@ -674,7 +672,7 @@ pub async fn accept_invite(
     let u = auth.user().to_owned();
     let hash = sha256_hex(req.token.trim());
     let c = st
-        .commit(&auth.org, move |s| sql(s).accept_invite_as(&u, &hash))
+        .commit_by(&auth, move |s| sql(s).accept_invite_as(&u, &hash))
         .await?;
     let (info, role) = c.value;
     Ok(Json(
@@ -694,9 +692,7 @@ pub async fn sign_out_member(
     admin_scope(&auth)?;
     let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
-        .commit(&auth.org, move |s| {
-            sql(s).sign_out_account(&by, Some(&w), &t)
-        })
+        .commit_by(&auth, move |s| sql(s).sign_out_account(&by, Some(&w), &t))
         .await?
         .value;
     super::auth::close_devices(&st, &auth.org.org_id, &ids);
@@ -720,7 +716,7 @@ pub async fn force_password_reset(
     // The member's sessions, devices and tokens end with it: they sign in
     // again and choose the new password.
     let ids = st
-        .commit(&auth.org, move |s| sql(s).force_password_reset(&by, &w, &t))
+        .commit_by(&auth, move |s| sql(s).force_password_reset(&by, &w, &t))
         .await?
         .value;
     super::auth::close_devices(&st, &auth.org.org_id, &ids);
@@ -775,12 +771,12 @@ pub async fn deactivate_self(
             .into_response());
     }
     let u = auth.user().to_owned();
-    st.commit(&auth.org, move |s| sql(s).deactivate_self(&u))
+    st.commit_by(&auth, move |s| sql(s).deactivate_self(&u))
         .await
         .map_err(|e| ApiError::from(e).into_response())?;
     let u = auth.user().to_owned();
     let mut ids = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).web_sessions_delete_user(&u, None)?;
             let ids = sql(s).revoke_devices_of(&u, None)?;
             super::auth::with_revoked(s, &u, None, &u, ids)
@@ -804,7 +800,7 @@ pub async fn deactivate_self(
 async fn end_account_access(st: &Arc<AppState>, auth: &Authed, target: &str) -> ApiResult<()> {
     let (t, actor) = (target.to_owned(), auth.user().to_owned());
     let mut ids = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).web_sessions_delete_user(&t, None)?;
             let ids = sql(s).revoke_devices_of(&t, None)?;
             super::auth::with_revoked(s, &t, None, &actor, ids)
@@ -858,7 +854,7 @@ pub async fn reset_second_factor(
     admin_scope(&auth)?;
     let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
-        .commit(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).reset_second_factor(&by, Some(&w), &t)
         })
         .await?
@@ -915,7 +911,7 @@ pub async fn account_sign_out(
     admin_scope(&auth)?;
     let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
-        .commit(&auth.org, move |s| sql(s).sign_out_account(&by, None, &t))
+        .commit_by(&auth, move |s| sql(s).sign_out_account(&by, None, &t))
         .await?
         .value;
     close_ended(&st, &auth, &target, &ids);
@@ -935,7 +931,7 @@ async fn account_deactivation(
     auth.require_write()?;
     admin_scope(auth)?;
     let (actor, t) = (auth.user().to_owned(), target.clone());
-    st.commit(&auth.org, move |s| {
+    st.commit_by(&auth, move |s| {
         sql(s).set_account_deactivated(&actor, &t, deactivated)
     })
     .await?;
@@ -974,9 +970,7 @@ pub async fn account_reset_second_factor(
     admin_scope(&auth)?;
     let (by, t) = (account_caller(&auth, ip), target.clone());
     let ids = st
-        .commit(&auth.org, move |s| {
-            sql(s).reset_second_factor(&by, None, &t)
-        })
+        .commit_by(&auth, move |s| sql(s).reset_second_factor(&by, None, &t))
         .await?
         .value;
     // Their sessions, devices and tokens ended in the same write.

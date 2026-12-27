@@ -154,10 +154,13 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/.well-known/parla", get(discovery::discovery))
         .route("/v1/session", get(discovery::session))
         .route("/v1/workspaces/{w}/bootstrap", get(discovery::bootstrap))
-        .route(
-            "/v1/workspaces/{w}/conversations",
-            get(conversations::list).post(conversations::create),
-        )
+        .merge(refused::recorded(
+            state,
+            Router::new().route(
+                "/v1/workspaces/{w}/conversations",
+                get(conversations::list).post(conversations::create),
+            ),
+        ))
         .route(
             "/v1/workspaces/{w}/conversations/direct",
             post(conversations::direct),
@@ -264,10 +267,10 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(drafts::routes())
         .merge(share::routes())
         .merge(scheduled::routes())
-        .merge(auth::account_routes())
-        .merge(admin_convs::routes())
+        .merge(refused::recorded(state, auth::account_routes()))
+        .merge(refused::recorded(state, admin_convs::routes()))
         .merge(activity::routes())
-        .merge(invite_requests::routes())
+        .merge(refused::recorded(state, invite_requests::routes()))
         .merge(integration_requests::routes())
         .merge(message_seen::routes())
         .merge(push::routes())

@@ -491,6 +491,35 @@ impl AppState {
         self.commit_from(org, None, f).await
     }
 
+    /// [`commit`](Self::commit) of an administrative change by `auth`: its
+    /// records say where the request came from.
+    pub async fn commit_by<T, F>(
+        &self,
+        auth: &crate::http::extract::Authed,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit_as(&auth.org, auth.source(), f).await
+    }
+
+    /// [`commit_by`](Self::commit_by) for a request with no bearer token.
+    pub async fn commit_as<T, F>(
+        &self,
+        org: &OrgContext<dyn Storage>,
+        source: store::RecordSource,
+        f: F,
+    ) -> store::Result<Committed<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Storage) -> store::Result<Committed<T>> + Send + 'static,
+    {
+        self.commit(org, move |s| store::with_source(source, || f(s)))
+            .await
+    }
+
     /// [`commit`](Self::commit) against a storage handle other than the
     /// organisation's (the home of a shared conversation, spec 8.11).
     pub async fn commit_on<T, F>(

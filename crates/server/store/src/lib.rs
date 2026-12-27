@@ -128,7 +128,7 @@ use protocol::{
 
 pub use account_controls::AccessState;
 pub use account_records::AccountCaller;
-pub use actions::action_error;
+pub use actions::{RecordSource, action_error, with_source};
 pub use activity::KIND_SAVED_DUE;
 pub use admin::{
     EmailChange, LEVELS, MemberChange, MemberFilter, PERMISSIONS, ROLES, compute_policies,
@@ -174,7 +174,7 @@ pub use push::{
     ACTIVE_GRAIN_US, HOLD_LIMIT_US, IDLE_AWAY_US, KIND_IDLE_AWAY, KIND_PUSH, PushGate, PushPlan,
     bump_hold_epoch, hold_epoch,
 };
-pub use refused::{AdminRequest, AskedSettings, RefusedCaller};
+pub use refused::{AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
 pub use sign_in_records::{

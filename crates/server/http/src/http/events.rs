@@ -100,7 +100,7 @@ async fn who_of(
 ) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
     workspace_role(st, &auth, w).await?;
     let admin = auth.has_scope("admin");
-    let Authed { org, principal } = auth;
+    let Authed { org, principal, .. } = auth;
     // A guest's membership may end on a date: the socket ends with it.
     let member_expires_us = {
         let (ws, u) = (w.to_owned(), principal.user_id.clone());

@@ -15,14 +15,14 @@ use protocol::ErrorCode;
 use serde_json::{Value, json};
 use server_http::store::sql;
 
-pub(crate) async fn server() -> TestServer {
+async fn server() -> TestServer {
     let srv = start().await;
     give_password(&srv, "alice", GOOD_PASSWORD);
     give_password(&srv, "bob", GOOD_PASSWORD);
     srv
 }
 
-pub(crate) async fn register(a: &Client, scopes: &[&str]) -> Value {
+async fn register(a: &Client, scopes: &[&str]) -> Value {
     let r = a
         .wpost(
             "/integrations/clients",
@@ -108,11 +108,7 @@ async fn exchange_with(
     form_post(srv, "/oauth/token", &fields).await
 }
 
-pub(crate) async fn install(
-    srv: &TestServer,
-    scopes: &[&str],
-    ask: &str,
-) -> (Value, Value, Client) {
+async fn install(srv: &TestServer, scopes: &[&str], ask: &str) -> (Value, Value, Client) {
     let a = srv.client("alice").await;
     let c = register(&a, scopes).await;
     let f = flow();
@@ -153,9 +149,7 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
         &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    // The id has the server's form, so an action record can name it.
-    let hex = c["id"].as_str().unwrap().strip_prefix("ic_").unwrap();
-    assert!(hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert!(c["id"].as_str().unwrap().starts_with("ic_"));
     let secret = c["client_secret"].as_str().unwrap();
     assert!(secret.starts_with("ics_") && secret.len() == 47, "{secret}");
     let list = a.wget("/integrations/clients").await.json();

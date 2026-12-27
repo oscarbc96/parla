@@ -35,6 +35,8 @@ pub struct Tx<'a> {
     pub audience: std::cell::RefCell<Vec<String>>,
     /// See [`Committed::actions`](super::types::Committed::actions).
     pub actions: Vec<ActionRecord>,
+    /// Where the request that makes this change came from.
+    pub(crate) source: super::actions::RecordSource,
 }
 
 impl Tx<'_> {
@@ -978,6 +980,10 @@ pub(crate) fn create_conversation_chain(
     if let Some((key, h)) = idem {
         idem_store(tx, actor, &key, &h, &json!({ "conversation": id }))?;
     }
+    // Its creator is its first manager, which has no record of its own.
+    let target = ("conversation", &*id);
+    let ids = [("kind", kind)];
+    tx.record_admin("conversation.created", actor, Some(ws), target, &ids)?;
     super::app_events::emit(
         tx,
         ws,

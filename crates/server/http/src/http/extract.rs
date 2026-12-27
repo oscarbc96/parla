@@ -2,6 +2,7 @@
 //! size limit, and query and path parsing that answer with the protocol
 //! error body.
 
+use std::net::IpAddr;
 use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
@@ -72,9 +73,19 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
 pub struct Authed {
     pub org: Org,
     pub principal: Principal,
+    /// The client's address, for action records; the event socket has none.
+    pub source_ip: Option<IpAddr>,
 }
 
 impl Authed {
+    /// Where the records of what this request changes say it came from.
+    pub fn source(&self) -> crate::store::RecordSource {
+        crate::store::RecordSource {
+            device: Some(self.principal.device_id.clone()),
+            source_ip: self.source_ip,
+        }
+    }
+
     pub fn user(&self) -> &str {
         &self.principal.user_id
     }
@@ -194,7 +205,10 @@ impl FromRequestParts<Arc<AppState>> for Authed {
         let token = bearer(&parts.headers)
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
         let caller = parts.extensions.get::<Caller>();
-        Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller).await
+        let mut auth =
+            Self::from_token(st, org, token, &parts.method, parts.uri.path(), caller).await?;
+        auth.source_ip = super::auth::Client::of(parts, st).ip;
+        Ok(auth)
     }
 }
 
@@ -306,7 +320,11 @@ impl Authed {
                         .with_detail(serde_json::json!({ "scope": name })));
                     }
                 }
-                let auth = Self { org, principal };
+                let auth = Self {
+                    org,
+                    principal,
+                    source_ip: None,
+                };
                 // A person's own session: administration needs the `admin`
                 // scope here, for every route of the table, and the role in
                 // the store. A browser's session is `chat` whatever the role.

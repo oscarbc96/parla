@@ -246,6 +246,9 @@ pub(crate) fn delete_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> Re
         "UPDATE workspaces SET deleted_at = ?2, deleted_by = ?3 WHERE id = ?1",
         params![ws, i(tx.now), actor],
     )?;
+    if let Some(by) = actor {
+        tx.record_admin("workspace.deleted", by, Some(ws), ("workspace", ws), &[])?;
+    }
     let purge_at = tx.now + GRACE_US;
     jobs::arm(
         tx.conn,
@@ -303,6 +306,9 @@ pub(crate) fn restore_workspace(tx: &mut Tx, ws: &str, actor: Option<&str>) -> R
         [ws],
     )?;
     jobs::disarm(tx.conn, &purge_key(ws))?;
+    if let Some(by) = actor {
+        tx.record_admin("workspace.restored", by, Some(ws), ("workspace", ws), &[])?;
+    }
     Ok(())
 }
 
@@ -623,6 +629,10 @@ fn purge_step(tx: &mut Tx, ws: &str) -> Result<PurgeProgress> {
         .conn
         .execute("DELETE FROM workspaces WHERE id = ?1", [ws])?;
     b.take(job + workspace);
+    if workspace > 0 {
+        let target = ("workspace", ws);
+        tx.record_admin("workspace.purged", "system", Some(ws), target, &[])?;
+    }
     Ok(PurgeProgress {
         removed: b.removed,
         done: true,

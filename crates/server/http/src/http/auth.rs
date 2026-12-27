@@ -130,6 +130,14 @@ impl FromRequestParts<Arc<AppState>> for ClientIp {
     }
 }
 
+/// The origin of a change made without a bearer token.
+pub(super) fn from(ip: Option<IpAddr>) -> crate::store::RecordSource {
+    crate::store::RecordSource {
+        device: None,
+        source_ip: ip,
+    }
+}
+
 /// The signed-in caller of a change to an account, for its action record.
 pub(super) fn account_caller(auth: &Authed, ip: Option<IpAddr>) -> AccountCaller {
     AccountCaller {
@@ -1497,7 +1505,7 @@ pub async fn create_invite(
         b.guest_expires,
     );
     let row = st
-        .read(&auth.org, move |s| {
+        .commit_by(&auth, move |s| {
             sql(s).create_invite(&NewInvite {
                 message: note.as_deref(),
                 guest_expires,
@@ -1512,7 +1520,8 @@ pub async fn create_invite(
                 guest_kind: &guest_kind,
             })
         })
-        .await?;
+        .await?
+        .value;
     let url = format!("{}/invite/{token}", st.public_url(&auth.org.org_id));
     let emailed = match &email {
         Some(to) => mail_invite(&st, &auth.org, to, &url, message.as_deref()).await,
@@ -1593,10 +1602,11 @@ async fn resend_invite_inner(
     let hash = sha256_hex(&token);
     // The invite keeps the lifetime it was made with, and an expired one stays
     // gone (the store decides).
-    let id2 = id.clone();
+    let (id2, by) = (id.clone(), auth.user().to_owned());
     let out = st
-        .read(&auth.org, move |s| sql(s).resend_invite(&id2, &hash))
-        .await?;
+        .commit_by(auth, move |s| sql(s).resend_invite(&id2, &by, &hash))
+        .await?
+        .value;
     let row = match out {
         crate::store::Resent::Sent(r) => *r,
         crate::store::Resent::Wait(s) => return Ok(Err(s)),
@@ -1620,8 +1630,8 @@ pub async fn revoke_invite(
     P((w, id)): P<(String, String)>,
 ) -> ApiResult<StatusCode> {
     require_admin(&st, &auth, &w).await?;
-    let id2 = id.clone();
-    st.read(&auth.org, move |s| sql(s).revoke_invite(&w, &id2))
+    let (id2, by) = (id.clone(), auth.user().to_owned());
+    st.commit_by(&auth, move |s| sql(s).revoke_invite(&w, &by, &id2))
         .await?;
     st.auth
         .log("invite_revoked", &[("invite", &id), ("user", auth.user())]);
@@ -1746,7 +1756,7 @@ async fn integration_grant(
     };
     let user = row.user.clone();
     let installed = st
-        .commit(org, move |s| {
+        .commit_as(org, from(ip), move |s| {
             sql(s).install_integration(&cid, &user, &scope)
         })
         .await;
@@ -1826,7 +1836,7 @@ async fn user_grant(
     };
     let (c2, u2, h2) = (client.to_owned(), row.user.clone(), code_hash.to_owned());
     let made = st
-        .commit(org, move |s| {
+        .commit_as(org, from(ip), move |s| {
             sql(s).create_app_grant(&c2, &u2, &scopes, &h2)
         })
         .await;
