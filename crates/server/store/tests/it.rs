@@ -2,6 +2,7 @@
 
 mod actions;
 mod pg_writes;
+mod reaction_order;
 mod schema_dump;
 mod sign_in_records;
 mod statements;
