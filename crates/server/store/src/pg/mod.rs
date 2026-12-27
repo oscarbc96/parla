@@ -110,9 +110,22 @@ pub(crate) struct PgClient {
 pub(crate) struct Lease<'a> {
     pool: &'a Pool,
     client: Option<PgClient>,
+    /// Close the connection instead of pooling it.
+    discard: bool,
 }
 
 impl Lease<'_> {
+    /// Lifts the idle-in-transaction limit, for a transaction that does other
+    /// I/O between its statements. The connection is closed afterwards, so the
+    /// setting never reaches another caller.
+    pub(crate) fn lift_idle_limit(&mut self) -> Result<()> {
+        self.discard = true;
+        let (client, _) = self.parts();
+        client
+            .batch_execute("SET idle_in_transaction_session_timeout = 0")
+            .map_err(pg)
+    }
+
     pub(crate) fn parts(&mut self) -> (&mut Client, &mut StmtCache) {
         let c = self.client.as_mut().expect("held until drop");
         (&mut c.client, &mut c.cache)
@@ -134,13 +147,16 @@ impl std::ops::DerefMut for Lease<'_> {
 
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
+        let mut client = self.client.take();
         let mut st = lock(&self.pool.state);
-        match self.client.take() {
-            Some(c) if !c.client.is_closed() => st.idle.push(c),
-            _ => st.open -= 1,
+        match client.take_if(|c| !self.discard && !c.client.is_closed()) {
+            Some(c) => st.idle.push(c),
+            None => st.open -= 1,
         }
         drop(st);
         self.pool.freed.notify_one();
+        // Closing talks to the server: not under the lock.
+        drop(client);
     }
 }
 
@@ -167,6 +183,7 @@ impl Pool {
                 return Ok(Lease {
                     pool: self,
                     client: Some(c),
+                    discard: false,
                 });
             }
             if st.open < self.cfg.pool {
@@ -179,6 +196,7 @@ impl Pool {
                             client: c,
                             cache: StmtCache::default(),
                         }),
+                        discard: false,
                     }),
                     Err(e) => {
                         lock(&self.state).open -= 1;
@@ -226,7 +244,25 @@ impl PgPool {
         now: u64,
         f: impl FnOnce(&super::db::Connection) -> Result<T>,
     ) -> Result<T> {
+        Self::read_on(self.pool.get()?, now, f)
+    }
+
+    /// [`Self::read`] without the idle limit (see [`Lease::lift_idle_limit`]).
+    pub(crate) fn read_across_io<T>(
+        &self,
+        now: u64,
+        f: impl FnOnce(&super::db::Connection) -> Result<T>,
+    ) -> Result<T> {
         let mut lease = self.pool.get()?;
+        lease.lift_idle_limit()?;
+        Self::read_on(lease, now, f)
+    }
+
+    fn read_on<T>(
+        mut lease: Lease<'_>,
+        now: u64,
+        f: impl FnOnce(&super::db::Connection) -> Result<T>,
+    ) -> Result<T> {
         let (client, cache) = lease.parts();
         let t = client.snapshot().map_err(pg)?;
         let conn = PgConn::new(Handle::Tx(t), cache, now);

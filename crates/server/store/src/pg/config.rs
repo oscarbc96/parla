@@ -125,7 +125,12 @@ impl PostgresConfig {
         if c.get_tcp_user_timeout().is_none() {
             c.tcp_user_timeout(TCP_USER);
         }
-        let names = |key: &str| self.url.contains(&format!("{key}="));
+        // The key/value form allows spaces around the sign.
+        let names = |key: &str| {
+            self.url
+                .match_indices(key)
+                .any(|(at, _)| self.url[at + key.len()..].trim_start().starts_with('='))
+        };
         if !names("keepalives_idle") {
             c.keepalives_idle(KEEPALIVE_IDLE);
         }

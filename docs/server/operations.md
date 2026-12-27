@@ -275,7 +275,7 @@ still drains with close code `4010` (see Shutdown).
 A database that stops answering, for example behind a network that drops packets
 without closing connections, fails the calls that wait for it instead of holding
 them for ever. A call that times out is a server error, never a refusal or an
-ended session; a write whose commit got no answer is reported as failed, never
+ended session (a token the database cannot look up gets `503`, not `401`); a write whose commit got no answer is reported as failed, never
 as saved (the database may still have committed it, as after any lost
 connection). The connection is closed and the next call opens a new one.
 
@@ -292,16 +292,25 @@ The server applies the two statement limits with `SET` after it connects. A
 value you set in the connection string, or on the role or the database
 (`ALTER ROLE ... SET`), is kept, and so is a non-zero one from the server's
 configuration file. `statement_timeout = 0` in the connection string, role or
-database removes both the server limit and the answer limit.
+database removes both the server limit and the answer limit. `0` for
+`connect_timeout` or `tcp_user_timeout` does not turn that limit off: it counts
+as unset and the default applies, so write a large value instead.
 
 Migrations (`serve` without `--no-migrate`, and `parla-server migrate`) have no
 statement, answer or idle limit: they may wait for another server that is
 migrating, and may build tables and indexes over much data. The connect and TCP
-limits still apply. Every other statement fits well within two minutes:
-retention and workspace deletion remove rows in batches, search indexes are
-maintained as rows are written, and exports and imports run many short
-statements. If a very large organisation makes one statement or the queue for
-the write lock exceed it, raise `statement_timeout`. `pg_dump` and other tools
+limits still apply.
+
+An export reads, and an import writes, in one transaction, and copies files
+between its statements. Those two transactions have no idle-in-transaction
+limit, and their connection is closed afterwards; the statement, answer and TCP
+limits still apply to each call.
+
+Every other statement fits well within two minutes: retention and workspace
+deletion remove rows in batches and search indexes are maintained as rows are
+written. An import holds the write lock until it ends, so other writes that wait
+for it longer than `statement_timeout` fail. If a long import or a very large
+organisation makes that happen, raise `statement_timeout`. `pg_dump` and other tools
 of your own are not affected. SQLite has none of these settings.
 
 ## Link previews
