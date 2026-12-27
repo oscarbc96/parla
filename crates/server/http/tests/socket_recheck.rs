@@ -128,7 +128,8 @@ async fn a_socket_that_is_never_idle_is_checked_too() {
     let two = sign_in(&srv, "alice", GOOD_PASSWORD).await;
     let mut ws = two.client(&srv).await.live().await;
     sql(&*srv.storage()).revoke_device(&two.device_id).unwrap();
-    // The client writes and is answered far more often than the interval.
+    // The client writes and is answered more often than the interval, and less
+    // often than the limit on its frames.
     let until = Instant::now() + WAIT;
     let mut code = None;
     while Instant::now() < until {
@@ -145,6 +146,7 @@ async fn a_socket_that_is_never_idle_is_checked_too() {
                 let _ =
                     ws.s.send(tokio_tungstenite::tungstenite::Message::Text(ping))
                         .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
     }
