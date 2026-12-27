@@ -113,6 +113,10 @@ internal class HomeCoordinator(
         }
     }
 
+    /** A sign-in refreshed the stored credentials of [keys]. */
+    fun refreshed(keys: List<String>) {
+    }
+
     /**
      * Ends the open session and opens [key]'s; the one already open stays. A [launch]
      * still running is dropped, so it cannot override the choice.

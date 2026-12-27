@@ -97,11 +97,13 @@ class SignInControllerTest {
     private class Rig(service: SignInPort, direct: Boolean, val webs: MutableList<FakeWeb>? = null) {
         val bridge = Queue()
         val main = Queue()
+        val refreshedCalls = mutableListOf<List<String>>()
         val controller = SignInController(
             service, "p",
             post = { if (direct) it.run() else main.execute(it) },
             background = if (direct) Executor { it.run() } else bridge,
             webRun = webs?.let { list -> { FakeWeb().also { list += it } } },
+            onRefreshed = { refreshedCalls += it },
         )
         fun settle() { do { bridge.drain(); main.drain() } while (bridge.tasks.isNotEmpty() || main.tasks.isNotEmpty()) }
     }
@@ -356,6 +358,7 @@ class SignInControllerTest {
     ) :
         WorkspacePickerInterface {
         var started: PickerListener? = null
+        var saved: List<String> = emptyList()
         val calls = mutableListOf<String>()
         override fun rows(): List<WorkspaceRowView> = rows
         override fun canConfirm(): Boolean = rows.isNotEmpty()
@@ -363,7 +366,7 @@ class SignInControllerTest {
         override fun cancelLabel(): String = "Cancel"
         override fun skipLabel(): String = "Skip"
         override fun canSkip(): Boolean = skippable
-        override fun refreshed(): List<String> = emptyList()
+        override fun refreshed(): List<String> = saved
         override fun start(listener: PickerListener) { calls += "start"; started = listener }
         override fun toggle(id: String) { calls += "toggle:$id" }
         override fun confirm() { calls += "confirm" }
@@ -512,5 +515,39 @@ class SignInControllerTest {
         val (rig, _, picker) = offered(FakePicker())
         rig.controller.dispose()
         assertEquals(listOf("start", "cancel"), picker.calls)
+    }
+
+    @Test
+    fun cancellingThePickerReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        rig.controller.cancelPicker()
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+    }
+
+    @Test
+    fun leavingSignInWithAnOpenPickerReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        rig.controller.dispose()
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+    }
+
+    @Test
+    fun aPickerThatEndsReportsTheWorkspacesItRefreshed() {
+        val (rig, _, picker) = offered(FakePicker())
+        picker.saved = listOf("p/2")
+        picker.started!!.onFailed("nothing added")
+        assertEquals(listOf(listOf("p/2")), rig.refreshedCalls)
+        val (done, _, other) = offered(FakePicker())
+        other.started!!.onDone(listOf(CandidateView("p/1", "Acme", true)), listOf("p/3"))
+        assertEquals(listOf(listOf("p/3")), done.refreshedCalls)
+    }
+
+    @Test
+    fun aPickerThatRefreshedNothingReportsNothing() {
+        val (rig, _, _) = offered(FakePicker())
+        rig.controller.cancelPicker()
+        assertTrue(rig.refreshedCalls.isEmpty())
     }
 }

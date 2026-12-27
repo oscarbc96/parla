@@ -65,6 +65,8 @@ internal class SignInController(
     private val background: Executor,
     /** Builds the web view of a web run; null when this device cannot host one. */
     private val webRun: (() -> WebRun)? = null,
+    /** Keys of saved workspaces a picker refreshed; called on the main thread. */
+    private val onRefreshed: (List<String>) -> Unit = {},
 ) {
     var state by mutableStateOf(SignInState())
         private set
