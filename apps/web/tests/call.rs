@@ -1684,3 +1684,48 @@ fn open_on_the_card_moves_focus_to_the_call_bar(cx: &mut TestAppContext) {
         "Join is back"
     );
 }
+
+#[gpui::test]
+fn a_press_on_the_call_bar_keeps_the_composer_focus(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    let composer = rig
+        .shell
+        .read_with(cx, |s, _| s.composer().cloned().expect("a composer"));
+    let handle = composer.read_with(cx, gpui::Focusable::focus_handle);
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.run_until_parked();
+
+    let bar = cx.debug_bounds("call-bar").expect("the call bar");
+    let title = cx.debug_bounds("call-bar-title").expect("the title");
+    let edge = gpui::point(bar.origin.x + gpui::px(1.), bar.center().y);
+    for at in [edge, title.center()] {
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.update(|window, _| handle.is_focused(window)), "{at:?}");
+    }
+
+    // A button still works, and takes the focus.
+    click(cx, "call-bar-camera");
+    assert_eq!(rig.port.cameras.borrow().len(), 1);
+    assert!(!cx.update(|window, _| handle.is_focused(window)));
+}
+
+#[gpui::test]
+fn a_failed_second_join_leaves_both_cards_with_join(cx: &mut TestAppContext) {
+    use components::LiveCallHere::Out;
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "d1");
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.fail_next(
+        domain::test_support::Op::RelayCallJoin,
+        domain::ProviderError::Unsupported,
+    );
+    card_join(&rig, cx, "d1");
+    assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
+    assert_eq!(here(&rig, cx, "c1"), Out);
+    assert_eq!(here(&rig, cx, "d1"), Out);
+}

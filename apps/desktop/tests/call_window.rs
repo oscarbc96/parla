@@ -1596,6 +1596,30 @@ async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+async fn a_press_on_the_call_bar_keeps_the_chat_composer_focus(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider
+        .add_message(msg("C1", "1700000000.000100", "Notes for the call"));
+    cx.run_until_parked();
+    join_with_thread(&r, Some(ts("1700000000.000100")), cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-chat");
+    let panel = vcx.cx.update(window_chat).expect("Chat opens the panel");
+    let composer = panel.read_with(vcx, |p, _| p.composer().clone());
+    let handle = composer.read_with(vcx, gpui::Focusable::focus_handle);
+    vcx.update(|window, cx| window.focus(&handle, cx));
+    vcx.run_until_parked();
+
+    let bar = vcx.debug_bounds("call-bar").expect("the call bar");
+    let edge = gpui::point(bar.origin.x + gpui::px(1.), bar.center().y);
+    vcx.simulate_click(edge, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.update(|window, _| handle.is_focused(window)));
+}
+
+#[gpui::test]
 async fn chat_without_a_thread_opens_no_panel(cx: &mut TestAppContext) {
     let r = setup(cx);
     r.provider.add_conversation(conv("C2", "random"));
