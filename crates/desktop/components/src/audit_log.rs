@@ -171,7 +171,7 @@ pub fn recent_table(
                     div()
                         .flex_none()
                         .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(ground)
                         .text_color(fg)
                         .font_weight(metrics::font_weight_semibold())
@@ -522,7 +522,7 @@ impl AuditLogView {
                         // its contrast on a hovered or selected row too.
                         5 => div().flex().child(
                             div()
-                                .rounded(metrics::RADIUS_FULL)
+                                .rounded(metrics::radius_full())
                                 .bg(colors.background)
                                 .child(
                                     div()
@@ -534,7 +534,7 @@ impl AuditLogView {
                                         ))
                                         .flex()
                                         .items_center()
-                                        .rounded(metrics::RADIUS_FULL)
+                                        .rounded(metrics::radius_full())
                                         .bg(pill_bg)
                                         .text_color(pill_fg)
                                         .text_size(metrics::font_size_2xs())
@@ -570,7 +570,7 @@ impl AuditLogView {
             .debug_selector(move || id.to_string())
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(if active {
                 colors.accent_soft
@@ -812,7 +812,7 @@ impl Render for AuditLogView {
                         div()
                             .debug_selector(|| "audit-content".to_string())
                             .p(metrics::SPACE_4)
-                            .rounded(metrics::RADIUS_MD)
+                            .rounded(metrics::radius_md())
                             .bg(colors.background)
                             .border_1()
                             .border_color(colors.border)

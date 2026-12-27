@@ -337,7 +337,7 @@ impl Render for CameraPreview {
                     .h(metrics::LAYOUT_VIDEO_TILE)
                     .w_full()
                     .overflow_hidden()
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .border_1()
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)

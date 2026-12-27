@@ -24,7 +24,7 @@ pub fn offline_banner(
         .gap(metrics::SPACE_4)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .bg(soft)
         .text_color(warning)
         .text_size(metrics::font_size_sm())

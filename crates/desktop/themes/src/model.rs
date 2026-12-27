@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use gpui::{App, Global, Hsla, SharedString};
 
 use crate::parla_tokens::ParlaTokens;
+use crate::radius::Radii;
 use crate::syntax::Syntax;
 use crate::typography::Typography;
 
@@ -168,6 +169,7 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    radii: Radii,
 }
 
 impl Theme {
@@ -188,6 +190,7 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            radii: Radii::default(),
         }
     }
 
@@ -209,6 +212,16 @@ impl Theme {
     /// The fonts, text sizes, weights and line heights the theme file sets.
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    pub(crate) fn with_radii(mut self, radii: Radii) -> Self {
+        self.radii = radii;
+        self
+    }
+
+    /// The radius keys the theme sets.
+    pub fn radii(&self) -> &Radii {
+        &self.radii
     }
 
     /// Interface colours.

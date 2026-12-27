@@ -64,7 +64,7 @@ pub fn switch(
     let id = id.into();
     let thumb = div()
         .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .shadow_sm()
         .bg(thumb);
     focusable(&id, colors)
@@ -74,7 +74,7 @@ pub fn switch(
         .px(metrics::SPACE_1)
         .w(metrics::LAYOUT_SWITCH_WIDTH)
         .h(metrics::SPACE_7)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(if on {
             colors.element_background
         } else {
@@ -106,7 +106,7 @@ pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>, colors: &The
         .flex_none()
         .gap(metrics::SPACE_1)
         .p(metrics::LAYOUT_SEGMENT_PAD)
-        .rounded(metrics::RADIUS_FLOATING)
+        .rounded(metrics::radius_floating())
         .border_1()
         .border_color(colors.border)
         .bg(colors.panel_background)
@@ -208,7 +208,7 @@ fn segment_frame(
             &[metrics::font_size_xs()],
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_medium())
         .text_color(if enabled {
@@ -249,7 +249,7 @@ pub fn chip(
             2,
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_medium())
@@ -292,7 +292,7 @@ pub fn day_tile(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_DAY_TILE)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .text_size(metrics::font_size_xs())
         .font_weight(metrics::font_weight_semibold())
@@ -340,7 +340,7 @@ pub fn choice_card_with_art(
         .flex_1()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -439,7 +439,7 @@ fn select_trigger_inner(
         .h(metrics::LAYOUT_ROW_COZY)
         .min_w(metrics::LAYOUT_FIELD_MD)
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(dim(if open {
             colors.border_focused
@@ -477,7 +477,7 @@ pub fn pill_trigger(
             2,
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .border_1()
         .border_color(if open {
             colors.border_focused
@@ -524,7 +524,7 @@ pub fn filter_trigger(
         .max_w(metrics::LAYOUT_FILTER_BUTTON_MAX)
         .overflow_hidden()
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(if open {
             colors.border_focused
@@ -607,7 +607,7 @@ pub fn sound_tile(
         .gap(metrics::SPACE_4)
         .h(small_text_row(metrics::LAYOUT_SETTING_ROW))
         .pr(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_FLOATING)
+        .rounded(metrics::radius_floating())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -634,7 +634,7 @@ pub fn sound_tile(
                 .items_center()
                 .gap(metrics::SPACE_4)
                 .pl(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_FLOATING)
+                .rounded(metrics::radius_floating())
                 .text_size(metrics::font_size_sm())
                 .font_weight(metrics::font_weight_semibold())
                 .text_color(colors.text)
@@ -671,7 +671,7 @@ pub fn play_button(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(colors.accent_soft)
         .role(gpui::Role::Button)
         .aria_label(label.into())
@@ -701,7 +701,7 @@ pub fn select_option(
         .justify_between()
         .h(small_text_row(metrics::LAYOUT_MENU_ROW))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .hover(|h| h.bg(colors.element_hover))
@@ -723,7 +723,7 @@ pub fn select_list(options: impl IntoIterator<Item = Stateful<Div>>, colors: &Th
         .p(metrics::SPACE_2)
         .min_w(metrics::LAYOUT_FIELD_MD)
         .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -1418,7 +1418,7 @@ pub fn settings_danger_section(
         .flex()
         .flex_col()
         .p(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(danger)
         .child(body);
@@ -1491,7 +1491,7 @@ pub fn nav_item(
         .gap(metrics::LAYOUT_SETTINGS_INSET)
         .h(metrics::SPACE_9)
         .px(metrics::LAYOUT_SETTINGS_INSET)
-        .rounded(metrics::RADIUS_CHROME)
+        .rounded(metrics::radius_chrome())
         .text_size(metrics::font_size_sm())
         .when(selected, |d| {
             d.bg(colors.element_selected)
@@ -1549,7 +1549,7 @@ pub fn theme_card(
         div()
             .h(metrics::SPACE_2)
             .w(relative(width))
-            .rounded(metrics::RADIUS_XS)
+            .rounded(metrics::radius_xs())
             .bg(color.opacity(alpha))
     };
     let sidebar = div()
@@ -1579,7 +1579,7 @@ pub fn theme_card(
                 .self_end()
                 .w(metrics::SPACE_8)
                 .h(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_XS)
+                .rounded(metrics::radius_xs())
                 .bg(preview.accent),
         );
     focusable(&id, colors)
@@ -1589,7 +1589,7 @@ pub fn theme_card(
         .gap(metrics::SPACE_3)
         .w(metrics::LAYOUT_THEME_CARD_WIDTH)
         .p(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -1602,7 +1602,7 @@ pub fn theme_card(
             div()
                 .flex()
                 .h(metrics::LAYOUT_THEME_PREVIEW_HEIGHT)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .overflow_hidden()
                 .border_1()
                 .border_color(colors.border)
@@ -1651,7 +1651,7 @@ pub fn import_theme_card(
         .gap(metrics::SPACE_3)
         .w(metrics::LAYOUT_THEME_CARD_WIDTH)
         .h(metrics::LAYOUT_THEME_CARD_HEIGHT)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_dashed()
         .border_color(colors.border)
@@ -1715,7 +1715,7 @@ pub fn slider(
         .relative()
         .w_full()
         .h(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(colors.border_strong)
         .child(
             div()
@@ -1724,7 +1724,7 @@ pub fn slider(
                 .left_0()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(accent),
         )
         .child(
@@ -1735,7 +1735,7 @@ pub fn slider(
                 .mt(-metrics::SPACE_4)
                 .ml(-metrics::SPACE_4)
                 .size(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .border_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_background)
@@ -1776,7 +1776,7 @@ pub fn slider(
         .tab_stop(true)
         .focusable()
         .focus_visible(focus_style(colors))
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .child(hit)
         .on_mouse_down(
             MouseButton::Left,
@@ -1853,7 +1853,7 @@ pub fn accent_swatch(
         .items_center()
         .justify_center()
         .size(metrics::LAYOUT_ACCENT_SWATCH)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(fade(fill))
         .text_color(colors.text_on_accent)
         .when(selected, |d| {
@@ -1885,7 +1885,7 @@ pub fn accent_swatch(
         .items_center()
         .gap(metrics::SPACE_3)
         .p(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .child(chip)
         .child(
             div()
@@ -1947,14 +1947,14 @@ pub fn density_card(
                         } else {
                             metrics::SPACE_5
                         })
-                        .rounded(metrics::RADIUS_XS)
+                        .rounded(metrics::radius_xs())
                         .bg(colors.border_strong),
                 )
                 .child(
                     div()
                         .h(metrics::SPACE_3)
                         .w(relative(w))
-                        .rounded(metrics::RADIUS_XS)
+                        .rounded(metrics::radius_xs())
                         .bg(colors.border_strong),
                 ),
         );
@@ -1966,7 +1966,7 @@ pub fn density_card(
         .gap(metrics::SPACE_4)
         .w(metrics::LAYOUT_DENSITY_CARD_WIDTH)
         .p(metrics::LAYOUT_SETTINGS_INSET)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -2003,12 +2003,12 @@ pub fn radio_card(
             .justify_center()
             .mt(metrics::SPACE_1)
             .size(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .bg(colors.element_background)
             .child(
                 div()
                     .size(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(colors.surface_background),
             )
     } else {
@@ -2016,7 +2016,7 @@ pub fn radio_card(
             .flex_none()
             .mt(metrics::SPACE_1)
             .size(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_FULL)
+            .rounded(metrics::radius_full())
             .border_1()
             .border_color(colors.border_strong)
     };
@@ -2025,7 +2025,7 @@ pub fn radio_card(
         .flex_1()
         .gap(metrics::SPACE_4)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(if selected {
             colors.element_background
@@ -2082,7 +2082,7 @@ pub fn keyword_chip(
             2,
         ))
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(gpui::transparent_black())
         .bg(colors.accent_soft)
@@ -2111,7 +2111,7 @@ pub fn keyword_field(
         .items_center()
         .gap(metrics::SPACE_3)
         .p(metrics::SPACE_3)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(border)
         .bg(colors.surface_background)
@@ -2203,7 +2203,7 @@ pub fn notice(
         .flex()
         .items_center()
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .bg(soft)
         .border_1()
         .border_color(colors.border)
@@ -2246,7 +2246,7 @@ pub fn stepper_button(
             metrics::LAYOUT_ROW_COMPACT,
             &[metrics::font_size_md()],
         ))
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_md())
         .child(label.into())
 }
@@ -2273,7 +2273,7 @@ pub fn stepper(
         .flex_none()
         .items_center()
         .h(metrics::SPACE_9)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .border_color(colors.border_strong)
         .bg(colors.surface_background)
@@ -2331,7 +2331,7 @@ pub fn tag(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui::Hsla) -
         .items_center()
         .h(metrics::scaled_box(metrics::SPACE_5, FontSize::Xs2))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(text)
         .text_size(metrics::font_size_2xs())
@@ -2352,7 +2352,7 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(soft)
         .text_color(text)
         .text_size(metrics::font_size_2xs())
@@ -2361,7 +2361,7 @@ pub fn status_pill(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui:
             div()
                 .flex_none()
                 .size(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(text),
         )
         .child(label.into())

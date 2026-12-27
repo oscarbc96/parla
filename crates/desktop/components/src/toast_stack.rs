@@ -580,14 +580,14 @@ impl Render for ToastStack {
                         .aria_numeric_value(f64::from((p * 100.0).round()))
                         .mt(metrics::SPACE_4)
                         .h(metrics::SPACE_2)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .bg(tokens.bg_sunken)
                         .overflow_hidden()
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(p.clamp(0.0, 1.0)))
-                                .rounded(metrics::RADIUS_SM)
+                                .rounded(metrics::radius_sm())
                                 .bg(tokens.signal),
                         ),
                 );
@@ -628,7 +628,7 @@ impl Render for ToastStack {
                             .items_center()
                             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                             .px(metrics::SPACE_3)
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
                             .font_weight(metrics::font_weight_semibold())
@@ -684,7 +684,7 @@ impl Render for ToastStack {
                     .py(metrics::SPACE_5)
                     .pl(metrics::SPACE_5)
                     .pr(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_LG)
+                    .rounded(metrics::radius_lg())
                     .bg(colors.elevated_surface_background)
                     .border_1()
                     .border_color(tokens.border_subtle)

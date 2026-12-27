@@ -449,7 +449,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .shadow_md()
             .text_color(colors.text)
             .child(
@@ -515,7 +515,7 @@ impl<S: ProfileSource + 'static> Render for ProfileEditor<S> {
                     .bg(tokens.bg_sunken)
                     .border_t_1()
                     .border_color(colors.border)
-                    .rounded_b(themes::metrics::RADIUS_LG)
+                    .rounded_b(themes::metrics::radius_lg())
                     .child(crate::controls::on_activate(
                         button(
                             "profile-editor-cancel",

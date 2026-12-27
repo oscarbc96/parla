@@ -2592,7 +2592,7 @@ impl gpui::Render for IconsGallery {
                     .items_center()
                     .justify_center()
                     .size(ICON_SIZE_LG * 2.0)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)

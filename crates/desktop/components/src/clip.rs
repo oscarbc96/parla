@@ -1074,7 +1074,7 @@ fn player_sized(
         .w(size.width)
         .max_w_full()
         .h(size.height)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .overflow_hidden()
         .border_1()
         .border_color(theme.colors().border)
@@ -1096,7 +1096,7 @@ fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui:
         .flex_none()
         .w(metrics::LAYOUT_CLIP_WIDTH)
         .max_w_full()
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface_background)
@@ -1168,7 +1168,7 @@ fn chip(theme: &Theme) -> gpui::Div {
             &[metrics::font_size_2xs()],
         ))
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(tokens.viewer_nav_bg)
         .text_color(tokens.viewer_text)
         .text_size(metrics::font_size_2xs())
@@ -1218,7 +1218,7 @@ pub fn render_clip(
         .items_center()
         .justify_center()
         .size(metrics::SPACE_12)
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .bg(tokens.signal)
         .shadow_lg()
         .child(
@@ -1314,7 +1314,7 @@ fn render_audio_clip(
         .items_center()
         .justify_center()
         .size(metrics::SPACE_10)
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .bg(colors.text_accent)
         .child(
             crate::icon::Icon::new(if fallback {
@@ -1386,7 +1386,7 @@ pub fn render_transcript(ctl: &ClipController, theme: &Theme, l: &Localizer) -> 
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -1419,7 +1419,7 @@ pub fn render_transcript(ctl: &ClipController, theme: &Theme, l: &Localizer) -> 
                             .gap(metrics::SPACE_4)
                             .px(metrics::SPACE_3)
                             .py(metrics::SPACE_2)
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .cursor_pointer()
                             .text_size(metrics::font_size_xs())
                             .when(current, |d| {
@@ -1515,7 +1515,7 @@ pub fn render_open_clip_sized(
             .left(metrics::SPACE_4)
             .px(metrics::SPACE_3)
             .py(metrics::SPACE_1)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .bg(tokens.viewer_nav_bg)
             .text_color(tokens.viewer_text)
             .child(labels.captions_error.clone())
@@ -1546,7 +1546,7 @@ fn audio_open(
             .debug_selector(|| "clip-caption".into())
             .px(metrics::SPACE_4)
             .py(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .bg(colors.editor_background)
             .text_size(metrics::font_size_sm())
             .text_center()
@@ -1592,7 +1592,7 @@ fn caption_box(text: Option<SharedString>, theme: &Theme) -> gpui::Div {
                 .min_h(metrics::SPACE_8)
                 .px(metrics::SPACE_4)
                 .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .bg(tokens.viewer_nav_bg)
                 .text_color(tokens.viewer_text)
                 .text_size(metrics::font_size_sm())
@@ -1792,7 +1792,7 @@ fn icon_control(
     .role(gpui::Role::Button)
     .aria_label(label)
     .size(metrics::LAYOUT_ICON_TILE)
-    .rounded(metrics::RADIUS_CHROME)
+    .rounded(metrics::radius_chrome())
     .when(pressed, |d| d.bg(skin.hover))
     .when_some(toggled, |d, t| {
         d.aria_toggled(if t {
@@ -1829,7 +1829,7 @@ fn speed_control(
             .flex()
             .flex_col()
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -1852,7 +1852,7 @@ fn speed_control(
                             &[metrics::font_size_xs()],
                         ))
                         .px(metrics::SPACE_4)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                         .when(ix == current, |d| {
@@ -1896,7 +1896,7 @@ fn speed_button(
             .items_center()
             .h(metrics::LAYOUT_ICON_TILE)
             .px(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_CHROME)
+            .rounded(metrics::radius_chrome())
             .cursor_pointer()
             .text_size(metrics::font_size_xs())
             .font_weight(metrics::font_weight_bold())
@@ -1981,7 +1981,7 @@ fn bar(
             .left(relative(fraction))
             .ml(-metrics::SPACE_3)
             .size(metrics::SPACE_5)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(skin.thumb)
             .shadow(vec![gpui::BoxShadow {
                 color: skin.accent.opacity(0.4),
@@ -1995,7 +1995,7 @@ fn bar(
         .relative()
         .w_full()
         .h(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(skin.track)
         .child(
             div()
@@ -2005,7 +2005,7 @@ fn bar(
                 .left_0()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(fill),
         )
         .children(thumb)
@@ -2045,7 +2045,7 @@ fn bar(
         .items_center()
         .min_h(metrics::LAYOUT_ICON_BUTTON_SM)
         .px(metrics::SPACE_1)
-        .rounded(metrics::RADIUS_XS)
+        .rounded(metrics::radius_xs())
         .cursor_pointer()
         .map(|d| match focus {
             Some(h) => d.track_focus(h),

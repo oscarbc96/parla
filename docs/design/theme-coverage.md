@@ -2,10 +2,11 @@
 
 A theme file sets **colours**, the font style and weight of syntax classes (the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
-`parla` and `syntax`) and **typography** ([Typography keys](#typography-keys)).
+`parla` and `syntax`), **typography** ([Typography keys](#typography-keys)) and
+**corner radii** ([Radius keys](#radius-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
 (`accents.*`) and the avatar fill (`parla.avatar_saturation`,
-`parla.avatar_lightness`). Sizes of spacing and chrome, radii, shadows, motion
+`parla.avatar_lightness`). Sizes of spacing and chrome, shadows, motion
 and opacities are fixed when the app is compiled.
 
 This page lists the values the check below counts, and under
@@ -66,6 +67,20 @@ Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
 that orders families and the interface size; sizes, weights and line heights are
 read through `themes::metrics`.
 
+## Radius keys
+
+Flat, dotted keys in the theme's `style`. All are optional.
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `radius.<step>`: `xs` `2xs` `sm` `chrome` `md` `avatar` `floating` `control-lg` `lg` `tile` `xl` `2xl` | number, px, 0 to 32 | 4, 5, 6, 7, 8, 8, 9, 10, 12, 14, 16, 20 |
+| `radius.full` | number, px, 0 to 999 | 999 |
+
+A value of the wrong type or out of range is dropped, and a saved copy of a theme
+keeps the keys the theme set. Views read them through `themes::metrics`
+(`radius_md()`), and `themes::base_theme` hands `sm`, `md`, `lg`, `xl` and `full`
+to the Base widgets. The Base scrollbar thumb takes `full`.
+
 ## The check
 
 `mise run lint:design` (part of `mise run lint`) scans the whole UI source and
@@ -105,11 +120,11 @@ The web pages and the mobile apps are outside the scan.
 | [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
-| [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 340 | `token` |
+| [GPUI size helpers](#gpui-size-helpers) | 119 | `helper` |
+| [Metrics constants](#metrics-constants) | 327 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **675** | |
+| **Total** | **600** | |
 
 By surface:
 
@@ -238,11 +253,6 @@ spacing helpers map to the scale below.
 | `border.width.accent` | 1 | `components/tour.rs:603` render |
 | `border.width.quote` | 1 | `components/search_panel.rs:1956` render_preview |
 | `border.width.strong` | 33 | `app/code_viewer.rs:1638` render, `app/media_viewer.rs:1164` render, `components/aggregate_views.rs:972` tabs, `components/call_bar.rs:533` speaking_ring, `components/call_card.rs:280` render_call, `components/call_mini.rs:205` render, `components/channel_details.rs:1037` member_row, `components/channel_details.rs:1762` tab_button, `components/emoji_picker.rs:798` render, `components/header.rs:771` conversation_header, `components/header.rs:1035` conversation_header, `components/keycap.rs:95` kbd, `components/keycap.rs:244` capped_row, `components/live_call_bar.rs:245` render, `components/load_state.rs:40` ring, `components/load_state.rs:49` ring, `components/plugin_view.rs:896` tabs, `components/plugin_view.rs:1041` code, `components/rail.rs:311` workspace_entry, `components/rail.rs:408` workspace_entry, `components/rail.rs:437` workspace_entry, `components/rail.rs:683` render_rail, `components/rich_text.rs:915` render_node, `components/ring_banner.rs:42` ring_banner, `components/search_panel.rs:1704` render, `components/sidebar.rs:410` presence_dot, `components/sidebar.rs:798` quick_link_tone, `components/sidebar.rs:805` quick_link_tone, `components/sidebar.rs:1927` render_rows, `components/text_input/code_label.rs:130` search_field, `components/timeline.rs:5037` render_intro, `components/video_stage.rs:561` tile_element, `settings_window/keymap_page.rs:624` keymap_page |
-| `radius.full` | 54 | `app/media_viewer.rs:1056` render, `app/media_viewer.rs:1100` render, `app/update_banner.rs:63` update_banner, `app/update_banner.rs:70` update_banner, `components/aggregate_views.rs:1306` render, `components/aggregate_views.rs:1401` render, `components/aggregate_views/activity.rs:170` activity_row, `components/aggregate_views/later.rs:230` later_aside, `components/call_bar.rs:1588` render, `components/call_card.rs:177` live_pill, `components/channel_details.rs:1036` member_row, `components/channel_details.rs:1784` tab_button, `components/clip.rs:1218` render_clip, `components/clip.rs:1314` render_audio_clip, `components/clip.rs:1978` bar, `components/composer.rs:1837` render_presend, `components/composer.rs:5773` render_slash_menu, `components/composer/recorder.rs:394` render_recording, `components/composer/recorder.rs:728` render_review, `components/emoji_picker.rs:921` render, `components/live_call_bar.rs:244` render, `components/live_call_bar.rs:271` render, `components/onboarding.rs:909` render, `components/onboarding.rs:988` render, `components/onboarding.rs:1012` render, `components/onboarding.rs:1402` sign_in_aside, `components/onboarding.rs:1673` render, `components/onboarding.rs:1744` render, `components/onboarding.rs:1751` render, `components/onboarding.rs:1964` stepper_with, `components/profile_panel.rs:1221` render, `components/rail.rs:407` workspace_entry, `components/rail.rs:436` workspace_entry, `components/rail.rs:479` workspace_entry, `components/rail.rs:498` workspace_entry, `components/reactions.rs:123` pills_row, `components/reactions.rs:164` pills_row, `components/ring_banner.rs:128` ring_banner, `components/search_panel.rs:1688` render, `components/sidebar.rs:406` presence_dot, `components/sidebar.rs:2133` render_rows, `components/sidebar.rs:2438` render, `components/sidebar.rs:2657` render, `components/sign_in.rs:757` render, `components/sign_in.rs:789` render, `components/tour.rs:286` coach, `components/tour.rs:389` coach, `components/tour.rs:556` render, `components/typing_dots.rs:61` dots, `components/video_stage.rs:573` tile_element, `components/video_stage.rs:594` tile_element, `components/video_stage.rs:617` tile_element, `components/workspace_picker.rs:273` chip, `components/workspace_picker.rs:467` render |
-| `radius.lg` | 1 | `components/rail.rs:564` aggregate_entries |
-| `radius.md` | 2 | `components/files.rs:274` shell, `components/reactions.rs:34` render |
-| `radius.sm` | 4 | `components/composer.rs:5129` render_popup, `components/composer.rs:6962` render_toolbar, `components/composer.rs:8098` action_button, `components/rail.rs:465` workspace_entry |
-| `radius.xl` | 1 | `components/rail.rs:643` render_rail |
 | `space.1` (2 px) | 3 | `components/call_card.rs:219` render_call, `components/composer.rs:5772` render_slash_menu, `components/composer.rs:6974` render_toolbar |
 | `space.2` (4 px) | 43 | `app/root_view.rs:7460` render, `components/clip.rs:1060` player, `components/clip.rs:1105` audio_player, `components/clip.rs:1458` render_open_clip, `components/composer.rs:1939` render_edit_strip, `components/composer.rs:2008` render_external, `components/composer.rs:5669` render_slash_menu, `components/composer.rs:5698` render_slash_menu, `components/composer.rs:5699` render_slash_menu, `components/composer.rs:5803` render_slash_menu, `components/composer.rs:5806` render_slash_menu, `components/composer.rs:6984` render_toolbar, `components/composer.rs:7437` render, `components/composer.rs:7520` render, `components/composer.rs:7583` render, `components/composer.rs:7843` render, `components/composer.rs:7878` render, `components/files.rs:269` shell, `components/files.rs:270` shell, `components/rail.rs:527` aggregate_entries, `components/rail.rs:637` render_rail, `components/rail.rs:642` render_rail, `components/reactions.rs:33` render, `components/reactions.rs:107` pills_row, `components/reactions.rs:110` pills_row, `components/reactions.rs:134` pills_row, `components/rich_text.rs:454` render_rich_text, `components/rich_text.rs:899` render_node, `components/rich_text.rs:913` render_node, `components/rich_text.rs:927` render_node, `components/rich_text.rs:945` render_node, `components/rich_text.rs:979` render_node, `components/rich_text.rs:982` render_node, `components/rich_text.rs:1163` render_node, `components/rich_text.rs:1164` render_node, `components/sidebar.rs:2095` render_rows, `components/sidebar.rs:2107` render_rows, `components/sidebar.rs:2108` render_rows, `components/sidebar.rs:2609` render, `components/sidebar.rs:2612` render, `components/timeline.rs:4337` render_item, `components/timeline.rs:4514` render_item, `components/timeline.rs:5458` render |
 | `space.3` (6 px) | 2 | `components/composer.rs:5687` render_slash_menu, `components/composer.rs:6976` render_toolbar |
@@ -368,19 +378,6 @@ crates apps` lists them.
 | 41 | `SPACE_10` | 40 px | Token `space.10`. |
 | 44 | `SPACE_11` | 48 px | Token `space.11`. |
 | 47 | `SPACE_12` | 64 px | Token `space.12`. |
-| 50 | `RADIUS_XS` | 4 px | Token `radius.xs`. |
-| 53 | `RADIUS_2XS` | 5 px | Token `radius.2xs`. |
-| 56 | `RADIUS_CHROME` | 7 px | Token `radius.chrome`. |
-| 59 | `RADIUS_SM` | 6 px | Token `radius.sm`. |
-| 62 | `RADIUS_MD` | 8 px | Token `radius.md`. |
-| 65 | `RADIUS_LG` | 12 px | Token `radius.lg`. |
-| 68 | `RADIUS_XL` | 16 px | Token `radius.xl`. |
-| 71 | `RADIUS_2XL` | 20 px | Token `radius.2xl`. |
-| 74 | `RADIUS_FULL` | 999 px | Token `radius.full`. |
-| 77 | `RADIUS_AVATAR` | 8 px | Token `radius.avatar`. |
-| 80 | `RADIUS_FLOATING` | 9 px | Token `radius.floating`. |
-| 82 | `RADIUS_TILE` | 14 px | Token `radius.tile`. |
-| 84 | `RADIUS_CONTROL_LG` | 10 px | Token `radius.control-lg`. |
 | 144 | `ICON_SIZE_SM` | 14 px | Token `icon-size.sm`. |
 | 147 | `ICON_SIZE_BASE` | 15 px | Token `icon-size.base`. |
 | 150 | `ICON_SIZE_MD` | 16 px | Token `icon-size.md`. |

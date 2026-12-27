@@ -203,14 +203,14 @@ fn link_coloured(
     colors: &themes::ThemeColors,
     colour: gpui::Hsla,
 ) -> gpui::Stateful<gpui::Div> {
-    use themes::metrics::{RADIUS_SM, SPACE_1};
+    use themes::metrics::{SPACE_1, radius_sm};
     let colors = *colors;
     div()
         .id(id)
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
-        .rounded(RADIUS_SM)
+        .rounded(radius_sm())
         .px(SPACE_1)
         .text_color(colour)
         .hover(|s| s.underline())
@@ -259,8 +259,8 @@ impl Render for About {
         use components::controls::{ButtonKind, button_frame, on_activate_app};
         use components::icon::{Icon, IconName};
         use themes::metrics::{
-            ICON_SIZE_BASE, RADIUS_LG, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_7, SPACE_8,
-            SPACE_10, SPACE_11, font_size_sm, font_size_xs,
+            ICON_SIZE_BASE, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_7, SPACE_8, SPACE_10,
+            SPACE_11, font_size_sm, font_size_xs, radius_lg,
         };
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
@@ -313,7 +313,7 @@ impl Render for About {
             .w_full()
             .px(SPACE_6)
             .py(SPACE_2)
-            .rounded(RADIUS_LG)
+            .rounded(radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.background)

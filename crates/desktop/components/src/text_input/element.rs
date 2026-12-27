@@ -859,7 +859,7 @@ impl Format {
                             rect,
                             bg: c.code_bg,
                             border: Some(c.code_border),
-                            radius: themes::metrics::RADIUS_MD,
+                            radius: themes::metrics::radius_md(),
                         });
                     }
                 }

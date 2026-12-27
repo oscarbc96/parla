@@ -91,6 +91,7 @@
   },
   "radius": {
     "$type": "dimension",
+    "$description": "Defaults; a theme file can set each step (radius.<step>).",
     "xs": { "$value": "4px" }, "2xs": { "$value": "5px", "$description": "Key caps and a conversation avatar in the sidebar." }, "sm": { "$value": "6px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
     "chrome": { "$value": "7px", "$description": "Titlebar buttons, the titlebar search pill, the header's outlined action button, a Settings navigation item, and the rows and cells of a list popover (slash command rows, emoji cells, clip player buttons)." },
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },

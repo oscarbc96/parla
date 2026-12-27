@@ -70,14 +70,14 @@ pub fn index_bar(fraction: f32, done: bool, cx: &App) -> Div {
     div()
         .w_full()
         .h(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(colors.border)
         .overflow_hidden()
         .child(
             div()
                 .h_full()
                 .w(relative(fraction.clamp(0.0, 1.0)))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(if done { status.success } else { tokens.signal }),
         )
 }
@@ -170,7 +170,7 @@ pub fn index_progress_card(
         .max_w(metrics::LAYOUT_DIALOG_SM)
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -185,7 +185,7 @@ pub fn index_progress_card(
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_ICON_TILE)
-                        .rounded(metrics::RADIUS_MD)
+                        .rounded(metrics::radius_md())
                         .bg(status.info_soft)
                         .child(
                             Icon::new(IconName::Layers)

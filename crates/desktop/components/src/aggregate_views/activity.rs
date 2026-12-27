@@ -167,7 +167,7 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
             .size(m::SPACE_4)
             .when(unread, |d| {
                 d.debug_selector(move || format!("aggregate-activity-dot-{i}"))
-                    .rounded_full()
+                    .rounded(m::radius_full())
                     .bg(tokens.signal)
             });
         let row = div()
@@ -180,7 +180,7 @@ impl<S: super::AggregateSource + 'static> super::AggregateView<S> {
             .mt(m::SPACE_5)
             .px(m::SPACE_5)
             .py(m::SPACE_4)
-            .rounded(m::RADIUS_LG)
+            .rounded(m::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)

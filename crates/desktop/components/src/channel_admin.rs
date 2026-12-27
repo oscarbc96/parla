@@ -52,7 +52,7 @@ pub(crate) fn frame(id: &'static str, label: SharedString, colors: &ThemeColors)
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .shadow_md()
         .text_color(colors.text)
 }
@@ -123,7 +123,7 @@ fn small(b: Stateful<Div>) -> Stateful<Div> {
     b.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
         .py(metrics::SPACE_0)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_xs())
 }
 
@@ -287,14 +287,14 @@ fn visibility_card(
         .justify_center()
         .mt(metrics::SPACE_1)
         .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .map(|d| {
             if on {
                 // The ring: an accent disc with the card's ground inside.
                 d.bg(colors.element_background).child(
                     div()
                         .size(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .bg(colors.surface_background),
                 )
             } else {
@@ -319,7 +319,7 @@ fn visibility_card(
         .min_w_0()
         .gap(metrics::SPACE_5)
         .p(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_MD)
+        .rounded(metrics::radius_md())
         .border_1()
         .cursor_pointer()
         .tab_stop(true)
@@ -402,7 +402,7 @@ fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
                     metrics::SPACE_7,
                     &[metrics::font_size_2xs()],
                 ))
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .text_size(metrics::font_size_2xs())
                 .map(|d| {
                     if on {
@@ -1174,7 +1174,7 @@ impl Render for ChannelBrowser {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_MSG_AVATAR)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(tokens.bg_sunken)
                 .border_1()
                 .border_color(colors.border)
@@ -2078,7 +2078,7 @@ impl Render for ConfirmDialog {
                     .flex_none()
                     .flex()
                     .gap(metrics::LAYOUT_MSG_PAD_COZY)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(tokens.bg_sunken)
@@ -2129,7 +2129,7 @@ impl Render for ConfirmDialog {
                 div()
                     .debug_selector(|| "confirm-preview".into())
                     .flex_none()
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_background)
@@ -2161,7 +2161,7 @@ impl Render for ConfirmDialog {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)
@@ -2194,7 +2194,7 @@ impl Render for ConfirmDialog {
                                 gpui::Toggled::False
                             })
                             .cursor_pointer()
-                            .rounded(metrics::RADIUS_SM)
+                            .rounded(metrics::radius_sm())
                             .tab_stop(true)
                             .focusable()
                             .focus_visible(crate::controls::focus_style(&colors)),
@@ -2280,7 +2280,7 @@ impl Render for ConfirmDialog {
                                     .items_center()
                                     .justify_center()
                                     .size(metrics::LAYOUT_SUGGESTION_TILE)
-                                    .rounded(metrics::RADIUS_MD)
+                                    .rounded(metrics::radius_md())
                                     .bg(ground)
                                     .child(
                                         crate::icon::Icon::new(icon)
@@ -2495,7 +2495,7 @@ impl Render for InviteDialog {
                     .gap(metrics::SPACE_5)
                     .px(metrics::SPACE_3)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .hover(move |d| d.bg(hover))
                     .tab_stop(true)

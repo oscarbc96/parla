@@ -727,7 +727,7 @@ impl Render for MediaViewer {
                         m::LAYOUT_TITLEBAR_BUTTON,
                         &[m::font_size_xs()],
                     ))
-                    .rounded(m::RADIUS_MD)
+                    .rounded(m::radius_md())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -747,7 +747,7 @@ impl Render for MediaViewer {
             .items_center()
             .gap(m::SPACE_1)
             .p(m::SPACE_1)
-            .rounded(m::RADIUS_MD)
+            .rounded(m::radius_md())
             .bg(tokens.viewer_control_hover)
             .child(action(
                 "media-viewer-zoom-out",
@@ -805,7 +805,7 @@ impl Render for MediaViewer {
                         .px(m::SPACE_5)
                         .py(m::SPACE_0)
                         .gap(m::SPACE_2)
-                        .rounded(m::RADIUS_SM)
+                        .rounded(m::radius_sm())
                         .text_size(m::font_size_xs())
                         .when(dark, |d| {
                             d.bg(tokens.viewer_control_hover)
@@ -928,7 +928,7 @@ impl Render for MediaViewer {
                 .gap(m::SPACE_3)
                 .w(m::LAYOUT_MEDIA_VIEWER_CARD)
                 .p(m::SPACE_6)
-                .rounded(m::RADIUS_LG)
+                .rounded(m::radius_lg())
                 .border_1()
                 .border_color(theme_colors.border)
                 .bg(theme_colors.elevated_surface_background)
@@ -1023,7 +1023,7 @@ impl Render for MediaViewer {
                             .into_any_element(),
                         None => img(i.image.clone())
                             .size_full()
-                            .rounded(m::RADIUS_SM)
+                            .rounded(m::radius_sm())
                             .into_any_element(),
                     };
                     div()
@@ -1034,7 +1034,7 @@ impl Render for MediaViewer {
                         .top(px(y + iy))
                         .w(px(w))
                         .h(px(h))
-                        .rounded(m::RADIUS_SM)
+                        .rounded(m::radius_sm())
                         .shadow_2xl()
                         .child(picture)
                         .into_any_element()
@@ -1062,7 +1062,7 @@ impl Render for MediaViewer {
                 (stage.1 - m::LAYOUT_MEDIA_VIEWER_NAV.as_f32()) / 2.0 + Self::stage_inset().1
             )) // design: allow centred on the stage
             .size(m::LAYOUT_MEDIA_VIEWER_NAV)
-            .rounded_full()
+            .rounded(m::radius_full())
             .border_1()
             .border_color(tokens.viewer_border)
             .bg(tokens.viewer_nav_bg)
@@ -1106,7 +1106,7 @@ impl Render for MediaViewer {
                     .bottom(m::SPACE_5)
                     .px(m::SPACE_5)
                     .py(m::SPACE_2)
-                    .rounded_full()
+                    .rounded(m::radius_full())
                     .border_1()
                     .border_color(tokens.viewer_border)
                     .bg(tokens.viewer_nav_bg)
@@ -1169,7 +1169,7 @@ impl Render for MediaViewer {
                     .w(m::LAYOUT_MEDIA_VIEWER_THUMB_WIDTH)
                     .h(m::LAYOUT_MEDIA_VIEWER_THUMB_HEIGHT)
                     .overflow_hidden()
-                    .rounded(m::RADIUS_SM)
+                    .rounded(m::radius_sm())
                     .border_2()
                     .border_color(if on {
                         tokens.signal
@@ -1186,14 +1186,14 @@ impl Render for MediaViewer {
                         it.file.name.to_string().into(),
                     ))
                     // overflow_hidden clips to a rectangle: round the picture too.
-                    .children(thumb.map(|t| img(t).size_full().rounded(m::RADIUS_SM))),
+                    .children(thumb.map(|t| img(t).size_full().rounded(m::radius_sm()))),
                 move |_, cx| this.update(cx, |v, cx| v.select(i, cx)),
             ));
         }
         let kbd = |k: &'static str| {
             div()
                 .px(m::SPACE_2)
-                .rounded(m::RADIUS_SM)
+                .rounded(m::radius_sm())
                 .border_1()
                 .border_color(tokens.viewer_border)
                 .text_color(tokens.viewer_muted)

@@ -14,6 +14,7 @@ use theme_file::RawTheme;
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Accents, Appearance, ParlaOverrides, StatusColors, Theme, ThemeColors};
+use crate::radius::Radii;
 use crate::syntax::{Syntax, SyntaxClass};
 use crate::typography::Typography;
 
@@ -214,6 +215,7 @@ fn build_theme(raw: RawTheme) -> Theme {
     };
     Theme::new(raw.name.into(), appearance, colors, status, parla)
         .with_typography(Typography::parse(&raw.style))
+        .with_radii(Radii::parse(&raw.style))
 }
 
 /// Every colour key a theme file can set, with `theme`'s value: the interface
@@ -375,7 +377,8 @@ pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> Stri
     let (accent_style, avatar) = set_accents(&theme.parla_overrides());
     style.extend(accent_style);
     parla.extend(avatar);
-    for (key, v) in theme.typography().entries() {
+    let typography = theme.typography().entries().into_iter();
+    for (key, v) in typography.chain(theme.radii().entries()) {
         style.push(format!("        \"{key}\": {v}"));
     }
     style.push(format!(

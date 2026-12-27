@@ -2426,7 +2426,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .items_center()
             .gap(themes::metrics::SPACE_1)
             .p(themes::metrics::SPACE_1)
-            .rounded(themes::metrics::RADIUS_FLOATING)
+            .rounded(themes::metrics::radius_floating())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -2590,7 +2590,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .max_w(themes::metrics::LAYOUT_POPOVER_MD / 3.0)
                     .truncate()
                     .px(themes::metrics::SPACE_3)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .bg(parla_tokens(&theme).bg_sunken)
                     .text_size(themes::metrics::font_size_2xs())
                     .text_color(colors.text_muted)
@@ -2612,7 +2612,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     &[themes::metrics::font_size_md()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -2654,7 +2654,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .p(themes::metrics::SPACE_3)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -2927,7 +2927,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .gap(themes::metrics::SPACE_2)
                 .px(themes::metrics::SPACE_3)
                 .py(themes::metrics::SPACE_1)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
@@ -3357,7 +3357,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .debug_selector(move || format!("message-remind-preset-{i}"))
                     .px(themes::metrics::SPACE_4)
                     .py(themes::metrics::SPACE_1)
-                    .rounded(themes::metrics::RADIUS_FULL)
+                    .rounded(themes::metrics::radius_full())
                     .border_1()
                     .border_color(colors.border)
                     .text_color(colors.text_accent)
@@ -3421,7 +3421,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 stack = stack.child(
                     div()
                         .when(i > 0, |d| d.ml(-themes::metrics::SPACE_3))
-                        .rounded(themes::metrics::RADIUS_AVATAR)
+                        .rounded(themes::metrics::radius_avatar())
                         // The stack's ring is the ground it sits on, not a layout border.
                         .shadow(vec![gpui::BoxShadow {
                             color: colors.background,
@@ -3451,7 +3451,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .pl(themes::metrics::SPACE_2)
                 .pr(themes::metrics::SPACE_5)
                 .py(themes::metrics::SPACE_2)
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(if thread_open {
                     colors.element_background
@@ -3759,7 +3759,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     &[themes::metrics::font_size_md()],
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .cursor_pointer()
                 .focus_visible(crate::controls::focus_style(colors))
                 .hover(move |d| d.bg(hover))
@@ -3793,7 +3793,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .items_center()
                     .justify_center()
                     .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -3831,7 +3831,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .py(themes::metrics::SPACE_2)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -4025,7 +4025,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             stack = stack.child(
                                 div()
                                     .when(ix > 0, |d| d.ml(-themes::metrics::SPACE_3))
-                                    .rounded(themes::metrics::RADIUS_AVATAR)
+                                    .rounded(themes::metrics::radius_avatar())
                                     .border_2()
                                     .border_color(colors.editor_background)
                                     .child(crate::message_row::avatar_sized(
@@ -4103,7 +4103,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex_1()
                 .min_w_0()
                 .p(themes::metrics::SPACE_5)
-                .rounded(themes::metrics::RADIUS_LG)
+                .rounded(themes::metrics::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -4123,7 +4123,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .items_center()
                         .justify_center()
                         .size(themes::metrics::LAYOUT_SUGGESTION_TILE)
-                        .rounded(themes::metrics::RADIUS_MD)
+                        .rounded(themes::metrics::radius_md())
                         .bg(ground)
                         .child(
                             crate::icon::Icon::new(icon)
@@ -4196,7 +4196,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .items_center()
                     .justify_center()
                     .size(themes::metrics::LAYOUT_EMPTY_TILE)
-                    .rounded(themes::metrics::RADIUS_TILE)
+                    .rounded(themes::metrics::radius_tile())
                     .bg(colors.accent_soft)
                     .child(
                         crate::icon::Icon::new(if private {

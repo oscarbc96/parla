@@ -327,7 +327,7 @@ impl RenderOnce for Popover {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .p(metrics::SPACE_3)
             .when_some(self.width, |this, width| this.w(width))
             .when_some(self.max_height, |this, height| this.max_h(height))

@@ -484,7 +484,7 @@ pub fn share_picker(
             } else {
                 metrics::SPACE_10
             })
-            .rounded(metrics::RADIUS_SM)
+            .rounded(metrics::radius_sm())
             .border_1()
             .border_color(tokens.border_subtle)
             .bg(tokens.bg_sunken);
@@ -558,7 +558,7 @@ pub fn share_picker(
                 } else {
                     metrics::SPACE_3
                 })
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(if chosen {
                     colors.text_accent
@@ -675,7 +675,7 @@ pub fn share_picker(
         .flex()
         .flex_col()
         .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::radius_lg())
         .border_1()
         .border_color(tokens.border_subtle)
         .bg(tokens.bg_sunken)
@@ -790,7 +790,7 @@ pub fn share_picker(
         .max_w_full()
         .max_h_full()
         .p(metrics::SPACE_8)
-        .rounded(metrics::RADIUS_XL)
+        .rounded(metrics::radius_xl())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -886,7 +886,7 @@ fn pill(
         .py(metrics::SPACE_2)
         .pl(metrics::SPACE_5)
         .pr(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
@@ -896,7 +896,7 @@ fn pill(
             div()
                 .flex_none()
                 .size(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(tokens.signal),
         )
         .child(
@@ -921,14 +921,14 @@ fn pill(
                 .px(metrics::SPACE_5)
                 .py(metrics::SPACE_0)
                 .text_size(metrics::font_size_xs())
-                .rounded(metrics::RADIUS_FULL),
+                .rounded(metrics::radius_full()),
                 f,
             )
         }))
         .child(on_activate_app(
             crate::controls::danger_button_small("share-stop", stop, true, theme)
                 .debug_selector(|| "share-stop".to_string())
-                .rounded(metrics::RADIUS_FULL),
+                .rounded(metrics::radius_full()),
             on_stop,
         ))
 }

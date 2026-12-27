@@ -89,7 +89,7 @@ pub fn kbd(key: SharedString, border: Hsla, text: Hsla, cx: &gpui::App) -> Div {
             3,
         ))
         .px(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_2XS)
+        .rounded(themes::metrics::radius_2xs())
         .border_1()
         .border_b_2()
         .border_color(border)
@@ -301,7 +301,7 @@ impl Glyphs {
                 .min_w(themes::metrics::SPACE_7)
                 .h(themes::metrics::SPACE_7)
                 .px(themes::metrics::SPACE_2)
-                .rounded(themes::metrics::RADIUS_2XS)
+                .rounded(themes::metrics::radius_2xs())
                 .border_1()
                 .border_b_2()
                 .border_color(border);

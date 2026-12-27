@@ -265,7 +265,7 @@ pub fn sidebar_toggle(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .cursor_pointer()
             .hover(|h| h.bg(tokens.sidebar_hover))
             .role(gpui::Role::Button)

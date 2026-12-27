@@ -18,9 +18,9 @@ use gpui::{
 use i18n::{Localizer, Translate as _};
 use jiff::civil::Date;
 use themes::metrics::{
-    RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_10,
-    font_size_2xs, font_size_lg, font_size_md, font_size_sm, font_size_xs, font_weight_bold,
-    font_weight_medium, font_weight_semibold,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_10, font_size_2xs,
+    font_size_lg, font_size_md, font_size_sm, font_size_xs, font_weight_bold, font_weight_medium,
+    font_weight_semibold, radius_md,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -1579,7 +1579,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 2,
             ))
             .px(SPACE_5)
-            .rounded(RADIUS_MD)
+            .rounded(radius_md())
             .border_1()
             .border_color(border)
             .bg(bg)
@@ -1780,7 +1780,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .tab_stop(true)
                     .focusable()
                     .focus_visible(crate::controls::focus_style(colors))
-                    .rounded(m::RADIUS_SM)
+                    .rounded(m::radius_sm())
                     .px(SPACE_3)
                     .text_color(colors.text_accent)
                     .font_weight(font_weight_medium())
@@ -1819,7 +1819,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .flex()
                     .items_center()
                     .gap(SPACE_4)
-                    .rounded(m::RADIUS_CONTROL_LG)
+                    .rounded(m::radius_control_lg())
                     .border_1()
                     .border_color(if selected {
                         colors.text_accent
@@ -1905,7 +1905,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .py(SPACE_5)
                     .flex()
                     .gap(SPACE_5)
-                    .rounded(m::RADIUS_CONTROL_LG)
+                    .rounded(m::radius_control_lg())
                     .border_1()
                     .border_color(if selected {
                         colors.text_accent
@@ -2010,7 +2010,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .focus_visible(crate::controls::focus_style(colors))
                         // The ring fits the label, not the panel's width.
                         .self_start()
-                        .rounded(m::RADIUS_SM)
+                        .rounded(m::radius_sm())
                         .px(SPACE_6)
                         .py(SPACE_4)
                         .text_size(font_size_xs())
@@ -2048,7 +2048,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     div()
                         .debug_selector(|| "search-scope-count".into())
                         .px(SPACE_3)
-                        .rounded_full()
+                        .rounded(m::radius_full())
                         .bg(tokens.signal_soft)
                         .text_color(tokens.signal_text)
                         .text_size(font_size_2xs())
@@ -2151,7 +2151,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .mt(SPACE_4)
             .pl(SPACE_5)
             .pr(SPACE_3)
-            .rounded(m::RADIUS_CONTROL_LG)
+            .rounded(m::radius_control_lg())
             .border_1()
             .border_color(tokens.border_control)
             .bg(colors.surface_background)
@@ -2307,7 +2307,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .gap(SPACE_1)
             .max_w_full()
             .pl(SPACE_3)
-            .rounded(m::RADIUS_MD)
+            .rounded(m::radius_md())
             .border_1()
             .border_color(if selected {
                 colors.text_accent

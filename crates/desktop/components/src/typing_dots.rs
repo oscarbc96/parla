@@ -58,7 +58,7 @@ fn dots(color: gpui::Hsla, opacities: [f32; 3]) -> gpui::Div {
     let dot = |opacity: f32| {
         div()
             .size(metrics::SPACE_2)
-            .rounded_full()
+            .rounded(metrics::radius_full())
             .bg(color)
             .opacity(opacity)
     };

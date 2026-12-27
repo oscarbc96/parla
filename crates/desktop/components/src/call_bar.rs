@@ -586,7 +586,7 @@ pub(crate) fn device_row(
         .gap(metrics::SPACE_4)
         .h(device_row_height())
         .px(metrics::SPACE_4)
-        .rounded(metrics::RADIUS_SM)
+        .rounded(metrics::radius_sm())
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
         .cursor_pointer()
@@ -1190,7 +1190,7 @@ impl CallBar {
             .when(above, |d| d.mb(metrics::SPACE_2))
             .when(!above, |d| d.mt(metrics::SPACE_2))
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -1283,7 +1283,7 @@ impl CallBar {
             .gap(metrics::SPACE_2)
             .mb(metrics::SPACE_2)
             .p(metrics::SPACE_2)
-            .rounded(metrics::RADIUS_MD)
+            .rounded(metrics::radius_md())
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
@@ -1310,7 +1310,7 @@ impl CallBar {
                     metrics::LAYOUT_CALL_BUTTON,
                     &[metrics::font_size_2xl()],
                 ))
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .text_size(metrics::font_size_2xl())
                 .cursor_pointer()
                 .hover(|h| h.bg(colors.element_hover))
@@ -1402,13 +1402,13 @@ impl Render for CallBar {
         let (control, radius, icon_size) = if in_window {
             (
                 metrics::LAYOUT_CALL_CONTROL,
-                metrics::RADIUS_LG,
+                metrics::radius_lg(),
                 metrics::ICON_SIZE_XL,
             )
         } else {
             (
                 metrics::LAYOUT_CALL_BUTTON,
-                metrics::RADIUS_MD,
+                metrics::radius_md(),
                 metrics::ICON_SIZE_LG,
             )
         };
@@ -1591,7 +1591,7 @@ impl Render for CallBar {
                 .items_center()
                 .justify_center()
                 .size(metrics::LAYOUT_CALL_TILE)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .bg(call_mark_ground(mark))
                 .child(
                     Icon::new(IconName::Phone)
@@ -1635,7 +1635,7 @@ impl Render for CallBar {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(tokens.sidebar_background)
                         .child(
                             Icon::new(IconName::MicOff)
@@ -1654,7 +1654,7 @@ impl Render for CallBar {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .map(|d| {
                             speaking_ring(d, a.speaking, tokens.signal, tokens.sidebar_background)
                         })
@@ -2128,7 +2128,7 @@ impl Render for CallBar {
                     .aria_label(n.text.clone())
                     .px(metrics::SPACE_5)
                     .pb(metrics::SPACE_4)
-                    .rounded_b(metrics::RADIUS_LG)
+                    .rounded_b(metrics::radius_lg())
                     .bg(tokens.sidebar_background)
                     .text_size(metrics::font_size_xs())
                     .text_color(if n.failed {
@@ -2150,7 +2150,7 @@ impl Render for CallBar {
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
                 .pb(metrics::SPACE_4)
-                .when(note.is_none(), |d| d.rounded_b(metrics::RADIUS_LG))
+                .when(note.is_none(), |d| d.rounded_b(metrics::radius_lg()))
                 .bg(tokens.sidebar_background)
                 .text_size(metrics::font_size_xs())
                 .text_color(tokens.sidebar_text)
@@ -2163,7 +2163,7 @@ impl Render for CallBar {
                         .aria_label(label.clone())
                         .flex_none()
                         .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .font_weight(metrics::font_weight_semibold())
                         .text_color(tokens.sidebar_text_strong)
                         .cursor_pointer()
@@ -2177,7 +2177,7 @@ impl Render for CallBar {
         });
         let bar = match (role, note) {
             (None, None) => bar
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .shadow_md()
                 .into_any_element(),
             // The bar's ground and corners go to a column holding the bar's row
@@ -2186,9 +2186,9 @@ impl Render for CallBar {
                 .debug_selector(|| "call-bar-box".to_string())
                 .flex()
                 .flex_col()
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .shadow_md()
-                .child(bar.rounded_t(metrics::RADIUS_LG))
+                .child(bar.rounded_t(metrics::radius_lg()))
                 .children(role)
                 .children(note)
                 .into_any_element(),

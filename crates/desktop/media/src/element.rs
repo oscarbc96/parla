@@ -258,7 +258,7 @@ fn top_canvas(image: std::sync::Arc<gpui::RenderImage>, natural: (f32, f32)) -> 
         |_, _, _| (),
         move |bounds, _, window, _| {
             let (visible, draw) = top_bounds(bounds, natural);
-            let corners = gpui::Corners::all(themes::metrics::RADIUS_SM);
+            let corners = gpui::Corners::all(themes::metrics::radius_sm());
             let _ = window.paint_image(visible, draw, corners, image, 0, false);
         },
     )
@@ -293,7 +293,7 @@ fn animation_canvas_in(
                 }
                 Place::Top => {
                     let (visible, draw) = top_bounds(bounds, natural);
-                    let corners = gpui::Corners::all(themes::metrics::RADIUS_SM);
+                    let corners = gpui::Corners::all(themes::metrics::radius_sm());
                     (visible, draw, corners)
                 }
             };

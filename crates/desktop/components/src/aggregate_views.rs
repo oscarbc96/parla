@@ -899,7 +899,7 @@ fn chip(
         .gap(m::SPACE_3)
         .py(m::SPACE_2)
         .px(m::SPACE_5)
-        .rounded(m::RADIUS_FULL)
+        .rounded(m::radius_full())
         .border_1()
         .border_color(if on {
             gpui::transparent_black()
@@ -990,7 +990,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     d.child(
                         div()
                             .px(m::SPACE_3)
-                            .rounded(m::RADIUS_FULL)
+                            .rounded(m::radius_full())
                             .text_size(m::font_size_2xs())
                             .font_weight(m::font_weight_bold())
                             .bg(if active {
@@ -1053,7 +1053,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .min_w(m::LAYOUT_FIELD_MD)
                 .flex()
                 .flex_col()
-                .rounded(m::RADIUS_MD)
+                .rounded(m::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
@@ -1087,7 +1087,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     .px(m::SPACE_5)
                     .flex()
                     .items_center()
-                    .rounded(m::RADIUS_SM)
+                    .rounded(m::radius_sm())
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -1303,7 +1303,11 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .color(colors.text_muted),
                 ),
                 // A scheduled item keeps its workspace's accent dot.
-                None => div().flex_none().size(m::SPACE_4).rounded_full().bg(accent),
+                None => div()
+                    .flex_none()
+                    .size(m::SPACE_4)
+                    .rounded(m::radius_full())
+                    .bg(accent),
             };
             let name = if e.kind.is_some() {
                 e.title.trim_start_matches('#').to_string()
@@ -1345,7 +1349,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .flex_col()
                 .mx(m::SPACE_7)
                 .mt(m::SPACE_5)
-                .rounded(m::RADIUS_LG)
+                .rounded(m::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -1398,7 +1402,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                     .px(m::SPACE_3)
                                     .flex()
                                     .justify_center()
-                                    .rounded_full()
+                                    .rounded(m::radius_full())
                                     .bg(badge_bg)
                                     .text_color(badge_fg)
                                     .text_size(m::font_size_2xs())

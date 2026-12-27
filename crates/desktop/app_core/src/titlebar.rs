@@ -198,7 +198,7 @@ pub fn bar(
                 themes::metrics::LAYOUT_TITLEBAR_BUTTON,
                 &[themes::metrics::font_size_xl()],
             ))
-            .rounded(themes::metrics::RADIUS_CHROME)
+            .rounded(themes::metrics::radius_chrome())
             .text_size(themes::metrics::font_size_xl())
             .text_color(t.sidebar_muted)
             .when(!enabled, |d| d.opacity(0.45))
@@ -247,7 +247,7 @@ pub fn bar(
                 2,
             ))
             .px(themes::metrics::SPACE_4)
-            .rounded(themes::metrics::RADIUS_CHROME)
+            .rounded(themes::metrics::radius_chrome())
             .border_1()
             .border_color(t.sidebar_border)
             .bg(control_ground)

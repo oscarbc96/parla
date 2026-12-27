@@ -270,7 +270,7 @@ fn chip(label: String, colors: &themes::ThemeColors) -> impl IntoElement {
     div()
         .px(themes::metrics::SPACE_4)
         .py(themes::metrics::SPACE_1)
-        .rounded_full()
+        .rounded(metrics::radius_full())
         .border_1()
         .border_color(colors.border)
         .text_color(colors.text_muted)
@@ -348,7 +348,7 @@ impl Render for WorkspacePicker {
                 .gap(metrics::LAYOUT_INLINE_GAP)
                 .px(metrics::SPACE_6)
                 .py(metrics::LAYOUT_COMPACT_PAD)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(if ticked {
                     colors.element_background
@@ -396,7 +396,7 @@ impl Render for WorkspacePicker {
                         &w.name,
                         w.icon.clone(),
                         metrics::LAYOUT_WORKSPACE_LOGO,
-                        metrics::RADIUS_LG,
+                        metrics::radius_lg(),
                         DIM,
                         ground,
                     )
@@ -405,7 +405,7 @@ impl Render for WorkspacePicker {
                         &w.name,
                         w.icon.clone(),
                         metrics::LAYOUT_WORKSPACE_LOGO,
-                        metrics::RADIUS_LG,
+                        metrics::radius_lg(),
                     )
                 }))
                 .child(
@@ -464,7 +464,7 @@ impl Render for WorkspacePicker {
                         .gap(metrics::SPACE_3)
                         .px(metrics::LAYOUT_TIGHT_GAP)
                         .py(metrics::SPACE_2)
-                        .rounded_full()
+                        .rounded(metrics::radius_full())
                         .bg(themes::color::faded(tokens.success_soft, ground, DIM))
                         .text_color(themes::color::faded(success, ground, DIM))
                         .text_size(metrics::font_size_xs())

@@ -206,7 +206,7 @@ impl PluginInstallDialog {
                     &[metrics::font_size_xs()],
                 ))
                 .px(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(ground)
                 .text_color(text)
                 .text_size(metrics::font_size_xs())
@@ -289,7 +289,7 @@ impl PluginInstallDialog {
                     .items_center()
                     .justify_center()
                     .size(metrics::LAYOUT_PLUGIN_INSTALL_ICON)
-                    .rounded(metrics::RADIUS_TILE)
+                    .rounded(metrics::radius_tile())
                     .bg(colors.element_background)
                     .child(
                         Icon::new(info.glyph)
@@ -370,7 +370,7 @@ impl PluginInstallDialog {
                     .items_center()
                     .justify_center()
                     .size(metrics::SPACE_9)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(tile)
                     .child(Icon::new(row.icon).size(metrics::ICON_SIZE_MD).color(glyph)),
             )
@@ -410,7 +410,7 @@ impl PluginInstallDialog {
                         &[metrics::font_size_2xs()],
                     ))
                     .px(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_FULL)
+                    .rounded(metrics::radius_full())
                     .bg(ground)
                     .text_color(text)
                     .text_size(metrics::font_size_2xs())
@@ -460,7 +460,7 @@ impl PluginInstallDialog {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .shadow_lg()
             .child(
                 div()
@@ -614,7 +614,7 @@ impl Render for PluginInstallDialog {
             .mt(metrics::SPACE_4)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_CONTROL_LG)
+            .rounded(metrics::radius_control_lg())
             .bg(tokens.info_soft)
             .text_size(metrics::font_size_xs())
             .text_color(colors.text_muted)
@@ -697,7 +697,7 @@ impl Render for PluginInstallDialog {
             .text_color(colors.text)
             .border_1()
             .border_color(colors.border)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .shadow_lg()
             .child(self.header(&l, cx))
             .child(div().flex_none().h(px(1.)).bg(colors.border))

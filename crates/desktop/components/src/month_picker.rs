@@ -80,7 +80,7 @@ impl Render for MonthPicker {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_ICON_BUTTON_SM)
-                        .rounded(metrics::RADIUS_SM)
+                        .rounded(metrics::radius_sm())
                         .border_1()
                         .border_color(gpui::transparent_black())
                         .cursor_pointer()

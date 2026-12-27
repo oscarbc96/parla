@@ -41,7 +41,7 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
   };
   const groups: [unknown, string][] = [
     [t.space, "SPACE_"],
-    [t.radius, "RADIUS_"],
+    [t.radius, "radius_"],
     [t.font.size, "font_size_"],
     [t["icon-size"], "ICON_SIZE_"],
     [t.layout, "LAYOUT_"],
@@ -51,11 +51,11 @@ export function loadScale(tokensPath = TOKENS): Map<number, string[]> {
       g as Record<string, { $value?: string }>,
     )) {
       if (k.startsWith("$")) continue;
-      // Font sizes are functions (a theme can set them), the rest constants.
+      // Radii and font sizes are functions (a theme can set them), the rest constants.
       add(
         px(v.$value),
-        prefix === "font_size_"
-          ? `${prefix}${k}()`
+        prefix === "font_size_" || prefix === "radius_"
+          ? `${prefix}${k.replaceAll("-", "_")}()`
           : prefix + k.toUpperCase().replaceAll("-", "_"),
       );
     }

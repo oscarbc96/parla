@@ -893,7 +893,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .w_full()
                 .my_1()
                 .overflow_hidden()
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(c.code_border)
                 .bg(c.code_bg)
@@ -1066,7 +1066,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         2,
                     ))
                     .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .border_1()
                     .border_color(border)
                     .bg(fill)
@@ -1128,7 +1128,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .flex()
             .flex_col()
             .w_full()
-            .rounded(themes::metrics::RADIUS_MD)
+            .rounded(themes::metrics::radius_md())
             .overflow_hidden()
             .border_1()
             .border_color(c.border)
@@ -1165,7 +1165,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .py(themes::metrics::SPACE_5)
                 .px(themes::metrics::SPACE_5)
                 .min_w_0()
-                .rounded(themes::metrics::RADIUS_MD)
+                .rounded(themes::metrics::radius_md())
                 .border_1()
                 .border_color(c.border)
                 .bg(c.raised)
@@ -1183,7 +1183,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                         .top_0()
                         .bottom_0()
                         .w(themes::metrics::LAYOUT_CARD_STRIPE)
-                        .rounded_l(themes::metrics::RADIUS_XS)
+                        .rounded_l(themes::metrics::radius_xs())
                         .bg(bar),
                 );
             }

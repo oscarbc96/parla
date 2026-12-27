@@ -275,7 +275,7 @@ impl Render for ForwardDialog {
                     .gap(metrics::SPACE_5)
                     .px(metrics::SPACE_3)
                     .py(metrics::SPACE_3)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .cursor_pointer()
                     .when(!on, |d| d.hover(move |d| d.bg(hover)))
                     .when(on, |d| {
@@ -306,7 +306,7 @@ impl Render for ForwardDialog {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::radius_md())
                 .border_1()
                 .border_color(colors.border)
                 .bg(tokens.bg_sunken)

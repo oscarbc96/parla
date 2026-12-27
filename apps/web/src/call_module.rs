@@ -386,7 +386,7 @@ async fn start(
     // The tile corner comes from the design scale, not from the page's CSS.
     let _ = stage.style().set_property(
         "--call-tile-radius",
-        &format!("{}px", f32::from(themes::metrics::RADIUS_LG)),
+        &format!("{}px", f32::from(themes::metrics::radius_lg())),
     );
     body.append_child(&stage).map_err(|_| Fail::Unavailable)?;
     if let Some(a) = inner.active.borrow_mut().as_mut() {

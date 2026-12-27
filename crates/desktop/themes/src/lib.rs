@@ -13,6 +13,7 @@ mod load;
 pub mod metrics;
 mod model;
 mod parla_tokens;
+mod radius;
 mod syntax;
 mod theme_json;
 mod typography;
@@ -29,6 +30,7 @@ pub use model::{
     ThemeRegistry, observe_theme,
 };
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use radius::Radii;
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
 pub use typography::{
@@ -209,6 +211,7 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let explicit = explicit_fonts(cx);
     let changed = typography::record(cx, active.typography(), explicit);
     typography::install(active.typography(), explicit.ui_size);
+    radius::install(active.radii());
     model::set_active(cx, active);
     if changed {
         typography::bump_generation();

@@ -19,8 +19,8 @@ use gpui::{
 use settings::InlineImages;
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_LG, LAYOUT_MSG_AVATAR, RADIUS_MD, SPACE_1, SPACE_2, SPACE_4, SPACE_5, SPACE_7,
-    font_size_md, font_size_xs, font_weight_semibold,
+    ICON_SIZE_LG, LAYOUT_MSG_AVATAR, SPACE_1, SPACE_2, SPACE_4, SPACE_5, SPACE_7, font_size_md,
+    font_size_xs, font_weight_semibold, radius_md,
 };
 
 use crate::icon::{Icon, IconName};
@@ -671,7 +671,7 @@ impl<S: FilesSource> FilesTab<S> {
                             .items_center()
                             .justify_center()
                             .size(tile)
-                            .rounded(RADIUS_MD)
+                            .rounded(radius_md())
                             .overflow_hidden()
                             .bg(fade(tokens.bg_sunken))
                             .border_1()

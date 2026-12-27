@@ -699,7 +699,7 @@ fn item(
             themes::metrics::LAYOUT_ROW_COZY,
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .when(!checked, |d| d.hover(move |d| d.bg(hover)))
         .when(checked, |d| {
@@ -746,14 +746,14 @@ pub(crate) fn radio_item(
         .items_center()
         .justify_center()
         .size(themes::metrics::SPACE_6)
-        .rounded(themes::metrics::RADIUS_FULL)
+        .rounded(themes::metrics::radius_full())
         .map(|d| {
             if checked {
                 // The ring: an accent disc with the row's ground in the middle.
                 d.bg(colors.element_background).child(
                     div()
                         .size(themes::metrics::SPACE_3)
-                        .rounded(themes::metrics::RADIUS_FULL)
+                        .rounded(themes::metrics::radius_full())
                         .bg(colors.accent_soft),
                 )
             } else {
@@ -778,7 +778,7 @@ pub(crate) fn radio_item(
             themes::metrics::LAYOUT_ROW_COZY,
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .when(!checked, |d| d.hover(move |d| d.bg(hover)))
         .when(checked, |d| {
@@ -871,7 +871,7 @@ pub(crate) fn icon_item_tinted(
             themes::metrics::LAYOUT_ROW_COZY,
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when_some(tint, |d, c| d.text_color(c))
@@ -918,7 +918,7 @@ fn switch_item(
         .px(themes::metrics::SPACE_4)
         .min_h(themes::metrics::LAYOUT_ROW_COZY)
         .py(themes::metrics::SPACE_2)
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .child(Icon::new(icon).color(colors.text_muted))
@@ -970,7 +970,7 @@ fn sound_item(
             themes::metrics::LAYOUT_ROW_COZY,
             &[themes::metrics::font_size_md()],
         ))
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         // Records the row's window bounds for the submenu to attach to.
@@ -990,7 +990,7 @@ fn sound_item(
                     2,
                 ))
                 .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)

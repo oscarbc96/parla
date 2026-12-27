@@ -53,8 +53,8 @@ where
             metrics::LAYOUT_AVATAR_RING,
             None,
         ))
-        .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
-        .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
+        .child(pulse(metrics::SPACE_2, metrics::radius_lg(), 0.55))
+        .child(pulse(metrics::SPACE_4, metrics::radius_xl(), 0.22));
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
     // The raised card of the board's incoming-live call ring.
     let card = div()
@@ -71,7 +71,7 @@ where
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_TILE)
+        .rounded(metrics::radius_tile())
         .shadow_lg()
         .child(avatar)
         .child(
@@ -125,7 +125,7 @@ where
                 .items_center()
                 .justify_center()
                 .size(metrics::SPACE_10)
-                .rounded_full()
+                .rounded(metrics::radius_full())
                 .bg(theme.status().error)
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
@@ -146,7 +146,7 @@ where
                 .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_10)
                 .px(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(theme.status().success)
                 .text_color(tokens.on_success)
                 .font_weight(metrics::font_weight_medium())

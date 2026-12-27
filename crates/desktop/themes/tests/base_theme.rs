@@ -13,7 +13,7 @@ fn the_base_theme_maps_the_active_theme(cx: &mut gpui::TestAppContext) {
         assert_eq!(base.tokens.colors.surface, ours.surface_background);
         assert_eq!(base.tokens.colors.border, ours.border);
         assert_eq!(base.tokens.colors.ring, ours.border_focused);
-        assert_eq!(base.tokens.radius.lg, themes::metrics::RADIUS_LG);
+        assert_eq!(base.tokens.radius.lg, themes::metrics::radius_lg());
         assert_eq!(base.tokens.spacing.md, themes::metrics::SPACE_5);
     });
 }

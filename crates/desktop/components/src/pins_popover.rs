@@ -93,7 +93,7 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
             .p(themes::metrics::SPACE_5)
             .max_h(themes::metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_y_scroll()
-            .rounded_b(themes::metrics::RADIUS_LG)
+            .rounded_b(themes::metrics::radius_lg())
             .bg(colors.background);
         match self.rows(cx) {
             None => {
@@ -120,7 +120,7 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                             .gap(themes::metrics::SPACE_4)
                             .justify_between()
                             .p(themes::metrics::SPACE_5)
-                            .rounded(themes::metrics::RADIUS_MD)
+                            .rounded(themes::metrics::radius_md())
                             .border_1()
                             .border_color(tokens.border_subtle)
                             .bg(colors.surface_background)
@@ -185,7 +185,7 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
             .w(themes::metrics::LAYOUT_POPOVER_LG)
             .flex()
             .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(themes::metrics::radius_lg())
             .overflow_hidden()
             .border_1()
             .border_color(colors.border)
@@ -201,7 +201,7 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                     .pl(themes::metrics::SPACE_6)
                     .pt(themes::metrics::SPACE_5)
                     .pb(themes::metrics::SPACE_4)
-                    .rounded_t(themes::metrics::RADIUS_LG)
+                    .rounded_t(themes::metrics::radius_lg())
                     .border_b_1()
                     .border_color(tokens.border_subtle)
                     .child(

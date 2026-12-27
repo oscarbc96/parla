@@ -394,7 +394,7 @@ impl CatchUpView {
                             2,
                         ))
                         .px(metrics::SPACE_5)
-                        .rounded(metrics::RADIUS_FULL)
+                        .rounded(metrics::radius_full())
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.surface_background)
@@ -492,7 +492,7 @@ impl CatchUpView {
             div()
                 .flex_none()
                 .px(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_FULL)
+                .rounded(metrics::radius_full())
                 .bg(if ch.mentions > 0 {
                     tokens.signal_soft
                 } else {
@@ -551,7 +551,7 @@ impl CatchUpView {
                             .flex_none()
                             .mt(metrics::SPACE_4)
                             .size(metrics::SPACE_2)
-                            .rounded(metrics::RADIUS_FULL)
+                            .rounded(metrics::radius_full())
                             .bg(tokens.signal),
                     )
                     .child(div().flex_1().min_w_0().child(text.clone()))
@@ -577,7 +577,7 @@ impl CatchUpView {
             .flex_col()
             .px(metrics::SPACE_6)
             .py(metrics::SPACE_5)
-            .rounded(metrics::RADIUS_LG)
+            .rounded(metrics::radius_lg())
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -603,7 +603,7 @@ impl CatchUpView {
                 .items_center()
                 .gap(metrics::SPACE_5)
                 .py(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_SM)
+                .rounded(metrics::radius_sm())
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
@@ -650,7 +650,7 @@ impl CatchUpView {
                 .flex_none()
                 .w(metrics::LAYOUT_FIELD_MD)
                 .p(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_LG)
+                .rounded(metrics::radius_lg())
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
@@ -712,7 +712,7 @@ pub(crate) fn model_chip(
         .gap(metrics::SPACE_2)
         .px(metrics::SPACE_4)
         .py(metrics::SPACE_1)
-        .rounded(metrics::RADIUS_FULL)
+        .rounded(metrics::radius_full())
         .bg(ground)
         .text_color(fg)
         .text_size(metrics::font_size_2xs())

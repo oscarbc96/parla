@@ -761,7 +761,7 @@ impl Render for PluginPanel {
                     .mt(metrics::SPACE_4)
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_MD)
+                    .rounded(metrics::radius_md())
                     .bg(tokens.danger_soft)
                     .text_size(metrics::font_size_sm())
                     .text_color(theme.status().error)

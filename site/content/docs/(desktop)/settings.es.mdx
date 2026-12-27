@@ -305,6 +305,35 @@ fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
 
+#### Radio de las esquinas
+
+Un tema puede ajustar el radio de las esquinas, con estas claves en `style`:
+
+```json
+"style": {
+  "radius.md": 0,
+  "radius.full": 4
+}
+```
+
+| Clave               | Predet. | Se usa en                                                  |
+| ------------------- | ------- | ---------------------------------------------------------- |
+| `radius.xs`         | 4       | Filas de menú y detalles pequeños                          |
+| `radius.2xs`        | 5       | Teclas y el avatar de conversación de la barra lateral     |
+| `radius.sm`         | 6       | Botones, campos y filas de lista                           |
+| `radius.chrome`     | 7       | Botones de la barra de título y filas de listas emergentes |
+| `radius.md`         | 8       | Tarjetas y avisos                                          |
+| `radius.avatar`     | 8       | Avatares                                                   |
+| `radius.floating`   | 9       | Botones flotantes                                          |
+| `radius.control-lg` | 10      | Controles grandes y campos de búsqueda                     |
+| `radius.lg`         | 12      | Ventanas emergentes y diálogos                             |
+| `radius.tile`       | 14      | Iconos grandes en recuadro                                 |
+| `radius.xl`         | 16      | Paneles grandes                                            |
+| `radius.2xl`        | 20      | Aún no se usa en la app                                    |
+| `radius.full`       | 999     | Píldoras y formas redondas                                 |
+
+El valor es un número de píxeles de 0 (recto) a 32; `radius.full` llega hasta 999. Una forma nunca se redondea más allá de la mitad de su lado más corto. Todas las claves son opcionales, un valor de tipo incorrecto o fuera de rango se ignora y el editor de temas conserva estas claves al guardar una copia.
+
 ### Editor de temas
 
 **Personalizar**, junto al modo del tema, abre el editor con el tema que ves

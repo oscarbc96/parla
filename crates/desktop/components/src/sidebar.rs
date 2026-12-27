@@ -195,7 +195,7 @@ impl Render for DragPreview {
             .px(themes::metrics::SPACE_5)
             .flex()
             .items_center()
-            .rounded(themes::metrics::RADIUS_SM)
+            .rounded(themes::metrics::radius_sm())
             .bg(tokens.sidebar_active)
             .text_color(tokens.sidebar_text_strong)
             .text_size(themes::metrics::font_size_md())
@@ -414,7 +414,7 @@ pub fn presence_dot(
         .debug_selector(move || selector)
         .flex_none()
         .size(px(8.0))
-        .rounded_full();
+        .rounded(themes::metrics::radius_full());
     if active {
         d.bg(active_color)
     } else {
@@ -770,7 +770,7 @@ fn quick_link(
         .cursor_pointer()
         .tab_stop(true)
         .focusable()
-        .rounded(themes::metrics::RADIUS_SM)
+        .rounded(themes::metrics::radius_sm())
         .focus_visible(crate::controls::focus_style(colors))
         .child(
             quick_link_tone(
@@ -780,7 +780,7 @@ fn quick_link(
                     .flex()
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_SM)
+                    .rounded(themes::metrics::radius_sm())
                     .text_size(themes::metrics::font_size_md()),
                 selected,
                 outlined,
@@ -1693,7 +1693,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_2)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .when(foldable, |d| d.cursor_pointer())
                         .when(hovered, |d| d.bg(tokens.sidebar_hover))
                         .text_size(themes::metrics::font_size_xs())
@@ -1728,7 +1728,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .flex_1()
                                     .min_w_0()
                                     .px(themes::metrics::SPACE_2)
-                                    .rounded(themes::metrics::RADIUS_SM)
+                                    .rounded(themes::metrics::radius_sm())
                                     .border_1()
                                     .border_color(tokens.signal)
                                     .text_color(tokens.sidebar_text_strong)
@@ -1769,7 +1769,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .items_center()
                                     .justify_center()
                                     .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                    .rounded(themes::metrics::RADIUS_SM)
+                                    .rounded(themes::metrics::radius_sm())
                                     .tab_stop(true)
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
@@ -1824,7 +1824,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .items_center()
                                     .justify_center()
                                     .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                                    .rounded(themes::metrics::RADIUS_SM)
+                                    .rounded(themes::metrics::radius_sm())
                                     .tab_stop(true)
                                     .focusable()
                                     .focus_visible(crate::controls::focus_style(theme.colors()))
@@ -1946,7 +1946,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .text_size(themes::metrics::font_size_md())
                         .text_color(fg)
                         .when(outlined, |d| {
@@ -2159,7 +2159,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     &[themes::metrics::font_size_xs()],
                                 ))
                                 .px(themes::metrics::SPACE_3)
-                                .rounded_full()
+                                .rounded(themes::metrics::radius_full())
                                 .bg(status.error)
                                 .text_color(tokens.danger_text)
                                 .text_size(themes::metrics::font_size_xs())
@@ -2290,7 +2290,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                 &[themes::metrics::font_size_sm()],
                             ))
                             .px(themes::metrics::SPACE_5)
-                            .rounded(themes::metrics::RADIUS_MD)
+                            .rounded(themes::metrics::radius_md())
                             .cursor_pointer()
                             .tab_stop(true)
                             .focusable()
@@ -2322,7 +2322,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             .items_center()
                             .justify_center()
                             .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                            .rounded(themes::metrics::RADIUS_MD)
+                            .rounded(themes::metrics::radius_md())
                             .cursor_pointer()
                             .tab_stop(true)
                             .focusable()
@@ -2368,7 +2368,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .flex()
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_MD)
+                    .rounded(themes::metrics::radius_md())
                     .border_1()
                     .border_color(tokens.sidebar_border)
                     .bg(tokens.sidebar_hover)
@@ -2438,7 +2438,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .track_focus(&focus)
                 .tab_stop(true)
                 .focusable()
-                .rounded(themes::metrics::RADIUS_SM)
+                .rounded(themes::metrics::radius_sm())
                 .focus_visible(crate::controls::focus_style(&colors))
                 .child(
                     div()
@@ -2447,7 +2447,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .text_size(themes::metrics::font_size_md())
                         .map(|d| quick_link_tone(d, selected, outlined, &tokens))
                         .child(
@@ -2484,7 +2484,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                                         &[themes::metrics::font_size_xs()],
                                     ))
                                     .px(themes::metrics::SPACE_3)
-                                    .rounded_full()
+                                    .rounded(themes::metrics::radius_full())
                                     .bg(status.error)
                                     .text_color(tokens.danger_text)
                                     .text_size(themes::metrics::font_size_xs())
@@ -2580,7 +2580,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
-                        .rounded(themes::metrics::RADIUS_SM)
+                        .rounded(themes::metrics::radius_sm())
                         .text_size(themes::metrics::font_size_md())
                         .map(|d| {
                             quick_link_tone(
@@ -2703,7 +2703,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     div()
                         .flex_none()
                         .size(themes::metrics::SPACE_4)
-                        .rounded_full()
+                        .rounded(themes::metrics::radius_full())
                         .bg(dot),
                 )
                 .child(label.into_owned())
@@ -2833,7 +2833,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_3)
-                        .rounded(themes::metrics::RADIUS_MD)
+                        .rounded(themes::metrics::radius_md())
                         .border_1()
                         .border_color(tokens.signal)
                         .bg(tokens.sidebar_hover)
@@ -2906,7 +2906,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .p(themes::metrics::SPACE_3)
                         .flex()
                         .flex_col()
-                        .rounded(themes::metrics::RADIUS_LG)
+                        .rounded(themes::metrics::radius_lg())
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.elevated_surface_background)
