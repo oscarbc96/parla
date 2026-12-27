@@ -2956,6 +2956,7 @@ dependencies = [
  "slack_auth",
  "store",
  "tempfile",
+ "theme_file",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
