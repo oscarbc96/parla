@@ -1,6 +1,7 @@
 package com.justparla.parla.signin
 
 import com.justparla.parla.core.CandidateView
+import com.justparla.parla.core.HostConfirmView
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SignInChoice
 import com.justparla.parla.core.SignInForm
@@ -36,6 +37,8 @@ class SignInControllerTest {
         var cancelled = 0
         var listener: SignInListener? = null
         var ran: Map<String, String>? = null
+        val accepted = mutableListOf<String>()
+        override fun acceptHost(host: String) { accepted += host }
         override fun cancel() { cancelled++ }
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
@@ -179,6 +182,62 @@ class SignInControllerTest {
         assertEquals(1, service.sessions.size)
         assertNull(service.sessions[0].ran)
         assertEquals("window", rig.controller.state.selectedId)
+    }
+
+    private val otherHost = HostConfirmView("chat.example.org", "id.example.net")
+
+    /** A run with a typed address that waits on another host. */
+    private fun asked(service: FakeService): Rig {
+        val rig = Rig(service, direct = true)
+        rig.controller.start()
+        rig.controller.edit("token", "chat.example.org")
+        rig.controller.run()
+        service.sessions[0].listener!!.onConfirmHost(otherHost)
+        return rig
+    }
+
+    @Test
+    fun anotherHostIsNamedAndNothingIsAcceptedByItself() {
+        val service = FakeService()
+        val rig = asked(service)
+        assertEquals(Phase.CONFIRMING, rig.controller.state.phase)
+        assertEquals(otherHost, rig.controller.state.hostConfirm)
+        assertTrue(service.sessions[0].accepted.isEmpty())
+        rig.controller.run() // the question is part of the run: no second one starts
+        assertEquals(0, service.sessions[0].spentRuns)
+    }
+
+    @Test
+    fun continueAcceptsTheNamedHostOnce() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.acceptHost()
+        rig.controller.acceptHost()
+        assertEquals(listOf("id.example.net"), service.sessions[0].accepted)
+        assertEquals(Phase.RUNNING, rig.controller.state.phase)
+        assertNull(rig.controller.state.hostConfirm)
+    }
+
+    @Test
+    fun cancellingTheQuestionKeepsTheTypedAddress() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.cancel()
+        rig.controller.acceptHost()
+        assertEquals(1, service.sessions[0].cancelled)
+        assertTrue(service.sessions[0].accepted.isEmpty())
+        assertEquals(Phase.IDLE, rig.controller.state.phase)
+        assertEquals("chat.example.org", rig.controller.state.values["token"])
+    }
+
+    @Test
+    fun leavingTheScreenDuringTheQuestionCancels() {
+        val service = FakeService()
+        val rig = asked(service)
+        rig.controller.dispose()
+        rig.controller.acceptHost()
+        assertEquals(1, service.sessions[0].cancelled)
+        assertTrue(service.sessions[0].accepted.isEmpty())
     }
 
     @Test

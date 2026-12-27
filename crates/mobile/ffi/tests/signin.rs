@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use parla_ffi::{
-    CandidateView, KeychainEntry, KeychainFailure, ParlaCore, ParlaError, PlatformHost,
-    PlatformKeychain, SignInChoice, SignInFieldKind, SignInListener, SignInService,
+    CandidateView, HostConfirmView, KeychainEntry, KeychainFailure, ParlaCore, ParlaError,
+    PlatformHost, PlatformKeychain, SignInChoice, SignInFieldKind, SignInListener, SignInService,
 };
 use sign_in::{
     Candidate, HostTask, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInHost,
@@ -100,6 +100,7 @@ impl PartialEq for PickerHandle {
 #[derive(Debug, Clone, PartialEq)]
 enum Event {
     Pick(PickerHandle),
+    ConfirmHost(HostConfirmView),
     Progress(String),
     Done(Vec<CandidateView>),
     Switch(String, String),
@@ -111,6 +112,9 @@ struct Collector(Sender<Event>);
 impl SignInListener for Collector {
     fn on_progress(&self, text: String) {
         let _ = self.0.send(Event::Progress(text));
+    }
+    fn on_confirm_host(&self, confirm: HostConfirmView) {
+        let _ = self.0.send(Event::ConfirmHost(confirm));
     }
     fn on_done(&self, candidates: Vec<CandidateView>) {
         let _ = self.0.send(Event::Done(candidates));
@@ -567,17 +571,175 @@ fn restart_reports_its_saved_workspaces_as_done() {
     no_more(&rx);
 }
 
-#[test]
-fn another_sign_in_host_opens_nothing_by_itself() {
+const OTHER_HOST: &str = "id.example.net";
+const OTHER_PAGE: &str = "https://id.example.net/authorize";
+
+/// Starts a run that signs in on another host and reads its question.
+fn asked() -> (
+    Arc<SignInService>,
+    Arc<RecordingHost>,
+    Arc<parla_ffi::SignInSession>,
+    Receiver<Event>,
+) {
     let (svc, host) = fake_service(Behavior::OtherHost);
-    let session = svc.start("fake".into(), "only".into()).expect("session");
+    let session = svc
+        .clone()
+        .start("fake".into(), "only".into())
+        .expect("session");
     let (l, rx) = listener();
     session.run(HashMap::new(), l);
-    // Whatever the app is told, the run neither ends nor opens the page.
-    while let Ok(event) = rx.recv_timeout(Duration::from_millis(500)) {
-        assert!(!matches!(event, Event::Done(_)), "went on by itself");
+    assert_eq!(
+        next(&rx),
+        Event::ConfirmHost(HostConfirmView {
+            typed: "chat.example.org".into(),
+            host: OTHER_HOST.into(),
+        })
+    );
+    (svc, host, session, rx)
+}
+
+fn opened(host: &RecordingHost) -> Vec<String> {
+    host.opened.lock().unwrap().clone()
+}
+
+#[test]
+fn another_sign_in_host_opens_nothing_by_itself() {
+    let (_svc, host, _session, rx) = asked();
+    no_more(&rx);
+    assert!(opened(&host).is_empty(), "opened by itself");
+}
+
+#[test]
+fn accepting_the_named_host_opens_its_page_once() {
+    let (_svc, host, session, rx) = asked();
+    session.accept_host(OTHER_HOST.into());
+    session.accept_host(OTHER_HOST.into());
+    assert!(matches!(next(&rx), Event::Done(_)));
+    no_more(&rx);
+    assert_eq!(opened(&host), [OTHER_PAGE]);
+}
+
+#[test]
+fn accepting_any_other_host_opens_nothing() {
+    let (_svc, host, session, rx) = asked();
+    for wrong in ["chat.example.org", "ID.example.net", ""] {
+        session.accept_host(wrong.into());
     }
-    assert!(host.opened.lock().unwrap().is_empty(), "opened by itself");
+    no_more(&rx);
+    assert!(opened(&host).is_empty());
+    // The question still stands.
+    session.accept_host(OTHER_HOST.into());
+    assert!(matches!(next(&rx), Event::Done(_)));
+}
+
+#[test]
+fn cancelling_the_question_opens_nothing_and_stays_silent() {
+    let (_svc, host, session, rx) = asked();
+    session.cancel();
+    session.accept_host(OTHER_HOST.into());
+    no_more(&rx);
+    assert!(opened(&host).is_empty());
+}
+
+#[test]
+fn a_new_run_asks_again() {
+    let (_svc, host, session, rx) = asked();
+    let (l, again) = listener();
+    session.run(HashMap::new(), l);
+    assert!(matches!(next(&again), Event::ConfirmHost(_)));
+    no_more(&rx);
+    assert!(opened(&host).is_empty());
+    session.accept_host(OTHER_HOST.into());
+    assert!(matches!(next(&again), Event::Done(_)));
+    assert_eq!(opened(&host), [OTHER_PAGE]);
+}
+
+#[test]
+fn a_host_accepted_before_the_question_does_not_answer_it() {
+    let (svc, host) = fake_service(Behavior::OtherHost);
+    let session = svc.start("fake".into(), "only".into()).unwrap();
+    session.accept_host(OTHER_HOST.into());
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(matches!(next(&rx), Event::ConfirmHost(_)));
+    no_more(&rx);
+    assert!(opened(&host).is_empty());
+}
+
+/// Answers the question from inside the callback, on the bridge thread.
+struct AnsweringListener {
+    session: Arc<parla_ffi::SignInSession>,
+    accept: bool,
+    events: Collector,
+}
+
+impl SignInListener for AnsweringListener {
+    fn on_progress(&self, text: String) {
+        self.events.on_progress(text)
+    }
+    fn on_confirm_host(&self, confirm: HostConfirmView) {
+        self.session.accept_host(confirm.host);
+        if !self.accept {
+            self.session.cancel();
+        }
+    }
+    fn on_done(&self, candidates: Vec<CandidateView>) {
+        self.events.on_done(candidates)
+    }
+    fn on_switch(&self, option_id: String, reason: String) {
+        self.events.on_switch(option_id, reason)
+    }
+    fn on_failed(&self, text: String) {
+        self.events.on_failed(text)
+    }
+    fn on_pick(&self, picker: Arc<parla_ffi::WorkspacePicker>) {
+        self.events.on_pick(picker)
+    }
+}
+
+#[test]
+fn the_question_may_be_answered_inside_the_callback() {
+    for accept in [true, false] {
+        let (svc, host) = fake_service(Behavior::OtherHost);
+        let session = svc.start("fake".into(), "only".into()).unwrap();
+        let (tx, rx) = channel();
+        session.run(
+            HashMap::new(),
+            Arc::new(AnsweringListener {
+                session: session.clone(),
+                accept,
+                events: Collector(tx),
+            }),
+        );
+        if accept {
+            assert!(matches!(next(&rx), Event::Done(_)));
+            assert_eq!(opened(&host), [OTHER_PAGE]);
+        } else {
+            // A cancel right after wins over the accept.
+            no_more(&rx);
+            assert!(opened(&host).is_empty());
+        }
+    }
+}
+
+#[test]
+fn the_question_names_both_hosts_in_every_language() {
+    let (_dir, core, _host) = real_core();
+    let args = HashMap::from([
+        ("typed".to_string(), "chat.example.org".to_string()),
+        ("host".to_string(), OTHER_HOST.to_string()),
+    ]);
+    let mut seen = std::collections::HashSet::new();
+    for code in ["en", "es", "ca"] {
+        core.set_locale(code.into());
+        let label = core.localize("mobile-signin-other-host-label".into(), args.clone());
+        assert!(label.contains("chat.example.org"), "{label}");
+        assert!(label.contains(OTHER_HOST), "{label}");
+        assert!(seen.insert(label));
+        for id in ["mobile-signin-other-host", "mobile-signin-other-host-hint"] {
+            assert!(seen.insert(core.localize(id.into(), args.clone())));
+        }
+    }
 }
 
 #[test]
@@ -656,6 +818,7 @@ struct ReentrantListener {
 
 impl SignInListener for ReentrantListener {
     fn on_progress(&self, _text: String) {}
+    fn on_confirm_host(&self, _confirm: HostConfirmView) {}
     fn on_done(&self, _candidates: Vec<CandidateView>) {}
     fn on_failed(&self, _text: String) {}
     fn on_pick(&self, _picker: Arc<parla_ffi::WorkspacePicker>) {}
@@ -710,6 +873,9 @@ impl StressListener {
 
 impl SignInListener for StressListener {
     fn on_progress(&self, _text: String) {
+        self.seen()
+    }
+    fn on_confirm_host(&self, _confirm: HostConfirmView) {
         self.seen()
     }
     fn on_done(&self, _candidates: Vec<CandidateView>) {
@@ -807,6 +973,7 @@ struct PanickingListener(Arc<AtomicUsize>);
 
 impl SignInListener for PanickingListener {
     fn on_progress(&self, _text: String) {}
+    fn on_confirm_host(&self, _confirm: HostConfirmView) {}
     fn on_done(&self, _candidates: Vec<CandidateView>) {
         self.0.fetch_add(1, Ordering::SeqCst);
         panic!("listener panic (test)");

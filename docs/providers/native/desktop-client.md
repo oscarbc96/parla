@@ -302,11 +302,12 @@ server on sign-out.
 
 When the sign-in page (the metadata's `authorization_endpoint`) is on another
 host than the typed address, `run` ends with `SignInResult::ConfirmHost` on
-desktop and web: nothing opens until the person continues, and the desktop
+every client: nothing opens until the person continues, and the desktop
 opens its loopback listener only then. The issuer's own host does not count.
 Hosts are compared and shown as the URL parser gives them (lower case,
-punycode), without scheme, port or path (`auth::other_host`). iOS and Android
-do not ask yet: `crates/mobile/ffi` continues by itself (PAR-380).
+punycode), without scheme, port or path (`auth::other_host`). On iOS and
+Android `crates/mobile/ffi` holds the answer and asks the app with
+`on_confirm_host` (`docs/mobile.md`, "Sign-in bridge").
 
 ## Calls media (video)
 

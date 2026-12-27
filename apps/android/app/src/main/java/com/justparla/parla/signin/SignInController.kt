@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.justparla.parla.core.CandidateView
+import com.justparla.parla.core.HostConfirmView
 import com.justparla.parla.core.SignInListener
 import com.justparla.parla.core.ParlaException
 import com.justparla.parla.core.SignInChoice
@@ -166,6 +167,14 @@ internal class SignInController(
         background.execute { current.cancel() }
     }
 
+    /** The user continues to the host on screen; the core opens the browser only for that one. */
+    fun acceptHost() {
+        val confirm = state.hostConfirm ?: return
+        val current = session ?: return
+        dispatch(SignInEvent.HostAccepted)
+        background.execute { current.acceptHost(confirm.host) }
+    }
+
     fun cancel() {
         // Only a run can be cancelled; a load is dropped by a newer open or dispose.
         if (!state.running) return
@@ -241,6 +250,7 @@ internal class SignInController(
         private fun onMain(block: () -> Unit) = post(Runnable { if (mine == generation) block() })
 
         override fun onProgress(text: String) = onMain { dispatch(SignInEvent.Progress(text)) }
+        override fun onConfirmHost(confirm: HostConfirmView) = onMain { dispatch(SignInEvent.ConfirmHost(confirm)) }
         override fun onDone(candidates: List<CandidateView>) = onMain { dispatch(SignInEvent.Done(candidates)) }
         override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
         override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
