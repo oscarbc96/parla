@@ -16,6 +16,8 @@ tokio::task_local! {
     /// Set while the server looks after an open socket: whether the store
     /// failed since.
     static NOT_A_USE: Cell<bool>;
+    /// Set while one check runs: whether the store failed it.
+    static LOOKUP: Cell<bool>;
 }
 
 /// Runs `f` with the built-in validator recording no use of the tokens it
@@ -35,9 +37,21 @@ pub(crate) fn store_failed() -> bool {
     NOT_A_USE.try_with(Cell::get).unwrap_or(false)
 }
 
+/// Runs one check and says whether the store failed to answer the built-in
+/// validator: a refusal is then a server error, not a verdict on the token.
+pub(crate) async fn noting_failure<F: Future>(f: F) -> (F::Output, bool) {
+    LOOKUP
+        .scope(Cell::new(false), async {
+            let out = f.await;
+            (out, LOOKUP.with(Cell::get))
+        })
+        .await
+}
+
 /// A request is refused when the store cannot say whose token it carries.
 fn unknown(_: StoreError) -> AuthError {
     let _ = NOT_A_USE.try_with(|failed| failed.set(true));
+    let _ = LOOKUP.try_with(|failed| failed.set(true));
     AuthError::Invalid
 }
 

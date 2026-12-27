@@ -1585,6 +1585,69 @@ async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
     assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
 }
 
+/// The thread pop-out draws the files of the root and of a file-only reply.
+#[gpui::test]
+async fn thread_popout_draws_file_cards(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let file = |id: &str| domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("backup.zip"),
+        title: None,
+        mime: Arc::from("application/zip"),
+        size: 2048,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: Arc::from([]),
+        download: Some(domain::RemoteUrl(Arc::from("https://files.example/dl"))),
+        lines: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    };
+    let mut root = domain::test_support::msg("D1", "2.000000", "the root");
+    root.reply_count = 1;
+    root.files = Arc::from([file("R")]);
+    let mut reply = domain::test_support::msg("D1", "3.000000", "");
+    reply.thread_root = Some(root.id.ts.clone());
+    reply.files = Arc::from([file("Z")]);
+    e.providers[0].add_message(root);
+    e.providers[0].add_message(reply);
+
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    session.update(cxv, |s, cx| s.open(cid("D1"), cx));
+    settle(cxv);
+
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("2.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
+    settle(cxv);
+
+    let mut pcx = gpui::VisualTestContext::from_window(pop.into(), cxv);
+    pcx.run_until_parked();
+    pcx.update(|window, cx| window.draw(cx).clear(cx));
+    for sel in ["file-card-R", "file-card-Z", "file-download-Z"] {
+        assert!(pcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+}
+
 #[gpui::test]
 fn a_thread_window_menu_row_holds_the_themes_text(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

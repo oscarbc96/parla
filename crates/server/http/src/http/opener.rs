@@ -59,6 +59,36 @@ pub async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) ->
     next.run(Request::from_parts(parts, body)).await
 }
 
+/// The middleware of the token and revocation endpoints: a request that
+/// another site's page made is refused before anything is counted against the
+/// visitor's address.
+pub async fn token_layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let (parts, body) = req.into_parts();
+    if let Ok(org) = super::resolve_org(&st, &parts)
+        && sent_by_another_site(&parts.headers, &st.public_url(&org.org_id))
+    {
+        return super::auth::oauth_error(
+            403,
+            "invalid_request",
+            "This request came from another site.",
+        );
+    }
+    next.run(Request::from_parts(parts, body)).await
+}
+
+/// Whether a page of another site made this request. Browsers say so in
+/// `Sec-Fetch-Site`, or else in the `Origin` of every post. Native apps and
+/// command line clients send neither header and are never refused.
+fn sent_by_another_site(h: &HeaderMap, public: &str) -> bool {
+    match h.get("sec-fetch-site").map(|v| v.as_bytes()) {
+        Some(b"cross-site" | b"same-site") => true,
+        Some(_) => false,
+        None => h.get("origin").is_some_and(|o| {
+            crate::features::origin_of(public).is_none_or(|p| o.as_bytes() != p.as_bytes())
+        }),
+    }
+}
+
 /// Whether a request to an account page is refused; `public` is the
 /// organisation's public URL (its origin and path prefix).
 fn refused(method: &Method, h: &HeaderMap, public: Option<&str>) -> bool {
@@ -148,6 +178,22 @@ mod tests {
         other.push(("referer", "https://elsewhere.example/parla/oauth/authorize"));
         assert!(refused(&Method::GET, &h(&other), PUBLIC));
         assert!(refused(&Method::GET, &h(&base), PUBLIC));
+    }
+
+    #[test]
+    fn a_token_request_is_refused_only_from_another_site() {
+        let other = |pairs: &[(&str, &str)]| sent_by_another_site(&h(pairs), PUBLIC.unwrap());
+        let own = ("origin", "https://chat.example.org");
+        let elsewhere = ("origin", "https://elsewhere.example");
+        assert!(!other(&[]), "native apps and command line clients");
+        assert!(!other(&[own]));
+        assert!(!other(&[own, ("sec-fetch-site", "same-origin")]));
+        assert!(other(&[elsewhere]));
+        assert!(other(&[("origin", "null")]));
+        assert!(other(&[elsewhere, ("sec-fetch-site", "cross-site")]));
+        assert!(other(&[("sec-fetch-site", "cross-site")]));
+        assert!(other(&[("sec-fetch-site", "same-site")]));
+        assert!(other(&[("origin", "https://chat.example.org.evil")]));
     }
 
     #[test]

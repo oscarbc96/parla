@@ -118,7 +118,9 @@ impl MediaSink for Reports {
             let st = self.0.upgrade()?;
             let ctx = st.org_by_id(org)?;
             let (call, u) = (room.to_owned(), user.to_owned());
-            // A read that fails gives no rights: the ticket is refused.
+            // A read that fails gives no rights: the ticket is refused, the
+            // session cut. A guest policy that cannot be read only refuses
+            // the screen.
             let read = move |s: &(dyn Storage + 'static)| -> Result<Option<MediaRights>> {
                 let s = sql(s);
                 if !s.is_call_participant(&u, &call)? {
@@ -127,7 +129,8 @@ impl MediaSink for Reports {
                 let Some((role, ws)) = s.call_webinar_role(&call, &u)? else {
                     return Ok(Some(held));
                 };
-                let screen = !u.starts_with("guest:") || s.call_guest_policy(&ws)?.screen;
+                let screen =
+                    !u.starts_with("guest:") || s.call_guest_policy(&ws).is_ok_and(|p| p.screen);
                 Ok(Some(crate::http::webinars::rights(&role, screen)))
             };
             blocking(&ctx.storage, read).await.unwrap_or_default()

@@ -231,7 +231,15 @@ s'emmagatzema cap mitjà.
   conversa, el final de la trucada, la desactivació del compte i el final de la
   sessió o del testimoni amb què es van obrir els mitjans tanquen les sessions
   de mitjans de seguida, amb `4023` (marxat, tret o acabat) o `4003` (compte o
-  sessió acabats). El repetidor no aplica l'indicador `muted`: el silenci és una
+  sessió acabats). El servidor també torna a comprovar l'accés de cada connexió
+  de mitjans oberta, normalment en un termini de 60 segons, i la tanca amb
+  `4003` quan la sessió, el compte o la pertinença s'han acabat, de manera que
+  una revocació feta en un altre lloc també acaba els mitjans d'un dispositiu
+  sense sòcol d'esdeveniments. Mentre la comprovació no es pugui respondre (una
+  fallada d'emmagatzematge), la trucada continua; la connexió es tanca en uns 20
+  segons després. Un testimoni d'accés que només ha caducat no acaba una
+  trucada. Els convidats d'un enllaç no entren en aquesta comprovació. El
+  repetidor no aplica l'indicador `muted`: el silenci és una
   petició que els clients respecten.
 - **Les reaccions es queden al sòcol d'esdeveniments.** El format de fil de
   `videocall-types` 9.0.0 no té cap paquet de reacció ni d'emoji (els tipus de

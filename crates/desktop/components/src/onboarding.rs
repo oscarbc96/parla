@@ -290,11 +290,19 @@ impl Onboarding {
     }
 
     /// One screen back: the sign-in's first screen to the picker, the picker
-    /// to Welcome, Welcome out of the flow. A running sign-in and the first sync have no way back.
+    /// to Welcome, Welcome out of the flow, and the step that names another host
+    /// to its form. A running sign-in and the first sync have no way back.
     pub fn back(&mut self, cx: &mut Context<Self>) {
         match self.step {
             OnboardingStep::Welcome => return cx.emit(OnboardingEvent::Dismissed),
             OnboardingStep::Provider => self.step = OnboardingStep::Welcome,
+            OnboardingStep::SignIn
+                if self
+                    .sign_in
+                    .update(cx, |screen, cx| screen.back_to_form(cx)) =>
+            {
+                return cx.notify();
+            }
             OnboardingStep::SignIn if matches!(self.sign_in.read(cx).step(), Step::Options) => {
                 self.step = OnboardingStep::Provider
             }

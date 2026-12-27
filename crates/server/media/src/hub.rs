@@ -194,11 +194,22 @@ pub struct TicketData {
     pub expires_us: u64,
 }
 
+/// Watches whether the access behind one connection still stands: done, with
+/// the code to close it with, once that has ended. Nothing runs before the
+/// connection is served.
+pub type Access = BoxFuture<'static, u16>;
+
+/// A ticket nobody spent yet.
+struct Waiting {
+    data: TicketData,
+    access: Option<Access>,
+}
+
 type Digest32 = [u8; 32];
 
 #[derive(Default)]
 struct Tickets {
-    map: HashMap<Digest32, TicketData>,
+    map: HashMap<Digest32, Waiting>,
     by_expiry: BTreeSet<(u64, Digest32)>,
     /// Tickets waiting, per organisation (absent at zero).
     per_org: HashMap<String, usize>,
@@ -212,7 +223,7 @@ impl Tickets {
             }
             self.by_expiry.pop_first();
             if let Some(t) = self.map.remove(&d) {
-                self.release(&t.org);
+                self.release(&t.data.org);
             }
         }
     }
@@ -684,6 +695,30 @@ impl Relay {
         lock(&r).rights.get(user).copied()
     }
 
+    /// Brings the person's live sessions to the rights the signalling side
+    /// gives them now, and cuts them when it gives none. Every role change
+    /// calls this after its commit, and a session once it is open.
+    ///
+    /// Calls that overlap may write an older answer over a newer one, so a
+    /// call that wrote reads again, and ends only on an answer the sessions
+    /// already hold: the last to write is the one that checks it.
+    pub async fn settle_rights(&self, org: &str, room: &str, user: &str) {
+        while let Some(held) = self.live_rights(org, room, user) {
+            match self.current_rights(org, room, user, held).await {
+                None => {
+                    self.cut(org, room, user);
+                    break;
+                }
+                Some(now) if now == held => break,
+                Some(now) => {
+                    if !self.set_rights(org, room, user, now) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------ tickets
 
     /// Issues a ticket: opaque, random, single use, sixty seconds. One
@@ -709,13 +744,16 @@ impl Relay {
         t.per_org.insert(req.org.to_owned(), held + 1);
         t.map.insert(
             d,
-            TicketData {
-                org: req.org.to_owned(),
-                room: req.room.to_owned(),
-                user: req.user.to_owned(),
-                device: req.device.to_owned(),
-                rights: req.rights,
-                expires_us,
+            Waiting {
+                data: TicketData {
+                    org: req.org.to_owned(),
+                    room: req.room.to_owned(),
+                    user: req.user.to_owned(),
+                    device: req.device.to_owned(),
+                    rights: req.rights,
+                    expires_us,
+                },
+                access: None,
             },
         );
         t.by_expiry.insert((expires_us, d));
@@ -723,21 +761,36 @@ impl Relay {
         Ok((ticket, expires_us))
     }
 
+    /// The connection that spends `ticket` ends when `access` does. Without it
+    /// only a notice ends it (a guest from a link has no account to check).
+    pub fn watch(&self, ticket: &str, access: Access) {
+        if let Some(t) = lock(&self.tickets).map.get_mut(&digest(ticket)) {
+            t.access = Some(access);
+        }
+    }
+
     /// Spends a ticket. `None` when it is unknown, already spent or expired.
     pub fn redeem(&self, ticket: &str) -> Option<TicketData> {
+        self.redeem_watched(ticket).map(|(data, _)| data)
+    }
+
+    /// [`redeem`](Self::redeem), with what [`watch`](Self::watch) gave it.
+    pub(super) fn redeem_watched(&self, ticket: &str) -> Option<(TicketData, Option<Access>)> {
         let now = self.clock.now_us();
         let d = digest(ticket);
         let mut t = lock(&self.tickets);
         t.purge(now);
-        let data = t.map.remove(&d);
-        if let Some(x) = &data {
-            t.by_expiry.remove(&(x.expires_us, d));
-            t.release(&x.org);
+        let spent = t.map.remove(&d);
+        if let Some(x) = &spent {
+            t.by_expiry.remove(&(x.data.expires_us, d));
+            t.release(&x.data.org);
             bump(&self.counters.spent);
         } else {
             bump(&self.counters.refused);
         }
-        data.filter(|x| x.expires_us > now)
+        spent
+            .filter(|x| x.data.expires_us > now)
+            .map(|x| (x.data, x.access))
     }
 
     // ----------------------------------------------------------- sessions
@@ -1151,10 +1204,11 @@ impl Relay {
 
     // -------------------------------------------------- end of access
 
-    /// A role change in a webinar (P 9.5.5): the person's live sessions get
-    /// `rights` at once. Moving to the stage announces them to everyone;
-    /// moving to the audience frees their camera and screen slots and tells
-    /// everyone they left the stage. False when they have no session here.
+    /// The person's live sessions in a webinar (P 9.5.5) get `rights` at
+    /// once. A role change goes through [`settle_rights`](Self::settle_rights),
+    /// which keeps changes close together in order. Moving to the stage
+    /// announces them to everyone; moving to the audience frees their camera
+    /// and screen slots and tells everyone they left the stage. False when they have no session here.
     pub fn set_rights(&self, org: &str, room: &str, user: &str, rights: MediaRights) -> bool {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let Some(r) = read(&self.state).rooms.get(&key).cloned() else {

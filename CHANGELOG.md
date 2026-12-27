@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.0.33](https://github.com/oscarbc96/parla/compare/desktop-v0.0.32...desktop-v0.0.33) (2026-12-27)
+
+
+### Features
+
+* **calls:** choose your microphone, speaker and camera from the call buttons ([#979](https://github.com/oscarbc96/parla/issues/979)) ([cf2c556](https://github.com/oscarbc96/parla/commit/cf2c55636097b3bf21947c2bb1a7101cea383a34))
+* **calls:** see what you share in the call window, with thumbnails in the picker ([#1000](https://github.com/oscarbc96/parla/issues/1000)) ([29c981b](https://github.com/oscarbc96/parla/commit/29c981bd2960ec4f8a45ed9af668d2596c96007f))
+* **calls:** show the running call as a small pill at the top of the window ([#996](https://github.com/oscarbc96/parla/issues/996)) ([82ff658](https://github.com/oscarbc96/parla/commit/82ff65855da8c08cb8d4a2c93068b436cd8c6aa4))
+* **desktop:** show failed actions and updates as toasts ([#1004](https://github.com/oscarbc96/parla/issues/1004)) ([70a848a](https://github.com/oscarbc96/parla/commit/70a848af6eb3535fa2a31ee2466b99918e244e10))
+* **lists:** avatars, relative dates and channel in list windows; workspace names in the macOS Window menu ([#1060](https://github.com/oscarbc96/parla/issues/1060)) ([84dc999](https://github.com/oscarbc96/parla/commit/84dc999c569f3c47934e789bbd1fa8b5a88f3109))
+* **mobile:** use Parla theme files on iOS and Android ([#1070](https://github.com/oscarbc96/parla/issues/1070)) ([aa7bcb0](https://github.com/oscarbc96/parla/commit/aa7bcb0668c5a795a1ce933eb0d17d2b0d187dc3))
+* **onboarding:** show each service's logo in the provider picker ([#949](https://github.com/oscarbc96/parla/issues/949)) ([58c35b3](https://github.com/oscarbc96/parla/commit/58c35b3403c6b1e6772e42c3a3700aebd7c605d5))
+* **search:** show search filters as pills and pick dates on a calendar ([#1050](https://github.com/oscarbc96/parla/issues/1050)) ([36e44f6](https://github.com/oscarbc96/parla/commit/36e44f6dec52931a8ea5d9dbff5e774f06a210e6))
+* **themes:** theme files can set accent presets and avatar colours ([#1035](https://github.com/oscarbc96/parla/issues/1035)) ([45b1387](https://github.com/oscarbc96/parla/commit/45b13877dc77242558f696517653ed36163d1ded))
+* **themes:** theme files can set fonts, text sizes, weights and line heights ([#1032](https://github.com/oscarbc96/parla/issues/1032)) ([4b0b95c](https://github.com/oscarbc96/parla/commit/4b0b95c5b3c3336d92f3e19607674300b73ef00a))
+* **themes:** theme files can set more syntax classes and styles ([#1036](https://github.com/oscarbc96/parla/issues/1036)) ([88267db](https://github.com/oscarbc96/parla/commit/88267db49101191207c09cb57293948ff451bf23))
+* **web:** join a webinar as an attendee or a panelist ([#1080](https://github.com/oscarbc96/parla/issues/1080)) ([99ded1d](https://github.com/oscarbc96/parla/commit/99ded1d4fd7aefec8c02b34148821452b7297fbe))
+* **web:** offer a reload when a new version is deployed ([#1043](https://github.com/oscarbc96/parla/issues/1043)) ([7671786](https://github.com/oscarbc96/parla/commit/76717860a9bd80450f2c21b805805eb33d89f85e))
+
+
+### Fixes
+
+* **calls:** call audio no longer cuts out when the network loses a packet ([#978](https://github.com/oscarbc96/parla/issues/978)) ([53ddd7d](https://github.com/oscarbc96/parla/commit/53ddd7dfd7cf52d6e10da59c68ce6a0b08d0f7d5))
+* **calls:** hide Parla's windows in Windows screen and region shares ([#1052](https://github.com/oscarbc96/parla/issues/1052)) ([65e3ac7](https://github.com/oscarbc96/parla/commit/65e3ac73847cb6dece869f10c991cf183084f218))
+* **calls:** keep call audio playing when the computer is too busy for the microphone ([#1048](https://github.com/oscarbc96/parla/issues/1048)) ([3b20db9](https://github.com/oscarbc96/parla/commit/3b20db9ea3325802ec5d7442ba61e4248c5390c9))
+* **calls:** no false microphone alert or audio cut when the computer is busy ([#975](https://github.com/oscarbc96/parla/issues/975)) ([d08270a](https://github.com/oscarbc96/parla/commit/d08270aa918cbc0850b578d65b940e8f72b11400))
+* **calls:** play ringtones on the speaker chosen in Settings ([#1042](https://github.com/oscarbc96/parla/issues/1042)) ([68115ca](https://github.com/oscarbc96/parla/commit/68115caf59a693263106777e759a6f2eead1da1f))
+* **calls:** show a lost microphone or speaker in the call pill ([#1078](https://github.com/oscarbc96/parla/issues/1078)) ([e382717](https://github.com/oscarbc96/parla/commit/e38271717950fb9d705768b9f6e1c054a60d5a26))
+* **calls:** show a still shared region, and a second share after the first ([#977](https://github.com/oscarbc96/parla/issues/977)) ([06a0f5f](https://github.com/oscarbc96/parla/commit/06a0f5fe8d57146521abf62ffd693d4e56720b1a))
+* **calls:** show In call and Open on the card of the call you are in ([#999](https://github.com/oscarbc96/parla/issues/999)) ([454fe5b](https://github.com/oscarbc96/parla/commit/454fe5b19a4cf0a9ba6d36a6a8fbf785ac063975))
+* **components:** file previews fill the card width ([#1010](https://github.com/oscarbc96/parla/issues/1010)) ([a62b90e](https://github.com/oscarbc96/parla/commit/a62b90eff6479ba93d296e742385dd2ee13cdf24))
+* **components:** name the identity host at sign-in when it is not the address you typed ([#1058](https://github.com/oscarbc96/parla/issues/1058)) ([acde1fc](https://github.com/oscarbc96/parla/commit/acde1fc07a5e71f383d3661068169764f617891a))
+* **components:** round the message box's scrollbar thumb ([#1013](https://github.com/oscarbc96/parla/issues/1013)) ([a91aa99](https://github.com/oscarbc96/parla/commit/a91aa99fa024c8fd39769e7acbf4f9a48bef2e61))
+* **deps:** keep the Linux app on the desktop bus when a message has an unknown field ([#1099](https://github.com/oscarbc96/parla/issues/1099)) ([05283d9](https://github.com/oscarbc96/parla/commit/05283d953ecb4086ba523eb2144d70b8b51c7e47))
+* **desktop:** honest banner, Retry and names for a workspace that could not start ([#1037](https://github.com/oscarbc96/parla/issues/1037)) ([07e52bc](https://github.com/oscarbc96/parla/commit/07e52bc995c962e435bd16cd2432bdfe86adefa6))
+* **desktop:** keep file names and download buttons inside narrow cards ([#1090](https://github.com/oscarbc96/parla/issues/1090)) ([1f45309](https://github.com/oscarbc96/parla/commit/1f453092b591a734a5c2db6c14ae27e6fad165b7))
+* **desktop:** no blank space under file previews in a narrow column ([#1059](https://github.com/oscarbc96/parla/issues/1059)) ([6067e55](https://github.com/oscarbc96/parla/commit/6067e55c1d6e8c367eeec3205b8a76634c0f6001))
+* **desktop:** offer sign-in again for a workspace whose session expired at start ([#1007](https://github.com/oscarbc96/parla/issues/1007)) ([e7fdba4](https://github.com/oscarbc96/parla/commit/e7fdba467c4a9b9d723d4b0e5b5890bb3e227520))
+* **desktop:** remove dialogs list drafts, scheduled messages, workspaces and the AI index ([#1057](https://github.com/oscarbc96/parla/issues/1057)) ([b0bf014](https://github.com/oscarbc96/parla/commit/b0bf0148a7ca085e39345fb6a77a59a564a29d8e))
+* **desktop:** show your platform's keys in the message menu and search field ([#1012](https://github.com/oscarbc96/parla/issues/1012)) ([650bf93](https://github.com/oscarbc96/parla/commit/650bf93924b4281da456fd33666081df160c6723))
+* **domain:** keep the New divider in pop-out windows ([#1017](https://github.com/oscarbc96/parla/issues/1017)) ([553a671](https://github.com/oscarbc96/parla/commit/553a671bdd5242f35fb17fd16c67b6d7f30c8702))
+* **mcp:** mark required parla CLI arguments and shorten the agent skill ([#1018](https://github.com/oscarbc96/parla/issues/1018)) ([f356967](https://github.com/oscarbc96/parla/commit/f356967e6d3d47bec14165e6b559bcddb41fff93))
+* **mcp:** record refused connections in the audit log ([#1056](https://github.com/oscarbc96/parla/issues/1056)) ([3e0783d](https://github.com/oscarbc96/parla/commit/3e0783d73d125b89b123e93256bd408098e28604))
+* **parla:** keep the notification of a message that arrives while a workspace syncs ([#1082](https://github.com/oscarbc96/parla/issues/1082)) ([e9bdcee](https://github.com/oscarbc96/parla/commit/e9bdcee7df8b509d5611d5cfb5e3784d666de540))
+* **server:** remove two end-to-end tasks that could not run ([#1045](https://github.com/oscarbc96/parla/issues/1045)) ([ebe3c13](https://github.com/oscarbc96/parla/commit/ebe3c139b4dd7d95e24bda968a774aca9a7dee5a))
+* **settings:** play the test sound on the chosen speaker and fit narrow windows ([#1009](https://github.com/oscarbc96/parla/issues/1009)) ([7625412](https://github.com/oscarbc96/parla/commit/762541204554f94fe85fa7f658afcb68a626ac91))
+* **sidebar:** drop a removed channel that was open when Parla last quit ([#1061](https://github.com/oscarbc96/parla/issues/1061)) ([9c94186](https://github.com/oscarbc96/parla/commit/9c94186c0acbff9b8c2e71b021d96745861b3ea4))
+* **sign-in:** keep the sign-in web view inside its pane ([#998](https://github.com/oscarbc96/parla/issues/998)) ([7aeeba3](https://github.com/oscarbc96/parla/commit/7aeeba3aa47347073f9d967ba04affae9854cbc3))
+* **web:** make dead sidebar and message controls work or hide them ([#1079](https://github.com/oscarbc96/parla/issues/1079)) ([3f55daf](https://github.com/oscarbc96/parla/commit/3f55dafecffbd45e8ce5c638efc87b08b88dd116))
+
+
+### Performance
+
+* **calls:** draw call video on the GPU on macOS, for less CPU use ([#980](https://github.com/oscarbc96/parla/issues/980)) ([9e378e9](https://github.com/oscarbc96/parla/commit/9e378e92354d5c545aa824534b1d7f614f89552c))
+* **composer:** redraw a settled message box with less work ([#997](https://github.com/oscarbc96/parla/issues/997)) ([81d24ac](https://github.com/oscarbc96/parla/commit/81d24acda6136d14fa28128ed7d0ad91f6d032b5))
+
 ## [0.0.32](https://github.com/oscarbc96/parla/compare/desktop-v0.0.31...desktop-v0.0.32) (2026-12-25)
 
 
