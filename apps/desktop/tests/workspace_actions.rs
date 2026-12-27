@@ -375,3 +375,103 @@ async fn delete_all_cancel_keeps_everything(cx: &mut TestAppContext) {
     assert!(e.data.exists());
     assert_eq!(quits.get(), 0);
 }
+
+/// The shown `D1` of `w1` with its counts read, so the dialog states a number.
+fn shown_d1<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+) -> (gpui::Entity<RootView>, &'a mut gpui::VisualTestContext) {
+    let (view, cx) = view(cx, e);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(domain::test_support::cid("D1"), cx));
+    settle_visual_until(cx, {
+        let v = view.clone();
+        move |cx| {
+            session.read_with(cx, |s, _| s.unsent_counts().is_some())
+                && v.read_with(cx, |v, _| v.composer().is_some())
+        }
+    });
+    (view, cx)
+}
+
+type ComposerHandle = gpui::Entity<components::Composer<parla::session::WorkspaceSession>>;
+
+fn type_in(composer: &ComposerHandle, text: &str, cx: &mut gpui::VisualTestContext) {
+    composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+    cx.run_until_parked();
+}
+
+/// Opens the dialog, expects `count` in its drafts row, cancels and expects
+/// `composer` to still hold `text`.
+fn assert_counted(
+    view: &gpui::Entity<RootView>,
+    composer: &ComposerHandle,
+    count: &str,
+    text: &str,
+    cx: &mut gpui::VisualTestContext,
+) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r.contains(count)), "{rows:?}");
+    answer(cx, false);
+    assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), text);
+}
+
+fn main_composer(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> ComposerHandle {
+    view.read_with(cx, |v, _| v.composer().unwrap().clone())
+}
+
+#[gpui::test]
+async fn remove_counts_the_text_in_the_open_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "half a message", cx);
+    assert_counted(&view, &composer, "1 draft,", "half a message", cx);
+}
+
+#[gpui::test]
+async fn remove_counts_no_draft_for_an_empty_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    assert_counted(&view, &composer, "0 drafts", "", cx);
+}
+
+#[gpui::test]
+async fn remove_counts_the_text_in_a_thread_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let root = domain::MessageId {
+        conversation: domain::test_support::cid("D1"),
+        ts: domain::test_support::ts("1.000000"),
+    };
+    view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+    cx.run_until_parked();
+    let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+    let composer = panel.read_with(cx, |p, _| p.composer().clone());
+    type_in(&composer, "half a reply", cx);
+    assert_counted(&view, &composer, "1 draft,", "half a reply", cx);
+}
+
+/// The main window shows the same conversation with an empty composer, which
+/// must not delete what the pop-out holds.
+#[gpui::test]
+async fn remove_counts_the_text_in_a_popout_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let d1 = domain::test_support::cid("D1");
+    cx.update(|_, cx| parla::popout::open_conversation(key("w1"), d1.clone(), cx));
+    cx.run_until_parked();
+    let draft = domain::DraftKey {
+        conversation: d1,
+        thread: None,
+    };
+    let composer = cx
+        .update(|_, cx| parla::popout::composers_for(&key("w1"), &draft, cx))
+        .pop()
+        .expect("popout composer");
+    type_in(&composer, "typed in the pop-out", cx);
+    assert_counted(&view, &composer, "1 draft,", "typed in the pop-out", cx);
+}
