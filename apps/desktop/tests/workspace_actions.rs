@@ -458,6 +458,29 @@ async fn remove_counts_the_text_in_a_thread_composer(cx: &mut TestAppContext) {
     assert_counted(&view, &composer, "1 draft,", "half a reply", cx);
 }
 
+/// The draft waits while a message is edited: it is still a draft.
+#[gpui::test]
+async fn remove_counts_a_draft_waiting_behind_an_edit(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "half a message", cx);
+    composer.update(cx, |c, cx| {
+        c.handle_timeline_event(
+            &components::TimelineEvent::EditRequested {
+                id: domain::MessageId {
+                    conversation: domain::test_support::cid("D1"),
+                    ts: domain::test_support::ts("1.000000"),
+                },
+                text: "the message".into(),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_counted(&view, &composer, "1 draft,", "the message", cx);
+}
+
 /// The main window shows the same conversation with an empty composer, which
 /// must not delete what the pop-out holds.
 #[gpui::test]

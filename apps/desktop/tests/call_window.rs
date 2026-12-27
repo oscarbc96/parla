@@ -1595,6 +1595,106 @@ async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppCon
     );
 }
 
+/// What the session keeps for the call's thread.
+fn thread_draft(session: &Entity<WorkspaceSession>, cx: &mut TestAppContext) -> Option<String> {
+    let key = domain::DraftKey {
+        conversation: cid("C1"),
+        thread: Some(ts("1700000000.000100")),
+    };
+    session.read_with(cx, |s, _| s.draft(&key).map(|d| d.text.to_string()))
+}
+
+fn type_in_chat(text: &str, cx: &mut TestAppContext) {
+    let panel = cx.update(window_chat).expect("the chat is open");
+    let composer = panel.read_with(cx, |p, _| p.composer().clone());
+    composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+    cx.run_until_parked();
+}
+
+/// Joins the call with its thread and opens the window's chat panel.
+fn open_window_chat(r: &Rig, cx: &mut TestAppContext) {
+    r.provider
+        .add_message(msg("C1", "1700000000.000100", "Notes for the call"));
+    cx.run_until_parked();
+    join_with_thread(r, Some(ts("1700000000.000100")), cx);
+    r.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    click(window_context(cx), "call-bar-chat");
+}
+
+/// Text typed in the call's chat is a draft of the thread like any other.
+#[gpui::test]
+async fn hiding_the_chat_keeps_what_was_typed(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    open_window_chat(&r, cx);
+    type_in_chat("half a note", cx);
+    click(window_context(cx), "call-bar-chat");
+    assert_eq!(
+        thread_draft(&r.session, cx).as_deref(),
+        Some("half a note"),
+        "hiding the chat lost the text"
+    );
+    click(window_context(cx), "call-bar-chat");
+    let panel = cx.update(window_chat).expect("the chat is open");
+    let composer = panel.read_with(cx, |p, _| p.composer().clone());
+    assert_eq!(
+        composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+        "half a note"
+    );
+}
+
+#[gpui::test]
+async fn closing_the_call_window_keeps_what_was_typed_in_its_chat(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    open_window_chat(&r, cx);
+    type_in_chat("half a note", cx);
+    cx.update(|cx| {
+        let window = cx.global::<CallManagerHandle>().0.read(cx).video_window();
+        window
+            .expect("the call window is open")
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        thread_draft(&r.session, cx).as_deref(),
+        Some("half a note"),
+        "closing the call window lost the text"
+    );
+}
+
+/// The Remove dialog counts the text in the call window's chat.
+#[gpui::test]
+async fn remove_counts_the_text_in_the_calls_chat(cx: &mut TestAppContext) {
+    let app = boot(cx, native_caps());
+    app.provider
+        .add_message(msg("C1", "1700000000.000100", "Notes for the call"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(app.provider.clone()));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
+    session.update(vcx, |s, cx| s.open(cid("C1"), cx));
+    let thread = Some(ts("1700000000.000100"));
+    join_session(&app.provider, &session, &app.engine, thread, vcx);
+    vcx.update(|_, cx| CallManager::show_window(cx));
+    vcx.run_until_parked();
+    click(window_context(&mut vcx.cx.clone()), "call-bar-chat");
+    type_in_chat("half a note", vcx);
+    view.update_in(vcx, |v, window, cx| v.remove_workspace(window, cx));
+    vcx.run_until_parked();
+    let rows = view.read_with(vcx, |v, cx| {
+        v.app_confirm_dialog()
+            .expect("a confirmation is shown")
+            .read(cx)
+            .row_labels()
+    });
+    assert!(rows.iter().any(|r| r.contains("1 draft,")), "{rows:?}");
+}
+
 #[gpui::test]
 async fn chat_without_a_thread_opens_no_panel(cx: &mut TestAppContext) {
     let r = setup(cx);
