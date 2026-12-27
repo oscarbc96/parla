@@ -1,5 +1,5 @@
 //! A demo workspace for the debug apps' screenshots (`-ParlaStartRoute
-//! sidebar`). It is the domain's fake provider with synthetic people and
+//! sidebar` on iOS, the same extra on Android). It is the domain's fake provider with synthetic people and
 //! channels behind the real `Workspaces`, so opening, the first sync, the
 //! sidebar and selecting all run the code the apps ship. Compiled only with
 //! the `fixture` feature, which the release builds never enable.
@@ -166,8 +166,6 @@ fn c1_messages() -> Vec<Message> {
                     ]);
                 }
                 49 => {
-                    // Summary only: the replies are not in the fixture until
-                    // the phones open threads.
                     m.reply_count = 4;
                     m.reply_users = Arc::from([uid("P1"), uid("P2"), uid("U1")]);
                     m.latest_reply = Some(ts(&at(c1_secs(52) + 90)));
@@ -197,6 +195,26 @@ fn c1_messages() -> Vec<Message> {
             m
         })
         .collect()
+}
+
+/// The replies under C1's "roadmap thread" message: what its summary counts.
+fn c1_replies() -> Vec<Message> {
+    let root = c1_secs(49);
+    [
+        ("P1", 60, "I can draft the milestones."),
+        ("P2", 390, "Add the mobile themes too."),
+        ("U1", 690, "I will review it on Friday."),
+        ("P1", 990, "Thanks, the draft is in the doc."),
+    ]
+    .iter()
+    .map(|(author, after, text)| {
+        // The last one is the summary's `latest_reply`.
+        let mut m = msg("C1", &at(root + after), text);
+        m.author = Some(uid(author));
+        m.thread_root = Some(ts(&at(root)));
+        m
+    })
+    .collect()
 }
 
 /// D0 (Ada Lovelace): a short conversation, so its start is in reach.
@@ -275,12 +293,14 @@ fn heads_down(now: i64) -> Status {
 
 fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     let p = Arc::new(
-        FakeProvider::new("northwind", uid("U1")).with_capabilities(Capabilities {
-            threads: true,
-            status: true,
-            open_direct: true,
-            ..Capabilities::default()
-        }),
+        FakeProvider::new("northwind", uid("U1"))
+            .with_threaded_history()
+            .with_capabilities(Capabilities {
+                threads: true,
+                status: true,
+                open_direct: true,
+                ..Capabilities::default()
+            }),
     );
     p.set_workspace_name("Northwind");
     p.add_member(member("U1", "You"));
@@ -322,7 +342,11 @@ fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     });
     // C1 and D0 have history; the rest of the channels have none (C6 is the
     // empty conversation).
-    for m in c1_messages().into_iter().chain(d0_messages()) {
+    for m in c1_messages()
+        .into_iter()
+        .chain(c1_replies())
+        .chain(d0_messages())
+    {
         p.add_message(m);
     }
     p.add_conversation(channel("C2", "design", 2));

@@ -165,6 +165,15 @@ describe("hk globs", () => {
     expect(stepGlob("recon_check")).toContain("docs/providers/");
     expect(stepGlob("visual_baselines")).toContain("crates/desktop/ui_testing/baselines/**");
   });
+  test("the image steps see PNGs", () => {
+    // hk drops binary files unless a step allows them, so without this a change
+    // that only touches PNGs skips the size and freshness checks.
+    for (const name of ["site_shots", "visual_baselines"]) {
+      const from = hk.indexOf(`["${name}"]`);
+      const step = hk.slice(from, hk.indexOf("\n  }", from));
+      expect(step, name).toContain("allow_binary = true");
+    }
+  });
   test("pre-push goes through the change mapping, not a blanket test run", () => {
     const pre = hk.slice(hk.indexOf('["pre-push"]'), hk.indexOf('["check"]'));
     expect(pre).toContain("bun scripts/changes.ts --base origin/main --head {sha} --run");
@@ -1003,6 +1012,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const web = read("third_party/gpui/gpui-fast-web/Cargo.toml").match(/dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
     expect(web).toBe(vendored);
   });
+  test("renovate looks up gradle dependencies in Google's repository and its Maven Central mirror only", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const rule = rules.find((r) => r.matchDatasources?.includes("maven"));
+    // Maven Central rate limits the hosted runner, and the Gradle plugin portal redirects to it.
+    expect(rule?.registryUrls).toEqual([
+      "https://dl.google.com/android/maven2/",
+      "https://maven-central.storage-download.googleapis.com/maven2",
+    ]);
+    expect(rule?.description).toBeTruthy();
+  });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");
@@ -1098,15 +1117,18 @@ describe("pipeline cost invariants", () => {
     expect(wfs("mobile-bindings.yml").on.pull_request.paths).toContain("Cargo.lock");
   });
 
-  test("the setup action can cache the server workspace by its own lock, and only server.yml asks", () => {
+  test("the setup action can cache the server workspace by its own lock, and only server.yml writes it", () => {
     const setup = wfs("../actions/setup/action.yml");
     expect(setup.inputs["rust-cache-server"].default).toBe("false");
     const step = setup.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
     expect(step.if).toBe("inputs.rust == 'true' && inputs.rust-cache-server == 'true'");
     expect(step.with.workspaces).toBe("apps/server -> target");
     expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
-    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
-    expect(asking).toEqual(["server.yml"]);
+    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server")).sort();
+    expect(asking).toEqual(["server-perf.yml", "server.yml"]);
+    // The weekly speed test restores main's entry and saves nothing: no extra quota.
+    const perf = wfs("server-perf.yml").jobs.perf.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(perf.with["rust-cache-save"]).toBe("false");
   });
 
   test("the browser app's release build lives in web-dist.yml, called by both release workflows", () => {

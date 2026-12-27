@@ -468,7 +468,7 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(TimelineAnchor.shifted(from: "m/2", in: ["m/9"]), false)
     }
 
-    func testAFailureAfterReadyRemovesTheSessionsConversationsFromTheStack() async throws {
+    func testRemovingASessionsConversationsKeepsTheSession() async throws {
         let a = await sessionModel()
         let one = try XCTUnwrap(a.conversation(id: "C1", title: "one"))
         let path: [Route] = [.session(a), .conversation(a, one)]

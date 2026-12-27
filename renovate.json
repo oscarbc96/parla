@@ -85,6 +85,14 @@
       "groupName": "mise tools minor and patch"
     },
     {
+      "description": "Maven Central answers 429 to the hosted Renovate runner, and one failed lookup skips the grouped branches: look up in Google's mirror of it. The Gradle plugin portal is left out because it redirects to Maven Central; a plugin published only there needs its own rule. Only Renovate's lookups change, not the Gradle build.",
+      "matchDatasources": ["maven"],
+      "registryUrls": [
+        "https://dl.google.com/android/maven2/",
+        "https://maven-central.storage-download.googleapis.com/maven2"
+      ]
+    },
+    {
       "description": "call_crypto keeps getrandom 0.2 under the getrandom_02 alias (its `js` feature); Renovate would otherwise bump the alias to 0.4, which has no such feature.",
       "matchPackageNames": ["getrandom"],
       "matchCurrentVersion": "<0.3",

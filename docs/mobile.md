@@ -195,9 +195,19 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   stack holds it as `Route.conversation`. Popping the screen calls
   `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
   still the current one (a conversation opened meanwhile keeps the focus). Ending
-  the session ends it too, and a session failure after the sidebar was shown pops
-  the conversation (`SessionModel.dismissConversation`, as on Android) so the
-  sidebar shows its banner.
+  the session ends it too. A session failure after the sidebar was shown keeps
+  the conversation, thread or profile open over what it has loaded: `SessionBanner`
+  draws the failure banner (Retry now, or Sign in again) on top of it and the
+  conversation's subtitle says it shows cached messages. Android still pops it,
+  until it has a persistent store. A lost connection alone shows no banner.
+  While the sign-in is expired `send` is `Rejected` and keeps the draft; when an
+  expired session closes (`end`, or `open` of the same workspace) its unsent
+  outbox messages leave the outbox and become drafts, older first, ahead of a
+  newer draft. Nothing is resent, and "also send to the conversation" is not
+  kept. Drafts also belong to the signed-in user (`Composer::claim`, after the
+  bootstrap): until the session knows who that is, no stored draft is read or written, and
+  another user of the workspace signing in drops them. All of it is in the
+  bridge, so Android shares it.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then
   `focus(conversation, at_bottom)`, then pulls, but only once the session called
   `on_ready` (`open` is ignored before it): a model made earlier waits for
@@ -1213,7 +1223,8 @@ encrypted store and the sidebar snapshot come later.
   under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
   bindings are generated from the same library the app links, so a library
   without the feature has no such function and nothing refers to it. Android
-  can enable the feature the same way for its debug build.
+  does the same: `mise run mobile:android` enables it for every profile but
+  `mobile-release`, and only `src/debug` calls it (`demoWorkspaces`).
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop, except that the phone has no store step and words its own `body`:
@@ -1265,6 +1276,9 @@ mise run mobile:android-release  # release APK and AAB (signed with keystore env
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
 
+`mobile:ios-screenshots` and `mobile:android-screenshots` fill
+`target/mobile/shots/<platform>/` (see Screenshots below).
+
 `mobile:check` is the quick loop while adding API. It is the only task the
 `bindings` CI job runs, and it fails before a slow runner starts if the bridge
 or either generator regresses.
@@ -1290,6 +1304,34 @@ The app workflows are path-scoped and independent:
 Every tool comes from mise (Java, Gradle, XcodeGen, the Android command-line
 tools and Rust); no `actions/setup-*` is involved. A change to `apps/ios` never
 builds Android, and vice versa.
+
+## Screenshots
+
+`.github/workflows/mobile-screenshots.yml` renders the main screens of both apps,
+in light and dark, from the demo workspace (the domain's fake provider; no
+account, no secret). It runs only when started by hand:
+
+```sh
+gh workflow run mobile-screenshots.yml --ref <branch>                 # both apps
+gh workflow run mobile-screenshots.yml --ref <branch> -f platform=android
+gh run download <run-id> -D target/mobile/shots                       # the artifacts
+```
+
+`--ref` is the branch to render; it needs the workflow and its tasks, so merge
+`main` into an older branch first. For before and after pictures, run it on
+`main` and on the branch.
+
+The artifacts are `mobile-screenshots-ios` and `mobile-screenshots-android`,
+kept 7 days, one `<screen>-<light|dark>.png` each: `welcome`, `service`,
+`signin` (the Parla server form), `sidebar`, `channel`, `thread`, `profile`,
+`appearance` and, on iOS only, `picker`. The tasks are
+`mise run mobile:ios-screenshots` (simulator) and
+`mise run mobile:android-screenshots` (emulator, Linux with KVM).
+
+Both reach a screen with a debug-only start route: `-ParlaStartRoute <route>`
+on iOS (`StartRoute.swift`), `--es ParlaStartRoute <route>` on Android
+(`StartRoute.kt`, read only by the debug source set). The Android debug core has
+the `fixture` feature, like the iOS one; the store builds have neither.
 
 ## Releases
 

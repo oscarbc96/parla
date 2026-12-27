@@ -37,15 +37,23 @@ test -d "$toolchain" || {
   exit 1
 }
 
+# The demo workspace (`ParlaCore.fixtureWorkspaces`) is for debug screenshots:
+# every profile has it but the Play build's (the debug and release source sets
+# match). Bindings and libraries come from the same feature set.
+case "$profile" in
+  mobile-release) features="" ;;
+  *) features="fixture" ;;
+esac
+
 # Bindings come from a host build, exactly as on iOS.
-cargo build -p ffi --lib --profile "$dir"
+cargo build -p ffi --lib --profile "$dir" ${features:+--features "$features"}
 case "$(uname -s)" in
   Darwin) ext=dylib ;;
   *) ext=so ;;
 esac
 rm -rf apps/android/app/src/main/java/com/justparla/parla/core
 mkdir -p apps/android/app/src/main/java
-cargo run -q -p ffi --features cli --bin uniffi-bindgen -- \
+cargo run -q -p ffi --features "cli${features:+,$features}" --bin uniffi-bindgen -- \
   generate --library "$cargo_out/$dir/libparla_ffi.$ext" --language kotlin \
   --out-dir apps/android/app/src/main/java
 
@@ -68,7 +76,7 @@ do
     "CC_$rust=$toolchain/$clang" \
     "AR_$rust=$toolchain/llvm-ar" \
     "RANLIB_$rust=$toolchain/llvm-ar" \
-    cargo build -p ffi --lib --profile "$dir" --target "$rust"
+    cargo build -p ffi --lib --profile "$dir" ${features:+--features "$features"} --target "$rust"
   mkdir -p "$jni/$abi"
   cp "$cargo_out/$rust/$dir/libparla_ffi.so" "$jni/$abi/libparla_ffi.so"
 done

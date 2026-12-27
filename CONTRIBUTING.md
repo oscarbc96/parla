@@ -158,6 +158,11 @@ the synthetic fixture and saves a PNG of its window under `target/shots/`
 instead. Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
+Mobile screenshots come from CI, on demand:
+`gh workflow run mobile-screenshots.yml --ref <branch>` renders both apps'
+main screens, light and dark, from the demo workspace, as artifacts
+([docs/mobile.md](docs/mobile.md#screenshots)).
+
 ## Vendored GPUI Fast
 
 `gpui-fast`, `gpui-fast-web` and `gpui-fast-macos` live in `third_party/gpui`, unpacked from their

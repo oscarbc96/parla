@@ -103,6 +103,8 @@ internal fun HomeScreen(
     onSignInAgain: (WorkspaceEntry) -> Unit,
     onRetryList: () -> Unit,
     appearance: AppearanceModel? = null,
+    /** Opens on the Appearance screen (the `appearance` screenshot route). */
+    startsOnAppearance: Boolean = false,
 ) {
     val colors = ParlaThemeTokens.colors
     val current = coordinator.current
@@ -139,7 +141,7 @@ internal fun HomeScreen(
         }
         return
     }
-    var choosingTheme by rememberSaveable { mutableStateOf(false) }
+    var choosingTheme by rememberSaveable { mutableStateOf(startsOnAppearance) }
     if (appearance != null && choosingTheme) {
         AppearanceScreen(strings, appearance) { choosingTheme = false }
         return
