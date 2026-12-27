@@ -729,3 +729,75 @@ async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(cx: &m
     r.provider.release();
     settle_until(cx, |cx| c2_partial(cx, &r) == Some(false));
 }
+
+/// C1 read up to 1 with 61 messages, of which the store holds 1, 2, 60 and 61
+/// and the gap between 2 and 60. Marked unread, so nothing marks it read.
+fn unread_over_a_stored_gap(cx: &mut TestAppContext) -> Rig {
+    let r = rig(cx);
+    for n in 2..=61 {
+        r.provider.add_message(msg("C1", &t(n), "missed"));
+    }
+    for op in [
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: [2, 60, 61].map(|n| msg("C1", &t(n), "missed")).into(),
+        },
+        PersistOp::AddGap(Gap {
+            conversation: cid("C1"),
+            after: ts(&t(2)),
+            before: ts(&t(60)),
+        }),
+    ] {
+        block(r.store.apply(&ws(), op)).unwrap();
+    }
+    r.session.update(cx, |s, cx| {
+        s.focus(cid("C1"), false, false, cx);
+        // The first call makes 61 the latest, the second moves the marker to 1.
+        for n in [61, 2] {
+            s.mark_unread(domain::test_support::mid("C1", &t(n)), cx);
+        }
+    });
+    settle(cx);
+    r
+}
+
+/// Lets the held newest page (12..=61, more before) land on the stored rows
+/// and returns the unread count of C1 and whether it is partial.
+fn count_after_the_newest_page(cx: &mut TestAppContext, r: &Rig) -> Option<(u32, bool)> {
+    settle_until(cx, |cx| window_newest(cx, r) == Some(ts(&t(61))));
+    r.provider.release();
+    settle_until(cx, |cx| {
+        r.session.read_with(cx, |s, _| {
+            s.state().windows[&cid("C1")]
+                .messages()
+                .iter()
+                .any(|m| m.id.ts == ts(&t(30)))
+        })
+    });
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C1")).map(|h| (h.count, h.partial))
+    })
+}
+
+/// The stored rows below a recorded gap do not lead up to the newest ones:
+/// painted together, the count would leave out what the gap hides.
+#[gpui::test]
+async fn jump_to_latest_over_a_stored_gap_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = unread_over_a_stored_gap(cx);
+    r.provider.hold(Op::History);
+    r.session
+        .update(cx, |s, cx| s.jump_to_latest(cid("C1"), cx));
+    assert_eq!(count_after_the_newest_page(cx, &r), Some((50, true)));
+}
+
+/// Leaving lean mode paints the open conversation from the store the same way.
+#[gpui::test]
+async fn leaving_lean_mode_over_a_stored_gap_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = unread_over_a_stored_gap(cx);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    assert_eq!(window_newest(cx, &r), None, "lean holds no messages");
+    r.provider.hold(Op::History);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    assert_eq!(count_after_the_newest_page(cx, &r), Some((50, true)));
+}
