@@ -186,17 +186,17 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads the saved workspaces and opens Home on one, or lands on Welcome ([onEmpty] when none are saved). */
-    fun resolveRoute(onEmpty: () -> Unit = {}) {
-        home.launch {
+    fun resolveRoute(preferred: String? = null, onEmpty: () -> Unit = {}) {
+        home.launch(preferred) {
             route = it
             if (it is Launch.Welcome) onEmpty()
         }
     }
 
     /** The first sync is over: Home (already showing, loading) opens on the workspaces now saved. */
-    fun enterHome(onEmpty: () -> Unit) {
+    fun enterHome(preferred: String?, onEmpty: () -> Unit) {
         leaveFirstSync()
-        resolveRoute(onEmpty)
+        resolveRoute(preferred, onEmpty)
     }
 
     /** An expired workspace signs in again: end Home's session and wait for the sign-in. */
@@ -558,15 +558,15 @@ private fun FirstSyncRoute(
     onNoWorkspaces: () -> Unit,
     onSignInAgain: () -> Unit,
 ) {
-    val openHome = {
+    val openHome = { preferred: String? ->
         onHome()
-        model.enterHome(onNoWorkspaces)
+        model.enterHome(preferred, onNoWorkspaces)
     }
     val current = list.current
     if (current == null || list.finished) {
         // Nothing left to set up and at least one is ready: Home opens its own session.
         // Home shows (loading) first; the queue is dropped after, so no other screen flashes.
-        LaunchedEffect(Unit) { openHome() }
+        LaunchedEffect(Unit) { openHome(null) }
         return
     }
     val controller = remember(current) { model.firstSyncController(current) }
@@ -596,7 +596,7 @@ private fun FirstSyncRoute(
         state = state,
         list = list,
         onRetry = controller::retry,
-        onOpen = openHome,
+        onOpen = { openHome(current) },
         onSignInAgain = {
             model.signInAgain()
             onSignInAgain()
