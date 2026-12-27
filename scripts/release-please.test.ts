@@ -97,13 +97,13 @@ describe("release-please config", () => {
   });
 });
 
-const VENDORED = new Set(["gpui-fast", "gpui-fast-web", "gpui-fast-macos", "notify"]);
+const VENDORED = new Set(["gpui-fast", "gpui-fast-web", "gpui-fast-macos", "gpui-base", "notify"]);
 
 describe("versions", () => {
   test("manifest version equals the workspace version and every Cargo.lock workspace member", () => {
     const v = cargo.workspace.package.version;
     expect(manifest["."]).toBe(v);
-    // The vendored crates (third_party/gpui, third_party/notify) are sourceless but keep upstream versions.
+    // The vendored crates (third_party/gpui, third_party/gpui-base, third_party/notify) are sourceless but keep upstream versions.
     const members = lock.package.filter((p: any) => !p.source && !VENDORED.has(p.name));
     expect(members.length).toBeGreaterThan(0);
     // Crates shared with other workspaces are unversioned (0.0.0); the rest follow the workspace.
@@ -138,7 +138,7 @@ describe("versions", () => {
       type: "toml",
       path: "Cargo.lock",
       jsonpath:
-        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos' && @.name.value != 'notify')].version",
+        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web' && @.name.value != 'gpui-fast-macos' && @.name.value != 'gpui-base' && @.name.value != 'notify')].version",
     });
   });
   test("a lock entry that matches by missing source names every vendored crate in that lock", () => {
