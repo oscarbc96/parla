@@ -18,10 +18,11 @@ features.** Today:
 - **No store listing.** Neither app is on the App Store or Google Play. Stable releases reach TestFlight
   or a Google Play track only when a maintainer dispatches the release workflow with the store option, and the stores still need their
   listings before anyone can install from them.
-- **No betas yet.** A merge to `main` that changes what an app is built from
-  starts an automatic beta: iOS to TestFlight, Android to a Google Play testing
-  track plus a GitHub prerelease with a signed APK. The store and signing
-  secrets are not set up, so both are skipped and nothing is published.
+- **No betas yet.** Automatic mobile betas are off until the store accounts
+  exist, so merges build none and nothing is published. When a maintainer turns
+  them on, a merge to `main` that changes what an app is built from starts one:
+  iOS to TestFlight, Android to a Google Play testing track plus a GitHub
+  prerelease with a signed APK.
 - **Build from source.** The way to run either app today is to build it from the
   repository.
 - **What works:** you can sign in and add workspaces, see the sidebar, read
