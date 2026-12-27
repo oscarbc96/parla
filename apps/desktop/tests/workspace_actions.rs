@@ -478,3 +478,100 @@ async fn remove_counts_the_text_in_a_popout_composer(cx: &mut TestAppContext) {
     type_in(&composer, "typed in the pop-out", cx);
     assert_counted(&view, &composer, "1 draft,", "typed in the pop-out", cx);
 }
+
+fn d1_draft(thread: bool) -> domain::DraftKey {
+    domain::DraftKey {
+        conversation: domain::test_support::cid("D1"),
+        thread: thread.then(|| domain::test_support::ts("1.000000")),
+    }
+}
+
+fn stored(view: &gpui::Entity<RootView>, thread: bool, cx: &mut gpui::VisualTestContext) -> String {
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.read_with(cx, |s, _| {
+        s.draft(&d1_draft(thread))
+            .map(|d| d.text.to_string())
+            .unwrap_or_default()
+    })
+}
+
+/// Types in the pop-out of `D1`, or of its thread, and closes it: the draft is
+/// stored while the main window's composer for it stays empty.
+fn leave_a_popout_draft(thread: bool, text: &str, cx: &mut gpui::VisualTestContext) {
+    cx.update(|_, cx| {
+        let d1 = domain::test_support::cid("D1");
+        if thread {
+            let root = domain::test_support::ts("1.000000");
+            parla::popout::open_thread(key("w1"), d1, root, cx);
+        } else {
+            parla::popout::open_conversation(key("w1"), d1, cx);
+        }
+    });
+    cx.run_until_parked();
+    let composer = cx
+        .update(|_, cx| parla::popout::composers_for(&key("w1"), &d1_draft(thread), cx))
+        .pop()
+        .expect("popout composer");
+    type_in(&composer, text, cx);
+    cx.update(|_, cx| {
+        for window in cx.windows() {
+            if let Some(popout) = window.downcast::<parla::popout::PopoutView>() {
+                popout
+                    .update(cx, |_, window, _| window.remove_window())
+                    .unwrap();
+            }
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// Opening the dialog and cancelling it must change no draft.
+fn assert_counted_and_kept(
+    view: &gpui::Entity<RootView>,
+    thread: bool,
+    text: &str,
+    cx: &mut gpui::VisualTestContext,
+) {
+    view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
+    cx.run_until_parked();
+    let rows = rows(view, cx);
+    assert!(rows.iter().any(|r| r.contains("1 draft,")), "{rows:?}");
+    answer(cx, false);
+    assert_eq!(stored(view, thread, cx), text);
+}
+
+#[gpui::test]
+async fn remove_keeps_the_draft_a_closed_popout_left(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    leave_a_popout_draft(false, "left by the pop-out", cx);
+    assert_eq!(stored(&view, false, cx), "left by the pop-out");
+    assert_counted_and_kept(&view, false, "left by the pop-out", cx);
+}
+
+#[gpui::test]
+async fn remove_keeps_the_draft_a_closed_thread_popout_left(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let root = domain::MessageId {
+        conversation: domain::test_support::cid("D1"),
+        ts: domain::test_support::ts("1.000000"),
+    };
+    view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+    cx.run_until_parked();
+    leave_a_popout_draft(true, "left by the thread pop-out", cx);
+    assert_eq!(stored(&view, true, cx), "left by the thread pop-out");
+    assert_counted_and_kept(&view, true, "left by the thread pop-out", cx);
+}
+
+#[gpui::test]
+async fn remove_keeps_a_stored_draft_newer_than_the_composer(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = shown_d1(cx, &e);
+    let composer = main_composer(&view, cx);
+    type_in(&composer, "older", cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.set_draft(d1_draft(false), "newer", cx));
+    cx.run_until_parked();
+    assert_counted_and_kept(&view, false, "newer", cx);
+}
