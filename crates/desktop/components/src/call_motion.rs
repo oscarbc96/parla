@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
+    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div,
 };
 use themes::metrics::{self, DURATION_BASE, DURATION_FAST};
 
