@@ -166,8 +166,6 @@ fn c1_messages() -> Vec<Message> {
                     ]);
                 }
                 49 => {
-                    // Summary only: the replies are not in the fixture until
-                    // the phones open threads.
                     m.reply_count = 4;
                     m.reply_users = Arc::from([uid("P1"), uid("P2"), uid("U1")]);
                     m.latest_reply = Some(ts(&at(c1_secs(52) + 90)));
@@ -197,6 +195,26 @@ fn c1_messages() -> Vec<Message> {
             m
         })
         .collect()
+}
+
+/// The replies under C1's "roadmap thread" message: what its summary counts.
+fn c1_replies() -> Vec<Message> {
+    let root = c1_secs(49);
+    [
+        ("P1", 60, "I can draft the milestones."),
+        ("P2", 390, "Add the mobile themes too."),
+        ("U1", 690, "I will review it on Friday."),
+        ("P1", 990, "Thanks, the draft is in the doc."),
+    ]
+    .iter()
+    .map(|(author, after, text)| {
+        // The last one is the summary's `latest_reply`.
+        let mut m = msg("C1", &at(root + after), text);
+        m.author = Some(uid(author));
+        m.thread_root = Some(ts(&at(root)));
+        m
+    })
+    .collect()
 }
 
 /// D0 (Ada Lovelace): a short conversation, so its start is in reach.
@@ -322,7 +340,11 @@ fn demo(now: i64) -> (Arc<FakeProvider>, Vec<ProviderEvent>) {
     });
     // C1 and D0 have history; the rest of the channels have none (C6 is the
     // empty conversation).
-    for m in c1_messages().into_iter().chain(d0_messages()) {
+    for m in c1_messages()
+        .into_iter()
+        .chain(c1_replies())
+        .chain(d0_messages())
+    {
         p.add_message(m);
     }
     p.add_conversation(channel("C2", "design", 2));
