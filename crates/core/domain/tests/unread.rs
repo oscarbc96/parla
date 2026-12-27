@@ -1500,3 +1500,86 @@ fn the_newest_held_posts_are_the_ones_counted() {
     boot(&mut s, vec![answer]);
     assert_eq!(s.conversations[&cid("c1")].mentions, 5);
 }
+
+/// [`painted`] with the window of `c1` restored from the cache too.
+fn painted_with_window(c: domain::Conversation) -> WorkspaceState {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![c],
+            members: vec![],
+            conversation: Some(cid("c1")),
+            messages: vec![msg("c1", "5.000000", "old")],
+        },
+    );
+    s
+}
+
+/// Posts at 8 and 9 held, a marker at 8, then the older bootstrap: only the
+/// post at 9 counts, with the window held.
+fn partial_marker_with_window(c: domain::Conversation, m: Mention) {
+    let mut s = painted_with_window(c.clone());
+    for at in ["8.000000", "9.000000"] {
+        let mut post_ = msg("c1", at, "a");
+        if c.kind == ConversationKind::Channel {
+            post_.mentions = Arc::from([m.clone()]);
+        }
+        post(&mut s, post_);
+    }
+    read_marker(&mut s, "8.000000");
+    let fx = boot(&mut s, vec![c]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(c.unread);
+        assert_eq!(c.mentions, 1);
+        assert_eq!(c.last_read, Some(ts("8.000000")));
+    }
+}
+
+#[test]
+fn a_partial_marker_counts_a_held_mention_once_with_a_window() {
+    partial_marker_with_window(read_to_five(), Mention::User(uid("me")));
+}
+
+#[test]
+fn a_partial_marker_counts_a_held_direct_message_once_with_a_window() {
+    let mut d = read_to_five();
+    d.kind = ConversationKind::Direct;
+    partial_marker_with_window(d, Mention::User(uid("me")));
+}
+
+/// Marking unread after a marker, both before the first bootstrap: the user's
+/// choice stays.
+#[test]
+fn a_held_marker_does_not_undo_a_later_mark_unread() {
+    let mut s = painted_with_window(read_to_five());
+    post(&mut s, mention_at_nine());
+    read_marker(&mut s, "9.000000");
+    reduce(
+        &mut s,
+        Input::MarkUnread(domain::MessageId {
+            conversation: cid("c1"),
+            ts: ts("9.000000"),
+        }),
+    );
+    let fx = boot(&mut s, vec![read_to_five()]);
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(c.unread);
+        assert!(c.last_read < Some(ts("9.000000")));
+    }
+}
+
+#[test]
+fn a_held_post_in_the_watched_conversation_stays_read_after_an_older_bootstrap() {
+    let mut s = painted_with_window(read_to_five());
+    focus(&mut s, Some("c1"), true, true);
+    let at_once = post(&mut s, mention_at_nine());
+    assert_eq!(mark_reads(&at_once), ["9.000000"]);
+    let fx = boot(&mut s, vec![read_to_five()]);
+    assert!(mark_reads(&fx).is_empty());
+    for c in [s.conversations[&cid("c1")].clone(), stored_row(&fx)] {
+        assert!(!c.unread);
+        assert_eq!(c.mentions, 0);
+        assert_eq!(c.last_read, Some(ts("9.000000")));
+    }
+}
