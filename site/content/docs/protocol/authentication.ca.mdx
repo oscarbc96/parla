@@ -401,6 +401,9 @@ l'emissor es comporta així. Un servidor POT ser més estricte, mai més lax.
   `invalid_grant` (codi o testimoni de renovació incorrecte, consumit, caducat o que no coincideix;
   verificador incorrecte) i `unsupported_grant_type`. Masses fallades des d'una
   adreça responen `429 rate_limited` amb `Retry-After`.
+  Una petició que un navegador envia des d'un altre lloc rep
+  `403 invalid_request`, aquí i a l'endpoint de revocació. Els clients que no
+  envien ni `Sec-Fetch-Site` ni `Origin` no en queden afectats.
 - **Testimonis.** Els testimonis d'accés són opacs i viuen una hora; els testimonis de renovació
   són opacs i roten a cada ús. Presentar un testimoni de renovació que ja s'havia
   rotat revoca el dispositiu (tota la família) i en tanca els
@@ -417,7 +420,8 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
 - **Limitació de ritme.** Els inicis de sessió fallits s'alenteixen per compte i per adreça
   amb retrocés exponencial, responent `429` i `Retry-After`. Un compte
   desconegut és indistingible d'una contrasenya incorrecta en el cos, l'estat i el
-  temps de resposta.
+  temps de resposta. Un intent correcte no compta contra la seva adreça ni
+  esborra les fallades que ja s'hi han comptat.
 - **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
   obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
   sense que el client hagi d'enviar res. El servidor també torna a comprovar

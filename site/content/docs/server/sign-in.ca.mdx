@@ -23,6 +23,10 @@ anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
 només lectura), l'inici de sessió respon `503` en lloc de deixar passar
 l'intent.
 
+Només les fallades compten contra una adreça, així que moltes persones poden
+iniciar la sessió alhora des d'una mateixa oficina. Un inici de sessió correcte
+no esborra les fallades que ja s'hi han comptat.
+
 Recuperar un compte des de la línia d'ordres, amb el servidor aturat:
 
 ```sh

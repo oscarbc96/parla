@@ -1145,6 +1145,34 @@ than letting the attempt through, so guesses are never unlimited. A failed
 password sign-in costs the same number of database writes whether or not the
 account exists, so its timing says nothing about it.
 
+### What the throttle counts
+
+| Counter | Free failures | What counts |
+|---|---|---|
+| Account | 5 | wrong passwords, emailed codes and second factors of that account |
+| Address | 30 | the same guesses for any account, plus bad token and revocation requests and guesses in the invite, reset and sign-up forms |
+| Address, invite links | 30 | opening an invite link that is not valid, and guesses in the invite form (those count for the address too) |
+| Address, callbacks | 30 | callbacks of a sign-in on another site without a valid `state` |
+
+Every failure after the free ones locks the counter for 2 seconds, then 4, 8 and
+so on up to 15 minutes. A counter without a failure for 30 minutes starts again
+at zero.
+
+- An attempt counts while it is being checked, so attempts sent at the same time
+  cannot pass the limit. When a sign-in or a token refresh succeeds, its own
+  count is taken back: many people behind one address do not lock each other out
+  by signing in. The failures already counted for the address stay, and a
+  success does not make them last longer.
+- A successful sign-in clears the counter of its own account only.
+- Asking for an emailed code or a password reset, and creating an account
+  without an emailed code, still counts for two minutes, because nobody has
+  proved anything yet.
+- `POST /oauth/token` and `POST /oauth/revoke` answer `403` to a request that a
+  browser sent from another site, before anything is counted. The check reads
+  the `Sec-Fetch-Site` header, or `Origin` when that is missing. Apps and
+  command line clients send neither and are not affected. A reverse proxy must
+  pass both headers on, and `server.public_url` must be the address people use.
+
 ## Languages of pages and mail
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
@@ -1576,8 +1604,9 @@ They hold the network address, which is personal data, as
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Callbacks with an `invalid_state` have a throttle of
-  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  and password reset too. Callbacks with an `invalid_state` and invite links
+  have throttles of their own and `sign_in.throttled` records of their own.
+  Counts are kept for
   as many addresses as the throttle keeps rows; the rest share one record
   without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with

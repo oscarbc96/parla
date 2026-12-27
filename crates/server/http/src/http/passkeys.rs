@@ -15,7 +15,7 @@ use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::auth::{Addr, ClientIp, account_caller, fail_sign_in, locked};
+use super::auth::{Addr, ClientIp, account_caller, fail_sign_in, locked, passed};
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, Json as JsonBody, OrgOnly, P};
 use super::pages::{self, Sess};
@@ -500,16 +500,16 @@ pub async fn signin_assert(
 ) -> ApiResult<Response> {
     let rp = rp_of(&st, &org)?;
     let s = sign_in_session(&st, &org, &headers).await?;
-    match locked(&st, &org, &[format!("addr:{addr}")]).await {
-        Some(super::auth::Lock::Wait(secs)) => {
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(super::auth::Lock::Wait(secs)) => {
             return Err(ApiError::new(
                 ErrorCode::RateLimited,
                 format!("Too many attempts. Try again in {secs} seconds."),
             ));
         }
-        Some(super::auth::Lock::Unavailable) => return Err(busy()),
-        None => {}
-    }
+        Err(super::auth::Lock::Unavailable) => return Err(busy()),
+    };
     // The account of a sign-in that waits for its second factor.
     let half = s.s.user.as_deref().filter(|_| s.s.stage == "mfa");
     let fail = async |why: &str, user: Option<&str>| {
@@ -584,6 +584,7 @@ pub async fn signin_assert(
     let (id, count) = (row.id.clone(), ok.sign_count);
     st.read(&org, move |s2| sql(s2).passkey_used(&id, count))
         .await?;
+    passed(&st, &org, held, &[]).await;
     // A forced password reset comes first, whatever the first factor was.
     let accepted = (&*row.user, "passkey");
     match pages::forced_reset_path(&st, &org, &st.config.prefix(), accepted, addr.ip).await {

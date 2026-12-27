@@ -22,6 +22,10 @@ de la limitación se guarda en la base de datos, así que un reinicio no anula u
 bloqueo. Si no se puede escribir (un disco lleno, una base de datos de solo
 lectura), el inicio de sesión responde `503` en lugar de dejar pasar el intento.
 
+Solo los fallos cuentan contra una dirección, así que muchas personas pueden
+iniciar sesión a la vez desde una misma oficina. Un inicio de sesión correcto no
+borra los fallos ya contados en ella.
+
 Recuperar una cuenta desde la línea de comandos, con el servidor detenido:
 
 ```sh

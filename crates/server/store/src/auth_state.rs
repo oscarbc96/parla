@@ -30,6 +30,15 @@ pub struct ThrottleLimits {
     pub cap: usize,
 }
 
+/// What a reserved attempt charged to one key, for
+/// [`SqliteStorage::throttle_settle`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThrottleHold {
+    key: String,
+    /// The lock-out this attempt started; 0 when it started none.
+    until: u64,
+}
+
 struct Row {
     fails: u64,
     until: u64,
@@ -61,6 +70,26 @@ fn make_room(c: &crate::db::Connection, lim: &ThrottleLimits, now: u64) -> Resul
     Ok(())
 }
 
+fn row(c: &crate::db::Connection, key: &str) -> Result<Option<Row>> {
+    Ok(c.query_row(
+        "SELECT fails, locked_until, last_at, provisional, prov_at FROM auth_throttle WHERE id = ?1",
+        [key],
+        |r| {
+            Ok(Row {
+                fails: u(r.get(0)?),
+                until: u(r.get(1)?),
+                last: u(r.get(2)?),
+                provisional: u(r.get(3)?),
+                prov_at: u(r.get(4)?),
+            })
+        },
+    )
+    .optional()?)
+}
+
+/// Counts an attempt against `key` and answers the lock-out it started (0:
+/// none). Only a failure moves `last_at`, the time old failures are forgotten
+/// from: a reserved attempt may still succeed.
 fn charge(
     c: &crate::db::Connection,
     lim: &ThrottleLimits,
@@ -68,23 +97,9 @@ fn charge(
     now: u64,
     free: u32,
     provisional: bool,
-) -> Result<()> {
+) -> Result<u64> {
     let forget = lim.max_s * 2 * SEC;
-    let existing: Option<Row> = c
-        .query_row(
-            "SELECT fails, locked_until, last_at, provisional, prov_at FROM auth_throttle WHERE id = ?1",
-            [key],
-            |r| {
-                Ok(Row {
-                    fails: u(r.get(0)?),
-                    until: u(r.get(1)?),
-                    last: u(r.get(2)?),
-                    provisional: u(r.get(3)?),
-                    prov_at: u(r.get(4)?),
-                })
-            },
-        )
-        .optional()?;
+    let existing = row(c, key)?;
     if existing.is_none()
         && count(c, "SELECT COUNT(*) FROM auth_throttle", [])?
             >= i64::try_from(lim.cap).unwrap_or(i64::MAX)
@@ -105,6 +120,7 @@ fn charge(
     if now.saturating_sub(e.last) >= forget && e.until <= now {
         e.fails = 0;
         e.provisional = 0;
+        e.last = now;
     }
     if provisional {
         e.provisional += 1;
@@ -115,11 +131,15 @@ fn charge(
     } else {
         e.fails = e.fails.saturating_add(1);
     }
-    e.last = now;
+    if !provisional {
+        e.last = now;
+    }
+    let mut started = 0;
     if e.fails > u64::from(free) {
         let exp = (e.fails - u64::from(free) - 1).min(20);
         let delay = lim.base_s.saturating_mul(1u64 << exp).min(lim.max_s);
-        e.until = now + delay * SEC;
+        started = now + delay * SEC;
+        e.until = started;
     }
     c.execute(
         "INSERT INTO auth_throttle (id, fails, locked_until, last_at, provisional, prov_at)
@@ -135,6 +155,31 @@ fn charge(
             i(e.provisional),
             i(e.prov_at)
         ],
+    )?;
+    Ok(started)
+}
+
+/// Takes back what a reserved attempt charged: its own count, and the lock-out
+/// it started unless a later attempt has moved that. Failures stay.
+fn settle(c: &crate::db::Connection, hold: &ThrottleHold, now: u64) -> Result<()> {
+    // Dropped to make room, or cleared: nothing is left to take back.
+    let Some(mut e) = row(c, &hold.key)? else {
+        return Ok(());
+    };
+    if e.provisional > 0 {
+        e.provisional -= 1;
+        e.fails = e.fails.saturating_sub(1);
+    }
+    if hold.until != 0 && e.until == hold.until {
+        e.until = 0;
+    }
+    if e.fails == 0 && e.until <= now {
+        c.execute("DELETE FROM auth_throttle WHERE id = ?1", [&hold.key])?;
+        return Ok(());
+    }
+    c.execute(
+        "UPDATE auth_throttle SET fails = ?2, locked_until = ?3, provisional = ?4 WHERE id = ?1",
+        params![&hold.key, i(e.fails), i(e.until), i(e.provisional)],
     )?;
     Ok(())
 }
@@ -265,7 +310,7 @@ impl SqliteStorage {
     }
 
     /// Housekeeping: drops expired state rows and throttle rows that are no
-    /// longer locked and were last touched more than twice `max_s` ago.
+    /// longer locked and last failed more than twice `max_s` ago.
     pub fn auth_state_purge(&self, now: u64, max_s: u64) -> Result<u64> {
         self.write(|t| {
             let a = t
@@ -288,17 +333,19 @@ impl SqliteStorage {
     }
 
     /// Checks every `(key, free)` and, when none is locked, charges a
-    /// provisional attempt to each, in one transaction. `Some(seconds)` is
-    /// the longest lock-out (nothing is charged then).
+    /// provisional attempt to each, in one transaction. `Err(seconds)` is
+    /// the longest lock-out (nothing is charged then); `Ok` is what
+    /// [`throttle_settle`](Self::throttle_settle) takes back on a success.
     ///
-    /// A refusal is counted against its address (the `addr:` keys), and an
-    /// attempt let through records what was refused from there before it.
+    /// A refusal is counted once, against its address (the first `addr:`
+    /// key), and an attempt let through records what was refused from there
+    /// before it.
     pub fn throttle_reserve(
         &self,
         lim: &ThrottleLimits,
         keys: &[(String, u32)],
         now: u64,
-    ) -> Result<Committed<Option<u64>>> {
+    ) -> Result<Committed<std::result::Result<Vec<ThrottleHold>, u64>>> {
         self.write(|t| {
             let mut worst: Option<u64> = None;
             for (k, _) in keys {
@@ -306,21 +353,43 @@ impl SqliteStorage {
                     worst = Some(worst.map_or(s, |w| w.max(s)));
                 }
             }
-            let addresses = keys.iter().filter(|(k, _)| k.starts_with("addr:"));
-            if worst.is_some() {
-                for (k, _) in addresses {
+            let mut addresses = keys.iter().filter(|(k, _)| k.starts_with("addr:"));
+            if let Some(secs) = worst {
+                if let Some((k, _)) = addresses.next() {
                     sign_in_records::count_refused(t, k, lim.cap)?;
                 }
-                return Ok(worst);
+                return Ok(Err(secs));
             }
             for (k, _) in addresses {
                 sign_in_records::summarise_refused(t, k)?;
             }
+            let mut held = Vec::with_capacity(keys.len());
             for (k, free) in keys {
-                charge(t.conn, lim, k, now, *free, true)?;
+                held.push(ThrottleHold {
+                    key: k.clone(),
+                    until: charge(t.conn, lim, k, now, *free, true)?,
+                });
             }
-            Ok(None)
+            Ok(Ok(held))
         })
+    }
+
+    /// Ends a reserved attempt that succeeded, in one transaction: every key
+    /// it `held` is as it was before the attempt, with the failures counted
+    /// there, and the keys in `clear` (those of the account that proved
+    /// itself) are forgotten.
+    pub fn throttle_settle(&self, held: &[ThrottleHold], clear: &[String], now: u64) -> Result<()> {
+        self.write(|t| {
+            for h in held.iter().filter(|h| !clear.contains(&h.key)) {
+                settle(t.conn, h, now)?;
+            }
+            for k in clear {
+                t.conn
+                    .execute("DELETE FROM auth_throttle WHERE id = ?1", [k])?;
+            }
+            Ok(())
+        })
+        .map(|c| c.value)
     }
 
     /// Records a failure; after `free` of them the delay starts and doubles.
@@ -331,7 +400,7 @@ impl SqliteStorage {
         now: u64,
         free: u32,
     ) -> Result<()> {
-        self.write(|t| charge(t.conn, lim, key, now, free, false))
+        self.write(|t| charge(t.conn, lim, key, now, free, false).map(|_| ()))
             .map(|c| c.value)
     }
 

@@ -19,6 +19,9 @@ state is kept in the database, so a restart does not reset a lock-out. If it
 cannot be written (a full disk, a read-only database), sign-in answers `503`
 rather than letting the attempt through.
 
+Only failures count against an address, so many people can sign in from one
+office at the same time. A success does not clear the failures counted there.
+
 Recovering an account from the command line, with the server stopped:
 
 ```sh

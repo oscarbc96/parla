@@ -122,7 +122,7 @@ fn refused_attempts_become_one_record_with_a_count() {
         lock(&s, &keys[0].0, now);
         for _ in 0..4 {
             let c = s.throttle_reserve(&LIMITS, &keys, now).unwrap();
-            assert!(c.value.is_some());
+            assert!(c.value.is_err());
             assert!(c.actions.is_empty());
         }
         assert!(all(&s).is_empty());
@@ -130,7 +130,7 @@ fn refused_attempts_become_one_record_with_a_count() {
         // The next attempt let through writes what came before it, once.
         let later = now + 901 * SEC;
         let c = s.throttle_reserve(&LIMITS, &keys, later).unwrap();
-        assert_eq!(c.value, None);
+        assert!(c.value.is_ok());
         assert_eq!(c.actions.len(), 1, "{:?}", c.actions);
         let a = &c.actions[0].action;
         assert_eq!(a.action, "sign_in.throttled");
@@ -140,6 +140,75 @@ fn refused_attempts_become_one_record_with_a_count() {
         assert!(!format!("{a:?}").contains("someone"));
         assert!(!s.record_throttled().unwrap().value);
         assert_eq!(all(&s).len(), 1);
+    }
+}
+
+const ADDR: &str = "addr:203.0.113.7";
+
+/// Reserves an attempt from [`ADDR`] with two free failures.
+fn attempt(s: &SqliteStorage, now: u64) -> Vec<ThrottleHold> {
+    let c = s.throttle_reserve(&LIMITS, &[(ADDR.to_owned(), 2)], now);
+    c.unwrap().value.unwrap()
+}
+
+#[test]
+fn a_success_takes_back_its_own_charge_and_no_failure() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        for _ in 0..2 {
+            s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        }
+        // The third attempt is past the free ones: locked until it is over.
+        let held = attempt(&s, now);
+        assert!(s.throttle_check(ADDR, now).unwrap().is_some());
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_check(ADDR, now).unwrap(), None);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+
+        // A cleared key is forgotten, and there is nothing to take back then.
+        let held = attempt(&s, now);
+        s.throttle_settle(&held, &[ADDR.to_owned()], now).unwrap();
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 0);
+        assert_eq!(s.throttle_len().unwrap(), 0);
+        // An address with no failure keeps no row.
+        let held = attempt(&s, now);
+        s.throttle_settle(&held, &[], now).unwrap();
+        assert_eq!(s.throttle_len().unwrap(), 0);
+    }
+}
+
+#[test]
+fn a_success_leaves_the_lock_out_of_a_later_failure() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        let _first = attempt(&s, now);
+        let _second = attempt(&s, now);
+        let third = attempt(&s, now);
+        // The first one fails while the others are still being checked.
+        s.throttle_fail(&LIMITS, ADDR, now + SEC, 2).unwrap();
+        s.throttle_settle(&third, &[], now + SEC).unwrap();
+        assert!(s.throttle_check(ADDR, now + SEC).unwrap().is_some());
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
+    }
+}
+
+#[test]
+fn a_success_does_not_keep_old_failures_alive() {
+    for db in backends() {
+        let s = db.open(true);
+        let now = 1_000 * SEC;
+        s.throttle_fail(&LIMITS, ADDR, now, 2).unwrap();
+        let forget = 2 * LIMITS.max_s * SEC;
+        let held = attempt(&s, now + forget / 2);
+        s.throttle_settle(&held, &[], now + forget / 2).unwrap();
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 1);
+        // Two at once: the second one still counts the first.
+        let _first = attempt(&s, now + forget);
+        let _second = attempt(&s, now + forget);
+        assert_eq!(s.throttle_fails(ADDR).unwrap(), 2);
     }
 }
 
@@ -155,7 +224,7 @@ fn past_the_row_limit_refused_attempts_share_one_row_without_an_address() {
             lock(&s, &key, now);
             for _ in 0..2 {
                 let c = s.throttle_reserve(&small, &[(key.clone(), 1)], now);
-                assert!(c.unwrap().value.is_some());
+                assert!(c.unwrap().value.is_err());
             }
         }
         let c = s.record_throttled().unwrap();

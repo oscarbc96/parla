@@ -18,7 +18,7 @@ use parla_server_ext::{
     SignInServer,
 };
 
-use super::auth::{Client, Form, FormMap, fail_sign_in, locked, valid_email};
+use super::auth::{Client, Form, FormMap, fail_sign_in, locked, passed, valid_email};
 use super::extract::{Org, OrgOnly, P};
 use super::pages::{
     self, ClientAddr, FirstFactor, Sess, first_factor, flags, guard, load, load_hash, respond,
@@ -76,9 +76,10 @@ pub async fn start(
     if sess.s.authz.is_none() {
         return respond(StatusCode::BAD_REQUEST, ui::authorize_error(), None);
     }
-    if let Some(l) = locked(&st, &org, &[format!("addr:{addr}")]).await {
-        return throttled(l);
-    }
+    let held = match locked(&st, &org, &[format!("addr:{addr}")]).await {
+        Ok(h) => h,
+        Err(l) => return throttled(l),
+    };
     let state = random_token(32);
     let start = RedirectStart::new(state.clone(), crate::lang::current().code());
     let to = method
@@ -110,6 +111,7 @@ pub async fn start(
     if stored.is_err() {
         return server_error();
     }
+    passed(&st, &org, held, &[]).await;
     let mut r = respond(StatusCode::OK, ui::leaving(&to.url), None);
     r.headers_mut().insert(header::REFRESH, refresh);
     r
@@ -159,7 +161,7 @@ fn expired() -> Response {
 /// these answers and their records; a state that is right is never held up.
 async fn no_pending(st: &AppState, org: &Org, method: &str, client: &Client) -> Response {
     let key = format!("addr:callback:{client}");
-    if let Some(l) = locked(st, org, std::slice::from_ref(&key)).await {
+    if let Err(l) = locked(st, org, std::slice::from_ref(&key)).await {
         return throttled(l);
     }
     let record = sign_in_failed(None, method, "invalid_state", client.ip);

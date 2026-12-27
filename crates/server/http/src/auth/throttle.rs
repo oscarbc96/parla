@@ -9,7 +9,7 @@
 
 use parla_server_ext::{ActionRecord, NewAction};
 
-use crate::store::{Storage, ThrottleLimits, sql};
+use crate::store::{Storage, ThrottleHold, ThrottleLimits, sql};
 
 #[derive(Clone, Debug)]
 pub struct ThrottleConfig {
@@ -88,24 +88,31 @@ impl Throttle {
     /// to each, in one step: concurrent attempts cannot all pass a check made
     /// before any of them has failed. The caller reports a failure with
     /// [`fail`](Self::fail) (which then costs nothing more) or a success with
-    /// [`succeed`](Self::succeed); an unreported attempt stops counting after
+    /// [`settle`](Self::settle); an unreported attempt stops counting after
     /// two minutes. `Err(Locked(seconds))` is the longest lock-out; a storage
-    /// error is `Err(Unavailable)`, never a pass. `Ok` holds the records the
-    /// attempt committed (what was refused before it), for the observers.
+    /// error is `Err(Unavailable)`, never a pass. `Ok` holds what a success
+    /// settles, and the records the attempt committed (what was refused before
+    /// it), for the observers.
     pub fn reserve(
         &self,
         s: &dyn Storage,
         keys: &[(&str, u32)],
         now: u64,
-    ) -> Result<Vec<ActionRecord>, Denied> {
+    ) -> Result<(Vec<ThrottleHold>, Vec<ActionRecord>), Denied> {
         let keys: Vec<(String, u32)> = keys.iter().map(|(k, f)| ((*k).to_owned(), *f)).collect();
         match sql(s).throttle_reserve(&self.limits(), &keys, now) {
             Ok(c) => match c.value {
-                Some(secs) => Err(Denied::Locked(secs)),
-                None => Ok(c.actions),
+                Err(secs) => Err(Denied::Locked(secs)),
+                Ok(held) => Ok((held, c.actions)),
             },
             Err(_) => Err(Denied::Unavailable),
         }
+    }
+
+    /// Ends a reserved attempt that succeeded: the keys it `held` are as they
+    /// were before it, failures included, and those in `clear` are forgotten.
+    pub fn settle(&self, s: &dyn Storage, held: &[ThrottleHold], clear: &[String], now: u64) {
+        let _ = sql(s).throttle_settle(held, clear, now);
     }
 
     /// [`fail`](Self::fail) for several keys in one transaction, with the
