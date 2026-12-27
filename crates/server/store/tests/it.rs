@@ -2,6 +2,7 @@
 
 mod account_records;
 mod actions;
+mod app_exchange;
 mod host_records;
 mod pg_timeouts;
 mod pg_writes;
