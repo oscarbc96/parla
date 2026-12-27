@@ -82,6 +82,7 @@ mod redirect_sign_in;
 mod reminders;
 mod resilience;
 mod retention;
+mod retention_records;
 mod roles;
 mod s3_blobs;
 mod s3_files;
