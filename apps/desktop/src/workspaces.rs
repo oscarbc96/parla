@@ -41,6 +41,8 @@ pub enum WorkspacesEvent {
     LatePrompt(WorkspaceKey),
     /// A workspace could not start (an expired session included).
     StartFailed(WorkspaceKey, ProviderError),
+    /// A failed start is being tried again.
+    Retrying(WorkspaceKey),
     /// A queued link is ready to open now.
     OpenLink(String),
 }
@@ -98,6 +100,9 @@ pub struct Workspaces {
     /// Per workspace, bumped by every start and stop: a start that finishes
     /// after a later one or after a removal is stale and dropped.
     start_gen: HashMap<WorkspaceKey, u64>,
+    /// Why the last start of a workspace failed, until it starts again or is
+    /// removed: a window that shows it later says so.
+    start_errors: HashMap<WorkspaceKey, ProviderError>,
     /// The MCP sends of every session, so a session replaced by a re-sign-in
     /// keeps them and one idempotency key cannot post in two workspaces.
     send_ledger: crate::send_ledger::SendLedger,
@@ -134,6 +139,7 @@ impl Workspaces {
             pending_links: Vec::new(),
             start_outstanding: 0,
             start_gen: HashMap::new(),
+            start_errors: HashMap::new(),
             send_ledger: Default::default(),
         }
     }
@@ -157,6 +163,12 @@ impl Workspaces {
             .iter()
             .find(|e| &e.key == key)
             .map(|e| e.session.clone())
+    }
+
+    /// Why `key` has no session: the error its last start ended with. `None`
+    /// while it runs or is still starting.
+    pub fn start_error(&self, key: &WorkspaceKey) -> Option<&ProviderError> {
+        self.start_errors.get(key)
     }
 
     /// The active workspace's session, once it has started.
@@ -391,6 +403,7 @@ impl Workspaces {
             self.accounts = self.registry.account_infos();
         }
         self.start_outstanding += 1;
+        self.start_errors.remove(&key);
         let generation = self.bump_start_gen(&key);
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
@@ -415,6 +428,7 @@ impl Workspaces {
                 Err(e) => {
                     w.start_outstanding = w.start_outstanding.saturating_sub(1);
                     let done = w.start_outstanding == 0;
+                    w.start_errors.insert(key.clone(), e.clone());
                     cx.emit(WorkspacesEvent::StartFailed(key, e));
                     w.process_pending(cx, done);
                 }
@@ -422,6 +436,15 @@ impl Workspaces {
             .ok();
         })
         .detach();
+    }
+
+    /// Starts `key` again after a failed start. Nothing while it runs or is
+    /// starting, so each click starts it once.
+    pub fn retry(&mut self, key: &WorkspaceKey, cx: &mut Context<Self>) {
+        if self.start_errors.contains_key(key) {
+            cx.emit(WorkspacesEvent::Retrying(key.clone()));
+            self.start(key.clone(), cx);
+        }
     }
 
     /// A new or re-signed-in account: starts it and makes it the active one.
@@ -966,6 +989,7 @@ impl Workspaces {
     /// Stops the session of `key` and forgets it (timer, running flag).
     fn stop(&mut self, key: &WorkspaceKey, cx: &mut App) {
         self.bump_start_gen(key);
+        self.start_errors.remove(key);
         self.entries.retain(|e| &e.key != key);
         // Removed or signed out (a re-sign-in replaces the session without
         // stopping it): its queued sends can never be told apart from sent.

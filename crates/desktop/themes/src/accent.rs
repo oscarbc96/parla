@@ -1,6 +1,7 @@
 //! Global accent presets: recolours the accent tokens of a theme.
 //!
-//! The preset colours are the `accent-presets` of `docs/design/parla.tokens.json`.
+//! The preset colours are the `accent-presets` of `docs/design/parla.tokens.json`;
+//! a theme file replaces them and their strengths with its `accents.*` keys.
 //! `Brand` leaves the theme as it is; any other preset replaces the accent fill, its
 //! text, soft wash and soft text, nudging each toward the theme's text colour until it
 //! reads at 4.5:1 on every ground it sits on (WCAG AA).
@@ -10,26 +11,59 @@ use settings::AccentPreset;
 
 use crate::color::{hsla_to_rgba, rgb_to_hsla};
 use crate::model::{Appearance, Theme, ThemeColors};
+use crate::parla_tokens::{AccentDefaults, backdrop, black_or_white};
 use crate::theme_json::{contrast, readable_on};
-
-/// Preset fill (light, dark) as `0xRRGGBB`; `None` keeps the theme's own accent.
-fn fill(preset: AccentPreset, appearance: Appearance) -> Option<u32> {
-    let (light, dark) = match preset {
-        AccentPreset::Brand => return None,
-        AccentPreset::Ember => (0xB83A0F, 0xFE6129),
-        AccentPreset::Amber => (0xA15C00, 0xFFA611),
-        AccentPreset::Coral => (0xB5163A, 0xFD3459),
-        AccentPreset::Ink => (0x4F4C99, 0xADAADB),
-    };
-    Some(if appearance == Appearance::Light {
-        light
-    } else {
-        dark
-    })
-}
 
 fn opaque(rgb: u32) -> Hsla {
     rgb_to_hsla(rgba((rgb << 8) | 0xff))
+}
+
+/// `c` without its alpha: an accent fill and the text on it are solid.
+fn solid(mut c: Hsla) -> Hsla {
+    c.a = 1.0;
+    c
+}
+
+/// The lowest wash or tint: a weaker selection cannot be seen.
+const VISIBLE: f32 = 0.05;
+
+/// The contrast of `text` on an opaque `ground`, as drawn (with its alpha).
+fn reads(text: Hsla, ground: Hsla) -> f32 {
+    contrast(over(text, ground), ground)
+}
+
+/// `want`, at least [`VISIBLE`], lowered until `text` stays readable on `fill`
+/// at that strength over every ground: 4.5:1 where the theme's text reads so
+/// without it, else never above `default` nor worse than at `default`.
+/// Legibility wins over the lowest strength.
+fn legible(fill: Hsla, want: f32, default: f32, text: Hsla, grounds: &[Hsla]) -> f32 {
+    let at = |ground: Hsla, strength: f32| {
+        let mut top = fill;
+        top.a = strength;
+        reads(text, over(top, ground))
+    };
+    let faint = |g: &Hsla| reads(text, *g) < 4.5;
+    let holds = |strength: f32| {
+        grounds.iter().all(|g| {
+            let need = if faint(g) { at(*g, default) } else { 4.5 };
+            at(*g, strength) >= need
+        })
+    };
+    let mut strength = want.max(VISIBLE);
+    if grounds.iter().any(faint) {
+        strength = strength.min(default);
+    }
+    while strength > 0.0 {
+        if holds(strength) {
+            return strength;
+        }
+        strength -= 0.01;
+    }
+    if grounds.iter().all(faint) {
+        default
+    } else {
+        0.0
+    }
 }
 
 /// `top` over an opaque `under`.
@@ -66,38 +100,93 @@ fn readable(from: Hsla, toward: Hsla, grounds: &[Hsla], min: f32) -> Hsla {
 }
 
 impl Theme {
+    /// The fill of `preset` in this theme: the file's `accents.*` colour, else
+    /// Parla's, and whether it is the file's; `None` for `Brand`.
+    fn preset_fill(&self, preset: AccentPreset) -> Option<(Hsla, bool)> {
+        let own = self.parla_overrides().accents;
+        let d = AccentDefaults::of(self.appearance);
+        let (set, default) = match preset {
+            AccentPreset::Brand => return None,
+            AccentPreset::Ember => (own.ember, d.ember),
+            AccentPreset::Amber => (own.amber, d.amber),
+            AccentPreset::Coral => (own.coral, d.coral),
+            AccentPreset::Ink => (own.ink, d.ink),
+        };
+        Some((set.map_or_else(|| opaque(default), solid), set.is_some()))
+    }
+
     /// This theme with `preset` applied (a clone for `Brand`).
     pub fn with_accent(&self, preset: AccentPreset) -> Theme {
-        let Some(rgb) = fill(preset, self.appearance) else {
+        let Some((fill, own_fill)) = self.preset_fill(preset) else {
             return self.clone();
         };
+        let own = self.parla_overrides().accents;
+        let d = AccentDefaults::of(self.appearance);
         let mut c: ThemeColors = *self.colors();
-        let fill = opaque(rgb);
-        let grounds = [c.background, c.panel_background, c.surface_background];
-        let wash = if self.appearance == Appearance::Light {
-            0.12
-        } else {
-            0.16
-        };
+        // A file's own values are also held to the raised ground (popovers,
+        // menus, dialogs).
+        let all = [
+            c.background,
+            c.panel_background,
+            c.surface_background,
+            c.elevated_surface_background,
+        ];
+        let custom = own_fill || own.wash.is_some() || own.tint.is_some();
+        let count = if custom { 4 } else { 3 };
+        let mut grounds = all;
+        // What the text mixes toward; a file's translucent colours are judged
+        // as drawn.
+        let mut ink = c.text;
+        if custom {
+            let base = over(c.background, backdrop(self.appearance));
+            grounds = all.map(|g| over(g, base));
+            ink = over(c.text, grounds[0]);
+        }
+        let panel = grounds[1];
+        let grounds = &grounds[..count];
+        let mut wash = own.wash.unwrap_or(d.wash);
+        let mut tint = own.tint.unwrap_or(d.tint);
+        // Only a file's own values can break the pairs below; a theme without
+        // them looks as it always has.
+        if custom {
+            wash = legible(fill, wash, d.wash, c.text, grounds);
+            tint = legible(fill, tint, d.tint, c.text, &[panel]);
+        }
         c.element_background = fill;
-        c.text_on_accent = readable_on(fill, opaque(0xFFFFFF), opaque(0x16151F));
-        c.text_accent = readable(fill, c.text, &grounds, 4.5);
+        let on = readable_on(
+            fill,
+            own.on_light.map_or_else(|| opaque(d.on_light), solid),
+            own.on_dark.map_or_else(|| opaque(d.on_dark), solid),
+        );
+        c.text_on_accent = if contrast(on, fill) >= 4.5 {
+            on
+        } else {
+            black_or_white(&[fill])
+        };
+        c.text_accent = readable(fill, ink, grounds, 4.5);
         c.accent_soft = fill;
         c.accent_soft.a = wash;
         // Focus ring: 3:1 against every ground (WCAG non-text contrast).
-        c.border_focused = readable(fill, c.text, &grounds, 3.0);
+        c.border_focused = readable(fill, ink, grounds, 3.0);
         // Selected row: an opaque tint of the fill, so body text stays readable.
-        let tint = if self.appearance == Appearance::Light {
-            0.22
-        } else {
-            0.30
-        };
         let mut selected = fill;
         selected.a = tint;
-        c.element_selected = over(selected, c.panel_background);
-        let soft = grounds.map(|g| over(c.accent_soft, g));
+        c.element_selected = over(selected, panel);
+        let soft: Vec<Hsla> = grounds.iter().map(|g| over(c.accent_soft, *g)).collect();
         let mut parla = self.parla_overrides();
-        parla.accent_soft_text = Some(readable(fill, c.text, &soft, 4.5));
+        let mut soft_text = readable(fill, ink, &soft, 4.5);
+        if custom {
+            if soft.iter().any(|g| contrast(soft_text, *g) < 4.5) {
+                soft_text = black_or_white(&soft);
+            }
+            // Join buttons and success marks: the accent's text may not read
+            // on the green.
+            let success = over(self.status().success, panel);
+            if parla.on_success.is_none() && contrast(c.text_on_accent, success) < 4.5 {
+                parla.on_success = Some(black_or_white(&[success]));
+            }
+        }
+        parla.accent_soft_text = Some(soft_text);
         Theme::new(self.name.clone(), self.appearance, c, *self.status(), parla)
             .with_kind(self.kind())
     }
@@ -111,8 +200,8 @@ impl Theme {
 pub fn accent_swatch(cx: &gpui::App, settings: &settings::Settings, preset: AccentPreset) -> Hsla {
     use crate::model::ActiveTheme as _;
     let appearance = cx.theme().appearance;
-    match fill(preset, appearance) {
-        Some(rgb) => opaque(rgb),
+    match cx.theme().preset_fill(preset) {
+        Some((fill, _)) => fill,
         None => {
             let registry = crate::ThemeRegistry::global(cx);
             // Resolve for the appearance on screen, not the OS's: a pinned

@@ -11,7 +11,9 @@ use crate::{BoxFuture, OrgContext};
 /// tick. A source that gains work while the scheduler sleeps calls
 /// `notify_one` on the handle from [`waker`](Self::waker).
 pub trait JobSource<S: ?Sized>: Send + Sync + 'static {
-    /// A short name for logs.
+    /// A short name, used in logs and in action record names
+    /// (`ext.{name}.`): a lower-case letter, then lower-case letters, digits,
+    /// `-` and `_`, at most 32. The server refuses to start with another.
     fn name(&self) -> &str;
 
     /// When the next run is due (microseconds since the Unix epoch), or
@@ -26,6 +28,11 @@ pub trait JobSource<S: ?Sized>: Send + Sync + 'static {
     fn waker(&self) -> Option<Arc<Notify>> {
         None
     }
+
+    /// Called once when the server is built, with the record log, which takes
+    /// names starting `ext.{name}.`. A source is trusted code: what it writes
+    /// through the storage it is given is not held to that prefix.
+    fn attach_actions(&self, _log: Arc<dyn crate::ActionLog>) {}
 }
 
 /// The scheduler's job classes, by name (the `class` argument of

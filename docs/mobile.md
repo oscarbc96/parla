@@ -96,8 +96,11 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
 - `HomeCoordinator` (kept in the `AppModel`, so a rotation keeps the sidebar) reads
   `Workspaces.list()` and `Workspaces.launch_key()` off the main thread and opens Home
   on the key the core names (the workspace used last, else the first saved; no Kotlin
-  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). It
-  owns the one open `HomeController`.
+  picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
+  exception: "Open Parla" on the first sync passes the key on screen as the preferred
+  key, which wins while it is saved (its setup starts again in Home; other waiting
+  workspaces are set up when opened). It owns the one open `HomeController`, and
+  `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
 - `HomeController` holds a `SidebarRequest` (selection, pinned, folds, show more) and
@@ -123,7 +126,9 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
 ## Conversation (Android)
 
 Tapping a Home row opens the conversation over Home's one session
-(`apps/android/.../conversation/`); Home's `select` still runs. It is read only.
+(`apps/android/.../conversation/`); Home's `select` still runs. It has the composer
+(see the Composer notes under "Workspace sessions"); thread and person taps are under
+"Thread (Android)" and "Profile (Android)".
 
 - `HomeController.openTimeline(id, title)` makes a `TimelineController` over the
   same `Session` (no second session, no second listener) and `closeTimeline()`
@@ -201,8 +206,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   strike, underline, muted, mention colours). There is no scheme list in Swift:
   every run with a target links to `x-parla-run:<index>` (its place in the
   block's runs); `RunText.target(for:in:)` maps a tapped address back, and
-  `RunText.actions` lists the VoiceOver actions from `action_label` (a person's
-  action is offered but opens nothing yet: `ShowPerson` is not wired). Pictures
+  `RunText.actions` lists the VoiceOver actions from `action_label`. Pictures
   and files are placeholders, reactions do not open yet.
 - Taps: the block's `OpenURLAction` hands the run's `RunTarget` up
   (`ConversationScreen` -> `MessageRowView` -> `onTap`) to `RootView`, which asks
@@ -216,9 +220,9 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   two), and with a message calls `ConversationModel.jump(to:)`. `jump` calls
   `Session.focus_message` at once when the conversation began, else after its
   `open` and `focus`. The screen scrolls to `TimelineView.scroll_to` once per
-  `seq` (`pendingScroll()`), centred, with no timers. `OpenThread`, `ShowPerson`
-  and links arriving from outside the app (`open_link`, a URL scheme) are not
-  wired yet; those taps do nothing.
+  `seq` (`pendingScroll()`), centred, with no timers. `OpenThread` pushes the
+  thread screen and `ShowPerson` the profile (see below). Links arriving from
+  outside the app (`open_link`, a URL scheme) are not wired yet.
 - Cross-workspace taps (iOS): `RootView.follow` takes an `entry` lookup
   (`SessionEnvironment.entry(key:)`, the core's memory-only snapshot). An action
   whose workspace is not shown but is saved gives `TapStep.switchTo(entry,
@@ -229,7 +233,7 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   stays on its sign-in-again state). No entry: nothing (the core sent the
   browser case as `OpenUrl`). No prompt and no way back to the previous workspace.
 - The composer (`ComposerModel`, owned by `ConversationModel`, the iOS peer of
-  Android's `ComposerController`; the thread composer is not wired yet) holds the
+  Android's `ComposerController`; a thread has its own) holds the
   text field and nothing else. Every bridge call runs on one private serial queue,
   so a `set_draft` queued before a pause stays ahead of its `leave_composer`.
   `begin()` (after `on_ready`) calls `composer` once for the draft, the placeholder
@@ -896,7 +900,7 @@ encrypted store and the sidebar snapshot come later.
   section) and `more: Option<SidebarShowMore { hidden, expanded, label }>`
   for the capped direct-messages section (`label` is "Show more (3)" or
   "Show fewer"). Each `SidebarRowView { key, id, label, kind, unread, mentions,
-  muted, level, presence, members, live_call, external, peer, status, accessibility_label }` is ready to
+  muted, level, presence, members, live_call, external, peer, status, accessibility_label, initials }` is ready to
   draw: `label` is localised (a person nobody could name reads as
   "Unknown", never an id), `kind` is `Channel | PrivateChannel | Direct |
   Group`, `level` is `Default | All | Mentions | Nothing`, `presence` is
@@ -907,7 +911,8 @@ encrypted store and the sidebar snapshot come later.
   `None` without a unicode emoji or once the status ended at `now` (unix
   seconds, the request's `now`, or the system clock when it is `None`), so
   Swift and Kotlin never redo the emoji or expiry rule. `label` is the
-  accessibility text. `SidebarView.next_expiry` is the earliest end (unix
+  accessibility text. `initials` are a direct message peer's, for its avatar
+  (empty for other kinds and unknown peers). `SidebarView.next_expiry` is the earliest end (unix
   seconds, `domain::sidebar::earliest_expiry` against the same `now`) among
   the statuses on show, `None` when none ends: the app waits once until then
   and pulls again, replacing that wait on every pull and dropping it while

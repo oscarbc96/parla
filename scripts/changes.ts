@@ -4,7 +4,7 @@
  * the checks that can be affected. One mapping serves both; it is tested by
  * scripts/changes.test.ts.
  *
- *   bun scripts/changes.ts --base <ref> [--head HEAD] [--all | --all-unless-stamps] --github-output
+ *   bun scripts/changes.ts --base <ref> [--head HEAD] [--head-ref <branch>] [--all | --all-unless-stamps] --github-output
  *   bun scripts/changes.ts --base origin/main --run     (pre-push)
  *
  * `--all` marks every part changed (CI uses it for manual dispatches).
@@ -16,7 +16,9 @@
  * which no job reads. ci.yml queues those pushes apart from real ones, so a
  * stamp run never replaces a pending real run.
  *
- * Outputs: rust, site, lean ("true" or "false"; lean skips the PR-only jobs) and deps, the JSON list of deps
+ * Outputs: rust, site, lean ("true" or "false"; lean skips the PR-only jobs),
+ * version_only ("true" for a release-please PR that only bumps versions and
+ * changelogs: CI then runs the Linux legs alone) and deps, the JSON list of deps
  * job legs whose inputs changed (`["rust","site"]`, or `[]`). Packaging is not here:
  * release-build.yml's pull_request path filter runs it. An empty or
  * unreadable diff, or a path nobody claims, runs the Rust checks (fail safe).
@@ -34,6 +36,8 @@ export type Changes = {
   deps: DepsLeg[];
   /** A push to main: run only the jobs that save caches (see MAIN). */
   lean?: boolean;
+  /** A release PR that only bumps versions: skip the macOS and Windows legs. */
+  versionOnly?: boolean;
 };
 
 export const ALL: Changes = { rust: true, site: true, deps: ["rust", "site"] };
@@ -149,7 +153,24 @@ export function classify(files: string[], miseDiff?: string[] | null): Changes {
 
 /** `key=value` lines for $GITHUB_OUTPUT; deps is JSON, read by the deps job's matrix. */
 export function githubOutput(c: Changes): string[] {
-  return [`rust=${c.rust}`, `site=${c.site}`, `deps=${JSON.stringify(c.deps)}`, `lean=${c.lean === true}`];
+  return [`rust=${c.rust}`, `site=${c.site}`, `deps=${JSON.stringify(c.deps)}`, `lean=${c.lean === true}`, `version_only=${c.versionOnly === true}`];
+}
+
+/** Files release-please writes whose content no job builds from differently per OS. */
+const isReleaseNote = (f: string) => /(^|\/)(CHANGELOG\.md|version\.txt)$/.test(f) || f === ".release-please-manifest.json";
+const isVersionManifest = (f: string) => /(^|\/)(Cargo\.toml|Cargo\.lock|plugin\.toml)$/.test(f);
+
+/**
+ * True for a release-please PR (by branch) whose diff is only changelogs,
+ * version files and `version = "X.Y.Z"` lines in manifests and lock files.
+ * `diff`: the changed lines of those manifests. Anything unknown is false.
+ */
+export function isVersionOnlyRelease(headRef: string, files: string[] | null, diff: string[] | null): boolean {
+  if (!headRef.startsWith("release-please--") || !files || files.length === 0) return false;
+  if (!files.every((f) => isReleaseNote(f) || isVersionManifest(f))) return false;
+  if (!files.some(isVersionManifest)) return true;
+  const changed = (diff ?? []).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+  return changed.length > 0 && changed.every((l) => /^[+-]version = "\d+\.\d+\.\d+"$/.test(l));
 }
 
 /** The mise tasks a push must run for these changes, in order. */
@@ -181,9 +202,9 @@ export function decide(files: string[] | null, all: boolean, allUnlessStamps = f
   return classify(files, miseDiff);
 }
 
-/** The changed lines of mise.toml between base and head, or null when unreadable. */
-export function miseDiffLines(base: string, head: string): string[] | null {
-  const out = git(["diff", "-U0", `${base}...${head}`, "--", "mise.toml"]) ?? git(["diff", "-U0", base, head, "--", "mise.toml"]);
+/** The changed lines of `paths` between base and head, or null when unreadable. */
+export function diffLines(base: string, head: string, paths: string[]): string[] | null {
+  const out = git(["diff", "-U0", `${base}...${head}`, "--", ...paths]) ?? git(["diff", "-U0", base, head, "--", ...paths]);
   return out === null ? null : out.split("\n").filter(Boolean);
 }
 
@@ -202,8 +223,10 @@ function main() {
   }
   const files = changedFiles(base, opt("--head") ?? "HEAD");
   const head = opt("--head") ?? "HEAD";
-  const miseDiff = files?.includes("mise.toml") ? miseDiffLines(base, head) : null;
+  const miseDiff = files?.includes("mise.toml") ? diffLines(base, head, ["mise.toml"]) : null;
   const c = decide(files, a.includes("--all"), a.includes("--all-unless-stamps"), miseDiff);
+  const manifests = files?.filter(isVersionManifest) ?? [];
+  c.versionOnly = isVersionOnlyRelease(opt("--head-ref") ?? "", files, manifests.length ? diffLines(base, head, manifests) : null);
   if (a.includes("--github-output")) {
     const lines = githubOutput(c);
     console.log(lines.join("\n"));

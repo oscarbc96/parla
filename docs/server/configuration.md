@@ -60,6 +60,8 @@ first: environment variable, file value, built-in default.
 
 | Key | Variable | Type | Default |
 |---|---|---|---|
+| `actions.source_address` | `PARLA_SERVER_ACTIONS_SOURCE_ADDRESS` | true/false | `true` |
+| `actions.retention_days` | `PARLA_SERVER_ACTIONS_RETENTION_DAYS` | integer | `90` |
 | `previews.enabled` | `PARLA_SERVER_PREVIEWS_ENABLED` | true/false | `true` |
 | `previews.max_links` | `PARLA_SERVER_PREVIEWS_MAX_LINKS` | integer | `3` |
 | `previews.workers` | `PARLA_SERVER_PREVIEWS_WORKERS` | integer | `2` |
@@ -222,6 +224,8 @@ Descriptions:
 - `auth.anon_sessions_per_address` (`PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS`): Anonymous sign-in page sessions one client address may hold; its oldest are dropped first. 0 removes the per-address cap (the global cap stays).
 - `files.quota_bytes` (`PARLA_SERVER_FILE_QUOTA_BYTES`): Bytes of files one workspace may hold. Default: no quota.
 - `files.upload_ttl_seconds` (`PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS`): Lifetime of an upload link.
+- `actions.source_address` (`PARLA_SERVER_ACTIONS_SOURCE_ADDRESS`): Keep the source address in action records.
+- `actions.retention_days` (`PARLA_SERVER_ACTIONS_RETENTION_DAYS`): Days action records are kept, at least 1. See "Action records" in operations.md.
 - `previews.enabled` (`PARLA_SERVER_PREVIEWS_ENABLED`): Fetch link previews. Off removes the link_previews capability and nothing is fetched.
 - `previews.max_links` (`PARLA_SERVER_PREVIEWS_MAX_LINKS`): Links of one message that get a card.
 - `previews.workers` (`PARLA_SERVER_PREVIEWS_WORKERS`): Fetch workers (a fixed number).
@@ -340,11 +344,19 @@ extension sets the bitrate caps of one organisation with
 `Relay::set_org_caps` (the limits seam). See Operations, "Calls".
 
 **Message hooks.** An extension's `MessageHook` runs for every way a message
-is posted: the post request (forwards included), a scheduled send when it falls
-due, and an incoming webhook post. A veto rejects the request with `400`; a
-vetoed scheduled message is marked failed with the hook's reason and the author
-is told by a `scheduled_changed` event (the list shows `failed` and
-`failure`).
+is posted: the post request (forwards included), a poll (once for the question
+and once for each option; a hook may rewrite the text but not turn it into rich
+content), a scheduled send (when it falls due or is sent now), a slash command
+or app answer that posts, a workflow post, an automatic reply, an inbound mail
+and an incoming webhook post. A veto rejects the request with `400`; a
+scheduled message vetoed when it falls due is marked failed with the hook's
+reason and the author is told by a `scheduled_changed` event (the list shows
+`failed` and `failure`); one vetoed on send now stays scheduled.
+
+The hooks do not see text that is not a posted message: documents, lists and
+their comments, file names and contents, channel names and topics (and the
+system messages that quote them), link previews an app attaches, and messages
+restored from an archive import.
 
 **Public URL.** `server.public_url` is what clients are told (discovery, upload
 links, OAuth issuer). Behind a reverse proxy set it to the proxy's address,

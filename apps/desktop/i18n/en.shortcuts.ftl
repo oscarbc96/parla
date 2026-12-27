@@ -51,8 +51,6 @@ settings-log-error = Error
 settings-log-info = Info
 settings-log-debug = Debug
 settings-open-logs = Open logs folder
-settings-open-logs-label = Logs
-settings-open-logs-help = Shows parla.log in your file manager.
 settings-export-diagnostics = Export…
 settings-export-label = Redacted diagnostics for a bug report
 settings-export-help = Saves a text file with the version, settings, recent log lines, counters and the newest crash report, and shows it. Read it before you share it.
@@ -177,7 +175,7 @@ settings-gif-uninstall-failed = Could not uninstall the plugin. Try again.
 
 # Link previews (the Plugins page)
 settings-plugin-renderer-heading = Link previews
-settings-plugin-renderer-desc = Plugins that add previews under messages. They read links locally through the programs you allow.
+settings-plugin-renderer-desc = Plugins that add previews under messages. Some connect to online services; each lists its access when you install it.
 settings-plugin-enabled = Enable this plugin
 settings-plugin-install = Install
 settings-plugin-uninstall = Uninstall

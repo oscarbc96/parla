@@ -148,6 +148,8 @@ enum Behavior {
     /// One ready and one unverified workspace.
     Mixed,
     Pick,
+    /// Signs in on another host than the typed one.
+    OtherHost,
     ProgressThenDone,
     /// Finishes with `Done` after a short delay (to be cancelled before).
     SlowDone,
@@ -245,6 +247,13 @@ impl SignIn for Fake {
                 Behavior::Restart => Ok(SignInResult::Restart(vec![candidate()])),
                 Behavior::Unready => Ok(SignInResult::Workspaces(vec![unready("w2")])),
                 Behavior::Mixed => Ok(SignInResult::Workspaces(vec![unready("w2"), candidate()])),
+                Behavior::OtherHost => Ok(SignInResult::ConfirmHost(sign_in::HostConfirm {
+                    typed: "chat.example.org".into(),
+                    host: "id.example.net".into(),
+                    proceed: Box::new(|| {
+                        sign_in::host_ready(Ok(SignInResult::Workspaces(vec![candidate()])))
+                    }),
+                })),
                 Behavior::Pick => Ok(SignInResult::Pick(WorkspacePickerSession {
                     choices: Vec::new(),
                     adder: Rc::new(NoAdder),
@@ -550,6 +559,14 @@ fn restart_reports_its_saved_workspaces_as_done() {
             ready: true
         }])
     );
+    no_more(&rx);
+}
+
+/// The apps have no screen for it yet: the sign-in goes on as before.
+#[test]
+fn another_sign_in_host_does_not_stop_the_run() {
+    let (rx, _session) = run_fake(Behavior::OtherHost);
+    assert!(matches!(next(&rx), Event::Done(found) if found[0].key == "fake/w1"));
     no_more(&rx);
 }
 

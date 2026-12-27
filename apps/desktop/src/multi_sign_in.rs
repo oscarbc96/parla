@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 use components::sign_in::{
-    HostTask, HostWindow, SignIn, SignInError, SignInHost, SignInOption, SignInResult, SignInText,
+    HostTask, HostWindow, SignIn, SignInError, SignInHost, SignInInsets, SignInOption,
+    SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
@@ -94,6 +95,12 @@ impl SignIn for MultiSignIn {
         }
     }
 
+    fn set_window_insets(&self, insets: SignInInsets) {
+        for (_, s) in &self.parts {
+            s.set_window_insets(insets);
+        }
+    }
+
     fn layout_window(&self, window: &dyn HostWindow) {
         for (_, s) in &self.parts {
             s.layout_window(window);
@@ -122,6 +129,7 @@ mod tests {
         name: &'static str,
         outs: Rc<RefCell<Vec<WorkspaceKey>>>,
         runs: Rc<RefCell<Vec<String>>>,
+        insets: Rc<RefCell<Vec<SignInInsets>>>,
     }
 
     impl SignIn for Part1 {
@@ -155,6 +163,9 @@ mod tests {
                 reason: "why".into(),
             }))
         }
+        fn set_window_insets(&self, insets: SignInInsets) {
+            self.insets.borrow_mut().push(insets);
+        }
         fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
             self.outs.borrow_mut().push(ws.clone());
             components::sign_in::host_ready(Ok(()))
@@ -174,6 +185,7 @@ mod tests {
                 name,
                 outs: o.clone(),
                 runs: runs.clone(),
+                insets: Default::default(),
             })
         };
         let m = MultiSignIn::new(vec![
@@ -181,6 +193,30 @@ mod tests {
             (Some("b".into()), mk("B", &outs[1])),
         ]);
         (m, runs, outs)
+    }
+
+    #[test]
+    fn window_insets_reach_every_provider() {
+        let seen: [Rc<RefCell<Vec<SignInInsets>>>; 2] = Default::default();
+        let part = |insets: &Rc<RefCell<Vec<SignInInsets>>>| -> Rc<dyn SignIn> {
+            Rc::new(Part1 {
+                name: "A",
+                outs: Default::default(),
+                runs: Default::default(),
+                insets: insets.clone(),
+            })
+        };
+        let m = MultiSignIn::new(vec![
+            (Some("a".into()), part(&seen[0])),
+            (Some("b".into()), part(&seen[1])),
+        ]);
+        let insets = SignInInsets {
+            top: 44.0,
+            left: 330.0,
+            bottom: 32.0,
+        };
+        m.set_window_insets(insets);
+        assert!(seen.iter().all(|s| *s.borrow() == [insets]));
     }
 
     #[test]

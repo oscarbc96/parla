@@ -16,7 +16,7 @@ Settings window; the shortcut brings it to the front if it is already open.
 The pages are General, Appearance, Notifications, Keymap, Workspaces, Privacy &
 storage, Calls, AI, Plugins, External AI
 integrations and Advanced. Workspaces and Privacy & storage
-show the same page. The AI page is described in [AI](/parla/docs/ai/).
+show the same page. The AI page is described in [AI](/docs/ai/).
 
 Type in **Search settings** at the top of the window to narrow the page list to
 the pages whose name matches. `cmd-f` (`ctrl-f` on Linux and Windows) puts the
@@ -175,21 +175,75 @@ into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
 them in Settings, Appearance, or set `theme.light` and `theme.dark` in
 `settings.json` to the theme's `name`.
 
+A theme file can also set the accent presets. These keys sit in `style`, beside
+the colour keys:
+
+| Key                | Value                                                   |
+| ------------------ | ------------------------------------------------------- |
+| `accents.ember`    | Colour of the Ember accent                              |
+| `accents.amber`    | Colour of the Amber accent                              |
+| `accents.coral`    | Colour of the Coral accent                              |
+| `accents.ink`      | Colour of the Ink accent                                |
+| `accents.on_light` | First text colour on an accent (white by default)       |
+| `accents.on_dark`  | Second text colour on an accent (near black by default) |
+| `accents.wash`     | Strength of the soft accent ground, from 0 to 1         |
+| `accents.tint`     | Strength of the accent in a selected row, from 0 to 1   |
+
+Inside the `parla` object, `avatar_saturation` and `avatar_lightness` (from 0 to
+1\) set the colour of initials avatars; the hue still comes from the name.
+
+Text on an accent fill always reads at 4.5:1 or better: Parla uses whichever of
+the two text colours reads better, or black or white when neither is enough.
+Where the theme's own text reads at 4.5:1, `accents.wash` and `accents.tint`
+are lowered until it still does on them. Where it already reads worse, they
+never go above Parla's own strengths. Neither goes below 0.05, so a selected row
+can be seen, unless that would make its text unreadable: then legibility wins.
+Where your accent keys make the text on an accent
+unreadable on the success green (join buttons, done marks), those use black or
+white; `parla.on_success` sets that colour yourself. Avatar colours are not
+checked for contrast. A key you leave out keeps Parla's
+value. The theme editor does not show these keys, and keeps them when it saves a
+copy.
+
 While a pane loads (history, a thread's replies, files), it shows still
 placeholder rows in the theme's `parla.bg_skeleton` colour. A theme without that
 key uses its strong border colour. The placeholders do not animate.
 
+The scrollbar thumb of a long message in the composer is rounded and uses the
+theme's `scrollbar.thumb.background` and `scrollbar.thumb.hover_background`
+colours.
+
+Code colours come from the `syntax` block. The classes are `keyword`, `string`,
+`function`, `comment`, `number`, `type`, `variable`, `property`, `operator`,
+`punctuation`, `constant`, `tag` and `attribute`. Each takes a `color`, a
+`font_style` (`normal`, `italic` or `oblique`) and a `font_weight` (100 to 900):
+
+```json
+"syntax": {
+  "variable": { "color": "#9d2f6b" },
+  "comment": { "font_style": "normal" },
+  "keyword": { "color": "#2f4b9d", "font_weight": 700 }
+}
+```
+
+A class you leave out draws in the text colour, with one exception: a
+constant, property or attribute that Parla already drew as a type, a function or
+a string is still drawn as that class (its colour, font style and weight) for
+whatever you leave unset. Comments are italic unless you set `font_style`,
+except in the composer, where they are upright unless you set it.
+The code highlighter is a simple one, so it does not find every word of a class.
+
 The font and avatar controls write `ui_font_family`, `ui_font_size`,
-`buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) ships
-with Parla, so the default interface font looks the same on a machine without
-Inter installed. The browser app also ships JetBrains Mono (Regular) for code. A
+`buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) and
+JetBrains Mono (Regular, Medium and Bold) ship with Parla, so the default interface and code
+fonts look the same on a machine without them installed. A
 browser has no system fonts, so when the font family you chose is not available
 there, the browser app uses a bundled font instead: JetBrains Mono for a code
 font, Inter for the rest.
 
 ### Theme editor
 
-**Customize** beside the theme mode opens the theme editor for the theme you
+**Customise** beside the theme mode opens the theme editor for the theme you
 see now. Pick a group on the left (Surfaces, Text, Accent, Sidebar, Mentions,
 Presence, Status, Logo) and type a hex colour (`#2e2a66`, with or without `#`)
 in a token's field. Each token shows its key, a dot when you changed it, and its
@@ -200,7 +254,8 @@ the new colours; **JSON** shows the file that Save writes, with your changes
 highlighted.
 
 **Save** writes the theme as `themes/<name>.json`, with every colour key filled
-in, and makes it your theme for that appearance. A built-in theme is saved as a
+in (an unset `syntax` class past `type` is left out, so it keeps following the
+text colour), and makes it your theme for that appearance. A built-in theme is saved as a
 copy named `<name> (custom)`; a copy you saved before is updated in place.
 **Reset** drops your unsaved changes. The arrow at the top goes back to
 Appearance.
@@ -218,28 +273,28 @@ Appearance.
 | Ring for incoming DM calls | Plays the ringtone and shows Join and Decline                                                                                    |
 | Ringtone pill              | Picks the call ringtone; the Calls page sets the same value                                                                      |
 
-See [Notifications](/parla/docs/notifications/) for when Parla notifies and how
+See [Notifications](/docs/notifications/) for when Parla notifies and how
 per-conversation levels work.
 
 ## Calls
 
-| Control                      | What it does                                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| Ring for incoming DM calls   | Ring when someone starts a call with you                                                           |
-| Ringtone                     | Chime, Marimba, Pulse or Carillon tiles, or silent with a banner only; the play button previews it |
-| Join with                    | Parla audio, Parla window, Browser or the service's own app                                        |
-| Mute microphone when joining | Joins muted                                                                                        |
-| Microphone and Speaker       | Audio devices for Parla audio, or the system default                                               |
-| Test sound                   | Plays the chosen ringtone once through the system output                                           |
-| Test microphone              | Shows the microphone's input level while on; nothing is recorded                                   |
-| Camera                       | The camera Parla calls send, or the system default                                                 |
-| Camera preview               | Shows the camera on the page until you stop it or leave                                            |
-| Use OpenH264 for video       | Linux only: downloads Cisco's video codec; off means audio only                                    |
+| Control                      | What it does                                                                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ring for incoming DM calls   | Ring when someone starts a call with you                                                                                                                                                                                          |
+| Ringtone                     | Chime, Marimba, Pulse or Carillon tiles, or silent with a banner only; the play button previews it. Previews and incoming calls play it on the selected speaker, or the system output when none is selected or it is disconnected |
+| Join with                    | Parla audio, Parla window, Browser or the service's own app                                                                                                                                                                       |
+| Mute microphone when joining | Joins muted                                                                                                                                                                                                                       |
+| Microphone and Speaker       | Audio devices for Parla audio, or the system default                                                                                                                                                                              |
+| Test sound                   | Plays the chosen ringtone once through the selected speaker                                                                                                                                                                       |
+| Test microphone              | Shows the microphone's input level while on; nothing is recorded                                                                                                                                                                  |
+| Camera                       | The camera Parla calls send, or the system default                                                                                                                                                                                |
+| Camera preview               | Shows the camera on the page until you stop it or leave                                                                                                                                                                           |
+| Use OpenH264 for video       | Linux only: downloads Cisco's video codec; off means video only via VA-API                                                                                                                                                        |
 
 Parla audio joins without an extra window. If it cannot connect, Parla tries the
 call window on macOS, then the browser, then the service's own app. Device
 changes apply to a running call at once. Video and screen sharing are covered
-in [Calls](/parla/docs/calls/).
+in [Calls](/docs/calls/).
 
 ## Workspaces and privacy
 
@@ -260,9 +315,9 @@ open, and **Not open** while one runs without its cache (see Troubleshooting).
 | Export diagnostics   | Saves the same redacted logs and timings as Advanced, to read before sharing                                                                                                        |
 
 **Delete...** in the danger zone opens **Remove all local data?**: it removes
-your workspaces, sign-ins, store keys and plugins, and your settings, keymap and
+your workspaces, sign-ins, store keys, the AI search index and plugins, and your settings, keymap and
 themes only if you tick that row. **Remove and quit** then quits Parla (see
-[Uninstall](/parla/docs/uninstall/)). The zone is outlined in
+[Uninstall](/docs/uninstall/)). The zone is outlined in
 the danger colour, and every destructive action asks in an in-app dialog whose
 danger button you must pick; Cancel has the focus first.
 
@@ -274,7 +329,7 @@ controls apply at once.
 **Open plugins folder** at the top of Settings, Plugins shows the folder where
 plugins are installed, beside `settings.json`. Plugins run as sandboxed
 WebAssembly with a memory and time limit, and each gets only the permissions
-listed on its card. The [Plugins](/parla/docs/plugins/) section covers
+listed on its card. The [Plugins](/docs/plugins/) section covers
 installing, managing and writing plugins.
 
 **Browse plugins**, beside it, opens the plugin store in place of the page (the
@@ -420,7 +475,7 @@ hyphens, such as `--thread-ts` and `--unread-only`. A switch is on when given
 bare; turn one off with `=`, as in `--remote=false`. Put `--` before a positional
 value that starts with a hyphen. `parla --help` lists the commands and
 `parla <command> --help` shows a command's arguments, with a description of each.
-`parla --version` prints the version.
+`parla --version` prints the version. The help marks a required value as `<CONVERSATION>` and an optional one as `[TEXT]`, and lists the values of options such as `--kind` (`channel`, `private`, `dm`, `group`). `set-status` needs a status text, `--emoji` or `--clear`.
 
 ```sh
 parla search "hello"
@@ -429,9 +484,10 @@ parla search-messages "hello" --json
 parla send-message C123 "hello" --workspace "<provider>/<id>"
 ```
 
-If a tool needs a workspace and exactly one workspace is shared, `--workspace`
-may be omitted. With more than one, pass the key shown by
-`parla list-workspaces`. Output is human-readable text by default. `--json`
+If a tool needs a workspace and exactly one shared workspace is ready,
+`--workspace` may be omitted. With more than one, pass the key shown by
+`parla list-workspaces`, which also gives each workspace's `state`: `ready`,
+`starting`, `signed_out` (sign in again in Parla) or `failed`. Output is human-readable text by default. `--json`
 prints the tool's structured result, which is convenient for scripts.
 
 CLI calls use the same running app, workspace policies and limits as every
@@ -442,8 +498,9 @@ log with `parla-cli` as the client.
 Parla lists the agents it finds (Claude Code, opencode and Codex); tick the ones
 you want. It writes `parla/SKILL.md` to `~/.claude/skills`,
 `~/.config/opencode/skills` or `~/.agents/skills` (the folder Codex reads). The
-skill lists every command with its arguments and examples, and the rules for
-writes, from the same text as `parla --help`.
+skill has a table of the commands with their arguments and an example each, the
+order to use them in, and the rules for writes and retries, from the same
+definitions as `parla --help`.
 After an update Parla rewrites the copies it installed. It never changes a skill
 file it did not write, and **Remove agent skill** deletes only its own.
 
@@ -508,8 +565,16 @@ outcome, decision and duration. The log is encrypted with your other local data
 and never leaves your device. Message text is recorded only if you turn on
 `log.include_content`.
 
-Open **Agent activity** from the External AI integrations page or the command palette. You can filter it by workspace, tool or writes
-only, and clear it there. Entries older than `audit_retention_days` (90 by
+Your operating system blocks most connections from other user accounts before
+Parla sees them, and those leave no entry. If one still reaches Parla, for example
+from a process with administrator rights, or Parla cannot tell which account it
+comes from, Parla refuses it. While MCP is on, that refusal is recorded as a denied
+`connect` from the client `unknown`, with the process ID if the system gives it and
+nothing the other side sent. Repeated refusals add at most one entry per minute,
+and at most 1,000 until Parla restarts.
+
+Open **Agent activity** from the External AI integrations page or the command palette. You can filter it by workspace (also one that is not
+running), tool or writes only, and clear it there. Entries older than `audit_retention_days` (90 by
 default) are removed at the next start.
 
 ### Limits
@@ -619,4 +684,4 @@ last good settings, and Parla shows the file, line and column so you can fix it.
 Never put tokens or cookies in these files. Parla keeps them in the operating
 system keychain.
 
-Next: [Keyboard shortcuts](/parla/docs/keymap/).
+Next: [Keyboard shortcuts](/docs/keymap/).

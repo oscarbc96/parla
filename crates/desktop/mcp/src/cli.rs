@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 
+use clap::builder::PossibleValuesParser;
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, value_parser};
 use rmcp::ServiceExt;
@@ -89,6 +90,25 @@ fn is_required(tool: &Tool, field: &str) -> bool {
         .is_some_and(|required| required.iter().any(|name| name == field))
 }
 
+/// The values a string field is limited to, from its schema or the definition
+/// it refers to.
+fn choices(tool: &Tool, property: &Value) -> Vec<String> {
+    let any_of = property.get("anyOf").and_then(Value::as_array);
+    std::iter::once(property)
+        .chain(any_of.into_iter().flatten())
+        .filter_map(|schema| match schema.get("$ref").and_then(Value::as_str) {
+            Some(path) => tool
+                .input_schema
+                .get("$defs")?
+                .get(path.rsplit('/').next()?),
+            None => Some(schema),
+        })
+        .filter_map(|schema| schema.get("enum")?.as_array())
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect()
+}
+
 fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
     let mut command = clap::Command::new(command_name(spec.name))
         // The MCP name stays accepted, for scripts written before.
@@ -98,13 +118,18 @@ fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
         .after_help(format!("Examples:\n  {}", spec.examples.join("\n  ")));
     for (field, property) in properties(tool) {
         let kind = kind(property);
+        let choices = choices(tool, property);
+        let limit = |arg: Arg| match choices.is_empty() {
+            true => arg,
+            false => arg.value_parser(PossibleValuesParser::new(choices.clone())),
+        };
         let mut help = as_commands(property["description"].as_str().unwrap_or_default());
         let name = field.replace('_', "-");
         if matches!(kind, Kind::Boolean) && help.contains("(default true)") {
             help.push_str(&format!(" Turn off with --{name}=false."));
         }
         let position = spec.positional.iter().position(|p| p == field);
-        let mut option = typed(Arg::new(field.clone()).long(name.clone()), kind)
+        let mut option = limit(typed(Arg::new(field.clone()).long(name.clone()), kind))
             .value_name(name.to_uppercase())
             .help(help.clone());
         option = match kind {
@@ -117,13 +142,14 @@ fn subcommand(spec: &ToolSpec, tool: &Tool) -> clap::Command {
         // listed once in the help, in their positional form.
         if let Some(index) = position {
             option = option.hide(true);
-            let mut argument = typed(Arg::new(position_id(field)).index(index + 1), kind)
+            // Required unless its option form, which it conflicts with, is
+            // given: clap waives a requirement that a present argument
+            // conflicts with, and shows the value as required in the usage.
+            let argument = limit(typed(Arg::new(position_id(field)).index(index + 1), kind))
                 .value_name(name.to_uppercase())
                 .help(help)
-                .conflicts_with(field.clone());
-            if is_required(tool, field) {
-                argument = argument.required_unless_present(field.clone());
-            }
+                .conflicts_with(field.clone())
+                .required(is_required(tool, field));
             command = command.arg(argument);
         } else if is_required(tool, field) && field != "workspace" {
             option = option.required(true);
@@ -258,6 +284,21 @@ pub fn parse(args: &[String]) -> Result<Option<Invocation>, clap::Error> {
             arguments.insert(field.clone(), given);
         }
     }
+    // Which of these a status needs is not in the schema, so say it here,
+    // before anything else can fail.
+    if spec.name == "set_status"
+        && !arguments.contains_key("text")
+        && !arguments.contains_key("emoji")
+        && arguments.get("clear") != Some(&Value::Bool(true))
+    {
+        return Err(app
+            .find_subcommand_mut(name)
+            .expect("the subcommand that matched")
+            .error(
+                ErrorKind::MissingRequiredArgument,
+                "give a status text, --emoji or --clear",
+            ));
+    }
     let infer_workspace = is_required(&tool, "workspace") && !arguments.contains_key("workspace");
     Ok(Some(Invocation {
         tool: spec.name.to_string(),
@@ -274,7 +315,7 @@ pub fn parse(args: &[String]) -> Result<Option<Invocation>, clap::Error> {
 pub struct CliError(String);
 
 /// Calls one tool over `stream`, inferring the workspace only when the tool
-/// requires it and exactly one workspace is shared.
+/// requires it and exactly one shared workspace is ready.
 pub async fn call<S>(stream: S, invocation: &Invocation) -> Result<CallToolResult, CliError>
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
@@ -299,7 +340,15 @@ where
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let [workspace] = workspaces.as_slice() else {
+        // One that is signed out or not running does not make the choice
+        // ambiguous.
+        let ready: Vec<Value> = workspaces
+            .iter()
+            .filter(|w| w["state"] == "ready")
+            .cloned()
+            .collect();
+        let candidates = if ready.is_empty() { workspaces } else { ready };
+        let [workspace] = candidates.as_slice() else {
             return Err(CliError(
                 "more than one or no workspace is shared; pass --workspace with a key from `parla list-workspaces`"
                     .to_string(),

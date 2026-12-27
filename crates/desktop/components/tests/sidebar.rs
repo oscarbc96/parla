@@ -691,7 +691,7 @@ fn big_account() -> WorkspaceState {
 }
 
 #[test]
-#[ignore = "timing-sensitive; run with `mise run test:perf`"]
+#[ignore = "perf: timing-sensitive; run with `mise run test:perf`"]
 fn build_rows_with_a_member_index_is_fast_on_a_large_account() {
     let s = big_account();
     let l = common::en();

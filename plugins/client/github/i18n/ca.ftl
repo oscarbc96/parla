@@ -120,7 +120,6 @@ kind-run = Execució de workflow
 kind-file = Fitxer
 kind-gist = Gist
 preview = Previsualització
-open-panel = Obre el tauler de la PR
 open-in-browser = Obre al navegador
 retry = Torna-ho a provar
 state-open = Oberta

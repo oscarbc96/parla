@@ -158,6 +158,7 @@ impl Seams {
         org_id: Option<String>,
     ) -> Result<Self, String> {
         validate_extensions(&parts.extensions)?;
+        validate_job_sources(&parts.job_sources)?;
         let keys: Arc<dyn KeyProvider> = parts.keys.unwrap_or_else(|| Arc::new(NoKeys));
         let sealer = match (keys.enabled(), org_id) {
             (true, Some(org)) => Some(Arc::new(Sealer::new(keys.clone(), org))),
@@ -573,6 +574,18 @@ fn valid_name(n: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// A job source records actions under `ext.{name}.`, so its name must fit one.
+fn validate_job_sources(sources: &[Arc<dyn JobSource<dyn Storage>>]) -> Result<(), String> {
+    let bad = |n: &str| !valid_name(&n.replace('_', "-"));
+    match sources.iter().map(|s| s.name()).find(|n| bad(n)) {
+        Some(n) => Err(format!(
+            "job source name `{n}` must start with a lower-case letter and hold at most 32 \
+             lower-case letters, digits, `-` and `_`"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Checks names and fixed prefixes. Called at start: a bad extension is a
 /// start-up error, not a surprise at request time.
 pub fn validate_extensions(exts: &[Arc<dyn RouterExt>]) -> Result<(), String> {
@@ -804,6 +817,9 @@ impl ServerBuilder {
 
     /// Serves this storage instead of opening `org.db` in the data
     /// directory. This build's services need the SQLite implementation.
+    ///
+    /// Its `StoreLimits` are the caller's: set `record_source_address` when
+    /// `actions.source_address` is off.
     pub fn storage(mut self, s: Arc<dyn Storage>) -> Self {
         self.storage = Some(s);
         self
@@ -817,7 +833,8 @@ impl ServerBuilder {
 
     /// Maps requests to organisations. The storage and blob store are then
     /// the resolver's business: `storage`, `blob_store`, dev tokens and the
-    /// first-owner setup of the data directory are not used.
+    /// first-owner setup of the data directory are not used. Open each storage
+    /// with `record_source_address` matching `actions.source_address`.
     pub fn org_resolver(mut self, r: Arc<dyn parla_server_ext::OrgResolver<dyn Storage>>) -> Self {
         self.resolver = Some(r);
         self

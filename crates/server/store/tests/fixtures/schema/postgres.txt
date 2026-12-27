@@ -1,4 +1,10 @@
 extension plpgsql
+relation action_state | r
+relation action_state_pkey | i
+relation actions | r
+relation actions_id_key | i
+relation actions_pkey | i
+relation actions_time | i
 relation activity | r
 relation activity_document | i
 relation activity_id_key | i
@@ -442,6 +448,24 @@ relation workflows_trigger | i
 relation workflows_ws | i
 relation workspaces | r
 relation workspaces_pkey | i
+column action_state | 1 | id | bigint | not null | NULL | NULL | NULL | NULL
+column action_state | 2 | head | bigint | not null | NULL | NULL | NULL | NULL
+column action_state | 3 | floor | bigint | not null | NULL | NULL | NULL | NULL
+column action_state | 4 | floor_id | text | null | NULL | NULL | NULL | NULL
+column actions | 1 | seq | bigint | not null | NULL | NULL | NULL | NULL
+column actions | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column actions | 3 | time | bigint | not null | NULL | NULL | NULL | NULL
+column actions | 4 | workspace | text | null | NULL | NULL | NULL | NULL
+column actions | 5 | action | text | not null | NULL | NULL | NULL | NULL
+column actions | 6 | actor_kind | text | not null | NULL | NULL | NULL | NULL
+column actions | 7 | actor_id | text | null | NULL | NULL | NULL | NULL
+column actions | 8 | target_kind | text | not null | NULL | NULL | NULL | NULL
+column actions | 9 | target_id | text | not null | NULL | NULL | NULL | NULL
+column actions | 10 | source_ip | text | null | NULL | NULL | NULL | NULL
+column actions | 11 | device_id | text | null | NULL | NULL | NULL | NULL
+column actions | 12 | outcome | text | not null | NULL | NULL | NULL | NULL
+column actions | 13 | ids_json | text | not null | NULL | NULL | NULL | NULL
+column actions | 14 | counts_json | text | not null | NULL | NULL | NULL | NULL
 column activity | 1 | seq | bigint | not null | nextval('activity_seq_seq'::regclass) | NULL | NULL | public.activity_seq_seq
 column activity | 2 | id | text | not null | NULL | NULL | NULL | NULL
 column activity | 3 | workspace | text | not null | NULL | NULL | NULL | NULL
@@ -1405,6 +1429,10 @@ column workspaces | 12 | retention_direct_days | bigint | null | NULL | NULL | N
 column workspaces | 13 | retention_files_days | bigint | null | NULL | NULL | NULL | NULL
 column workspaces | 14 | deleted_at | bigint | null | NULL | NULL | NULL | NULL
 column workspaces | 15 | deleted_by | text | null | NULL | NULL | NULL | NULL
+constraint action_state | action_state_id_check | c | CHECK ((id = 1))
+constraint action_state | action_state_pkey | p | PRIMARY KEY (id)
+constraint actions | actions_id_key | u | UNIQUE (id)
+constraint actions | actions_pkey | p | PRIMARY KEY (seq)
 constraint activity | activity_id_key | u | UNIQUE (id)
 constraint activity | activity_pkey | p | PRIMARY KEY (seq)
 constraint analytics_conv | analytics_conv_pkey | p | PRIMARY KEY (workspace, day, conversation)
@@ -1588,6 +1616,10 @@ constraint workflow_versions | workflow_versions_pkey | p | PRIMARY KEY (workflo
 constraint workflow_waits | workflow_waits_pkey | p | PRIMARY KEY (id)
 constraint workflows | workflows_pkey | p | PRIMARY KEY (id)
 constraint workspaces | workspaces_pkey | p | PRIMARY KEY (id)
+index action_state | action_state_pkey | CREATE UNIQUE INDEX action_state_pkey ON public.action_state USING btree (id)
+index actions | actions_id_key | CREATE UNIQUE INDEX actions_id_key ON public.actions USING btree (id)
+index actions | actions_pkey | CREATE UNIQUE INDEX actions_pkey ON public.actions USING btree (seq)
+index actions | actions_time | CREATE INDEX actions_time ON public.actions USING btree ("time")
 index activity | activity_document | CREATE INDEX activity_document ON public.activity USING btree (document) WHERE (document IS NOT NULL)
 index activity | activity_id_key | CREATE UNIQUE INDEX activity_id_key ON public.activity USING btree (id)
 index activity | activity_pkey | CREATE UNIQUE INDEX activity_pkey ON public.activity USING btree (seq)
@@ -1905,3 +1937,4 @@ sequence list_rows_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence lists_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence search_docs_id_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
 sequence web_sessions_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+row action_state: {"id":1,"head":0,"floor":0,"floor_id":null}

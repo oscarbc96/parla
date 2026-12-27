@@ -23,10 +23,10 @@ use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
 pub use sign_in_api::host_ready;
 pub use sign_in_api::{
-    Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, RefreshOutcome,
-    RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInInsets,
-    SignInOption, SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice,
-    WorkspacePickerSession, overlay_top,
+    Candidate, Capability, GpuiHost, GpuiWindow, HostConfirm, HostTask, HostWindow, OVERLAY_TOP,
+    Proceed, ProviderLogo, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField,
+    SignInFieldKind, SignInHost, SignInInsets, SignInOption, SignInResult, SignInText,
+    WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, overlay_top,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +44,12 @@ pub enum Step {
     Form(String),
     /// A sign-in is running (for example the browser window).
     Waiting,
+    /// The provider signs in on another host than the typed one; nothing opens
+    /// until the user continues.
+    ConfirmHost {
+        typed: String,
+        host: String,
+    },
     Pick(Vec<Candidate>),
     /// Several workspaces to tick before adding them.
     PickWorkspaces(Entity<WorkspacePicker>),
@@ -63,13 +69,16 @@ pub struct SignInScreen {
     refocus: bool,
     error: Option<SignInText>,
     running: Option<Task<()>>,
+    /// The rest of the sign-in that waits at `Step::ConfirmHost`.
+    proceed: Option<Proceed>,
     picker: Option<Subscription>,
     /// Refreshed workspaces reported during the current run.
     reported_refresh: Vec<WorkspaceKey>,
     /// The workspace this screen signs in to again, if it is not a new one.
     reauth: Option<WorkspaceKey>,
     focus: FocusHandle,
-    /// Tab stops of the form's Back and Submit buttons.
+    /// Tab stops of the form's Back and Submit buttons, and of Cancel and
+    /// Continue when another host is confirmed.
     back_focus: FocusHandle,
     submit_focus: FocusHandle,
     copy_focus: FocusHandle,
@@ -100,6 +109,7 @@ impl SignInScreen {
             refocus: false,
             error: None,
             running: None,
+            proceed: None,
             picker: None,
             reported_refresh: Vec::new(),
             reauth: None,
@@ -173,6 +183,7 @@ impl SignInScreen {
     /// user somewhere else (Back, or the manual form).
     pub fn abandon(&mut self, cx: &mut Context<Self>) {
         self.running = None;
+        self.proceed = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
@@ -397,6 +408,11 @@ impl SignInScreen {
     }
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.step, Step::ConfirmHost { .. }) {
+            // On Cancel: a stray Enter must not open the other host.
+            window.focus(&self.back_focus, cx);
+            return;
+        }
         let handle = match self.active_field().and_then(|f| self.inputs.get(&f)) {
             Some(i) => i.read(cx).focus_handle(cx),
             None => self.focus.clone(),
@@ -518,6 +534,14 @@ impl SignInScreen {
                     cx.emit(SignInEvent::Added(keys));
                 }
             }
+            Ok(SignInResult::ConfirmHost(confirm)) => {
+                self.proceed = Some(confirm.proceed);
+                self.step = Step::ConfirmHost {
+                    typed: confirm.typed,
+                    host: confirm.host,
+                };
+                self.refocus = true;
+            }
             Ok(SignInResult::Pick(session)) => {
                 self.picker = None;
                 let reauth = self.reauth.clone();
@@ -555,6 +579,22 @@ impl SignInScreen {
         cx.notify();
     }
 
+    /// Goes on with a sign-in that waits at [`Step::ConfirmHost`].
+    pub fn accept_host(&mut self, cx: &mut Context<Self>) {
+        let Some(proceed) = self.proceed.take() else {
+            return;
+        };
+        let work = proceed();
+        self.step = Step::Waiting;
+        // Continue goes away with its focus.
+        self.refocus = true;
+        self.running = Some(cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |this, cx| this.finished(result, cx)).ok();
+        }));
+        cx.notify();
+    }
+
     fn fail(&mut self, message: SignInText) {
         self.step = Step::Options;
         self.error = Some(message);
@@ -587,8 +627,11 @@ impl SignInScreen {
     /// Abandons a running sign-in (drops its task, which closes any window).
     /// Any refreshed workspaces already reported are restarted.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        // Its focused button goes away: the keyboard stays on the screen.
+        self.refocus |= matches!(self.step, Step::ConfirmHost { .. });
         let reported = self.take_reported_refresh(cx);
         self.running = None;
+        self.proceed = None;
         self.inputs.clear();
         self.picker = None;
         self.step = Step::Options;
@@ -634,6 +677,7 @@ impl SignInScreen {
                 self.step = Step::Options;
                 window.focus(&self.focus, cx);
             }
+            "escape" if matches!(self.step, Step::ConfirmHost { .. }) => self.cancel(cx),
             _ => return,
         }
         // The field must not also insert the tab.
@@ -801,7 +845,13 @@ impl Render for SignInScreen {
                         )
                         .child(cancel.debug_selector(|| "sign-in-cancel".into())),
                 )
-                .child(div().flex_1().min_h_0())
+                // The pane the provider's window is placed over.
+                .child(
+                    div()
+                        .debug_selector(|| "sign-in-browser-pane".into())
+                        .flex_1()
+                        .min_h_0(),
+                )
                 .child(
                     div()
                         .debug_selector(|| "sign-in-browser-note".into())
@@ -1145,6 +1195,81 @@ impl Render for SignInScreen {
             }
             Step::Waiting => {}
             Step::PickWorkspaces(_) => {}
+            Step::ConfirmHost { typed, host } => {
+                let text = t!(cx, "sign-in-other-host", typed = typed.as_str()).into_owned();
+                // One label, so the host is announced with the text.
+                let label = t!(
+                    cx,
+                    "sign-in-other-host-label",
+                    typed = typed,
+                    host = host.as_str()
+                )
+                .into_owned();
+                let hint: gpui::SharedString =
+                    t!(cx, "sign-in-other-host-hint").into_owned().into();
+                let dialog = div()
+                    .id("sign-in-other-host")
+                    .debug_selector(|| "sign-in-other-host".into())
+                    // The focus is on Cancel, so the text is announced.
+                    .role(gpui::Role::AlertDialog)
+                    .aria_label(label)
+                    .aria_description(hint.clone())
+                    .a11y_synthetic_children(crate::a11y::assertive_live_region)
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(themes::metrics::SPACE_7);
+                let question = card(&colors)
+                    .text_size(themes::metrics::FONT_SIZE_MD)
+                    .child(text)
+                    // Whole and wrapped, never cut: the end of a name is
+                    // what tells two hosts apart.
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .font_family(crate::live_settings::code_font(cx))
+                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .child(host),
+                    )
+                    .child(div().text_color(colors.text_muted).child(hint));
+                let cancel = on_activate(
+                    button(
+                        "cancel",
+                        cx.localizer()
+                            .format("i18n", "sign-in-cancel", None)
+                            .into_owned(),
+                        secondary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "sign-in-other-host-cancel".into())
+                    .track_focus(&self.back_focus),
+                    cx,
+                    |this, _, cx| this.cancel(cx),
+                );
+                let go_on = on_activate(
+                    button(
+                        "continue",
+                        t!(cx, "sign-in-other-host-continue").into_owned(),
+                        primary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "sign-in-other-host-continue".into())
+                    .track_focus(&self.submit_focus),
+                    cx,
+                    |this, _, cx| this.accept_host(cx),
+                );
+                let buttons = div()
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_5)
+                    .child(cancel)
+                    .child(div().flex_1())
+                    .child(go_on);
+                col = col.child(dialog.child(question).child(buttons));
+            }
             Step::Pick(found) => {
                 col = col.child(
                     div()

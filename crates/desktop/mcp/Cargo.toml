@@ -34,7 +34,6 @@ rmcp = { version = "=3.16.0", default-features = false, features = ["client", "s
 base64 = "0.23"
 clap = { workspace = true, features = ["string"] }
 futures.workspace = true
-governor.workspace = true
 jiff.workspace = true
 schemars.workspace = true
 serde.workspace = true

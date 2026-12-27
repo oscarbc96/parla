@@ -97,3 +97,13 @@ fn docs_state_the_safety_rules() {
         }
     }
 }
+
+#[test]
+fn docs_say_refused_connections_are_logged() {
+    for (file, text) in pages() {
+        assert!(
+            text.contains("`connect`"),
+            "{file} does not say that a refused connection is recorded"
+        );
+    }
+}

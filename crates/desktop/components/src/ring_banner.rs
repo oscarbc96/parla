@@ -148,14 +148,14 @@ where
                 .px(metrics::SPACE_6)
                 .rounded(metrics::RADIUS_FULL)
                 .bg(theme.status().success)
-                .text_color(colors.text_on_accent)
+                .text_color(tokens.on_success)
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
                 .child(
                     Icon::new(IconName::Phone)
                         .size(metrics::ICON_SIZE_MD)
-                        .color(colors.text_on_accent),
+                        .color(tokens.on_success),
                 )
                 .child(t!(l, "ring-banner-join").into_owned())
                 .on_click(on_join),

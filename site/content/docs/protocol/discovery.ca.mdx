@@ -62,16 +62,16 @@ Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
   d'autorització, de testimoni i de revocació, mai d'aquest document, de manera
   que un servidor no pot aparellar la pàgina d'inici de sessió d'un altre amb el
   seu propi punt de terminal de testimonis
-  ([§5.1](/parla/ca/docs/protocol/authentication/#flow)).
+  ([§5.1](/ca/docs/protocol/authentication/#flow)).
 - `web_url` i `permalink` permeten al client construir i reconèixer enllaços de
-  missatges. `{uuid}` és el `uuid` del missatge ([§8.2](/parla/ca/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  missatges. `{uuid}` és el `uuid` del missatge ([§8.2](/ca/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
   en resol un a `{ workspace, conversation, ts, thread_root }`. Tots dos camps
   són opcionals; un servidor sense pàgines web els omet. Un servidor que
-  serveix el client de navegador ([§5.1.1](/parla/ca/docs/protocol/authentication/#browser-client)) posa a `web_url` la seva adreça
+  serveix el client de navegador ([§5.1.1](/ca/docs/protocol/authentication/#browser-client)) posa a `web_url` la seva adreça
   (`{public_url}/app/`) i pot afegir `web: { "version" }`, la versió d'aquest
   client (només diagnòstic).
 - `auth.web_client_id` anomena el client públic que fa servir un navegador
-  ([§5.1.1](/parla/ca/docs/protocol/authentication/#browser-client)). Hi és tant si aquest servidor serveix el client de
+  ([§5.1.1](/ca/docs/protocol/authentication/#browser-client)). Hi és tant si aquest servidor serveix el client de
   navegador com si no, perquè un client allotjat en un altre lloc pugui iniciar
   la sessió; només falta en servidors que no admeten l'inici de sessió des del
   navegador.
@@ -82,15 +82,15 @@ Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
   mostren d'una manera genèrica.
 - `auth.dev_tokens: true` vol dir que el servidor accepta testimonis de
   portador estàtics per al desenvolupament
-  ([§5.5](/parla/ca/docs/protocol/authentication/#other-credentials)). Un
+  ([§5.5](/ca/docs/protocol/authentication/#other-credentials)). Un
   servidor de producció HA DE enviar `false`.
 - `capabilities` aquí són per a tot el servidor. L'arrencada retorna el conjunt
   efectiu per a l'usuari que ha iniciat la sessió i l'espai de treball
-  ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)), que pot ser més petit.
+  ([§7.2](/ca/docs/protocol/workspace/#bootstrap)), que pot ser més petit.
 - `server.version` és per a diagnòstics. El client NO HA DE deduir-ne
   comportament.
 - `extensions` és una llista de `{ "name": "...", "version": 1, "url": "..." }`
-  ([§13](/parla/ca/docs/protocol/extensions/)).
+  ([§13](/ca/docs/protocol/extensions/)).
 
 Si l'adreça no serveix cap document de descobriment, la pantalla d'inici de
 sessió ho diu i no ofereix res més. No hi ha cap suposició alternativa.

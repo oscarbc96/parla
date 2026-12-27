@@ -118,12 +118,20 @@ pub(crate) fn create(
     get(tx.conn, ws, &id)
 }
 
-pub(crate) fn list(conn: &Connection, ws: &str, user: &str, state: &str) -> Result<Vec<Value>> {
+/// The requests of the workspace for an admin with the `admin` scope, their
+/// own for everyone else.
+pub(crate) fn list(
+    conn: &Connection,
+    ws: &str,
+    user: &str,
+    admin: bool,
+    state: &str,
+) -> Result<Vec<Value>> {
     let role = ops::require_ws_member(conn, ws, user)?;
     if !matches!(state, "pending" | "approved" | "denied" | "all") {
         return Err(bad("state is pending, approved, denied or all"));
     }
-    let admin = matches!(role.as_str(), "owner" | "admin");
+    let admin = super::automation::administers(&role, admin);
     let mut st = conn.prepare(&format!(
         "SELECT {COLS} FROM invite_requests WHERE workspace = ?1 AND (?2 = 1 OR requester = ?3)
            AND (?4 = 'all' OR state = ?4) ORDER BY created DESC LIMIT 200"
@@ -226,8 +234,14 @@ impl SqliteStorage {
         self.write(|t| create(t, ws, user, email, reason, channels))
     }
 
-    pub fn list_invite_requests(&self, ws: &str, user: &str, state: &str) -> Result<Vec<Value>> {
-        self.read(|c| list(c, ws, user, state))
+    pub fn list_invite_requests(
+        &self,
+        ws: &str,
+        user: &str,
+        admin: bool,
+        state: &str,
+    ) -> Result<Vec<Value>> {
+        self.read(|c| list(c, ws, user, admin, state))
     }
 
     pub fn pending_invite_request(&self, ws: &str, actor: &str, id: &str) -> Result<Value> {

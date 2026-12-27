@@ -203,8 +203,11 @@ impl SettingsHost for AppHost {
         with_root(cx, |root, window, cx| root.add_workspace(window, cx));
     }
 
-    fn delete_all_extras(&self, l: &i18n::Localizer) -> Extras {
-        crate::root_view::delete_all_extras(l)
+    fn delete_all_extras(&self, l: &i18n::Localizer, cx: &App) -> Extras {
+        let workspaces = cx
+            .try_global::<WorkspacesHandle>()
+            .map_or(0, |w| w.0.read(cx).accounts().len());
+        crate::root_view::delete_all_extras(l, workspaces)
     }
 
     fn delete_all_now(&self, ticked: &[bool], cx: &mut App) {
@@ -282,8 +285,8 @@ impl SettingsHost for AppHost {
         crate::call_manager::device_lister(cx)
     }
 
-    fn play_ringtone(&self, id: &str) -> Option<Box<dyn FnOnce()>> {
-        crate::platform::play_ringtone(id, false)
+    fn play_ringtone(&self, id: &str, output: Option<&str>) -> Option<Box<dyn FnOnce()>> {
+        crate::platform::play_ringtone_on(id, false, output)
     }
 
     fn export_diagnostics(

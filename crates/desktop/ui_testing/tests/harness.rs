@@ -42,6 +42,61 @@ fn fonts_are_bundled_ones() {
     assert!(h.require_family("NoSuchFont").is_err());
 }
 
+/// The app registers `themes::fonts::BUNDLED_FACES` at start-up. A default
+/// family missing from it falls back to another font on most machines.
+#[test]
+fn the_app_bundles_its_default_font_families() {
+    let fonts = ui_testing::ParleyTextSystem::new();
+    let faces = themes::fonts::BUNDLED_FACES;
+    gpui::PlatformTextSystem::add_fonts(
+        &fonts,
+        faces
+            .iter()
+            .map(|f| std::borrow::Cow::Borrowed(*f))
+            .collect(),
+    )
+    .unwrap();
+    let names = gpui::PlatformTextSystem::all_font_names(&fonts);
+    let defaults = settings::Settings::default();
+    for family in [defaults.ui_font_family, defaults.buffer_font_family] {
+        assert!(
+            names.contains(&family.to_string()),
+            "{family} not in {names:?}"
+        );
+    }
+}
+
+/// The bundled family hides an installed one, so every upright weight the UI asks
+/// for needs its own face: a missing one draws as Regular.
+#[test]
+fn the_bundled_code_font_has_each_weight_the_ui_uses() {
+    use gpui::{FontWeight, PlatformTextSystem as _};
+    let fonts = ui_testing::ParleyTextSystem::new();
+    let faces = themes::fonts::BUNDLED_FACES;
+    fonts
+        .add_fonts(
+            faces
+                .iter()
+                .map(|f| std::borrow::Cow::Borrowed(*f))
+                .collect(),
+        )
+        .unwrap();
+    let shape = |weight| {
+        let family = settings::Settings::default().buffer_font_family;
+        let mut font = gpui::font(family);
+        font.weight = weight;
+        let id = fonts.font_id(&font).unwrap();
+        let glyph = fonts.glyph_for_char(id, 'm').unwrap();
+        fonts.typographic_bounds(id, glyph).unwrap()
+    };
+    let regular = shape(FontWeight::NORMAL);
+    let medium = shape(FontWeight::MEDIUM);
+    let bold = shape(FontWeight::BOLD);
+    assert_ne!(regular, medium, "Medium draws as Regular");
+    assert_ne!(regular, bold, "Bold draws as Regular");
+    assert_ne!(medium, bold, "Bold draws as Medium");
+}
+
 #[test]
 fn variant_sets_theme_and_scale() {
     for scale in [1.0_f32, 2.0] {

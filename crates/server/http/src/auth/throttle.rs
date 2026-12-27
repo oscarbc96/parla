@@ -7,6 +7,8 @@
 //! makes the caller answer `503` with `Retry-After`, so guesses never become
 //! unlimited.
 
+use parla_server_ext::{ActionRecord, NewAction};
+
 use crate::store::{Storage, ThrottleLimits, sql};
 
 #[derive(Clone, Debug)]
@@ -88,19 +90,37 @@ impl Throttle {
     /// [`fail`](Self::fail) (which then costs nothing more) or a success with
     /// [`succeed`](Self::succeed); an unreported attempt stops counting after
     /// two minutes. `Err(Locked(seconds))` is the longest lock-out; a storage
-    /// error is `Err(Unavailable)`, never a pass.
-    pub fn reserve(&self, s: &dyn Storage, keys: &[(&str, u32)], now: u64) -> Result<(), Denied> {
+    /// error is `Err(Unavailable)`, never a pass. `Ok` holds the records the
+    /// attempt committed (what was refused before it), for the observers.
+    pub fn reserve(
+        &self,
+        s: &dyn Storage,
+        keys: &[(&str, u32)],
+        now: u64,
+    ) -> Result<Vec<ActionRecord>, Denied> {
         let keys: Vec<(String, u32)> = keys.iter().map(|(k, f)| ((*k).to_owned(), *f)).collect();
         match sql(s).throttle_reserve(&self.limits(), &keys, now) {
-            Ok(Some(secs)) => Err(Denied::Locked(secs)),
-            Ok(None) => Ok(()),
+            Ok(c) => match c.value {
+                Some(secs) => Err(Denied::Locked(secs)),
+                None => Ok(c.actions),
+            },
             Err(_) => Err(Denied::Unavailable),
         }
     }
 
-    /// [`fail`](Self::fail) for several keys in one transaction.
-    pub fn fail_many(&self, s: &dyn Storage, keys: &[(String, u32)], now: u64) {
-        let _ = sql(s).throttle_fail_many(&self.limits(), keys, now);
+    /// [`fail`](Self::fail) for several keys in one transaction, with the
+    /// record of the failure. Answers what was committed, for the observers.
+    pub fn fail_many(
+        &self,
+        s: &dyn Storage,
+        keys: &[(String, u32)],
+        now: u64,
+        record: Option<NewAction>,
+    ) -> Vec<ActionRecord> {
+        sql(s)
+            .throttle_fail_many(&self.limits(), keys, now, record)
+            .map(|c| c.actions)
+            .unwrap_or_default()
     }
 
     /// [`succeed`](Self::succeed) for several keys in one transaction.

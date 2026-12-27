@@ -1466,13 +1466,10 @@ async fn start_live_call_without_a_way_shows_the_error(cx: &mut TestAppContext) 
     assert_eq!(cxv.opened_url(), None);
     assert_eq!(native_starts(&e.providers[0]), 0);
     assert_eq!(engine.0.load(std::sync::atomic::Ordering::SeqCst), 0);
-    let notice = session.read_with(cxv, |s, _| s.file_notice());
-    match notice {
-        Some(components::FileNotice::Error(t)) => {
-            assert_eq!(t.id.as_ref(), "live-call-start-failed")
-        }
-        other => panic!("expected the start error, got {other:?}"),
-    }
+    assert_eq!(
+        cxv.read(crate::support::newest_toast).as_deref(),
+        Some("live-call-start-failed")
+    );
 }
 
 /// A pop-out of a conversation opened on `ids` (channel `C1` "general" with a
