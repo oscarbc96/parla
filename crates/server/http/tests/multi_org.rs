@@ -109,7 +109,8 @@ struct World {
     state: Arc<AppState>,
     watcher: Arc<crate::actions::Watcher>,
     smtp: FakeSmtp,
-    console: Arc<Mutex<Vec<String>>>,
+    /// The lines printed for the operator so far.
+    console: tokio::sync::watch::Sender<Vec<String>>,
     _dirs: Vec<tempfile::TempDir>,
     _pg: Vec<TempDb>,
 }
@@ -197,11 +198,11 @@ impl World {
         b = b.event_observer(watcher.clone());
         let server = b.build().expect("build the server");
         let state = server.state().clone();
-        let console = Arc::new(Mutex::new(Vec::<String>::new()));
+        let console = tokio::sync::watch::Sender::new(Vec::<String>::new());
         let c = console.clone();
         state
             .auth
-            .set_console(move |l| c.lock().unwrap().push(l.to_owned()));
+            .set_console(move |l| c.send_modify(|v| v.push(l.to_owned())));
         let router = server.router();
         tokio::spawn(async move {
             let _ = axum::serve(
@@ -245,8 +246,8 @@ impl World {
     }
 
     /// The setup token printed for `site`'s organisation.
-    fn setup_token(&self, site: &Site) -> String {
-        let lines = self.console.lock().unwrap().clone();
+    async fn setup_token(&self, site: &Site) -> String {
+        let lines = self.console.borrow().clone();
         let line = lines
             .iter()
             .rev()
@@ -357,7 +358,7 @@ async fn set_up(world: &World, site: &Site, email: &str, pw: &str) {
     // The page itself opens setup for an organisation that has no owner.
     let p = site.browser().get("/setup").await;
     assert_eq!(p.status, 200, "{}", p.body);
-    let token = world.setup_token(site);
+    let token = world.setup_token(site).await;
     assert_eq!(setup(world, site, email, pw, &token).await, 200);
 }
 
@@ -468,7 +469,7 @@ async fn setup_is_per_organisation(backend: Backend) {
     // Each organisation has its own token; A's is not B's.
     let _ = w.a.browser().get("/setup").await;
     let _ = w.b.browser().get("/setup").await;
-    let (ta, tb) = (w.setup_token(&w.a), w.setup_token(&w.b));
+    let (ta, tb) = (w.setup_token(&w.a).await, w.setup_token(&w.b).await);
     assert_ne!(ta, tb, "one token per organisation");
     assert_eq!(
         w.a.snapshot().setup_token.as_deref(),
@@ -1029,11 +1030,52 @@ async fn the_configured_setup_token_claims_no_other_organisation(backend: Backen
         cfg.auth.setup_token = Some(c2);
     })
     .await;
-    assert!(until(|| w.console.lock().unwrap().len() >= 2).await);
-    let (ta, tb) = (w.setup_token(&w.a), w.setup_token(&w.b));
+    assert!(until(|| w.console.borrow().len() >= 2).await);
+    let (ta, tb) = (w.setup_token(&w.a).await, w.setup_token(&w.b).await);
     assert_ne!(ta, configured);
     assert_ne!(tb, configured);
     assert_ne!(ta, tb);
+}
+
+/// At start the server stores an organisation's token and then prints it. The
+/// setup page can answer in between: it shows as soon as the token is stored.
+async fn the_setup_page_can_answer_before_the_token_is_printed(backend: Backend) {
+    let w = World::start(backend, false, None).await;
+    let (stored, held) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (console, at, gate) = (w.console.clone(), stored.clone(), held.clone());
+    w.state.auth.set_console(move |l| {
+        // The start-up task stops here, with the token stored.
+        at.notify_one();
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(gate.notified());
+        });
+        gate.notify_one(); // the next line passes
+        console.send_modify(|v| v.push(l.to_owned()));
+    });
+    w.state.start_background();
+    stored.notified().await;
+    let p = w.a.browser().get("/setup").await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    assert_eq!(*w.console.borrow(), Vec::<String>::new());
+    // The printing goes on only once the test looks for the token.
+    let (token, ()) = tokio::join!(w.setup_token(&w.a), async { held.notify_one() });
+    assert_eq!(w.a.snapshot().setup_token, Some(token));
+}
+
+mod the_setup_page_can_answer_before_the_token_is_printed {
+    use super::*;
+    // The held line blocks a worker thread, so there is more than one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn sqlite() {
+        super::the_setup_page_can_answer_before_the_token_is_printed(Backend::Sqlite).await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn postgres() {
+        if !common::pg::available() {
+            return;
+        }
+        super::the_setup_page_can_answer_before_the_token_is_printed(Backend::Postgres).await;
+    }
 }
 
 /// Ready organisations take turns, and a notice for one kind of job wakes
