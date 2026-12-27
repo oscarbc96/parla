@@ -229,8 +229,12 @@ impl SignIn for Fake {
         host: &dyn SignInHost,
     ) -> HostTask<Result<SignInResult, SignInError>> {
         // The host may only be used before the task is returned.
-        (host.url_opener())("https://example.test/auth");
+        let open = host.url_opener();
         let behavior = self.next();
+        // Another host opens its page only once the person agreed.
+        if !matches!(behavior, Behavior::OtherHost) {
+            open("https://example.test/auth");
+        }
         if matches!(behavior, Behavior::PanicSync) {
             panic!("provider panic (test)");
         }
@@ -250,7 +254,8 @@ impl SignIn for Fake {
                 Behavior::OtherHost => Ok(SignInResult::ConfirmHost(sign_in::HostConfirm {
                     typed: "chat.example.org".into(),
                     host: "id.example.net".into(),
-                    proceed: Box::new(|| {
+                    proceed: Box::new(move || {
+                        open("https://id.example.net/authorize");
                         sign_in::host_ready(Ok(SignInResult::Workspaces(vec![candidate()])))
                     }),
                 })),
@@ -562,12 +567,17 @@ fn restart_reports_its_saved_workspaces_as_done() {
     no_more(&rx);
 }
 
-/// The apps have no screen for it yet: the sign-in goes on as before.
 #[test]
-fn another_sign_in_host_does_not_stop_the_run() {
-    let (rx, _session) = run_fake(Behavior::OtherHost);
-    assert!(matches!(next(&rx), Event::Done(found) if found[0].key == "fake/w1"));
-    no_more(&rx);
+fn another_sign_in_host_opens_nothing_by_itself() {
+    let (svc, host) = fake_service(Behavior::OtherHost);
+    let session = svc.start("fake".into(), "only".into()).expect("session");
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    // Whatever the app is told, the run neither ends nor opens the page.
+    while let Ok(event) = rx.recv_timeout(Duration::from_millis(500)) {
+        assert!(!matches!(event, Event::Done(_)), "went on by itself");
+    }
+    assert!(host.opened.lock().unwrap().is_empty(), "opened by itself");
 }
 
 #[test]
