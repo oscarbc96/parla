@@ -8,8 +8,8 @@ use components::onboarding::{
     Onboarding, OnboardingEvent, OnboardingStep, ProviderCard, SyncProgress, WorkspaceSync,
 };
 use components::sign_in::{
-    HostWindow, ProviderLogo, SignIn, SignInError, SignInInsets, SignInOption, SignInResult,
-    SignInScreen, SignInText, Step,
+    HostConfirm, HostWindow, ProviderLogo, SignIn, SignInError, SignInField, SignInFieldKind,
+    SignInInsets, SignInOption, SignInResult, SignInScreen, SignInText, Step,
 };
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
@@ -785,4 +785,70 @@ fn provider_card_shows_the_logo_or_initials(cx: &mut TestAppContext) {
     }
     assert!(cx.debug_bounds("provider-initials-0").is_none());
     assert!(cx.debug_bounds("provider-logo-2").is_none());
+}
+
+/// A provider that asks for an address and signs in on another host.
+struct Elsewhere;
+
+impl SignIn for Elsewhere {
+    fn provider_name(&self) -> String {
+        "Example".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![SignInOption {
+            id: "server".into(),
+            label: "Sign in".into(),
+            fields: vec![SignInField {
+                id: "address".into(),
+                label: "Server address".into(),
+                kind: SignInFieldKind::Url,
+            }],
+            help: None,
+            copy: None,
+        }]
+    }
+    fn run(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+        _: UnboundedSender<RefreshStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        components::sign_in::host_ready(Ok(SignInResult::ConfirmHost(HostConfirm {
+            typed: "chat.example.org".into(),
+            host: "id.example.net".into(),
+            proceed: Box::new(|| Box::pin(std::future::pending())),
+        })))
+    }
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
+    }
+}
+
+#[gpui::test]
+async fn back_from_the_other_host_keeps_the_address(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(Elsewhere), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| {
+        s.choose("server", window, cx);
+        s.set_field("address", "chat.example.org", cx);
+        s.submit(window, cx);
+    });
+    cx.run_until_parked();
+    click(cx, "sign-in-aside-back");
+    assert_eq!(step(&view, cx), OnboardingStep::SignIn);
+    assert_eq!(
+        screen.read_with(cx, |s, _| s.step().clone()),
+        Step::Form("server".into())
+    );
+    cx.simulate_input("x");
+    assert_eq!(
+        screen.read_with(cx, |s, cx| s.field_value("address", cx)),
+        "chat.example.orgx",
+        "the field has the focus"
+    );
 }
