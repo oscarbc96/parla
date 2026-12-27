@@ -300,7 +300,7 @@ export const ca: Ui = {
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "Les betes d'Android també van a la pista beta de Play. Les d'iOS van només a TestFlight.",
+      "No hi ha betes d'Android ni d'iOS per instal·lar: cap de les dues aplicacions no és encara a cap botiga.",
     mobileTitle: "Mòbils",
     mobileText:
       "Les aplicacions d'iOS i Android no estan publicades: no són a cap botiga ni hi ha cap paquet instal·lable. Les pots compilar des del codi.",

@@ -297,7 +297,7 @@ export const en: Ui = {
       klipy: "KLIPY plugin",
     },
     betaMobileText:
-      "Android betas also go to the Play beta track. iOS betas go to TestFlight only.",
+      "There are no Android or iOS betas to install: neither app is in a store yet.",
     mobileTitle: "Phones",
     mobileText:
       "The iOS and Android apps are not released: there is no store listing and no installable package. You can build them from source.",
