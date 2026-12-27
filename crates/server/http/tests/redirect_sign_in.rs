@@ -429,7 +429,50 @@ async fn a_callback_that_names_no_pending_sign_in_is_recorded() {
 }
 
 #[tokio::test]
-async fn failed_callbacks_use_the_address_throttle_and_stay_bounded_in_the_records() {
+async fn bad_callbacks_never_lock_an_address_out_of_signing_in() {
+    let (srv, _, _) = serve().await;
+    let mailer = srv.mailer();
+    let a = Client::new(&srv.base, "tok-alice").await;
+    a.patch_json("/v1/admin/org", &json!({ "email_code_sign_in": true }))
+        .await
+        .expect(200);
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let signed = sign_in(&srv, "alice", GOOD_PASSWORD).await;
+    let (mut away, state) = left(&srv, "door").await;
+
+    // Any web page can make a browser here send these; no cookie is needed.
+    let mut anyone = Browser::new(&srv);
+    let mut last = 0;
+    for n in 0..40 {
+        last = anyone
+            .get(&back("door", &format!("guess{n}"), "user=x"))
+            .await
+            .status;
+    }
+    assert_eq!(last, 429, "the callbacks themselves are limited");
+
+    assert_signed_in(&password(&srv, "alice", GOOD_PASSWORD).await);
+    let (mut b, p) = at_sign_in(&srv).await;
+    let csrf = p.csrf();
+    let to = "alice@example.org";
+    let fields = [("csrf", &*csrf), ("email", to)];
+    let p = b.post("/signin/email", &fields).await;
+    assert_eq!(p.status, 200, "{}", p.body);
+    let mail = mailer.take();
+    let code = mail[0]
+        .body
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|w| w.len() == 6)
+        .unwrap();
+    let fields = [("csrf", &*csrf), ("email", to), ("code", code)];
+    assert_signed_in(&b.post("/signin/email", &fields).await);
+    assert_eq!(refresh(&srv, &signed.refresh).await.status, 200);
+    let answer = format!("user={}", signed.user_id);
+    assert_signed_in(&away.get(&back("door", &state, &answer)).await);
+}
+
+#[tokio::test]
+async fn failed_callbacks_have_their_own_counter_and_stay_bounded_in_the_records() {
     let (door, clk) = (Arc::new(Door::named("door")), clock());
     let strict = |c: &mut Config| {
         fast(c);
@@ -457,12 +500,11 @@ async fn failed_callbacks_use_the_address_throttle_and_stay_bounded_in_the_recor
     assert_eq!(failed[0].source_ip, CLIENT.parse::<IpAddr>().ok());
     assert!(records(&srv, "sign_in.throttled").is_empty());
 
-    // The same throttle holds the form.
+    // The form does not share that counter.
     let csrf = page.csrf();
     let fields = [("csrf", &*csrf), ("identifier", "alice"), ("password", "x")];
     let p = next.post("/signin", &fields).await;
-    assert_eq!(p.status, 429, "{}", p.body);
-    refused += 1;
+    assert_eq!(p.status, 401, "{}", p.body);
     // The browser that really left still finishes: its state is no guess.
     assert_signed_in(&b.get(&back("door", &state, &answer)).await);
 
