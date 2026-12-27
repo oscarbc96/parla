@@ -19,7 +19,8 @@ use test_support::pg;
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Short limits an operator writes in the connection string.
-const SHORT: &str = "connect_timeout=2&options=-c%20statement_timeout%3D2000";
+const SHORT: &str = "connect_timeout=2&options=-c%20statement_timeout%3D2000\
+%20-c%20idle_in_transaction_session_timeout%3D2000";
 
 #[derive(Default)]
 struct Net {
