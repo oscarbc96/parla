@@ -145,6 +145,7 @@ where
             client: Arc::new(embed.clone()),
             scope: VectorScope::new("embed-model"),
             batch: 32,
+            no_dms: None,
         };
         let paused: HashSet<_> = if paused { [w()].into() } else { HashSet::new() };
         let indexer = semantic_index::run(ix, vec![w()], paused, rx, rtx);
@@ -264,6 +265,7 @@ fn long_texts_are_cut_before_they_are_sent() {
             client: Arc::new(embed.clone()),
             scope: VectorScope::new("m"),
             batch: 32,
+            no_dms: None,
         };
         let run = semantic_index::run(ix, vec![w()], HashSet::new(), rx, rtx);
         let driver = async {
@@ -324,6 +326,9 @@ impl VectorIndex for Forgetful {
     ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
         self.0.vectors_stats(ws, scope)
     }
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.0.vectors_stored(ws)
+    }
     fn vectors_nearest(
         &self,
         ws: &WorkspaceKey,
@@ -354,6 +359,7 @@ fn a_store_that_keeps_nothing_ends_failed_instead_of_looping() {
             client: Arc::new(embed.clone()),
             scope: VectorScope::new("embed-model"),
             batch: 32,
+            no_dms: None,
         };
         let indexer = semantic_index::run(ix, vec![w()], HashSet::new(), rx, rtx);
         let driver = async {
@@ -427,5 +433,63 @@ fn an_edit_of_the_newest_mid_walk_does_not_look_like_a_stall() {
         assert_eq!(report.state, IndexState::Done);
         assert_eq!(report.stats.indexed, 70);
         drop(r.tx);
+    });
+}
+
+/// With `no_dms` (a remote provider) direct messages are never embedded, and
+/// the walk still ends Done.
+#[test]
+fn direct_messages_are_not_embedded_when_withheld() {
+    use domain::ConversationKind;
+    let embed = Embedder::default();
+    futures::executor::block_on(async move {
+        let store = Arc::new(MemoryStore::default());
+        let mut dm = domain::test_support::conv("D1", "bob");
+        dm.kind = ConversationKind::Direct;
+        store
+            .apply(
+                &w(),
+                PersistOp::Conversations(vec![domain::test_support::conv("C1", "general"), dm]),
+            )
+            .await
+            .unwrap();
+        fill(&store, 0, 3).await;
+        store
+            .apply(
+                &w(),
+                PersistOp::Messages {
+                    conversation: cid("D1"),
+                    messages: (0..40)
+                        .map(|i| msg("D1", &ts(100 + i), "dm secret"))
+                        .collect(),
+                },
+            )
+            .await
+            .unwrap();
+        let (tx, rx) = mpsc::unbounded();
+        let (rtx, mut rrx) = mpsc::unbounded();
+        let ix = Indexer {
+            index: store.clone(),
+            client: Arc::new(embed.clone()),
+            scope: VectorScope::new("embed-model"),
+            batch: 32,
+            no_dms: Some(store.clone()),
+        };
+        let indexer = semantic_index::run(ix, vec![w()], HashSet::new(), rx, rtx);
+        let driver = async {
+            loop {
+                let r = rrx.next().await.expect("indexer ended");
+                match r.state {
+                    IndexState::Done => break,
+                    IndexState::Failed(e) => panic!("failed: {e:?}"),
+                    _ => {}
+                }
+            }
+            drop(tx);
+        };
+        futures::join!(indexer, driver);
+        let sent: Vec<String> = embed.calls().concat();
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert!(sent.iter().all(|t| !t.contains("secret")));
     });
 }

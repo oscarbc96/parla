@@ -1012,6 +1012,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const web = read("third_party/gpui/gpui-fast-web/Cargo.toml").match(/dependencies\.accesskit\]\nversion = "(\d+\.\d+)/)![1];
     expect(web).toBe(vendored);
   });
+  test("renovate looks up gradle dependencies in Google's repository and its Maven Central mirror only", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const rule = rules.find((r) => r.matchDatasources?.includes("maven"));
+    // Maven Central rate limits the hosted runner, and the Gradle plugin portal redirects to it.
+    expect(rule?.registryUrls).toEqual([
+      "https://dl.google.com/android/maven2/",
+      "https://maven-central.storage-download.googleapis.com/maven2",
+    ]);
+    expect(rule?.description).toBeTruthy();
+  });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");

@@ -15,6 +15,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
+domain.path = "../../core/domain"
 settings.path = "../../core/settings"
 theme_file.path = "../../core/theme_file"
 gpui.workspace = true

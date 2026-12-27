@@ -748,9 +748,21 @@ pub struct AiSettings {
     /// once each, in the consent dialog. Without its entry a cloud provider
     /// cannot be chosen or used. Delete all data removes it.
     pub cloud_consent: Vec<String>,
+    /// Never send direct or group messages to a model that is not on this
+    /// computer (a cloud API, or a server on another machine). On by default.
+    pub never_send_dms: bool,
+    /// The workspaces (`<provider>/<id>`) AI is opted in for. A workspace that
+    /// is not listed sends nothing to any model, whatever `enabled` says.
+    pub opted_in: Vec<String>,
 }
 
 impl AiSettings {
+    /// Whether AI is opted in for `workspace`.
+    pub fn is_opted_in(&self, workspace: &WorkspaceKey) -> bool {
+        let key = workspace.to_string();
+        self.opted_in.contains(&key)
+    }
+
     /// Whether `provider` may be used: always for a local server, and for a
     /// cloud API only with the user's consent.
     pub fn has_consent(&self, provider: AiProvider) -> bool {
@@ -782,6 +794,8 @@ impl Default for AiSettings {
             embeddings_model: None,
             semantic_search: false,
             cloud_consent: Vec::new(),
+            never_send_dms: true,
+            opted_in: Vec::new(),
         }
     }
 }

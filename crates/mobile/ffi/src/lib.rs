@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+mod avatar;
 mod composer;
 #[cfg(feature = "fixture")]
 mod fixture;
@@ -31,6 +32,7 @@ mod thread;
 mod timeline;
 mod web;
 mod welcome;
+pub use avatar::person_color;
 pub use composer::{ComposerRequest, ComposerState, ComposerView, SendOutcome};
 pub use profile::{
     MessageOutcome, PresenceKind, PresenceView, ProfileFieldView, ProfileRequest, ProfileTop,

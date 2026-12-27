@@ -131,3 +131,17 @@ fn closed_direct_messages_are_not_in_the_sidebar() {
         "{labels:?}"
     );
 }
+
+/// Like the desktop app, the fixture names the channel a thread reply would
+/// also go to (D3-09).
+#[test]
+fn the_composer_fixture_names_a_channel() {
+    let s = scenario::by_name("popout_thread").unwrap();
+    let session = ScenarioSession::new(&s);
+    let open = s.open.clone().expect("open conversation");
+    let name = session.state().conversations[&open].name.clone();
+    assert_eq!(
+        components::ComposerSource::conversation_label(&session, &open),
+        Some(format!("#{name}"))
+    );
+}

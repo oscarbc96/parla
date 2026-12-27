@@ -687,3 +687,198 @@ async fn a_conversation_pending_from_two_syncs_is_fetched_once(cx: &mut TestAppC
         "{calls:?}"
     );
 }
+
+/// C2 held but not on screen, with one unread message: a reconnect does not
+/// refetch it.
+fn held_in_the_background(cx: &mut TestAppContext) -> Rig {
+    let r = rig_with(cx, &["C2"]);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    settle(cx);
+    r.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle(cx);
+    let mut m = msg("C2", &t(2), "new");
+    m.author = Some(uid("u2"));
+    r.provider.add_message(m.clone());
+    r.provider.push(ProviderEvent::MessagePosted(m));
+    r.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C2"),
+        latest: Some(ts(&t(2))),
+        last_read: Some(ts(&t(1))),
+        unread: true,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    settle_until(cx, |cx| c2_partial(cx, &r) == Some(false));
+    r
+}
+
+fn c2_partial(cx: &mut TestAppContext, r: &Rig) -> Option<bool> {
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C2")).map(|h| h.partial)
+    })
+}
+
+#[gpui::test]
+async fn a_failed_counts_leaves_held_unread_counts_partial(cx: &mut TestAppContext) {
+    let r = held_in_the_background(cx);
+    r.provider
+        .fail_next(Op::Counts, ProviderError::Network("down".into()));
+    reconnect(&r);
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(true));
+}
+
+/// Counts asked for before a disconnect say nothing about what was posted
+/// during it, however late they answer.
+#[gpui::test]
+async fn counts_asked_before_a_disconnect_keep_held_unread_counts_partial(cx: &mut TestAppContext) {
+    let r = held_in_the_background(cx);
+    // Uses up the start remembered below C2's messages, so that no later
+    // reconnect plans a catch-up of it: only the counts can clear the `+`.
+    reconnect(&r);
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(false));
+    r.provider.hold(Op::Counts);
+    reconnect(&r);
+    settle(cx);
+    reconnect(&r);
+    settle(cx);
+    r.provider.release_oldest();
+    settle(cx);
+    assert_eq!(c2_partial(cx, &r), Some(true));
+    r.provider.release();
+    settle_until(cx, |cx| c2_partial(cx, &r) == Some(false));
+}
+
+/// C1 read up to 1 with 61 messages, of which the store holds 1, 2, 60 and 61
+/// and the gap between 2 and 60. Marked unread, so nothing marks it read.
+fn unread_over_a_stored_gap(cx: &mut TestAppContext) -> Rig {
+    let r = rig(cx);
+    for n in 2..=61 {
+        r.provider.add_message(msg("C1", &t(n), "missed"));
+    }
+    for op in [
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: [2, 60, 61].map(|n| msg("C1", &t(n), "missed")).into(),
+        },
+        PersistOp::AddGap(Gap {
+            conversation: cid("C1"),
+            after: ts(&t(2)),
+            before: ts(&t(60)),
+        }),
+    ] {
+        block(r.store.apply(&ws(), op)).unwrap();
+    }
+    r.session.update(cx, |s, cx| {
+        s.focus(cid("C1"), false, false, cx);
+        // The first call makes 61 the latest, the second moves the marker to 1.
+        for n in [61, 2] {
+            s.mark_unread(domain::test_support::mid("C1", &t(n)), cx);
+        }
+    });
+    settle(cx);
+    r
+}
+
+/// Lets the held newest page (12..=61, more before) land on the stored rows
+/// and returns the unread count of C1 and whether it is partial.
+fn count_after_the_newest_page(cx: &mut TestAppContext, r: &Rig) -> Option<(u32, bool)> {
+    settle_until(cx, |cx| window_newest(cx, r) == Some(ts(&t(61))));
+    r.provider.release();
+    settle_until(cx, |cx| {
+        r.session.read_with(cx, |s, _| {
+            s.state().windows[&cid("C1")]
+                .messages()
+                .iter()
+                .any(|m| m.id.ts == ts(&t(30)))
+        })
+    });
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C1")).map(|h| (h.count, h.partial))
+    })
+}
+
+/// The stored rows below a recorded gap do not lead up to the newest ones:
+/// painted together, the count would leave out what the gap hides.
+#[gpui::test]
+async fn jump_to_latest_over_a_stored_gap_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = unread_over_a_stored_gap(cx);
+    r.provider.hold(Op::History);
+    r.session
+        .update(cx, |s, cx| s.jump_to_latest(cid("C1"), cx));
+    assert_eq!(count_after_the_newest_page(cx, &r), Some((50, true)));
+}
+
+/// Leaving lean mode paints the open conversation from the store the same way.
+#[gpui::test]
+async fn leaving_lean_mode_over_a_stored_gap_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = unread_over_a_stored_gap(cx);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    assert_eq!(window_newest(cx, &r), None, "lean holds no messages");
+    r.provider.hold(Op::History);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    assert_eq!(count_after_the_newest_page(cx, &r), Some((50, true)));
+}
+
+/// Lets a held newest page land and returns the unread count of C1 and
+/// whether it is partial.
+fn count_once_loaded(cx: &mut TestAppContext, r: &Rig) -> Option<(u32, bool)> {
+    r.provider.release();
+    settle_until(cx, |cx| {
+        r.session.read_with(cx, |s, _| {
+            let w = s.state().windows.get(&cid("C1"));
+            w.is_some_and(|w| w.is_loaded() && w.is_live())
+        })
+    });
+    r.session.read_with(cx, |s, _| {
+        domain::held_unread(s.state(), &cid("C1")).map(|h| (h.count, h.partial))
+    })
+}
+
+/// An old message opened from a search stores the rows around it, and nothing
+/// says how far they are from the newest ones. The newest page that lands far
+/// above them must record that, or the next paint from the store shows both
+/// as one block and counts it as complete.
+#[gpui::test]
+async fn a_newest_page_far_above_the_stored_rows_keeps_the_count_partial(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    for n in 2..=200 {
+        r.provider.add_message(msg("C1", &t(n), "missed"));
+    }
+    r.session.update(cx, |s, cx| {
+        s.focus(cid("C1"), false, false, cx);
+        s.open_at(domain::test_support::mid("C1", &t(40)), cx);
+    });
+    settle_until(cx, |cx| {
+        r.session
+            .read_with(cx, |s, _| !s.state().windows[&cid("C1")].is_live())
+    });
+    settle(cx);
+    let top = window_newest(cx, &r);
+    assert!(top < Some(ts(&t(151))), "the page starts above {top:?}");
+    r.session.update(cx, |s, cx| {
+        // The first call makes 200 the latest, the second moves the marker to
+        // a row the store holds.
+        for n in [200, 40] {
+            s.mark_unread(domain::test_support::mid("C1", &t(n)), cx);
+        }
+    });
+    settle(cx);
+
+    r.provider.hold(Op::History);
+    r.session
+        .update(cx, |s, cx| s.jump_to_latest(cid("C1"), cx));
+    settle_until(cx, |cx| window_newest(cx, &r) == top);
+    let jumped = count_once_loaded(cx, &r);
+    assert!(jumped.is_some_and(|c| c.1), "after a jump: {jumped:?}");
+
+    settle(cx);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    r.provider.hold(Op::History);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| window_newest(cx, &r) == Some(ts(&t(200))));
+    assert_eq!(count_once_loaded(cx, &r), Some((50, true)), "after lean");
+}

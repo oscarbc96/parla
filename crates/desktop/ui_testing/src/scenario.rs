@@ -239,6 +239,8 @@ pub struct Aggregate {
     pub confirm: bool,
     /// Unread previews by conversation.
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
+    /// Unread messages held by conversation, for the mention-free counts.
+    pub counts: Vec<(domain::ConversationId, domain::HeldUnread)>,
     /// Saved items of every workspace, for the Later aside (wide stage).
     pub later: Vec<components::LaterItem>,
     /// Activity feed items of every workspace (the All tab is shown when
@@ -487,7 +489,9 @@ pub struct Scenario {
     /// highlighted, with the "jump to latest" bar.
     pub jump: Option<MessageTs>,
     /// A cross-workspace view replaces the conversation.
-    pub aggregate: Option<Aggregate>,
+    /// Boxed: every scenario is built on the main thread's stack (1 MB on
+    /// Windows), so large rarely set fields stay out of the struct.
+    pub aggregate: Option<Box<Aggregate>>,
     /// Notification levels and a pause the workspace carries.
     pub notify: Option<NotifyStage>,
     /// Conversations the user starred (Parla's own list).
@@ -8047,7 +8051,7 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
             state: st,
         }
     };
-    s.aggregate = Some(Aggregate {
+    s.aggregate = Some(Box::new(Aggregate {
         kind,
         unreads: vec![
             unread_item(b.clone(), "#launch", true, 3),
@@ -8100,9 +8104,20 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         ],
         confirm: false,
         previews: Vec::new(),
+        counts: [
+            ("#general", 4, false),
+            ("#support", 2, false),
+            ("#random", 6, true),
+        ]
+        .into_iter()
+        .map(|(label, count, partial)| {
+            let id = unread_item(a.clone(), label, true, 0).conversation;
+            (id, domain::HeldUnread { count, partial })
+        })
+        .collect(),
         later: Vec::new(),
         activity: Vec::new(),
-    });
+    }));
     s
 }
 

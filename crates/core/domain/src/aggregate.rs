@@ -108,33 +108,86 @@ pub fn unread_previews<'a>(
     conversation: &ConversationId,
     max: usize,
 ) -> Vec<&'a Message> {
-    let (Some(w), Some(conv)) = (
-        state.windows.get(conversation),
-        state.conversations.get(conversation),
-    ) else {
-        return Vec::new();
-    };
-    let read = conv.last_read.as_ref();
-    let muted = state.is_muted(conv);
-    let mut out: Vec<&Message> = w
-        .messages()
-        .iter()
-        .rev()
-        .filter(|m| read.is_none_or(|t| m.id.ts > *t))
-        // Never my own or unsent messages; a muted (mention-only) row shows
-        // the mentions that put it there.
-        .filter(|m| m.state == DeliveryState::Delivered)
-        .filter(|m| match &state.self_user {
-            Some(me) => {
-                m.author.as_ref() != Some(me)
-                    && (!muted || counts_as_mention(m, me, conv, muted, &state.user_groups))
-            }
-            None => !muted,
-        })
-        .take(max)
-        .collect();
+    let mut out: Vec<&Message> = unread_newest_first(state, conversation).take(max).collect();
     out.reverse();
     out
+}
+
+/// The held messages that make a conversation unread, newest first.
+fn unread_newest_first<'a>(
+    state: &'a WorkspaceState,
+    conversation: &ConversationId,
+) -> impl Iterator<Item = &'a Message> {
+    let held = state
+        .windows
+        .get(conversation)
+        .zip(state.conversations.get(conversation));
+    held.into_iter().flat_map(move |(w, conv)| {
+        let muted = state.is_muted(conv);
+        let read = conv.last_read.as_ref();
+        w.messages()
+            .iter()
+            .rev()
+            .filter(move |m| read.is_none_or(|t| m.id.ts > *t))
+            // Never my own or unsent messages; a muted (mention-only) row shows
+            // the mentions that put it there.
+            .filter(|m| m.state == DeliveryState::Delivered)
+            .filter(move |m| match &state.self_user {
+                Some(me) => {
+                    m.author.as_ref() != Some(me)
+                        && (!muted || counts_as_mention(m, me, conv, muted, &state.user_groups))
+                }
+                None => !muted,
+            })
+    })
+}
+
+/// Unread messages of a conversation that are held in memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldUnread {
+    pub count: u32,
+    /// More may exist outside the held window.
+    pub partial: bool,
+}
+
+/// How many unread messages of `conversation` are held; `None` when there are
+/// none to count. Providers give no unread message count, so it counts what is
+/// in memory. The count is exact only when all of this is proven, and partial
+/// (more may exist) otherwise:
+///
+/// - nothing unread is older than the held rows: older history is known to
+///   exist and the oldest held row is at or before the read marker, or a
+///   history page was loaded and nothing older exists;
+/// - the window is attached to the newest messages;
+/// - it is not painted from the store awaiting its newest page;
+/// - it carries no "maybe missed" mark (a reconnect, or rows from the store,
+///   that no answer has confirmed since);
+/// - the latest message of the conversation is known and held.
+pub fn held_unread(state: &WorkspaceState, conversation: &ConversationId) -> Option<HeldUnread> {
+    let count = unread_newest_first(state, conversation).count();
+    if count == 0 {
+        return None;
+    }
+    let w = state.windows.get(conversation)?;
+    let conv = state.conversations.get(conversation)?;
+    let read = conv.last_read.as_ref();
+    let older_covered = if w.has_more_before() {
+        w.messages()
+            .first()
+            .is_some_and(|m| read.is_some_and(|t| m.id.ts <= *t))
+    } else {
+        w.is_loaded()
+    };
+    let holds_latest = conv
+        .latest
+        .as_ref()
+        .is_some_and(|l| w.newest_delivered_ts().is_some_and(|n| n >= l));
+    let exact =
+        older_covered && w.is_live() && !w.is_painted() && !w.may_have_hole() && holds_latest;
+    Some(HeldUnread {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+        partial: !exact,
+    })
 }
 
 /// One scheduled message of any workspace, provider-side or local.

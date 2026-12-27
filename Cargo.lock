@@ -11338,6 +11338,7 @@ name = "themes"
 version = "0.0.33"
 dependencies = [
  "anyhow",
+ "domain",
  "gpui-base",
  "gpui-fast",
  "serde_json",

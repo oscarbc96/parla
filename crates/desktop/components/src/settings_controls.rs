@@ -2209,7 +2209,8 @@ pub fn notice(
         .border_color(colors.border)
         .text_size(metrics::font_size_sm())
         .text_color(colors.text)
-        .child(message.into())
+        // Without a zero minimum a long message runs past the box.
+        .child(div().min_w_0().child(message.into()))
 }
 
 /// One end of a [`stepper`]: a square `−` or `+`. `name` is its accessible

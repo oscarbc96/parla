@@ -61,9 +61,9 @@ private struct ProfileContent: View {
         return layout {
             Text(view.avatar)
                 .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title)
-                .foregroundStyle(ParlaTokens.textMuted)
+                .foregroundStyle(ParlaTokens.avatarText)
                 .frame(width: avatar, height: avatar)
-                .background(ParlaTokens.bgSunken, in: RoundedRectangle(cornerRadius: ParlaTokens.radiusAvatar))
+                .background(Color.person(view.name), in: RoundedRectangle(cornerRadius: ParlaTokens.radiusAvatar))
             VStack(alignment: .leading, spacing: ParlaTokens.space1) {
                 Text(view.name)
                     .parlaFont(ParlaTokens.fontSize2xl, .semibold, relativeTo: .title)

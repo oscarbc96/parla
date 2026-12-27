@@ -38,6 +38,7 @@ import com.justparla.parla.core.ProfileView
 import com.justparla.parla.core.RunTarget
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 
 /**
  * A person's profile, over the conversation or thread it was opened from: a header with Back,
@@ -157,10 +158,10 @@ private fun Identity(view: ProfileView) {
             Box(
                 modifier = Modifier
                     .size(ParlaTokens.mobileProfileAvatar)
-                    .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
+                    .background(personFill(view.name), RoundedCornerShape(ParlaTokens.radiusAvatar)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(view.avatar, color = colors.accentSoftText, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
+                Text(view.avatar, color = colors.avatarText, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)
             }
             Column(verticalArrangement = Arrangement.spacedBy(ParlaTokens.space1)) {
                 Text(view.name, color = colors.textDefault, fontSize = ParlaTokens.fontSize2xl, fontWeight = FontWeight.SemiBold)

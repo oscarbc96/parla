@@ -53,11 +53,12 @@ workspace. The quick links at the top are tab stops too: press Enter or Space on
 one to open it.
 
 Right-click a conversation for its menu: view details, star it, change its
-notification level, mute it, mark it read, move it to one of your sections or
+notification level, mute it, mark it read, move it to one of your sections
+(under **Move to**, which also lists **Channels** and **Direct messages**) or
 open it in a new window. Channel admins can also edit, add people, leave or
 archive a channel there. The channel details panel repeats them: **Edit** and a
-danger **Leave channel** on its About tab, and the channel name with
-**Rename** and **Archive channel** on its Settings tab.
+danger **Leave channel** on its About tab, and the channel name with **Rename**
+and **Archive channel** on its Settings tab.
 
 The open conversation's name in its header, with the arrow after it, opens the
 same kind of menu. For a channel it has **View channel details**, **Star
@@ -257,8 +258,10 @@ In a narrow window the workspace name is cut first, then **Open channel**
 becomes an arrow, and only then is the channel name cut.
 **All workspaces** narrows the list to one workspace and **Mentions only** to
 conversations that mention you; with a filter on, Mark all read marks only the
-conversations shown. A muted conversation's count is grey. Looking at the view
-itself marks nothing read.
+conversations shown. A conversation without mentions shows its unread message
+count in grey once Parla has loaded its messages, with a `+` when there may be
+more than Parla has loaded; a muted conversation's mention count is grey too.
+Looking at the view itself marks nothing read.
 
 In a window at least 1032 pixels wide, a **Later** panel sits beside Unreads
 with the saved items of every workspace, grouped under each workspace's name:
@@ -590,6 +593,8 @@ wrong filter, quoted text and `-word` stay text. Each pill has a remove button;
 with the caret at the start of the text, Backspace selects the last pill and
 again removes it, Left and Right move between pills and the text, and Delete
 removes the selected pill. Copying all the text copies the whole query.
+A filter pasted right before a word stays apart from it. Undo does not bring a
+pill back: it takes back your last change to the text around it.
 
 - `in:#channel` and `from:@name`.
 - `to:@name` finds messages sent to that person in a direct conversation (not

@@ -45,9 +45,15 @@ pub fn take_planned(
 
 /// What a finished job feeds the reducer. `out` is `None` when the job did
 /// not run to an answer (its task was dropped): a failure like any other.
-pub fn settled(job: &CatchUp, out: Option<Result<CatchUpResult, ProviderError>>) -> Input {
+/// `current` is false when the connection came back while it ran.
+pub fn settled(
+    job: &CatchUp,
+    out: Option<Result<CatchUpResult, ProviderError>>,
+    current: bool,
+) -> Input {
     match out {
-        Some(Ok(r)) => Input::CaughtUp(r),
+        Some(Ok(r)) if current => Input::CaughtUp(r),
+        Some(Ok(r)) => Input::OutdatedCaughtUp(r),
         _ => Input::CatchUpFailed {
             conversation: job.conversation.clone(),
             after: job.after.clone(),

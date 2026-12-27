@@ -35,9 +35,9 @@ use gpui::{
 use mcp::backend::Backend;
 use mcp::confirm::{Confirmation, Confirmer};
 use mcp::limits::Limits;
-use mcp::local::{LocalTools, LocalWrites};
+use mcp::local::{LocalTools, LocalWrites, ReadScope};
 use serde_json::Value;
-use settings::{SettingsStore, WorkspaceKey};
+use settings::{AiSettings, SettingsStore, WorkspaceKey};
 
 use crate::ai_backend;
 use crate::secret_store::AppSecrets;
@@ -117,6 +117,9 @@ pub struct Turn {
     pub names: HashMap<(String, String), String>,
     pub phase: Phase,
     pub elapsed: Option<Duration>,
+    /// What the answer could read: it is sent again only to a model that
+    /// may read all of it.
+    scope: ReadScope,
 }
 
 impl Turn {
@@ -128,6 +131,7 @@ impl Turn {
             answer: String::new(),
             citations: Vec::new(),
             names: HashMap::new(),
+            scope: ReadScope::default(),
             phase: Phase::Thinking,
             elapsed: None,
         }
@@ -198,6 +202,8 @@ pub struct SemanticTool {
     pub workspaces: Vec<WorkspaceKey>,
     pub store: crate::semantic_index::SemanticStore,
     pub backend: Arc<dyn Backend>,
+    /// Whether hits from direct and group messages may be returned.
+    pub include_dms: bool,
 }
 
 impl SemanticTool {
@@ -224,21 +230,44 @@ impl SemanticTool {
             Ok(mut v) if v.len() == 1 => v.remove(0),
             _ => return fail(ai::semantic::failure(ai::semantic::FAILED)),
         };
+        let mut conversations: HashMap<WorkspaceKey, Vec<domain::Conversation>> = HashMap::new();
+        // Ask for more when some of the hits may be dropped.
+        let limit = if self.include_dms {
+            args.limit
+        } else {
+            args.limit * 4
+        };
         let mut found = Vec::new();
         for ws in targets {
             let Ok(hits) = self
                 .store
                 .index
-                .vectors_nearest(&ws, &self.scope, query.clone(), args.limit)
+                .vectors_nearest(&ws, &self.scope, query.clone(), limit)
                 .await
             else {
                 continue;
             };
-            found.extend(hits.into_iter().map(|h| (ws.clone(), h)));
+            let list = self.backend.conversations(&ws).await.unwrap_or_default();
+            // A conversation of unknown kind could be a DM: dropped too.
+            found.extend(
+                hits.into_iter()
+                    .filter(|h| {
+                        self.include_dms
+                            || list.iter().any(|c| {
+                                c.id == h.id.conversation
+                                    && matches!(
+                                        c.kind,
+                                        ConversationKind::Channel
+                                            | ConversationKind::PrivateChannel
+                                    )
+                            })
+                    })
+                    .map(|h| (ws.clone(), h)),
+            );
+            conversations.insert(ws, list);
         }
         found.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
         found.truncate(args.limit);
-        let mut conversations: HashMap<WorkspaceKey, Vec<domain::Conversation>> = HashMap::new();
         let mut members: HashMap<WorkspaceKey, Vec<domain::Member>> = HashMap::new();
         let mut out = Vec::with_capacity(found.len());
         for (ws, hit) in found {
@@ -250,10 +279,6 @@ impl SemanticTool {
             else {
                 continue;
             };
-            if !conversations.contains_key(&ws) {
-                let list = self.backend.conversations(&ws).await.unwrap_or_default();
-                conversations.insert(ws.clone(), list);
-            }
             let place = conversations
                 .get(&ws)
                 .and_then(|l| l.iter().find(|c| c.id == m.id.conversation))
@@ -433,6 +458,9 @@ impl Drop for AbortOnDrop {
 }
 
 struct Running {
+    /// What it was started under: a change that takes any of it away stops it.
+    settings: AiSettings,
+    scope: ReadScope,
     conversation: u64,
     turn: usize,
     started: Instant,
@@ -455,7 +483,10 @@ impl AskRoot {
             cx.subscribe_in(&view, window, |this, _, ev: &AskEvent, window, cx| {
                 this.on_event(ev, window, cx)
             }),
-            cx.observe_global::<SettingsStore>(|this, cx| this.refresh(cx)),
+            cx.observe_global::<SettingsStore>(|this, cx| {
+                this.stop_if_withdrawn(cx);
+                this.refresh(cx)
+            }),
             cx.observe_global::<crate::semantic_index::SemanticIndexer>(|this, cx| {
                 this.refresh(cx)
             }),
@@ -523,9 +554,7 @@ impl AskRoot {
         if question.is_empty() || self.running.is_some() {
             return;
         }
-        let s = cx.global::<SettingsStore>().current().ai.clone();
-        if !s.enabled || s.model.is_none() {
-            self.refresh(cx);
+        if !self.may_ask(cx) {
             return;
         }
         let now = components::now(cx);
@@ -543,10 +572,32 @@ impl AskRoot {
         self.start(id, turn, cx);
     }
 
+    /// Whether a question may be sent now; shows why not otherwise.
+    fn may_ask(&mut self, cx: &mut Context<Self>) -> bool {
+        let s = &cx.global::<SettingsStore>().current().ai;
+        let may = s.enabled && !s.opted_in.is_empty() && s.model.is_some();
+        if !may {
+            self.refresh(cx);
+        }
+        may
+    }
+
+    /// Stops the question in flight once the settings no longer allow what
+    /// it may read or where it sends it.
+    fn stop_if_withdrawn(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = &self.running else { return };
+        let now = &cx.global::<SettingsStore>().current().ai;
+        if ai_backend::still_allowed(&r.settings, now).is_err()
+            || !covers(&read_scope(now), &r.scope)
+        {
+            self.cancel(cx);
+        }
+    }
+
     /// Asks the last question of the conversation shown again.
     fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.current else { return };
-        if self.running.is_some() {
+        if self.running.is_some() || !self.may_ask(cx) {
             return;
         }
         let Some(c) = cx.global_mut::<AskHistory>().get_mut(id) else {
@@ -583,11 +634,13 @@ impl AskRoot {
     fn start(&mut self, id: u64, turn: usize, cx: &mut Context<Self>) {
         let s = cx.global::<SettingsStore>().current().ai.clone();
         let Some(model) = s.model.clone() else { return };
+        let scope = read_scope(&s);
         let (question, earlier) = {
             let c = cx.global::<AskHistory>().get(id).expect("conversation");
             let earlier: Vec<Exchange> = c.turns[..turn]
                 .iter()
                 .filter(|t| t.phase == Phase::Done && !t.answer.is_empty())
+                .filter(|t| covers(&scope, &t.scope))
                 .map(|t| Exchange {
                     question: t.question.clone(),
                     answer: t.answer.clone(),
@@ -599,6 +652,9 @@ impl AskRoot {
                 earlier.into_iter().skip(skip).collect::<Vec<_>>(),
             )
         };
+        if let Some(t) = cx.global_mut::<AskHistory>().turn_mut(id, turn) {
+            t.scope = scope.clone();
+        }
         let request = AgentRequest {
             model,
             history: earlier,
@@ -620,6 +676,7 @@ impl AskRoot {
         let semantic = crate::semantic_index::search_scope(cx);
         let handle = crate::runtime::handle(cx);
         let started = Instant::now();
+        let (settings, reach) = (s.clone(), scope.clone());
         let task = cx.spawn(async move |this, cx| {
             let key = match lookup {
                 Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
@@ -643,7 +700,15 @@ impl AskRoot {
             };
             let (client, backend) = client;
             let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
-            let run = run_question(client, backend, limits, writes, request, semantic, tx);
+            let run = run_question(
+                client,
+                backend,
+                limits,
+                writes,
+                (request, scope),
+                semantic,
+                tx,
+            );
             // Kept here: dropping this task (Stop, a new question, the
             // window closing) stops the run.
             let _guard: Box<dyn std::any::Any> = match handle {
@@ -669,6 +734,8 @@ impl AskRoot {
             let _ = this.update(cx, |v, cx| v.finish_with(Phase::Done, cx));
         });
         self.running = Some(Running {
+            settings,
+            scope: reach,
             conversation: id,
             turn,
             started,
@@ -806,6 +873,8 @@ impl AskRoot {
         let s = &cx.global::<SettingsStore>().current().ai;
         let blocked = if !s.enabled {
             Some(AiProblem::Off)
+        } else if s.opted_in.is_empty() {
+            Some(AiProblem::NotOptedIn)
         } else if s.model.is_none() {
             Some(AiProblem::NoModel)
         } else {
@@ -978,7 +1047,7 @@ fn indexing_card(
                     IndexState::Indexing => IndexRowState::Indexing(p),
                     IndexState::Waiting => IndexRowState::Waiting,
                     IndexState::Paused => IndexRowState::Paused(p),
-                    IndexState::Failed(_) => IndexRowState::Failed,
+                    IndexState::Failed(_) | IndexState::RemoveFailed => IndexRowState::Failed,
                 },
                 indexed: r.stats.indexed,
             }
@@ -1023,6 +1092,27 @@ fn source_label(
     t!(l, "ask-source-label", place = place, time = time).into_owned()
 }
 
+/// What a question under `s` may read.
+fn read_scope(s: &AiSettings) -> ReadScope {
+    ReadScope {
+        workspaces: s
+            .opted_in
+            .iter()
+            .filter_map(|w| WorkspaceKey::from_str(w).ok())
+            .collect(),
+        include_dms: !ai_backend::withholds_dms(s),
+    }
+}
+
+/// Whether everything `earlier` could read is within `now`.
+fn covers(now: &ReadScope, earlier: &ReadScope) -> bool {
+    (now.include_dms || !earlier.include_dms)
+        && earlier
+            .workspaces
+            .iter()
+            .all(|w| now.workspaces.contains(w))
+}
+
 /// The question's run, off the main thread: the agent loop, then the
 /// names of the conversations its citations point at. Sends everything to
 /// the window; ends when done.
@@ -1031,18 +1121,22 @@ async fn run_question(
     backend: Arc<dyn Backend>,
     limits: Arc<Limits>,
     writes: Option<AskWrites>,
-    request: AgentRequest,
+    (request, read): (AgentRequest, ReadScope),
     semantic: Option<crate::semantic_index::SearchScope>,
     tx: futures::channel::mpsc::UnboundedSender<Msg>,
 ) {
     let semantic = semantic.map(|(scope, workspaces, store)| SemanticTool {
         client: client.clone(),
         scope,
-        workspaces,
+        workspaces: workspaces
+            .into_iter()
+            .filter(|w| read.workspaces.contains(w))
+            .collect(),
         store,
         backend: backend.clone(),
+        include_dms: read.include_dms,
     });
-    let mut local = LocalTools::new(backend.clone(), limits);
+    let mut local = LocalTools::new(backend.clone(), limits).with_scope(read);
     if let Some(w) = writes {
         if let Some(ready) = w.ready {
             ready.await;

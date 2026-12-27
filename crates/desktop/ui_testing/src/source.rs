@@ -862,6 +862,15 @@ impl TimelineSource for ScenarioSession {
 }
 
 impl ComposerSource for ScenarioSession {
+    fn conversation_label(&self, c: &ConversationId) -> Option<String> {
+        let conversation = self.state.conversations.get(c)?;
+        Some(match conversation.kind {
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                format!("#{}", conversation.name)
+            }
+            _ => conversation.name.to_string(),
+        })
+    }
     fn app_commands(&self) -> &[domain::AppCommand] {
         &self.state.app_commands
     }
@@ -1093,6 +1102,18 @@ impl components::AggregateSource for AggregateFixture {
         _: domain::MessageTs,
         _: &mut App,
     ) {
+    }
+    fn unread_count(
+        &self,
+        _: &settings::WorkspaceKey,
+        c: &ConversationId,
+        _: &App,
+    ) -> Option<domain::HeldUnread> {
+        self.data
+            .counts
+            .iter()
+            .find(|(at, _)| at == c)
+            .map(|(_, n)| *n)
     }
     fn previews(
         &self,

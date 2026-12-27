@@ -69,7 +69,9 @@ pub fn menu_panel(
         .debug_selector(move || id.into())
         .role(gpui::Role::Menu)
         .occlude()
-        .w(themes::metrics::LAYOUT_POPOVER_SM)
+        // As wide as its longest entry, within the popover sizes.
+        .min_w(themes::metrics::LAYOUT_POPOVER_SM)
+        .max_w(themes::metrics::LAYOUT_POPOVER_LG)
         .p(themes::metrics::SPACE_3)
         .flex()
         .flex_col()

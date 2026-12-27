@@ -15,7 +15,9 @@ use domain::{
     AccountInfo, ChatProvider, Input, ProviderError, WorkspaceRef, all_mentions, all_scheduled,
     all_unreads,
 };
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
+use gpui::{
+    App, AppContext as _, BorrowAppContext as _, Context, Entity, EventEmitter, SharedString, Task,
+};
 use settings::WorkspaceKey;
 use store::Store;
 use store_sqlite::SqliteStore;
@@ -24,6 +26,28 @@ use crate::providers::{ProviderRegistry, RemoveError};
 use crate::removal::{AppDirs, remove_dir_all_checked, remove_workspace_media};
 use crate::root_view::SqliteHandle;
 use crate::session::WorkspaceSession;
+
+/// A removed workspace added again starts off for AI, as any new one does.
+fn forget_opt_in(key: &WorkspaceKey, cx: &mut App) {
+    let Some(paths) = crate::app_state::config_paths(cx) else {
+        return;
+    };
+    let Some(ai) = cx
+        .try_global::<settings::SettingsStore>()
+        .map(|s| &s.current().ai)
+        .filter(|ai| ai.is_opted_in(key))
+    else {
+        return;
+    };
+    let name = key.to_string();
+    let left: Vec<&String> = ai.opted_in.iter().filter(|w| **w != name).collect();
+    let json = serde_json::to_string(&left).expect("strings");
+    if settings::edit_file(&paths.settings, &["ai", "opted_in"], &json).is_err() {
+        crate::log::warn("could not opt the removed workspace out of AI");
+        return;
+    }
+    cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload());
+}
 
 /// Name of the non-secret app state file in the data dir.
 const STATE_FILE: &str = "state.json";
@@ -1105,6 +1129,9 @@ impl Workspaces {
         key: &WorkspaceKey,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), RemoveError>> {
+        // First, and kept withdrawn if a later step fails: running AI work
+        // stops sending the workspace, and adding it again starts off.
+        forget_opt_in(key, cx);
         self.stop(key, cx);
         self.clear_popout_count(key);
         Self::close_popouts_later(key, cx);
@@ -1577,6 +1604,15 @@ impl AggregateSource for Workspaces {
                 )
             });
         }
+    }
+
+    fn unread_count(
+        &self,
+        workspace: &WorkspaceKey,
+        conversation: &domain::ConversationId,
+        cx: &App,
+    ) -> Option<domain::HeldUnread> {
+        domain::held_unread(self.session(workspace)?.read(cx).state(), conversation)
     }
 
     fn previews(

@@ -215,6 +215,7 @@ impl Page {
             ],
             Page::Ai => &[
                 "settings-ai-switch-title",
+                "settings-ai-workspaces-title",
                 "settings-ai-providers-title",
                 "settings-ai-connection-title",
                 "settings-ai-semantic-title",

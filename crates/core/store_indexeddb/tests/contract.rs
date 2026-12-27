@@ -16,6 +16,7 @@ const VECTOR_CASES_SKIPPED: &[&str] = &[
     "vectors_cap_holds_after_deletes_reputs_and_clear",
     "vectors_follow_edits_and_deletes",
     "vectors_clear_removes_one_workspace",
+    "vectors_stored_counts_every_model",
 ];
 
 #[wasm_bindgen_test]

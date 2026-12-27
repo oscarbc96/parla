@@ -6525,7 +6525,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .color(status_color),
                     )
                 })
-                .child(div().min_w_0().child(status));
+                .child(div().min_w_0().truncate().child(status.clone()));
             div()
                 .id(("composer-staged", id))
                 .debug_selector(move || format!("composer-staged-{id}"))
@@ -6533,7 +6533,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .w(metrics::LAYOUT_UPLOAD_CHIP)
+                .map(|d| {
+                    if failed {
+                        // Wide enough for the error on one line; the tooltip has
+                        // the rest of a longer one.
+                        d.min_w(metrics::LAYOUT_UPLOAD_CHIP)
+                            .max_w(metrics::LAYOUT_POPOVER_LG)
+                            .tooltip(crate::reactions::tooltip_view(status.clone()))
+                    } else {
+                        d.w(metrics::LAYOUT_UPLOAD_CHIP)
+                    }
+                })
                 .p(metrics::SPACE_4)
                 .rounded(metrics::RADIUS_CONTROL_LG)
                 .border_1()
@@ -6548,7 +6558,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     div()
                         .flex()
                         .flex_col()
-                        .flex_1()
+                        // A failed chip is sized by its text.
+                        .map(|d| if failed { d.flex_auto() } else { d.flex_1() })
                         .min_w_0()
                         .gap(metrics::SPACE_1)
                         .child(

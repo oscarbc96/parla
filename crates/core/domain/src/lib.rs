@@ -6,6 +6,7 @@ mod accounts;
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
 mod call_keys;
 mod call_surface;
 mod calls;
@@ -82,10 +83,13 @@ mod window;
 pub use accounts::{AccountInfo, OrgInfo, launch_key};
 pub use activity::{ACTIVITY_KEEP, ActivityItem, ActivityKind};
 pub use aggregate::{
-    AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
-    unread_previews,
+    AggregateRow, AggregateScheduled, HeldUnread, WorkspaceRef, all_mentions, all_scheduled,
+    all_unreads, held_unread, unread_previews,
 };
 pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
+pub use avatar::{
+    AVATAR_LIGHTNESS, AVATAR_LIGHTNESS_HIGH_CONTRAST, AVATAR_SATURATION, avatar_argb, avatar_hue,
+};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,

@@ -71,6 +71,7 @@ mod notification_controls;
 mod onboarding;
 mod open_window;
 mod people_directory;
+mod person_colour;
 mod picker_caret_blink;
 mod plugin_images;
 mod plugin_install;

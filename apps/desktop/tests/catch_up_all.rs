@@ -18,14 +18,14 @@ use domain::{Capabilities, ConversationKind, InboxThread};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
-use gpui::TestAppContext;
+use gpui::{BorrowAppContext as _, TestAppContext};
 use parla::ai_backend::AiClients;
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use store::{MemoryStore, Store};
 
-const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1" } }"#;
+const AI_ON: &str = r#"{ "locale": "en", "ai": { "enabled": true, "model": "llama3.1", "opted_in": ["fake/w1", "fake/w2"] } }"#;
 /// The pinned clock: 1700100000 (2023-11-16 02:00 UTC).
 const NOW: i64 = 1_700_100_000;
 
@@ -38,8 +38,12 @@ enum Mode {
     Hang,
 }
 
+type Hold = (usize, futures::channel::oneshot::Receiver<()>);
+
 #[derive(Clone)]
 struct Fake {
+    /// Holds the answer to the nth request (from 0) until the sender fires.
+    hold: Arc<Mutex<Option<Hold>>>,
     mode: Arc<Mutex<Mode>>,
     requests: Arc<Mutex<Vec<ChatRequest>>>,
     dropped: Arc<AtomicUsize>,
@@ -49,6 +53,7 @@ struct Fake {
 impl Fake {
     fn new(mode: Mode) -> Self {
         Self {
+            hold: Arc::default(),
             mode: Arc::new(Mutex::new(mode)),
             requests: Arc::new(Mutex::new(Vec::new())),
             dropped: Arc::new(AtomicUsize::new(0)),
@@ -90,10 +95,21 @@ impl AiClient for Fake {
     }
     fn chat(&self, request: ChatRequest) -> BoxFuture<'_, Result<Tokens, AiError>> {
         let text = user_text(&request);
-        self.requests.lock().unwrap().push(request);
+        let nth = {
+            let mut r = self.requests.lock().unwrap();
+            r.push(request);
+            r.len() - 1
+        };
+        let hold = {
+            let mut h = self.hold.lock().unwrap();
+            h.take_if(|(n, _)| *n == nth).map(|(_, rx)| rx)
+        };
         let mode = *self.mode.lock().unwrap();
         let dropped = self.dropped.clone();
         async move {
+            if let Some(h) = hold {
+                let _ = h.await;
+            }
             match mode {
                 Mode::Fail(e) => Err(e()),
                 Mode::Hang => {
@@ -464,4 +480,136 @@ async fn requests_are_bounded_per_workspace(cx: &mut TestAppContext) {
         assert!(s.lines().count() <= MAX_MESSAGES + 1);
     }
     assert!(d.workspaces[0].messages as usize <= MAX_PER_WORKSPACE * MAX_MESSAGES);
+}
+
+#[gpui::test]
+async fn a_workspace_that_did_not_opt_in_is_not_summarised(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let e = setup(cx, &AI_ON.replace(r#", "fake/w2""#, ""), &fake, providers());
+    let (view, cx) = window(cx, &e);
+    let d = open_until(&view, cx, ready);
+    assert_eq!(d.workspaces[1].state, SummaryState::Skipped);
+    assert!(d.workspaces[1].bullets.is_empty());
+    assert!(!d.workspaces[0].bullets.is_empty());
+}
+
+/// Opens the catch-up, changes the settings while request `nth` is in
+/// flight, lets it answer and waits for the run to end.
+fn change_mid_run(
+    cx: &mut TestAppContext,
+    before: &str,
+    nth: usize,
+    after: &str,
+    then: impl FnOnce(&Fake, CatchUpAllData),
+) {
+    let fake = Fake::new(Mode::Answer);
+    let e = setup(cx, before, &fake, providers());
+    let (release, hold) = futures::channel::oneshot::channel();
+    *fake.hold.lock().unwrap() = Some((nth, hold));
+    let (view, cx) = window(cx, &e);
+    let f = fake.clone();
+    cx.dispatch_action(CatchUpAll);
+    settle_visual_until(cx, |_| f.requests().len() == nth + 1);
+    std::fs::write(e.config.join("settings.json"), after).unwrap();
+    cx.update(|_, cx| cx.update_global::<settings::SettingsStore, _>(|s, _| s.reload()));
+    cx.run_until_parked();
+    release.send(()).unwrap();
+    let d = wait(&view, cx, |d| d.status != CatchUpStatus::Generating);
+    for _ in 0..10 {
+        cx.run_until_parked();
+    }
+    then(&fake, d);
+}
+
+#[gpui::test]
+async fn turning_ai_off_mid_run_sends_nothing_more(cx: &mut TestAppContext) {
+    let off = AI_ON.replace("\"enabled\": true", "\"enabled\": false");
+    change_mid_run(cx, AI_ON, 0, &off, |fake, d| {
+        assert_eq!(fake.requests().len(), 1);
+        assert_eq!(d.status, CatchUpStatus::Problem(AiProblem::Off));
+        assert_eq!(d.actions, ActionItems::Omitted);
+    });
+}
+
+#[gpui::test]
+async fn a_workspace_opted_out_mid_run_sends_nothing_more_of_it(cx: &mut TestAppContext) {
+    let w2_only = AI_ON.replace("\"fake/w1\",", "");
+    assert_ne!(w2_only, AI_ON);
+    change_mid_run(cx, AI_ON, 0, &w2_only, |fake, d| {
+        let later: Vec<String> = fake.requests()[1..].iter().map(user_text).collect();
+        assert!(!later.is_empty(), "the other workspace goes on");
+        assert!(
+            later
+                .iter()
+                .all(|t| !t.contains("general") && !t.contains("random")),
+            "{later:?}"
+        );
+        assert_eq!(d.status, CatchUpStatus::Ready);
+    });
+}
+
+#[gpui::test]
+async fn the_dm_switch_turned_on_mid_run_keeps_the_dm_out(cx: &mut TestAppContext) {
+    // A remote server with DMs allowed, then the switch goes on.
+    let allowed = AI_ON.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"endpoint\": \"http://models.example.com:11434\", \"never_send_dms\": false",
+    );
+    let withheld = allowed.replace("\"never_send_dms\": false", "\"never_send_dms\": true");
+    assert_ne!(allowed, withheld);
+    change_mid_run(cx, &allowed, 0, &withheld, |fake, d| {
+        let sent: Vec<String> = fake.requests().iter().map(user_text).collect();
+        assert!(sent.len() > 1, "channels go on: {sent:?}");
+        assert!(
+            sent.iter().all(|t| !t.contains("are you free tomorrow")),
+            "{sent:?}"
+        );
+        assert_eq!(d.status, CatchUpStatus::Ready);
+    });
+}
+
+#[gpui::test]
+async fn turning_ai_off_during_a_later_request_sends_nothing_more(cx: &mut TestAppContext) {
+    let off = AI_ON.replace("\"enabled\": true", "\"enabled\": false");
+    change_mid_run(cx, AI_ON, 1, &off, |fake, d| {
+        assert_eq!(fake.requests().len(), 2);
+        assert_eq!(d.status, CatchUpStatus::Problem(AiProblem::Off));
+    });
+}
+
+/// The account goes before the media cache, so a removal can fail with the
+/// workspace already gone; the run must have stopped sending it by then.
+#[gpui::test]
+async fn a_workspace_removed_mid_run_sends_nothing_more_of_it(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let e = setup(cx, AI_ON, &fake, providers());
+    let media = e.cache.join("media/fake/w1");
+    let (release, hold) = futures::channel::oneshot::channel();
+    *fake.hold.lock().unwrap() = Some((0, hold));
+    let (_view, cx) = window(cx, &e);
+    let f = fake.clone();
+    cx.dispatch_action(CatchUpAll);
+    settle_visual_until(cx, |_| f.requests().len() == 1);
+    // A file where the media directory belongs: that step of the removal fails.
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(media.parent().unwrap()).unwrap();
+    std::fs::write(&media, b"x").unwrap();
+    let ws = cx.update(|_, cx| cx.global::<parla::workspaces::WorkspacesHandle>().0.clone());
+    let removal = ws.update(cx, |w, cx| {
+        w.remove(&settings::WorkspaceKey::new("fake", "w1"), cx)
+    });
+    cx.run_until_parked();
+    let _ = release.send(());
+    for _ in 0..30 {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(removal.await.is_err());
+    let later: Vec<String> = fake.requests()[1..].iter().map(user_text).collect();
+    assert!(
+        later
+            .iter()
+            .all(|t| !t.contains("general") && !t.contains("random")),
+        "{later:?}"
+    );
 }

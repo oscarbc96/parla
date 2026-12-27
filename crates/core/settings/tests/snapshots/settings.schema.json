@@ -174,7 +174,9 @@
         "model": null,
         "embeddings_model": null,
         "semantic_search": false,
-        "cloud_consent": []
+        "cloud_consent": [],
+        "never_send_dms": true,
+        "opted_in": []
       }
     },
     "log": {
@@ -881,6 +883,19 @@
         },
         "cloud_consent": {
           "description": "The cloud providers the user agreed to send messages to (`\"anthropic\"`),\nonce each, in the consent dialog. Without its entry a cloud provider\ncannot be chosen or used. Delete all data removes it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "never_send_dms": {
+          "description": "Never send direct or group messages to a model that is not on this\ncomputer (a cloud API, or a server on another machine). On by default.",
+          "type": "boolean",
+          "default": true
+        },
+        "opted_in": {
+          "description": "The workspaces (`<provider>/<id>`) AI is opted in for. A workspace that\nis not listed sends nothing to any model, whatever `enabled` says.",
           "type": "array",
           "items": {
             "type": "string"
