@@ -123,6 +123,22 @@ impl RootView {
         cx.notify();
     }
 
+    /// A thread opened in an empty pane whose conversation another pane shows
+    /// stays here on its own: one conversation is never on screen twice.
+    pub(super) fn keep_thread_here(&mut self, c: &domain::ConversationId, cx: &mut Context<Self>) {
+        if self.pane_showing(c, cx).is_none() {
+            return;
+        }
+        let Some(opens) = self.session().map(|s| s.read(cx).opens()) else {
+            return;
+        };
+        self.in_pane(cx, |p, _| {
+            if let PaneContent::Empty { opens: seen, .. } = &mut p.content {
+                *seen = opens;
+            }
+        });
+    }
+
     /// Keeps what the switcher offers first on the empty pane it opened for.
     fn remember_recent(&mut self, cx: &mut Context<Self>) {
         let items = self.scoped_switch_items(components::SwitchScope::All, cx);
@@ -215,7 +231,9 @@ impl RootView {
         }
         let focus = match &self.shown(cx).chat {
             Some(chat) => chat.composer.read(cx).focus_handle(cx),
-            None => self.shown(cx).focus.clone(),
+            None => self
+                .right_panel_focus(cx)
+                .unwrap_or_else(|| self.shown(cx).focus.clone()),
         };
         window.focus(&focus, cx);
     }
@@ -458,8 +476,12 @@ impl RootView {
             RightPanel::Thread(p) => p.panel.clone().into_any_element(),
             RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
         });
-        // Too narrow for both: the panel covers the conversation.
-        let covers = width < m::LAYOUT_CENTER_MIN + m::LAYOUT_DETAIL_PANEL;
+        // Too narrow for both: the panel covers the conversation. A pane filled
+        // with a thread alone is all panel.
+        let thread_only = pane.chat.is_none()
+            && matches!(pane.content, PaneContent::Empty { .. })
+            && matches!(pane.right, Some(RightPanel::Thread(_)));
+        let covers = thread_only || width < m::LAYOUT_CENTER_MIN + m::LAYOUT_DETAIL_PANEL;
         let body_width = match (&right, covers) {
             (Some(_), false) => width - m::LAYOUT_DETAIL_PANEL,
             _ => width,
@@ -524,11 +546,9 @@ impl RootView {
             PaneContent::Empty { recent, .. } => recent.clone(),
             PaneContent::Filled => Vec::new(),
         };
-        let keys = if cfg!(target_os = "macos") {
-            "⌘K"
-        } else {
-            "Ctrl+K"
-        };
+        let mac = cfg!(target_os = "macos");
+        let keys = components::keycap::key_caps(if mac { "cmd-k" } else { "ctrl-k" }, mac)
+            .join(if mac { "" } else { "+" });
         let root = cx.entity().downgrade();
         div()
             .debug_selector(|| "empty-pane".into())
@@ -538,12 +558,14 @@ impl RootView {
             .items_center()
             .justify_center()
             .gap(m::SPACE_3)
-            .child(
-                div()
-                    .text_color(colors.text_muted)
-                    .pb(m::SPACE_5)
-                    .child(t!(cx, "pane-empty-hint", keys = keys).into_owned()),
-            )
+            .child(div().text_color(colors.text_muted).pb(m::SPACE_5).child(
+                components::keycap::glyph_row(
+                    &t!(cx, "pane-empty-hint", keys = keys).into_owned().into(),
+                    m::ICON_SIZE_SM,
+                    colors.text_muted,
+                    cx,
+                ),
+            ))
             .children(recent.into_iter().enumerate().map(|(i, item)| {
                 let root = root.clone();
                 components::controls::on_activate_app(

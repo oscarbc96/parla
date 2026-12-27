@@ -4609,7 +4609,9 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         // Opening the thread panel reuses the existing open-thread path.
+        let conversation = root.conversation.clone();
         self.open_thread_panel(root, window, cx);
+        self.keep_thread_here(&conversation, cx);
         if let Some(reply) = reply
             && let Some(panel) = self.thread_panel(cx).cloned()
         {
