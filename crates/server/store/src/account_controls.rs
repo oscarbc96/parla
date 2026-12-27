@@ -469,6 +469,7 @@ pub(crate) fn end_all_access(tx: &mut Tx, user: &str, actor: &str) -> Result<Vec
         "UPDATE pats SET revoked = 1 WHERE user = ?1 AND revoked = 0",
         [user],
     )?;
+    super::sign_in_records::record_revoked(tx, user, &pats, actor)?;
     // Push registrations a token made carry its id as their session.
     for p in &pats {
         let pushed: Vec<String> = {

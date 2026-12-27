@@ -1,6 +1,8 @@
 //! Other credentials: personal access tokens and incoming
 //! webhooks. Secrets arrive here already hashed (SHA-256 hex).
 
+use std::net::IpAddr;
+
 use crate::db::{Connection, OptionalExtension, params};
 use protocol::{Content, Message};
 use serde_json::{Value, json};
@@ -11,6 +13,7 @@ use super::content::normalize;
 use super::error::{Result, StoreError};
 use super::mentions;
 use super::ops::{self, Tx, i, u};
+use super::sign_in_records;
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, Perms};
 
@@ -30,6 +33,19 @@ pub struct PatRow {
     pub expires: Option<u64>,
     pub created: u64,
     pub last_used: Option<u64>,
+}
+
+/// A personal access token to store.
+pub struct NewPat<'a> {
+    pub user: &'a str,
+    pub name: &'a str,
+    /// The start of the token, to tell tokens apart in a list.
+    pub prefix: &'a str,
+    pub hash: &'a str,
+    pub scopes: &'a [String],
+    pub expires: Option<u64>,
+    /// Where it was made, for the action record.
+    pub source_ip: Option<IpAddr>,
 }
 
 /// What a token hash stands for, for the validator.
@@ -171,19 +187,12 @@ fn require_hook_owner(
 impl SqliteStorage {
     // ---- personal access tokens ----
 
-    pub fn create_pat(
-        &self,
-        user: &str,
-        name: &str,
-        prefix: &str,
-        hash: &str,
-        scopes: &[String],
-        expires: Option<u64>,
-    ) -> Result<PatRow> {
+    /// Stores a personal access token, with its record.
+    pub fn create_pat(&self, p: &NewPat<'_>) -> Result<Committed<PatRow>> {
         self.write(|t| {
             let live: i64 = t.conn.query_row(
                 "SELECT COUNT(*) FROM pats WHERE user = ?1 AND revoked = 0",
-                [user],
+                [p.user],
                 |r| r.get(0),
             )?;
             if live >= PAT_CAP {
@@ -197,22 +206,24 @@ impl SqliteStorage {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
-                    user,
-                    name,
-                    prefix,
-                    hash,
-                    scopes.join(" "),
-                    expires.map(i),
+                    p.user,
+                    p.name,
+                    p.prefix,
+                    p.hash,
+                    p.scopes.join(" "),
+                    p.expires.map(i),
                     i(t.now)
                 ],
             )?;
+            // Its expiry is recorded even when no check has run yet.
+            sign_in_records::start_expiry_check(t)?;
+            t.record(sign_in_records::token_created(p.user, &id, p.source_ip))?;
             Ok(t.conn.query_row(
                 &format!("SELECT {PAT_COLS} FROM pats WHERE id = ?1"),
                 [&id],
                 pat_row,
             )?)
         })
-        .map(|c| c.value)
     }
 
     pub fn list_pats(&self, user: &str) -> Result<Vec<PatRow>> {
@@ -229,7 +240,8 @@ impl SqliteStorage {
     /// Revokes every live token of the user except `keep`, and every app
     /// grant of the member (an app acts for the member through the sessions
     /// and credentials that ended); returns their ids. `actor` is who did it.
-    /// The commit's events (`app_grant_revoked`) are the caller's to publish.
+    /// The commit's events (`app_grant_revoked`) and its records (one per
+    /// token) are the caller's to publish.
     pub fn revoke_pats_of(
         &self,
         user: &str,
@@ -248,14 +260,21 @@ impl SqliteStorage {
                 t.conn
                     .execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [id])?;
             }
+            sign_in_records::record_revoked(t, user, &ids, actor)?;
             let mut ids = ids;
             ids.extend(super::app_grants::revoke_user_tx(t, user, actor)?);
             Ok(ids)
         })
     }
 
-    /// Revokes the user's own token; `not_found` for another's or a gone one.
-    pub fn revoke_pat(&self, user: &str, id: &str) -> Result<()> {
+    /// Revokes the user's own token, with its record; `not_found` for
+    /// another's or a gone one.
+    pub fn revoke_pat(
+        &self,
+        user: &str,
+        id: &str,
+        source_ip: Option<IpAddr>,
+    ) -> Result<Committed<()>> {
         self.write(|t| {
             let n = t.conn.execute(
                 "UPDATE pats SET revoked = 1 WHERE id = ?1 AND user = ?2 AND revoked = 0",
@@ -264,9 +283,9 @@ impl SqliteStorage {
             if n == 0 {
                 return Err(StoreError::NotFound("token".into()));
             }
+            t.record(sign_in_records::token_revoked(user, id, user, source_ip))?;
             Ok(())
         })
-        .map(|_| ())
     }
 
     pub fn pat_info(&self, hash: &str) -> Result<Option<PatInfo>> {

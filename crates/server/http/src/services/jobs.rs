@@ -1005,8 +1005,14 @@ async fn housekeeping(st: &Arc<AppState>, org: &Org, kind: &str) -> store::Resul
                 s.trim_actions(actions_older)?;
                 s.trim_idempotency(older)
             })
-            .await
-            .map(|_| ())
+            .await?;
+            while st.commit(org, |s| sql(s).record_throttled()).await?.value {}
+            while st
+                .commit(org, |s| sql(s).record_expired_pats())
+                .await?
+                .value
+            {}
+            Ok(())
         }
         "hk_orphans" => store::blocking(&org.storage, move |s| files_of(s)?.cleanup_orphans(now))
             .await

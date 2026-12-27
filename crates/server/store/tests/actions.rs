@@ -10,14 +10,14 @@ use server_store::*;
 use test_support::pg;
 
 /// One back end: opens (again) the same database.
-struct Db {
+pub(crate) struct Db {
     _dir: tempfile::TempDir,
     pg: Option<TempDb>,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
 }
 
 impl Db {
-    fn open(&self, source_address: bool) -> SqliteStorage {
+    pub(crate) fn open(&self, source_address: bool) -> SqliteStorage {
         let opts = OpenOptions {
             clock: self.clock.clone(),
             limits: StoreLimits {
@@ -33,7 +33,7 @@ impl Db {
     }
 }
 
-fn backends() -> Vec<Db> {
+pub(crate) fn backends() -> Vec<Db> {
     let new = |pg| Db {
         _dir: tempfile::tempdir().unwrap(),
         pg,
