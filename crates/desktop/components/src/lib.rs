@@ -52,6 +52,7 @@ pub mod files_tab;
 pub mod format_toolbar;
 pub mod forward_dialog;
 pub mod gif_picker;
+mod give_way;
 pub mod group_panel;
 pub mod header;
 pub mod icon;

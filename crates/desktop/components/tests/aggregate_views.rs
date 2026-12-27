@@ -1182,7 +1182,7 @@ fn a_tighter_row_drops_the_words_of_open_channel(cx: &mut TestAppContext) {
     resize(vcx, gpui::size(gpui::px(1440.0), gpui::px(900.0)));
     let name = width(vcx, "aggregate-name-0");
     let words = width(vcx, "aggregate-open-channel-0");
-    resize(vcx, gpui::size(gpui::px(340.0), gpui::px(700.0)));
+    resize(vcx, gpui::size(gpui::px(390.0), gpui::px(700.0)));
     let open = vcx
         .debug_bounds("aggregate-open-channel-0")
         .expect("open channel");
@@ -1190,7 +1190,7 @@ fn a_tighter_row_drops_the_words_of_open_channel(cx: &mut TestAppContext) {
         open.size.width < words,
         "{open:?} is narrower than {words:?}"
     );
-    assert_eq!(open.size.width, themes::metrics::LAYOUT_TITLEBAR_BUTTON);
+    assert_eq!(open.size.width, themes::metrics::LAYOUT_ICON_BUTTON_SM);
     assert_eq!(width(vcx, "aggregate-name-0"), name, "the name is whole");
     let buttons = common::a11y_buttons(vcx);
     assert!(
