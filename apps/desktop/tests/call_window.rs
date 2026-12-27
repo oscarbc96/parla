@@ -662,13 +662,13 @@ async fn the_call_panel_does_not_cover_a_toast(cx: &mut TestAppContext) {
         );
     });
     draw(vcx);
-    let dismiss = vcx.debug_bounds("toast-dismiss-0").expect("the toast");
+    let dismiss = vcx.debug_bounds("toast-dismiss-1").expect("the toast");
     vcx.update(|window, cx| view.update(cx, |v, cx| v.open_quick_switcher(window, cx)));
     draw(vcx);
     vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     draw(vcx);
     assert!(
-        vcx.debug_bounds("toast-0").is_some(),
+        vcx.debug_bounds("toast-1").is_some(),
         "the scrim took the click"
     );
 }
