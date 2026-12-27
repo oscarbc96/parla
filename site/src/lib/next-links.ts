@@ -67,6 +67,7 @@ export function nextDocsLinks(
 
   return {
     url,
+    link: (link: string) => link, // stub: the test fails first
     plugin,
     /** Rewrites the link targets of the Markdown of `file`. */
     markdown: (markdown: string, file: string) =>

@@ -71,6 +71,17 @@ describe("nextDocsLinks", () => {
     }
   });
 
+  test("a page outside the docs links such a page in next too", () => {
+    for (const locale of ["", "/es", "/ca"]) {
+      expect(links.link(`${locale}/docs/plugins/notion-previews/`)).toBe(
+        `${locale}/docs/plugins/next/notion-previews/`,
+      );
+    }
+    for (const url of ["/docs/plugins/", "/docs/settings/", "/downloads/"]) {
+      expect(links.link(url)).toBe(url);
+    }
+  });
+
   test("Markdown outputs are rewritten too", () => {
     expect(
       links.markdown("[n](/docs/plugins/notion-previews/) [s](/docs/x/)", next),
