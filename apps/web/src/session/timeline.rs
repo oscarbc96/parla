@@ -103,6 +103,9 @@ impl TimelineSource for WebSession {
     fn recent_emoji(&self) -> Vec<EmojiRef> {
         self.recent_list()
     }
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        self.parser.clone()
+    }
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
     }

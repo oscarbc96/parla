@@ -23,8 +23,10 @@ segures), la pàgina ho indica en lloc de carregar.
 Si el servidor s'actualitza amb una pestanya oberta, Parla ho detecta quan torna
 la connexió i ofereix **Recarrega** en un avís. Fins que no recarreguis, la
 pestanya continua executant la versió anterior. **Recarrega** desa primer el que
-hi ha escrit al quadre de missatges de la conversa oberta, i no recarrega si no
-pot. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
+has canviat al quadre de missatges de la conversa oberta, i no recarrega si no
+pot. Un quadre que no has canviat no es torna a desar, de manera que es conserva
+un esborrany més nou desat en una altra pestanya. Si has canviat l'esborrany a
+totes dues pestanyes, queda el que es desa l'últim. Un esborrany o un missatge sense enviar que no s'ha pogut desar abans
 compta com a text sense enviar: els esborranys es proven de desar una altra
 vegada. Si desar triga més d'uns segons, Parla avisa igual. Una recàrrega no conserva aquest text, una resposta sense enviar en un
 fil, un missatge que estàs editant ni els fitxers adjuntats: Parla ho avisa i
@@ -54,6 +56,11 @@ La llista de canals és a l'esquerra. En triar una conversa es veu l'historial i
 els missatges nous a mesura que arriben, i el quadre de sota envia un missatge.
 L'adreça segueix el que obres; si anomena una conversa que no pots veure, ho diu
 en lloc d'obrir res.
+
+Els missatges conserven el format, com a l'aplicació d'escriptori: negreta,
+cursiva, llistes, cites, codi en línia, blocs de codi, enllaços i mencions. Un
+enllaç s'obre en una pestanya nova, i en seleccionar la menció d'un canal
+s'obre aquella conversa.
 
 Un missatge que no es pot enviar perquè s'ha tallat la connexió es queda a la
 conversa, marcat com a encara no enviat. Parla el torna a enviar sol quan torna

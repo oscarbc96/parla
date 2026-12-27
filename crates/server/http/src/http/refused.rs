@@ -103,6 +103,8 @@ enum Kind {
     Reactivate,
     WorkspaceSettings,
     OrgSettings,
+    /// A change to the security of someone's account: the action it records.
+    Account(&'static str),
 }
 
 impl Kind {
@@ -118,6 +120,18 @@ impl Kind {
             ("POST", "/v1/admin/accounts/{u}/reactivate") => Self::Reactivate,
             ("PATCH", "/v1/workspaces/{w}/settings") => Self::WorkspaceSettings,
             ("PATCH", "/v1/admin/org") => Self::OrgSettings,
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/sign-out" | "/v1/admin/accounts/{u}/sign-out",
+            ) => Self::Account("account.signed_out"),
+            ("POST", "/v1/workspaces/{w}/admin/members/{u}/force-password-reset") => {
+                Self::Account("password.reset_required")
+            }
+            (
+                "POST",
+                "/v1/workspaces/{w}/admin/members/{u}/reset-second-factor"
+                | "/v1/admin/accounts/{u}/reset-second-factor",
+            ) => Self::Account("second_factor.reset"),
             _ => return None,
         })
     }
@@ -179,6 +193,7 @@ impl Kind {
             }],
             Self::WorkspaceSettings => vec![AdminRequest::WorkspaceSettings { ws, asked: asked() }],
             Self::OrgSettings => vec![AdminRequest::OrgSettings { asked: asked() }],
+            Self::Account(action) => vec![AdminRequest::Account { action, ws, user }],
         }
     }
 }

@@ -68,7 +68,8 @@ pub struct WebSession {
     provider: Arc<dyn ChatProvider>,
     /// The provider's wire markup for what the composer sends.
     encoder: Arc<dyn domain::ContentEncoder>,
-    /// The provider's markup reader, for the text of a notification.
+    /// The provider's markup reader: the timeline, the thread panel and the
+    /// text of a notification.
     parser: Arc<dyn domain::ContentParser>,
     /// The first bootstrap landed: the conversation list is known.
     ready: bool,
@@ -461,7 +462,8 @@ impl WebSession {
         self.encoder = encoder;
     }
 
-    /// Reads the provider's markup in notification text (plain by default).
+    /// Reads the provider's markup in messages and notification text (plain by
+    /// default). Set before the views are built: parsed rows are cached.
     pub fn set_parser(&mut self, parser: Arc<dyn domain::ContentParser>) {
         self.parser = parser;
     }

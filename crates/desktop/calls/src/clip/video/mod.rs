@@ -136,6 +136,7 @@ impl From<VideoError> for VideoClipError {
         match e {
             VideoError::PermissionDenied(_) => Self::PermissionDenied,
             VideoError::Source(m) => Self::NoDevice(m),
+            e @ VideoError::OwnWindows => Self::NoDevice(e.to_string()),
             VideoError::Cancelled => Self::Cancelled,
             VideoError::Codec(m) | VideoError::Unsupported(m) | VideoError::Gpu(m) => {
                 Self::EncoderUnavailable(m)

@@ -69,6 +69,13 @@ pub enum AdminRequest {
     OrgSettings {
         asked: AskedSettings,
     },
+    /// A change to the security of someone's account, by the name of its
+    /// record. `ws`: `unknown` when the request named none.
+    Account {
+        action: &'static str,
+        ws: String,
+        user: String,
+    },
 }
 
 /// The settings a refused request asked for: their names and a digest of each
@@ -171,6 +178,12 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
                 ids,
             )
         };
+    let share_workspace = |user: &str| -> Result<bool> {
+        let theirs = user_workspaces(conn, user)?;
+        Ok(user_workspaces(conn, caller)?
+            .iter()
+            .any(|w| theirs.contains(w)))
+    };
     match request {
         AdminRequest::Role { ws, user, role } => {
             let old = role_in(ws, user)?;
@@ -229,12 +242,7 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
         } => {
             let known = match ws {
                 Some(ws) => role_in(ws, user)?.is_some(),
-                None => {
-                    let theirs = user_workspaces(conn, user)?;
-                    user_workspaces(conn, caller)?
-                        .iter()
-                        .any(|w| theirs.contains(w))
-                }
+                None => share_workspace(user)?,
             };
             if known && ops::get_user(conn, user)?.deactivated == *deactivated {
                 return Ok(None);
@@ -297,6 +305,19 @@ fn describe(conn: &Connection, caller: &str, request: &AdminRequest) -> Result<O
                 n.remove("name");
             }
             Ok(with_settings(record, &now, asked))
+        }
+        AdminRequest::Account {
+            action: name,
+            ws,
+            user,
+        } => {
+            let user = if share_workspace(user)? {
+                user.as_str()
+            } else {
+                UNKNOWN
+            };
+            let ws = inside(ws)?.then_some(ws.as_str());
+            action(name, ws, ("account", user), &[])
         }
     }
 }

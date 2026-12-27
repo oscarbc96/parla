@@ -50,7 +50,7 @@ pub fn known(v: &str) -> String {
 }
 
 /// `method`, and `second_factor` when the sign-in used one.
-fn with_method(mut a: NewAction, method: &str) -> NewAction {
+pub(crate) fn with_method(mut a: NewAction, method: &str) -> NewAction {
     let first = method.strip_suffix(SECOND_FACTOR);
     a.ids
         .insert("method".into(), known(first.unwrap_or(method)));
@@ -61,7 +61,7 @@ fn with_method(mut a: NewAction, method: &str) -> NewAction {
 }
 
 /// Something the account itself did.
-fn by_account(action: &str, user: &str, ip: Option<IpAddr>) -> NewAction {
+pub(crate) fn by_account(action: &str, user: &str, ip: Option<IpAddr>) -> NewAction {
     let id = known(user);
     let actor = if id == UNKNOWN {
         Actor::System
