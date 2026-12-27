@@ -1768,9 +1768,7 @@ pub async fn reset_form_post(
     passed(&st, &org, held, &[]).await;
     let (u, ip) = (user.clone(), addr.ip);
     let revoked = st
-        .commit_as(&org, super::auth::from(ip), move |s| {
-            sql(s).reset_password(&u, &phc, ip)
-        })
+        .commit(&org, move |s| sql(s).reset_password(&u, &phc, ip))
         .await;
     match revoked {
         Ok(c) => {

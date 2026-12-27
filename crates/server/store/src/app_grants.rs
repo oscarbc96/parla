@@ -172,21 +172,7 @@ pub(crate) fn revoke_tx(t: &mut Tx, id: &str, actor: &str) -> Result<()> {
         "app_grant_revoked",
         json!({ "id": id, "client": client, "user": user, "by": actor }),
     )?;
-    record_grant(t, "app.access_revoked", actor, &ws, &client, &user, id)
-}
-
-/// The record of an app that may act for the member `user`, or no longer may.
-fn record_grant(
-    t: &mut Tx,
-    name: &str,
-    actor: &str,
-    ws: &str,
-    client: &str,
-    user: &str,
-    id: &str,
-) -> Result<()> {
-    let ids = [("account", user), ("grant", id)];
-    t.record_admin(name, actor, Some(ws), ("app", client), &ids)
+    Ok(())
 }
 
 /// Ends every active grant of a member (their access ended); returns the
@@ -291,8 +277,6 @@ impl SqliteStorage {
                 "UPDATE oauth_codes SET device = ?2 WHERE hash = ?1",
                 params![code_hash, id],
             )?;
-            let ws = &cl.workspace;
-            record_grant(t, "app.access_granted", user, ws, client, user, &id)?;
             log_integration(
                 t.conn,
                 t.now,
@@ -473,20 +457,12 @@ impl SqliteStorage {
     ) -> Result<Committed<()>> {
         self.write(|t| {
             admin::require_admin(t.conn, ws, actor)?;
-            let old = super::integrations::client_row(t.conn, id)?
-                .filter(|c| c.workspace == ws)
-                .ok_or_else(|| StoreError::NotFound("client".into()))?;
-            t.conn.execute(
+            let n = t.conn.execute(
                 "UPDATE integration_clients SET approved = ?3 WHERE id = ?1 AND workspace = ?2",
                 params![id, ws, i64::from(approved)],
             )?;
-            if old.approved != approved {
-                let name = if approved {
-                    "app.approved"
-                } else {
-                    "app.unapproved"
-                };
-                t.record_admin(name, actor, Some(ws), ("app", id), &[])?;
+            if n == 0 {
+                return Err(StoreError::NotFound("client".into()));
             }
             let name = client_name(t.conn, id);
             log_integration(

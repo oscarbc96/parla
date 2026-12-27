@@ -97,14 +97,12 @@ pub async fn create(
     let secret = new_secret();
     verify_url(&st, &req.url, &secret).await?;
     let (secret2, url, events) = (secret.clone(), req.url.clone(), req.events.clone());
-    let by = auth.user().to_owned();
     let include_bots = req.include_bots;
     let row = st
-        .commit_by(&auth, move |s| {
-            sql(s).create_subscription(&w, &by, &bot, &url, &events, &secret2, include_bots)
+        .read(&auth.org, move |s| {
+            sql(s).create_subscription(&w, &bot, &url, &events, &secret2, include_bots)
         })
-        .await?
-        .value;
+        .await?;
     let mut body = row.json();
     body["secret"] = json!(secret);
     Ok((StatusCode::CREATED, Json(body)))
@@ -159,7 +157,7 @@ pub async fn patch(
         verify_url(&st, url, &current.secret).await?;
     }
     let row = st
-        .commit_by(&auth, move |s| {
+        .read(&auth.org, move |s| {
             sql(s).patch_subscription(
                 &w,
                 &u,
@@ -170,8 +168,7 @@ pub async fn patch(
                 req.enabled,
             )
         })
-        .await?
-        .value;
+        .await?;
     Ok(Json(row.json()))
 }
 
@@ -184,7 +181,7 @@ pub async fn delete(
     workspace_role(&st, &auth, &w).await?;
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
-    st.commit_by(&auth, move |s| {
+    st.read(&auth.org, move |s| {
         sql(s).delete_subscription(&w, &u, admin, &id)
     })
     .await?;
@@ -203,11 +200,10 @@ pub async fn rotate(
     let secret = new_secret();
     let s2 = secret.clone();
     let row = st
-        .commit_by(&auth, move |s| {
+        .read(&auth.org, move |s| {
             sql(s).rotate_subscription(&w, &u, admin, &id, &s2)
         })
-        .await?
-        .value;
+        .await?;
     let mut body = row.json();
     body["secret"] = json!(secret);
     Ok(Json(body))

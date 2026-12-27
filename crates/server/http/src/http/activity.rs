@@ -248,7 +248,7 @@ pub async fn confirm_email(
     // access with the old address; the current device stays.
     let by = account_caller(&auth, ip);
     let ended = st
-        .commit_by(&auth, move |s| sql(s).sign_out_after_email_change(&by))
+        .commit(&auth.org, move |s| sql(s).sign_out_after_email_change(&by))
         .await?
         .value;
     super::auth::close_devices(&st, &auth.org.org_id, &ended);

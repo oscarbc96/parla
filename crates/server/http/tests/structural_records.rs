@@ -239,7 +239,7 @@ async fn apps_their_installs_and_their_grants_are_recorded() {
     let srv = server().await;
     let (a, b) = (srv.client("alice").await, srv.client("bob").await);
     let mut log = Log::open(&srv, &a);
-    let (app, tok, bot) = install(&srv, &["users_read", "messages_write"], "users_read").await;
+    let (app, tok, bot) = install(&srv, &["users_read", "chat_write"], "users_read").await;
     let app = app["id"].as_str().unwrap().to_owned();
     log.name(&app, "app");
     log.name(&bot.user_id, "bot");
@@ -328,6 +328,7 @@ async fn apps_their_installs_and_their_grants_are_recorded() {
 async fn bots_and_their_tokens_are_recorded() {
     let srv = start().await;
     let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    a.set_perm("create_bots", "members").await;
     let mut log = Log::open(&srv, &a);
     let bot = make_bot(&b, "hushbot").await;
     log.name(&bot, "bot");
@@ -338,7 +339,7 @@ async fn bots_and_their_tokens_are_recorded() {
             .expect(200);
     }
     let tokens = format!("{path}/tokens");
-    let body = json!({ "name": "hush", "scopes": ["users_read", "messages_write"] });
+    let body = json!({ "name": "hush", "scopes": ["users_read", "chat_write"] });
     let t1 = id_of(&b.wpost(&tokens, &body).await, 201);
     log.name(&t1, "t1");
     let r = b.wpost(&format!("{tokens}/{t1}/rotate"), &json!({})).await;
@@ -376,7 +377,7 @@ async fn webhooks_and_subscriptions_are_recorded_without_their_urls() {
     let a = srv.client("alice").await;
     let conv = a.create_channel("hush-plans", "channel", &[]).await;
     let bot = make_bot(&a, "hushbot").await;
-    let c = bot_client(&srv, &a, &bot, &["subscriptions", "messages_read"]).await;
+    let c = bot_client(&srv, &a, &bot, &["subscriptions", "history_read"]).await;
     let mut log = Log::open(&srv, &a);
     log.name(&conv.id, "plans");
     log.name(&bot, "bot");

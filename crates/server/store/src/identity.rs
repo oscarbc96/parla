@@ -974,21 +974,8 @@ impl SqliteStorage {
                 if let Some(d) = &device {
                     revoke_device_tx(t.conn, d)?;
                     // An integration code links to the token it issued.
-                    let bot: Option<(String, String)> = t
-                        .conn
-                        .query_row(
-                            "SELECT b.workspace, b.id FROM pats p JOIN bots b ON b.id = p.user
-                             WHERE p.id = ?1 AND p.revoked = 0",
-                            [d],
-                            |r| Ok((r.get(0)?, r.get(1)?)),
-                        )
-                        .optional()?;
                     t.conn
                         .execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [d])?;
-                    if let Some((ws, bot)) = bot {
-                        let name = "token.revoked";
-                        super::automation::record_token(t, name, &code.user, &ws, &bot, d)?;
-                    }
                     // ... and so does a user token (protocol 9.13a).
                     super::app_grants::revoke_tx(t, d, &code.user)?;
                 }

@@ -41,7 +41,7 @@ pub async fn revoke_mine(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
-    st.commit_by(&auth, move |s| {
+    st.commit(&auth.org, move |s| {
         sql(s).revoke_app_grant(&u, admin, &id, None)
     })
     .await?;
@@ -80,7 +80,7 @@ pub async fn revoke(
     auth.require_write()?;
     let u = auth.user().to_owned();
     let admin = auth.has_scope("admin");
-    st.commit_by(&auth, move |s| {
+    st.commit(&auth.org, move |s| {
         sql(s).revoke_app_grant(&u, admin, &id, Some(&w))
     })
     .await?;
