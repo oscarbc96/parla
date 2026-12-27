@@ -6,6 +6,7 @@ mod accounts;
 mod activity;
 mod aggregate;
 mod app_commands;
+mod avatar;
 mod call_keys;
 mod call_surface;
 mod calls;
@@ -86,6 +87,9 @@ pub use aggregate::{
     unread_previews,
 };
 pub use app_commands::{AppCommand, AppCommandError, MAX_APP_COMMANDS};
+pub use avatar::{
+    AVATAR_LIGHTNESS, AVATAR_LIGHTNESS_HIGH_CONTRAST, AVATAR_SATURATION, avatar_argb, avatar_hue,
+};
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
     CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,

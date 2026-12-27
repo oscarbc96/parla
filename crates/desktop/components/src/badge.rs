@@ -45,14 +45,7 @@ pub fn initials_shared(name: &str) -> gpui::SharedString {
 }
 
 /// A stable hue in `0.0..1.0` for the name (FNV-1a).
-pub fn hue(name: &str) -> f32 {
-    let mut h: u32 = 0x811c_9dc5;
-    for b in name.bytes() {
-        h ^= u32::from(b);
-        h = h.wrapping_mul(0x0100_0193);
-    }
-    (h % 360) as f32 / 360.0
-}
+pub use domain::avatar_hue as hue;
 
 /// The badge element: the team icon once it is loaded (through the media
 /// cache), initials on a colour until then and when it cannot be fetched.

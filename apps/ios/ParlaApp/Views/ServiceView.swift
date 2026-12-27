@@ -160,18 +160,20 @@ private struct PlannedRow: View {
     }
 }
 
-/// The initials of a service or workspace on a rounded tile.
+/// The initials of a service or workspace on a rounded tile: a workspace in
+/// the colour of its `name`, a service (no `name`) neutral.
 struct InitialsTile: View {
     let initials: String
     let side: CGFloat
+    var name: String?
 
     var body: some View {
         Text(initials)
             .parlaFont(ParlaTokens.fontSizeXl, .semibold)
-            .foregroundStyle(ParlaTokens.textMuted)
+            .foregroundStyle(name == nil ? ParlaTokens.textMuted : ParlaTokens.avatarText)
             .frame(width: side, height: side)
             .background(
-                ParlaTokens.bgSunken,
+                name.map(Color.person) ?? ParlaTokens.bgSunken,
                 in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
             )
             .accessibilityHidden(true)

@@ -85,6 +85,7 @@ import com.justparla.parla.core.SignInFormField
 import com.justparla.parla.core.WorkspaceRowView
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 
 private const val FIELD_MAX_LINES = 4
 
@@ -719,11 +720,11 @@ private fun PickerRow(row: WorkspaceRowView, onToggle: (String) -> Unit) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(ParlaTokens.space11)
-                .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusMd)),
+                .background(personFill(row.name), RoundedCornerShape(ParlaTokens.radiusMd)),
         ) {
             Text(
                 text = row.initials,
-                color = colors.accentSoftText,
+                color = colors.avatarText,
                 fontSize = ParlaTokens.fontSizeMd,
                 fontWeight = FontWeight.Bold,
             )
