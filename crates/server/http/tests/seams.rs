@@ -571,6 +571,93 @@ fn a_bad_extension_is_refused_at_start() {
     assert!(try_build(vec![demo("fine", false, &["/fine-prefix"])]).is_none());
 }
 
+/// Why a server with a route extension of this name does not start.
+fn start_error(name: &'static str) -> Option<String> {
+    let d = tempfile::tempdir().unwrap();
+    Server::builder(server_http::Config::new("http://127.0.0.1:1", d.path()))
+        .router_ext(demo(name, false, &[]))
+        .build()
+        .err()
+}
+
+#[test]
+fn an_extension_name_is_reverse_dns() {
+    for good in ["com.example.audit", "com.my-org.audit", "dev.parla.e2ee"] {
+        assert_eq!(start_error(good), None, "{good}");
+    }
+    for bad in [
+        "",
+        ".",
+        "com.",
+        ".com.example",
+        "com.example.",
+        "com..example",
+        "Com.example",
+        "com.Example",
+        "com/example",
+        "com.example/audit",
+        "com%2Eexample",
+        "com.example%2faudit",
+        "com.example_audit",
+        "1com.example",
+        "com.example.a-name-far-too-long-here",
+    ] {
+        let e = start_error(bad).expect(bad);
+        assert!(e.contains("extension name"), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn an_undotted_extension_name_is_refused_as_reserved() {
+    let e = start_error("audit").expect("refused");
+    assert!(e.contains("reserved for the core"), "{e}");
+}
+
+#[tokio::test]
+async fn a_dotted_extension_is_routed_and_listed() {
+    assert_eq!(start_error("com.example.audit"), None);
+    let srv = TestServer::start_built(
+        |_| {},
+        |b| b.router_ext(demo("com.example.audit", false, &[])),
+    )
+    .await;
+    let alice = srv.client("alice").await;
+    let r = alice
+        .get("/v1/ext/com.example.audit/whoami")
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(r["user"], json!(alice.user_id));
+    for other in [
+        "com%2Eexample%2Eaudit",
+        "com%2eexample%2eaudit",
+        "com%2Fexample%2Faudit",
+        "com/example/audit",
+        "Com.Example.Audit",
+        ".com.example.audit",
+        "com.example.audit.",
+        "com..example.audit",
+    ] {
+        alice
+            .get(&format!("/v1/ext/{other}/whoami"))
+            .await
+            .expect(404);
+    }
+    let d = alice.without_token().get("/.well-known/parla").await.json();
+    let listed = d["extensions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "com.example.audit")
+        .expect("listed");
+    assert!(
+        listed["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/v1/ext/com.example.audit")
+    );
+}
+
 // ------------------------------------------------------------- KeyProvider
 
 struct Fixed;
