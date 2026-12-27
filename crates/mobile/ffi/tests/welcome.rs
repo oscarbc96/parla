@@ -75,3 +75,22 @@ fn the_encrypted_row_says_messages_are_only_in_memory() {
         }
     }
 }
+
+/// PAR-395: the iOS loading rows must not say history comes from the phone.
+/// Restore the old wording when the persistent store lands.
+#[test]
+fn the_loading_history_caption_claims_no_history_on_the_phone() {
+    let (_dir, core) = core();
+    for (code, server, claim) in [
+        ("en", "server", "phone"),
+        ("es", "servidor", "teléfono"),
+        ("ca", "servidor", "telèfon"),
+    ] {
+        core.set_locale(code.into());
+        let text = core
+            .localize("mobile-loading-history".into(), Default::default())
+            .to_lowercase();
+        assert!(text.contains(server), "{code} {text}");
+        assert!(!text.contains(claim), "{code} {text}");
+    }
+}
