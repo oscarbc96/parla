@@ -1243,6 +1243,7 @@ impl RootView {
                     }
                 }
             }
+            WorkspacesEvent::Renamed => self.sync_title(window, cx),
             WorkspacesEvent::LatePrompt(key) => self.ask_late(key.clone(), window, cx),
             WorkspacesEvent::UnknownProvider(key) => {
                 crate::log::error(&format!("unknown provider {}", key.provider.0));
@@ -1296,20 +1297,20 @@ impl RootView {
         }
     }
 
-    /// Makes the view show the session of its window's workspace.
     /// Titles the window after the workspace it shows: what the Window menu,
     /// the Dock and the taskbar list it as.
     fn sync_title(&self, window: &mut Window, cx: &App) {
         let w = self.workspaces.read(cx);
         let title = w
             .shown_in(self.window_id)
-            .and_then(|k| w.display_name(k))
+            .and_then(|k| w.display_name(k, cx))
             .unwrap_or_else(|| crate::menus::APP_NAME.into());
         if window.window_title() != title.as_ref() {
             window.set_window_title(&title);
         }
     }
 
+    /// Makes the view show the session of its window's workspace.
     fn sync_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.observe_background(cx);
         self.sync_title(window, cx);

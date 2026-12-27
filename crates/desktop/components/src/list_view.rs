@@ -299,8 +299,8 @@ impl<S: ListSource> ListView<S> {
             let placeholder = t!(cx, "list-filter-placeholder").into_owned();
             this.input.update(cx, |i, _| i.set_placeholder(placeholder));
             this.rebuild_cells(cx);
-            this.relabel(cx);
-            cx.notify();
+            // The filter matches the text as drawn, which just changed.
+            this.refresh(cx);
         });
         let mut this = Self {
             session,
@@ -430,7 +430,12 @@ impl<S: ListSource> ListView<S> {
         if let Some(list) = &self.list {
             let s = self.session.read(cx);
             let name = member_name(s);
-            self.shown = list.visible_rows(self.sort, &self.query, &name, &|_, _| None);
+            // Dates are drawn unlike they are stored.
+            let drawn = |r: usize, c: usize| match self.cells.get(r)?.get(c)? {
+                Cell::Date(d) => Some(Arc::from(&*d.text)),
+                _ => None,
+            };
+            self.shown = list.visible_rows(self.sort, &self.query, &name, &drawn);
             if !self.shown.is_empty() {
                 self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
@@ -461,7 +466,7 @@ impl<S: ListSource> ListView<S> {
         } else {
             SharedString::from(list.title.to_string())
         };
-        let channel = list.channels.first().and_then(|id| {
+        let channel = list.channels.iter().find_map(|id| {
             let c = self.session.read(cx).conversation(id)?;
             matches!(
                 c.kind,

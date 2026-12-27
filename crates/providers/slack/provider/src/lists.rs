@@ -307,7 +307,7 @@ pub(crate) fn map_list(
             .collect(),
         rows: records.iter().map(|r| row(&cols, r)).collect(),
         channels: info
-            .channel
+            .channels
             .iter()
             .map(|c| ConversationId(c.as_str().into()))
             .collect(),

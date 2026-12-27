@@ -300,27 +300,21 @@ async fn the_first_window_opened_before_the_start_keeps_its_workspace_awake(
 #[gpui::test]
 async fn a_main_window_is_titled_after_the_workspace_it_shows(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
+    // The server's name, which the sidebar header shows too.
+    let (n1, n2, n3) = ("Acme", "Beta", "Gamma");
+    for (p, name) in e.providers.iter().zip([n1, n2, n3]) {
+        p.set_workspace_name(name);
+    }
     let dir = tempfile::tempdir().unwrap();
     let w = workspaces(cx, &e);
     init(cx, &dir, &w);
     let one = main_window(cx, &e, None);
     let two = main_window(cx, &e, Some(key("w2")));
-    let name = |cx: &mut TestAppContext, id: &str| {
-        w.read_with(cx, |w, _| {
-            let a = w.accounts().iter().find(|a| a.key == key(id)).unwrap();
-            if a.name.is_empty() {
-                id.to_string()
-            } else {
-                a.name.to_string()
-            }
-        })
-    };
     let title = |cx: &mut TestAppContext, h: WindowHandle<RootView>| {
         VisualTestContext::from_window(h.into(), cx)
             .window_title()
             .unwrap_or_default()
     };
-    let (n1, n2, n3) = (name(cx, "w1"), name(cx, "w2"), name(cx, "w3"));
     assert_eq!(title(cx, one), n1);
     assert_eq!(title(cx, two), n2);
     w.update(cx, |w, cx| {

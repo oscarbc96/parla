@@ -144,22 +144,23 @@ impl SortKey<'_> {
 
 impl ListDoc {
     /// Row indices to show: filtered by `query` (case-insensitive substring of
-    /// any cell's text) and stably sorted by `sort` (column index, direction).
+    /// any cell's text, stored or as `drawn(row, column)` shows it) and stably sorted by `sort` (column index, direction).
     /// Empty cells sort last in both directions; no sort keeps provider order.
     pub fn visible_rows(
         &self,
         sort: Option<(usize, SortDir)>,
         query: &str,
         name: &dyn Fn(&UserId) -> Option<Arc<str>>,
-        _drawn: &dyn Fn(usize, usize) -> Option<Arc<str>>,
+        drawn: &dyn Fn(usize, usize) -> Option<Arc<str>>,
     ) -> Vec<usize> {
         let q = query.trim().to_lowercase();
         let mut out: Vec<usize> = (0..self.rows.len())
             .filter(|&i| {
                 q.is_empty()
-                    || self.rows[i].cells.iter().any(|c| {
+                    || self.rows[i].cells.iter().enumerate().any(|(col, c)| {
                         !matches!(c, ListCell::Check(_) | ListCell::Empty)
-                            && c.display(name).to_lowercase().contains(&q)
+                            && (c.display(name).to_lowercase().contains(&q)
+                                || drawn(i, col).is_some_and(|t| t.to_lowercase().contains(&q)))
                     })
             })
             .collect();
