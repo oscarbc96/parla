@@ -1613,11 +1613,23 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
-        // Beside the call pill a narrow row has no room for All unreads'
-        // actions: they take a line of their own under it.
         let pill = crate::header_call_pill(window, cx);
         let pane = window.viewport_size().width - m::LAYOUT_RAIL - self.sidebar_width;
-        let below = unreads && pill.is_some() && crate::call_pill::header_is_narrow(pane);
+        // The Later aside beside All unreads, when the window has room for it.
+        let aside = unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width);
+        // A narrow row has no room for All unreads' actions: they take a line
+        // of their own under it. The call pill in the row needs that sooner.
+        let column = if aside {
+            pane - m::LAYOUT_LATER_ASIDE
+        } else {
+            pane
+        };
+        let below = unreads
+            && if pill.is_some() {
+                crate::call_pill::header_is_narrow(pane)
+            } else {
+                column < m::LAYOUT_CENTER_MIN
+            };
         let actions = [
             mentions_chip.map(IntoElement::into_any_element),
             mark.map(IntoElement::into_any_element),
@@ -1640,9 +1652,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         } else {
             (Some(actions.into_iter().flatten()), None)
         };
-        // The Later aside beside All unreads, when the window has room for it.
-        let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
-            .then(|| self.later_aside(&theme, cx));
+        let aside = aside.then(|| self.later_aside(&theme, cx));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
