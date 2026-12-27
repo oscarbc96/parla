@@ -299,3 +299,31 @@ async fn removing_a_workspace_opts_it_out(cx: &mut TestAppContext) {
     });
     assert_eq!(left, ["fake/w2"]);
 }
+
+fn opted_in(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        cx.global::<settings::SettingsStore>()
+            .current()
+            .ai
+            .opted_in
+            .clone()
+    })
+}
+
+/// The account goes before the media cache: a removal that fails there must
+/// still leave a workspace added again opted out.
+#[gpui::test]
+async fn a_failed_removal_opts_the_workspace_out_first(cx: &mut TestAppContext) {
+    let e = env(cx, r#"{ "ai": { "opted_in": ["fake/w1", "fake/w2"] } }"#);
+    let w = workspaces(cx, &e);
+    // A file where the media directory belongs: that step of the removal fails.
+    let dir = media(&e, "w1");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+    std::fs::write(&dir, b"x").unwrap();
+    let task = w.update(cx, |w, cx| w.remove(&key("w1"), cx));
+    assert_eq!(opted_in(cx), ["fake/w2"], "before anything is deleted");
+    assert!(task.await.is_err());
+    settle(cx);
+    assert_eq!(opted_in(cx), ["fake/w2"]);
+}

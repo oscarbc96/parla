@@ -590,3 +590,81 @@ fn an_opted_out_workspace_keeps_remove_index_while_it_has_vectors(cx: &mut TestA
         "opting back in indexes it"
     );
 }
+
+fn save(t: &mut T, settings: &str) {
+    std::fs::write(&ConfigPaths::at(t._dir.path()).settings, settings).unwrap();
+    t.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    t.vcx.run_until_parked();
+}
+
+/// What a restart of Parla reads: the indexer's state from nothing.
+fn restart_app(t: &mut T) {
+    t.vcx.update(|_, cx| {
+        cx.set_global(SemanticIndexer::default());
+        semantic_index::set_workspaces(vec![(w(), "Northwind".into())], cx);
+        semantic_index::install(cx);
+    });
+    t.vcx.run_until_parked();
+}
+
+/// The table offers Remove index (the Settings page reads the sizes when it
+/// opens), before and after a restart, and it deletes the vectors.
+fn remove_index_stays(t: &mut T) {
+    let stored = |t: &mut T| {
+        t.vcx.update(|_, cx| semantic_index::refresh_stats(cx));
+        t.settle("the stored rows", |t| {
+            t.indexer(|g| g.table_rows().iter().any(|r| r.stats.bytes > 0))
+        });
+    };
+    stored(t);
+    restart_app(t);
+    stored(t);
+    t.vcx.update(|_, cx| semantic_index::remove_index(&w(), cx));
+    t.settle("the removal", |t| {
+        t.indexer(|g| g.table_rows().iter().all(|r| r.stats.bytes == 0))
+    });
+    let st = futures::executor::block_on(
+        t.store
+            .vectors_stats(&w(), &VectorScope::new("nomic-embed-text")),
+    )
+    .unwrap();
+    assert_eq!(st.indexed, 0);
+}
+
+fn indexed(cx: &mut TestAppContext) -> T {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    t
+}
+
+#[gpui::test]
+fn remove_index_stays_after_an_opted_out_workspace_changes_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    let out = LOCAL.replace("[\"fake/W1\"]", "[]");
+    save(&mut t, &out);
+    save(&mut t, &out.replace("nomic-embed-text", "other-embed"));
+    remove_index_stays(&mut t);
+}
+
+#[gpui::test]
+fn remove_index_stays_for_an_opted_out_workspace_without_a_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    save(&mut t, &LOCAL.replace("[\"fake/W1\"]", "[]"));
+    save(
+        &mut t,
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "semantic_search": true } }"#,
+    );
+    remove_index_stays(&mut t);
+}
+
+#[gpui::test]
+fn remove_index_stays_for_an_opted_in_workspace_without_a_model(cx: &mut TestAppContext) {
+    let mut t = indexed(cx);
+    save(
+        &mut t,
+        r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"], "provider": "anthropic" } }"#,
+    );
+    remove_index_stays(&mut t);
+}
