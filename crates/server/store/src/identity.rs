@@ -128,6 +128,15 @@ pub struct NewSession<'a> {
     pub source_ip: Option<IpAddr>,
 }
 
+/// The session behind an open socket (see [`SqliteStorage::sessions_open`]).
+pub struct SocketSession {
+    /// The hash of the access token it was opened with.
+    pub access_hash: String,
+    pub device: Id,
+    pub user: Id,
+    pub workspace: Id,
+}
+
 #[derive(Clone, Copy)]
 pub struct NewTokens<'a> {
     pub access_hash: &'a str,
@@ -1014,6 +1023,65 @@ impl SqliteStorage {
                 },
             )
             .optional()?)
+        })
+    }
+
+    /// For each socket, whether its session is plainly still open: the access
+    /// token stands, for that device and person, the account is active and not
+    /// held at the enrolment of a second factor, and the membership stands.
+    /// `false` only means that it needs a closer look. One read transaction
+    /// and one statement a socket, for the regular check of idle sockets.
+    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<bool>> {
+        let now = i(self.now_us());
+        let (found, required) = self.read(|c| {
+            let mut found = Vec::with_capacity(asked.len());
+            for a in asked {
+                found.push(
+                    c.query_row(
+                        "SELECT u.is_bot
+                         FROM tokens k JOIN devices d ON d.id = k.device
+                           JOIN users u ON u.id = d.user
+                           JOIN memberships m ON m.user = d.user
+                         WHERE k.hash = ?1 AND k.kind = 'access'
+                           AND (k.expires IS NULL OR k.expires > ?5)
+                           AND d.id = ?2 AND d.revoked = 0
+                           AND u.id = ?3 AND u.deactivated = 0
+                           AND m.workspace = ?4
+                           AND (m.expires IS NULL OR m.expires > ?5)",
+                        params![a.access_hash, a.device, a.user, a.workspace, now],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .optional()?,
+                );
+            }
+            let settings = super::admin::org_settings_value(c)?;
+            Ok((found, settings["require_two_factor"] == true))
+        })?;
+        found
+            .into_iter()
+            .zip(asked)
+            .map(|(is_bot, a)| match is_bot {
+                None => Ok(false),
+                Some(false) if required => self.has_second_factor(&a.user),
+                Some(_) => Ok(true),
+            })
+            .collect()
+    }
+
+    /// Whether `hash` is an access token of `user`'s `device` that a refresh
+    /// replaced (a refresh deletes the ones before it): the store does not know
+    /// it, and the device is signed in with another.
+    pub fn access_token_replaced(&self, hash: &str, device: &str, user: &str) -> Result<bool> {
+        let now = self.now_us();
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ?1)
+                    AND EXISTS (SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                        WHERE d.id = ?2 AND d.user = ?3 AND d.revoked = 0
+                          AND k.kind = 'access' AND k.expires > ?4)",
+                params![hash, device, user, i(now)],
+                |r| r.get::<_, bool>(0),
+            )?)
         })
     }
 

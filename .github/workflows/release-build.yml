@@ -150,6 +150,11 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    # `release:app -- --binary` only compiles (macos-bundle packages), so this
+    # job does not install cargo-packager: a refused download of it would turn
+    # the job red. Disabling it also stops `mise run` from installing it later.
+    env:
+      MISE_DISABLE_TOOLS: cargo:cargo-packager
     strategy:
       matrix:
         # arm64 always; x86_64 only in a full run.

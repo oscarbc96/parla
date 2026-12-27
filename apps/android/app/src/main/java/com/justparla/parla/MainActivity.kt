@@ -81,6 +81,8 @@ import java.util.concurrent.Executors
 import com.justparla.parla.core.WelcomeFeature
 import com.justparla.parla.theme.ParlaTokens
 import java.util.Locale
+import com.justparla.parla.theme.AppearanceModel
+import com.justparla.parla.theme.CoreThemes
 import com.justparla.parla.theme.ParlaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -106,6 +108,8 @@ internal class StartData(
     /** One per app: it owns the sign-in bridge thread. */
     val signIn: SignInService,
     val signInThread: ExecutorService,
+    /** The themes on offer; making it applies the picked ones. */
+    val appearance: AppearanceModel,
 )
 
 /**
@@ -238,6 +242,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
                     webSupported,
                 ),
                 Executors.newSingleThreadExecutor { Thread(it, "parla-signin").apply { isDaemon = true } },
+                AppearanceModel(CoreThemes(core)),
             )
         } catch (error: Exception) {
             failure = error.toString()
@@ -614,7 +619,7 @@ private fun HomeRoute(
     onRetryList: () -> Unit,
 ) {
     val coordinator = model.home
-    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain, onRetryList)
+    HomeScreen(data.strings, coordinator, onSwitcher, onSignInAgain, onRetryList, data.appearance)
 }
 
 /** The app going to the background pauses Home's session; coming back resumes it. */
