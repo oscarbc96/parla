@@ -418,7 +418,10 @@ fn assert_counted(
     assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), text);
 }
 
-fn main_composer(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> ComposerHandle {
+fn main_composer(
+    view: &gpui::Entity<RootView>,
+    cx: &mut gpui::VisualTestContext,
+) -> ComposerHandle {
     view.read_with(cx, |v, _| v.composer().unwrap().clone())
 }
 

@@ -2249,11 +2249,12 @@ impl RootView {
                 .unwrap_or_else(|| key.id.0.clone())
         };
         // What only this device holds; unknown until the session has read it.
-        let unsent = self
-            .workspaces
-            .read(cx)
-            .session(&key)
-            .and_then(|s| s.read(cx).unsent_counts());
+        // Text still in a composer is saved first, so it is counted.
+        let session = self.workspaces.read(cx).session(&key);
+        if let Some(session) = &session {
+            self.save_all_composers(session, window, cx);
+        }
+        let unsent = session.and_then(|s| s.read(cx).unsent_counts());
         let l = i18n::gpui::localizer(cx);
         let drafts_row = match unsent {
             Some((drafts, scheduled)) => t!(
@@ -2916,7 +2917,22 @@ impl RootView {
             return Task::ready(());
         };
         let session = ready.session.clone();
-        let mut pending = Vec::new();
+        let pending: Vec<_> = self
+            .composer_texts(cx)
+            .into_iter()
+            .map(|(key, text)| session.update(cx, |s, cx| s.save_draft(key, text, cx)))
+            .collect();
+        cx.background_executor().spawn(async move {
+            futures::future::join_all(pending).await;
+        })
+    }
+
+    /// What the conversation and thread composers on screen hold.
+    fn composer_texts(&self, cx: &App) -> Vec<(DraftKey, domain::ComposedText)> {
+        let Some(ready) = &self.ready else {
+            return Vec::new();
+        };
+        let mut texts = Vec::new();
         if let Some(chat) = &ready.chat {
             let c = chat.composer.read(cx);
             if c.editing().is_none() {
@@ -2924,21 +2940,50 @@ impl RootView {
                     conversation: chat.conversation.clone(),
                     thread: None,
                 };
-                let text = c.draft_text(cx);
-                pending.push(session.update(cx, |s, cx| s.save_draft(key, text, cx)));
+                texts.push((key, c.draft_text(cx)));
             }
         }
         if let Some(RightPanel::Thread(t)) = &ready.right {
             let panel = t.panel.read(cx);
-            let (key, text) = (
+            texts.push((
                 thread_key(panel.root()),
                 panel.composer().read(cx).draft_text(cx),
-            );
-            pending.push(session.update(cx, |s, cx| s.save_draft(key, text, cx)));
+            ));
         }
-        cx.background_executor().spawn(async move {
-            futures::future::join_all(pending).await;
-        })
+        texts
+    }
+
+    /// Saves what every composer of `session` holds, in all main windows and
+    /// pop-outs, so its drafts can be counted. Blank ones go first: an empty
+    /// composer must not delete what another one holds for the same draft.
+    fn save_all_composers(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shows = |v: &Self| v.ready.as_ref().is_some_and(|r| r.session == *session);
+        let mut texts = Vec::new();
+        if shows(self) {
+            texts = self.composer_texts(cx);
+        }
+        let own = window.window_handle();
+        for other in cx.windows() {
+            if other == own {
+                continue;
+            }
+            if let Some(other) = other.downcast::<RootView>() {
+                let theirs = other.update(cx, |v, _, cx| {
+                    shows(v).then(|| v.composer_texts(cx)).unwrap_or_default()
+                });
+                texts.extend(theirs.unwrap_or_default());
+            }
+        }
+        texts.extend(crate::popout::composer_texts_of(session, cx));
+        texts.sort_by_key(|(_, text)| domain::can_send(&text.text));
+        for (key, text) in texts {
+            session.update(cx, |s, cx| s.set_draft(key, text, cx));
+        }
     }
 
     /// `sidebar::NextUnread` from anywhere in the window: opens the next unread conversation.
