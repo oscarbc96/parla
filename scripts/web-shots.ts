@@ -353,7 +353,6 @@ async function startFixture(): Promise<{ fixture: Fixture; stop: () => Promise<v
       [
         { type: "quote", blocks: [{ type: "paragraph", inlines: [t("The build is green again.")] }] },
         { type: "code", language: "sh", text: "git pull\nmise run test" },
-        { type: "card", title: "Release notes", url: "https://example.org/notes", description: "What changed and what to try.", site: "example.org" },
       ],
     ];
     const post = (as: string, blocks: unknown[]) =>
