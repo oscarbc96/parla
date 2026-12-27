@@ -8281,6 +8281,15 @@ fn rail_org() -> Scenario {
 
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
+    let mut all = first_half();
+    all.extend(second_half());
+    all
+}
+
+/// Two lists: an unoptimised `vec!` keeps every item in its own frame, and all
+/// of them in one frame overflow the 1 MB main thread of Windows.
+#[inline(never)]
+fn first_half() -> Vec<Scenario> {
     vec![
         sign_in(),
         sign_in_form(),
@@ -8519,6 +8528,13 @@ pub fn all() -> Vec<Scenario> {
         presence_dots(),
         live_call_awareness("live_call_awareness", false),
         live_call_awareness("live_call_self_in", true),
+    ]
+}
+
+/// The rest of [`all`].
+#[inline(never)]
+fn second_half() -> Vec<Scenario> {
+    vec![
         live_call_card_in_call(),
         live_call_web("live_call_web_meeting", WebCallShot::Meeting),
         live_call_web("live_call_web_audience", WebCallShot::Audience),
@@ -8782,8 +8798,6 @@ pub fn all() -> Vec<Scenario> {
         search_sorted_oldest(),
         search_more_error(),
     ]
-    .into_iter()
-    .collect()
 }
 
 pub fn by_name(name: &str) -> Option<Scenario> {
