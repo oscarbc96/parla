@@ -278,8 +278,8 @@ route, from a public `RouterExt`:
 4. It checks the answer, finds the user or makes one with `create_account`, and
    returns what `complete(user_id)` or `fail(reason)` gives.
 
-The method's name is words of lower-case letters and digits joined by `_`. It
-starts with a letter and has at most 26 characters.
+The method's name is words of lower-case letters joined by `_`, without digits,
+and has at most 26 characters. The server refuses any other name at start.
 
 `create_account` ignores the sign-up setting and the list of sign-up domains, so
 the method decides who may have an account. It answers `Taken` when an account
@@ -1263,8 +1263,9 @@ owner).
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
   and password reset too. Callbacks with an `invalid_state` have a throttle of
-  their own and a `sign_in.throttled` record of their own. Counts are kept for as many addresses as the throttle
-  keeps rows; the rest share one record without an address.
+  their own and a `sign_in.throttled` record of their own. Counts are kept for
+  as many addresses as the throttle keeps rows; the rest share one record
+  without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with
   several nodes on one database. Tokens that expired before the first run of a
   server with this feature get none.

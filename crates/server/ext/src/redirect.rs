@@ -95,8 +95,8 @@ impl StartFailed {
 /// `Authenticator`, which keeps judging the form.
 pub trait RedirectSignIn<S: ?Sized>: Send + Sync + 'static {
     /// The method's name in addresses, records and `auth.methods`: 1 to 26
-    /// characters, words of lower-case letters and digits joined by `_`,
-    /// starting with a letter. The names of the built-in methods are refused at
+    /// characters, words of lower-case letters joined by `_`, without digits.
+    /// Any other name, and the names of the built-in methods, are refused at
     /// start.
     fn name(&self) -> &str;
 

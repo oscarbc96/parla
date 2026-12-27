@@ -49,7 +49,7 @@ use crate::crypt::Sealer;
 use crate::http::{ApiError, ApiResult};
 use crate::realtime::{Bus, BusMessage};
 use crate::state::AppState;
-use crate::store::{Clock, Storage, blocking, sql};
+use crate::store::{Clock, Storage, blocking, known, sql};
 
 /// One part of the server that can be left out of a process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -617,8 +617,9 @@ const RESERVED_METHODS: &[&str] = &[
     "refresh_token",
 ];
 
-/// A method's name is a path segment, a word in the records (32 bytes) and,
-/// with `+second_factor` after it, a session's method (40 bytes).
+/// A method's name is a path segment, a word the records take as it is
+/// ([`known`]) and, with `+second_factor` after it, a session's method: 26
+/// bytes, because the access log cuts that at 40.
 fn validate_redirect_sign_ins(
     methods: &[Arc<dyn RedirectSignIn<dyn Storage>>],
     form_methods: &[String],
@@ -626,16 +627,10 @@ fn validate_redirect_sign_ins(
     let mut names = std::collections::BTreeSet::new();
     for m in methods {
         let n = m.name();
-        let word = |w: &str| {
-            !w.is_empty()
-                && w.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        };
-        let letter = n.starts_with(|c: char| c.is_ascii_lowercase());
-        if n.len() > 26 || !letter || !n.split('_').all(word) {
+        if n.len() > 26 || known(n) != n {
             return Err(format!(
-                "sign-in method name `{n}` must be words of lower-case letters and digits joined \
-                 by `_`, starting with a letter, at most 26 characters"
+                "sign-in method name `{n}` must be words of lower-case letters joined by `_`, at \
+                 most 26 characters"
             ));
         }
         if RESERVED_METHODS.contains(&n) || form_methods.iter().any(|f| f == n) {
