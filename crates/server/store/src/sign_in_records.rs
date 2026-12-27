@@ -185,10 +185,12 @@ fn of_token(mut a: NewAction, token: &str) -> NewAction {
 }
 
 /// The summary for one address key of the throttle: the address, or the /64
-/// network an IPv6 address is throttled by.
+/// network an IPv6 address is throttled by. `addr:callback:` keys count the
+/// callbacks of redirect sign-ins apart from everything else.
 fn throttled(key: &str, attempts: u64) -> NewAction {
     let ip = key
         .strip_prefix("addr:")
+        .map(|a| a.strip_prefix("callback:").unwrap_or(a))
         .map(|a| a.strip_suffix("/64").unwrap_or(a))
         .and_then(|a| a.parse().ok());
     let mut a = refused("sign_in.throttled", None, ip);
@@ -379,6 +381,14 @@ mod tests {
         assert_eq!(ip("addr:203.0.113.7").as_deref(), Some("203.0.113.7"));
         assert_eq!(
             ip("addr:2001:db8:1:2::/64").as_deref(),
+            Some("2001:db8:1:2::")
+        );
+        assert_eq!(
+            ip("addr:callback:203.0.113.7").as_deref(),
+            Some("203.0.113.7")
+        );
+        assert_eq!(
+            ip("addr:callback:2001:db8:1:2::/64").as_deref(),
             Some("2001:db8:1:2::")
         );
         assert_eq!(ip("addr:unknown"), None);

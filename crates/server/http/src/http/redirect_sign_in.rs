@@ -153,11 +153,12 @@ fn expired() -> Response {
     respond(StatusCode::FORBIDDEN, ui::session_expired(), None)
 }
 
-/// A callback whose state names no pending sign-in: a failed sign-in of the
-/// client's address, recorded one by one only while the throttle lets the
-/// address through. A state that is right is no guess, so it is never held up.
+/// A callback whose state names no pending sign-in. Any web page can make a
+/// visitor's browser send one, so it is charged to a counter of its own, never
+/// to the one that sign-in and token refresh check. That counter only bounds
+/// these answers and their records; a state that is right is never held up.
 async fn no_pending(st: &AppState, org: &Org, method: &str, client: &Client) -> Response {
-    let key = format!("addr:{client}");
+    let key = format!("addr:callback:{client}");
     if let Some(l) = locked(st, org, std::slice::from_ref(&key)).await {
         return throttled(l);
     }

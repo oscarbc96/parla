@@ -139,7 +139,7 @@ pub trait RedirectSignIn<S: ?Sized>: Send + Sync + 'static {
 ///
 /// The server makes it whatever the sign-up setting and the list of sign-up
 /// domains say: who may have an account is the method's decision.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NewAccount {
     /// 1 to 32 letters, digits, `.`, `_` and `-`, starting with a letter or a
@@ -159,7 +159,9 @@ impl NewAccount {
         Self {
             handle: handle.into(),
             display_name: display_name.into(),
-            ..Self::default()
+            email: None,
+            email_verified: false,
+            workspace: None,
         }
     }
 
@@ -208,8 +210,9 @@ pub trait SignInServer<S: ?Sized>: Send + Sync + 'static {
     /// request, with its extensions (axum hands a handler `Parts`).
     ///
     /// Fails when the state is unknown, used, expired or another browser's; the
-    /// error is the page to answer with. The server records that and charges it
-    /// to the client's address, like any failed sign-in.
+    /// error is the page to answer with. The server records that as a failed
+    /// sign-in. Many from one address are refused and counted instead, which
+    /// limits neither a valid callback nor any other way to sign in.
     fn take<'a>(
         &'a self,
         parts: &'a Parts,

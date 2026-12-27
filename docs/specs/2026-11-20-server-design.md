@@ -409,8 +409,9 @@ A `RedirectSignIn` method adds a button to the sign-in page
 method, the browser session and the state, and voids it after 10 minutes, on
 use, or when the same browser starts again. The callback calls `take` with its
 request and the state: another browser, a used or an expired state gets the
-"expired" page, and is recorded and charged to the client's address like any
-failed sign-in. It then names the user (`complete`) or gives a reason (`fail`),
+"expired" page and is recorded as a failed sign-in. Any web page can cause that,
+so it is charged to a counter per address that only limits such callbacks, never
+to the one of the other sign-ins. It then names the user (`complete`) or gives a reason (`fail`),
 and the server does the rest as for a password: second factor, a new session
 and `/oauth/continue`. A method can make an account without a password
 (`create_account`, which the sign-up setting does not limit) and can turn off passwords and emailed codes for a user

@@ -291,8 +291,11 @@ signed in to the account in another way, or when an administrator does it. Until
 then, answer with `fail`.
 
 A callback without a valid `state` (unknown, used, expired or from another
-browser) gets the "expired" page. It counts as a failed sign-in of the client's
-address and is recorded with the reason `invalid_state`.
+browser) gets the "expired" page and is recorded as a failed sign-in with the
+reason `invalid_state`. Any web page can make a browser send one, so these have
+a counter of their own per address. When it is full, bad callbacks get a "too
+many attempts" page. A valid callback still works, and so do passwords, emailed
+codes and token refresh.
 
 The server asks for the second factor, changes the session, records the method
 and goes on to the app. `password_allowed` turns off passwords and emailed codes
@@ -1234,7 +1237,8 @@ owner).
   recorded one by one. One `sign_in.throttled` record with the count follows at
   the next attempt from there that is let through, or in the hourly
   housekeeping. It covers every form and endpoint behind that throttle, sign-up
-  and password reset too. Counts are kept for as many addresses as the throttle
+  and password reset too. Callbacks with an `invalid_state` have a throttle of
+  their own and a `sign_in.throttled` record of their own. Counts are kept for as many addresses as the throttle
   keeps rows; the rest share one record without an address.
 - The hourly housekeeping writes `token.expired`, once per token also with
   several nodes on one database. Tokens that expired before the first run of a
