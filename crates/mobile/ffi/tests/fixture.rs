@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use parla_ffi::{
     ChangeKind, FirstSyncView, ParlaCore, SessionFailure, SessionListener, SidebarKind,
-    SidebarRequest, SidebarSectionKey, SidebarView, TimelineItemKind, TimelineRequest,
-    TimelineView, TopEdgeView,
+    SidebarRequest, SidebarSectionKey, SidebarView, ThreadRequest, TimelineItemKind,
+    TimelineRequest, TimelineView, TopEdgeView,
 };
 
 #[derive(Default)]
@@ -269,4 +269,31 @@ fn the_fixture_has_a_profile_to_show() {
         std::thread::sleep(Duration::from_millis(20));
     }
     session.close_profile("P0".into());
+}
+
+#[test]
+fn the_fixture_thread_has_the_replies_its_root_counts() {
+    let (session, _dir) = open();
+    opened(&session, "C1");
+    let root = "1741687500.000100";
+    session.open_thread("C1".into(), root.into(), None);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let v = session.thread(ThreadRequest {
+            conversation: "C1".into(),
+            root: root.into(),
+            now: 1_741_700_000,
+            tz: "UTC".into(),
+        });
+        let replies = v
+            .items
+            .iter()
+            .filter(|i| matches!(i.kind, TimelineItemKind::Message { .. }))
+            .count();
+        if replies == 4 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{replies} replies arrived");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
