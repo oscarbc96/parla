@@ -1961,3 +1961,42 @@ async fn a_popout_recording_a_clip_keeps_the_channel(cx: &mut TestAppContext) {
         .recorder_state()
         .is_open()));
 }
+
+/// Only a channel dropped as gone takes its pop-outs: after a leave or an
+/// archive the channel is still known, and they stay.
+#[gpui::test]
+async fn leaving_or_archiving_a_channel_keeps_its_popout(cx: &mut TestAppContext) {
+    let caps = domain::Capabilities {
+        channel_admin: true,
+        ..Default::default()
+    };
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(conv("C2", "random"));
+    p.add_member(member("u1", "Me"));
+    let e = env_with(cx, "{}", vec![p]);
+    let ws = e.providers[0].workspace().clone();
+    let w = workspaces(cx, &e);
+    cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
+    let left = PopOutTarget::conversation(ws.clone(), cid("C1"));
+    let archived = PopOutTarget::conversation(ws.clone(), cid("C2"));
+    open_popout(cx, &left);
+    open_popout(cx, &archived);
+
+    let session = w.read_with(cx, |w, _| w.session(&ws).unwrap());
+    session.update(cx, |s, cx| {
+        s.admin(domain::AdminCall::Leave(cid("C1")), cx);
+        s.admin(domain::AdminCall::Archive(cid("C2")), cx);
+    });
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| {
+            let c = &s.state().conversations;
+            c.get(&cid("C1")).is_some_and(|c| !c.is_member)
+                && c.get(&cid("C2")).is_some_and(|c| c.is_archived)
+        })
+    });
+    settle(cx);
+    for target in [&left, &archived] {
+        assert!(cx.update(|cx| parla::popout::find(target, cx).is_some()));
+    }
+}
