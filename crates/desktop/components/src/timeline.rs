@@ -26,6 +26,7 @@ use crate::message_actions::{MessageAction, actions_for};
 use crate::message_files::{FileHost, FileRow, MessageFiles};
 use crate::message_row::{AuthorLink, MessageRow, author_name, format_time};
 use crate::plugin_view::ViewUi;
+use crate::reaction_motion::ReactionMotion;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{
@@ -626,6 +627,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     older_top_seen: bool,
     rendered: usize,
     cache: RenderCache,
+    reaction_motion: ReactionMotion,
+    /// The window's [`MessageWindow::loads`] last mirrored.
+    loads: u64,
     /// The message text selected with the mouse.
     selection: TextSelection,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
@@ -863,6 +867,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             older_top_seen: false,
             rendered: 0,
             cache: RenderCache::new(),
+            reaction_motion: ReactionMotion::default(),
+            loads: 0,
             selection: TextSelection::new(cx.entity_id()),
             summaries: SummaryCache::new(),
             broadcasts: BroadcastCache::new(),
@@ -1284,6 +1290,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         g.first_line = code.first_line;
         g.excerpt = true;
         self.session.update(cx, |s, cx| s.open_code(g, cx));
+    }
+
+    /// The pills moving right now, as `(message, shortcode)` (for tests).
+    #[doc(hidden)]
+    pub fn animating_reactions(&self, cx: &App) -> Vec<(MessageId, String)> {
+        self.reaction_motion
+            .animating(cx.background_executor().now())
     }
 
     /// Times the window was mirrored into the list; a session notification
@@ -2318,6 +2331,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let loaded: HashSet<&MessageId> = self.ids.iter().collect();
             self.previews.retain(|id, _| loaded.contains(id));
         }
+        self.observe_reactions(&old, cx);
         self.follow_confirmed(&old, &old_keys);
         if old != self.ids {
             self.drop_gone(cx);
@@ -2348,6 +2362,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if remeasure || marker_new || day_rolled || flipped {
             self.remeasure_all();
         }
+    }
+
+    /// Starts the pill animations for what changed since `old`, the ids shown
+    /// before.
+    fn observe_reactions(&mut self, old: &[MessageId], cx: &App) {
+        let loads = self
+            .src(cx)
+            .window(&self.conversation)
+            .map_or(0, MessageWindow::loads);
+        let loaded = std::mem::replace(&mut self.loads, loads) != loads;
+        let messages = self
+            .src(cx)
+            .window(&self.conversation)
+            .map_or(&[][..], |w| w.messages());
+        self.reaction_motion.observe(
+            messages.iter(),
+            |id| old.contains(id),
+            old != self.ids.as_slice(),
+            cx.background_executor().now(),
+            loaded || crate::motion::still(cx),
+        );
     }
 
     /// A message the server confirmed has a new id (its ts): the per-message
@@ -3090,7 +3125,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let is_bot = author_member.is_some_and(|m| m.is_bot);
         let id = m.id.clone();
         let id_for_pills = m.id.clone();
-        let has_reactions = !m.reactions.is_empty();
+        let motion = self.reaction_motion.frame(
+            &m.id,
+            cx.background_executor().now(),
+            crate::motion::still(cx),
+        );
+        // A row keeps its pill line while its last pill leaves.
+        let has_reactions = !m.reactions.is_empty() || motion.is_some();
         let msg_files = m.files.clone();
         // Attachments are the first thing in the row: the hover bar at its top
         // right would cover them.
@@ -3391,6 +3432,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             None
         };
         let pills = has_reactions.then(|| self.reaction_pills_of(m, cx));
+        let motion = motion.map(|mut f| {
+            window.request_animation_frame();
+            f.resolve_images(|c| session.custom_emoji_image(c));
+            f
+        });
         if !msg_files.is_empty() {
             let cards = div()
                 .pl(crate::message_row::body_indent())
@@ -3520,6 +3566,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Self::toggle_reaction,
                 Some(Self::open_picker),
                 Self::reaction_names,
+                motion,
             ));
         }
         if let Some(s) = summary {
@@ -4501,8 +4548,36 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             src.window(&self.conversation)
                 .is_none_or(|w| !w.is_loaded() && w.is_empty())
         };
+        let failed = first_page_pending && self.src(cx).history_failed(&self.conversation);
+        // The first page fades in over its skeleton once it lands.
+        let shown = crate::motion::handoff(
+            gpui::SharedString::from(format!("timeline-handoff-{}", self.conversation.0)),
+            first_page_pending && !failed,
+            window,
+            cx,
+        );
+        let fading = (shown < 1.0).then(|| {
+            let l = i18n::gpui::localizer(cx);
+            let text = domain::timeline::loading_text(&l).into_owned();
+            crate::load_state::skeleton("timeline-loading", 3, text, cx)
+        });
+        let hello_key = |part: &str| {
+            gpui::SharedString::from(format!("timeline-{part}-{}", self.conversation.0))
+        };
+        let empty_intro = empty_intro
+            .map(|intro| crate::motion::hello(hello_key("intro"), div().child(intro), cx));
+        let empty = empty.map(|(text, color)| {
+            let note = div()
+                .debug_selector(|| "timeline-empty".into())
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(color)
+                .child(text);
+            crate::motion::hello(hello_key("empty"), note, cx)
+        });
         let pending = first_page_pending.then(|| {
-            let failed = self.src(cx).history_failed(&self.conversation);
             let l = i18n::gpui::localizer(cx);
             if failed {
                 let conv = self.conversation.clone();
@@ -4578,7 +4653,27 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .min_h_0()
                     .w_full()
                     .relative()
-                    .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
+                    .when_some(fading, |d, el| {
+                        d.child(div().absolute().top_0().left_0().size_full().child(el))
+                    })
+                    .child(
+                        // The first page fades in on the pane's own ground, which
+                        // covers the skeleton as it does: rows, intro and note.
+                        div()
+                            .size_full()
+                            .relative()
+                            .when(shown < 1.0, |d| d.bg(app_bg).opacity(shown))
+                            .child(
+                                list(self.list.clone(), cx.processor(Self::render_item))
+                                    .size_full(),
+                            )
+                            .when_some(empty_intro, |d, intro| {
+                                d.child(div().absolute().bottom_0().left_0().w_full().child(intro))
+                            })
+                            .when_some(empty, |d, note| {
+                                d.child(div().absolute().top_0().left_0().size_full().child(note))
+                            }),
+                    )
                     .when(self.list.item_count() > 0, |d| {
                         d.child(crate::text_selection::listener(&self.selection))
                     })
@@ -4591,24 +4686,6 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                                 .size_full()
                                 .bg(app_bg)
                                 .child(el),
-                        )
-                    })
-                    .when_some(empty_intro, |d, intro| {
-                        d.child(div().absolute().bottom_0().left_0().w_full().child(intro))
-                    })
-                    .when_some(empty, |d, (text, color)| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "timeline-empty".into())
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_color(color)
-                                .child(text),
                         )
                     }),
             )

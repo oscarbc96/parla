@@ -66,7 +66,7 @@ internal class SignInController(
     private val background: Executor,
     /** Builds the web view of a web run; null when this device cannot host one. */
     private val webRun: (() -> WebRun)? = null,
-    /** Keys of saved workspaces a picker refreshed; called on the main thread. */
+    /** Keys of workspaces a picker or a cancelled run saved; called on the main thread. */
     private val onRefreshed: (List<String>) -> Unit = {},
 ) {
     var state by mutableStateOf(SignInState())
@@ -192,7 +192,7 @@ internal class SignInController(
         generation++
         val current = session
         dispatch(SignInEvent.Cancelled)
-        if (current != null) background.execute { current.cancel() }
+        if (current != null) background.execute { end(current) }
     }
 
     /** The screen left: silence the run. */
@@ -205,7 +205,13 @@ internal class SignInController(
         // Destroy the view now (idempotent with the core's own done()).
         web?.done()
         web = null
-        if (current != null) background.execute { current.cancel() }
+        if (current != null) background.execute { end(current) }
+    }
+
+    /** Cancels a session. No callback follows: it is asked what it had saved. */
+    private fun end(ended: SignInSessionInterface) {
+        ended.cancel()
+        report(ended.takeRefreshed())
     }
 
     private fun open(optionId: String?, notice: String?, autoRun: Boolean = false) {
@@ -219,7 +225,7 @@ internal class SignInController(
         web = null
         dispatch(SignInEvent.Loading)
         background.execute {
-            previous?.cancel()
+            previous?.let(::end)
             try {
                 val choices = service.options(providerId)
                 val id = choices.firstOrNull { it.id == optionId }?.id ?: choices.firstOrNull()?.id
@@ -262,7 +268,14 @@ internal class SignInController(
 
         override fun onProgress(text: String) = onMain { dispatch(SignInEvent.Progress(text)) }
         override fun onConfirmHost(confirm: HostConfirmView) = onMain { dispatch(SignInEvent.ConfirmHost(confirm)) }
-        override fun onDone(candidates: List<CandidateView>) = onMain { dispatch(SignInEvent.Done(candidates)) }
+        override fun onDone(candidates: List<CandidateView>) = post(Runnable {
+            if (mine == generation) {
+                dispatch(SignInEvent.Done(candidates))
+            } else {
+                // Cancelled just after the run ended: what it saved still counts.
+                report(candidates.filter { it.ready }.map { it.key })
+            }
+        })
         override fun onFailed(text: String) = onMain { dispatch(SignInEvent.Failed(text)) }
         override fun onSwitch(optionId: String, reason: String) = onMain { open(optionId, reason) }
 

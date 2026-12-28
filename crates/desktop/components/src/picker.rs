@@ -7,14 +7,14 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-    SPACE_5, SPACE_6, SPACE_10, font_size_md, font_size_xl, font_size_xs, radius_lg, radius_md,
-    radius_xs,
+    ICON_SIZE_SM, ICON_SIZE_XL, LAYOUT_SWITCHER_INPUT_HEIGHT, SPACE_2, SPACE_3, SPACE_4, SPACE_5,
+    SPACE_6, SPACE_10, font_size_md, font_size_xl, font_size_xs, radius_lg, radius_md, radius_xs,
 };
 
 use crate::caret_bar::CaretBar;
-use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
+use crate::emoji_picker::{Confirm, Dismiss, SelectNext, SelectPrev, TEXT_KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
+use crate::search_field;
 
 /// What a picker does with pasted text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,25 +195,13 @@ impl<D: PickerDelegate> Picker<D> {
             }
             return;
         }
-        if m.platform || m.control || m.alt {
+        let Some(edit) = search_field::edit(k, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 }
 
@@ -231,29 +219,13 @@ impl<D: PickerDelegate> Render for Picker<D> {
         let tokens = themes::parla_tokens(&theme);
         let n = self.delegate.matches().len();
         let start = (self.selected + 1).saturating_sub(MAX_ROWS);
-        let field = if self.query.is_empty() {
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(colors.text_muted)
-                .child(self.delegate.placeholder(cx))
-        } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .child(self.query.clone())
-                .child(
-                    div()
-                        .debug_selector(|| "picker-caret".into())
-                        .flex_none()
-                        .ml(SPACE_1)
-                        .w(SPACE_1)
-                        .h(ICON_SIZE_XL)
-                        .child(self.caret.clone()),
-                )
-        };
+        let field = search_field::query_and_caret(
+            self.query.clone(),
+            || self.delegate.placeholder(cx),
+            colors.text_muted,
+            self.caret.clone(),
+            ICON_SIZE_XL,
+        );
         let mut list = div()
             .id("picker-list")
             .debug_selector(|| "picker-list".into())
@@ -349,7 +321,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 },
             ));
         div()
-            .key_context(KEY_CONTEXT)
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
@@ -369,6 +341,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .child(
                 div()
                     .id("picker-field")
+                    .debug_selector(|| "picker-field".into())
                     .flex()
                     .items_center()
                     .gap(SPACE_4)
@@ -387,7 +360,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
                                     .color(tokens.signal),
                             ),
                     )
-                    .child(div().flex_1().min_w_0().child(field))
+                    .child(field)
                     .child(esc),
             )
             .child(list)

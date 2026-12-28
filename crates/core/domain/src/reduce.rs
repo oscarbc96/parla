@@ -838,6 +838,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                     }
                     w.set_has_more_before(true);
                     w.mark_stored();
+                    w.note_load();
                     fx.push(Effect::Changed(Changed::Timeline(c)));
                 }
             }
@@ -1102,6 +1103,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                     // `replace` above drops the mark.
                     w.mark_unconfirmed();
                 }
+                w.note_load();
                 fx.push(Effect::Changed(Changed::Timeline(c.clone())));
             }
             if let Some(conv) = state.conversations.get_mut(&c)
@@ -1128,6 +1130,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         } => {
             if let Some(w) = state.windows.get_mut(&conversation) {
                 w.insert_page(&page.messages);
+                w.note_load();
                 fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
             }
             let oldest = page.messages.iter().map(|m| &m.id.ts).min();
@@ -1947,6 +1950,7 @@ fn history_loaded(
     if emptied {
         w.set_has_more_before(false);
     }
+    w.note_load();
     // An older page joins the row it was asked below.
     fx.push(Effect::Persist(if older {
         PersistOp::Messages {

@@ -155,6 +155,10 @@ enum Behavior {
     /// Signs in on another host than the typed one.
     OtherHost,
     ProgressThenDone,
+    /// Reports a saved workspace and opens a page, then never ends.
+    SavedThenHang,
+    /// Reports a saved workspace and ends with it.
+    SavedThenDone,
     /// Finishes with `Done` after a short delay (to be cancelled before).
     SlowDone,
     /// Panics before the run future is returned.
@@ -275,6 +279,17 @@ impl SignIn for Fake {
                         outcome: RefreshOutcome::NeedsUser,
                     });
                     Ok(SignInResult::Workspaces(vec![candidate()]))
+                }
+                Behavior::SavedThenHang | Behavior::SavedThenDone => {
+                    let _ = progress.unbounded_send(RefreshStep {
+                        id: "w1".into(),
+                        outcome: RefreshOutcome::Updated(candidate().key),
+                    });
+                    if matches!(behavior, Behavior::SavedThenDone) {
+                        return Ok(SignInResult::Workspaces(vec![candidate()]));
+                    }
+                    open("https://example.test/saved");
+                    std::future::pending().await
                 }
                 Behavior::SlowDone => {
                     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -765,6 +780,35 @@ fn cancel_silences_every_callback() {
     session.run(HashMap::new(), l);
     session.cancel();
     no_more(&rx);
+}
+
+/// PAR-450: what a run saved and reported counts, whenever it is cancelled.
+#[test]
+fn a_cancelled_run_lists_the_workspaces_it_reported() {
+    let (svc, host) = fake_service(Behavior::SavedThenHang);
+    let session = svc.clone().start("fake".into(), "only".into()).unwrap();
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    let started = std::time::Instant::now();
+    while host.opened.lock().unwrap().len() < 2 {
+        assert!(started.elapsed() < Duration::from_secs(5), "never saved");
+        std::thread::yield_now();
+    }
+    session.cancel();
+    assert_eq!(session.take_refreshed(), ["fake/w1"]);
+    assert!(session.take_refreshed().is_empty(), "each one once");
+    no_more(&rx);
+}
+
+#[test]
+fn a_run_that_told_the_app_itself_lists_nothing() {
+    let (svc, _host) = fake_service(Behavior::SavedThenDone);
+    let session = svc.clone().start("fake".into(), "only".into()).unwrap();
+    let (l, rx) = listener();
+    session.run(HashMap::new(), l);
+    assert!(matches!(next(&rx), Event::Done(_)));
+    session.cancel();
+    assert!(session.take_refreshed().is_empty());
 }
 
 #[test]

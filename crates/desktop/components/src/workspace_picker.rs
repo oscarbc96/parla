@@ -4,12 +4,11 @@
 //! its own workspace data into [`WorkspaceChoice`] and supplies a
 //! [`WorkspaceAdder`] for the selected ids.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::truncate::Ellipsize as _;
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use futures::stream::{Stream, StreamExt as _};
+use futures::channel::mpsc::unbounded;
+use futures::stream::StreamExt as _;
 use gpui::{
     Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Render, Task, Window, div,
     prelude::*,
@@ -20,6 +19,7 @@ use themes::{ActiveTheme, metrics};
 use crate::badge::{workspace_badge_dimmed_sized, workspace_badge_sized};
 use crate::controls::{ButtonKind, button_frame, check_box, error_banner, on_activate};
 use crate::icon::{Icon, IconName};
+use crate::pump::Steps;
 use crate::sign_in::{Candidate, SignInError, SignInText};
 pub use sign_in_api::{
     AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
@@ -33,25 +33,6 @@ pub enum WorkspacePickerEvent {
     /// These workspaces were added (at least one).
     Added(Vec<WorkspaceKey>),
     Cancelled,
-}
-
-/// The steps of a run, shared by the task that applies them and the list, which
-/// takes the last ones when it ends.
-struct Steps<T>(Rc<RefCell<UnboundedReceiver<T>>>);
-
-impl<T: 'static> Steps<T> {
-    fn new(rx: UnboundedReceiver<T>) -> Self {
-        Self(Rc::new(RefCell::new(rx)))
-    }
-
-    fn stream(&self) -> impl Stream<Item = T> + Unpin + use<T> {
-        let rx = self.0.clone();
-        futures::stream::poll_fn(move |cx| rx.borrow_mut().poll_next_unpin(cx))
-    }
-
-    fn stop(&self) -> Vec<T> {
-        sign_in_api::stop_steps(&mut self.0.borrow_mut())
-    }
 }
 
 /// The list view. It owns the model and the add task, so the host only has to

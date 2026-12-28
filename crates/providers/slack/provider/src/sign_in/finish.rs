@@ -43,44 +43,54 @@ pub async fn complete_capture(
     store_verified(backend, accounts_path, &cookie, verified).await
 }
 
-/// Saves one workspace of an open picker and reports it with `step`, on its own
-/// so that a cancelled run cannot stop it half way. It follows the rule of
-/// [`WorkspaceAdder`](sign_in::WorkspaceAdder): the sign-in stays stored only
-/// when `progress` took the step. Once the host stopped listening, a verified
+/// Saves the workspaces a window sign-in found, like [`complete_capture`], and
+/// reports each saved one with `step`. It runs on its own, so that a cancelled
+/// run cannot stop it half way, and follows the rule of
+/// [`WorkspaceAdder`](sign_in::WorkspaceAdder): a sign-in stays stored only
+/// when `progress` took its step. Once the host stopped listening, a verified
 /// workspace is not stored, and one just stored is put back as it was. When
 /// what is stored now cannot be read, it could not be put back, so nothing is
 /// saved and the run fails.
-/// Returns the saved workspace, or `None` when it is not saved.
+/// Returns one candidate per workspace (`ready` when it stays saved), or none
+/// when the run was cancelled before anything was stored.
 pub(super) async fn save_reported<S>(
     backend: &dyn CredentialBackend,
     accounts_path: &Path,
     cookie: SessionCookie,
-    workspace: DiscoveredWorkspace,
+    found: Vec<DiscoveredWorkspace>,
     progress: UnboundedSender<S>,
-    step: impl FnOnce(WorkspaceKey) -> S,
-) -> Result<Option<Candidate>, SignInError> {
-    let key = workspace.workspace.clone();
-    let verified = verify_discovered(&cookie, vec![workspace]).await;
+    step: impl Fn(WorkspaceKey) -> S,
+) -> Result<Vec<Candidate>, SignInError> {
+    let verified = verify_discovered(&cookie, found).await;
     if progress.is_closed() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let before = Before::read(backend, accounts_path, &key).await?;
-    let saved = match store_verified(backend, accounts_path, &cookie, verified).await {
-        Ok(found) => found.into_iter().find(|c| c.ready),
+    let mut before = Vec::new();
+    for (workspace, status) in &verified {
+        if matches!(status, SessionStatus::Valid { .. }) {
+            let key = workspace.workspace.clone();
+            before.push((Before::read(backend, accounts_path, &key).await?, key));
+        }
+    }
+    let mut saved = match store_verified(backend, accounts_path, &cookie, verified).await {
+        Ok(saved) => saved,
         Err(e) => {
-            // It may be half stored.
-            before.put_back(backend, accounts_path, &key).await;
+            // They may be half stored.
+            for (before, key) in before {
+                before.put_back(backend, accounts_path, &key).await;
+            }
             return Err(e);
         }
     };
-    let Some(saved) = saved else {
-        return Ok(None);
-    };
-    if progress.unbounded_send(step(saved.key.clone())).is_err() {
-        before.put_back(backend, accounts_path, &key).await;
-        return Ok(None);
+    for (before, key) in before {
+        if progress.unbounded_send(step(key.clone())).is_err() {
+            before.put_back(backend, accounts_path, &key).await;
+            for candidate in saved.iter_mut().filter(|c| c.key == key) {
+                candidate.ready = false;
+            }
+        }
     }
-    Ok(Some(saved))
+    Ok(saved)
 }
 
 /// What was stored for a workspace before a save. `None` means that nothing was

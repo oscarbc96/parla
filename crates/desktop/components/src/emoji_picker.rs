@@ -16,6 +16,7 @@ use themes::{ActiveTheme, metrics};
 use crate::caret_bar::CaretBar;
 use crate::icon::{Icon, IconName};
 use crate::reactions::{glyph, tooltip_shared};
+use crate::search_field;
 
 actions!(
     picker,
@@ -31,6 +32,11 @@ actions!(
 
 /// Key context of the picker view.
 pub const KEY_CONTEXT: &str = "Picker";
+
+/// Key context of a picker's search field: the picker's own keys plus
+/// `TextInput`, so the timeline's `Timeline && !TextInput` shortcuts stay
+/// quiet while the search has the keyboard.
+pub const TEXT_KEY_CONTEXT: &str = "Picker TextInput";
 
 /// Grid columns (arrow keys move by one, up/down by a row).
 pub const COLUMNS: usize = 8;
@@ -565,27 +571,13 @@ impl EmojiPicker {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.caret.update(cx, |c, cx| c.restart(cx));
-        let k = &ev.keystroke;
-        let m = &k.modifiers;
-        if m.control || m.platform || m.alt {
+        let Some(edit) = search_field::edit(&ev.keystroke, cfg!(target_os = "macos")) else {
             return;
-        }
-        match k.key.as_str() {
-            "backspace" => {
-                let mut q = self.query.clone();
-                q.pop();
-                self.set_query(q, cx);
-            }
-            key => {
-                let typed = match k.key_char.as_deref() {
-                    Some(c) => c,
-                    None if key.chars().count() == 1 => key,
-                    None => return,
-                };
-                let q = format!("{}{typed}", self.query);
-                self.set_query(q, cx);
-            }
-        }
+        };
+        let mut q = self.query.clone();
+        search_field::apply(&mut q, edit);
+        self.set_query(q, cx);
+        cx.stop_propagation();
     }
 
     /// One emoji as drawn: its custom image when the cache can fetch it, else
@@ -807,22 +799,13 @@ impl Render for EmojiPicker {
                     .size(metrics::ICON_SIZE_BASE)
                     .color(tokens.text_subtle),
             )
-            .when(!self.query.is_empty(), |d| d.child(self.query.clone()))
-            .child(
-                div()
-                    .debug_selector(|| "picker-caret".into())
-                    .flex_none()
-                    .w(metrics::LAYOUT_CARET)
-                    .h(metrics::SPACE_6)
-                    .child(self.caret.clone()),
-            )
-            .when(self.query.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(colors.text_muted)
-                        .child(t!(cx, "picker-search").into_owned()),
-                )
-            });
+            .child(search_field::query_and_caret(
+                self.query.clone(),
+                || t!(cx, "picker-search").into_owned(),
+                colors.text_muted,
+                self.caret.clone(),
+                metrics::SPACE_6,
+            ));
 
         let grid = div()
             .id("picker-grid")
@@ -941,7 +924,7 @@ impl Render for EmojiPicker {
             ));
 
         let mut root = div()
-            .key_context(KEY_CONTEXT)
+            .key_context(TEXT_KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(COLUMNS as isize, cx)))
