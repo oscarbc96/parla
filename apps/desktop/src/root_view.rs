@@ -771,9 +771,7 @@ impl RootView {
         // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
-            if this.is_split()
-                && let Some(session) = this.ready.as_ref().map(|r| r.session.clone())
-            {
+            if let Some(session) = this.ready.as_ref().map(|r| r.session.clone()) {
                 session.update(cx, |s, cx| {
                     s.set_selected_beside(false);
                     s.show_in_panes(None, Vec::new(), cx);
