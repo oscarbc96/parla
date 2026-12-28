@@ -186,7 +186,8 @@ async fn a_job_that_runs_before_its_wait_keeps_the_retry() {
     fake.hold(Method::DELETE);
     a.delete_message(&general.id, m.ts).await.expect(204);
     assert_eq!(fake.held(), 1);
-    let s = sql(&*srv.storage());
+    let storage = srv.storage();
+    let s = sql(&*storage);
     assert_eq!(s.jobs_of_kind(KIND_BLOB_GC).unwrap(), 1, "no retry job");
 
     // What the race of an older arm leaves: the job is moved before the wait
