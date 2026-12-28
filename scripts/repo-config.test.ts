@@ -10,6 +10,8 @@ import { ignoredTests } from "./ignored-tests";
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 const hk = read("hk.pkl");
+// The wasm-bindgen release the browser app is pinned to; everything else follows it.
+const WASM_BINDGEN = (Bun.TOML.parse(read("apps/web/Cargo.toml")) as any).target['cfg(target_arch = "wasm32")'].dependencies["wasm-bindgen"].slice(1) as string;
 
 describe("tooling pins", () => {
   const tools = (Bun.TOML.parse(read("mise.toml")) as any).tools as Record<string, string | { version: string }>;
@@ -956,9 +958,9 @@ describe("web build (wasm32-unknown-unknown)", () => {
 
   test("web:test-browser runs the wasm tests in headless Chrome with the pinned runner; ci.yml gates a job on it", () => {
     expect(mise.tasks["web:test-browser"]).toBeUndefined(); // a file task
-    expect(read("mise-tasks/web/test-browser")).toContain('#MISE tools={"github:wasm-bindgen/wasm-bindgen"="0.2.130"}');
+    expect(read("mise-tasks/web/test-browser")).toContain(`#MISE tools={"github:wasm-bindgen/wasm-bindgen"="${WASM_BINDGEN}"}`);
     const script = read("mise-tasks/web/test-browser");
-    expect(script).toContain("WASM_BINDGEN=0.2.130");
+    expect(script).toContain(`WASM_BINDGEN=${WASM_BINDGEN}`);
     expect(script).toContain("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner");
     expect(script).toContain("cargo test --locked --target");
     // The runner gives one test binary 20 s in all by default, and reports a
@@ -977,7 +979,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
     // The wasm-bindgen-test crate is the release that goes with the pinned wasm-bindgen.
     const cargo = read("crates/providers/native/web/Cargo.toml");
-    expect(cargo).toContain('wasm-bindgen-test = "=0.3.80"');
+    expect(cargo).toMatch(/^wasm-bindgen-test = "=\d+\.\d+\.\d+"$/m);
   });
 
   test("default features of the gated crates stay what the desktop app expects", () => {
@@ -1000,6 +1002,48 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const cfg = JSON.parse(read("renovate.json")) as { enabledManagers: string[]; customManagers: unknown[] };
     expect(cfg.customManagers.length).toBeGreaterThan(0);
     expect(cfg.enabledManagers).toContain("custom.regex");
+  });
+  test("one version of each wasm-bindgen family crate in every lockfile and manifest", () => {
+    const family = /^(wasm-bindgen(-futures|-test)?|js-sys|web-sys)$/;
+    const found = new Map<string, Set<string>>();
+    const add = (name: string, version: string) => found.set(name, (found.get(name) ?? new Set()).add(version));
+    for (const lock of ["Cargo.lock", "apps/server/Cargo.lock", "apps/web/call/Cargo.lock"])
+      for (const p of (Bun.TOML.parse(read(lock)) as any).package) if (family.test(p.name)) add(p.name, p.version);
+    for (const manifest of [
+      "apps/web/Cargo.toml",
+      "apps/web/a11y_dom/Cargo.toml",
+      "apps/web/call/Cargo.toml",
+      "crates/core/store_indexeddb/Cargo.toml",
+      "crates/providers/native/web/Cargo.toml",
+    ])
+      for (const m of read(manifest).matchAll(/^([a-z0-9-]+) = (?:\{ version = )?"=([^"]+)"/gm)) if (family.test(m[1]!)) add(m[1]!, m[2]!);
+    expect([...found.get("wasm-bindgen")!]).toEqual([WASM_BINDGEN]);
+    for (const [name, versions] of found) expect([...versions], name).toHaveLength(1);
+  });
+  test("renovate moves the wasm-bindgen family in its own PR, the script pins included", () => {
+    const cfg = JSON.parse(read("renovate.json")) as {
+      customManagers: { matchStrings: string[]; managerFilePatterns: string[]; depNameTemplate?: string }[];
+      packageRules: { matchPackageNames?: string[]; groupName?: string; allowedVersions?: string }[];
+    };
+    // Held until governor has a release after 0.10.4 (it does not compile on wasm32 with wasm-bindgen 0.2.131).
+    const holds = cfg.packageRules.filter((r) => r.allowedVersions && r.matchPackageNames?.some((n) => /^(wasm-bindgen|js-sys|web-sys)/.test(n)));
+    expect(holds.map((r) => [r.matchPackageNames, r.allowedVersions])).toEqual([
+      [["wasm-bindgen"], "<0.2.131"],
+      [["js-sys", "web-sys"], "<0.3.108"],
+      [["wasm-bindgen-futures"], "<0.4.81"],
+      [["wasm-bindgen-test"], "<0.3.81"],
+    ]);
+    const group = cfg.packageRules.findIndex((r) => r.groupName === "wasm-bindgen family");
+    expect(cfg.packageRules[group]?.matchPackageNames).toEqual(["wasm-bindgen", "wasm-bindgen-*", "js-sys", "web-sys"]);
+    // Later rules win: the family has to leave "cargo minor and patch".
+    expect(group).toBeGreaterThan(cfg.packageRules.findIndex((r) => r.groupName === "cargo minor and patch"));
+    const manager = cfg.customManagers.find((m) => m.depNameTemplate === "wasm-bindgen")!;
+    const files = new RegExp(manager.managerFilePatterns[0]!.slice(1, -1));
+    for (const script of ["mise-tasks/web/build", "mise-tasks/web/test-browser"]) {
+      expect(files.test(script), script).toBe(true);
+      const found = manager.matchStrings.flatMap((p) => [...read(script).matchAll(new RegExp(p, "g"))].map((m) => m.groups!.currentValue));
+      expect(found, script).toEqual([WASM_BINDGEN, WASM_BINDGEN]);
+    }
   });
   test("renovate leaves bun alone in every manager (mise, setup-bun, package.json)", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
