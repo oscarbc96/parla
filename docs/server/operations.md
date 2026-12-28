@@ -633,6 +633,14 @@ turning it on.
   A restart of the server drops every connection; clients reconnect with a new
   join. A person who was in a call at the restart and never reconnects stays
   listed in it until they leave or the call ends.
+- **A database that does not answer.** A failed read after a change to a call
+  ends nothing: the media goes on and the call is read again, soon and then
+  every five seconds. After 45 seconds without an answer the media connections
+  of that call are cut (close code `4023`), because someone removed from it
+  could still be connected. Clients may join again; who does not has left after
+  the usual twenty seconds. Until a read works, no encrypted webinar takes a
+  new key commit (`503`), and a person whose role changed sends nothing for at
+  most a few seconds before their connection is cut.
 - **Logs.** The ticket travels in the first message (or the address of a
   browser client); the media route's query string is never logged, and
   neither media nor tickets are written to any log.

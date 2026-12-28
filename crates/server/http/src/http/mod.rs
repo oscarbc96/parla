@@ -54,6 +54,8 @@ mod search;
 mod share;
 mod subs;
 mod threads;
+// Public for the tests only.
+#[doc(hidden)]
 pub mod webinars;
 mod ws_buffers;
 

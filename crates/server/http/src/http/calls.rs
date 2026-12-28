@@ -44,6 +44,10 @@ fn require_calls(st: &AppState) -> ApiResult<()> {
 /// The HTTP face of a key distribution refusal (D 6.2).
 fn e2ee_err(e: E2eeError) -> ApiError {
     match e {
+        E2eeError::Unsettled => ApiError::new(
+            ErrorCode::Unavailable,
+            "Who is on the stage of the call is not known right now; try again.",
+        ),
         E2eeError::UnknownSuite => {
             ApiError::field("suite", "this server takes only mls1-0x0001+sframe-0x0004")
         }
@@ -129,6 +133,7 @@ async fn join_group(
     let device = auth.principal.device_id.clone();
     let user = auth.user().to_owned();
     let identity = device_identity(st, auth).await?;
+    st.settle_group(&auth.org, call).await;
     let (group, added) = st
         .e2ee
         .join(&auth.org.org_id, call, &req.suite, &user, &device, identity)
@@ -624,6 +629,7 @@ async fn require_e2ee_call(
     if !live {
         return Err(ApiError::new(ErrorCode::Forbidden, "Join the call first."));
     }
+    st.settle_group(&auth.org, id).await;
     Ok(())
 }
 

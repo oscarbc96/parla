@@ -96,9 +96,11 @@ pub async fn guest_screen(st: &AppState, org: &crate::http::extract::Org, ws: &s
 /// store holds now, which a later change may have set already.
 pub async fn announce_role(st: &AppState, org: &crate::http::extract::Org, change: &RoleChange) {
     if let Some(relay) = st.features.relay() {
-        relay
-            .settle_rights(&org.org_id, &change.call, &change.user)
-            .await;
+        let (org, call, user) = (org.org_id.clone(), change.call.clone(), change.user.clone());
+        // On its own task: it may hold rights back while the store does not
+        // answer, and gives them back even when this request is dropped.
+        let settled = tokio::spawn(async move { relay.settle_rights(&org, &call, &user).await });
+        let _ = settled.await;
     }
     if let Some(guest) = change.user.strip_prefix("guest:") {
         st.guests.send(

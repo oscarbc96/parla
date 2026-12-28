@@ -111,6 +111,48 @@ async fn a_failed_read_of_the_people_ends_no_call() {
     tokio::time::sleep(A_WHILE).await;
     heard(&mut wa, &mut wb, b"after").await;
     assert_eq!(get_call(&a, &call).await["ended"], Value::Null);
+    eventually("the last read", || srv.state.calls_read_again() == 0).await;
+}
+
+/// The bound: a store that never answers does not leave the media to someone
+/// who may have been removed. The others come back.
+#[tokio::test]
+async fn a_call_nobody_can_speak_for_loses_its_media_at_the_deadline() {
+    let srv = server().await;
+    srv.state.read_calls_again_for(Duration::from_secs(1));
+    let (a, b, _) = trio(&srv).await;
+    let (call, mut wa, mut wb) = meeting(&a, &b).await;
+    let (id, bob) = (call.clone(), b.user_id.clone());
+    commit_and_break(&srv, "call_participants", move |s| {
+        sql(s).leave_call_of(&bob, &id)
+    })
+    .await;
+    assert_eq!(closes(&mut wb).await, Some(CLOSE_MEDIA_ENDED));
+    assert_eq!(closes(&mut wa).await, Some(CLOSE_MEDIA_ENDED));
+    eventually("the end of the tries", || srv.state.calls_read_again() == 0).await;
+    mend(&srv, "call_participants").await;
+    assert_eq!(get_call(&a, &call).await["ended"], Value::Null);
+    let mut wa = connect(&join(&a, &call).await).await;
+    let mut wb = connect(&join(&b, &call).await).await;
+    heard(&mut wa, &mut wb, b"back").await;
+}
+
+#[tokio::test]
+async fn a_guest_of_a_call_nobody_can_speak_for_is_let_go_at_the_deadline() {
+    let srv = server().await;
+    srv.state.read_calls_again_for(Duration::from_secs(1));
+    let (a, _, _) = trio(&srv).await;
+    let (call, _wa, _, mut gs, _wd) = with_a_guest(&srv, &a).await;
+    commit_and_break(&srv, "calls", move |s| {
+        let mut c = sql(s).touch_call(&call)?;
+        for e in &mut c.events {
+            e.kind = "conversation_deleted".into();
+        }
+        Ok(c)
+    })
+    .await;
+    let closed = tokio::time::timeout(Duration::from_secs(10), guest_close(&mut gs)).await;
+    assert!(closed.is_ok(), "the socket stayed open");
 }
 
 #[tokio::test]

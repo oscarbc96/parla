@@ -212,6 +212,7 @@ pub async fn admit(
     }
     // The guest joins the call's MLS group with its waiting key package, and
     // the members are told the roster grew (design D 6.3).
+    st.settle_group(&auth.org, &id).await;
     if let Some(admitted) = st.e2ee.admit_guest(&auth.org.org_id, &id, &guest) {
         if let Some(kp) = admitted.key_package {
             let who = format!("guest:{guest}");
@@ -714,22 +715,20 @@ async fn guest_message(
         return Err(4003);
     }
     let identity = crate::e2ee::b64(&parsed.signature_key);
+    let Some(ctx) = st.resolver.resolve_id(org) else {
+        return Ok(());
+    };
+    let (g, c) = (row.id.clone(), row.call.clone());
     let admitted = st
-        .read(
-            &match st.resolver.resolve_id(org) {
-                Some(ctx) => ctx,
-                None => return Ok(()),
-            },
-            {
-                let (g, c) = (row.id.clone(), row.call.clone());
-                move |s| sql(s).call_guest_state(&g, &c)
-            },
-        )
+        .read(&ctx, move |s| sql(s).call_guest_state(&g, &c))
         .await
         .ok()
         .flatten()
         .as_deref()
         == Some("admitted");
+    if admitted {
+        st.settle_group(&ctx, &row.call).await;
+    }
     match st
         .e2ee
         .guest_key_package(org, &row.call, &row.id, raw, identity, admitted)
@@ -753,9 +752,7 @@ async fn guest_message(
                     key_package: crate::e2ee::b64(&pkg.key_package),
                 },
             );
-            if let Some(ctx) = st.resolver.resolve_id(org)
-                && !st.e2ee.is_attendee(org, &row.call, &who)
-            {
+            if !st.e2ee.is_attendee(org, &row.call, &who) {
                 let call = row.call.clone();
                 let _ = st.commit(&ctx, move |s| sql(s).touch_call(&call)).await;
             }
