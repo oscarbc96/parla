@@ -990,6 +990,18 @@ fn hole_survives(cx: &mut TestAppContext, r: Rig, top: u32, last: u32) -> Rig {
     settle(cx);
     hole_is_kept(cx, &r, top, last, "after lean");
 
+    let r = restarted(cx, r, last);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    settle_until(cx, |cx| tss_of(cx, &r, "C2").contains(&last));
+    settle(cx);
+    unread_from_40(cx, &r, last);
+    hole_is_kept(cx, &r, top, last, "after a restart");
+    r
+}
+
+/// A new session over the same store, after its first sync; C2 goes up to
+/// `last` on the server.
+fn restarted(cx: &mut TestAppContext, r: Rig, last: u32) -> Rig {
     let Rig { store, session, .. } = r;
     drop(session);
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
@@ -1010,17 +1022,11 @@ fn hole_survives(cx: &mut TestAppContext, r: Rig, top: u32, last: u32) -> Rig {
     settle_until(cx, |cx| {
         session.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
     });
-    let r = Rig {
+    Rig {
         provider,
         store,
         session,
-    };
-    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
-    settle_until(cx, |cx| tss_of(cx, &r, "C2").contains(&last));
-    settle(cx);
-    unread_from_40(cx, &r, last);
-    hole_is_kept(cx, &r, top, last, "after a restart");
-    r
+    }
 }
 
 /// Scrolls C2 up until the hole over `top` is gone; the window is then whole.
@@ -1040,11 +1046,8 @@ fn scroll_fills_the_hole(cx: &mut TestAppContext, r: &Rig, top: u32, last: u32) 
     assert!(gaps.iter().all(|g| g.1 <= ts(&t(top))), "{gaps:?}");
 }
 
-/// A post that arrives while the window is away from the newest messages is
-/// stored over the rows the jump stored, with everything between unknown.
-#[gpui::test]
-async fn a_post_after_a_jump_from_search_records_the_hole_under_it(cx: &mut TestAppContext) {
-    let (r, top) = jumped_to_an_old_message(cx);
+/// 201 and 202 are posted in C2 by someone else, and stored.
+fn two_live_posts(cx: &mut TestAppContext, r: &Rig) {
     for n in [201, 202] {
         let mut m = msg("C2", &t(n), "live");
         m.author = Some(uid("u2"));
@@ -1056,6 +1059,22 @@ async fn a_post_after_a_jump_from_search_records_the_hole_under_it(cx: &mut Test
             .unwrap()
             .is_some()
     });
+}
+
+/// Opens C2 at its newest messages, unread from 40 on.
+fn open_c2(cx: &mut TestAppContext, r: &Rig, last: u32) {
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    settle_until(cx, |cx| tss_of(cx, r, "C2").contains(&last));
+    settle(cx);
+    unread_from_40(cx, r, last);
+}
+
+/// A post that arrives while the window is away from the newest messages is
+/// stored over the rows the jump stored, with everything between unknown.
+#[gpui::test]
+async fn a_post_after_a_jump_from_search_records_the_hole_under_it(cx: &mut TestAppContext) {
+    let (r, top) = jumped_to_an_old_message(cx);
+    two_live_posts(cx, &r);
     let gaps = c2_gaps(&r);
     assert!(gaps.contains(&(ts(&t(top)), ts(&t(201)))), "{gaps:?}");
     assert!(gaps.iter().all(|g| g.1 <= ts(&t(201))), "{gaps:?}");
@@ -1117,4 +1136,53 @@ async fn a_filled_hole_is_not_fetched_again_on_reconnect(cx: &mut TestAppContext
         "{:?}",
         &calls[before..]
     );
+}
+
+// The four below check what the user sees, not the recorded gap: 40 to 202 are
+// unread and only the newest 50 are held, so the count is 50 with a `+`.
+
+#[gpui::test]
+async fn the_count_is_partial_straight_after_a_jump_over_a_hole(cx: &mut TestAppContext) {
+    let (r, _) = jumped_to_an_old_message(cx);
+    two_live_posts(cx, &r);
+    unread_from_40(cx, &r, 202);
+    r.session
+        .update(cx, |s, cx| s.jump_to_latest(cid("C2"), cx));
+    settle_until(cx, |cx| tss_of(cx, &r, "C2").contains(&202));
+    settle(cx);
+    assert_eq!(c2_count(cx, &r), Some((50, true)));
+}
+
+#[gpui::test]
+async fn the_count_over_a_hole_is_partial_after_lean_mode(cx: &mut TestAppContext) {
+    let (r, _) = jumped_to_an_old_message(cx);
+    two_live_posts(cx, &r);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    settle(cx);
+    open_c2(cx, &r, 202);
+    assert_eq!(c2_count(cx, &r), Some((50, true)));
+}
+
+#[gpui::test]
+async fn the_count_over_a_hole_is_partial_after_a_restart(cx: &mut TestAppContext) {
+    let (r, _) = jumped_to_an_old_message(cx);
+    two_live_posts(cx, &r);
+    let r = restarted(cx, r, 202);
+    open_c2(cx, &r, 202);
+    assert_eq!(c2_count(cx, &r), Some((50, true)));
+}
+
+/// Path two: the newest page is stored over the old rows, and scrolling up
+/// reads what is under it.
+#[gpui::test]
+async fn scrolling_up_from_a_page_over_a_dropped_window_skips_nothing(cx: &mut TestAppContext) {
+    let (r, top) = jumped_to_an_old_message(cx);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    settle(cx);
+    open_c2(cx, &r, 200);
+    scroll_fills_the_hole(cx, &r, top, 200);
 }
