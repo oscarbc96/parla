@@ -453,10 +453,9 @@ impl SqliteStorage {
                 }
             }
             // In the write, as for an upload: before it, the collector could
-            // still remove a blob shared with a deleted file.
-            if let Some(b) = self.files.blob()
-                && !matches!(b.exists(&new.key), Ok(true))
-            {
+            // still remove a blob shared with a deleted file. From here on the
+            // new image is off the queue: it cannot be collected.
+            if !self.files.keep(t.conn, &new.key)? {
                 return Err(StoreError::Conflict(
                     "the preview was lost; send it again".into(),
                 ));
@@ -469,10 +468,7 @@ impl SqliteStorage {
                    size = excluded.size",
                 params![file, new.key, new.mime, new.width, new.height, i(new.size)],
             )?;
-            // The new image is referenced now: it cannot be collected, and the
-            // replaced one may be (unless it is the same bytes).
-            t.conn
-                .execute("DELETE FROM blob_gc WHERE key = ?1", [&new.key])?;
+            // The replaced image may be collected (unless it is the same bytes).
             if let Some((k, _)) = old
                 && k != new.key
             {

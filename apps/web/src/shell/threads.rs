@@ -79,7 +79,9 @@ impl Shell {
         if !allowed {
             return;
         }
-        // The side slot holds one panel: an open search makes room.
+        // The side slot holds one panel: the attendee list or a search makes
+        // room.
+        self.drop_attendees(cx);
         self.drop_search(cx);
         if self
             .thread

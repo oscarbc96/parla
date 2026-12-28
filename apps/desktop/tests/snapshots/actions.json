@@ -1282,11 +1282,35 @@
         {
           "context": "TextInput",
           "keys": "ctrl-insert"
+        },
+        {
+          "context": "ThreadPanel && !TextInput",
+          "keys": "ctrl-c"
+        },
+        {
+          "context": "ThreadPanel && !TextInput",
+          "keys": "ctrl-insert"
+        },
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "ctrl-c"
+        },
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "ctrl-insert"
         }
       ],
       "macos": [
         {
           "context": "TextInput",
+          "keys": "cmd-c"
+        },
+        {
+          "context": "ThreadPanel && !TextInput",
+          "keys": "cmd-c"
+        },
+        {
+          "context": "Timeline && !TextInput",
           "keys": "cmd-c"
         }
       ],
@@ -1297,6 +1321,22 @@
         },
         {
           "context": "TextInput",
+          "keys": "ctrl-insert"
+        },
+        {
+          "context": "ThreadPanel && !TextInput",
+          "keys": "ctrl-c"
+        },
+        {
+          "context": "ThreadPanel && !TextInput",
+          "keys": "ctrl-insert"
+        },
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "ctrl-c"
+        },
+        {
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-insert"
         }
       ]

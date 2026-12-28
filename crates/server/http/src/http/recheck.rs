@@ -28,10 +28,11 @@
 //! [`TokenValidator`]: parla_server_ext::TokenValidator
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use parla_server_ext::{AuthError, BoxFuture, OrgContext};
+use parla_server_ext::{AuthError, BoxFuture, CheckContext, OrgContext};
 use protocol::{CLOSE_TOKEN_EXPIRED, CLOSE_TOKEN_REVOKED};
 use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
@@ -72,6 +73,8 @@ pub struct Subject {
     pub bearer: String,
     /// The hash of `bearer`, as the store knows it.
     pub hash: String,
+    /// The address the socket was opened from, or the call joined from.
+    pub ip: Option<IpAddr>,
     /// The shared read that did not answer this socket in time.
     pub unread: Unread,
     /// For call media; `None` for an event socket.
@@ -99,6 +102,8 @@ struct Holder {
     /// The hash of the token when the validator may tell the tokens of one
     /// session apart, else empty.
     token: String,
+    /// The address when the validator may tell addresses apart, else `None`.
+    ip: Option<IpAddr>,
 }
 
 fn seen(stood: &Stood, at: Instant) {
@@ -461,7 +466,7 @@ pub fn call_media(
     // spent, so this must not hold the state before.
     let st = Arc::downgrade(st);
     let (org, p) = (auth.org.clone(), auth.principal.clone());
-    let (ws, bearer) = (ws.to_owned(), bearer.to_owned());
+    let (ws, bearer, ip) = (ws.to_owned(), bearer.to_owned(), auth.source_ip);
     Box::pin(async move {
         let Some(st) = st.upgrade() else {
             return std::future::pending().await;
@@ -475,6 +480,7 @@ pub fn call_media(
             device: p.device_id,
             hash: crate::auth::tokens::sha256_hex(&bearer),
             bearer,
+            ip,
             unread: Default::default(),
             call: None,
         };
@@ -506,6 +512,7 @@ impl Subject {
             } else {
                 self.hash.clone()
             },
+            ip: if by_session { None } else { self.ip },
         })
     }
 
@@ -601,7 +608,8 @@ impl Subject {
     /// Whether the token still stands for the person who opened the socket.
     async fn validate(&self) -> Result<Result<(), AuthError>, NoAnswer> {
         let tokens = &self.st.tokens;
-        let call = tokens.validate(&self.org.org_id, &self.bearer);
+        let context = CheckContext::of_recheck(self.ip);
+        let call = tokens.validate_with(&self.org.org_id, &self.bearer, context);
         let found = if tokens.trusts_store_sessions() {
             call.await
         } else {
@@ -832,6 +840,7 @@ mod tests {
             user: "u".into(),
             device: device.into(),
             token: token.into(),
+            ip: None,
         };
         let start = Instant::now();
         let later = start + Duration::from_secs(5);

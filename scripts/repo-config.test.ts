@@ -70,6 +70,20 @@ describe("nextest profiles", () => {
   });
 });
 
+describe("web view tests", () => {
+  // Each `preview_probe` test starts a web view with its own GPU process.
+  const cfg = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  test("run one at a time in every profile", () => {
+    expect(cfg["test-groups"]?.["web-views"]?.["max-threads"]).toBe(1);
+    // Every profile inherits the overrides of `default`, after its own.
+    expect(cfg.profile.default.overrides?.[0]).toEqual({ filter: "binary(preview_probe)", "test-group": "web-views" });
+    for (const [name, profile] of Object.entries<any>(cfg.profile)) {
+      const own = name === "default" ? profile.overrides.slice(1) : (profile.overrides ?? []);
+      expect(own.filter((o: any) => "test-group" in o), name).toEqual([]);
+    }
+  });
+});
+
 describe("test:perf selection", () => {
   // `--run-ignored ignored-only` alone would run every ignored test, hand-run
   // and platform-ignored ones too. An ignore reason starting with "perf:" is

@@ -12,8 +12,9 @@ opens those pages and receives a token; it never sees a password or a code.
 address and a password. People can add an authenticator app (with recovery
 codes) or a passkey as a second factor.
 
-Failed attempts are throttled per address; behind a reverse proxy, set
-`server.trusted_proxies` so the throttle sees the real client address (see
+Failed attempts are throttled per address. Behind a reverse proxy the throttle
+sees the real client address only when the proxy sets or appends
+`X-Forwarded-For` and `server.trusted_proxies` names the proxy (see
 [Deployment](/docs/server/deployment/#trusted-proxies)). The throttle's
 state is kept in the database, so a restart does not reset a lock-out. If it
 cannot be written (a full disk, a read-only database), sign-in answers `503`

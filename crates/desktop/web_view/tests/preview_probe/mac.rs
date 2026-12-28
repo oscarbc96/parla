@@ -23,7 +23,7 @@ use objc2_foundation::{
     NSDate, NSDictionary, NSError, NSPoint, NSProcessInfo, NSRect, NSRunLoop, NSSize, NSString,
 };
 use objc2_web_kit::WKWebView;
-use web_view::preview::{HtmlPreview, RemoteContent};
+use web_view::preview::{HtmlPreview, RemoteContent, compile_rules_for_tests};
 use web_view::{Bounds, ChildWebView};
 use wry::raw_window_handle::{
     AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
@@ -754,4 +754,41 @@ pub fn a_deck_renders_in_its_place() {
     }
     assert_eq!(page.title(), "Quarterly review");
     assert_eq!(eval(web, "1 + 1"), Err(JAVASCRIPT_EXCEPTION));
+}
+
+/// Set in the processes [`every_process_gets_its_rules`] starts.
+const COMPILES_ONLY: &str = "PARLA_PROBE_COMPILES_ONLY";
+
+/// Copies of the app that open a preview at the same moment all get their
+/// content rules: without them the preview fails before anything loads. No
+/// web view, so it does not need a display.
+pub fn every_process_gets_its_rules() {
+    if std::env::var_os(COMPILES_ONLY).is_some() {
+        let mut failed = 0;
+        for _ in 0..150 {
+            let compiled: Rc<RefCell<Option<bool>>> = Rc::default();
+            let slot = compiled.clone();
+            compile_rules_for_tests(RemoteContent::Blocked, move |ok| {
+                *slot.borrow_mut() = Some(ok);
+            });
+            assert!(pump(LOAD, || compiled.borrow().is_some()), "no answer");
+            failed += usize::from(*compiled.borrow() != Some(true));
+        }
+        assert_eq!(failed, 0, "compiles that failed");
+        return;
+    }
+    let copies: Vec<_> = (0..8)
+        .map(|_| {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("every_process_gets_its_rules")
+                .env(COMPILES_ONLY, "1")
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let results: Vec<bool> = copies
+        .into_iter()
+        .map(|mut copy| copy.wait().unwrap().success())
+        .collect();
+    assert_eq!(results, [true; 8], "a copy got no rules");
 }

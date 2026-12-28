@@ -28,6 +28,7 @@ use crate::{Motion, motion};
 use buffer::utf16_to_utf8_offset;
 pub use buffer::{Buffer, Selection};
 use caret_view::Caret;
+pub(crate) use element::selection_background;
 use element::{Laid, TextElement};
 use history::{History, Snapshot};
 use scroll::InputScroll;

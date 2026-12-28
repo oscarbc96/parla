@@ -398,11 +398,163 @@ fn github_fixtures_have_one_viewed_mark_and_live_buttons() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// What the link preview cards draw that the plugin would read from GitHub.
+const GITHUB_CARD_DATA: &[&str] = &[
+    "northwind/parla",
+    // The pull request and its labels.
+    "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+    "themes",
+    "design",
+    "needs-docs",
+    // The commit, the run of it and its jobs.
+    "fix(themes): darken light focus ring to #E44A14",
+    "build",
+    "test",
+    // The repository and its README.
+    "A low-resource desktop chat client",
+    "chat",
+    "gpui",
+    "desktop",
+    "Parla",
+    "Parla is a chat client that stays light on memory and CPU.",
+    "Install",
+    "Build it from a checkout:",
+    "Licence",
+    "MPL-2.0",
+];
+
+/// The catalog message `key` with its placeables filled.
+fn github_filled(key: &str, args: &[(&str, &str)]) -> String {
+    args.iter()
+        .fold(github_text(key), |message, (name, value)| {
+            message.replace(&format!("{{ ${name} }}"), value)
+        })
+}
+
+/// The `gh pr checkout <n>` button of the pull request card: the plugin
+/// formats it in `strings.rs`, outside its catalog.
+fn github_checkout_command(number: &str) -> String {
+    let format = "gh pr checkout {number}";
+    assert!(
+        read("plugins/client/github/src/strings.rs").contains(&format!("format!(\"{format}\")")),
+        "the plugin no longer builds {format:?}"
+    );
+    format.replace("{number}", number)
+}
+
+/// What the cards assemble from several messages and their data, as
+/// `cards.rs` and `strings.rs` of the plugin do.
+fn github_card_text() -> Vec<String> {
+    let n = |key: &str, n: &str| github_filled(key, &[("n", n)]);
+    let duration = |m: &str, s: &str| github_filled("duration-ms", &[("m", m), ("s", s)]);
+    let changes = github_filled(
+        "change-stats-in",
+        &[
+            ("added", "+6"),
+            ("removed", "\u{2212}6"),
+            ("files", &n("n-files-other", "3")),
+        ],
+    );
+    let committed = github_filled(
+        "committed-when",
+        &[
+            ("author", "mvidal"),
+            ("when", &n("n-minutes-ago-other", "4")),
+        ],
+    );
+    let wants = github_filled(
+        "wants-to-merge",
+        &[("author", "jweber"), ("commits", &n("n-commits-one", "1"))],
+    );
+    let updated = github_filled("repo-updated", &[("when", &n("n-days-ago-other", "2"))]);
+    vec![
+        // The pull request.
+        "northwind/parla \u{b7} #385".to_string(),
+        github_checkout_command("385"),
+        format!("{wants} "),
+        format!("{} clippy", n("n-failed-one", "1")),
+        format!("+142 \u{2212}37 \u{b7} {}", n("n-files-other", "14")),
+        // The commit.
+        github_filled(
+            "repo-commit",
+            &[("repo", "northwind/parla"), ("sha", "c41e9b2")],
+        ),
+        format!("{committed} \u{b7} {changes}"),
+        // The run.
+        github_filled("run-title", &[("workflow", "ci.yml"), ("number", "2048")]),
+        format!("\u{b7} {}", duration("3", "12")),
+        format!(" {}", github_filled("on-branch", &[("branch", "")])),
+        duration("1", "04"),
+        // The file.
+        "crates/themes/src/theme.rs \u{b7} L40\u{2013}58".to_string(),
+        format!("Rust \u{b7} 7 / {}", n("n-lines-other", "212")),
+        // The repository.
+        format!(
+            "{} \u{b7} {} \u{b7} Rust \u{b7} {updated}",
+            n("n-stars-other", "1234"),
+            n("n-forks-other", "56"),
+        ),
+    ]
+}
+
+/// The trees of the GitHub link preview card fixtures.
+fn github_cards() -> Vec<(String, std::sync::Arc<ViewTree>)> {
+    let mut cards = Vec::new();
+    for s in scenario::all() {
+        for p in &s.plugin_previews {
+            if p.plugin != "GitHub" {
+                continue;
+            }
+            match &p.state {
+                scenario::PluginPreviewState::Ready(tree) => {
+                    cards.push((format!("{} {}", s.name, p.view), tree.clone()));
+                }
+                scenario::PluginPreviewState::Loading => {}
+                scenario::PluginPreviewState::Failed(text) => {
+                    panic!("{}: check the GitHub card error {text:?}", s.name)
+                }
+            }
+        }
+    }
+    assert!(!cards.is_empty());
+    cards
+}
+
+/// The words of the link preview cards, held to the same rule as the panel's.
+#[test]
+fn github_card_fixtures_match_the_plugin() {
+    let catalog = github_catalog();
+    let composed = github_card_text();
+    let mut unknown = Vec::new();
+    for (name, tree) in github_cards() {
+        for text in drawn_text(&tree.nodes, None) {
+            let known = catalog.iter().any(|(_, m)| is_message(m, text))
+                || GITHUB_CARD_DATA.contains(&text)
+                || composed.iter().any(|c| c == text);
+            if !known {
+                unknown.push(format!("{name}: {text:?}"));
+            }
+        }
+        for node in &tree.nodes {
+            if let NodeKind::Avatar(avatar) = &node.kind
+                && avatar.name != "jweber"
+            {
+                unknown.push(format!("{name}: avatar {:?}", avatar.name));
+            }
+        }
+    }
+    assert!(
+        unknown.is_empty(),
+        "text the plugin does not draw:\n{}",
+        unknown.join("\n")
+    );
+}
+
 /// Every word a GitHub panel or window fixture draws is a message of the
 /// plugin's `en.ftl` or listed sample data, so one the plugin does not say
 /// fails here. Structure is not checked: what is drawn where, in which order,
 /// and what is missing still needs reading the plugin's source. The link
-/// preview cards are not covered.
+/// preview cards have their own test.
 #[test]
 fn github_fixtures_match_the_plugin() {
     let tabs = |keys: &[&str]| keys.iter().map(|k| github_text(k)).collect::<Vec<_>>();

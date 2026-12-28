@@ -1065,7 +1065,13 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             let (add, close) = state.failed_catch_up.caught_up(&r);
             fx.extend(add.map(|g| Effect::Persist(PersistOp::AddGap(g))));
             fx.extend(close.map(|g| Effect::Persist(PersistOp::CloseGap(g))));
+            // A newest page stored meanwhile may have recorded a hole in it.
+            fx.extend(
+                caught_up_range(state, &r, current)
+                    .map(|g| Effect::Persist(PersistOp::CloseGap(g))),
+            );
             let c = r.conversation;
+            state.open_tops.remove(&c);
             if let Some(w) = state.windows.get_mut(&c).filter(|w| w.is_live()) {
                 let marked = w.may_have_hole();
                 if let Some(g) = r.gap.as_ref().filter(|_| !w.is_empty()) {
@@ -1226,10 +1232,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                         _ => window(state, &conversation).insert(m.clone()),
                     }
                 }
-                fx.push(Effect::Persist(PersistOp::Messages {
-                    conversation: conversation.clone(),
-                    messages: vec![m],
-                }));
+                crate::jump::persist_posted(state, m, &mut fx);
                 fx.push(Effect::Changed(Changed::Timeline(conversation)));
             }
         }
@@ -1730,6 +1733,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.bookmarks.remove(&id);
         state.live_calls.remove(&id);
         state.failed_catch_up.forget(&id);
+        state.open_tops.remove(&id);
         if state.jump.as_ref().is_some_and(|j| j.conversation == id) {
             state.jump = None;
         }
@@ -1856,6 +1860,9 @@ fn history_loaded(
     if refetch {
         state.refetching = None;
     }
+    if !older {
+        state.open_tops.remove(&conversation);
+    }
     if painted
         && state
             .windows
@@ -1866,10 +1873,7 @@ fn history_loaded(
         // the newest page does not touch the rows above it, so it cannot
         // join them. The store keeps it; leaving for the newest messages
         // loads the window afresh.
-        fx.push(Effect::Persist(PersistOp::Messages {
-            conversation,
-            messages: page.messages,
-        }));
+        fx.push(Effect::Persist(newest_page(conversation, page)));
         return;
     }
     let emptied = painted && page.messages.is_empty() && !page.has_more;
@@ -1901,11 +1905,12 @@ fn history_loaded(
             }
             let hole = crate::Gap {
                 conversation: conversation.clone(),
-                after: after.clone(),
+                after,
                 before: before.clone(),
             };
-            // A catch-up from `after` that fills the range closes the gap.
-            state.failed_catch_up.fail(conversation.clone(), after);
+            // Scrolling up fills it, and so does a catch-up in flight that
+            // started under it (`Input::CaughtUp`). No failed job is
+            // remembered: a later reconnect would fetch the range again.
             let recorded = state
                 .failed_catch_up
                 .newer_stored(&conversation, &before)
@@ -1942,15 +1947,63 @@ fn history_loaded(
     if emptied {
         w.set_has_more_before(false);
     }
-    fx.push(Effect::Persist(PersistOp::Messages {
-        conversation: conversation.clone(),
-        messages: page.messages,
+    // An older page joins the row it was asked below.
+    fx.push(Effect::Persist(if older {
+        PersistOp::Messages {
+            conversation: conversation.clone(),
+            messages: page.messages,
+        }
+    } else {
+        newest_page(conversation.clone(), page)
     }));
     fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
     // The newest page under the focus is read, as after a jump to the latest.
     if !older {
         unread::maybe_mark_read(state, &conversation, fx);
     }
+}
+
+/// How the store keeps a newest page: with what lies under it, so older rows
+/// it does not reach are not taken for its history.
+fn newest_page(conversation: ConversationId, page: HistoryPage) -> PersistOp {
+    PersistOp::Page {
+        conversation,
+        messages: page.messages,
+        more_before: page.has_more,
+        above: crate::Above::Live,
+    }
+}
+
+/// The range a finished catch-up leaves whole: from its start (or its oldest
+/// message when it left a gap of its own) to the newest message known. What
+/// is newer than its answer came live or with a newest page, so only a job of
+/// this connection (`current`) says that much; another reaches its own newest.
+fn caught_up_range(
+    state: &WorkspaceState,
+    r: &sync::CatchUpResult,
+    current: bool,
+) -> Option<crate::Gap> {
+    let (oldest, newest) = sync::page_span(&r.messages)?;
+    let after = if r.gap.is_some() {
+        oldest
+    } else {
+        r.after.clone()
+    };
+    let c = &r.conversation;
+    let held = state.windows.get(c).filter(|w| w.is_live());
+    let before = [
+        held.and_then(|w| w.newest_delivered_ts()),
+        state.conversations.get(c).and_then(|x| x.latest.as_ref()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|_| current)
+    .fold(newest, |top, t| top.max(t.clone()));
+    (after < before).then(|| crate::Gap {
+        conversation: c.clone(),
+        after,
+        before,
+    })
 }
 
 /// After a reconnect: fetches the newest page of the conversation opened
@@ -2160,10 +2213,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 conversation: c.clone(),
                 message: m.id.clone(),
             });
-            fx.push(Effect::Persist(PersistOp::Messages {
-                conversation: c,
-                messages: vec![m],
-            }));
+            crate::jump::persist_posted(state, m, fx);
         }
         ProviderEvent::MessageEdited {
             id,
