@@ -295,6 +295,7 @@ pub fn member(id: &str, name: &str) -> Member {
         avatar: None,
         external: false,
         org: None,
+        details: None,
         ext: Default::default(),
     }
 }

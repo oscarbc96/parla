@@ -43,6 +43,7 @@ pub mod notify;
 mod outbox;
 mod outbox_logic;
 mod people;
+mod person_search;
 mod presence_logic;
 mod profiles;
 mod provider;
@@ -148,6 +149,7 @@ pub use people::{
     ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
     PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
+pub use person_search::{PersonHit, PersonQuery, PersonTier, person_text};
 pub use presence_logic::{PRESENCE_DEBOUNCE, direct_peers};
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;

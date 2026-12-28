@@ -143,8 +143,8 @@ impl FilesResp {
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
+/// `items` is required: an answer in another shape is an error, not "nobody".
+#[derive(Deserialize)]
 struct PeopleResp {
     items: Vec<User>,
 }
@@ -288,6 +288,13 @@ impl WebClient {
                 &[],
             )
             .await?;
+        if let Some(i) = r.items.iter().position(|u| u.id.is_empty()) {
+            return Err(ApiError::Decode {
+                method: method::SEARCH_MODULES_PEOPLE.name,
+                pointer: format!("items[{i}].id"),
+                message: "a person without an id".into(),
+            });
+        }
         Ok(r.items)
     }
 

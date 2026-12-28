@@ -7,8 +7,8 @@ use components::{
     PickerDelegate as _, SearchResults, SearchScope, SearchSource as _, SearchTarget, SwitchItem,
     SwitchTarget,
 };
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
-use domain::{Capabilities, Conversation, ConversationKind, Member};
+use domain::test_support::{FakeFactory, FakeProvider, Op, cid, conv, member, msg, uid};
+use domain::{Capabilities, Conversation, ConversationKind, Member, ProviderError};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -192,4 +192,98 @@ async fn the_people_tab_ignores_accents(cx: &mut TestAppContext) {
     // And the other way round: a typed accent finds the plain name.
     let r = people(cx, &s, "áná");
     assert_eq!(first_person(&r), Some(SearchTarget::Person(uid("u2"))));
+}
+
+fn status(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String> {
+    let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().unwrap());
+    picker.read_with(cx, |p, cx| p.delegate().status(cx).map(|s| s.to_string()))
+}
+
+/// Types `query` over what the open switcher holds and lets it settle.
+fn retype(view: &Entity<RootView>, cx: &mut VisualTestContext, query: &str) -> Vec<SwitchItem> {
+    let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().unwrap());
+    picker.update(cx, |p, cx| p.set_query(query, cx));
+    cx.executor().advance_clock(components::BROWSE_DEBOUNCE);
+    cx.run_until_parked();
+    picker.read_with(cx, |p, _| p.delegate().matches().to_vec())
+}
+
+#[gpui::test]
+async fn the_switcher_says_which_field_matched(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(false);
+    p.add_member(Member {
+        title: Some("Lighthouse design".into()),
+        details: Some("someone@example.com".into()),
+        ..person("u5", "Ana B", "Ana B", "anab")
+    });
+    let (view, cx) = window(cx, p);
+    let found = switch(&view, cx, "lighthouse ana");
+    assert_eq!(first(&found), Some(SwitchTarget::Person(uid("u5"))));
+    assert_eq!(found[0].meta.as_ref(), "Lighthouse design");
+    let found = retype(&view, cx, "someone@example.com");
+    assert_eq!(first(&found), Some(SwitchTarget::Person(uid("u5"))));
+    assert_eq!(found[0].meta.as_ref(), "someone@example.com");
+}
+
+#[gpui::test]
+async fn the_switcher_asks_the_service_once_per_settled_query(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(true);
+    let (view, cx) = window(cx, p.clone());
+    open(&view, cx);
+    let before = p.request_count();
+    cx.simulate_input("quokka");
+    cx.run_until_parked();
+    assert_eq!(p.request_count(), before, "asked before typing settled");
+    cx.executor().advance_clock(components::BROWSE_DEBOUNCE);
+    cx.run_until_parked();
+    assert_eq!(p.request_count(), before + 1);
+}
+
+#[gpui::test]
+async fn the_switcher_drops_a_late_answer(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(true);
+    let (view, cx) = window(cx, p.clone());
+    p.add_member(person("u9", "Quokka Far", "Quokka Far", "qfar"));
+    p.hold(Op::SearchPeople);
+    let far = Some(SwitchTarget::Person(uid("u9")));
+    assert_ne!(first(&switch(&view, cx, "quokka")), far);
+    // The local answer does not wait for the service.
+    let found = retype(&view, cx, "ana");
+    assert_eq!(first(&found), Some(SwitchTarget::Person(uid("u2"))));
+    p.release();
+    cx.run_until_parked();
+    let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().unwrap());
+    let found = picker.read_with(cx, |p, _| p.delegate().matches().to_vec());
+    assert!(found.iter().all(|i| Some(&i.target) != far.as_ref()));
+}
+
+#[gpui::test]
+async fn the_switcher_says_when_the_people_search_failed(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider(true);
+    let (view, cx) = window(cx, p.clone());
+    p.fail_next(Op::SearchPeople, ProviderError::Network("down".into()));
+    let found = switch(&view, cx, "ana");
+    assert_eq!(first(&found), Some(SwitchTarget::Person(uid("u2"))));
+    let said = status(&view, cx);
+    assert_eq!(said.as_deref(), Some("The server search failed."));
+    // The next query starts clean.
+    retype(&view, cx, "zoe");
+    assert_eq!(status(&view, cx), None);
+}
+
+#[gpui::test]
+async fn the_people_tab_says_which_field_matched(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let s = session(cx, &provider(false));
+    let r = people(cx, &s, "aexample7");
+    assert_eq!(r.rows[0].author.as_ref(), "ana");
+    assert_eq!(r.rows[0].snippet.as_ref(), "aexample7");
+    // The name alone explains itself.
+    let r = people(cx, &s, "ana");
+    assert_eq!(r.rows[0].author.as_ref(), "");
+    assert_eq!(r.rows[0].snippet.as_ref(), "ana");
 }

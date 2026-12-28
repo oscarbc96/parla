@@ -65,6 +65,13 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
   sends none.
 - People and channels responses: `items: [<user>]` / `items: [<conversation>]`,
   one page, no cursor.
+  The people shape is not confirmed by a capture, so an answer without `items`,
+  or with a person without an `id`, is a decode error that the app shows as a
+  failed search; it is never read as "nobody matches".
+- The quick switcher sends the people request too (`count=20`), once the typing
+  has settled, not per key; the People tab sends `count=50`. The query is the
+  typed text without a leading `@`. Whether the server matches full names,
+  usernames, titles or accents is unverified.
 - Query text: free text with `"` balanced (an unpaired last quote is dropped) and every word containing `:` quoted so it cannot act as an operator,
   `in:#name` or `in:<#C..>`, `from:@name` or `from:<@U..>` (the id form when
   the name has spaces or quotes, or is unknown; the provider currently always

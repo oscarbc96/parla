@@ -5,7 +5,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::truncate::Ellipsize as _;
-use domain::{ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, UserId};
+use domain::{
+    ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, PersonHit, PersonQuery,
+    PersonTier, UserId, WorkspaceState, fold_diacritics,
+};
 use gpui::{
     AnyElement, App, HighlightStyle, SharedString, StyledText, Window, actions, div, prelude::*,
 };
@@ -186,10 +189,14 @@ pub struct SwitchItem {
     pub meta: SharedString,
     /// Byte ranges of `label` that match the query, built with the matches.
     pub highlights: Vec<Range<usize>>,
-    /// Lowercase text that also matches (every query word must be in it), such
-    /// as a whole message; empty for most rows.
+    /// Text that also matches: what is known about a person
+    /// ([`person_keywords`]), else lowercase text every query word must be in,
+    /// such as a whole message. Empty for most rows.
     pub keywords: SharedString,
 }
+
+/// Longest matched field shown on a person's row, in characters.
+const FIELD_CHARS: usize = 40;
 
 /// Most matches kept; the picker shows a window of them.
 const MAX_MATCHES: usize = 50;
@@ -368,13 +375,88 @@ pub fn person_context(
     (!parts.is_empty()).then(|| parts.join(" \u{b7} ").into())
 }
 
+/// What a person's row matches by: names, title, status, loaded profile, ...
+pub fn person_keywords(m: &Member, state: &WorkspaceState, now: jiff::Timestamp) -> SharedString {
+    domain::person_text(m, state.profiles.get(&m.id), now.as_second()).into()
+}
+
+/// The row of a person without a direct message; `None` without any name.
+pub fn person_item(
+    m: &Member,
+    state: &WorkspaceState,
+    workspace_name: SharedString,
+    now: jiff::Timestamp,
+    clock: settings::Clock,
+    l: &Localizer,
+) -> Option<SwitchItem> {
+    let label = crate::sidebar::best_name(m)?;
+    let mut item = recent_item(
+        state.workspace.clone(),
+        workspace_name,
+        SwitchTarget::Person(m.id.clone()),
+        label.to_string(),
+        SwitchKind::Person,
+        person_context(m, now, clock, l),
+    );
+    item.group = SwitchGroup::default();
+    item.initials = crate::badge::initials(label.as_ref()).into();
+    item.avatar = m.avatar_for(LAYOUT_AVATAR_XS.as_f32()).cloned();
+    item.presence = state.presence.get(&m.id).copied();
+    item.keywords = person_keywords(m, state, now);
+    Some(item)
+}
+
+fn is_person(it: &SwitchItem) -> bool {
+    matches!(
+        it.kind,
+        SwitchKind::Person | SwitchKind::Direct | SwitchKind::Group
+    )
+}
+
+/// How a person's row matches. A row without keywords has only its label.
+fn person_hit<'a>(it: &'a SwitchItem, query: &mut PersonQuery) -> Option<PersonHit<'a>> {
+    if it.keywords.is_empty() {
+        let tier = query.find(&format!("{}\n", it.label))?.tier;
+        return Some(PersonHit { tier, field: None });
+    }
+    query.find(&it.keywords)
+}
+
+/// The score of a person's match on the scale of `fuzzy_score`, where every
+/// further letter in a row adds 25.
+fn person_score(tier: PersonTier, query: &str) -> i64 {
+    let letters = 25 * query.chars().count() as i64;
+    letters
+        + match tier {
+            PersonTier::Exact => 1000,
+            PersonTier::NamePrefix => 10,
+            PersonTier::WordPrefix => -10,
+            PersonTier::Other => -20,
+        }
+}
+
+/// What a query asks about people: without spaces around it or a leading "@".
+fn people_query(query: &str) -> &str {
+    query.trim().trim_start_matches('@').trim_start()
+}
+
 /// Indices into `items`, best first: fuzzy score of the label, plus a bonus for
 /// what was opened lately (conversations, threads and files; newest most) and
 /// for unread ones. An empty query lists recent, then unread, then the rest.
 /// Equal scores keep the order of `items`, so a caller lists the active
-/// workspace first.
+/// workspace first. People also match by their keywords; accents do not count.
 pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usize> {
+    scored(items, query, recent)
+        .into_iter()
+        .map(|(_, i)| i)
+        .collect()
+}
+
+/// [`rank`] with the scores.
+fn scored(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<(i64, usize)> {
     let query = query.trim();
+    let folded = fold_diacritics(query);
+    let mut people = PersonQuery::new(query);
     let lower = query.to_lowercase();
     let in_text = |it: &SwitchItem| {
         !it.keywords.is_empty() && lower.split_whitespace().all(|w| it.keywords.contains(w))
@@ -391,10 +473,19 @@ pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usiz
             let fuzzy = if query.is_empty() {
                 0
             } else {
-                match fuzzy_score(query, &it.label) {
-                    Some(score) => i64::from(score),
-                    None if in_text(it) => 0,
-                    None => return None,
+                let label = fuzzy_score(&folded, &fold_diacritics(&it.label)).map(i64::from);
+                let hit = is_person(it).then(|| person_hit(it, &mut people)).flatten();
+                match (label, hit) {
+                    (label, Some(hit)) => {
+                        person_score(hit.tier, query).max(label.unwrap_or_default())
+                    }
+                    // Scattered letters of a name rank below any real match.
+                    (Some(score), None) if is_person(it) && !it.keywords.is_empty() => {
+                        score.min(person_score(PersonTier::Other, query) - 1)
+                    }
+                    (Some(score), None) => score,
+                    (None, None) if !is_person(it) && in_text(it) => 0,
+                    (None, None) => return None,
                 }
             };
             let recent = recent_pos(it);
@@ -412,7 +503,7 @@ pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usiz
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, i)| i).collect()
+    scored
 }
 
 /// The section a row belongs to: anything opened lately (and every thread or
@@ -486,16 +577,19 @@ pub fn label_highlights(
 /// nothing matches (the row would not be listed). Compares like
 /// [`crate::emoji_picker::fuzzy_score`], which ranked the row: the trimmed
 /// query against the label's full lowercase, so a letter whose lowercase is
-/// longer than one character ("İ") still matches.
+/// longer than one character ("İ") still matches. Accents do not count.
 fn highlight_ranges(query: &str, label: &str) -> Vec<Range<usize>> {
-    let mut wanted = query.trim().chars().flat_map(char::to_lowercase).peekable();
+    let query = fold_diacritics(query.trim());
+    let mut wanted = query.chars().flat_map(char::to_lowercase).peekable();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (at, ch) in label.char_indices() {
         if wanted.peek().is_none() {
             break;
         }
         let mut hit = false;
-        for lc in ch.to_lowercase() {
+        let mut utf8 = [0; 4];
+        let plain = fold_diacritics(ch.encode_utf8(&mut utf8));
+        for lc in plain.chars().flat_map(char::to_lowercase) {
             if wanted.peek() == Some(&lc) {
                 wanted.next();
                 hit = true;
@@ -524,6 +618,13 @@ pub struct SwitchDelegate {
     items: Vec<SwitchItem>,
     /// What the provider found for the query, not already in `items`.
     found: Vec<SwitchItem>,
+    /// People the provider found for `people_asked`.
+    found_people: Vec<SwitchItem>,
+    /// The last people search the provider answered, and whether it failed.
+    people_asked: String,
+    people_failed: bool,
+    /// What the matches were computed for, as a people search asks it.
+    people_query: String,
     recent: Vec<RecentKey>,
     matches: Vec<SwitchItem>,
     /// How many matches each section holds, in [`SwitchGroup`] order.
@@ -546,6 +647,10 @@ impl SwitchDelegate {
         let mut d = Self {
             items,
             found: Vec::new(),
+            found_people: Vec::new(),
+            people_asked: String::new(),
+            people_failed: false,
+            people_query: String::new(),
             recent,
             matches: Vec::new(),
             group_counts: [0; GROUPS],
@@ -594,17 +699,12 @@ impl SwitchDelegate {
             Some(rest) if self.scope == SwitchScope::All => (rest, true),
             _ => (query, false),
         };
-        let person = |it: &SwitchItem| {
-            matches!(
-                it.kind,
-                SwitchKind::Person | SwitchKind::Direct | SwitchKind::Group
-            )
-        };
-        let mut matches: Vec<SwitchItem> = rank(&self.items, query, &self.recent)
+        self.people_query = people_query(query).to_string();
+        let mut ranked: Vec<(i64, SwitchItem)> = scored(&self.items, query, &self.recent)
             .into_iter()
-            .filter(|&i| !people_only || person(&self.items[i]))
+            .filter(|&(_, i)| !people_only || is_person(&self.items[i]))
             // With nothing typed, a destination shows only once opened.
-            .filter(|&i| {
+            .filter(|&(_, i)| {
                 let it = &self.items[i];
                 !query.trim().is_empty()
                     || !matches!(it.kind, SwitchKind::Icon(_))
@@ -614,8 +714,30 @@ impl SwitchDelegate {
                         .any(|(w, t)| *w == it.workspace && *t == it.target)
             })
             .take(MAX_MATCHES)
-            .map(|i| self.items[i].clone())
+            .map(|(score, i)| (score, self.items[i].clone()))
             .collect();
+        // People the provider found join the rest by how well they match. One
+        // it found by something not known here counts for its own query only.
+        let mut people = PersonQuery::new(query);
+        let asked = if people.is_empty() { 0 } else { MAX_MATCHES };
+        for f in self.found_people.iter().take(asked) {
+            let tier = match person_hit(f, &mut people) {
+                Some(hit) => hit.tier,
+                None if self.people_asked == self.people_query => PersonTier::Other,
+                None => continue,
+            };
+            if ranked
+                .iter()
+                .any(|(_, it)| it.workspace == f.workspace && it.target == f.target)
+            {
+                continue;
+            }
+            let score = person_score(tier, query.trim());
+            let at = ranked.partition_point(|(s, _)| *s >= score);
+            ranked.insert(at, (score, f.clone()));
+        }
+        ranked.truncate(MAX_MATCHES);
+        let mut matches: Vec<SwitchItem> = ranked.into_iter().map(|(_, it)| it).collect();
         // Found channels follow what the user is in, and go ahead of a
         // destination that matches worse than the channel's name.
         let room = MAX_MATCHES.saturating_sub(matches.len());
@@ -633,27 +755,59 @@ impl SwitchDelegate {
                 matches.insert(at, found);
             }
         }
-        for it in &mut matches {
-            it.group = group_for(it, &self.recent);
-            it.highlights = highlight_ranges(query, it.label.as_ref());
-        }
-        // Group first, keeping the ranking inside each section.
-        if !query.trim().is_empty() && matches.iter().any(|it| it.group.is_destination()) {
+        // How a row sorts inside People: best match first, the scattered
+        // letters last. Other sections keep the ranking.
+        let mut exact = false;
+        let mut matches: Vec<(usize, SwitchItem)> = matches
+            .into_iter()
+            .map(|mut it| {
+                it.group = group_for(&it, &self.recent);
+                it.highlights = highlight_ranges(query, it.label.as_ref());
+                let hit = is_person(&it)
+                    .then(|| person_hit(&it, &mut people))
+                    .flatten();
+                exact |= hit.is_some_and(|h| h.tier == PersonTier::Exact);
+                let place = match hit.map(|h| h.tier) {
+                    _ if it.group != SwitchGroup::People => 0,
+                    Some(PersonTier::Exact) => 0,
+                    Some(PersonTier::NamePrefix) => 1,
+                    Some(PersonTier::WordPrefix) => 2,
+                    Some(PersonTier::Other) => 3,
+                    None => 4,
+                };
+                // Say why the person is listed when the name does not.
+                if let Some(field) = hit.and_then(|h| h.field) {
+                    let mut shown: String = field.chars().take(FIELD_CHARS).collect();
+                    if shown.len() < field.len() {
+                        shown.push('\u{2026}');
+                    }
+                    it.context = Some(shown.into());
+                    it.highlights = Vec::new();
+                }
+                (place, it)
+            })
+            .collect();
+        // Group first, keeping the ranking inside each section. A person
+        // named exactly like the query leads whatever else matches.
+        let destination = matches.iter().any(|(_, it)| it.group.is_destination());
+        if !query.trim().is_empty() && (exact || destination) {
             let mut first = [usize::MAX; GROUPS];
-            for (at, it) in matches.iter().enumerate() {
+            for (at, (_, it)) in matches.iter().enumerate() {
                 let slot = &mut first[it.group.index()];
                 *slot = (*slot).min(at);
             }
-            matches.sort_by_key(|it| {
+            matches.sort_by_key(|(place, it)| {
                 (
                     it.group != SwitchGroup::Actions,
                     first[it.group.index()],
                     it.group.order(),
+                    *place,
                 )
             });
         } else {
-            matches.sort_by_key(|it| it.group.order());
+            matches.sort_by_key(|(place, it)| (it.group.order(), *place));
         }
+        let matches: Vec<SwitchItem> = matches.into_iter().map(|(_, it)| it).collect();
         self.group_counts = [0; GROUPS];
         for it in &matches {
             self.group_counts[it.group.index()] += 1;
@@ -750,6 +904,14 @@ impl SwitchDelegate {
         self.found = found;
     }
 
+    /// The provider's answer to the people search for `asked`: who it found,
+    /// or `None` when it failed.
+    pub fn set_found_people(&mut self, asked: &str, found: Option<Vec<SwitchItem>>) {
+        self.people_asked = people_query(asked).to_string();
+        self.people_failed = found.is_none();
+        self.found_people = found.unwrap_or_default();
+    }
+
     /// The item the user confirmed.
     pub fn chosen(&self) -> Option<&SwitchItem> {
         self.chosen.as_ref()
@@ -797,6 +959,11 @@ impl PickerDelegate for SwitchDelegate {
         for it in &mut self.matches {
             it.meta = meta(it, &not_joined, cx);
         }
+    }
+
+    fn status(&self, cx: &App) -> Option<SharedString> {
+        (self.people_failed && self.people_asked == self.people_query)
+            .then(|| t!(cx, "search-remote-error-server").into_owned().into())
     }
 
     fn matches(&self) -> &[SwitchItem] {

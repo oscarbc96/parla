@@ -1401,6 +1401,7 @@ mod tests {
                 ext: domain::ProviderExt::none(),
                 external: false,
                 org: None,
+                details: None,
             },
         );
         assert_eq!(
@@ -1506,6 +1507,7 @@ mod tests {
                 ext: domain::ProviderExt::none(),
                 external: false,
                 org: None,
+                details: None,
             },
         );
         st.self_user = Some(uid);

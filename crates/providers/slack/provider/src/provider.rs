@@ -968,6 +968,7 @@ fn bot_member(id: &str, name: &str, icon: Option<domain::ImageRef>) -> domain::M
         avatar: domain::Avatar::new(icon.clone(), icon),
         external: false,
         org: None,
+        details: None,
         ext: domain::ProviderExt::none(),
     }
 }
