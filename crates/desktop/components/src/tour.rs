@@ -25,8 +25,8 @@ impl Default for TourLayout {
     fn default() -> Self {
         Self {
             top: metrics::SPACE_0,
-            rail: metrics::LAYOUT_RAIL,
-            sidebar: metrics::LAYOUT_SIDEBAR,
+            rail: metrics::layout_rail(),
+            sidebar: metrics::layout_sidebar(),
         }
     }
 }
@@ -568,7 +568,7 @@ impl Render for Tour {
                 div()
                     .flex()
                     .items_center()
-                    .h(metrics::LAYOUT_ROW_COZY)
+                    .h(metrics::layout_row_cozy())
                     .px(metrics::SPACE_6)
                     .rounded_full()
                     .border_1()
@@ -604,7 +604,7 @@ impl Render for Tour {
                 };
                 // The card never covers the stepper pill above it.
                 let below_stepper =
-                    metrics::LAYOUT_HEADER + metrics::LAYOUT_ROW_COZY + metrics::SPACE_4;
+                    metrics::LAYOUT_HEADER + metrics::layout_row_cozy() + metrics::SPACE_4;
                 root = root
                     .child(scrim(metrics::SPACE_0, metrics::SPACE_0, view.width, y))
                     .child(scrim(metrics::SPACE_0, y, x, h))

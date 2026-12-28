@@ -22,6 +22,7 @@ use super::pages_ui::{self as ui, AccountValues, Ctx, SetupValues};
 use crate::auth::oauth::{challenge_wellformed, grant_scope, redirect_allowed, with_query};
 use crate::auth::password;
 use crate::auth::tokens::{ct_eq_str, random_digits, random_token, sha256_hex};
+use crate::client::ClientAddress;
 use crate::state::AppState;
 use crate::store::{
     NewCode, NewUser, NewWebSession, StoreError, WebSession, first_factor_passed,
@@ -48,7 +49,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 // ---------------------------------------------------------------- plumbing
 
-/// The client's address (as for throttling), without taking a password slot.
+/// The client's throttle key, without taking a password slot.
 pub struct ClientAddr(pub String);
 
 impl axum::extract::FromRequestParts<Arc<AppState>> for ClientAddr {
@@ -57,15 +58,8 @@ impl axum::extract::FromRequestParts<Arc<AppState>> for ClientAddr {
         parts: &mut axum::http::request::Parts,
         st: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        let peer = parts
-            .extensions
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|c| c.0.ip());
-        let fwd = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok());
-        Ok(Self(st.config.client_addr(peer, fwd)))
+        let client = ClientAddress::of(&st.config, &parts.extensions, &parts.headers);
+        Ok(Self(client.throttle_key()))
     }
 }
 
@@ -1164,24 +1158,7 @@ pub async fn continue_post(
                     _ => false,
                 };
                 if !allowed {
-                    end_authz(
-                        &st,
-                        &org,
-                        &sess.hash,
-                        &user,
-                        sess.s.expires,
-                        sess.s.extra.as_deref(),
-                    )
-                    .await;
-                    let to = with_query(
-                        &authz.redirect_uri,
-                        &[
-                            ("error", "access_denied"),
-                            ("state", &authz.state),
-                            ("iss", &st.public_url(&org.org_id)),
-                        ],
-                    );
-                    return redirect(StatusCode::SEE_OTHER, &to, None);
+                    return refuse_authz(&st, &org, &sess, &user, &authz).await;
                 }
             }
             let may = may_admin(&st, &org, &user).await;
@@ -1224,8 +1201,13 @@ pub async fn continue_post(
                     })
                 })
                 .await;
-            if put.is_err() {
-                return server_error();
+            match put {
+                Ok(_) => {}
+                // Their access ended while they were allowing it.
+                Err(StoreError::Gone(_)) => {
+                    return refuse_authz(&st, &org, &sess, &user, &authz).await;
+                }
+                Err(_) => return server_error(),
             }
             end_authz(
                 &st,
@@ -1247,26 +1229,7 @@ pub async fn continue_post(
             );
             redirect(StatusCode::SEE_OTHER, &to, None)
         }
-        "deny" => {
-            end_authz(
-                &st,
-                &org,
-                &sess.hash,
-                &user,
-                sess.s.expires,
-                sess.s.extra.as_deref(),
-            )
-            .await;
-            let to = with_query(
-                &authz.redirect_uri,
-                &[
-                    ("error", "access_denied"),
-                    ("state", &authz.state),
-                    ("iss", &st.public_url(&org.org_id)),
-                ],
-            );
-            redirect(StatusCode::SEE_OTHER, &to, None)
-        }
+        "deny" => refuse_authz(&st, &org, &sess, &user, &authz).await,
         "switch" => {
             let a = serde_json::to_string(&authz).expect("serialisable");
             match rotate(
@@ -1290,6 +1253,35 @@ pub async fn continue_post(
         }
         _ => respond(StatusCode::BAD_REQUEST, ui::authorize_error(), None),
     }
+}
+
+/// Ends the authorisation request without a code: the client hears
+/// `access_denied`, whether the person said no or may not allow it.
+async fn refuse_authz(
+    st: &AppState,
+    org: &Org,
+    sess: &Sess,
+    user: &str,
+    authz: &Authz,
+) -> Response {
+    end_authz(
+        st,
+        org,
+        &sess.hash,
+        user,
+        sess.s.expires,
+        sess.s.extra.as_deref(),
+    )
+    .await;
+    let to = with_query(
+        &authz.redirect_uri,
+        &[
+            ("error", "access_denied"),
+            ("state", &authz.state),
+            ("iss", &st.public_url(&org.org_id)),
+        ],
+    );
+    redirect(StatusCode::SEE_OTHER, &to, None)
 }
 
 /// Spends the stored authorisation request (the code was issued or refused).

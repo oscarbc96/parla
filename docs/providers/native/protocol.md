@@ -4548,7 +4548,10 @@ an OAuth consent. The first-party client flow (§5.3) is unchanged.
   those scopes (the bot is owned by the requester) and answers the request with
   `installation`; the requester then completes the app's consent page (§9.13
   Consent), which is open to them because they hold the installation, and
-  cannot widen the scopes. `POST /integrations/requests/{id}/deny` takes `{
+  cannot widen the scopes. When the requester is deactivated or no longer a
+  member, approving installs nothing: the answer is the request with
+  `state: "denied"`, a `note` that says why and no `installation`.
+  `POST /integrations/requests/{id}/deny` takes `{
   note? }`. Deciding is for admins (`403` otherwise, `409` when already
   decided). Admins get `integration_request_added { id }` and the requester and
   admins get `integration_request_decided { id, state }` (durable, to those

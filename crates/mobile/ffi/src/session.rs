@@ -484,22 +484,25 @@ fn step_state(s: fs::SyncStepState) -> SyncStepState {
     }
 }
 
-// ---------- the last opened workspace ----------
+// ---------- the workspace to open ----------
 
 /// The file next to the app's data that holds the key of the workspace opened
 /// last, as plain `<provider>/<id>` text (non-secret).
 const LAST_FILE: &str = "last_workspace";
 
-/// The key of the workspace whose session was ready last. Kept in memory and,
-/// when the app has a data directory, in `LAST_FILE`, so it survives restarts.
-struct LastOpened {
+/// The file holding the key of the workspace just added, until it is open.
+const PREFERRED_FILE: &str = "preferred_workspace";
+
+/// One workspace key, never a token. Kept in memory and, when the app has a
+/// data directory, in its file, so it survives restarts.
+struct KeyRecord {
     path: Option<PathBuf>,
     key: Mutex<Option<String>>,
 }
 
-impl LastOpened {
-    fn new(dir: Option<PathBuf>) -> Self {
-        let path = dir.map(|d| d.join(LAST_FILE));
+impl KeyRecord {
+    fn new(dir: Option<&std::path::Path>, file: &str) -> Self {
+        let path = dir.map(|d| d.join(file));
         let key = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -515,6 +518,13 @@ impl LastOpened {
         locked(&self.key).clone()
     }
 
+    /// Forgets the kept key unless it is `key`.
+    fn keep_only(&self, key: &str) {
+        if let Some(kept) = self.get().filter(|k| k != key) {
+            self.clear(&kept);
+        }
+    }
+
     /// Remembers `key`; a write that fails keeps it for this run only.
     fn set(&self, key: &str) {
         let mut cur = locked(&self.key);
@@ -527,6 +537,18 @@ impl LastOpened {
             if std::fs::write(&tmp, key).is_ok() {
                 let _ = std::fs::rename(&tmp, path);
             }
+        }
+    }
+
+    /// Forgets `key`, if it is the one kept.
+    fn clear(&self, key: &str) {
+        let mut cur = locked(&self.key);
+        if cur.as_deref() != Some(key) {
+            return;
+        }
+        *cur = None;
+        if let Some(path) = &self.path {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -581,7 +603,8 @@ struct Run {
     composer: Arc<Composer>,
     timeout: Duration,
     debounce: Duration,
-    last: Arc<LastOpened>,
+    last: Arc<KeyRecord>,
+    preferred: Arc<KeyRecord>,
     settings: Option<SharedSettings>,
     /// The sidebar settings the app was last told of.
     seen: SidebarSettings,
@@ -676,7 +699,8 @@ pub struct Workspaces {
     /// a `seq` the app already handled.
     jumps: Arc<AtomicU64>,
     /// The workspace opened last, for `launch_key`.
-    last: Arc<LastOpened>,
+    last: Arc<KeyRecord>,
+    preferred: Arc<KeyRecord>,
     /// None for a service without a core (sidebar defaults).
     settings: Option<SharedSettings>,
     /// What the sessions keep between opens (the drafts). In memory for now;
@@ -744,7 +768,8 @@ impl Workspaces {
             origins: Arc::new(Mutex::new(HashMap::new())),
             saved: Mutex::new(Vec::new()),
             jumps: Arc::new(AtomicU64::new(0)),
-            last: Arc::new(LastOpened::new(state_dir)),
+            last: Arc::new(KeyRecord::new(state_dir.as_deref(), LAST_FILE)),
+            preferred: Arc::new(KeyRecord::new(state_dir.as_deref(), PREFERRED_FILE)),
             settings,
             store: Arc::new(MemoryStore::default()),
             draft_owners: Mutex::new(HashMap::new()),
@@ -842,12 +867,25 @@ impl Workspaces {
             .map(|w| w.entry.clone())
     }
 
-    /// The workspace to open at launch: the one whose session was ready last
-    /// while it is still saved, else the first saved one (the desktop rule,
+    /// The workspace to open at launch: the one kept by `prefer` while it is
+    /// saved and signed in, else the one whose session was ready last while it
+    /// is still saved, else the first saved one (the desktop rule,
     /// `domain::launch_key`); none without saved workspaces. A failed open
     /// never counts. It survives restarts. Reads account files: call it off
     /// the main thread.
     pub fn launch_key(&self) -> Option<String> {
+        if let Some(key) = self.preferred.get() {
+            let signed_in = WorkspaceKey::from_str(&key).is_ok_and(|parsed| {
+                self.providers
+                    .registry
+                    .find_account(&parsed)
+                    .is_some_and(|(factory, _)| factory.has_credential(&parsed))
+            });
+            if signed_in {
+                return Some(key);
+            }
+            self.preferred.clear(&key);
+        }
         let saved: Vec<String> = self
             .providers
             .registry
@@ -857,6 +895,24 @@ impl Workspaces {
             .map(|a| a.key.to_string())
             .collect();
         domain::launch_key(&saved, self.last.get().as_ref())
+    }
+
+    /// Keeps `key` (`<provider>/<id>`) as the workspace to open (the one just
+    /// added) until a session of it is ready, or it is removed or signed out.
+    /// Anything that is not a workspace key is ignored. Writes a file: call it
+    /// off the main thread.
+    pub fn prefer(&self, key: String) {
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.set(&parsed.to_string());
+        }
+    }
+
+    /// The user chose the workspace `key` over the others: a different one kept
+    /// by `prefer` is dropped. Writes a file: call it off the main thread.
+    pub fn chose(&self, key: String) {
+        if let Ok(parsed) = WorkspaceKey::from_str(&key) {
+            self.preferred.keep_only(&parsed.to_string());
+        }
     }
 
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
@@ -930,6 +986,7 @@ impl Workspaces {
             timeout: self.providers.bootstrap_timeout,
             debounce: self.providers.presence_debounce,
             last: self.last.clone(),
+            preferred: self.preferred.clone(),
             origins: self.origins.clone(),
             current: self.current.clone(),
             bar: Mutex::new(None),
@@ -982,6 +1039,7 @@ impl Workspaces {
         Arc::new(FirstSyncList {
             locale: self.locale.clone(),
             providers: self.providers.clone(),
+            preferred: self.preferred.clone(),
             inner: Mutex::new(fs::FirstSyncList::default()),
             tracked: Mutex::new(HashMap::new()),
         })
@@ -1035,6 +1093,9 @@ pub struct FirstSyncList {
     locale: Arc<Mutex<String>>,
     /// Where `sign_in_again` finds the saved workspace's name.
     providers: Arc<SessionProviders>,
+    /// A workspace skipped, or left failed by a finished list with another
+    /// one ready, is no longer the one to open.
+    preferred: Arc<KeyRecord>,
     inner: Mutex<fs::FirstSyncList>,
     /// The session of each key being followed.
     tracked: Mutex<HashMap<String, Arc<Shared>>>,
@@ -1050,6 +1111,11 @@ impl FirstSyncList {
         let mut inner = locked(&self.inner);
         for (key, shared) in tracked {
             inner.set_progress(&key, shared.progress());
+        }
+        if let Some(key) = self.preferred.get()
+            && inner.moved_past(&key)
+        {
+            self.preferred.clear(&key);
         }
     }
 }
@@ -1084,8 +1150,10 @@ impl FirstSyncList {
         self.pull();
     }
 
-    /// The user moved on from `key`: it counts as done, not ready.
+    /// The user moved on from `key`: it counts as done, not ready, and is no
+    /// longer preferred (see `Workspaces.prefer`). Writes a file.
     pub fn skip(&self, key: String) {
+        self.preferred.clear(&key);
         locked(&self.tracked).remove(&key);
         locked(&self.inner).skip(&key);
     }
@@ -1915,6 +1983,7 @@ impl Run {
                 &mut locked(&self.state),
                 Input::Provider(ProviderEvent::SessionExpired),
             );
+            self.preferred.clear(&self.key.to_string());
         }
         let l = self.shared.localizer();
         let failure = SessionFailure {
@@ -2792,7 +2861,9 @@ async fn run_session(mut r: Run) {
                             // Only a bootstrap whose ready is delivered is
                             // remembered.
                             r.gate.deliver(|| {
-                                r.last.set(&r.key.to_string());
+                                let key = r.key.to_string();
+                                r.last.set(&key);
+                                r.preferred.clear(&key);
                                 r.listener.on_ready();
                             });
                         }

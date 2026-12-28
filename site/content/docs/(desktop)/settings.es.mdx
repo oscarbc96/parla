@@ -305,6 +305,27 @@ fuentes y el Tamaño del texto de Apariencia muestran tu ajuste, o el valor
 predeterminado si no tienes ninguno, aunque un tema ponga otro. El editor de
 temas conserva estas claves al guardar una copia.
 
+#### Tamaños de la ventana
+
+Un archivo de tema también puede fijar los tamaños principales de la ventana, en el
+mismo objeto `style`, como números de píxeles:
+
+| Clave                 | Predeterminado | Rango     | Qué mide                              |
+| --------------------- | -------------- | --------- | ------------------------------------- |
+| `layout.titlebar`     | 44             | 36 a 64   | Alto de la barra de título            |
+| `layout.rail`         | 68             | 56 a 96   | Ancho del raíl de espacios de trabajo |
+| `layout.sidebar`      | 264            | 200 a 480 | Ancho de la barra lateral             |
+| `layout.detail-panel` | 400            | 320 a 640 | Ancho del panel de la derecha         |
+| `layout.row-compact`  | 28             | 24 a 40   | Filas compactas, controles pequeños   |
+| `layout.row-cozy`     | 34             | 28 a 48   | Filas cómodas, menús, botones         |
+
+Todas las claves son opcionales. Un número fuera de su rango se ajusta a él, un
+valor que no es un número se ignora, y Parla avisa de ambos casos. El ancho de la
+barra lateral o del panel que fijes arrastrando gana al del tema; haz doble clic en
+el borde para volver al ancho del tema. Un ancho guardado antes de que el tema
+fijara uno también cuenta como tuyo. El editor
+de temas conserva estas claves al guardar una copia.
+
 #### Sombras y anillo de foco
 
 Un tema también puede fijar las sombras y el anillo de foco, en `style`:

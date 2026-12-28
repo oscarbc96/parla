@@ -623,7 +623,7 @@ impl Render for Shell {
             .id("sidebar")
             .role(sidebar_role)
             .debug_selector(|| "landmark-navigation".to_string())
-            .w(themes::metrics::LAYOUT_SIDEBAR)
+            .w(themes::metrics::layout_sidebar())
             .h_full()
             .flex()
             .flex_col()
@@ -662,9 +662,9 @@ impl Render for Shell {
         // squeezed out, the side panel takes its place.
         let narrow = self.side.is_some()
             && window.viewport_size().width
-                < themes::metrics::LAYOUT_SIDEBAR
+                < themes::metrics::layout_sidebar()
                     + themes::metrics::LAYOUT_TIMELINE_MIN
-                    + themes::metrics::LAYOUT_DETAIL_PANEL;
+                    + themes::metrics::layout_detail_panel();
         let side = self.side.clone().map(|v| {
             div()
                 .debug_selector(|| "side-slot".to_string())
@@ -677,7 +677,7 @@ impl Render for Shell {
                 )
                 .when(narrow, |d| d.flex_1().min_w_0())
                 .when(!narrow, |d| {
-                    d.w(themes::metrics::LAYOUT_DETAIL_PANEL).flex_none()
+                    d.w(themes::metrics::layout_detail_panel()).flex_none()
                 })
                 .h_full()
                 .border_l_1()

@@ -120,7 +120,9 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
   exception: "Open Parla" on the first sync passes the key on screen as the preferred
   key, which wins while it is saved (its setup starts again in Home; other waiting
-  workspaces are set up when opened). It owns the one open `HomeController`, and
+  workspaces are set up when opened). That key, and the first workspace a sign-in adds,
+  go to `Workspaces.prefer()`, so Try again and a restart still open it.
+  `switchTo` and `follow` call `Workspaces.chose()`. It owns the one open `HomeController`, and
   `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
@@ -904,14 +906,23 @@ encrypted store and the sidebar snapshot come later.
   slash (the link's team is compared as written); when two saved workspaces share an origin,
   the first in `list()` order answers (a running workspace's own origin wins
   over any saved one).
-- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
-  session was ready last while it is still saved, else the first saved one
+- `Workspaces.launch_key()` is the workspace to open at launch: the one kept by
+  `prefer` while it is saved and signed in, else the one whose session was ready
+  last while it is still saved, else the first saved one
   (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
   without saved workspaces. The core records the key itself, in
   `last_workspace` in the data directory, the first time a `Session` reaches
   `on_ready`; a failed open is never recorded and apps call nothing to
   record. It survives restarts. It reads account files: call it off the main
   thread.
+- `Workspaces.prefer(key)` keeps the workspace just added, in
+  `preferred_workspace` in the data directory (the key only, never a token),
+  until a `Session` of it reaches `on_ready`, or it is removed or signed out,
+  or the person chooses something else: `FirstSyncList.skip` of that key, or
+  `Workspaces.chose(key)` with another one (Android's switcher and links, iOS
+  links). Both apps call `prefer` after a sign-in. `FirstSyncList` also drops
+  it when that list finishes with a workspace ready and the preferred one
+  failed in it; another session becoming ready does not.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.

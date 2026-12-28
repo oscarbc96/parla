@@ -110,6 +110,7 @@ mod text_input_editing;
 mod text_input_format;
 mod theme_depth;
 mod theme_rows;
+mod theme_sizes;
 mod thread_panel;
 mod timeline;
 mod timeline_dividers;
