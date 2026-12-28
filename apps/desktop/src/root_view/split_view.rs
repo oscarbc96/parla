@@ -16,12 +16,68 @@ use themes::ActiveTheme as _;
 use themes::metrics as m;
 
 use super::{Pane, RightPanel, RootView, leave_composer, replace_collection};
+use crate::actions::pane;
 use crate::session::WorkspaceSession;
 use crate::split::pane::{PaneContent, PaneView};
 use crate::split::{Axis, Closed, Dir, MAX_PANES, Node, PaneId, Rect, Rects};
 
 /// The most conversations an empty pane lists.
 const RECENT_ROWS: usize = 6;
+
+/// Registers the `pane::*` actions once for the app, so the root view's render
+/// does not pay a listener for each per frame (see
+/// [`super::register_actions`]).
+pub(super) fn register_actions(cx: &mut App) {
+    /// Runs `f` on the main window in front once the action has returned.
+    /// False when another window is in front (Settings, a pop-out): it has no
+    /// panes. With none active (headless tests) the first main window.
+    fn root(
+        cx: &mut App,
+        f: impl FnOnce(&mut RootView, &mut Window, &mut Context<RootView>) + 'static,
+    ) -> bool {
+        let root = match cx.active_window() {
+            Some(w) => w.downcast::<RootView>(),
+            None => cx.windows().iter().find_map(|w| w.downcast::<RootView>()),
+        };
+        let Some(root) = root else {
+            return false;
+        };
+        cx.defer(move |cx| {
+            let _ = root.update(cx, f);
+        });
+        true
+    }
+    /// The key goes on to the focused view of a window without panes.
+    fn or_pass(handled: bool, cx: &mut App) {
+        if !handled {
+            cx.propagate();
+        }
+    }
+    fn split(axis: Axis, cx: &mut App) {
+        let handled = root(cx, move |this, window, cx| {
+            this.split_pane(axis, window, cx)
+        });
+        or_pass(handled, cx);
+    }
+    fn focus(dir: Dir, cx: &mut App) {
+        let handled = root(cx, move |this, window, cx| {
+            this.focus_towards(dir, window, cx)
+        });
+        or_pass(handled, cx);
+    }
+    cx.on_action(|_: &pane::SplitRight, cx| split(Axis::Row, cx));
+    cx.on_action(|_: &pane::SplitDown, cx| split(Axis::Column, cx));
+    cx.on_action(|_: &pane::FocusLeft, cx| focus(Dir::Left, cx));
+    cx.on_action(|_: &pane::FocusRight, cx| focus(Dir::Right, cx));
+    cx.on_action(|_: &pane::FocusUp, cx| focus(Dir::Up, cx));
+    cx.on_action(|_: &pane::FocusDown, cx| focus(Dir::Down, cx));
+    // Any other window closes.
+    cx.on_action(|_: &pane::Close, cx| {
+        if !root(cx, |this, window, cx| this.close_pane(window, cx)) {
+            crate::menus::close_window(cx);
+        }
+    });
+}
 
 impl RootView {
     /// The window is split into two panes or more.

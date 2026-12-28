@@ -35,7 +35,6 @@ use store::Store;
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-use crate::actions::pane;
 use crate::actions::{
     DeleteAllData, MarkAllRead, MarkConversationRead, PauseNotifications, PopOutConversation,
     PopOutThread, RebuildCache, RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
@@ -52,7 +51,7 @@ use crate::split::pane::{
     Chat, CollectionKind, CollectionPane, DetailsPane, GroupPane, PaneContent, PaneView, PinsPane,
     PluginPane, ProfilePane, RightPanel, ThreadPane, replace_collection,
 };
-use crate::split::{Axis, Dir, PaneId, Tree};
+use crate::split::{PaneId, Tree};
 use crate::store_banner::store_banner;
 use crate::titlebar;
 use crate::toast::ConfigBanner;
@@ -600,6 +599,7 @@ pub fn register_actions(cx: &mut gpui::App) {
     cx.on_action(|_: &PrevUnread, cx| root(cx, |this, cx| this.prev_unread(cx)));
     cx.on_action(|_: &NextConversation, cx| root(cx, |this, cx| this.step_conversation(true, cx)));
     cx.on_action(|_: &PrevConversation, cx| root(cx, |this, cx| this.step_conversation(false, cx)));
+    split_view::register_actions(cx);
 }
 
 impl RootView {
@@ -7727,25 +7727,6 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
-            .on_action(cx.listener(|this, _: &pane::SplitRight, window, cx| {
-                this.split_pane(Axis::Row, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &pane::SplitDown, window, cx| {
-                this.split_pane(Axis::Column, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &pane::Close, window, cx| this.close_pane(window, cx)))
-            .on_action(cx.listener(|this, _: &pane::FocusLeft, window, cx| {
-                this.focus_towards(Dir::Left, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &pane::FocusRight, window, cx| {
-                this.focus_towards(Dir::Right, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &pane::FocusUp, window, cx| {
-                this.focus_towards(Dir::Up, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &pane::FocusDown, window, cx| {
-                this.focus_towards(Dir::Down, window, cx)
-            }))
             .on_drag_move(cx.listener(
                 |this, ev: &gpui::DragMoveEvent<SidebarEdgeDrag>, window, cx| {
                     if ev.event.pressed_button == Some(gpui::MouseButton::Left) {

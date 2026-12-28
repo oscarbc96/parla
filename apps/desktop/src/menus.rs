@@ -314,8 +314,6 @@ fn active(cx: &mut App, f: impl FnOnce(&mut gpui::Window, &mut App) + 'static) {
 /// Handlers of the window and help actions (the others live next to the code
 /// they drive).
 pub fn register_actions(cx: &mut App) {
-    // In a main window the root handles it; anywhere else it closes the window.
-    cx.on_action(|_: &pane::Close, cx| close_window(cx));
     // The platform implements these on macOS only (GPUI panics elsewhere).
     #[cfg(target_os = "macos")]
     {
