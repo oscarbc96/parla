@@ -108,6 +108,10 @@ impl ConfigBanner {
         self.error = error;
     }
 
+    pub(crate) fn warnings_of(&self, source: WarningSource) -> &[String] {
+        &self.sources[source as usize]
+    }
+
     /// Replaces the warnings of `source` and rebuilds the combined list. A
     /// changed set shows the banner again.
     pub(crate) fn set_warnings(&mut self, source: WarningSource, warnings: Vec<String>) {

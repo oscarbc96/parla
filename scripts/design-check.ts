@@ -109,7 +109,7 @@ export function checkLine(
     if (abs === 0 || abs === 1) continue;
     const names = scale.get(abs);
     // Layout (fixed chrome) values must be used by name, never as a bare literal.
-    if (names?.some((x) => !x.startsWith("LAYOUT_"))) continue;
+    if (names?.some((x) => !x.toUpperCase().startsWith("LAYOUT_"))) continue;
     if (names) {
       out.push({
         rule: "px",
