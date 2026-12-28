@@ -291,8 +291,8 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
 - Debug builds: `-ParlaStartRoute channel` (the demo's C1) or
   `channel:<id>` (`C6` empty, `D0` direct message).
   `-ParlaStartRoute thread` opens the demo's "Kicking off the roadmap thread".
-- `ParlaTests` runs on a simulator with `xcodebuild test`; CI compiles it with
-  `mise run mobile:ios-test`.
+- CI runs `ParlaTests` on a simulator with `mise run mobile:ios-test`, except
+  `KeychainStoreTests`, which needs a signed app.
 
 ## Threads
 

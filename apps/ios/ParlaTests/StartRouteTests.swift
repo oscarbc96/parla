@@ -3,6 +3,10 @@ import XCTest
 @testable import Parla
 
 final class StartRouteTests: XCTestCase {
+    func testDeliberatelyBrokenForCI() {
+        XCTFail("PAR-451: deliberate failure, removed in the next commit")
+    }
+
     func testThreadParses() {
         XCTAssertEqual(StartRoute.parse(["Parla", "-ParlaStartRoute", "thread"]), .thread)
     }
