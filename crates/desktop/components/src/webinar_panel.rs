@@ -205,11 +205,15 @@ impl AttendeePanel {
         cx.emit(AttendeePanelEvent::Close);
     }
 
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if ev.keystroke.key == "escape" {
-            cx.stop_propagation();
-            self.close(cx);
+    fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev.keystroke.key.as_str() {
+            "escape" => self.close(cx),
+            // The host may bind no Tab of its own (the web app does not).
+            "tab" if ev.keystroke.modifiers.shift => window.focus_prev(cx),
+            "tab" => window.focus_next(cx),
+            _ => return,
         }
+        cx.stop_propagation();
     }
 
     fn render_rows(
