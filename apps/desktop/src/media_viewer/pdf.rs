@@ -402,7 +402,9 @@ impl MediaViewer {
                 .w(px(w))
                 .h(px(h))
                 .bg(paper)
-                .shadow_2xl()
+                .shadow(components::controls::shadow(
+                    components::controls::Shadow::Xl2,
+                ))
                 .children(v.cache.any(page).map(|i| img(i).size_full()))
                 .when(v.broken.contains(&page), |d| {
                     d.flex()

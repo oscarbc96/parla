@@ -165,10 +165,12 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
             let _ = progress.unbounded_send(AddStep {
                 id: "T1".into(),
                 state: AddState::Done,
+                saved: Some(WorkspaceKey::new("test", "T1")),
             });
             let _ = progress.unbounded_send(AddStep {
                 id: "T2".into(),
                 state: AddState::Failed,
+                saved: None,
             });
             components::sign_in::host_ready(Ok(vec![Candidate {
                 key: WorkspaceKey::new("test", "T1"),
@@ -221,6 +223,178 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
         matches!(events.as_slice(), [WorkspacePickerEvent::Added(keys)] if keys.len() == 1),
         "{events:?}"
     );
+}
+
+/// Keeps the senders of its refresh and its add, so a test reports each step
+/// at the moment it wants.
+#[derive(Default)]
+struct HeldAdder {
+    refresh: std::cell::RefCell<
+        Option<futures::channel::mpsc::UnboundedSender<components::workspace_picker::RefreshStep>>,
+    >,
+    add: std::cell::RefCell<
+        Option<futures::channel::mpsc::UnboundedSender<components::workspace_picker::AddStep>>,
+    >,
+}
+
+impl HeldAdder {
+    /// Reports that `id` was refreshed. `false` when nobody listens any more.
+    fn refreshed(&self, id: &str) -> bool {
+        use components::workspace_picker::{RefreshOutcome, RefreshStep};
+        let step = RefreshStep {
+            id: id.into(),
+            outcome: RefreshOutcome::Updated(settings::WorkspaceKey::new("test", id)),
+        };
+        let progress = self.refresh.borrow();
+        let progress = progress.as_ref().expect("the refresh runs");
+        progress.unbounded_send(step).is_ok()
+    }
+
+    /// Reports that the add stored `id`. `false` when nobody listens any more.
+    fn added(&self, id: &str) -> bool {
+        let step = components::workspace_picker::AddStep {
+            id: id.into(),
+            state: AddState::Done,
+            saved: Some(settings::WorkspaceKey::new("test", id)),
+        };
+        let progress = self.add.borrow();
+        let progress = progress.as_ref().expect("the add runs");
+        progress.unbounded_send(step).is_ok()
+    }
+}
+
+impl components::workspace_picker::WorkspaceAdder for HeldAdder {
+    fn refresh(
+        &self,
+        _ids: Vec<String>,
+        progress: futures::channel::mpsc::UnboundedSender<
+            components::workspace_picker::RefreshStep,
+        >,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<()> {
+        *self.refresh.borrow_mut() = Some(progress);
+        Box::pin(std::future::pending())
+    }
+
+    fn add(
+        &self,
+        _ids: Vec<String>,
+        progress: futures::channel::mpsc::UnboundedSender<components::workspace_picker::AddStep>,
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<
+        Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>,
+    > {
+        *self.add.borrow_mut() = Some(progress);
+        Box::pin(std::future::pending())
+    }
+}
+
+type PickerEvents =
+    std::rc::Rc<std::cell::RefCell<Vec<components::workspace_picker::WorkspacePickerEvent>>>;
+
+/// An open list with `rows` whose refresh of T1 runs, and what it reports.
+fn open_held<'a>(
+    adder: &std::rc::Rc<HeldAdder>,
+    rows: Vec<WorkspaceChoice>,
+    cx: &'a mut gpui::TestAppContext,
+) -> (
+    gpui::Entity<components::workspace_picker::WorkspacePicker>,
+    PickerEvents,
+    &'a mut gpui::VisualTestContext,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let adder = adder.clone();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        components::workspace_picker::WorkspacePicker::new(
+            WorkspacePickerModel::new(rows),
+            adder,
+            Vec::new(),
+            vec!["T1".into()],
+            cx,
+        )
+    });
+    let events = PickerEvents::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(
+            &view,
+            move |_, e: &components::workspace_picker::WorkspacePickerEvent, _| {
+                sink.borrow_mut().push(e.clone());
+            },
+        )
+        .detach();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    (view, events, cx)
+}
+
+/// PAR-421: a step the list has not looked at yet still counts, and none is
+/// taken after the cancel, so the provider knows to undo its save.
+#[gpui::test]
+fn cancel_reports_a_refresh_still_in_the_queue_and_takes_no_more(cx: &mut gpui::TestAppContext) {
+    let adder = std::rc::Rc::new(HeldAdder::default());
+    let rows = vec![choice("T1", true, false, false, false, false)];
+    let (view, events, cx) = open_held(&adder, rows, cx);
+    let late = view.update(cx, |picker, cx| {
+        assert!(adder.refreshed("T1"));
+        picker.cancel(cx);
+        adder.refreshed("T1")
+    });
+    assert_eq!(
+        *events.borrow(),
+        vec![components::workspace_picker::WorkspacePickerEvent::Added(
+            vec![settings::WorkspaceKey::new("test", "T1")]
+        )]
+    );
+    assert!(!late, "a step after the cancel is refused");
+}
+
+/// The same when the host ends the list without an event.
+#[gpui::test]
+fn what_is_saved_includes_a_refresh_still_in_the_queue(cx: &mut gpui::TestAppContext) {
+    let adder = std::rc::Rc::new(HeldAdder::default());
+    let rows = vec![choice("T1", true, false, false, false, false)];
+    let (view, _events, cx) = open_held(&adder, rows, cx);
+    let (saved, late) = view.update(cx, |picker, _| {
+        assert!(adder.refreshed("T1"));
+        (picker.saved(), adder.refreshed("T1"))
+    });
+    assert_eq!(saved, vec![settings::WorkspaceKey::new("test", "T1")]);
+    assert!(!late, "a step after the end is refused");
+}
+
+/// A workspace already in Parla that needs the user goes through the add: its
+/// new sign-in is reported too when the list is cancelled before the add ends.
+#[gpui::test]
+fn cancel_reports_a_workspace_the_add_signed_in_again(cx: &mut gpui::TestAppContext) {
+    let adder = std::rc::Rc::new(HeldAdder::default());
+    let rows = vec![
+        choice("T1", true, false, false, false, true),
+        choice("T2", false, false, false, false, false),
+    ];
+    let (view, events, cx) = open_held(&adder, rows, cx);
+    view.update_in(cx, |picker, window, cx| {
+        picker.choose("T1", cx);
+        picker.add(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(adder.added("T1"));
+    cx.run_until_parked();
+    let late = view.update(cx, |picker, cx| {
+        picker.cancel(cx);
+        adder.added("T1")
+    });
+    assert_eq!(
+        *events.borrow(),
+        vec![components::workspace_picker::WorkspacePickerEvent::Added(
+            vec![settings::WorkspaceKey::new("test", "T1")]
+        )]
+    );
+    assert!(!late, "a step after the cancel is refused");
 }
 
 /// A picker whose rows never get added: the footer is all these tests need.

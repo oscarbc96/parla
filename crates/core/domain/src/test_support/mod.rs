@@ -1080,6 +1080,12 @@ impl FakeProvider {
         self.lock().requests
     }
 
+    /// Who the next bootstrap says is signed in: another member of the same
+    /// workspace signing in.
+    pub fn set_self_user(&self, user: UserId) {
+        self.lock().self_user = Some(user);
+    }
+
     /// Make the next call of `op` fail with `err` (queued FIFO, one per call).
     pub fn fail_next(&self, op: Op, err: ProviderError) {
         self.lock().errors.entry(op).or_default().push_back(err);

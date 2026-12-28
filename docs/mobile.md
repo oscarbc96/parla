@@ -120,7 +120,9 @@ Home is a thin Compose view over the session bridge (`apps/android/.../home/`):
   picking rule; an expired one offers "Sign in again"; `None` goes to Welcome). One
   exception: "Open Parla" on the first sync passes the key on screen as the preferred
   key, which wins while it is saved (its setup starts again in Home; other waiting
-  workspaces are set up when opened). It owns the one open `HomeController`, and
+  workspaces are set up when opened). That key, and the first workspace a sign-in adds,
+  go to `Workspaces.prefer()`, so Try again and a restart still open it.
+  `switchTo` and `follow` call `Workspaces.chose()`. It owns the one open `HomeController`, and
   `switchTo` drops a `launch` still running.
   A failed `list()` is `Launch.Failed` (an error with Try again), never "no
   workspaces"; until the answer Home shows a loading state.
@@ -195,9 +197,19 @@ the core's, the screen is a thin view over `Session.timeline` and the composer c
   stack holds it as `Route.conversation`. Popping the screen calls
   `SessionModel.close(_:)`, which ends the model and calls `blur` only while it is
   still the current one (a conversation opened meanwhile keeps the focus). Ending
-  the session ends it too, and a session failure after the sidebar was shown pops
-  the conversation (`SessionModel.dismissConversation`, as on Android) so the
-  sidebar shows its banner.
+  the session ends it too. A session failure after the sidebar was shown keeps
+  the conversation, thread or profile open over what it has loaded: `SessionBanner`
+  draws the failure banner (Retry now, or Sign in again) on top of it and the
+  conversation's subtitle says it shows cached messages. Android still pops it,
+  until it has a persistent store. A lost connection alone shows no banner.
+  While the sign-in is expired `send` is `Rejected` and keeps the draft; when an
+  expired session closes (`end`, or `open` of the same workspace) its unsent
+  outbox messages leave the outbox and become drafts, older first, ahead of a
+  newer draft. Nothing is resent, and "also send to the conversation" is not
+  kept. Drafts also belong to the signed-in user (`Composer::claim`, after the
+  bootstrap): until the session knows who that is, no stored draft is read or written, and
+  another user of the workspace signing in drops them. All of it is in the
+  bridge, so Android shares it.
 - `start()` (from the screen's `.task`) calls `open(conversation)`, then
   `focus(conversation, at_bottom)`, then pulls, but only once the session called
   `on_ready` (`open` is ignored before it): a model made earlier waits for
@@ -855,9 +867,11 @@ rules, text) is in the core; the app renders rows and forwards taps.
 - `skip()` gives up the one row that waits for the user (needs sign-in); the add
   run goes on and ends normally with what was added. `cancel()` aborts the
   whole picker with no further callback; workspaces already refreshed stay
-  saved and the app learns their keys from `refreshed()`. `cancel()` is
-  idempotent, also after `confirm()` and after the terminal callback. Dropping
-  the picker cancels it.
+  saved and the app learns their keys from `refreshed()`, which is complete once
+  `cancel()` returned. A save still running then does not count: the provider
+  stores nothing, or puts the old sign-in back. `cancel()` is idempotent, also
+  after `confirm()` and after the terminal callback. Dropping the picker cancels
+  it.
 - Threading is as for `SignInSession`: callbacks arrive on the bridge thread
   (never inline in the app's own call). A callback may call `toggle`,
   `confirm`, `skip` and `cancel` (a command issued from inside a callback runs
@@ -894,14 +908,23 @@ encrypted store and the sidebar snapshot come later.
   slash (the link's team is compared as written); when two saved workspaces share an origin,
   the first in `list()` order answers (a running workspace's own origin wins
   over any saved one).
-- `Workspaces.launch_key()` is the workspace to open at launch: the one whose
-  session was ready last while it is still saved, else the first saved one
+- `Workspaces.launch_key()` is the workspace to open at launch: the one kept by
+  `prefer` while it is saved and signed in, else the one whose session was ready
+  last while it is still saved, else the first saved one
   (`domain::launch_key`, the rule desktop uses; no "first ready"), or `None`
   without saved workspaces. The core records the key itself, in
   `last_workspace` in the data directory, the first time a `Session` reaches
   `on_ready`; a failed open is never recorded and apps call nothing to
   record. It survives restarts. It reads account files: call it off the main
   thread.
+- `Workspaces.prefer(key)` keeps the workspace just added, in
+  `preferred_workspace` in the data directory (the key only, never a token),
+  until a `Session` of it reaches `on_ready`, or it is removed or signed out,
+  or the person chooses something else: `FirstSyncList.skip` of that key, or
+  `Workspaces.chose(key)` with another one (Android's switcher and links, iOS
+  links). Both apps call `prefer` after a sign-in. `FirstSyncList` also drops
+  it when that list finishes with a workspace ready and the preferred one
+  failed in it; another session becoming ready does not.
 - `Workspaces.open(key, listener)` returns a `Session` at once. `InvalidInput`
   for a malformed, unknown or unsaved key. Opening a key again silences the
   session that was open for it. `error_text(e)` is the line for a failed call.
@@ -1213,7 +1236,8 @@ encrypted store and the sidebar snapshot come later.
   under `#if DEBUG` (`-ParlaStartRoute sidebar`, `SidebarFixture`). The UniFFI
   bindings are generated from the same library the app links, so a library
   without the feature has no such function and nothing refers to it. Android
-  can enable the feature the same way for its debug build.
+  does the same: `mise run mobile:android` enables it for every profile but
+  `mobile-release`, and only `src/debug` calls it (`demoWorkspaces`).
 - `FirstSyncView { title, body, percent, percent_text, steps, phase, done,
   failed_text }` is built from `domain::first_sync`, the same steps and words as
   the desktop, except that the phone has no store step and words its own `body`:
@@ -1265,6 +1289,9 @@ mise run mobile:android-release  # release APK and AAB (signed with keystore env
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
 
+`mobile:ios-screenshots` and `mobile:android-screenshots` fill
+`target/mobile/shots/<platform>/` (see Screenshots below).
+
 `mobile:check` is the quick loop while adding API. It is the only task the
 `bindings` CI job runs, and it fails before a slow runner starts if the bridge
 or either generator regresses.
@@ -1290,6 +1317,34 @@ The app workflows are path-scoped and independent:
 Every tool comes from mise (Java, Gradle, XcodeGen, the Android command-line
 tools and Rust); no `actions/setup-*` is involved. A change to `apps/ios` never
 builds Android, and vice versa.
+
+## Screenshots
+
+`.github/workflows/mobile-screenshots.yml` renders the main screens of both apps,
+in light and dark, from the demo workspace (the domain's fake provider; no
+account, no secret). It runs only when started by hand:
+
+```sh
+gh workflow run mobile-screenshots.yml --ref <branch>                 # both apps
+gh workflow run mobile-screenshots.yml --ref <branch> -f platform=android
+gh run download <run-id> -D target/mobile/shots                       # the artifacts
+```
+
+`--ref` is the branch to render; it needs the workflow and its tasks, so merge
+`main` into an older branch first. For before and after pictures, run it on
+`main` and on the branch.
+
+The artifacts are `mobile-screenshots-ios` and `mobile-screenshots-android`,
+kept 7 days, one `<screen>-<light|dark>.png` each: `welcome`, `service`,
+`signin` (the Parla server form), `sidebar`, `channel`, `thread`, `profile`,
+`appearance` and, on iOS only, `picker`. The tasks are
+`mise run mobile:ios-screenshots` (simulator) and
+`mise run mobile:android-screenshots` (emulator, Linux with KVM).
+
+Both reach a screen with a debug-only start route: `-ParlaStartRoute <route>`
+on iOS (`StartRoute.swift`), `--es ParlaStartRoute <route>` on Android
+(`StartRoute.kt`, read only by the debug source set). The Android debug core has
+the `fixture` feature, like the iOS one; the store builds have neither.
 
 ## Releases
 
@@ -1337,14 +1392,17 @@ dispatches `pages.yml` on `main`.
 
 ## Stores
 
-Betas upload on their own: `.github/workflows/beta.yml` runs on every merge to
-`main` that changes an app's build inputs. iOS goes to TestFlight only
+Mobile betas are off until the store accounts exist: a merge cuts no Android
+tag and starts no iOS beta build. Setting the repository variable
+`PARLA_MOBILE_BETAS` to `true` turns them back on. Then betas upload on their
+own: `.github/workflows/beta.yml` runs on every merge to `main` that changes an
+app's build inputs. iOS goes to TestFlight only
 (`ios-beta.yml`, environment `beta-ios`, no tag or GitHub release). Android gets
 an `android-vX.Y.Z-beta.N` tag whose build uploads the AAB to the Play track in
 `PARLA_ANDROID_BETA_TRACK` (default `internal`) and attaches the signed APK to a
 GitHub prerelease (`release-android` environment). Neither environment has its
-secrets yet, so the iOS job ends with a notice and the Android draft and tag are
-deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
+secrets yet, so with the switch on the iOS job would end with a notice and the
+Android draft and tag would be deleted: no mobile beta has been published. Details: CONTRIBUTING.md "Beta
 channel".
 
 Stable store publishing lives in the matching release workflow: dispatch **iOS

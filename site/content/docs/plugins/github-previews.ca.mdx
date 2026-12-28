@@ -22,7 +22,7 @@ La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
 
 - **Aquest connector es comunica amb GitHub per tu** — `api.github.com`,
   `github.com` i `raw.githubusercontent.com`, només per HTTPS.
-- **Mostra previsualitzacions de** — pull requests, issues, commits, enllaços a
+- **Mostra previsualitzacions de** — repositoris, pull requests, issues, commits, enllaços a
   fitxers, execucions de workflow i gists, un patró per línia. Els enllaços blob
   de qualsevol profunditat es mostren com `github.com/*/*/blob/*`.
 - **Obre un panell lateral** — per a pull requests, amb la vista de pull request, el
@@ -56,6 +56,11 @@ permís, el panell mostra el seu motiu i no canvia res.
 
 ## Enllaços que previsualitza
 
+- `github.com/<owner>/<repo>` — descripció, estrelles, forks, llenguatge, última
+  actualització, temes i el començament del README. **Mostra més** desplega el
+  README sencer al mateix lloc i **Mostra menys** el torna a escurçar. Fes clic a
+  la targeta per obrir el repositori. Un repositori que GitHub no et mostra
+  (privat, inexistent o per límit de peticions) queda com un enllaç normal.
 - `github.com/<owner>/<repo>/pull/<n>` — títol, estat, autor, branca base,
   comprovacions, decisió de revisió, recompte de canvis i etiquetes.
 - `github.com/<owner>/<repo>/issues/<n>` — títol, estat, qui el va obrir i quan,
@@ -65,7 +70,7 @@ permís, el panell mostra el seu motiu i no canvia res.
   quan i recompte de canvis.
 - `github.com/<owner>/<repo>/blob/<ref>/<path>` — les línies enllaçades amb
   números de línia. Un fragment com `#L40` o `#L40-L58` tria les línies; s'hi
-  admeten fins a deu segments de ruta després de la ref.
+  admeten fins a nou segments de ruta després de la ref.
 - `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, número d'execució,
   estat, branca, jobs i les seves durades.
 - `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripció, propietari,
@@ -114,6 +119,8 @@ panell. Les llistes que GitHub pagina (commits, comentaris, cronologia) es llege
 de la seva darrera pàgina, per mostrar el més recent:
 
 ```text
+GET /repos/<owner>/<repo>
+GET /repos/<owner>/<repo>/readme
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
@@ -352,7 +359,7 @@ seu panell l'esborra del clauer.
 - El primer segment de ruta d'un enllaç blob és la ref: a
   `blob/feature/foo/README.md` la ref és `feature`. Les refs amb `/` no són
   compatibles.
-- Les rutes de fitxer amb més de deu segments després de la ref no es
+- Les rutes de fitxer amb més de nou segments després de la ref no es
   previsualitzen.
 - El client ID del connector oficial és el de Parla i no es pot substituir des
   de l'app. Una compilació de desenvolupament sense ell mostra un missatge de

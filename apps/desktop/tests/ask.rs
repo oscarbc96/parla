@@ -6,6 +6,7 @@
 //! MCP allows them) open the confirmation, run on a yes, are audited, tell
 //! the model about a no, and stay within the caps.
 
+use gpui::BorrowAppContext as _;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +15,7 @@ use ai::{
     TurnMessage,
 };
 use components::ai_problem::AiProblem;
-use components::ask::{AskPhase, AskState, AskWrite};
+use components::ask::{AskEvent, AskPhase, AskState, AskWrite};
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
 use domain::{Message, MessageId};
 use futures::FutureExt as _;
@@ -39,6 +40,8 @@ enum Step {
     /// A turn that never ends.
     Hang,
     Fail(AiError),
+    /// A turn held until the sender fires.
+    Held(futures::channel::oneshot::Receiver<()>, Vec<ChatEvent>),
 }
 
 /// A model whose turns are scripted, shared by every client the app makes.
@@ -81,6 +84,10 @@ impl AiClient for Script {
                 Step::Say(events) => Ok(futures::stream::iter(events.into_iter().map(Ok)).boxed()),
                 Step::Hang => Ok(futures::stream::pending().boxed()),
                 Step::Fail(e) => Err(e),
+                Step::Held(hold, events) => {
+                    let _ = hold.await;
+                    Ok(futures::stream::iter(events.into_iter().map(Ok)).boxed())
+                }
             }
         }
         .boxed()
@@ -106,6 +113,14 @@ fn world() -> (Arc<FakeProvider>, Arc<FakeBackend>) {
     p.add_conversation(conv("C1", "design"));
     // No history: the fake numbers a sent message past the newest one.
     p.add_conversation(conv("C2", "general"));
+    let mut dm = conv("D1", "alice");
+    dm.kind = domain::ConversationKind::Direct;
+    p.add_conversation(dm);
+    p.add_message(Message::new(
+        mid("D1", &ts(3)),
+        Some(uid("u2")),
+        Arc::from("dm: the pin is 4321"),
+    ));
     p.add_messages(
         &cid("C1"),
         vec![
@@ -159,7 +174,7 @@ impl Ask {
     }
 }
 
-const ON: &str = r#"{ "ai": { "enabled": true, "model": "llama3.1" } }"#;
+const ON: &str = r#"{ "ai": { "enabled": true, "model": "llama3.1", "opted_in": ["fake/W1"] } }"#;
 
 fn open(cx: &mut TestAppContext, settings: &str) -> Ask {
     let dir = tempfile::tempdir().unwrap();
@@ -390,7 +405,7 @@ fn ai_off_and_no_model_show_the_card_and_reach_no_server(cx: &mut TestAppContext
 fn the_model_chip_names_a_cloud_company_as_remote(cx: &mut TestAppContext) {
     let mut a = open(
         cx,
-        r#"{ "ai": { "enabled": true, "provider": "anthropic",
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "opted_in": ["fake/W1"],
             "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
     );
     let model = a.state().model.expect("a model is chosen");
@@ -402,7 +417,7 @@ fn the_model_chip_names_a_cloud_company_as_remote(cx: &mut TestAppContext) {
 fn the_model_chip_names_openai_as_remote(cx: &mut TestAppContext) {
     let mut a = open(
         cx,
-        r#"{ "ai": { "enabled": true, "provider": "openai",
+        r#"{ "ai": { "enabled": true, "provider": "openai", "opted_in": ["fake/W1"],
             "cloud_consent": ["openai"], "model": "gpt-4.1-mini" } }"#,
     );
     let model = a.state().model.expect("a model is chosen");
@@ -412,7 +427,10 @@ fn the_model_chip_names_openai_as_remote(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn no_model_shows_the_card(cx: &mut TestAppContext) {
-    let mut a = open(cx, r#"{ "ai": { "enabled": true } }"#);
+    let mut a = open(
+        cx,
+        r#"{ "ai": { "enabled": true, "opted_in": ["fake/W1"] } }"#,
+    );
     assert_eq!(a.state().blocked, Some(AiProblem::NoModel));
     assert!(a.state().model.is_none());
     a.ask("q");
@@ -688,4 +706,158 @@ fn the_caps_hold_for_writes(cx: &mut TestAppContext) {
     assert_eq!(t.trace.len(), 6);
     assert!(t.limit_reached);
     assert_eq!(a.backend.sent().len(), mcp::limits::WRITE_BURST as usize);
+}
+
+const REMOTE: &str = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt",
+    "cloud_consent": ["openai"], "opted_in": ["fake/W1"] } }"#;
+
+fn tool_text(a: &Ask) -> String {
+    format!(
+        "{:?}",
+        a.script
+            .seen()
+            .iter()
+            .map(|r| r.messages.clone())
+            .collect::<Vec<_>>()
+    )
+}
+
+#[gpui::test]
+fn ask_never_hands_dm_text_to_a_remote_provider(cx: &mut TestAppContext) {
+    let mut a = open(cx, REMOTE);
+    a.script.push(Step::Say(vec![
+        call("list_channels", json!({ "workspace": "fake/W1" })),
+        call(
+            "read_channel",
+            json!({ "workspace": "fake/W1", "conversation": "D1" }),
+        ),
+    ]));
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("Done.".into())]));
+    a.ask("What did Alice say?");
+    let all = tool_text(&a);
+    assert!(all.contains("design"), "channels are listed: {all}");
+    assert!(!all.contains("4321"), "{all}");
+}
+
+#[gpui::test]
+fn ask_reads_dms_with_a_local_provider(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    a.script.push(Step::Say(vec![call(
+        "read_channel",
+        json!({ "workspace": "fake/W1", "conversation": "D1" }),
+    )]));
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("Done.".into())]));
+    a.ask("What did Alice say?");
+    assert!(tool_text(&a).contains("4321"));
+}
+
+#[gpui::test]
+fn ask_drops_earlier_answers_read_from_dms_once_the_provider_is_remote(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("The pin is 4321.".into())]));
+    a.ask("pin?");
+    std::fs::write(&ConfigPaths::at(a.dir.path()).settings, REMOTE).unwrap();
+    a.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("Ok.".into())]));
+    a.ask("again?");
+    let last = a.script.seen().last().unwrap().messages.clone();
+    assert!(!format!("{last:?}").contains("4321"), "{last:?}");
+}
+
+#[gpui::test]
+fn ask_is_blocked_until_a_workspace_opts_in(cx: &mut TestAppContext) {
+    let mut a = open(cx, r#"{ "ai": { "enabled": true, "model": "llama3.1" } }"#);
+    assert_eq!(a.state().blocked, Some(AiProblem::NotOptedIn));
+}
+
+/// Asks under `before`, changes the settings to `after` while the model's
+/// first turn is in flight, then lets it call a tool.
+fn change_mid_question(cx: &mut TestAppContext, before: &str, after: &str) {
+    let mut a = open(cx, before);
+    let (release, hold) = futures::channel::oneshot::channel();
+    a.script.push(Step::Held(
+        hold,
+        vec![call(
+            "read_channel",
+            json!({ "workspace": "fake/W1", "conversation": "D1" }),
+        )],
+    ));
+    a.root
+        .update(&mut a.vcx, |r, cx| r.ask("What did Alice say?".into(), cx));
+    let script = a.script.clone();
+    a.settle(|_| !script.seen().is_empty());
+    std::fs::write(&ConfigPaths::at(a.dir.path()).settings, after).unwrap();
+    a.vcx.update(|_, cx| {
+        cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+    });
+    a.vcx.run_until_parked();
+    // The run may be gone, and with it the turn's receiver.
+    let _ = release.send(());
+    a.settle(|s| !s.running);
+    for _ in 0..50 {
+        a.vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(a.script.seen().len(), 1, "nothing more goes to the model");
+    assert_eq!(a.state().turns[0].phase, AskPhase::Stopped);
+}
+
+#[gpui::test]
+fn turning_ai_off_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(
+        cx,
+        ON,
+        &ON.replace("\"enabled\": true", "\"enabled\": false"),
+    );
+}
+
+#[gpui::test]
+fn opting_out_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(cx, ON, &ON.replace("[\"fake/W1\"]", "[]"));
+}
+
+#[gpui::test]
+fn the_dm_switch_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    let dms = REMOTE.replace(
+        "\"enabled\": true",
+        "\"enabled\": true, \"never_send_dms\": false",
+    );
+    change_mid_question(cx, &dms, REMOTE);
+}
+
+#[gpui::test]
+fn a_remote_provider_stops_the_question_in_flight(cx: &mut TestAppContext) {
+    change_mid_question(cx, ON, REMOTE);
+}
+
+#[gpui::test]
+fn retry_is_blocked_like_a_new_question(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    a.ask("pin?");
+    for off in [
+        ON.replace("\"enabled\": true", "\"enabled\": false"),
+        ON.replace("[\"fake/W1\"]", "[]"),
+    ] {
+        std::fs::write(&ConfigPaths::at(a.dir.path()).settings, off).unwrap();
+        a.vcx.update(|_, cx| {
+            cx.update_global::<SettingsStore, _>(|s, _| s.reload());
+        });
+        let before = (a.script.seen().len(), *a.script.clients.lock().unwrap());
+        a.root.update(&mut a.vcx, |r, cx| {
+            r.view().update(cx, |_, cx| cx.emit(AskEvent::Retry))
+        });
+        a.vcx.run_until_parked();
+        assert!(!a.state().running);
+        assert_eq!(
+            (a.script.seen().len(), *a.script.clients.lock().unwrap()),
+            before
+        );
+        assert_eq!(a.state().turns[0].phase, AskPhase::Done, "the answer stays");
+    }
 }

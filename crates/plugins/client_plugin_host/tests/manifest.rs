@@ -1,11 +1,13 @@
 //! `plugin.toml` parsing and validation. Fixtures are under
 //! `tests/fixtures/manifests/`.
 
+use client_plugin_host::caps::UrlPattern;
 use client_plugin_host::manifest::{
     Activation, ArgPattern, Category, ErrorKind, LocalisedText, Manifest, ManifestError,
     ManifestSource, MediaKind, ReadArea, SettingKind, SettingValue, TransformKind, WriteArea,
     limits, parse,
 };
+use url::Url;
 
 fn fixture(name: &str) -> String {
     let path = format!(
@@ -1107,4 +1109,29 @@ write = [["pr", "--body=*"], [], ["ok", "--body=**"]]"#,
     );
     // An unknown key next to them is still refused.
     assert!(!errors(&exec_with("allow = [[\"pr\"]]\nwrites = [[\"x\"]]")).is_empty());
+}
+
+#[test]
+fn github_file_links_preview_up_to_nine_segments_after_the_ref() {
+    let path = format!(
+        "{}/../../../plugins/client/github/plugin.toml",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let manifest = ok(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+    let patterns: Vec<UrlPattern> = manifest
+        .contributions
+        .renderers
+        .iter()
+        .flat_map(|r| &r.patterns)
+        .map(|p| UrlPattern::new(p).expect("a link pattern"))
+        .collect();
+    for depth in 1..=10 {
+        let file = vec!["a"; depth].join("/");
+        let url = Url::parse(&format!("https://github.com/o/r/blob/main/{file}")).unwrap();
+        assert_eq!(
+            patterns.iter().any(|p| p.matches(&url)),
+            depth <= 9,
+            "{depth} segments after the ref"
+        );
+    }
 }

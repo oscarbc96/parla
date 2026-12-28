@@ -145,6 +145,15 @@ impl Cidr {
                 .filter(|n| *n <= max)
                 .ok_or_else(|| format!("`{s}` is not a CIDR range"))?
         };
+        // Addresses are compared in their IPv4 form, so an IPv4 range written as
+        // IPv4-mapped IPv6 is kept as the IPv4 range it is.
+        let canonical = addr.to_canonical();
+        if canonical != addr && bits >= 96 {
+            return Ok(Self {
+                addr: canonical,
+                bits: bits - 96,
+            });
+        }
         Ok(Self { addr, bits })
     }
 
@@ -163,8 +172,6 @@ impl Cidr {
         drop >= 128 || bits_of(self.addr) >> drop == bits_of(ip) >> drop
     }
 }
-
-pub(crate) use server_base::net::client_key;
 
 impl Config {
     pub fn new(public_url: &str, data_dir: impl AsRef<Path>) -> Self {
@@ -202,44 +209,6 @@ impl Config {
             trusted_proxies: vec![],
             actions: ActionsConfig::default(),
         }
-    }
-
-    /// The address of the client for throttling and rate limits. When the
-    /// peer is a trusted proxy this is the right-most `X-Forwarded-For` hop
-    /// that is not itself a trusted proxy; otherwise the peer (the header is
-    /// then attacker-controlled and ignored).
-    pub fn client_addr(&self, peer: Option<std::net::IpAddr>, forwarded: Option<&str>) -> String {
-        self.client_ip(peer, forwarded)
-            .map_or_else(|| "unknown".to_owned(), client_key)
-    }
-
-    /// The full address [`client_addr`](Self::client_addr) makes its key
-    /// from, IPv4-mapped IPv6 as IPv4: what a record keeps. `None` when the
-    /// peer is not known.
-    pub fn client_ip(
-        &self,
-        peer: Option<std::net::IpAddr>,
-        forwarded: Option<&str>,
-    ) -> Option<std::net::IpAddr> {
-        let peer = peer?;
-        let trusted = |ip: std::net::IpAddr| self.trusted_proxies.iter().any(|c| c.contains(ip));
-        let mut ip = peer;
-        if trusted(peer)
-            && let Some(f) = forwarded
-        {
-            for hop in f.rsplit(',') {
-                match hop.trim().parse::<std::net::IpAddr>() {
-                    Ok(h) if trusted(h) => {}
-                    Ok(h) => {
-                        ip = h;
-                        break;
-                    }
-                    // A hop that is not an address ends the trustworthy chain.
-                    Err(_) => break,
-                }
-            }
-        }
-        Some(ip.to_canonical())
     }
 
     /// The path prefix of `public_url` (`/parla`), or an empty string.
@@ -326,6 +295,8 @@ pub fn events_url_of(url: &str) -> String {
 
 #[cfg(test)]
 mod cidr_tests {
+    use server_base::net::client_key;
+
     use super::*;
 
     #[test]
@@ -349,36 +320,10 @@ mod cidr_tests {
     }
 
     #[test]
-    fn forwarded_for_is_believed_only_from_trusted_peers_and_right_to_left() {
-        let mut cfg = Config::new("http://x", "/tmp");
-        let peer = Some("10.0.0.5".parse().unwrap());
-        assert_eq!(cfg.client_addr(peer, Some("6.6.6.6")), "10.0.0.5");
-        cfg.trusted_proxies = vec![Cidr::parse("10.0.0.0/8").unwrap()];
-        assert_eq!(cfg.client_addr(peer, Some("6.6.6.6")), "6.6.6.6");
-        // The client forges the left; the proxies append the true address.
-        assert_eq!(
-            cfg.client_addr(peer, Some("1.1.1.1, 7.7.7.7, 10.1.1.1")),
-            "7.7.7.7"
-        );
-        assert_eq!(
-            cfg.client_addr(Some("9.9.9.9".parse().unwrap()), Some("1.1.1.1")),
-            "9.9.9.9"
-        );
-        assert_eq!(cfg.client_addr(peer, None), "10.0.0.5");
-    }
-
-    #[test]
-    fn the_full_address_and_the_throttle_key_come_from_the_same_hop() {
-        let mut cfg = Config::new("http://x", "/tmp");
-        cfg.trusted_proxies = vec![Cidr::parse("10.0.0.0/8").unwrap()];
-        let peer = Some("10.0.0.5".parse().unwrap());
-        let hops = Some("1.1.1.1, 2001:db8:1:2::9, 10.1.1.1");
-        let ip = "2001:db8:1:2::9".parse().unwrap();
-        assert_eq!(cfg.client_ip(peer, hops), Some(ip));
-        assert_eq!(cfg.client_addr(peer, hops), client_key(ip));
-        let direct = Some("9.9.9.9".parse().unwrap());
-        assert_eq!(cfg.client_ip(direct, hops), direct);
-        assert_eq!(cfg.client_ip(None, hops), None);
-        assert_eq!(cfg.client_addr(None, hops), "unknown");
+    fn a_mapped_ipv4_range_is_that_ipv4_range() {
+        let r = Cidr::parse("::ffff:10.0.0.0/104").unwrap();
+        assert_eq!(r, Cidr::parse("10.0.0.0/8").unwrap());
+        let one = Cidr::parse("::ffff:10.0.0.5").unwrap();
+        assert_eq!(one, Cidr::parse("10.0.0.5").unwrap());
     }
 }

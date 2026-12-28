@@ -150,6 +150,10 @@ level); downgrading means restoring a backup taken before the upgrade. With
 `serve --no-migrate` the server refuses to start when migrations are pending,
 for deployments that want to run `migrate` as a separate step.
 
+**nginx configured from an earlier version of this page:** add the
+`proxy_set_header X-Forwarded-For` line of the
+[sample](#reverse-proxy-and-tls) and reload nginx. Without it, a server that
+trusts that nginx believes the address a client writes.
 
 ## Deleting a workspace
 
@@ -201,6 +205,8 @@ and set `server.public_url` to the address clients use. Requirements:
 - **Request bodies.** Allow uploads up to your file limit (`limits` in
   discovery) and do not buffer them to disk if you can avoid it.
 - **Do not cache** `/v1/` responses. Pass `X-Request-Id` through unchanged.
+- **Client address.** Set or append `X-Forwarded-For`, and list the proxy in
+  `server.trusted_proxies`: see [below](#client-address).
 
 Caddy:
 
@@ -219,6 +225,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -226,6 +233,43 @@ location /parla/ {
 
 A load balancer that drains a process works with the server's close code
 `4010`: sockets closed with it reconnect and resume by `seq`.
+
+### Client address
+
+Sign-in throttling, rate limits by address and the action records use the
+client's address. Without `server.trusted_proxies` that is the peer of the
+connection and `X-Forwarded-For` is ignored. With it:
+
+- The proxy must set `X-Forwarded-For` or append the address it sees to it.
+  One that passes the header on as it came lets a client write its own address.
+  Caddy sets it without configuration. nginx does so only with the
+  `proxy_set_header X-Forwarded-For` line above.
+- The header is read from its last line and last address to the left. The first
+  address that is no trusted proxy is the client.
+- When there is none, or something that is not a plain IP address stands there
+  (a port or brackets are not accepted), the client is unknown. Its records have
+  no address, and the unknown clients of one proxy are throttled together.
+- List only the proxies themselves, not a network that clients are in: a client
+  in a trusted range can write its own address, and is otherwise unknown.
+- An IPv4 proxy needs an IPv4 range, also when the server listens on `[::]`.
+
+To check it, send a header of your own through the proxy, then read the newest
+record in the database:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+It must be the address you called from. `192.0.2.1` means that the proxy passes
+the client's header on, the proxy's own address that `server.trusted_proxies`
+does not name it, and no address that the proxy sends no usable header.
 
 ## Shutdown
 
@@ -269,7 +313,10 @@ non-zero when something is wrong.
 `blobs.backend = s3` keeps file contents in any S3-compatible object store
 (`blobs.s3_*`); encryption at rest applies on top, with the same keys. Run
 `parla-server doctor` to check that the bucket answers and the credentials are
-accepted.
+accepted. A request fails when the store sends no answer for 60 seconds, or when
+it stops for 60 seconds in the middle of a file. There is no limit on a whole
+file, so a large one on a slow link still arrives. A download that fails this way
+ends early, and an import or export stops with an error.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
@@ -325,6 +372,27 @@ An export reads, and an import writes, in one transaction, and copies files
 between its statements. Those two transactions have no idle-in-transaction
 limit, and their connection is closed afterwards; the statement, answer and TCP
 limits still apply to each call.
+
+What bounds an import that is stuck, since it holds the write lock:
+
+- **The object store stops answering**: the 60-second limits above. The import
+  fails and is rolled back, so no part of it stays in the database. Files it had
+  already copied may stay in the store, unused; running the import again uses them.
+- **The database stops answering**: the statement, answer and TCP limits.
+- **The disk stops answering**: nothing in Parla. If the files directory or the
+  archive is on a network mount that hangs, the import waits until the mount
+  answers again or its process ends.
+- **The import's process dies**: the system closes its connection, and PostgreSQL
+  rolls back and frees the write lock when it notices, normally at once.
+- **The import's host dies or loses its network**: PostgreSQL probes the
+  connection of an import or export after 30 seconds without traffic, every 10
+  seconds, and rolls back after 3 probes without an answer: about a minute. If an
+  answer was on its way when the host died, the system's own retry limit applies
+  instead, often around 15 minutes. Values you set for `tcp_keepalives_idle`,
+  `tcp_keepalives_interval` or `tcp_keepalives_count` on the server, role or
+  database are kept. Behind a connection pooler the probes only reach the pooler,
+  so set its own client keepalive. To free the lock sooner, end the session with
+  `pg_terminate_backend`.
 
 Every other statement fits well within two minutes: retention and workspace
 deletion remove rows in batches and search indexes are maintained as rows are
@@ -1307,7 +1375,10 @@ message content and are not an audit log. Apps can act for a member with a
 `GET`/`DELETE /v1/workspaces/{w}/app-grants`, and turns them off or limits them
 to approved apps with the workspace setting `app_user_tokens` (`members`,
 `approved`, `off`). Deleting an app, deactivating a member or removing them
-from the workspace ends their grants at once.
+from the workspace ends their grants at once. Approving a waiting app request of
+somebody who was deactivated or removed installs nothing: the request is closed
+as `denied`, and its `note` says why. A request still waiting when the person
+comes back can be approved as usual.
 
 ## Lists, workflow waits and the image proxy
 
@@ -1719,7 +1790,9 @@ They hold the network address, which is personal data, as
   more), or `server_error`. An app's code ends when the person who approved it
   is deactivated or leaves the workspace, and stays ended when they come back:
   the app gets the answer for an invalid code, the record says `account_refused`
-  with their account, and no bot, grant or token is made.
+  with their account, and no bot, grant or token is made. The approval on the
+  consent page and the sign-in of a device check the account in the write that
+  stores them: one that meets a deactivation leaves no code, device or token.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1743,7 +1816,8 @@ They hold the network address, which is personal data, as
 These records hold personal data: the network address a person signed in from.
 
 - What: `source_ip` is the full address, by the same `trusted_proxies` rule the
-  throttle uses. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  throttle uses, or empty when the [client's address](#client-address) is not
+  known. `sign_in.throttled` holds the /64 network of an IPv6 address.
   `token.expired`, and a `token.revoked` that ended all of a person's access,
   hold none.
 - Who can read them: whoever can read the database or its backups, and the
@@ -1752,3 +1826,23 @@ These records hold personal data: the network address a person signed in from.
 - How long: `actions.retention_days` (default 90), then the hourly housekeeping
   deletes them. Backups keep theirs as long as you keep the backup.
 - To store no address, set `actions.source_address = false`.
+
+## Speed test
+
+`mise run server:perf` measures the budgets of the server spec, section 12: it
+builds `parla-server` with the `perf` profile, runs `apps/server/tests/perf.rs`
+against it and writes `apps/server/target/perf-summary.md`, one row per
+measurement. Every row is printed, then the run fails if any is over budget.
+It needs no other service.
+
+The workflow `Server performance` (`.github/workflows/server-perf.yml`) runs it
+on a Linux runner every Monday on `main`, and by hand on any branch that has the
+file:
+
+```sh
+gh workflow run server-perf.yml --ref <branch>
+```
+
+The report is the run's `server-perf` artifact. A hosted runner is slower and
+noisier than a quiet machine: confirm a row near its budget on one before
+acting on it.

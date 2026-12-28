@@ -4,7 +4,8 @@ description: Connect Parla to a model on your computer (Ollama, LM Studio, OpenA
 ---
 
 Parla's AI features (catch-up, summaries and Ask) use a language model of your
-choice. They are off until you turn them on. The model can run on your own
+choice. They are off until you turn them on, and then off in each workspace
+until you [opt it in](#opt-in-each-workspace). The model can run on your own
 computer, with Ollama, LM Studio or any server that speaks the OpenAI-compatible
 API, or, once you opt in, in the cloud of Anthropic, OpenAI or Google. Parla has no AI service of its
 own and sends nothing to one.
@@ -19,6 +20,7 @@ own and sends nothing to one.
 3. Open **Settings > AI**, turn on **Use AI features** and choose **Ollama**.
 4. Choose the **Chat model** and the **Embeddings model** from the lists, then
    press **Test connection**.
+5. Under **Workspaces**, opt in the ones AI may read.
 
 ## Set up LM Studio
 
@@ -77,6 +79,44 @@ provider's address, never to another provider, a local server or a redirect;
 Google's key is never put in the URL. Anthropic has no embeddings API, so the
 **Embeddings model** row is hidden while Anthropic is chosen.
 
+## Opt in each workspace
+
+Turning on **Use AI features** does not let AI read anything yet. Under
+**Settings > AI > Workspaces**, turn on each workspace AI may read. Every
+workspace starts off, including one you add later and, after an update,
+the ones you were already using: opt them in again.
+
+A workspace that is not opted in is left out of catch-up, Ask and semantic
+search: none of its messages is sent to a model or indexed. When you catch up
+on it, Parla says **AI is off for this workspace**, with **AI settings**.
+
+Turning AI off, opting a workspace out, turning on the DM switch below or
+changing the provider or endpoint also reaches work already running: nothing
+more is sent for it under the old settings, and a question in Ask stops.
+
+Opting a workspace out keeps the search index already stored for it on this
+computer until you remove it with **Remove index**. Removing the workspace also
+opts it out, so it starts off if you add it again.
+
+## Never send DMs to remote providers
+
+**Never send DMs to remote providers**, under **Privacy**, is on by default.
+While it is on and the model is not on this computer, no direct or group
+message is sent to it:
+
+- catch-up leaves direct and group messages out of the summaries (the cards are
+  still there to open or mark read);
+- Ask's tools do not read them, and `semantic_search` does not return them;
+- semantic search does not index them.
+
+"On this computer" means an endpoint on `localhost`, `127.0.0.1` or `::1`;
+any other address, cloud providers included, is remote. With a local model the
+switch changes nothing.
+
+Direct and group messages indexed earlier stay on this computer: they are not
+searched or sent. To delete them, press **Remove index** for the workspace and
+then **Resume** to index it again without them.
+
 ## The AI page
 
 - **Use AI features** is the master switch. While it is off, Parla does not
@@ -107,7 +147,8 @@ When something is wrong, the page says what and how to fix it:
 
 ## Catch up on a workspace
 
-Catch-up summarises what you missed in the workspace you are looking at. Open
+Catch-up summarises what you missed in the workspace you are looking at, once
+it is [opted in](#opt-in-each-workspace). Open
 it with **Go > Catch up on this workspace**, the command palette or
 `cmd-shift-y` (`ctrl-shift-y` on Linux and Windows); the same shortcut closes it.
 
@@ -138,7 +179,8 @@ or mark read.
 ## Catch up on all workspaces
 
 **Go > Catch up on all workspaces** (or the command palette) opens a catch-up of
-every workspace at once; asking again closes it.
+every workspace at once; asking again closes it. Only opted-in workspaces are
+summarised; the others still show their cards, without bullets.
 
 - **Today**, **24h** and **Week** pick which unread messages are read: those
   sent since midnight, in the last 24 hours (the default) or in the last 7 days.
@@ -171,11 +213,11 @@ same box.
 To answer, the model looks things up with Parla's own read tools, the same
 ones the MCP server offers: `search_messages`, `read_channel`,
 `read_thread`, `list_channels`, `get_unreads` and the people tools. They read
-every signed-in workspace, direct messages included, from the local copy first.
-Ask is not limited by the External AI integrations
-settings: it reads everything you can read in
-Parla, including your direct messages, and sends what the tools return to the
-model on the AI page.
+every [opted-in](#opt-in-each-workspace) workspace, direct messages included,
+from the local copy first. Ask is not limited by the External AI integrations
+settings: it reads what you can read in those workspaces, including your direct
+messages unless [they stay off remote models](#never-send-dms-to-remote-providers),
+and sends what the tools return to the model on the AI page.
 
 - **Tool call trace**: above the answer, **Used 3 tools · 1.8 s** lists each
   call with its arguments and the size of what came back. Click it to fold it.
@@ -213,8 +255,8 @@ instead.
 **Semantic search** lets Ask find messages by meaning, not only by their
 words: a question about "the release going wrong" finds "the deploy failed and
 we rolled back". It is off by default. Turn it on under **Settings › AI ›
-Semantic search**; the switch works once AI is on and an **Embeddings model**
-is chosen (Anthropic has no embeddings API, so it cannot be used there).
+Semantic search**; the switch works once AI is on, a workspace is opted in and
+an **Embeddings model** is chosen (Anthropic has no embeddings API, so it cannot be used there).
 
 - **What is stored**: for each workspace, one embedding (a list of numbers made
   by the embeddings model) per message, for the newest 20,000 messages with
@@ -224,6 +266,9 @@ is chosen (Anthropic has no embeddings API, so it cannot be used there).
   `nomic-embed-text` that is about 60 MB per full workspace; a 1,536-number
   model takes about twice as much. The table on the AI page shows each
   workspace's size.
+- **What is left out**: workspaces that are not opted in, and, with a remote
+  model, direct and group messages while **Never send DMs to remote providers**
+  is on (the indexed count then stays below the total).
 - **How it is built**: only while the switch is on and Parla is running. Parla
   embeds the newest messages first, 32 at a time, one request at a time, then
   each new message as it arrives. Changing the embeddings model rebuilds the
@@ -240,18 +285,24 @@ is chosen (Anthropic has no embeddings API, so it cannot be used there).
   that is paused or failed is left out of the search; the others still work.
 - **Removing it**: **Remove index** per workspace, **Remove workspace** (its
   store goes, index included) or **Delete all data** (every index goes, and
-  semantic search is turned off). Turning the switch off stops indexing and
-  keeps the index until you remove it.
+  semantic search is turned off). Turning the switch off, or opting a
+  workspace out, stops indexing and keeps the index on this computer until you
+  remove it; an opted-out workspace stays in the table, with **Remove index**,
+  while it has one. It works while Parla has the workspace's database closed
+  to save memory; if the removal fails, the row stays and says so.
 
 With a cloud provider (OpenAI or Google), building the index sends the text of
-**every indexed message**, up to 20,000 per workspace, to that company, not
+**every indexed message** (direct and group messages only if you turn
+**Never send DMs to remote providers** off), up to 20,000 per workspace, to
+that company, not
 only the messages you ask about. The page says so under the switch, and it
 needs the provider's consent like everything else.
 
 ## Privacy
 
 AI is off by default. When you turn it on, Parla sends text only to the
-provider on the AI page, and only when you use an AI feature. A server on
+provider on the AI page, only from opted-in workspaces, and only when you use
+an AI feature. A server on
 `localhost`, `127.0.0.1` or `::1` keeps everything on your computer. If you type
 an endpoint on another machine, the page warns you that text sent to AI
 features leaves your computer. Requests never follow a redirect and never go
@@ -263,8 +314,9 @@ where and when:
 - **What**: for catch-up, the unread messages it reads (their text, author
   names and conversation names, within the limits above); for Ask, your
   question, earlier questions and answers of the same conversation, and what
-  Parla's read tools return (messages, conversation and people names, direct
-  messages included); with semantic search on, the text of every indexed
+  Parla's read tools return (messages, conversation and people names); direct
+  and group messages only if you turn **Never send DMs to remote providers**
+  off; with semantic search on, the text of every indexed
   message and of each `semantic_search` query; and the API key.
 - **Where**: only to the chosen provider's address in the table above
   (`api.anthropic.com`, `api.openai.com` or
@@ -291,5 +343,7 @@ The settings are saved in `settings.json` under `ai`:
 | `ai.embeddings_model` | The model for semantic search, or `null`                                               |
 | `ai.semantic_search`  | Keep a local index for semantic search in Ask, `false` by default                      |
 | `ai.cloud_consent`    | The cloud providers you agreed to, such as `["anthropic", "google"]`                   |
+| `ai.opted_in`         | The workspaces AI may read, as `"<provider>/<id>"`; empty by default                   |
+| `ai.never_send_dms`   | Keep direct and group messages away from remote models, `true` by default              |
 
 The API key is not a setting: it is never written to `settings.json`.

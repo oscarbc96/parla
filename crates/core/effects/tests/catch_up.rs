@@ -58,10 +58,17 @@ fn a_job_that_did_not_answer_is_a_failure() {
         messages: Vec::new(),
         gap: None,
     };
-    assert!(matches!(settled(&job, Some(Ok(done))), Input::CaughtUp(_)));
+    assert!(matches!(
+        settled(&job, Some(Ok(done.clone())), true),
+        Input::CaughtUp(_)
+    ));
+    assert!(matches!(
+        settled(&job, Some(Ok(done)), false),
+        Input::OutdatedCaughtUp(_)
+    ));
     for out in [None, Some(Err(ProviderError::Network("down".into())))] {
         assert!(matches!(
-            settled(&job, out),
+            settled(&job, out, true),
             Input::CatchUpFailed { after, .. } if after == ts("1.000000")
         ));
     }

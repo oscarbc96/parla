@@ -32,7 +32,10 @@ impl Os {
     /// the large macOS groups.
     pub fn scale_for(self, scenario: &str) -> f32 {
         let group = scenario.split('_').next().unwrap_or(scenario);
-        if self == Os::Macos && MACOS_1X_GROUPS.contains(&group) {
+        if self == Os::Macos
+            && MACOS_1X_GROUPS.contains(&group)
+            && !MACOS_2X_SCENARIOS.contains(&scenario)
+        {
             1.0
         } else {
             self.usual_scale()
@@ -43,7 +46,14 @@ impl Os {
 /// Scenario name groups rendered at 1x on macOS: at 2x the macOS set was over
 /// the 64 MB limit on a platform's baselines. Linux and Windows render every
 /// scenario at 1x.
-const MACOS_1X_GROUPS: [&str; 4] = ["channel", "composer", "plugin", "settings"];
+const MACOS_1X_GROUPS: [&str; 10] = [
+    "channel", "composer", "plugin", "profile", "rail", "search", "settings", "sidebar", "sign",
+    "timeline",
+];
+
+/// Scenarios of those groups that stay at 2x: the site shots are made from
+/// them (`scripts/site-shots.config.json`).
+const MACOS_2X_SCENARIOS: [&str; 1] = ["search_results"];
 
 /// Light or dark theme, chosen explicitly (the system appearance is ignored).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +92,12 @@ mod tests {
             "plugin_denied_toast",
             "channel_en_xa",
             "composer",
+            "timeline_rich",
+            "search_date_menu",
+            "sidebar_busy",
+            "profile_panel",
+            "sign_in_long_en_xa",
+            "rail_multi",
         ] {
             assert_eq!(Os::Macos.scale_for(name), 1.0, "{name}");
         }

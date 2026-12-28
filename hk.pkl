@@ -55,6 +55,7 @@ local steps_all = new Mapping<String, Step> {
   // needs `mise run site:shots`. No builtin does this.
   ["site_shots"] {
     glob = List("site/public/shots/**", "crates/desktop/ui_testing/baselines/**", "scripts/site-shots*")
+    allow_binary = true
     check = "mise run site:check-shots"
   }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
@@ -84,9 +85,11 @@ local steps_all = new Mapping<String, Step> {
     glob = List("renovate.json")
     check = "mise run lint:renovate"
   }
-  // Golden images stay small and are real PNG files.
+  // Golden images stay small and are real PNG files. hk skips binary files
+  // unless a step allows them, so a PNG-only change would not run it.
   ["visual_baselines"] {
     glob = "crates/desktop/ui_testing/baselines/**"
+    allow_binary = true
     check = """
       bad=0
       for f in $(find crates/desktop/ui_testing/baselines -type f ! -name .gitkeep); do
