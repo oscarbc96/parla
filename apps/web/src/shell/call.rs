@@ -263,6 +263,7 @@ impl Shell {
 pub(super) struct AttendeePane {
     panel: Entity<AttendeePanel>,
     _sub: Subscription,
+    _lost: Subscription,
 }
 
 impl Shell {
@@ -293,8 +294,7 @@ impl Shell {
             (Some(m), Some(a)) => a.panel.update(cx, |p, cx| p.set_model(m, cx)),
             (Some(m), None) => self.open_attendee_panel(m, window, cx),
             (None, Some(_)) => {
-                self.drop_attendees(cx);
-                self.focus_pane(window, cx);
+                self.close_attendee_panel(window, cx);
             }
             (None, None) => {}
         }
@@ -335,7 +335,20 @@ impl Shell {
         );
         let focus = panel.read(cx).focus_handle(cx);
         self.side = Some(panel.clone().into());
-        self.attendees = Some(AttendeePane { panel, _sub: sub });
+        // An action or a reread may remove the focused button: the panel takes
+        // the keyboard, so its keys and the shell's go on working.
+        let lost = cx.on_focus_lost(window, |this, window, cx| {
+            let Some(a) = &this.attendees else { return };
+            let panel = a.panel.focus_handle(cx);
+            if window.focus_lost_restore_target(cx).as_ref() == Some(&panel) {
+                window.focus(&panel, cx);
+            }
+        });
+        self.attendees = Some(AttendeePane {
+            panel,
+            _sub: sub,
+            _lost: lost,
+        });
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -352,15 +365,22 @@ impl Shell {
         true
     }
 
+    /// Closes the list. The keyboard moves only if the list had it, and never
+    /// from under a dialog.
     pub(super) fn close_attendee_panel(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let had = self
+            .attendee_panel()
+            .is_some_and(|p| p.focus_handle(cx).contains_focused(window, cx));
         if !self.drop_attendees(cx) {
             return false;
         }
-        self.focus_pane(window, cx);
+        if had && self.overlay.is_none() && self.settings.is_none() {
+            self.focus_pane(window, cx);
+        }
         true
     }
 }

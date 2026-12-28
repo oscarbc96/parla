@@ -319,9 +319,8 @@ impl WebSession {
             .and_then(|h| h.webinar.as_ref())
             .map(|w| w.hosts.clone())
             .unwrap_or_default();
-        let stage = live
-            .map(|h| h.participants.clone())
-            .unwrap_or_default()
+        let on_stage = live.map(|h| h.participants.clone()).unwrap_or_default();
+        let stage = on_stage
             .iter()
             .map(|u| {
                 let name = self
@@ -345,6 +344,8 @@ impl WebSession {
             .webinar
             .attendees
             .iter()
+            // A promotion shows on stage before the audience is read again.
+            .filter(|a| !on_stage.iter().any(|u| *u.0 == *a.user))
             .map(|a| components::WebinarPerson {
                 user: a.user.clone().into(),
                 name: a.display_name.clone().into(),
