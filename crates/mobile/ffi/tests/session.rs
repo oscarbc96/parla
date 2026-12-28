@@ -750,46 +750,57 @@ fn an_unwritable_state_dir_keeps_the_record_in_memory() {
 fn a_preferred_workspace_wins_over_the_last_ready_after_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let f = fixture_in(None, Some(dir.path()));
-    let (_a, _) = ready(&f, "fake/acme");
-    f.ws.prefer("fake/globex".into());
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
     drop(f);
     // The process died before the new workspace was current.
     let again = fixture_in(None, Some(dir.path()));
-    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/globex"));
+    assert_eq!(again.ws.launch_key().as_deref(), Some("fake/acme"));
     let kept = std::fs::read_to_string(dir.path().join("preferred_workspace")).unwrap();
-    assert_eq!(kept, "fake/globex");
+    assert_eq!(kept, "fake/acme");
 }
 
 #[test]
 fn a_preferred_workspace_is_kept_until_it_is_ready() {
     let dir = tempfile::tempdir().unwrap();
     let f = fixture_in(None, Some(dir.path()));
-    let (_a, _) = ready(&f, "fake/acme");
-    f.ws.prefer("fake/globex".into());
-    f.globex
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.acme
         .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
-    let (_g, rec) = open(&f, "fake/globex");
+    let (_g, rec) = open(&f, "fake/acme");
     rec.wait(is_failed);
-    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
-    let (_g2, _) = ready(&f, "fake/globex");
-    assert!(!dir.path().join("preferred_workspace").exists());
-    let (_a2, _) = ready(&f, "fake/acme");
     assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    let (_g2, _) = ready(&f, "fake/acme");
+    assert!(!dir.path().join("preferred_workspace").exists());
+    let (_a2, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
 }
 
 #[test]
 fn a_preferred_workspace_that_is_signed_out_is_dropped() {
     let dir = tempfile::tempdir().unwrap();
     let f = fixture_in(None, Some(dir.path()));
-    let (_a, _) = ready(&f, "fake/acme");
-    f.ws.prefer("fake/globex".into());
+    let (_a, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
     assert!(dir.path().join("preferred_workspace").exists());
-    f.globex
+    f.acme
         .fail_next(Op::Bootstrap, ProviderError::SessionExpired);
-    let (_g, rec) = open(&f, "fake/globex");
+    let (_g, rec) = open(&f, "fake/acme");
     rec.wait(is_failed);
     assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn a_preferred_workspace_without_a_credential_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    // The fixture's globex has no credential: it is signed out.
+    f.ws.prefer("fake/globex".into());
+    assert!(dir.path().join("preferred_workspace").exists());
     assert_eq!(f.ws.launch_key().as_deref(), Some("fake/acme"));
+    assert!(!dir.path().join("preferred_workspace").exists());
 }
 
 #[test]
