@@ -73,6 +73,11 @@ means restoring a backup taken before the upgrade. For deployments that run
 migrations as a separate step, `parla-server migrate` applies them and
 `serve --no-migrate` refuses to start while any are pending.
 
+If you set up nginx from an earlier version of the
+[Deployment](/docs/server/deployment/) page, add its
+`proxy_set_header X-Forwarded-For` line and reload nginx. Without it, a server
+that trusts that nginx believes the address a client writes.
+
 ## Doctor
 
 `parla-server doctor` checks the configuration, the data directory and its

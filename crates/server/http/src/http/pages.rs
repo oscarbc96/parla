@@ -22,6 +22,7 @@ use super::pages_ui::{self as ui, AccountValues, Ctx, SetupValues};
 use crate::auth::oauth::{challenge_wellformed, grant_scope, redirect_allowed, with_query};
 use crate::auth::password;
 use crate::auth::tokens::{ct_eq_str, random_digits, random_token, sha256_hex};
+use crate::client::ClientAddress;
 use crate::state::AppState;
 use crate::store::{
     NewCode, NewUser, NewWebSession, StoreError, WebSession, first_factor_passed,
@@ -48,7 +49,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 // ---------------------------------------------------------------- plumbing
 
-/// The client's address (as for throttling), without taking a password slot.
+/// The client's throttle key, without taking a password slot.
 pub struct ClientAddr(pub String);
 
 impl axum::extract::FromRequestParts<Arc<AppState>> for ClientAddr {
@@ -57,15 +58,8 @@ impl axum::extract::FromRequestParts<Arc<AppState>> for ClientAddr {
         parts: &mut axum::http::request::Parts,
         st: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        let peer = parts
-            .extensions
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|c| c.0.ip());
-        let fwd = parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok());
-        Ok(Self(st.config.client_addr(peer, fwd)))
+        let client = ClientAddress::of(&st.config, &parts.extensions, &parts.headers);
+        Ok(Self(client.throttle_key()))
     }
 }
 

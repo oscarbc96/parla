@@ -6,14 +6,13 @@
 //! answer itself never changes and never waits for the record, which a task of
 //! its own writes.
 
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, BodyDataStream, Bytes};
-use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, RawPathParams, Request, State};
+use axum::extract::{FromRequestParts, MatchedPath, RawPathParams, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
@@ -23,6 +22,7 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::extract::Caller;
+use crate::client::ClientAddress;
 use crate::ops::log::Level;
 use crate::state::AppState;
 use crate::store::{
@@ -406,16 +406,7 @@ async fn layer(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Res
                 .collect()
         })
         .unwrap_or_default();
-    let source_ip = st.config.client_ip(
-        parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip()),
-        parts
-            .headers
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok()),
-    );
+    let source_ip = ClientAddress::of(&st.config, &parts.extensions, &parts.headers).known();
     let caller = Caller::default();
     parts.extensions.insert(caller.clone());
     let (body, tee) = if kind.has_body() {

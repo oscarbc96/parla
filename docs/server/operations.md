@@ -150,6 +150,10 @@ level); downgrading means restoring a backup taken before the upgrade. With
 `serve --no-migrate` the server refuses to start when migrations are pending,
 for deployments that want to run `migrate` as a separate step.
 
+**nginx configured from an earlier version of this page:** add the
+`proxy_set_header X-Forwarded-For` line of the
+[sample](#reverse-proxy-and-tls) and reload nginx. Without it, a server that
+trusts that nginx believes the address a client writes.
 
 ## Deleting a workspace
 
@@ -201,6 +205,8 @@ and set `server.public_url` to the address clients use. Requirements:
 - **Request bodies.** Allow uploads up to your file limit (`limits` in
   discovery) and do not buffer them to disk if you can avoid it.
 - **Do not cache** `/v1/` responses. Pass `X-Request-Id` through unchanged.
+- **Client address.** Set or append `X-Forwarded-For`, and list the proxy in
+  `server.trusted_proxies`: see [below](#client-address).
 
 Caddy:
 
@@ -219,6 +225,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -226,6 +233,43 @@ location /parla/ {
 
 A load balancer that drains a process works with the server's close code
 `4010`: sockets closed with it reconnect and resume by `seq`.
+
+### Client address
+
+Sign-in throttling, rate limits by address and the action records use the
+client's address. Without `server.trusted_proxies` that is the peer of the
+connection and `X-Forwarded-For` is ignored. With it:
+
+- The proxy must set `X-Forwarded-For` or append the address it sees to it.
+  One that passes the header on as it came lets a client write its own address.
+  Caddy sets it without configuration. nginx does so only with the
+  `proxy_set_header X-Forwarded-For` line above.
+- The header is read from its last line and last address to the left. The first
+  address that is no trusted proxy is the client.
+- When there is none, or something that is not a plain IP address stands there
+  (a port or brackets are not accepted), the client is unknown. Its records have
+  no address, and the unknown clients of one proxy are throttled together.
+- List only the proxies themselves, not a network that clients are in: a client
+  in a trusted range can write its own address, and is otherwise unknown.
+- An IPv4 proxy needs an IPv4 range, also when the server listens on `[::]`.
+
+To check it, send a header of your own through the proxy, then read the newest
+record in the database:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+It must be the address you called from. `192.0.2.1` means that the proxy passes
+the client's header on, the proxy's own address that `server.trusted_proxies`
+does not name it, and no address that the proxy sends no usable header.
 
 ## Shutdown
 
@@ -1703,7 +1747,8 @@ They hold the network address, which is personal data, as
 These records hold personal data: the network address a person signed in from.
 
 - What: `source_ip` is the full address, by the same `trusted_proxies` rule the
-  throttle uses. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  throttle uses, or empty when the [client's address](#client-address) is not
+  known. `sign_in.throttled` holds the /64 network of an IPv6 address.
   `token.expired`, and a `token.revoked` that ended all of a person's access,
   hold none.
 - Who can read them: whoever can read the database or its backups, and the
