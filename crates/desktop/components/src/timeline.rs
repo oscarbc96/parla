@@ -4445,7 +4445,10 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_action(cx.listener(Self::toggle_pin_action))
             .on_action(cx.listener(Self::toggle_saved_action))
             .on_action(cx.listener(Self::copy_link_action))
-            .on_action(cx.listener(Self::copy_selection))
+            // Only while there is text to copy: a redraw pays for each action.
+            .when(self.selection.is_active(), |d| {
+                d.on_action(cx.listener(Self::copy_selection))
+            })
             // Escape closes the message actions menu (a focused menu row
             // bubbles here); nothing else in the timeline takes it.
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
@@ -4474,7 +4477,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
                     .w_full()
                     .relative()
                     .child(list(self.list.clone(), cx.processor(Self::render_item)).size_full())
-                    .child(crate::text_selection::listener(&self.selection))
+                    .when(self.list.item_count() > 0, |d| {
+                        d.child(crate::text_selection::listener(&self.selection))
+                    })
                     .when_some(pending, |d, el| {
                         d.child(
                             div()

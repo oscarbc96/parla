@@ -936,7 +936,9 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
             .aria_label(t!(cx, "thread-title").into_owned())
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::close))
-            .on_action(cx.listener(Self::copy_selection))
+            .when(self.selection.is_active(), |d| {
+                d.on_action(cx.listener(Self::copy_selection))
+            })
             .flex()
             .flex_col()
             .size_full()
