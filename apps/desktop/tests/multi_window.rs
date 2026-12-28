@@ -220,80 +220,6 @@ async fn a_closed_window_stops_keeping_its_workspace_awake(cx: &mut TestAppConte
     wait_lean(cx, &w, "w2", true);
 }
 
-/// Diagnostics for what keeps a closed split window's root alive: one step
-/// apart each.
-fn close_after(cx: &mut TestAppContext, open: bool, split: bool, escape: bool, unsplit: bool) {
-    let e = env(cx, "{}");
-    let dir = tempfile::tempdir().unwrap();
-    let w = workspaces(cx, &e);
-    init(cx, &dir, &w);
-    let _one = main_window(cx, &e, None);
-    let two = main_window(cx, &e, Some(key("w2")));
-    if open {
-        let session = w
-            .read_with(cx, |w, _| w.session(&key("w2")))
-            .expect("the session is running");
-        session.update(cx, |s, cx| s.open(cid("D1"), cx));
-        settle(cx);
-    }
-    {
-        let vcx = &mut VisualTestContext::from_window(two.into(), cx);
-        vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
-        let mac = cfg!(target_os = "macos");
-        if split {
-            vcx.simulate_keystrokes(if mac { "cmd-d" } else { "ctrl-alt-d" });
-            vcx.run_until_parked();
-        }
-        if escape {
-            vcx.simulate_keystrokes("escape");
-            vcx.run_until_parked();
-        }
-        if unsplit {
-            vcx.simulate_keystrokes(if mac { "cmd-w" } else { "ctrl-w" });
-            vcx.run_until_parked();
-        }
-    }
-    let panes = two
-        .update(cx, |v, _, cx| v.split_focus_handles(cx).len())
-        .unwrap();
-    assert_eq!(panes, if split && !unsplit { 2 } else { 1 });
-    two.update(cx, |_, window, _| window.remove_window())
-        .unwrap();
-    settle(cx);
-    w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
-}
-
-#[gpui::test]
-async fn diag_close_after_activation(cx: &mut TestAppContext) {
-    close_after(cx, false, false, false, false);
-}
-
-#[gpui::test]
-async fn diag_close_after_opening(cx: &mut TestAppContext) {
-    close_after(cx, true, false, false, false);
-}
-
-#[gpui::test]
-async fn diag_close_after_a_split(cx: &mut TestAppContext) {
-    close_after(cx, false, true, false, false);
-}
-
-#[gpui::test]
-async fn diag_close_after_a_split_of_a_conversation(cx: &mut TestAppContext) {
-    close_after(cx, true, true, false, false);
-}
-
-#[gpui::test]
-async fn diag_close_after_a_split_and_escape(cx: &mut TestAppContext) {
-    close_after(cx, true, true, true, false);
-}
-
-#[gpui::test]
-async fn diag_close_after_closing_the_split(cx: &mut TestAppContext) {
-    close_after(cx, true, true, false, true);
-}
-
 #[gpui::test]
 async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
@@ -332,6 +258,11 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     two.update(cx, |_, window, _| window.remove_window())
         .unwrap();
     settle(cx);
+    // Another window comes forward, as on a desktop. The test platform holds
+    // the removed window, and so its root, while it is still the active one.
+    one.update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
     w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
     let session = w
         .read_with(cx, |w, _| w.session(&key("w2")))
@@ -344,8 +275,6 @@ async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
     w.update(cx, |w, cx| {
         w.activate_in(Some(one.window_id()), &key("w2"), cx)
     });
-    one.update(cx, |_, window, _| window.activate_window())
-        .unwrap();
     settle(cx);
     p.push_event(ProviderEvent::MessagePosted(msg("D1", "2.000000", "hello")));
     settle(cx);
