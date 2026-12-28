@@ -731,6 +731,11 @@ pub enum Effect {
         conversation: ConversationId,
         message: MessageId,
     },
+    /// A live post held before the first bootstrap, now that it can be
+    /// judged (the provider's mutes and do-not-disturb answered or failed): the
+    /// shell treats it like `MaybeNotify`, with the message here since no
+    /// window need hold it.
+    NotifyHeld(Box<Message>),
     /// Messages around `target` (a jump outside the held window).
     FetchAround {
         target: MessageId,
@@ -1311,7 +1316,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 // Forgotten, so the next change asks again.
                 Err((Load::Conversation(id), _)) => {
                     state.conversation_fetching.remove(id);
-                    state.conversation_pending.remove(id);
+                    // Before the first bootstrap, what waits is for it.
+                    if state.self_user.is_some() {
+                        state.conversation_pending.remove(id);
+                    }
                 }
                 _ => {}
             }
@@ -1322,6 +1330,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             ) {
                 dnd_logic::handle_loaded(state, &r, &mut fx);
             }
+            unread::held_answer(state, &r, &mut fx);
             crate::stars_logic::handle_loaded(state, &r, &mut fx);
             crate::members_logic::handle_loaded(state, &r, &mut fx);
             collections::handle_loaded(state, &r, &mut fx);
@@ -1524,6 +1533,7 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         Some(_) => Default::default(),
     };
     let mut listed = HashMap::new();
+    let mut held_posts = Vec::new();
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
@@ -1544,6 +1554,11 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         if !early.is_empty() {
             listed.insert(c.id.clone(), c.latest.clone());
         }
+        // A post or a close newer than this answer wins over it; the held row
+        // has the last of them.
+        if let Some(open) = early.get(&c.id).and_then(|p| p.is_open(c.latest.as_ref())) {
+            c.is_open = state.conversations.get(&c.id).map_or(open, |h| h.is_open);
+        }
         if let Some(held) = state.conversations.get(&c.id) {
             let marked_here = state.read_marks.contains_key(&c.id);
             unread::keep_read_state(held, c, marked_here);
@@ -1551,7 +1566,7 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
         state.conversations.insert(c.id.clone(), c.clone());
     }
     if !early.is_empty() {
-        unread::count_early_posts(state, early, &listed, fx);
+        held_posts = unread::count_early_posts(state, early, &listed, fx);
         // The stored rows say the same as the held ones.
         for c in &mut b.conversations {
             if let Some(held) = state.conversations.get(&c.id) {
@@ -1567,6 +1582,8 @@ fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effec
     fx.push(Effect::Persist(PersistOp::Members(b.members)));
     fx.push(Effect::Changed(Changed::Conversations));
     fx.push(Effect::Changed(Changed::Members));
+    // After the members: a notification names the author.
+    unread::judge_early_posts(state, held_posts, fx);
     // Reads the provider offers, when it supports them.
     if state.caps.dnd {
         fx.push(Effect::Load(Load::Dnd));
@@ -2113,6 +2130,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 outbox_logic::on_echo(state, cid, fx);
             }
             let reply = m.thread_root.is_some();
+            unread::delivered_again(state, &m.id);
+            // A plain reply is never counted here, but it may still notify.
+            if state.self_user.is_none() && reply && !m.broadcast {
+                unread::hold_post(state, &m);
+            }
             threads::deliver_reply(state, &m, false, settled, fx);
             // A plain reply stays in its thread; only a broadcast reaches
             // the channel (and its unread state).
@@ -2229,7 +2251,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         // A true snapshot, like `Loaded(NotifyPrefs)`: replaces the map, keeping
         // conversations with a write in flight.
         ProviderEvent::NotifyPrefsChanged(prefs) => {
-            dnd_logic::handle_loaded(state, &Ok(Loaded::NotifyPrefs(prefs)), fx)
+            let r = Ok(Loaded::NotifyPrefs(prefs));
+            dnd_logic::handle_loaded(state, &r, fx);
+            unread::held_answer(state, &r, fx);
         }
         ProviderEvent::NotifyKeywordsChanged(keywords) => {
             if state.provider_keywords != keywords {

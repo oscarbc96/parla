@@ -73,4 +73,4 @@ crates/desktop/settings_window/src/ai_page.rs alpha 4
 crates/desktop/settings_window/src/gif_page.rs alpha 2
 crates/desktop/settings_window/src/keymap_page.rs helper 1
 crates/desktop/settings_window/src/lib.rs alpha 1
-crates/desktop/themes/src/metrics.rs token 340
+crates/desktop/themes/src/metrics.rs token 43

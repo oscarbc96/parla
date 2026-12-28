@@ -643,7 +643,7 @@ impl Render for CallWindow {
                 .flex_none()
                 .min_w_0()
                 .h_full()
-                .when(wide, |d| d.w(metrics::LAYOUT_DETAIL_PANEL))
+                .when(wide, |d| d.w(metrics::layout_detail_panel()))
                 .when(!wide, |d| d.flex_1())
                 .bg(colors.panel_background)
                 .border_l_1()

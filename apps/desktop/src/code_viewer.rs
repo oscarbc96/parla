@@ -255,6 +255,8 @@ enum EditorError {
 const EDITOR_COPIES_MAX: usize = 8;
 
 pub struct CodeViewer {
+    /// Keeps the window buttons centred in the header.
+    lights: crate::titlebar::Lights,
     gallery: Gallery,
     window: gpui::AnyWindowHandle,
     load: Load,
@@ -377,6 +379,7 @@ impl CodeViewer {
             input,
             wrap: false,
             numbers: true,
+            lights: Default::default(),
             copy_key: SharedString::from(format!("code-viewer-copy-{}", cx.entity_id().as_u64())),
             scroll: UniformListScrollHandle::new(),
             list: ListState::new(
@@ -1374,6 +1377,7 @@ fn tool_button(
 
 impl Render for CodeViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.lights.follow(window);
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let this = cx.entity();
@@ -1399,7 +1403,7 @@ impl Render for CodeViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_TITLEBAR)
+                .h(m::layout_titlebar())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)

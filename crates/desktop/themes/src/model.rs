@@ -7,6 +7,7 @@ use gpui::{App, Global, Hsla, SharedString};
 
 use crate::depth::Depth;
 use crate::parla_tokens::ParlaTokens;
+use crate::sizes::Sizes;
 use crate::syntax::Syntax;
 use crate::typography::Typography;
 
@@ -169,6 +170,7 @@ pub struct Theme {
     tokens: ParlaTokens,
     parla: ParlaOverrides,
     typography: Typography,
+    sizes: Sizes,
     depth: Depth,
 }
 
@@ -190,6 +192,7 @@ impl Theme {
             tokens,
             parla,
             typography: Typography::default(),
+            sizes: Sizes::default(),
             depth: Depth::default(),
         }
     }
@@ -202,6 +205,16 @@ impl Theme {
     pub(crate) fn with_kind(mut self, kind: ThemeKind) -> Self {
         self.kind = kind;
         self
+    }
+
+    pub(crate) fn with_sizes(mut self, sizes: Sizes) -> Self {
+        self.sizes = sizes;
+        self
+    }
+
+    /// The layout sizes the theme sets.
+    pub fn sizes(&self) -> &Sizes {
+        &self.sizes
     }
 
     pub(crate) fn with_typography(mut self, typography: Typography) -> Self {

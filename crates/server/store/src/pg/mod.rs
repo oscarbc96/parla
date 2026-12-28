@@ -118,11 +118,24 @@ impl Lease<'_> {
     /// Lifts the idle-in-transaction limit, for a transaction that does other
     /// I/O between its statements. The connection is closed afterwards, so the
     /// setting never reaches another caller.
+    ///
+    /// The server then probes the TCP connection, unless its operator chose
+    /// other values: with no idle limit, that is how it learns that the host
+    /// of an import died and frees the write lock. The system's own default is
+    /// often two hours.
     pub(crate) fn lift_idle_limit(&mut self) -> Result<()> {
         self.discard = true;
         let (client, _) = self.parts();
         client
-            .batch_execute("SET idle_in_transaction_session_timeout = 0")
+            .batch_execute(
+                "SET idle_in_transaction_session_timeout = 0;
+                 SELECT set_config(v.name, v.setting, false)
+                 FROM (VALUES ('tcp_keepalives_idle', '30'),
+                              ('tcp_keepalives_interval', '10'),
+                              ('tcp_keepalives_count', '3')) AS v (name, setting)
+                 JOIN pg_settings s ON s.name = v.name
+                 WHERE s.source = 'default'",
+            )
             .map_err(pg)
     }
 

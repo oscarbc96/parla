@@ -204,7 +204,7 @@ fn a_call_queued_behind_the_slot_does_not_rebuild_a_plugin_blocked_meanwhile() {
         .entries
         .insert("giphy".to_owned(), settings::PluginEntry::default());
     let err = rt.block_on(async {
-        let mut call = Box::pin(m.check_draft(&settings, "giphy", "any", "hello"));
+        let mut call = std::pin::pin!(m.check_draft(&settings, "giphy", "any", "hello"));
         m.hold_slot_during("giphy", async {
             // Passes the first check (not blocked yet), then waits for the slot.
             let first = futures::poll!(call.as_mut());

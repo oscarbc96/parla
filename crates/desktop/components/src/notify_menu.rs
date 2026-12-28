@@ -804,7 +804,7 @@ fn item(
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
         .rounded(themes::metrics::RADIUS_SM)
@@ -883,7 +883,7 @@ pub(crate) fn radio_item(
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
         .rounded(themes::metrics::RADIUS_SM)
@@ -977,7 +977,7 @@ pub(crate) fn icon_item_tinted(
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
         .rounded(themes::metrics::RADIUS_SM)
@@ -1030,7 +1030,7 @@ fn switch_item(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
-        .min_h(themes::metrics::LAYOUT_ROW_COZY)
+        .min_h(themes::metrics::layout_row_cozy())
         .py(themes::metrics::SPACE_2)
         .rounded(themes::metrics::RADIUS_SM)
         .cursor_pointer()
@@ -1081,7 +1081,7 @@ fn sound_item(
         .gap(themes::metrics::SPACE_5)
         .px(themes::metrics::SPACE_4)
         .h(themes::metrics::text_rows(
-            themes::metrics::LAYOUT_ROW_COZY,
+            themes::metrics::layout_row_cozy(),
             &[themes::metrics::font_size_md()],
         ))
         .rounded(themes::metrics::RADIUS_SM)

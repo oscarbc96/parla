@@ -59,6 +59,14 @@ impl WebSession {
         }
     }
 
+    /// `Effect::NotifyHeld`: a post from before the first bootstrap.
+    pub(super) fn notify_held(&mut self, m: Message, cx: &mut Context<Self>) {
+        let (conversation, message) = (m.id.conversation.clone(), m.id.clone());
+        self.notify.live_post = Some(m);
+        self.maybe_notify(&conversation, &message, cx);
+        self.notify.live_post = None;
+    }
+
     /// After the reducer ran: forgets the live post.
     pub(super) fn sync_notify(&mut self) {
         self.notify.live_post = None;

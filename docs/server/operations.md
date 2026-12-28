@@ -150,6 +150,10 @@ level); downgrading means restoring a backup taken before the upgrade. With
 `serve --no-migrate` the server refuses to start when migrations are pending,
 for deployments that want to run `migrate` as a separate step.
 
+**nginx configured from an earlier version of this page:** add the
+`proxy_set_header X-Forwarded-For` line of the
+[sample](#reverse-proxy-and-tls) and reload nginx. Without it, a server that
+trusts that nginx believes the address a client writes.
 
 ## Deleting a workspace
 
@@ -201,6 +205,8 @@ and set `server.public_url` to the address clients use. Requirements:
 - **Request bodies.** Allow uploads up to your file limit (`limits` in
   discovery) and do not buffer them to disk if you can avoid it.
 - **Do not cache** `/v1/` responses. Pass `X-Request-Id` through unchanged.
+- **Client address.** Set or append `X-Forwarded-For`, and list the proxy in
+  `server.trusted_proxies`: see [below](#client-address).
 
 Caddy:
 
@@ -219,6 +225,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -226,6 +233,43 @@ location /parla/ {
 
 A load balancer that drains a process works with the server's close code
 `4010`: sockets closed with it reconnect and resume by `seq`.
+
+### Client address
+
+Sign-in throttling, rate limits by address and the action records use the
+client's address. Without `server.trusted_proxies` that is the peer of the
+connection and `X-Forwarded-For` is ignored. With it:
+
+- The proxy must set `X-Forwarded-For` or append the address it sees to it.
+  One that passes the header on as it came lets a client write its own address.
+  Caddy sets it without configuration. nginx does so only with the
+  `proxy_set_header X-Forwarded-For` line above.
+- The header is read from its last line and last address to the left. The first
+  address that is no trusted proxy is the client.
+- When there is none, or something that is not a plain IP address stands there
+  (a port or brackets are not accepted), the client is unknown. Its records have
+  no address, and the unknown clients of one proxy are throttled together.
+- List only the proxies themselves, not a network that clients are in: a client
+  in a trusted range can write its own address, and is otherwise unknown.
+- An IPv4 proxy needs an IPv4 range, also when the server listens on `[::]`.
+
+To check it, send a header of your own through the proxy, then read the newest
+record in the database:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+It must be the address you called from. `192.0.2.1` means that the proxy passes
+the client's header on, the proxy's own address that `server.trusted_proxies`
+does not name it, and no address that the proxy sends no usable header.
 
 ## Shutdown
 
@@ -269,7 +313,10 @@ non-zero when something is wrong.
 `blobs.backend = s3` keeps file contents in any S3-compatible object store
 (`blobs.s3_*`); encryption at rest applies on top, with the same keys. Run
 `parla-server doctor` to check that the bucket answers and the credentials are
-accepted.
+accepted. A request fails when the store sends no answer for 60 seconds, or when
+it stops for 60 seconds in the middle of a file. There is no limit on a whole
+file, so a large one on a slow link still arrives. A download that fails this way
+ends early, and an import or export stops with an error.
 
 `storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
 database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
@@ -325,6 +372,27 @@ An export reads, and an import writes, in one transaction, and copies files
 between its statements. Those two transactions have no idle-in-transaction
 limit, and their connection is closed afterwards; the statement, answer and TCP
 limits still apply to each call.
+
+What bounds an import that is stuck, since it holds the write lock:
+
+- **The object store stops answering**: the 60-second limits above. The import
+  fails and is rolled back, so no part of it stays in the database. Files it had
+  already copied may stay in the store, unused; running the import again uses them.
+- **The database stops answering**: the statement, answer and TCP limits.
+- **The disk stops answering**: nothing in Parla. If the files directory or the
+  archive is on a network mount that hangs, the import waits until the mount
+  answers again or its process ends.
+- **The import's process dies**: the system closes its connection, and PostgreSQL
+  rolls back and frees the write lock when it notices, normally at once.
+- **The import's host dies or loses its network**: PostgreSQL probes the
+  connection of an import or export after 30 seconds without traffic, every 10
+  seconds, and rolls back after 3 probes without an answer: about a minute. If an
+  answer was on its way when the host died, the system's own retry limit applies
+  instead, often around 15 minutes. Values you set for `tcp_keepalives_idle`,
+  `tcp_keepalives_interval` or `tcp_keepalives_count` on the server, role or
+  database are kept. Behind a connection pooler the probes only reach the pooler,
+  so set its own client keepalive. To free the lock sooner, end the session with
+  `pg_terminate_backend`.
 
 Every other statement fits well within two minutes: retention and workspace
 deletion remove rows in batches and search indexes are maintained as rows are
@@ -629,10 +697,28 @@ turning it on.
   leave them in it. A call with no one left ends. The deadline is one armed
   sleep to the earliest pending departure; with none pending there is no timer.
 - **Access.** Leaving a call or its conversation, deactivating an account, ending
-  a session or token, and ending the call close the media connections at once.
+  a session or token, and ending the call close the media connections at once
+  (but see the webinar attendee under "A database that does not answer").
   A restart of the server drops every connection; clients reconnect with a new
   join. A person who was in a call at the restart and never reconnects stays
   listed in it until they leave or the call ends.
+- **A database that does not answer.** A failed read after a change to a call
+  ends nothing: the media goes on and the call is read again, soon and then
+  every five seconds. A person or guest a host removes loses the media with
+  the change itself, before any read. 45 seconds after a change that no read
+  could follow, because reads fail or hang, the media connections of that call
+  are cut (close code `4023`), because someone who is no longer in it could
+  still be connected. This does not depend on the request that made the
+  change. Clients may join again; who does not has left after the usual twenty
+  seconds. After a failed read, an encrypted webinar takes no new key commit
+  until a read works (`503`), and a person whose role changed sends nothing
+  while the reads of their rights fail; after a few failed tries their
+  connection is cut. Two cases are not covered yet. A webinar attendee who is
+  not on the stage and loses the channel, also while the database works, can
+  keep receiving until the next change to the people on the stage; to cut them
+  at once, remove them from the webinar before the channel. And a person moved
+  off the stage while the database hangs, instead of failing, can keep sending
+  until it answers or the statement times out.
 - **Logs.** The ticket travels in the first message (or the address of a
   browser client); the media route's query string is never logged, and
   neither media nor tickets are written to any log.
@@ -1307,7 +1393,10 @@ message content and are not an audit log. Apps can act for a member with a
 `GET`/`DELETE /v1/workspaces/{w}/app-grants`, and turns them off or limits them
 to approved apps with the workspace setting `app_user_tokens` (`members`,
 `approved`, `off`). Deleting an app, deactivating a member or removing them
-from the workspace ends their grants at once.
+from the workspace ends their grants at once. Approving a waiting app request of
+somebody who was deactivated or removed installs nothing: the request is closed
+as `denied`, and its `note` says why. A request still waiting when the person
+comes back can be approved as usual.
 
 ## Lists, workflow waits and the image proxy
 
@@ -1407,6 +1496,8 @@ adds its own, under `ext.<name>.`.
 - The target id, actor id, workspace, device and each further identifier must
   be an id in the server's form (a prefix such as `u_` and 32 lower-case hex
   digits) or an enum word (lower-case letters joined by `_`, at most 32 bytes).
+  The only other form is the id of an app made by an earlier server: `ic_` and
+  16 letters, digits, `_` or `-`.
   Everything else is refused, including anything with a `.`, `-`, `:`, `/`,
   `@`, a space, an upper-case letter or other digits, so file names, IP and
   email addresses, URLs, tokens and sentences do not fit. Ids from a custom
@@ -1511,6 +1602,19 @@ administrative changes, the actor is the person, or the app when it was a bot.
 | `invite.resent`, `invite.revoked` | It is sent again with a new link, or withdrawn | `invite` | |
 | `invite.accepted` | A person joins with it | `invite` | |
 | `invite_request.approved`, `invite_request.denied` | A member's request to invite someone is decided | `invite_request` | `invite`, the one an approval made |
+| `app.created`, `app.deleted` | An app is registered or deleted | `app` | |
+| `app.scopes_narrowed`, `app.secret_rotated` | It loses scopes, or gets a new client secret | `app` | |
+| `app.approved`, `app.unapproved` | An admin lets members install it, or no longer | `app` | |
+| `app.installed`, `app.uninstalled` | It is installed or removed | `app` | `bot`, `installation` |
+| `app.access_granted`, `app.access_revoked` | It may act for a member, or no longer | `app` | `account`, `grant` |
+| `app_request.approved`, `app_request.denied` | A member's request for an app is decided | `app_request` | `app` |
+| `bot.created`, `bot.updated`, `bot.deleted` | A bot is made, its profile changes, or it is deleted | `bot` | |
+| `bot.scopes_narrowed`, `bot.taken_over` | Its tokens lose scopes, or an admin becomes its owner | `bot` | |
+| `token.created`, `token.revoked` | A token of a bot is made or revoked; a rotation gives both | `token` | `account`, the bot |
+| `webhook.created` | An incoming webhook is made | `webhook` | `conversation` |
+| `webhook.renamed`, `webhook.secret_rotated`, `webhook.revoked` | Its name or address changes, or it is revoked | `webhook` | |
+| `subscription.created`, `subscription.changed` | An event subscription is made, or its events, address or state change | `subscription` | `bot` |
+| `subscription.secret_rotated`, `subscription.deleted` | It gets a new signing secret, or is deleted | `subscription` | `bot` |
 | `workspace.setting_changed` | A workspace setting changes | `workspace` | `setting`, and `permission` when it is `permissions` |
 | `org.setting_changed` | An organisation setting changes | `org` | `setting` |
 | `encryption.key_rotated` | `admin rotate-key` ran | `org` | counts `rewrapped` (data keys) and `new_data_keys` |
@@ -1518,6 +1622,16 @@ administrative changes, the actor is the person, or the app when it was a bot.
 
 - The actor is the person who asked, or the app when it was a bot. A record of a
   deactivation has no workspace when it was done for the whole organisation.
+- The actor of `app.installed` is the person who allowed it. When an admin
+  approves a member's request, that is the admin, with the admin's device and
+  address; the installation itself belongs to the member who asked. When someone
+  installs the app through its consent page, it is that person, but the request
+  comes from the app's server as it redeems the code: the address is that
+  server's, and there is no device. A member who opens the consent page after the
+  approval gives a second `app.installed`, of this second kind.
+- `app.access_granted` works like that second kind too, and so do the
+  `token.revoked` and `app.access_revoked` of a code sent twice or of a token the
+  app gives back: they name the person, with the address of the app's server.
 - For a change made with `parla-server admin` the actor is the operator. Each
   change gives one record, stored with it. `list-users`, `test-mail` and a
   command that changes nothing give none, but each `rotate-key` gives one. An
@@ -1540,18 +1654,32 @@ administrative changes, the actor is the person, or the app when it was a bot.
   settings of the channel, also when they are refused.
 - The first workspace of a server has no `workspace.created`: `setup.completed`
   names it.
-- No record holds a name, an invite link, the email address of an invite or the
-  end date of a guest.
+- No record holds a name, a secret, the address of a webhook or a subscription,
+  an invite link, the email address of an invite or the end date of a guest.
+- A refused rotation of a bot token gives one record, `token.revoked`.
+- A bot token that reaches its end date stops working and leaves no record: only
+  one that somebody revokes gives `token.revoked`.
+- What ends with something else has no record of its own. `app.installed` stands
+  for the token an app gets, and for the older one it replaces. `bot.deleted`,
+  `app.uninstalled` and the record of a bot's owner who left, was removed or
+  was deactivated stand for the bot's tokens and subscriptions,
+  `app.deleted` for the app's installations and their bots,
+  `bot.scopes_narrowed` for a token left with no scope, `conversation.deleted`
+  for its webhooks and `workspace.deleted` for all that is in the workspace.
+- The server disables a subscription whose deliveries keep failing. That
+  `subscription.changed` has the actor `system` and no address.
 - A record has the caller's device or token id and their full source address,
   unless `actions.source_address` is off. A page opened without a token, such as
-  an invite link, gives no device; housekeeping gives neither. The address is
-  personal data: what is said of it [below](#sign-in-and-token-records) holds here
-  too.
+  an invite link, gives no device; housekeeping gives neither. Nor does any
+  record with the actor `system`, also when someone's request set it off, such as
+  what ends with a guest whose time is up. The address is personal data: what is
+  said of it [below](#sign-in-and-token-records) holds here too.
 - An id in another form than the server's (an import may keep one) never stops a
   change: the record has `unknown` in its place.
-- Not recorded yet: apps (creation, approval, installation, scopes, secrets,
-  requests for one and the access members grant them), bots and their tokens,
-  webhooks and event subscriptions; and imports.
+- An app made by an earlier server has a shorter id, `ic_` and 16 characters.
+  Records name it as it is.
+- Not recorded yet: imports; the commands, shortcuts and link domains of a bot;
+  the email addresses of a channel; and workflows.
 
 ### Retention runs
 
@@ -1587,8 +1715,9 @@ owner).
   to change one, and has the count `settings` when it asked for more. A request
   with more than 128 settings gives a record with neither.
 - Reads, failed sign-ins (`401`), invalid requests (`400`) and requests that
-  would have changed nothing give none. Closing your own account and accepting an
-  invite give none when they are refused.
+  would have changed nothing give none. For the scopes of a bot that is a request
+  to keep all that its tokens and its installation hold. Closing your own account
+  and accepting an invite give none when they are refused.
 - A refused request whose body never arrives in full, and a `403` because the
   caller must set up a second factor first, give none.
 - The record is written after the answer, in a transaction of its own, so it can
@@ -1654,9 +1783,9 @@ They hold the network address, which is personal data, as
 | `authorization_code.issued` | The person let a client or app in | `account` | `method`, `second_factor` |
 | `token_exchange.completed` | A code became a signed-in device | `device` | `method`, `second_factor` |
 | `token_exchange.failed` | The token endpoint refused | `account` | `method`, `reason`, `token` |
-| `token.created` | A personal access token was made | `token` | |
+| `token.created` | A personal access token was made, or one of a bot ([above](#administrative-changes)) | `token` | `account`, for a bot |
 | `token.revoked` | It was revoked, by its owner, an admin or the command line | `token` | `account` |
-| `token.expired` | It ran out | `token` | `account` |
+| `token.expired` | A personal access token ran out; one of a bot gives none | `token` | `account` |
 
 - `method` is `password`, `email_code`, `passkey`, the name of a sign-in method
   an extension adds, or `unknown`. In `token_exchange.failed` it is the grant
@@ -1679,7 +1808,9 @@ They hold the network address, which is personal data, as
   more), or `server_error`. An app's code ends when the person who approved it
   is deactivated or leaves the workspace, and stays ended when they come back:
   the app gets the answer for an invalid code, the record says `account_refused`
-  with their account, and no bot, grant or token is made.
+  with their account, and no bot, grant or token is made. The approval on the
+  consent page and the sign-in of a device check the account in the write that
+  stores them: one that meets a deactivation leaves no code, device or token.
 - A failure for an account that does not exist has the target `unknown`. What
   was typed is never recorded. The actor of a failure is the system, because
   nobody has proved who they are.
@@ -1703,7 +1834,8 @@ They hold the network address, which is personal data, as
 These records hold personal data: the network address a person signed in from.
 
 - What: `source_ip` is the full address, by the same `trusted_proxies` rule the
-  throttle uses. `sign_in.throttled` holds the /64 network of an IPv6 address.
+  throttle uses, or empty when the [client's address](#client-address) is not
+  known. `sign_in.throttled` holds the /64 network of an IPv6 address.
   `token.expired`, and a `token.revoked` that ended all of a person's access,
   hold none.
 - Who can read them: whoever can read the database or its backups, and the

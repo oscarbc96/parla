@@ -1,5 +1,6 @@
 package com.justparla.parla.home
 
+import com.justparla.parla.core.TapAction
 import com.justparla.parla.core.WorkspaceStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -127,6 +128,58 @@ class HomeCoordinatorTest {
         c.launch(preferred = "demo/9") { got = it }
         assertEquals(Launch.Home("demo/2"), got)
         assertEquals("demo/2", c.current?.key)
+    }
+
+    @Test
+    fun tryAgainAfterTheNewWorkspaceFailedToOpenOpensTheNewOne() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        port.failList = true
+        val c = coordinator()
+        var got: Launch? = null
+        c.launch(preferred = "demo/2") { got = it }
+        assertEquals(Launch.Failed, got)
+        // Try again names no workspace.
+        port.failList = false
+        c.launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
+    fun theNextStartOpensTheWorkspaceAddedBeforeTheProcessDied() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        coordinator().added("demo/2")
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/2"), got)
+    }
+
+    @Test
+    fun theNextStartOpensTheWorkspaceSwitchedToNotTheOneAdded() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        // demo/1 is the one that became ready last.
+        port.launch = "demo/1"
+        val c = coordinator()
+        c.added("demo/2")
+        c.launch {}
+        c.switchTo("demo/1")
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
+    }
+
+    @Test
+    fun followingALinkToAnotherWorkspaceDropsTheAddedOne() {
+        port.entries = listOf(entry("demo/1"), entry("demo/2"))
+        port.launch = "demo/1"
+        val c = coordinator()
+        c.added("demo/2")
+        c.launch {}
+        c.follow(entry("demo/1"), TapAction.None)
+        var got: Launch? = null
+        coordinator().launch { got = it }
+        assertEquals(Launch.Home("demo/1"), got)
     }
 
     @Test

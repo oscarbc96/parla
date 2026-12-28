@@ -189,7 +189,7 @@ impl Render for DragPreview {
         let tokens = parla_tokens(cx.theme());
         div()
             .h(themes::metrics::text_rows(
-                themes::metrics::LAYOUT_ROW_COMPACT,
+                themes::metrics::layout_row_compact(),
                 &[themes::metrics::font_size_md()],
             ))
             .px(themes::metrics::SPACE_5)

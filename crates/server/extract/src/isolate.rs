@@ -704,23 +704,6 @@ fn wait_retrying_interrupts(mut wait: impl FnMut() -> rustix::io::Result<()>) ->
     }
 }
 
-#[cfg(all(test, unix))]
-mod wait_tests {
-    use super::wait_retrying_interrupts;
-    use rustix::io::Errno;
-
-    #[test]
-    fn an_interrupted_wait_is_retried_and_another_error_stops_it() {
-        let mut calls = 0;
-        assert!(wait_retrying_interrupts(|| {
-            calls += 1;
-            if calls < 3 { Err(Errno::INTR) } else { Ok(()) }
-        }));
-        assert_eq!(calls, 3);
-        assert!(!wait_retrying_interrupts(|| Err(Errno::CHILD)));
-    }
-}
-
 impl Drop for GroupKill {
     fn drop(&mut self) {
         // Only reached with the group still live when the run was dropped
@@ -918,4 +901,21 @@ pub fn child_main(_args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(all(test, unix))]
+mod wait_tests {
+    use super::wait_retrying_interrupts;
+    use rustix::io::Errno;
+
+    #[test]
+    fn an_interrupted_wait_is_retried_and_another_error_stops_it() {
+        let mut calls = 0;
+        assert!(wait_retrying_interrupts(|| {
+            calls += 1;
+            if calls < 3 { Err(Errno::INTR) } else { Ok(()) }
+        }));
+        assert_eq!(calls, 3);
+        assert!(!wait_retrying_interrupts(|| Err(Errno::CHILD)));
+    }
 }

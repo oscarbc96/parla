@@ -64,6 +64,8 @@ fn open_link(url: &str, cx: &mut App) {
 
 /// The window's root: a titlebar strip over the list.
 pub struct ListViewer {
+    /// Keeps the window buttons centred in the header.
+    lights: crate::titlebar::Lights,
     view: Entity<ListView<WorkspaceSession>>,
     /// The "List" fallback, until the list is read.
     title: gpui::SharedString,
@@ -94,6 +96,7 @@ impl ListViewer {
         let on_view = cx.observe(&view, |_, _, cx| cx.notify());
         Self {
             view,
+            lights: Default::default(),
             title: window_title(cx),
             shown: gpui::SharedString::default(),
             focus: cx.focus_handle(),
@@ -117,6 +120,7 @@ impl ListViewer {
 
 impl Render for ListViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.lights.follow(window);
         let title = self
             .view
             .read(cx)
@@ -141,7 +145,7 @@ impl Render for ListViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_TITLEBAR)
+                .h(m::layout_titlebar())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)

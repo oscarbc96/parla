@@ -7154,7 +7154,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .justify_center()
                 .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
                 .h(themes::metrics::text_rows(
-                    themes::metrics::LAYOUT_ROW_COMPACT,
+                    themes::metrics::layout_row_compact(),
                     &[themes::metrics::font_size_sm()],
                 ))
                 .flex_none()
@@ -7856,7 +7856,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .when(staged_hint.is_none(), |d| {
                                         d.flex().flex_wrap().items_center().h(
                                             themes::metrics::text_rows(
-                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                themes::metrics::layout_row_compact(),
                                                 &[themes::metrics::font_size_xs()],
                                             ),
                                         )
@@ -7871,7 +7871,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .when(staged_hint.is_none(), |d| {
                                         d.child(div().w(themes::metrics::SPACE_1).h(
                                             themes::metrics::text_rows(
-                                                themes::metrics::LAYOUT_ROW_COMPACT,
+                                                themes::metrics::layout_row_compact(),
                                                 &[themes::metrics::font_size_xs()],
                                             ),
                                         ))
@@ -7922,7 +7922,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                 ))
                                                 .rounded(themes::metrics::SPACE_0)
                                                 .border_color(gpui::transparent_black())
-                                                .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                .min_h(themes::metrics::layout_row_compact())
                                                 .py_0()
                                                 .px(themes::metrics::SPACE_5)
                                                 .child(
@@ -7951,7 +7951,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                                 "composer-send-split".into()
                                                             })
                                                             .w_px()
-                                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                            .h(themes::metrics::layout_row_compact())
                                                             .bg(colors
                                                                 .text_on_accent
                                                                 .opacity(0.22)),
@@ -7979,7 +7979,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         ))
                                                         .rounded(themes::metrics::SPACE_0)
                                                         .border_color(gpui::transparent_black())
-                                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                                        .min_h(themes::metrics::layout_row_compact())
                                                         .py_0()
                                                         .px(themes::metrics::SPACE_3)
                                                         .child(
@@ -8147,7 +8147,7 @@ fn float_above_button(card: impl IntoElement) -> gpui::Deferred {
             // Above the button: the anchor is below it.
             .offset(gpui::point(
                 gpui::px(0.),
-                -themes::metrics::LAYOUT_ROW_COMPACT,
+                -themes::metrics::layout_row_compact(),
             ))
             .snap_to_window_with_margin(themes::metrics::SPACE_2)
             .child(card),
@@ -8232,11 +8232,11 @@ fn float_at(
 /// About how tall the link editor is, to choose above or below its target: the title, two
 /// labelled fields, a message line and the buttons, with the card's padding.
 fn link_editor_height() -> Pixels {
-    let field = metrics::LAYOUT_ROW_COMPACT + metrics::SPACE_2 + metrics::LAYOUT_INPUT_MIN;
+    let field = metrics::layout_row_compact() + metrics::SPACE_2 + metrics::LAYOUT_INPUT_MIN;
     metrics::SPACE_2 * 2.0
         + metrics::SPACE_6 * 2.0
         + metrics::SPACE_5 * 4.0
-        + metrics::LAYOUT_ROW_COMPACT * 3.0
+        + metrics::layout_row_compact() * 3.0
         + field * 2.0
 }
 
@@ -8297,8 +8297,8 @@ fn action_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .w(themes::metrics::LAYOUT_ROW_COMPACT)
-        .h(themes::metrics::LAYOUT_ROW_COMPACT)
+        .w(themes::metrics::layout_row_compact())
+        .h(themes::metrics::layout_row_compact())
         .rounded_sm()
         .cursor_pointer()
         .hover(move |d| d.bg(hover))

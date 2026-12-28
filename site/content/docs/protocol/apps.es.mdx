@@ -224,7 +224,10 @@ client_name, reason, scopes, state: "pending", created }`; `409` cuando
   esos ámbitos (el bot es propiedad de quien la pidió) y responde a la solicitud con
   `installation`; quien la pidió completa entonces la página de consentimiento de la app ([§9.13](/es/docs/protocol/apps/#installable-integrations)
   Consentimiento), que está abierta para él porque tiene la instalación, y
-  no puede ampliar los ámbitos. `POST /integrations/requests/{id}/deny` toma `{
+  no puede ampliar los ámbitos. Si quien la pidió está desactivado o ya no es
+  miembro, aprobar no instala nada: la respuesta es la solicitud con
+  `state: "denied"`, una `note` que dice por qué y sin `installation`.
+  `POST /integrations/requests/{id}/deny` toma `{
 note? }`. Decidir es cosa de los administradores (`403` en caso contrario, `409` cuando ya se
   decidió). Los administradores reciben `integration_request_added { id }` y quien la pidió y
   los administradores reciben `integration_request_decided { id, state }` (duradero, para esos

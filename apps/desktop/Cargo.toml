@@ -113,7 +113,7 @@ gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../../crates/core/store", features = ["test-support"] }
 store_sqlite = { path = "../../crates/core/store_sqlite", features = ["test-support"] }
 toml.workspace = true
-rmcp = { version = "=3.16.0", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["client", "transport-async-rw"] }
 parla = { path = ".", features = ["fixture"] }
 redact = { path = "../../crates/core/redact" }
 slack_api = { path = "../../crates/providers/slack/api" }
@@ -128,11 +128,11 @@ wasmparser = "0.254"
 # Builds a component for the plugin API's old package name (the incompatible
 # install tests); the host's tests use this exact version.
 wasm-encoder = "0.254"
-tray-icon = "0.28"
+tray-icon = "0.29"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # The menu-bar icon. Not on Linux: there it needs GTK 3 and a GTK main loop.
-tray-icon = { version = "0.28", default-features = false }
+tray-icon = { version = "0.29", default-features = false }
 png = "0.18"
 
 [target.'cfg(target_os = "windows")'.dependencies]

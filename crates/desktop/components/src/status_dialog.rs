@@ -476,7 +476,7 @@ impl StatusDialog {
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
                     .h(themes::metrics::text_rows(
-                        themes::metrics::LAYOUT_ROW_COMPACT,
+                        themes::metrics::layout_row_compact(),
                         &[themes::metrics::font_size_md()],
                     ))
                     .px(themes::metrics::SPACE_4)

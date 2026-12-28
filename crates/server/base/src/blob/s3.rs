@@ -19,8 +19,10 @@
 //! a range covers. The store never sees a key or plaintext.
 //!
 //! Requests are signed with signature version 4 over a plain HTTP/1.1
-//! connection (rustls for `https`), one connection per request, with a time
-//! limit on every request; no background tasks and no pools.
+//! connection (rustls for `https`), one connection per request; no
+//! background tasks and no pools. A request has a time limit up to the head of
+//! its answer, and the body after it may not stop for that long. There is no
+//! limit on the whole body, so a large file on a slow link still arrives.
 
 use std::io;
 use std::sync::{Arc, OnceLock};
@@ -68,7 +70,9 @@ pub struct S3Config {
     /// Connect here instead of resolving the host name (tests, split-horizon
     /// networks). The signed host name is unchanged.
     pub resolve_to: Option<std::net::SocketAddr>,
-    /// Time limit for the response head of one request.
+    /// Time limit for the response head of one request, and the longest its
+    /// body may then go without a byte. Only waiting for the store counts, not
+    /// the time a reader takes between two chunks.
     pub request_timeout: Duration,
 }
 
@@ -141,6 +145,34 @@ impl Drop for S3BlobStore {
 
 fn io_err(msg: impl Into<String>) -> BlobError {
     BlobError::Io(io::Error::other(msg.into()))
+}
+
+/// The store sent nothing for `limit`.
+fn stalled(limit: Duration) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!("the object store sent nothing for {} s", limit.as_secs()),
+    )
+}
+
+/// The next data of a response body, `None` at its end. An error when the
+/// store sends nothing for `limit`; drop the body then, which closes the
+/// connection.
+async fn next_data(body: &mut Incoming, limit: Duration) -> io::Result<Option<Bytes>> {
+    loop {
+        let frame = tokio::time::timeout(limit, body.frame())
+            .await
+            .map_err(|_| stalled(limit))?;
+        match frame {
+            None => return Ok(None),
+            Some(Err(e)) => return Err(io::Error::other(e.to_string())),
+            Some(Ok(f)) => match f.into_data() {
+                Ok(d) if !d.is_empty() => return Ok(Some(d)),
+                // Trailers, or an empty frame.
+                _ => continue,
+            },
+        }
+    }
 }
 
 fn unexpected(op: &str, status: StatusCode, body: &[u8]) -> BlobError {
@@ -349,7 +381,7 @@ impl Inner {
         let timeout = cfg.request_timeout;
         tokio::time::timeout(timeout, self.exchange(&host_name, req))
             .await
-            .map_err(|_| io_err("object store request timed out"))?
+            .map_err(|_| BlobError::Io(stalled(timeout)))?
     }
 
     async fn exchange(
@@ -389,14 +421,16 @@ impl Inner {
     }
 
     /// The whole (small) body of a response.
-    async fn collect(res: Response<Incoming>) -> Result<(StatusCode, Vec<u8>), BlobError> {
-        let (parts, body) = res.into_parts();
-        let bytes = http_body_util::Limited::new(body, 1 << 20)
-            .collect()
-            .await
-            .map_err(|e| io_err(e.to_string()))?
-            .to_bytes();
-        Ok((parts.status, bytes.to_vec()))
+    async fn collect(&self, res: Response<Incoming>) -> Result<(StatusCode, Vec<u8>), BlobError> {
+        let (parts, mut body) = res.into_parts();
+        let mut bytes = Vec::new();
+        while let Some(d) = next_data(&mut body, self.cfg.request_timeout).await? {
+            if bytes.len() + d.len() > 1 << 20 {
+                return Err(io_err("the answer of the object store is too long"));
+            }
+            bytes.extend_from_slice(&d);
+        }
+        Ok((parts.status, bytes))
     }
 
     fn sse(&self) -> Vec<(String, String)> {
@@ -428,7 +462,7 @@ impl Inner {
         let res = self
             .send("PUT", Some(object), vec![], self.sse(), body)
             .await?;
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         if st.is_success() {
             Ok(())
         } else {
@@ -446,7 +480,7 @@ impl Inner {
                 Bytes::new(),
             )
             .await?;
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         if !st.is_success() {
             return Err(unexpected("multipart start", st, &b));
         }
@@ -477,7 +511,7 @@ impl Inner {
             .get("etag")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         if !st.is_success() {
             return Err(unexpected("part upload", st, &b));
         }
@@ -503,7 +537,7 @@ impl Inner {
                 Bytes::from(xml),
             )
             .await?;
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         // A store may answer 200 and report the failure in the body.
         if !st.is_success()
             || text_of(&b, "Error").is_some()
@@ -525,7 +559,7 @@ impl Inner {
             )
             .await
         {
-            let _ = Self::collect(res).await;
+            let _ = self.collect(res).await;
         }
     }
 
@@ -538,7 +572,7 @@ impl Inner {
         let res = self
             .send("PUT", Some(to), vec![], headers, Bytes::new())
             .await?;
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         if !st.is_success() || b.windows(7).any(|w| w == b"<Error>") {
             return Err(unexpected("copy", st, &b));
         }
@@ -549,7 +583,7 @@ impl Inner {
         let res = self
             .send("DELETE", Some(object), vec![], vec![], Bytes::new())
             .await?;
-        let (st, b) = Self::collect(res).await?;
+        let (st, b) = self.collect(res).await?;
         if st.is_success() || st == StatusCode::NOT_FOUND {
             Ok(())
         } else {
@@ -576,7 +610,7 @@ impl Inner {
             .await?;
         match res.status() {
             StatusCode::NOT_FOUND => {
-                let _ = Self::collect(res).await;
+                let _ = self.collect(res).await;
                 Ok(None)
             }
             StatusCode::PARTIAL_CONTENT => {
@@ -599,7 +633,7 @@ impl Inner {
                 Ok(Some((res, total, first)))
             }
             s => {
-                let (st, b) = Self::collect(res).await?;
+                let (st, b) = self.collect(res).await?;
                 let _ = s;
                 Err(unexpected("GET", st, &b))
             }
@@ -616,13 +650,12 @@ impl Inner {
         let Some((res, total, _)) = self.ranged(object, from, to).await? else {
             return Ok(None);
         };
-        let bytes = res
-            .into_body()
-            .collect()
-            .await
-            .map_err(|e| io_err(e.to_string()))?
-            .to_bytes();
-        Ok(Some((bytes.to_vec(), total)))
+        let mut body = res.into_body();
+        let mut bytes = Vec::new();
+        while let Some(d) = next_data(&mut body, self.cfg.request_timeout).await? {
+            bytes.extend_from_slice(&d);
+        }
+        Ok(Some((bytes, total)))
     }
 
     async fn put(
@@ -815,7 +848,7 @@ impl Inner {
                     .await?;
                 match res.status() {
                     StatusCode::NOT_FOUND => {
-                        let _ = Self::collect(res).await;
+                        let _ = self.collect(res).await;
                         return Ok(None);
                     }
                     s if s.is_success() => {
@@ -828,7 +861,7 @@ impl Inner {
                         (res, total, 0, total)
                     }
                     s => {
-                        let (_, b) = Self::collect(res).await?;
+                        let (_, b) = self.collect(res).await?;
                         return Err(unexpected("GET", s, &b));
                     }
                 }
@@ -875,16 +908,13 @@ impl Inner {
                 }
             }
         };
-        let stream = futures_util::stream::unfold(res.into_body(), |mut b| async move {
-            loop {
-                match b.frame().await? {
-                    Ok(f) => match f.into_data() {
-                        Ok(d) if d.is_empty() => continue,
-                        Ok(d) => return Some((Ok(d), b)),
-                        Err(_) => continue,
-                    },
-                    Err(e) => return Some((Err(io::Error::other(e.to_string())), b)),
-                }
+        let limit = self.cfg.request_timeout;
+        // An error ends the stream and drops the body, and with it the connection.
+        let stream = futures_util::stream::unfold(Some(res.into_body()), move |b| async move {
+            let mut b = b?;
+            match next_data(&mut b, limit).await {
+                Ok(d) => d.map(|d| (Ok(d), Some(b))),
+                Err(e) => Some((Err(e), None)),
             }
         });
         Ok(Some(BlobRead {
@@ -956,7 +986,10 @@ impl Inner {
                     .inner
                     .fetch(&st.object, off, to)
                     .await
-                    .map_err(io::Error::other)?
+                    .map_err(|e| match e {
+                        BlobError::Io(e) => e,
+                        e => io::Error::other(e),
+                    })?
                     .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
                 if bytes.len() as u64 != to - off {
                     return Err(io::Error::from(io::ErrorKind::UnexpectedEof));

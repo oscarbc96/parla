@@ -559,10 +559,10 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
 
 /// The pointer on a pull request card: beside its buttons the whole card
 /// tints; on the ghost button that button still shows its own hover.
-fn card_hover(name: &str, at: (f32, f32)) {
+fn card_hover(name: &str, scenario: &str, at: (f32, f32)) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let s = scenario::by_name(scenario).unwrap();
         let opts = StageOptions {
             pointer_at: Some(at),
             ..StageOptions::default()
@@ -574,12 +574,30 @@ fn card_hover(name: &str, at: (f32, f32)) {
 
 #[test]
 fn plugin_link_preview_hover() {
-    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+    card_hover(
+        "plugin_link_preview_card_hover",
+        "plugin_link_preview_hover",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
 fn plugin_link_preview_button_hover() {
-    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+    card_hover(
+        "plugin_link_preview_button_hover",
+        "plugin_link_preview_hover",
+        (540.0, 430.0),
+    );
+}
+
+/// The pointer on a repository card tints the whole card, README included.
+#[test]
+fn plugin_link_preview_repo_hover() {
+    card_hover(
+        "plugin_link_preview_repo_card_hover",
+        "plugin_link_preview_repo",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
@@ -651,6 +669,8 @@ plain_tests!(
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_link_preview_repo,
+    plugin_link_preview_repo_expanded,
     plugin_linear_previews,
     plugin_linear_panel,
     plugin_linear_panel_confirm,
@@ -801,6 +821,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_unreads_narrow,
     all_activity,
     composer_mention_picker,
     composer_mention_groups,
@@ -2311,7 +2332,7 @@ fn plugin_panel_issue() {
     for v in Variant::defaults("plugin_panel_issue") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -2341,7 +2362,7 @@ fn jira_panel_scenario(
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {

@@ -8,6 +8,10 @@ through the host's `secrets` API.
 
 ## What it shows
 
+- Repositories (`github.com/<owner>/<repo>`): description, stars, forks,
+  language, last update, topics and the first lines of the README, with **Show
+  more** and **Show less** in place. A click on the card opens the repository. A
+  repository GitHub does not show stays a plain link.
 - Pull requests: title, state, author and base branch, checks summary, review
   decision, change counts, labels and buttons for the checkout command and
   browser. A click on the card, or Enter while it has focus, opens the panel.
@@ -88,6 +92,8 @@ All requests are HTTPS to `api.github.com`, plus the two device-flow forms on
 `github.com`. Reads are GETs:
 
 ```text
+GET    /repos/<owner>/<repo>
+GET    /repos/<owner>/<repo>/readme
 GET    /repos/<owner>/<repo>/pulls/<n>
 GET    /repos/<owner>/<repo>/pulls/<n>/files
 GET    /repos/<owner>/<repo>/pulls/<n>/reviews
@@ -133,18 +139,19 @@ open views and of the device flow being polled.
 ## URL patterns and limits
 
 ```text
+github.com/*/*
 github.com/*/*/pull/*
 github.com/*/*/issues/*
 github.com/*/*/commit/*
 github.com/*/*/actions/runs/*
-github.com/*/*/blob/*/*  ...  github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*/*
+github.com/*/*/blob/*/*  ...  github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*
 gist.github.com/*
 gist.github.com/*/*
 ```
 
 A renderer pattern's `*` matches one path segment, so blob links need one
-pattern per path depth. The 16-pattern manifest limit leaves room for ten
-blob patterns: files up to **ten path segments** after the ref are matched.
+pattern per path depth. The 16-pattern manifest limit leaves room for nine
+blob patterns: files up to **nine path segments** after the ref are matched.
 Deeper paths are not previewed. A fragment such as `#L40` is ignored by
 pattern matching and read by the plugin.
 

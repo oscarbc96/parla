@@ -6,7 +6,8 @@
 //! Hostile input is expected: a tar is extracted into a staging directory
 //! under the data directory by the strict reader of [`super::tar`] (safe
 //! names, no links, bounded sizes), every JSON line is bounded and parsed,
-//! every record is validated, and a bad record is skipped and counted.
+//! every record is validated, and a bad record is skipped and counted. A file
+//! the blob store does not take is not a bad record: it ends the import.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
@@ -261,6 +262,7 @@ fn import_sync(
             user_map: &user_map,
             blobs: blobs.clone(),
             handle,
+            store_failed: false,
             dry: opts.dry_run,
             fresh_org: false,
             keep_roles: opts.keep_roles,
@@ -316,6 +318,8 @@ struct Cx<'a> {
     user_map: &'a HashMap<String, String>,
     blobs: Option<Arc<dyn BlobStore>>,
     handle: &'a tokio::runtime::Handle,
+    /// The blob store refused or lost a file: the whole import fails.
+    store_failed: bool,
     dry: bool,
     fresh_org: bool,
     keep_roles: bool,
@@ -504,6 +508,11 @@ impl Cx<'_> {
             match out {
                 Ok(Outcome::Created) => Report::add(&mut self.rep.created, name),
                 Ok(Outcome::Existing) => Report::add(&mut self.rep.existing, name),
+                // Not a bad record: the next files would fail too, and the
+                // import would be saved without them.
+                Err(why) if self.store_failed => {
+                    return Err(format!("{file} line {line_no}: {why}"));
+                }
                 Err(why) => self.rep.skip(name, line_no, &why),
             }
         }
@@ -964,7 +973,10 @@ impl Cx<'_> {
                 let put = self
                     .handle
                     .block_on(store.put(body, MAX_ENTRY_BYTES, Some(size)))
-                    .map_err(|e| format!("storing the blob: {e:?}"))?;
+                    .map_err(|e| {
+                        self.store_failed = true;
+                        format!("storing the blob: {e}")
+                    })?;
                 if put.key != sha {
                     // The bytes do not hash to their name: the archive was altered.
                     let _ = store.delete(&put.key);

@@ -43,7 +43,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Site changes: run `bun run format` in `site/` before committing. Site
   tasks run through Turborepo (`site/turbo.json`, `mise run site:*`); its local
   cache `site/.turbo/cache` is capped at 14 days / 500 MB (`cacheMaxAge`,
-  `cacheMaxSize`), telemetry is off, and the Pages build uses `--force`.
+  `cacheMaxSize`), telemetry is off, and the Pages build uses `--force`. Turbo
+  cannot hash files outside `site/`: run it through `site/scripts/turbo.ts`
+  (the `t:*` scripts) and add any new outside file the site reads to its list.
 - PRs use `.github/pull_request_template.md` and fill every section; the
   `pr-template` CI check fails otherwise. Check the body before opening
   the PR with `mise run lint:pr-body -- --body-file <file> --title
