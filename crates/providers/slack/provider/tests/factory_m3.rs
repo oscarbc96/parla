@@ -285,6 +285,86 @@ async fn remove_is_retryable_after_a_keychain_failure() {
     );
 }
 
+/// One stored sign-in whose read fails with `error`, and its delete too when
+/// `locked`.
+struct Unreadable {
+    error: fn() -> slack_auth::AuthError,
+    locked: bool,
+    stored: std::sync::atomic::AtomicBool,
+}
+
+impl slack::CredentialSource for Unreadable {
+    fn load<'a>(
+        &'a self,
+        _: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<Option<WorkspaceCredentials>, slack_auth::AuthError>>
+    {
+        Box::pin(std::future::ready(Err((self.error)())))
+    }
+}
+
+impl slack::CredentialBackend for Unreadable {
+    fn save<'a>(
+        &'a self,
+        _: &'a WorkspaceCredentials,
+    ) -> futures::future::BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+        panic!("removing never saves");
+    }
+    fn delete<'a>(
+        &'a self,
+        _: &'a WorkspaceKey,
+    ) -> futures::future::BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+        if self.locked {
+            return Box::pin(std::future::ready(Err((self.error)())));
+        }
+        self.stored
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// Removes a workspace over an [`Unreadable`] store: the result, and whether
+/// the sign-in is still stored.
+async fn remove_unreadable(
+    error: fn() -> slack_auth::AuthError,
+    locked: bool,
+) -> (Result<(), ProviderError>, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("accounts.json");
+    AccountIndex::update(&path, |i| i.upsert(account("T0000001", None, None))).unwrap();
+    let store = Arc::new(Unreadable {
+        error,
+        locked,
+        stored: true.into(),
+    });
+    let f = SlackFactory::new(tokio::runtime::Handle::current(), path, store.clone())
+        .with_backend(store.clone());
+    let done = f.remove(&key("T0000001")).await;
+    assert!(f.accounts().is_empty());
+    (done, store.stored.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn remove_deletes_a_sign_in_that_cannot_be_read() {
+    let errors: [fn() -> slack_auth::AuthError; 2] = [
+        || slack_auth::AuthError::Damaged,
+        || slack_auth::AuthError::Keychain("unreadable".into()),
+    ];
+    for error in errors {
+        let (done, stored) = remove_unreadable(error, false).await;
+        done.unwrap();
+        assert!(!stored, "the sign-in goes with its workspace");
+    }
+}
+
+#[tokio::test]
+async fn remove_reports_a_store_that_refuses_the_delete() {
+    let (done, stored) =
+        remove_unreadable(|| slack_auth::AuthError::Keychain("locked".into()), true).await;
+    assert!(done.is_err());
+    assert!(stored);
+}
+
 #[tokio::test]
 async fn refresh_does_not_resurrect_a_removed_row_and_clears_stale_org() {
     let server = MockServer::start().await;

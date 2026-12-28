@@ -296,6 +296,101 @@ mod tests {
         assert_eq!(*kc.0.lock().unwrap(), ["parla://workspace/T1"]);
     }
 
+    /// One stored entry whose read, and maybe delete, fails with `failure`.
+    struct Unreadable {
+        failure: KeychainFailure,
+        delete_fails: bool,
+        stored: std::sync::atomic::AtomicBool,
+    }
+
+    impl Unreadable {
+        fn new(failure: KeychainFailure, delete_fails: bool) -> Arc<Self> {
+            Arc::new(Self {
+                failure,
+                delete_fails,
+                stored: true.into(),
+            })
+        }
+
+        fn stored(&self) -> bool {
+            self.stored.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl PlatformKeychain for Unreadable {
+        fn read(&self, _: String) -> Result<Option<KeychainEntry>, KeychainFailure> {
+            if self.stored() {
+                return Err(self.failure.clone());
+            }
+            Ok(None)
+        }
+        fn write(&self, _: String, _: String, _: Vec<u8>) -> Result<(), KeychainFailure> {
+            panic!("nothing is saved");
+        }
+        fn delete(&self, _: String) -> Result<(), KeychainFailure> {
+            if self.delete_fails {
+                return Err(self.failure.clone());
+            }
+            self.stored
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// Removes a workspace whose sign-in is in `keychain`, over the bridge's own
+    /// store.
+    fn remove_over(keychain: Arc<Unreadable>) -> Result<(), domain::ProviderError> {
+        use domain::ProviderFactory as _;
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let store = Arc::new(KeychainStore::new(KeychainAdapter::new(keychain)));
+        let factory = slack::SlackFactory::new(
+            rt.handle().clone(),
+            dir.path().join("accounts.json"),
+            store.clone(),
+        )
+        .with_backend(store);
+        rt.block_on(factory.remove(&settings::WorkspaceKey::new("slack", "T1")))
+    }
+
+    #[test]
+    fn a_damaged_sign_in_is_deleted_without_reading_it() {
+        let keychain = Unreadable::new(KeychainFailure::Damaged, false);
+        remove_over(keychain.clone()).unwrap();
+        assert!(!keychain.stored());
+    }
+
+    #[test]
+    fn a_keychain_that_refuses_to_delete_keeps_the_sign_in() {
+        for failure in [KeychainFailure::Locked, KeychainFailure::Denied] {
+            let keychain = Unreadable::new(failure, true);
+            assert!(remove_over(keychain.clone()).is_err());
+            assert!(keychain.stored());
+        }
+    }
+
+    #[test]
+    fn the_sign_in_store_tells_damaged_from_locked() {
+        use slack_auth::{AuthError, CredentialStore as _};
+        let load = |failure| {
+            let store = KeychainStore::new(KeychainAdapter::new(Unreadable::new(failure, false)));
+            let ws = settings::WorkspaceKey::new("slack", "T1");
+            futures::executor::block_on(store.load(&ws)).unwrap_err()
+        };
+        assert!(matches!(load(KeychainFailure::Damaged), AuthError::Damaged));
+        for failure in [
+            KeychainFailure::Locked,
+            KeychainFailure::Denied,
+            KeychainFailure::Failed {
+                detail: "IOException".into(),
+            },
+        ] {
+            assert!(matches!(load(failure), AuthError::Keychain(_)));
+        }
+    }
+
     fn english() -> i18n::Localizer {
         let mut catalogs = catalogs();
         catalogs.push(&crate::CATALOG);

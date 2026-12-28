@@ -874,6 +874,31 @@ mod dev_tests {
     }
 
     #[test]
+    fn a_damaged_sign_in_is_told_apart_and_removed_with_its_workspace() {
+        use domain::ProviderFactory as _;
+        let dir = tempfile::tempdir().unwrap();
+        let f = DevFile::new(dir.path().join(FILE_NAME));
+        f.put(&credentials_url(&ws()), "U1", b"damaged").unwrap();
+        let c = Arc::new(DevCredentials(f.clone()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let err = CredentialSource::load(&*c, &ws()).await.unwrap_err();
+            let factory = slack::SlackFactory::new(
+                tokio::runtime::Handle::current(),
+                dir.path().join("accounts.json"),
+                c.clone(),
+            )
+            .with_backend(c.clone());
+            let removed = factory.remove(&ws()).await;
+            assert!(removed.is_ok(), "{removed:?}");
+            assert!(f.get(&credentials_url(&ws())).unwrap().is_none());
+            assert!(matches!(err, AuthError::Damaged), "{err:?}");
+        });
+    }
+
+    #[test]
     fn credentials_and_keys_share_one_file() {
         use store_sqlite::KeySource as _;
         let dir = tempfile::tempdir().unwrap();

@@ -1258,9 +1258,14 @@ async fn an_added_workspace_is_reported_with_its_key() {
     assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
 }
 
-/// A store whose sign-ins cannot be read, like a keychain whose prompt was
-/// denied. With a gate, the first read is held open.
+fn denied() -> AuthError {
+    AuthError::Keychain("denied".into())
+}
+
+/// A store whose sign-ins cannot be read because of `error`, like a keychain
+/// whose prompt was denied. With a gate, the first read is held open.
 struct UnreadableStore {
+    error: fn() -> AuthError,
     inner: Arc<HeldStore>,
     gate: Option<Arc<Gate>>,
     save_fails: bool,
@@ -1276,7 +1281,7 @@ impl slack::CredentialSource for UnreadableStore {
                 gate.started.notify_one();
                 gate.release.notified().await;
             }
-            Err(AuthError::Keychain("denied".into()))
+            Err((self.error)())
         })
     }
 }
@@ -1287,7 +1292,7 @@ impl CredentialBackend for UnreadableStore {
         c: &'a WorkspaceCredentials,
     ) -> futures::future::BoxFuture<'a, Result<(), AuthError>> {
         if self.save_fails {
-            return Box::pin(async { Err(AuthError::Keychain("denied".into())) });
+            return Box::pin(async { Err(denied()) });
         }
         CredentialBackend::save(self.inner.as_ref(), c)
     }
@@ -1308,6 +1313,7 @@ async fn a_failed_save_keeps_an_old_sign_in_that_cannot_be_read() {
     let old = HeldStore::new(None);
     seed_old(&accounts, &old).await;
     let backend: Arc<dyn CredentialBackend> = Arc::new(UnreadableStore {
+        error: denied,
         inner: old.clone(),
         gate: None,
         save_fails: true,
@@ -1343,6 +1349,7 @@ async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
     let old = HeldStore::new(None);
     seed_old(&accounts, &old).await;
     let store = Arc::new(UnreadableStore {
+        error: denied,
         inner: old.clone(),
         gate: Some(gate.clone()),
         save_fails: false,
@@ -1358,4 +1365,95 @@ async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
         "a sign-in that cannot be put back is not replaced"
     );
     assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
+}
+
+// ---- PAR-454: a damaged sign-in is replaced, a locked one never ----
+
+#[tokio::test]
+async fn a_refresh_replaces_a_damaged_sign_in() {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let backend: Arc<dyn CredentialBackend> = Arc::new(UnreadableStore {
+        error: || AuthError::Damaged,
+        inner: old.clone(),
+        gate: None,
+        save_fails: false,
+    });
+
+    let driver = FakeDriver::new(&config(&s.uri()));
+    let (tx, mut urls) = futures::channel::mpsc::unbounded();
+    *driver.tx.borrow_mut() = Some(tx);
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let (rt, header) = (tokio::runtime::Handle::current(), format!("d={COOKIE}"));
+    let ids = ["T0000001".to_string()];
+    slack::sign_in::refresh_teams(
+        &driver, &mut urls, &rt, &backend, &accounts, &header, &ids, &progress,
+    )
+    .await;
+
+    let step = steps.try_recv().expect("the row ends");
+    assert_eq!(
+        step.outcome,
+        sign_in::RefreshOutcome::Updated(WorkspaceKey::new("slack", "T0000001"))
+    );
+    assert_eq!(old.token().await.as_deref(), Some(TOKEN));
+    assert_eq!(account_name(&accounts).as_deref(), Some("Example"));
+}
+
+/// The damaged one cannot be put back, and an unreported one never stays.
+#[tokio::test]
+async fn a_cancelled_replacement_of_a_damaged_sign_in_leaves_none() {
+    let s = server(OK).await;
+    let gate = Gate::new();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let store = Arc::new(UnreadableStore {
+        error: || AuthError::Damaged,
+        inner: old.clone(),
+        gate: Some(gate.clone()),
+        save_fails: false,
+    });
+
+    cancel_refresh_at(&gate, &s.uri(), &accounts, &store).await;
+    gate.release.notify_one();
+    left_behind_work_ends(&store, 1).await;
+
+    assert_eq!(old.token().await, None);
+    assert_eq!(account_name(&accounts).as_deref(), Some("Old"));
+}
+
+/// Pastes a sign-in over an old one whose read fails with `error`: whether it
+/// was saved, and the stored token.
+async fn paste_over(error: fn() -> AuthError) -> (bool, Option<String>) {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let old = HeldStore::new(None);
+    seed_old(&accounts, &old).await;
+    let store = UnreadableStore {
+        error,
+        inner: old.clone(),
+        gate: None,
+        save_fails: false,
+    };
+    let done = complete_manual(&store, &accounts, COOKIE, &config(&s.uri())).await;
+    (done.is_ok(), old.token().await)
+}
+
+#[tokio::test]
+async fn a_paste_never_overwrites_a_sign_in_the_store_would_not_open() {
+    assert_eq!(paste_over(denied).await, (false, Some("xoxc-old".into())));
+}
+
+#[tokio::test]
+async fn a_paste_replaces_a_damaged_sign_in() {
+    assert_eq!(
+        paste_over(|| AuthError::Damaged).await,
+        (true, Some(TOKEN.into()))
+    );
 }

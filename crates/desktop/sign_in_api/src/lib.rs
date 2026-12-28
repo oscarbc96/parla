@@ -83,7 +83,7 @@ impl sign_in::Keychain for GpuiKeychain {
         self.0
             .update(|cx| cx.read_credentials(url))
             .await
-            .map_err(|e| sign_in::KeychainError(e.to_string()))
+            .map_err(|e| sign_in::KeychainError::Failed(e.to_string()))
     }
 
     async fn write(
@@ -95,14 +95,14 @@ impl sign_in::Keychain for GpuiKeychain {
         self.0
             .update(|cx| cx.write_credentials(url, account, secret))
             .await
-            .map_err(|e| sign_in::KeychainError(e.to_string()))
+            .map_err(|e| sign_in::KeychainError::Failed(e.to_string()))
     }
 
     async fn delete(&self, url: &str) -> Result<(), sign_in::KeychainError> {
         self.0
             .update(|cx| cx.delete_credentials(url))
             .await
-            .map_err(|e| sign_in::KeychainError(e.to_string()))
+            .map_err(|e| sign_in::KeychainError::Failed(e.to_string()))
     }
 }
 
