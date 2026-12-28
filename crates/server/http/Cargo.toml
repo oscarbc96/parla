@@ -57,7 +57,7 @@ server_conformance = { path = "../conformance" }
 # Used by the call media tests: the relay's wire format, pinned exactly as in
 # server_media, and WebTransport.
 videocall-types = "=9.0.0"
-web-transport-quinn = "0.14"
+web-transport-quinn = "0.15"
 protobuf = "=3.7.2"
 # Used by the tests that build PDFs and zip files.
 lopdf = { version = "0.48", default-features = false }

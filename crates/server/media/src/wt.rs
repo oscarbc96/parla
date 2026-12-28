@@ -51,7 +51,7 @@ fn load(cert: &Path, key: &Path, max_packet: usize) -> Result<quinn::ServerConfi
         return Err(format!("{}: no certificate", cert.display()));
     }
     let key = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{}: {e}", key.display()))?;
-    let provider = crypto::default_provider().map_err(|e| e.to_string())?;
+    let provider = crypto::default_provider();
     let mut tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| e.to_string())?
