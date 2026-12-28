@@ -58,7 +58,7 @@ struct Host {
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sample = presence("panel", self.open, cx).sample(window, cx);
-        self.phase = Some(sample.phase());
+        self.phase = Some(sample.phase);
         let root = div().size_full();
         if !sample.should_render() {
             return root;
