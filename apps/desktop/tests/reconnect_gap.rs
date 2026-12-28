@@ -420,7 +420,7 @@ async fn the_refetched_page_does_not_move_where_the_catch_up_starts(cx: &mut Tes
         window_newest(cx, &r) == Some(ts(&t(61))) && stored(&r, 61)
     });
     open.send(()).ok();
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 /// The same with a live post as the first write of the connection.
@@ -438,7 +438,7 @@ async fn a_live_post_before_the_read_does_not_move_where_the_catch_up_starts(
         window_newest(cx, &r) == Some(ts(&t(62))) && stored(&r, 62)
     });
     open.send(()).ok();
-    settle_until(cx, |_| nothing_lost(&r, 62));
+    settle_until(cx, |_| caught_up(&r, "C1", 62));
 }
 
 /// A store that cannot answer the read blocks neither the refetch nor what
@@ -470,9 +470,13 @@ async fn a_failed_counts_keeps_the_start_for_the_next_reconnect(cx: &mut TestApp
     });
     settle(cx);
     assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "nothing was planned");
-    assert!(!nothing_lost(&r, 61), "the failed counts fetched nothing");
+    assert!(nothing_lost(&r, 61), "the page marks the hole");
+    assert!(
+        !caught_up(&r, "C1", 61),
+        "the failed counts fetched nothing"
+    );
     reconnect(&r);
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 /// A failed counts, then a reconnect whose read fails: the remembered start
@@ -490,7 +494,7 @@ async fn a_failed_read_falls_back_to_the_remembered_start(cx: &mut TestAppContex
     settle(cx);
     r.store.fail_latest_all.store(true, Ordering::SeqCst);
     reconnect(&r);
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 /// Two reconnects overlap: the first one's answer is delayed, the second one's
@@ -508,7 +512,7 @@ async fn two_overlapping_reconnects_both_catch_up(cx: &mut TestAppContext) {
     reconnect(&r);
     settle(cx);
     first.send(()).ok();
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 /// A conversation the counts do not mention is not planned, so its start
@@ -525,10 +529,11 @@ async fn a_start_not_planned_survives_for_a_later_reconnect(cx: &mut TestAppCont
     });
     settle(cx);
     assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "C1 was not planned");
-    assert!(!nothing_lost(&r, 61));
+    assert!(nothing_lost(&r, 61), "the page marks the hole");
+    assert!(!caught_up(&r, "C1", 61));
     r.provider.set_counts(counts(61));
     reconnect(&r);
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
     settle_until(cx, |cx| start_of_c1(cx, &r).is_none());
 }
 
@@ -557,7 +562,7 @@ async fn a_page_stored_while_disconnected_does_not_move_where_the_catch_up_start
     settle(cx);
     assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "min-merged");
     reconnect(&r);
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 /// Lean mode closes the store: a reconnect then plans nothing and keeps the
@@ -571,9 +576,9 @@ async fn a_reconnect_while_lean_catches_up_on_wake(cx: &mut TestAppContext) {
     reconnect(&r);
     settle(cx);
     assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "kept while lean");
-    assert!(!nothing_lost(&r, 61), "no job ran while lean");
+    assert!(!caught_up(&r, "C1", 61), "no job ran while lean");
     r.session.update(cx, |s, cx| s.set_lean(false, cx));
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
     settle_until(cx, |cx| start_of_c1(cx, &r).is_none());
 }
 
@@ -599,7 +604,7 @@ async fn a_start_whose_latest_is_unknown_survives(cx: &mut TestAppContext) {
     assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "latest was unknown");
     r.provider.set_counts(counts(61));
     reconnect(&r);
-    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |_| caught_up(&r, "C1", 61));
 }
 
 fn history_calls(r: &Rig) -> Vec<(ConversationId, MessageTs)> {
