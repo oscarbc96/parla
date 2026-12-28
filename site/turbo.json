@@ -3,7 +3,7 @@
   // Single-package site: turbo runs the package scripts of this directory only
   // (no Bun workspaces). Local filesystem cache only; no remote cache.
   // Turborepo cannot hash files outside this directory. scripts/turbo.ts lists
-  // the ones the site reads and writes their hashes to .outside-inputs, which
+  // the ones the site tasks read and writes their hashes to .outside-inputs, which
   // the cached tasks take as an input, so run turbo through it (the t:* scripts).
   "cacheDir": ".turbo/cache",
   // Local cache cap: entries older than 14 days or beyond 500 MB (oldest
@@ -53,6 +53,8 @@
         // would miss the cache and build again.
         "!public/settings.schema.json",
         "!public/actions.json",
+        // The tests import the scripts they cover.
+        "scripts/**",
         "tests/**",
         ".outside-inputs",
         "astro.config.mjs",

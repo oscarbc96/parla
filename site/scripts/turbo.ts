@@ -12,6 +12,8 @@ import { join } from "node:path";
 
 /** Repo-relative. Everything a cached site task reads outside site/. */
 export const OUTSIDE_FILES = [
+  ".editorconfig", // the style `bun fmt --check` applies
+  ".gitignore", // `bun fmt` skips what it ignores
   "CONTRIBUTING.md",
   "apps/desktop/tests/snapshots/actions.json",
   "assets/brand/logo.svg",
