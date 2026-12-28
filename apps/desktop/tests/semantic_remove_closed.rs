@@ -372,16 +372,19 @@ struct SlowClear {
     cleared: Arc<AtomicBool>,
     gate: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
     release: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    /// Hold after the clear (true) or before it (false).
+    after_clear: bool,
 }
 
 impl SlowClear {
-    fn new(inner: SqliteStore) -> Self {
+    fn new(inner: SqliteStore, after_clear: bool) -> Self {
         let (release, gate) = oneshot::channel();
         Self {
             inner,
             cleared: Arc::default(),
             gate: Arc::new(Mutex::new(Some(gate))),
             release: Arc::new(Mutex::new(Some(release))),
+            after_clear,
         }
     }
 
@@ -431,11 +434,18 @@ impl VectorIndex for SlowClear {
     }
     fn vectors_clear(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
         let ws = ws.clone();
-        let gate = self.gate.lock().unwrap().take();
+        let mut gate = self.gate.lock().unwrap().take();
         let cleared = self.cleared.clone();
+        let after = self.after_clear;
         async move {
+            if !after {
+                if let Some(gate) = gate.take() {
+                    cleared.store(true, SeqCst);
+                    let _ = gate.await;
+                }
+            }
             self.inner.vectors_clear(&ws).await?;
-            if let Some(gate) = gate {
+            if let Some(gate) = gate.take() {
                 cleared.store(true, SeqCst);
                 let _ = gate.await;
             }
@@ -448,7 +458,7 @@ impl VectorIndex for SlowClear {
 #[gpui::test]
 fn remove_index_shows_removing_on_an_open_workspace_until_the_clear_ends(cx: &mut TestAppContext) {
     let (e, _w, ws) = start(cx, RUNNING);
-    let slow = SlowClear::new(e.sqlite.clone());
+    let slow = SlowClear::new(e.sqlite.clone(), true);
     let index = Arc::new(slow.clone());
     let store = Arc::new(e.sqlite.clone());
     cx.update(|cx| cx.set_global(SemanticStore { index, store }));
@@ -503,9 +513,54 @@ fn remove_index_shows_removing_on_a_lean_workspace_until_the_clear_ends(cx: &mut
 }
 
 #[gpui::test]
+#[gpui::test]
+fn stopping_the_indexer_finishes_a_removal_handed_to_it(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, RUNNING);
+    // The clear is held before it deletes anything.
+    let slow = SlowClear::new(e.sqlite.clone(), false);
+    let index = Arc::new(slow.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    offers(cx, &ws);
+    settle(cx);
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle_until(cx, |_| slow.cleared.load(SeqCst));
+    assert_eq!(state(cx, &ws).as_deref(), Some("Removing"));
+    // Switching semantic search off stops the indexer before its report.
+    save(cx, &e, IN);
+    settle(cx);
+    assert_ne!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "the row leaves Removing"
+    );
+    assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
+    slow.release();
+    settle(cx);
+}
+
+#[gpui::test]
+fn a_failed_client_start_still_clears_a_removal(cx: &mut TestAppContext) {
+    let (e, _w, ws) = start(cx, RUNNING);
+    cx.update(|cx| cx.set_global(AiClients::new(|_| Err(AiError::BadResponse))));
+    install(cx);
+    settle_until(cx, |cx| {
+        state(cx, &ws).is_some_and(|s| s.starts_with("Failed"))
+    });
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle(cx);
+    assert_ne!(
+        state(cx, &ws).as_deref(),
+        Some("Removing"),
+        "the row leaves Removing"
+    );
+    assert_eq!(left(&e, &ws), 0, "the vectors are deleted");
+}
+
 fn resume_during_a_lean_removal_does_not_start_a_batch(cx: &mut TestAppContext) {
     let (e, w, ws) = start(cx, RUNNING);
-    let slow = SlowClear::new(e.sqlite.clone());
+    let slow = SlowClear::new(e.sqlite.clone(), true);
     let index = Arc::new(slow.clone());
     let store = Arc::new(e.sqlite.clone());
     cx.update(|cx| cx.set_global(SemanticStore { index, store }));
