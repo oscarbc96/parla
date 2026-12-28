@@ -37,6 +37,9 @@ struct Workspace {
     searches: HashMap<Arc<str>, i64>,
     user_groups: Vec<domain::UserGroup>,
     vectors: Option<MemVectors>,
+    /// Conversations in the order they were last opened, newest last.
+    #[cfg(feature = "test-support")]
+    opened: Vec<ConversationId>,
 }
 
 /// The semantic index of one workspace: the model and, per message, the
@@ -110,6 +113,12 @@ impl MemoryStore {
     /// Makes every later write answer as `f` says.
     pub fn set_write_fault(&self, f: WriteFault) {
         *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = f;
+    }
+
+    /// The conversations opened so far, the last one opened at the end.
+    #[cfg(feature = "test-support")]
+    pub fn opened_order(&self, ws: &WorkspaceKey) -> Vec<ConversationId> {
+        self.peek(ws, |w| w.opened.clone()).unwrap_or_default()
     }
 
     /// The answer of a faulted write, or `None` to write normally.
@@ -291,7 +300,13 @@ impl Store for MemoryStore {
                 }
             }
             // The in-memory conversation model keeps no last-opened time.
+            #[cfg(not(feature = "test-support"))]
             PersistOp::Opened { .. } => {}
+            #[cfg(feature = "test-support")]
+            PersistOp::Opened { conversation, .. } => {
+                w.opened.retain(|c| *c != conversation);
+                w.opened.push(conversation);
+            }
             PersistOp::LocalSchedulePut(l) => {
                 w.schedules.insert(l.id.clone(), l);
             }

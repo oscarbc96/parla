@@ -46,6 +46,7 @@ mod notify_overrides;
 mod notify_text;
 mod open_marker;
 mod outbox;
+mod panes;
 mod presence;
 mod previews_collapsed;
 mod profile_edit;

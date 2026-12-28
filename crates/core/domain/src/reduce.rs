@@ -103,6 +103,17 @@ pub enum Input {
     /// The pop-out showing this conversation closed: its marker goes and its
     /// window is no longer kept beyond the recent ones.
     CloseUnfocused(ConversationId),
+    /// The panes of a split main window changed: the focus went into the one
+    /// showing `entered` (`None` when it did not move or the pane shows no
+    /// conversation), and the panes without the focus show `beside`, which
+    /// replaces the previous ones. What a pane shows keeps its window and its
+    /// new-messages marker until it is not listed any more. Unlike `Open` and
+    /// `OpenUnfocused` this reads nothing: `Focus` does, from the timeline the
+    /// user looks at.
+    ShowInPanes {
+        entered: Option<ConversationId>,
+        beside: Vec<ConversationId>,
+    },
     /// `JumpTo` for a message of the conversation the host just showed in its
     /// main view: keeps that conversation's new-messages marker first.
     OpenAt(MessageId),
@@ -1033,6 +1044,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             state.unfocused.remove(&c);
             state.popout_markers.remove(&c);
         }
+        Input::ShowInPanes { .. } => {}
         Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {

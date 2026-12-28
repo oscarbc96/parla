@@ -12,10 +12,10 @@ use components::{
     SidebarSource, SidebarView, SwitchTarget,
 };
 use domain::notify::Notification;
-use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, mid, msg, ts, uid};
+use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, member, mid, msg, ts, uid};
 use domain::{
     Capabilities, ComposedText, ConversationId, ConversationKind, ConversationMeta, DraftKey,
-    MessageId, ProviderEvent,
+    MAX_HELD_WINDOWS, MessageId, ProviderEvent,
 };
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
 use parla::notifications::{Notifications, Notifier, tag};
@@ -34,6 +34,12 @@ const SPLIT_DOWN: &str = if MAC {
 };
 const CLOSE: &str = if MAC { "cmd-w" } else { "ctrl-w" };
 const FOCUS_LEFT: &str = if MAC { "cmd-alt-left" } else { "ctrl-alt-left" };
+const FOCUS_RIGHT: &str = if MAC {
+    "cmd-alt-right"
+} else {
+    "ctrl-alt-right"
+};
+const FOCUS_UP: &str = if MAC { "cmd-alt-up" } else { "ctrl-alt-up" };
 const SWITCHER: &str = if MAC { "cmd-k" } else { "ctrl-k" };
 const BACK: &str = if MAC { "cmd-[" } else { "ctrl-[" };
 const FORWARD: &str = if MAC { "cmd-]" } else { "ctrl-]" };
@@ -78,6 +84,21 @@ fn window_with(
     Shown,
     &mut VisualTestContext,
 ) {
+    window_on(Arc::new(MemoryStore::default()), 0, cx)
+}
+
+/// [`window_with`] on `store`, with `more` conversations: M0, M1...
+fn window_on(
+    store: Arc<MemoryStore>,
+    more: usize,
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<RootView>,
+    Arc<FakeProvider>,
+    Shown,
+    &mut VisualTestContext,
+) {
     let dir = tempfile::tempdir().unwrap();
     let paths = ConfigPaths::at(dir.path());
     cx.update(|cx| {
@@ -102,6 +123,9 @@ fn window_with(
     dm.kind = ConversationKind::Direct;
     dm.peer = Some(uid("u2"));
     p.add_conversation(dm);
+    for i in 0..more {
+        p.add_conversation(conv(&format!("M{i}"), &format!("more-{i}")));
+    }
     p.add_member(member("u1", "Me"));
     p.add_member(member("u2", "Ana"));
     let mut root = msg("C1", ROOT, "pelican plans");
@@ -110,7 +134,7 @@ fn window_with(
     p.add_message(root);
     let mut registry = ProviderRegistry::new();
     registry.add(FakeFactory::default().with_provider(p.clone()));
-    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let store: Arc<dyn Store> = store;
     let (view, cx) = cx.add_window_view(|w, cx| RootView::new(&registry, store, w, cx));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
@@ -562,6 +586,231 @@ mod read_state {
         cx.run_until_parked();
         assert!(!unread(&view, "D1", cx));
     }
+}
+
+/// Moving the focus, splitting and closing read nothing by themselves.
+mod moving_reads_nothing {
+    use super::*;
+
+    const NEW: &str = "1700000200.000000";
+
+    /// What the provider was told about the read state of `c`.
+    fn marks(p: &FakeProvider, c: &str) -> usize {
+        p.calls()
+            .iter()
+            .filter(|call| matches!(call, Call::MarkRead { conversation, .. } if *conversation == cid(c)))
+            .count()
+    }
+
+    /// C1, D1 and C2 side by side, with the focus in C2.
+    fn three(view: &Entity<RootView>, cx: &mut VisualTestContext) {
+        cx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+        split_with(view, "D1", cx);
+        split_with(view, "C2", cx);
+        assert_eq!(contents(view, cx), ["C1", "D1", "C2"]);
+    }
+
+    fn mark_unread(view: &Entity<RootView>, c: &str, cx: &mut VisualTestContext) {
+        session(view, cx).update(cx, |s, cx| s.mark_unread(mid(c, NEW), cx));
+        cx.run_until_parked();
+        assert!(unread(view, c, cx));
+    }
+
+    #[gpui::test]
+    async fn in_a_pane_that_was_not_visited(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        three(&view, cx);
+        post(&p, "C1", NEW, cx);
+        let before = marks(&p, "C1");
+        keys(cx, FOCUS_LEFT);
+        assert_eq!(selected(&view, cx), Some(cid("D1")));
+        assert!(unread(&view, "C1", cx));
+        assert_eq!(marks(&p, "C1"), before);
+        // Closing the pane in the middle does not go near it either.
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, CLOSE);
+        assert_eq!(contents(&view, cx), ["C1", "D1"]);
+        assert!(unread(&view, "C1", cx));
+        assert_eq!(marks(&p, "C1"), before);
+    }
+
+    #[gpui::test]
+    async fn marked_unread_and_left(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        split_with(&view, "C2", cx);
+        post(&p, "C2", NEW, cx);
+        mark_unread(&view, "C2", cx);
+        let before = marks(&p, "C2");
+        keys(cx, FOCUS_LEFT);
+        assert_eq!(selected(&view, cx), Some(cid("C1")));
+        assert!(unread(&view, "C2", cx), "leaving clears the mark");
+        keys(cx, FOCUS_RIGHT);
+        assert_eq!(selected(&view, cx), Some(cid("C2")));
+        assert!(unread(&view, "C2", cx), "coming back clears the mark");
+        assert_eq!(marks(&p, "C2"), before);
+        // Opening it does read it.
+        open(&view, "C2", cx);
+        assert!(!unread(&view, "C2", cx));
+    }
+
+    #[gpui::test]
+    async fn scrolled_up_and_left(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        split_with(&view, "C2", cx);
+        session(&view, cx).update(cx, |s, cx| s.focus(cid("C2"), false, true, cx));
+        post(&p, "C2", NEW, cx);
+        assert!(unread(&view, "C2", cx));
+        let before = marks(&p, "C2");
+        keys(cx, FOCUS_LEFT);
+        assert!(unread(&view, "C2", cx));
+        assert_eq!(marks(&p, "C2"), before);
+    }
+
+    #[gpui::test]
+    async fn between_empty_panes(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        cx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+        split_with(&view, "D1", cx);
+        split_empty(cx);
+        keys(cx, SPLIT_DOWN);
+        keys(cx, "escape");
+        assert_eq!(contents(&view, cx), ["C1", "D1", "empty", "empty"]);
+        post(&p, "C1", NEW, cx);
+        post(&p, "D1", NEW, cx);
+        let before = (marks(&p, "C1"), marks(&p, "D1"));
+        keys(cx, FOCUS_UP);
+        assert_eq!(focused_pane(&view, cx), Some(2));
+        assert!(unread(&view, "C1", cx));
+        assert!(unread(&view, "D1", cx));
+        assert_eq!((marks(&p, "C1"), marks(&p, "D1")), before);
+    }
+
+    #[gpui::test]
+    async fn on_a_split(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        open(&view, "D1", cx);
+        post(&p, "D1", NEW, cx);
+        mark_unread(&view, "D1", cx);
+        let before = marks(&p, "D1");
+        split_empty(cx);
+        assert_eq!(contents(&view, cx), ["D1", "empty"]);
+        assert!(unread(&view, "D1", cx));
+        // Nor on the way back, or when the empty pane closes.
+        keys(cx, CLOSE);
+        assert_eq!(contents(&view, cx), ["D1"]);
+        assert!(unread(&view, "D1", cx));
+        assert_eq!(marks(&p, "D1"), before);
+    }
+
+    #[gpui::test]
+    async fn with_another_app_in_front(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        three(&view, cx);
+        cx.deactivate_window();
+        cx.run_until_parked();
+        post(&p, "C1", NEW, cx);
+        post(&p, "D1", NEW, cx);
+        let before = (marks(&p, "C1"), marks(&p, "D1"));
+        keys(cx, FOCUS_LEFT);
+        assert_eq!(selected(&view, cx), Some(cid("D1")));
+        assert!(unread(&view, "C1", cx));
+        assert!(unread(&view, "D1", cx), "nobody looks at the window");
+        keys(cx, CLOSE);
+        assert_eq!(pane_count(&view, cx), 2);
+        assert!(unread(&view, "C1", cx));
+        assert_eq!((marks(&p, "C1"), marks(&p, "D1")), before);
+    }
+
+    /// The conversation shown next is in another pane: only the focus moves.
+    #[gpui::test]
+    async fn when_the_focused_one_is_archived(cx: &mut TestAppContext) {
+        let (_dir, view, p, _, cx) = window_with(cx);
+        three(&view, cx);
+        cx.deactivate_window();
+        cx.run_until_parked();
+        post(&p, "C1", NEW, cx);
+        post(&p, "D1", NEW, cx);
+        let before = (marks(&p, "C1"), marks(&p, "D1"));
+        push(&p, archived("C2"), cx);
+        assert_eq!(contents(&view, cx), ["C1", "D1", "empty"]);
+        assert!(matches!(focused_pane(&view, cx), Some(0 | 1)));
+        assert!(unread(&view, "C1", cx));
+        assert!(unread(&view, "D1", cx));
+        assert_eq!((marks(&p, "C1"), marks(&p, "D1")), before);
+    }
+}
+
+/// A conversation is held for its pane only while the pane shows it.
+mod held {
+    use super::*;
+
+    #[gpui::test]
+    async fn switching_a_pane_leaves_nothing_behind(cx: &mut TestAppContext) {
+        let more = MAX_HELD_WINDOWS + 10;
+        let (_dir, view, _, _, cx) = window_on(Arc::default(), more, cx);
+        split_with(&view, "C2", cx);
+        for i in 0..more {
+            open(&view, &format!("M{i}"), cx);
+            // Each one is left for a moment, so it is held for its pane.
+            keys(cx, FOCUS_LEFT);
+            keys(cx, FOCUS_RIGHT);
+        }
+        assert_eq!(
+            contents(&view, cx),
+            ["C1".to_string(), format!("M{}", more - 1)]
+        );
+        let held = session(&view, cx).read_with(cx, |s, _| s.state().windows.len());
+        assert!(held <= MAX_HELD_WINDOWS, "{held} windows held");
+    }
+
+    #[gpui::test]
+    async fn closing_a_pane_leaves_the_pop_out_its_own(cx: &mut TestAppContext) {
+        let (_dir, view, cx) = window(cx);
+        split_with(&view, "C2", cx);
+        let s = session(&view, cx);
+        // As a pop-out of C2 does.
+        s.update(cx, |s, cx| s.open_unfocused(cid("C2"), cx));
+        keys(cx, FOCUS_LEFT);
+        keys(cx, FOCUS_RIGHT);
+        keys(cx, CLOSE);
+        assert_eq!(contents(&view, cx), ["C1"]);
+        assert!(s.read_with(cx, |s, _| s.state().popout_marker(&cid("C2")).is_some()));
+    }
+
+    /// The order the store keeps conversations by.
+    #[gpui::test]
+    async fn moving_the_focus_counts_as_opening_only_where_it_goes(cx: &mut TestAppContext) {
+        let store = Arc::new(MemoryStore::default());
+        let (_dir, view, _, _, cx) = window_on(store.clone(), 0, cx);
+        cx.simulate_resize(gpui::size(gpui::px(2400.0), gpui::px(1400.0)));
+        split_with(&view, "D1", cx);
+        split_with(&view, "C2", cx);
+        assert_eq!(store.opened_order(&ws()), [cid("C1"), cid("D1"), cid("C2")]);
+        keys(cx, FOCUS_LEFT);
+        assert_eq!(selected(&view, cx), Some(cid("D1")));
+        assert_eq!(store.opened_order(&ws()), [cid("C1"), cid("C2"), cid("D1")]);
+    }
+}
+
+/// The last pane is empty: no conversation is highlighted in the sidebar.
+#[gpui::test]
+async fn closing_down_to_an_empty_pane_clears_the_highlight(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = window(cx);
+    let highlighted = |view: &Entity<RootView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, cx| {
+            v.sidebar().unwrap().read(cx).selected_row().cloned()
+        })
+    };
+    split_empty(cx);
+    keys(cx, FOCUS_LEFT);
+    assert_eq!(highlighted(&view, cx), Some(cid("C1")));
+    keys(cx, CLOSE);
+    assert_eq!(contents(&view, cx), ["empty"]);
+    assert_eq!(highlighted(&view, cx), None);
+    // The same conversation opens in it again.
+    open(&view, "C1", cx);
+    assert_eq!(contents(&view, cx), ["C1"]);
+    assert_eq!(highlighted(&view, cx), Some(cid("C1")));
 }
 
 /// A draft changed elsewhere reaches every pane that shows it.
