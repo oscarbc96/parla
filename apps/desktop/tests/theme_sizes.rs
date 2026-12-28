@@ -42,7 +42,14 @@ fn start(cx: &mut TestAppContext, theme: &str) -> (tempfile::TempDir, ConfigPath
         r#"{ "theme": { "mode": "dark", "dark": "Sized" } }"#,
     )
     .unwrap();
-    cx.update(|cx| parla::init_without_watcher(cx, paths.clone()));
+    let data = dir.path().join("data");
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, paths.clone());
+        cx.set_global(AppDirs {
+            cache: data.join("cache"),
+            data,
+        });
+    });
     (dir, paths)
 }
 
@@ -109,23 +116,7 @@ async fn the_title_bar_takes_the_themes_height(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn the_main_window_takes_the_themes_widths(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let data = tempfile::tempdir().unwrap();
-    let paths = ConfigPaths::at(dir.path());
-    std::fs::create_dir_all(&paths.themes_dir).unwrap();
-    std::fs::write(paths.themes_dir.join("sized.json"), THEME).unwrap();
-    std::fs::write(
-        &paths.settings,
-        r#"{ "theme": { "mode": "dark", "dark": "Sized" } }"#,
-    )
-    .unwrap();
-    cx.update(|cx| {
-        parla::init_without_watcher(cx, paths.clone());
-        cx.set_global(AppDirs {
-            cache: data.path().join("cache"),
-            data: data.path().to_path_buf(),
-        });
-    });
+    let (_dir, paths) = start(cx, THEME);
     let (_, cx) = open(cx);
     let side = cx.debug_bounds("workspace-sidebar").expect("sidebar");
     assert_eq!(side.left(), px(80.0), "the rail");
