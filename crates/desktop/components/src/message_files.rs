@@ -746,6 +746,7 @@ pub(crate) trait FileHost: Sized + 'static {
             row = row.child(wrap);
         }
         let mut strip_box = div()
+            .debug_selector(|| "attachment-strip".into())
             .group("attachment-strip")
             .relative()
             .w_full()
