@@ -8113,6 +8113,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "slack_markup",
  "store",
  "store_indexeddb",
  "tempfile",

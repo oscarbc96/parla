@@ -127,6 +127,12 @@ impl BootConfig {
         format!("{}callback/", self.app_url)
     }
 
+    /// Whether the browser keeps what the user chooses. The demo keeps nothing,
+    /// nor reads what a real app on the same origin kept.
+    pub fn keeps_choices(&self) -> bool {
+        self.mode != Mode::Demo
+    }
+
     /// Whether the GPUI module loads at all (the guest page uses its own).
     pub fn loads_app(&self) -> bool {
         self.mode != Mode::Guest

@@ -1,13 +1,17 @@
 //! The demo workspace used for product screenshots.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use domain::test_support::demo::{
     CALL_SHARER, CONVERSATION, NAME, SEARCH, demo_workspace, live_call, thread_root,
 };
-use domain::test_support::{FakeFactory, FakeProvider, cid, cmid};
-use domain::{ChatProvider, ConversationKind, Message, MessageTs, ProviderFactory};
+use domain::test_support::{FakeFactory, FakeProvider, cid, cmid, conv, msg, uid};
+use domain::{
+    Capabilities, ChatProvider, ConversationKind, Message, MessageTs, ProviderFactory, SearchQuery,
+    SearchSort,
+};
 use futures::executor::block_on;
 
 const NOW: u64 = 1_750_000_000;
@@ -151,4 +155,37 @@ fn a_reply_sent_now_joins_its_thread() {
         sent
     });
     assert_eq!(&*m.text, "Agreed");
+}
+
+#[test]
+fn a_text_search_reads_the_messages_held() {
+    let p = FakeProvider::new("T1", uid("u1"))
+        .with_capabilities(Capabilities {
+            search: true,
+            ..Capabilities::default()
+        })
+        .with_text_search(|t| t.replace('*', ""));
+    p.add_conversation(conv("c1", "one"));
+    p.add_conversation(conv("c2", "two"));
+    p.add_message(msg("c1", "1.0", "A *Café* by the sea"));
+    p.add_message(msg("c2", "2.0", "The sea is calm"));
+    let find = |q: SearchQuery| -> Vec<String> {
+        let page = block_on(p.search_messages(&q, None, 20)).unwrap();
+        page.items.iter().map(|h| h.snippet.to_string()).collect()
+    };
+    let text = |t: &str| SearchQuery {
+        text: Arc::from(t),
+        ..Default::default()
+    };
+    assert_eq!(find(text("SEA")), ["The sea is calm", "A Café by the sea"]);
+    assert_eq!(find(text("cafe sea")), ["A Café by the sea"]);
+    assert_eq!(find(text("sea -calm")), ["A Café by the sea"]);
+    assert_eq!(find(text("\"is calm\"")), ["The sea is calm"]);
+    assert!(find(text("zebra")).is_empty());
+    let mut one = text("sea");
+    one.conversations = vec![cid("c1")];
+    assert_eq!(find(one), ["A Café by the sea"]);
+    let mut old = text("sea");
+    old.sort = SearchSort::Oldest;
+    assert_eq!(find(old), ["A Café by the sea", "The sea is calm"]);
 }

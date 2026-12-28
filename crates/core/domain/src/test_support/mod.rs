@@ -5,6 +5,7 @@ pub mod demo;
 pub mod fixture;
 
 mod catalog;
+mod text_search;
 pub use catalog::fake_catalog;
 
 use std::borrow::Cow;
@@ -805,7 +806,8 @@ struct Inner {
     subscribers: Vec<mpsc::UnboundedSender<ProviderEvent>>,
     /// Events pushed before anyone subscribed; the first subscriber gets them.
     backlog: Vec<ProviderEvent>,
-    next_ts: u64,
+    /// The timestamp of the last message sent.
+    last_sent: Option<MessageTs>,
     counts: Option<Vec<ConversationCounts>>,
     emoji: Vec<CustomEmoji>,
     lists: HashMap<FileId, crate::ListDoc>,
@@ -820,6 +822,9 @@ struct Inner {
     conversation_canvases: HashMap<ConversationId, crate::FileId>,
     files: HashMap<RemoteUrl, Vec<u8>>,
     message_hits: Vec<MessageHit>,
+    /// Searches read the messages held, each through this, instead of answering
+    /// `message_hits`.
+    text_search: Option<fn(&str) -> String>,
     file_hits: Vec<FileHit>,
     workspace_files: Vec<FileHit>,
     scheduled: Vec<ScheduledMessage>,
@@ -906,7 +911,7 @@ impl FakeProvider {
                 self_user: Some(self_user),
                 name: Arc::from("Fake Workspace"),
                 // Sent messages get timestamps after this unless scripted later.
-                next_ts: 1_000_000_000_000_000,
+                last_sent: Some(MessageTs(Arc::from("1000000000.000000"))),
                 ..Default::default()
             }),
         }
@@ -937,6 +942,14 @@ impl FakeProvider {
     /// conversation, as a real provider does. By default it returns them all.
     pub fn with_threaded_history(mut self) -> Self {
         self.threaded_history = true;
+        self
+    }
+
+    /// Makes `search_messages` look the query up in the messages held (sent ones
+    /// too) instead of answering the scripted hits. `readable` turns a message's
+    /// text into what a reader sees: that is what is searched and shown.
+    pub fn with_text_search(self, readable: fn(&str) -> String) -> Self {
+        self.lock().text_search = Some(readable);
         self
     }
 
@@ -1471,21 +1484,17 @@ impl FakeProvider {
         thread: Option<MessageTs>,
         id: ClientMsgId,
     ) -> Message {
-        let latest = g
+        // The newest, not the last one: replies are held after the messages of
+        // their conversation.
+        let newest = g
             .messages
             .get(c)
-            .and_then(|v| v.last().map(|m| m.id.ts.clone()));
-        let t = loop {
-            g.next_ts += 1;
-            let t = MessageTs(Arc::from(format!(
-                "{}.{:06}",
-                g.next_ts / 1_000_000,
-                g.next_ts % 1_000_000
-            )));
-            if latest.as_ref().is_none_or(|l| t > *l) {
-                break t;
-            }
-        };
+            .and_then(|v| v.iter().map(|m| &m.id.ts).max().cloned());
+        let t = newest
+            .max(g.last_sent.take())
+            .expect("a first timestamp is set")
+            .just_after();
+        g.last_sent = Some(t.clone());
         let mut m = Message::new(
             MessageId {
                 conversation: c.clone(),
@@ -2081,23 +2090,27 @@ impl ChatProvider for FakeProvider {
 
     fn search_messages(
         &self,
-        _q: &SearchQuery,
+        q: &SearchQuery,
         cursor: Option<Arc<str>>,
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<MessageHit>, ProviderError>> {
+        let q = q.clone();
         // The cursor is the offset of the next hit, so tests can page.
         let start: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
         self.m3(self.caps.search, Op::SearchMessages, move |g| {
+            let hits = match g.text_search {
+                Some(readable) => Cow::Owned(text_search::hits(g, &q, readable)),
+                None => Cow::Borrowed(&g.message_hits),
+            };
             let end = start.saturating_add(limit as usize);
             Page {
-                items: g
-                    .message_hits
+                items: hits
                     .iter()
                     .skip(start)
                     .take(limit as usize)
                     .cloned()
                     .collect(),
-                next: (end < g.message_hits.len()).then(|| Arc::from(end.to_string())),
+                next: (end < hits.len()).then(|| Arc::from(end.to_string())),
             }
         })
     }
