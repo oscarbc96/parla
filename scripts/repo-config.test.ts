@@ -460,6 +460,11 @@ describe("site turbo tasks", () => {
   ) as { tasks: Record<string, { cache?: boolean; inputs?: string[]; env?: string[]; outputs?: string[]; dependsOn?: string[] }> };
   const { build, lighthouse } = turbo.tasks;
 
+  test("verify is never replayed from the cache", () => {
+    // It type-checks files outside site/, which its hash does not cover.
+    expect(turbo.tasks.verify!.cache).toBe(false);
+  });
+
   test("lighthouse is cached, so an unchanged site skips the audits", () => {
     expect(lighthouse.cache).not.toBe(false);
     expect(lighthouse.dependsOn).toEqual(["build"]);

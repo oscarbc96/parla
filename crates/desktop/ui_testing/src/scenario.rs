@@ -2486,95 +2486,136 @@ fn preview_sign_in() -> Arc<ViewTree> {
     t.arc()
 }
 
-/// The PR panel of the second board: the Files tab selected, with the file
-/// list, two diffs and the inline review comment.
-fn plugin_panel_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files".into(),
-        "Checks".into(),
-        "Conversation".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
-    let files = t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    t.id(0, "conversation", ViewNodeKind::Column);
-    let summary = t.add(files, ViewNodeKind::Row);
-    t.add(summary, vcaption("+142 −37 · 14 files · 1 commit"));
-    t.add(summary, ViewNodeKind::Spacer);
+/// The GitHub side panel as the plugin draws it: the header, the title and
+/// repository, then the tabs Conversation, Checks and Files. `markdown`
+/// swaps the one-line description for one using every markdown node.
+fn github_panel_tree(markdown: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vheading(GITHUB_PR_TITLE));
+    t.add(0, vcaption("northwind/parla"));
+    t.id(0, "menu-slot", ViewNodeKind::Column);
+    let tabs = t.id(
+        0,
+        "tabs",
+        ViewNodeKind::Tabs(vec![
+            "Conversation 2".into(),
+            "Checks 1".into(),
+            "Files 14".into(),
+        ]),
+    );
+
+    let conversation = t.add(tabs, ViewNodeKind::Column);
+    if markdown {
+        github_markdown_description(&mut t, conversation);
+    } else {
+        t.add(
+            conversation,
+            vtext("Moves the defaults to Parla Light and Parla Dark."),
+        );
+    }
+    t.add(conversation, ViewNodeKind::Divider);
+    for (login, when, body) in [
+        (
+            "atanaka",
+            "commented 1 hour ago",
+            "Darker than the brand orange, but it passes 3:1. Fine by me.",
+        ),
+        (
+            "mvidal",
+            "requested changes 19 minutes ago",
+            "Please update the docs first.",
+        ),
+    ] {
+        let who = t.add(conversation, ViewNodeKind::Row);
+        t.add(
+            who,
+            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
+                name: login.into(),
+                url: None,
+            }),
+        );
+        t.add(who, vlabel(login));
+        t.add(who, vcaption(when));
+        t.add(conversation, vtext(body));
+    }
+    t.add(conversation, ViewNodeKind::Divider);
+    let compose = t.id(conversation, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
-        summary,
-        "view-mode",
-        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-            label: "Diff view".into(),
-            options: vec![
-                client_plugin_view::Choice {
-                    value: "unified".into(),
-                    label: "Unified".into(),
-                },
-                client_plugin_view::Choice {
-                    value: "split".into(),
-                    label: "Split".into(),
-                },
-            ],
-            value: Some("unified".into()),
+        form,
+        "body",
+        ViewNodeKind::Input(client_plugin_view::TextInput {
+            label: "Reply".into(),
+            value: String::new(),
+            placeholder: Some("Write a reply".into()),
         }),
     );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
     t.id(
-        files,
-        "tree",
-        ViewNodeKind::Tree(TreeBlock {
-            filter: None,
-            entries: vec![
-                TreeEntry {
-                    label: "assets/themes".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: true,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "parla.json".into(),
-                    depth: 1,
-                    expandable: false,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "crates/settings/src".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-                TreeEntry {
-                    label: "docs/design".into(),
-                    depth: 0,
-                    expandable: true,
-                    expanded: false,
-                    selected: false,
-                    checked: None,
-                    note: None,
-                },
-            ],
-        }),
+        buttons,
+        "request-changes",
+        vbutton("Request changes", ButtonLook::Default),
     );
     t.add(
+        compose,
+        vcaption("Posted as you through GitHub. Parla asks before each post."),
+    );
+
+    let checks = t.add(tabs, ViewNodeKind::Column);
+    for (state, tone, name, detail) in [
+        ("Failed", Tone::Danger, "clippy", "CI · 2m 10s"),
+        ("Passed", Tone::Success, "build", "CI · 1m 4s"),
+    ] {
+        let row = t.add(checks, ViewNodeKind::Row);
+        t.add(row, vbadge(state, tone));
+        t.add(row, vtext(name));
+        t.add(row, vcaption(detail));
+    }
+
+    let files = t.id(tabs, "files-pane", ViewNodeKind::Column);
+    let picker = t.add(files, ViewNodeKind::Row);
+    t.id(
+        picker,
+        "file-select",
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
+            label: "File".into(),
+            options: [
+                "assets/themes/parla.json",
+                "crates/settings/src/model.rs",
+                "docs/design/README.md",
+            ]
+            .into_iter()
+            .map(|path| client_plugin_view::Choice {
+                value: path.into(),
+                label: path.into(),
+            })
+            .collect(),
+            value: Some("assets/themes/parla.json".into()),
+        }),
+    );
+    t.id(
+        picker,
+        "file-prev",
+        vbutton("Previous file", ButtonLook::Ghost),
+    );
+    t.id(picker, "file-next", vbutton("Next file", ButtonLook::Ghost));
+    t.id(
         files,
+        "viewed",
         ViewNodeKind::Diff(DiffBlock {
             split: false,
-            title: None,
-            viewed: None,
+            title: Some("assets/themes/parla.json".into()),
+            viewed: Some(false),
             hunks: vec![DiffHunk {
                 header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
-                notes: vec![],
+                notes: vec![DiffNote {
+                    line: 6,
+                    author: "atanaka".into(),
+                    body: "Darker than the brand orange, but it passes 3:1. Fine by me.".into(),
+                    when: "1 hour ago".into(),
+                }],
                 hidden_before: 0,
                 lines: vec![
                     vdiff_line(DiffLineKind::Context, "    {"),
@@ -2597,52 +2638,68 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
             }],
         }),
     );
-    let comment = t.add(files, ViewNodeKind::Card);
-    let who = t.add(comment, ViewNodeKind::Row);
-    t.add(
-        who,
-        ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-            name: "Aiko Tanaka".into(),
-            url: None,
+    t.arc_with_header(github_panel_header())
+}
+
+/// The title of the GitHub fixtures' pull request.
+const GITHUB_PR_TITLE: &str = "Parla Light and Parla Dark as defaults";
+
+/// State badge, number and branches: what every GitHub header starts with.
+fn github_header_base() -> HeaderSpec {
+    let item = |id: &str, label: &str, danger: bool, sep: bool| MenuItem {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        danger,
+        disabled: false,
+        note: None,
+        separator_before: sep,
+    };
+    HeaderSpec {
+        badge: Some(BadgeBlock {
+            text: "Open".into(),
+            tone: Tone::Success,
         }),
-    );
-    t.add(who, vlabel("atanaka"));
-    t.add(who, vcaption("on line 9 · 1h"));
-    t.add(
-        comment,
-        vtext("Darker than the brand orange, but it passes 3:1. Fine by me."),
-    );
-    let reply = t.add(comment, ViewNodeKind::Row);
-    t.id(
-        reply,
-        "reply",
-        vbutton("Reply on GitHub", ButtonLook::Default),
-    );
-    t.add(reply, vcaption("Opens in your browser"));
-    t.add(
-        files,
-        ViewNodeKind::Diff(DiffBlock {
-            split: false,
-            title: None,
-            viewed: None,
-            hunks: vec![DiffHunk {
-                header: "@@ -76,1 +76,1 @@ crates/settings/src/model.rs".into(),
-                notes: vec![],
-                hidden_before: 0,
-                lines: vec![
-                    vdiff_line(
-                        DiffLineKind::Removed,
-                        "pub const DEFAULT_LIGHT_THEME: &str = \"Paper\";",
-                    ),
-                    vdiff_line(
-                        DiffLineKind::Added,
-                        "pub const DEFAULT_LIGHT_THEME: &str = \"Parla Light\";",
-                    ),
-                ],
-            }],
-        }),
-    );
-    t.arc()
+        subtitle: vec![
+            vspan("#385 \u{b7} "),
+            vcode_span("themes/defaults"),
+            vspan(" \u{2192} "),
+            vcode_span("main"),
+        ],
+        actions: vec![],
+        menu: vec![
+            item("merge", "Merge", false, false),
+            item("draft", "Convert to draft", false, false),
+            item("rerun", "Re-run failed checks", false, false),
+            item("copy-branch", "Copy branch name", false, false),
+            item("close", "Close pull request", true, true),
+        ],
+        pop_out: None,
+    }
+}
+
+fn github_icon_action(id: &str, label: &str, icon: &str) -> HeaderAction {
+    HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: Some(icon.into()),
+        look: ButtonLook::Ghost,
+        disabled: false,
+        icon_only: true,
+    }
+}
+
+/// The side panel's header: Open in browser, Pop out and the More menu.
+fn github_panel_header() -> HeaderSpec {
+    HeaderSpec {
+        actions: vec![github_icon_action(
+            "open-browser",
+            "Open in browser",
+            "external",
+        )],
+        pop_out: Some("open-window".into()),
+        ..github_header_base()
+    }
 }
 
 /// Four messages with preview cards: the last two are the PR and the code
@@ -3708,10 +3765,10 @@ fn plugin_panel() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_tree()),
-        tab: 1,
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(false)),
+        tab: 2,
         phase: PanelPhase::Ready,
     });
     s
@@ -3750,78 +3807,6 @@ fn plugin_panel_phase(name: &'static str, phase: PanelPhase) -> Scenario {
     s
 }
 
-/// The Conversation tab of the PR panel as the plugin draws it: two
-/// comments, then one text field and the buttons that post it.
-fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 14".into(),
-        "Checks 1".into(),
-        "Conversation 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
-    t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
-    for (name, login, when, body) in [
-        (
-            "Aiko Tanaka",
-            "atanaka",
-            "commented 1 hour ago",
-            "Darker than the brand orange, but it passes 3:1. Fine by me.",
-        ),
-        (
-            "Marc Vidal",
-            "mvidal",
-            "requested changes 19 minutes ago",
-            "Please update the docs first.",
-        ),
-    ] {
-        let who = t.add(conversation, ViewNodeKind::Row);
-        t.add(
-            who,
-            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
-                url: None,
-            }),
-        );
-        t.add(who, vlabel(login));
-        t.add(who, vcaption(when));
-        t.add(conversation, vtext(body));
-    }
-    t.add(conversation, ViewNodeKind::Divider);
-    let compose = t.id(conversation, "compose", ViewNodeKind::Column);
-    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
-    t.id(
-        form,
-        "body",
-        ViewNodeKind::Input(client_plugin_view::TextInput {
-            label: "Reply".into(),
-            value: String::new(),
-            placeholder: Some("Write a reply".into()),
-        }),
-    );
-    let buttons = t.add(form, ViewNodeKind::Row);
-    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
-    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
-    t.id(
-        buttons,
-        "request-changes",
-        vbutton("Request changes", ButtonLook::Default),
-    );
-    t.id(
-        buttons,
-        "browse",
-        vbutton("Open on GitHub", ButtonLook::Ghost),
-    );
-    t.add(
-        compose,
-        vcaption("Posted as you through gh. Parla asks before each post."),
-    );
-    t.arc()
-}
-
 /// The PR panel on its Conversation tab: where a reply or a review is
 /// written.
 fn plugin_panel_conversation() -> Scenario {
@@ -3845,31 +3830,20 @@ fn plugin_panel_conversation() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_conversation_tree()),
-        tab: 3,
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(false)),
+        tab: 0,
         phase: PanelPhase::Ready,
     });
     s
 }
 
-/// The Overview tab of the PR panel with a markdown description as the
-/// plugin maps it to view nodes: a heading, emphasis, inline code, a link, a
-/// list and a task list (text lines with markers), a code block with a long
-/// line, a quote (a card) and a small table whose cells wrap.
-fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 14".into(),
-        "Checks 1".into(),
-        "Conversation 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    let overview = t.id(0, "overview", ViewNodeKind::Column);
-    t.id(0, "files", ViewNodeKind::Column);
-    t.id(0, "checks", ViewNodeKind::Column);
-    t.id(0, "conversation", ViewNodeKind::Column);
+/// A markdown description as the plugin maps it to view nodes: a heading,
+/// emphasis, inline code, a link, a list and a task list (text lines with
+/// markers), a code block with a long line, a quote (a card) and a small
+/// table whose cells wrap.
+fn github_markdown_description(t: &mut TreeBuilder, parent: u32) {
     let bold = |s: &str| ViewSpan {
         bold: true,
         ..vspan(s)
@@ -3882,9 +3856,9 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
         link: Some(url.into()),
         ..vspan(s)
     };
-    t.add(overview, vheading("Summary"));
+    t.add(parent, vheading("Summary"));
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Text(vec![
             vspan("Makes "),
             bold("Parla Light"),
@@ -3902,34 +3876,34 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
         ]),
     );
     t.add(
-        overview,
+        parent,
         vtext(
             "\u{2022} New theme files for both appearances\n\u{a0}\u{a0}\u{a0}\u{25e6} \
              checked in light and in dark\n1. Load the tokens",
         ),
     );
     t.add(
-        overview,
+        parent,
         vtext("\u{2713} Tests added\n\u{25a1} Screenshots attached"),
     );
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Code(client_plugin_view::CodeBlock {
             text: "mise run test\nmise run test:visual -- plugin_panel plugin_panel_markdown \
-                   plugin_panel_conversation plugin_window --no-fail-fast"
+                   plugin_panel_conversation --no-fail-fast"
                 .into(),
             language: Some("shell".into()),
             line_numbers: false,
             highlight: None,
         }),
     );
-    let quote = t.add(overview, ViewNodeKind::Card);
+    let quote = t.add(parent, ViewNodeKind::Card);
     t.add(
         quote,
         vtext("Darker than the brand orange, but it passes 3:1."),
     );
     t.add(
-        overview,
+        parent,
         ViewNodeKind::Table(client_plugin_view::TableBlock {
             columns: vec!["Check".into(), "Result".into()],
             rows: vec![
@@ -3943,10 +3917,9 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
             load_more: false,
         }),
     );
-    t.arc()
 }
 
-/// The PR panel on its Overview tab: the description drawn from markdown.
+/// The PR panel with a markdown description at the top of Conversation.
 fn plugin_panel_markdown() -> Scenario {
     let mut s = general(
         "plugin_panel_markdown",
@@ -3968,16 +3941,15 @@ fn plugin_panel_markdown() -> Scenario {
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
         plugin: "GitHub",
-        title: "#385 Parla Light and Parla Dark as defaults",
-        subtitle: "northwind/parla",
-        tree: Some(plugin_panel_markdown_tree()),
+        title: GITHUB_PR_TITLE,
+        subtitle: "",
+        tree: Some(github_panel_tree(true)),
         tab: 0,
         phase: PanelPhase::Ready,
     });
     s
 }
 
-/// The tree of the PR panel's Files tab, for the plugin window scenario.
 /// The GitHub plugin's "New issue" panel as the plugin draws it after
 /// "Create issue from message": the repository picker with the message's
 /// repositories, a field for another one, the title and the description
@@ -3988,9 +3960,7 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.add(0, vheading("New issue"));
     t.add(
         0,
-        vcaption(
-            "Filled in from the message. Created as you through gh; Parla asks before it runs.",
-        ),
+        vcaption("Filled in from the message. Created as you through GitHub after a confirmation."),
     );
     let form = t.id(0, "issue-form", ViewNodeKind::Form);
     let repo = |value: &str| client_plugin_view::Choice {
@@ -4051,33 +4021,27 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.arc()
 }
 
-pub fn plugin_window_tree() -> Arc<ViewTree> {
-    plugin_panel_tree()
-}
-
-/// The pull-request window of the 0.2 API: a header with an Open badge, a
-/// Merge action and a More menu, and the Files tab as a split. The file
-/// tree is the side pane (with a filter, check boxes and change counts),
-/// the main pane stacks one titled diff per file with a Viewed box and an
-/// inline review note. `split_diff` draws the diffs side by side;
-/// `tree_collapsed` folds the folders of the tree.
+/// A generic plugin window with a file review, to cover what the component
+/// draws: a tree with folders, hidden lines and an inline review note. This
+/// is not the GitHub window (that is `github_pr_window_tree`), which lists
+/// flat paths and hides no lines; it borrows its header and tabs.
+/// `split_diff` draws the diffs side by side; `tree_collapsed` folds the
+/// folders of the tree.
 pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Overview".into(),
-        "Files 3".into(),
-        "Checks".into(),
-        "Conversation".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
-    t.id(0, "overview", ViewNodeKind::Column);
+    let (mut t, tabs) = github_window_builder("Files 3");
+    for id in ["conversation", "commits", "checks"] {
+        t.id(tabs, id, ViewNodeKind::Column);
+    }
     let files = t.id(
-        0,
+        tabs,
         "files",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
             resizable: true,
         }),
     );
+    // One Viewed mark per file, shown by the tree and its diff alike.
+    let viewed_file = |name: &str| name == "parla.tokens.json";
     let entry =
         |label: &str, depth: u16, expandable: bool, expanded: bool, selected: bool| TreeEntry {
             label: label.into(),
@@ -4085,8 +4049,8 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             expandable,
             expanded,
             selected,
-            checked: (!expandable).then_some(selected),
-            note: (!expandable).then(|| "+12 -3".to_owned()),
+            checked: (!expandable).then(|| viewed_file(label)),
+            note: (!expandable).then(|| "+2 \u{2212}1".to_owned()),
         };
     // Main pane first, then the side pane (the tree, drawn at the start).
     let main = t.add(files, ViewNodeKind::Column);
@@ -4103,7 +4067,7 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                     entry("metrics.rs", 2, false, false, true),
                     entry("lib.rs", 2, false, false, false),
                     entry("docs", 0, true, true, false),
-                    entry("tokens.json", 1, false, false, false),
+                    entry("parla.tokens.json", 1, false, false, false),
                 ]
             } else {
                 vec![
@@ -4141,16 +4105,11 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
         line: 2,
         author: "ana".into(),
         body: "Is 720 enough for a split with a 480 side pane?".into(),
-        when: "2 h ago".into(),
+        when: "2 hours ago".into(),
     };
-    for (ix, (path, viewed, hidden, notes)) in [
-        (
-            "crates/desktop/themes/src/metrics.rs",
-            Some(false),
-            24,
-            vec![note],
-        ),
-        ("docs/design/parla.tokens.json", Some(true), 0, vec![]),
+    for (ix, (path, hidden, notes)) in [
+        ("crates/desktop/themes/src/metrics.rs", 24, vec![note]),
+        ("docs/design/parla.tokens.json", 0, vec![]),
     ]
     .into_iter()
     .enumerate()
@@ -4162,60 +4121,18 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
                 split: split_diff,
                 hunks: vec![hunk("@@ -10,4 +10,5 @@ pub const LAYOUT", hidden, notes)],
                 title: Some(path.into()),
-                viewed,
+                viewed: Some(path.rsplit('/').next().is_some_and(viewed_file)),
             }),
         );
     }
-    t.arc_with_header(HeaderSpec {
-        badge: Some(BadgeBlock {
-            text: "Open".into(),
-            tone: Tone::Success,
-        }),
-        subtitle: vec![vspan("northwind/parla #385")],
-        actions: vec![HeaderAction {
-            id: "merge".into(),
-            label: "Merge".into(),
-            icon: None,
-            look: ButtonLook::Primary,
-            disabled: false,
-            icon_only: false,
-        }],
-        menu: vec![
-            MenuItem {
-                id: "draft".into(),
-                label: "Convert to draft".into(),
-                icon: None,
-                danger: false,
-                disabled: false,
-                note: None,
-                separator_before: false,
-            },
-            MenuItem {
-                id: "close".into(),
-                label: "Close pull request".into(),
-                icon: None,
-                danger: true,
-                disabled: false,
-                note: None,
-                separator_before: true,
-            },
-        ],
-        pop_out: None,
-    })
+    github_diff_mode(&mut t, tabs, split_diff);
+    t.arc_with_header(github_pr_window_header())
 }
 
-/// The header of the redesigned pull request window: state badge, copy and
-/// browser icons, back to the side panel, Request changes and Approve, and
-/// the More menu with the PR actions.
+/// The header of the pull request window: state badge, copy and browser
+/// icons, back to the side panel, Request changes and Approve, and the More
+/// menu with the PR actions.
 fn github_pr_window_header() -> HeaderSpec {
-    let icon_action = |id: &str, label: &str, icon: &str| HeaderAction {
-        id: id.into(),
-        label: label.into(),
-        icon: Some(icon.into()),
-        look: ButtonLook::Ghost,
-        disabled: false,
-        icon_only: true,
-    };
     let text_action = |id: &str, label: &str, look: ButtonLook| HeaderAction {
         id: id.into(),
         label: label.into(),
@@ -4224,66 +4141,82 @@ fn github_pr_window_header() -> HeaderSpec {
         disabled: false,
         icon_only: false,
     };
-    let item = |id: &str, label: &str, danger: bool, sep: bool| MenuItem {
-        id: id.into(),
-        label: label.into(),
-        icon: None,
-        danger,
-        disabled: false,
-        note: None,
-        separator_before: sep,
-    };
     HeaderSpec {
-        badge: Some(BadgeBlock {
-            text: "Open".into(),
-            tone: Tone::Success,
-        }),
-        subtitle: vec![vspan("northwind/parla #385")],
         actions: vec![
-            icon_action("copy-link", "Copy link", "link"),
-            icon_action("open-browser", "Open in browser", "external"),
-            icon_action("back", "Back to side panel", "panel-right"),
+            github_icon_action("copy-link", "Copy link", "link"),
+            github_icon_action("open-browser", "Open in browser", "external"),
+            github_icon_action("back", "Back to side panel", "panel-right"),
             text_action("request-changes", "Request changes", ButtonLook::Default),
             text_action("approve", "Approve", ButtonLook::Primary),
         ],
-        menu: vec![
-            item("merge", "Merge", false, false),
-            item("draft", "Convert to draft", false, false),
-            item("rerun", "Re-run failed checks", false, false),
-            item("copy-branch", "Copy branch name", false, true),
-            item("close", "Close pull request", true, true),
-        ],
-        pop_out: None,
+        ..github_header_base()
     }
 }
 
-/// A labelled row of the Conversation side column.
+/// The window up to its tab row: title, repository, menu slot and the four
+/// tabs. Returns the builder and the tabs node.
+fn github_window_builder(files: &str) -> (TreeBuilder, u32) {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(0, vheading(GITHUB_PR_TITLE));
+    t.add(0, vcaption("northwind/parla"));
+    t.id(0, "menu-slot", ViewNodeKind::Column);
+    let tabs = t.id(
+        0,
+        "tabs",
+        ViewNodeKind::Tabs(vec![
+            "Conversation".into(),
+            "Commits".into(),
+            "Checks 1".into(),
+            files.into(),
+        ]),
+    );
+    (t, tabs)
+}
+
+/// The Unified or Split control of the Files tab, drawn at the right end of
+/// the tab row.
+fn github_diff_mode(t: &mut TreeBuilder, tabs: u32, split_diff: bool) {
+    t.id(
+        tabs,
+        "diff-mode",
+        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+            label: "Diff view".into(),
+            options: vec![
+                client_plugin_view::Choice {
+                    value: "unified".into(),
+                    label: "Unified".into(),
+                },
+                client_plugin_view::Choice {
+                    value: "split".into(),
+                    label: "Split".into(),
+                },
+            ],
+            value: Some(if split_diff { "split" } else { "unified" }.into()),
+        }),
+    );
+}
+
+/// A value of the Conversation side column, its name above it.
 fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str) {
-    let row = t.add(parent, ViewNodeKind::Row);
-    t.add(row, vcaption(name));
-    t.add(row, vlabel(value));
+    let column = t.add(parent, ViewNodeKind::Column);
+    t.add(column, vcaption(name));
+    t.add(column, vlabel(value));
 }
 
 /// The pull request window as the github plugin builds it: the four tabs
 /// Conversation, Commits, Checks and Files, each with its body, and on Files the
 /// diff view control at the right end of the tab row.
 fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
-    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
-        "Conversation".into(),
-        "Commits".into(),
-        "Checks 1".into(),
-        "Files 2".into(),
-    ]));
-    t.nodes[0].id = Some("tabs".into());
+    let (mut t, tabs) = github_window_builder("Files 2");
 
-    // Conversation: description and comments beside the sidebar.
-    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
+    // Conversation: description and timeline beside the sidebar.
+    let conversation = t.id(tabs, "conversation", ViewNodeKind::Column);
     let split = t.id(
         conversation,
         "conversation-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: false,
-            resizable: true,
+            resizable: false,
         }),
     );
     let main = t.add(split, ViewNodeKind::Column);
@@ -4293,15 +4226,17 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         vtext("Moves the defaults to Parla Light and Parla Dark."),
     );
     t.add(main, ViewNodeKind::Divider);
-    for (name, when, body) in [
+    for (login, review, when, body) in [
         (
-            "Aiko Tanaka",
-            "commented 1 hour ago",
+            "atanaka",
+            None,
+            "1 hour ago",
             "Darker than the brand orange, but it passes 3:1. Fine by me.",
         ),
         (
-            "Marc Vidal",
-            "requested changes 19 minutes ago",
+            "mvidal",
+            Some(("Changes requested", Tone::Danger)),
+            "19 minutes ago",
             "Please update the docs first.",
         ),
     ] {
@@ -4309,11 +4244,14 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         t.add(
             who,
             ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
-                name: name.into(),
+                name: login.into(),
                 url: None,
             }),
         );
-        t.add(who, vlabel(name));
+        t.add(who, vlabel(login));
+        if let Some((text, tone)) = review {
+            t.add(who, vbadge(text, tone));
+        }
         t.add(who, vcaption(when));
         t.add(main, vtext(body));
     }
@@ -4323,7 +4261,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         ViewNodeKind::Callout(CalloutBlock {
             tone: Tone::Warning,
             title: Some("Merging is blocked".into()),
-            text: "Required reviews or checks are still pending.".into(),
+            text: "Not ready to merge".into(),
         }),
     );
     t.id(
@@ -4336,7 +4274,8 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         }),
     );
     t.add(main, ViewNodeKind::Divider);
-    let form = t.id(main, "compose-form", ViewNodeKind::Form);
+    let compose = t.id(main, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
         form,
         "body",
@@ -4348,13 +4287,23 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     );
     let buttons = t.add(form, ViewNodeKind::Row);
     t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
-    github_pr_value_row(&mut t, side, "Reviewers", "Marc Vidal");
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
+    t.id(
+        buttons,
+        "request-changes",
+        vbutton("Request changes", ButtonLook::Default),
+    );
+    t.add(
+        compose,
+        vcaption("Posted as you through GitHub. Parla asks before each post."),
+    );
+    github_pr_value_row(&mut t, side, "Reviewers", "mvidal");
     github_pr_value_row(&mut t, side, "Labels", "design, themes");
     github_pr_value_row(&mut t, side, "Milestone", "0.7");
 
     // Commits: a heading per day, then a row per commit.
-    let commits = t.id(0, "commits", ViewNodeKind::Column);
-    t.add(commits, vlabel("Mar 3, 2026"));
+    let commits = t.id(tabs, "commits", ViewNodeKind::Column);
+    t.add(commits, vlabel("2026-03-03"));
     for (status, tone, message, author, sha) in [
         (
             "Passed",
@@ -4388,17 +4337,21 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
                 ..vspan(sha)
             }]),
         );
-        t.add(row, vbutton("Copy", ButtonLook::Ghost));
+        t.id(
+            row,
+            &format!("copy-{sha}"),
+            vbutton("Copy", ButtonLook::Ghost),
+        );
     }
 
     // Checks: the picked check's steps and annotations beside the list.
-    let checks = t.id(0, "checks", ViewNodeKind::Column);
+    let checks = t.id(tabs, "checks", ViewNodeKind::Column);
     let csplit = t.id(
         checks,
         "checks-split",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
-            resizable: true,
+            resizable: false,
         }),
     );
     let cmain = t.add(csplit, ViewNodeKind::Column);
@@ -4439,7 +4392,11 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
             highlight: None,
         }),
     );
-    t.add(cmain, vbutton("Re-run job", ButtonLook::Default));
+    t.id(
+        cmain,
+        "rerun-job",
+        vbutton("Re-run job", ButtonLook::Default),
+    );
     for (status, tone, name) in [
         ("Failed", Tone::Danger, "test (ubuntu-latest)"),
         ("Passed", Tone::Success, "lint"),
@@ -4456,8 +4413,9 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     // Files: the tree beside one diff per file.
+    let files_column = t.id(tabs, "files-column", ViewNodeKind::Column);
     let files = t.id(
-        0,
+        files_column,
         "files",
         ViewNodeKind::Split(SplitBlock {
             side_start: true,
@@ -4472,7 +4430,7 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
         expanded: false,
         selected,
         checked: Some(viewed),
-        note: Some("+12 -3".to_owned()),
+        note: Some("+1 \u{2212}1".to_owned()),
     };
     t.id(
         files,
@@ -4524,27 +4482,15 @@ fn github_pr_window_tree(split_diff: bool, files_tab: bool) -> Arc<ViewTree> {
     }
 
     if files_tab {
-        // The diff view control, drawn at the right end of the tab row.
-        t.id(
-            0,
-            "diff-mode",
-            ViewNodeKind::Segmented(client_plugin_view::SelectInput {
-                label: "Diff view".into(),
-                options: vec![
-                    client_plugin_view::Choice {
-                        value: "unified".into(),
-                        label: "Unified".into(),
-                    },
-                    client_plugin_view::Choice {
-                        value: "split".into(),
-                        label: "Split".into(),
-                    },
-                ],
-                value: Some(if split_diff { "split" } else { "unified" }.into()),
-            }),
-        );
+        github_diff_mode(&mut t, tabs, split_diff);
     }
-    t.arc_with_header(github_pr_window_header())
+    // The window's Merge is off while the banner says why.
+    let mut header = github_pr_window_header();
+    for item in header.menu.iter_mut().filter(|item| item.id == "merge") {
+        item.disabled = true;
+        item.note = Some("Not ready to merge".into());
+    }
+    t.arc_with_header(header)
 }
 
 /// The window's Files tab (tab 3).

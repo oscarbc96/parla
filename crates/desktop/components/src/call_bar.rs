@@ -507,6 +507,8 @@ pub struct CallBar {
     invite: bool,
     /// The Add people button's focus: the window gives it back when its picker closes.
     add_people_focus: FocusHandle,
+    /// The bar itself, for Open on a call card where there is no call window.
+    focus: FocusHandle,
     /// People rung into the call who are not in it, for the window's row.
     pending: Vec<CallPending>,
     /// `pending` as painted (built when it changes, in the language of that moment).
@@ -864,6 +866,7 @@ impl CallBar {
             chat: None,
             invite: false,
             add_people_focus: cx.focus_handle().tab_stop(true),
+            focus: cx.focus_handle(),
             pending: Vec::new(),
             pending_rows: Vec::new(),
             gestures: None,
@@ -885,6 +888,11 @@ impl CallBar {
     /// The Add people button's focus handle.
     pub fn add_people_focus(&self) -> &FocusHandle {
         &self.add_people_focus
+    }
+
+    /// The bar's own focus handle.
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
     }
 
     /// Add people is offered (tests).
@@ -1987,7 +1995,15 @@ impl Render for CallBar {
             );
         }
         let bar = div()
+            .id("call-bar")
             .debug_selector(|| "call-bar".to_string())
+            // Focused only by Open on a call card: a press on the bar must
+            // not blur the composer. Its buttons take their focus first.
+            .track_focus(&self.focus)
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .focus_visible(focus_style(&theme_colors))
+            .role(gpui::Role::Group)
+            .aria_label(self.model.title.clone())
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)

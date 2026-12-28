@@ -2146,47 +2146,6 @@ fn confirm_write_plugin_command() {
     }
 }
 
-/// A plugin view popped out into a window of its own, at that window's
-/// size: the panel's header as the window's title bar (the plugin's tag and
-/// the workspace, clear of the window's buttons), the view, the footer.
-#[test]
-fn plugin_window() {
-    use gpui::AppContext as _;
-    for v in Variant::defaults("plugin_window") {
-        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(
-            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
-            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
-            move |_, app| {
-                app.new(|cx| {
-                    let mut panel = components::PluginPanel::new(
-                        "pull-request".into(),
-                        "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
-                        cx,
-                    );
-                    panel.set_tree(scenario::plugin_window_tree(), cx);
-                    panel.set_subtitle("northwind/parla".into(), cx);
-                    panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
-                        url.starts_with("https://github.com/")
-                    }));
-                    panel.ui().select_tab("tabs", 1);
-                    panel.set_window_chrome(
-                        Some(components::plugin_panel::WindowChrome {
-                            workspace: "Example Workspace".into(),
-                            lights: true,
-                        }),
-                        cx,
-                    );
-                    panel
-                })
-            },
-        );
-        let img = h.capture(w.into()).unwrap();
-        assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
-    }
-}
-
 /// A plugin's window (API 0.2) at `width`: the pull-request Files tab with
 /// the header actions and, when `menu`, the More menu open. Window chrome
 /// and traffic lights as a window a plugin opened.
@@ -2196,7 +2155,7 @@ fn plugin_window_scenario(
     width: gpui::Pixels,
     menu: bool,
 ) {
-    plugin_window_tab_scenario(name, tree, 1, width, menu);
+    plugin_window_tab_scenario(name, tree, 3, width, menu);
 }
 
 /// `plugin_window_scenario` with the tab shown chosen.
@@ -2219,7 +2178,7 @@ fn plugin_window_tab_scenario(
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
                         "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        "Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
                     panel.set_tree(tree, cx);
