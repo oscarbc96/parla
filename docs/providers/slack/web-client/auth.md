@@ -109,11 +109,25 @@ and hidden after `Start::Resume`. Background refreshes skip `NeedsUser` teams
 the picker so refreshed keys are reported on Add, Close and Cancel. Add queues
 behind a running refresh because the URL handoff receiver and webview are
 shared; nothing runs two captures at once. Each captured workspace is saved with
-`complete_capture`, the same path as a single-workspace sign-in; the cookie is
+`save_reported`, the same path as a window sign-in without a list; the cookie is
 held as a `Zeroizing` header and parsed again per save because
 `SessionCookie` is not `Clone`. For a capture that already holds several
 workspaces, the ones already in Parla are refreshed from that capture before the
 picker opens for the new ones.
+
+A window sign-in that shows no list saves by itself: `RefreshAllAdded` (every
+listed workspace is in Parla already), `CaptureDirect` (one new workspace) and
+`handle_done` (what the client page holds). All three use `save_reported`
+(`sign_in/finish.rs`), in a task that outlives a cancelled run:
+
+1. `auth.test` for every captured workspace. If the host stopped listening
+   meanwhile, nothing is stored.
+2. What is stored now is read. If it cannot be read (the store is locked or
+   access was denied), the sign-in fails and nothing is written, because it could
+   not be put back.
+3. The new sign-ins are stored and each is reported as `RefreshOutcome::Updated`.
+   A report that is refused, because the run was cancelled, puts back what was
+   there: the old sign-in, or nothing for a new workspace.
 
 ## Workspace name, icon and organisation (`team.info`)
 

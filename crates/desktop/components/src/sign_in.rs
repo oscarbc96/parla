@@ -19,6 +19,7 @@ use crate::controls::{
     focus_style, icon_button_sized, no_focus_on_click, on_activate,
 };
 use crate::icon::{Icon, IconName};
+use crate::pump::Steps;
 use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
 pub use sign_in_api::host_ready;
@@ -74,7 +75,9 @@ pub struct SignInScreen {
     /// The option of the latest run, to reopen its form.
     ran: Option<String>,
     picker: Option<Subscription>,
-    /// Refreshed workspaces reported during the current run.
+    /// The steps of the current run.
+    steps: Option<Steps<RefreshStep>>,
+    /// Workspaces the current run saved and reported.
     reported_refresh: Vec<WorkspaceKey>,
     /// The workspace this screen signs in to again, if it is not a new one.
     reauth: Option<WorkspaceKey>,
@@ -114,6 +117,7 @@ impl SignInScreen {
             proceed: None,
             ran: None,
             picker: None,
+            steps: None,
             reported_refresh: Vec::new(),
             reauth: None,
             focus: cx.focus_handle(),
@@ -127,7 +131,7 @@ impl SignInScreen {
         }
     }
 
-    /// Refreshed workspaces reported so far by the running sign-in.
+    /// Saved workspaces reported so far by the running sign-in.
     pub fn reported_refresh(&self) -> &[WorkspaceKey] {
         &self.reported_refresh
     }
@@ -145,9 +149,14 @@ impl SignInScreen {
     }
 
     /// Takes the workspaces saved so far, by the running sign-in or by the open
-    /// workspace list, for a host that ends the flow without an event. The
-    /// list's work ends too.
+    /// workspace list, for a host that ends the flow without an event. No more
+    /// steps are taken: what the provider stores from now on is undone (the
+    /// rule of [`WorkspaceAdder`]). The list's work ends too.
     pub fn take_reported_refresh(&mut self, cx: &mut App) -> Vec<WorkspaceKey> {
+        let last = self.steps.take().map(|s| s.stop());
+        for step in last.unwrap_or_default() {
+            self.apply_step(step);
+        }
         let mut keys = std::mem::take(&mut self.reported_refresh);
         if let Step::PickWorkspaces(picker) = &self.step {
             for key in picker.update(cx, |picker, _| picker.saved()) {
@@ -183,9 +192,14 @@ impl SignInScreen {
         self.page_aside = aside;
     }
 
-    /// Stops a running sign-in without reporting it, for a host that takes the
-    /// user somewhere else (Back, or the manual form).
+    /// Stops a running sign-in without [`SignInEvent::Cancelled`], for a host
+    /// that takes the user somewhere else (Back, or the manual form). What it
+    /// already saved counts, so that is still emitted.
     pub fn abandon(&mut self, cx: &mut Context<Self>) {
+        let reported = self.take_reported_refresh(cx);
+        if !reported.is_empty() {
+            cx.emit(SignInEvent::Added(reported));
+        }
         self.running = None;
         self.proceed = None;
         self.inputs.clear();
@@ -474,6 +488,9 @@ impl SignInScreen {
         let task = cx.spawn(async move |_, _| work.await);
         self.step = Step::Waiting;
         self.ran = Some(option);
+        let steps = Steps::new(rx);
+        let rx = steps.stream();
+        self.steps = Some(steps);
         self.running = Some(self.drive(task, rx, cx, |this, r, cx| this.finished(r, cx)));
         cx.notify();
     }
@@ -483,7 +500,7 @@ impl SignInScreen {
     fn drive<R: Unpin + 'static>(
         &self,
         task: Task<R>,
-        rx: futures::channel::mpsc::UnboundedReceiver<RefreshStep>,
+        rx: impl futures::Stream<Item = RefreshStep> + Unpin + 'static,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) -> Task<()> {
@@ -497,16 +514,21 @@ impl SignInScreen {
     }
 
     fn report_refresh(&mut self, step: RefreshStep, cx: &mut Context<Self>) {
+        self.apply_step(step);
+        cx.notify();
+    }
+
+    fn apply_step(&mut self, step: RefreshStep) {
         if let RefreshOutcome::Updated(key) = step.outcome
             && !self.reported_refresh.iter().any(|k| k == &key)
         {
             self.reported_refresh.push(key);
         }
-        cx.notify();
     }
 
     fn finished(&mut self, result: Result<SignInResult, SignInError>, cx: &mut Context<Self>) {
         self.running = None;
+        self.steps = None;
         if result
             .as_ref()
             .is_ok_and(|r| !matches!(r, SignInResult::ConfirmHost(_)))
@@ -521,6 +543,7 @@ impl SignInScreen {
                     1 => {
                         let key = ready[0].key.clone();
                         self.step = Step::Options;
+                        self.reported_refresh.clear();
                         cx.emit(SignInEvent::SignedIn(key));
                     }
                     _ => self.step = Step::Pick(ready),
@@ -646,6 +669,7 @@ impl SignInScreen {
                 _ => Vec::new(),
             };
             self.step = Step::Options;
+            self.reported_refresh.clear();
             if keys.is_empty() {
                 cx.emit(SignInEvent::SignedIn(key.clone()));
             } else {
@@ -657,7 +681,7 @@ impl SignInScreen {
     }
 
     /// Abandons a running sign-in (drops its task, which closes any window).
-    /// Any refreshed workspaces already reported are restarted. At the other
+    /// Workspaces it already saved and reported are restarted. At the other
     /// host's step it only goes back to the form (see [`Self::back_to_form`]).
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.back_to_form(cx) {

@@ -1,7 +1,31 @@
 //! Driving a provider task and its progress stream together.
 
-use futures::Stream;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::{Stream, StreamExt as _};
 use gpui::{Context, Task};
+
+/// The steps of a run, shared by the task that applies them and the view, which
+/// takes the last ones when it ends.
+pub(crate) struct Steps<T>(Rc<RefCell<UnboundedReceiver<T>>>);
+
+impl<T: 'static> Steps<T> {
+    pub(crate) fn new(rx: UnboundedReceiver<T>) -> Self {
+        Self(Rc::new(RefCell::new(rx)))
+    }
+
+    pub(crate) fn stream(&self) -> impl Stream<Item = T> + Unpin + use<T> {
+        let rx = self.0.clone();
+        futures::stream::poll_fn(move |cx| rx.borrow_mut().poll_next_unpin(cx))
+    }
+
+    /// Ends the run's reports: the steps already sent, and later ones are refused.
+    pub(crate) fn stop(&self) -> Vec<T> {
+        sign_in_api::stop_steps(&mut self.0.borrow_mut())
+    }
+}
 
 /// Runs `task` while reporting every step of `rx` to `step`, then `done` with
 /// the task's result (after any steps still queued). Dropping the returned
@@ -19,7 +43,7 @@ where
     R: Unpin + 'static,
 {
     cx.spawn(async move |this, cx| {
-        use futures::{FutureExt as _, StreamExt as _};
+        use futures::FutureExt as _;
         let mut task = task.fuse();
         let mut rx = rx.fuse();
         let result = loop {

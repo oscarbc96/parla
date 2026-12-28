@@ -42,7 +42,8 @@ class SignInControllerTest {
         override fun cancel() { cancelled++ }
         var saved = emptyList<String>()
         /** Complete only after the cancel, like the core. */
-        override fun refreshed(): List<String> = if (cancelled > 0) saved else emptyList()
+        override fun takeRefreshed(): List<String> =
+            if (cancelled > 0) saved.also { saved = emptyList() } else emptyList()
         override fun fieldStatus(fieldId: String, value: String): String? = null
         override fun form(): SignInForm = form
         override fun run(values: Map<String, String>, listener: SignInListener) {

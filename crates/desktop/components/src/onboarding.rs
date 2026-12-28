@@ -317,8 +317,8 @@ impl Onboarding {
         cx.emit(OnboardingEvent::Dismissed);
     }
 
-    /// Back from the provider page: stops the running sign-in without reporting
-    /// it and returns to the provider picker.
+    /// Back from the provider page: stops the running sign-in (see
+    /// [`SignInScreen::abandon`]) and returns to the provider picker.
     pub fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
         if self.step != OnboardingStep::SignIn {
             return;

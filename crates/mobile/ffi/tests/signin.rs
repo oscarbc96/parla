@@ -795,7 +795,8 @@ fn a_cancelled_run_lists_the_workspaces_it_reported() {
         std::thread::yield_now();
     }
     session.cancel();
-    assert_eq!(session.refreshed(), ["fake/w1"]);
+    assert_eq!(session.take_refreshed(), ["fake/w1"]);
+    assert!(session.take_refreshed().is_empty(), "each one once");
     no_more(&rx);
 }
 
@@ -807,7 +808,7 @@ fn a_run_that_told_the_app_itself_lists_nothing() {
     session.run(HashMap::new(), l);
     assert!(matches!(next(&rx), Event::Done(_)));
     session.cancel();
-    assert!(session.refreshed().is_empty());
+    assert!(session.take_refreshed().is_empty());
 }
 
 #[test]
