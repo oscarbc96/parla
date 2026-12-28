@@ -4270,6 +4270,27 @@ fn raise_window(h: gpui::AnyWindowHandle, cx: &mut App) -> bool {
     true
 }
 
+/// The speaker view's next focus. Sticky: the focused person stays while they
+/// are speaking, or while nobody else is; when they are quiet and someone
+/// else speaks, the first of those speakers. Without a focus (or when they
+/// left, `others` no longer lists them) a speaker, else the first of
+/// `others` (everyone but this user, in the call's order).
+fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
+    let speaks = |a: &str| speaking.iter().any(|s| s == a);
+    let first_speaker = || others.iter().copied().find(|a| speaks(a));
+    match current.filter(|c| others.contains(c)) {
+        Some(c) if speaks(c) => Some(c),
+        Some(c) => Some(first_speaker().unwrap_or(c)),
+        None => first_speaker().or_else(|| others.first().copied()),
+    }
+    .map(str::to_string)
+}
+
+/// The attendee a camera or avatar tile id names.
+fn tile_attendee(id: &str) -> Option<&str> {
+    id.split_once(':').map(|(_, a)| a)
+}
+
 #[cfg(test)]
 mod member_tests {
     use super::*;
@@ -4310,25 +4331,4 @@ mod region_epoch_tests {
         assert!(!e.adopts(true, 0));
         assert!(e.adopts(false, e.current(false)));
     }
-}
-
-/// The speaker view's next focus. Sticky: the focused person stays while they
-/// are speaking, or while nobody else is; when they are quiet and someone
-/// else speaks, the first of those speakers. Without a focus (or when they
-/// left, `others` no longer lists them) a speaker, else the first of
-/// `others` (everyone but this user, in the call's order).
-fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
-    let speaks = |a: &str| speaking.iter().any(|s| s == a);
-    let first_speaker = || others.iter().copied().find(|a| speaks(a));
-    match current.filter(|c| others.contains(c)) {
-        Some(c) if speaks(c) => Some(c),
-        Some(c) => Some(first_speaker().unwrap_or(c)),
-        None => first_speaker().or_else(|| others.first().copied()),
-    }
-    .map(str::to_string)
-}
-
-/// The attendee a camera or avatar tile id names.
-fn tile_attendee(id: &str) -> Option<&str> {
-    id.split_once(':').map(|(_, a)| a)
 }

@@ -204,7 +204,7 @@ fn segment_frame(
         .flex()
         .items_center()
         .h(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
         ))
         .px(metrics::SPACE_5)
@@ -246,7 +246,7 @@ pub fn chip(
         .flex()
         .items_center()
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
@@ -436,7 +436,7 @@ fn select_trigger_inner(
         .items_center()
         .justify_between()
         .gap(metrics::SPACE_4)
-        .h(metrics::LAYOUT_ROW_COZY)
+        .h(metrics::layout_row_cozy())
         .min_w(metrics::LAYOUT_FIELD_MD)
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_MD)
@@ -778,7 +778,7 @@ pub fn select(
     select_below(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         options,
         colors,
         on_dismiss,
@@ -1212,7 +1212,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             rows,
             None,
             colors,
@@ -1246,7 +1246,7 @@ pub fn searchable_select(
         return select_core(
             id,
             trigger,
-            metrics::LAYOUT_ROW_COZY,
+            metrics::layout_row_cozy(),
             None,
             None,
             colors,
@@ -1298,7 +1298,7 @@ pub fn searchable_select(
     select_core(
         id,
         trigger,
-        metrics::LAYOUT_ROW_COZY,
+        metrics::layout_row_cozy(),
         Some(rows),
         Some(search),
         colors,
@@ -1357,7 +1357,7 @@ fn settings_row_with(
         .flex_wrap()
         .items_center()
         .gap(metrics::SPACE_5)
-        .min_h(metrics::LAYOUT_ROW_COZY)
+        .min_h(metrics::layout_row_cozy())
         .child(
             div()
                 .debug_selector(|| "settings-row-label".into())
@@ -2059,7 +2059,7 @@ pub fn keyword_chip(
         .items_center()
         .gap(metrics::SPACE_2)
         .h(metrics::ruled_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_xs()],
             2,
         ))
@@ -2226,7 +2226,7 @@ pub fn stepper_button(
         .items_center()
         .justify_center()
         .size(metrics::text_rows(
-            metrics::LAYOUT_ROW_COMPACT,
+            metrics::layout_row_compact(),
             &[metrics::font_size_md()],
         ))
         .rounded(metrics::RADIUS_SM)

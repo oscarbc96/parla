@@ -185,6 +185,12 @@ impl Features {
     pub fn media(&self) -> Arc<dyn MediaServer> {
         self.media.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
+
+    /// Another media server for the calls (for tests).
+    #[doc(hidden)]
+    pub fn use_media(&self, media: Arc<dyn MediaServer>) {
+        *self.media.write().unwrap_or_else(|p| p.into_inner()) = media;
+    }
 }
 
 /// Runs a job of kind `call_ring`, `call_idle` or `email_notify`.

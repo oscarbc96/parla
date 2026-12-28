@@ -20,6 +20,7 @@ storage = true
 [[renderers]]
 id = "github"
 patterns = [
+  "github.com/*/*",
   "github.com/*/*/pull/*",
   "github.com/*/*/issues/*",
   "github.com/*/*/commit/*",
@@ -33,7 +34,6 @@ patterns = [
   "github.com/*/*/blob/*/*/*/*/*/*/*/*",
   "github.com/*/*/blob/*/*/*/*/*/*/*/*/*",
   "github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*",
-  "github.com/*/*/blob/*/*/*/*/*/*/*/*/*/*/*",
   "gist.github.com/*",
   "gist.github.com/*/*",
 ]

@@ -1953,7 +1953,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(if offered {
                 Icon::new(IconName::Info)
                     .size(metrics::ICON_SIZE_MD)
@@ -2378,7 +2378,7 @@ impl SettingsView {
                 self.code_font_open,
                 &colors,
             )
-            .font_family(code_family.clone())
+            .font_family(gpui::SharedString::from(themes::fonts(cx).mono.to_string()))
             .a11y_select(
                 self.a11y,
                 || t!(l, "settings-font-code").into_owned(),
@@ -2444,7 +2444,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(
                 div()
                     .flex_1()
@@ -3675,7 +3675,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .min_h(metrics::LAYOUT_ROW_COZY)
+            .min_h(metrics::layout_row_cozy())
             .child(ring)
             .child(
                 div()

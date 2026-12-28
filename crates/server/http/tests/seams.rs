@@ -9,7 +9,7 @@ use axum::{Extension, Json, Router};
 use common::auth::*;
 use common::auto::*;
 use common::convs_people::{SEC, T0, clock, events_of, has, quiet};
-use common::http::{Client, TestServer};
+use common::http::{Client, Got, TestServer};
 use parla_server_ext::{
     AuthDescription, AuthError, Authenticator, BlobBody, BlobError, BlobPut, BlobRead, BlobStore,
     BoxFuture, ConversationHome, DataKey, EventObserver, ExtRequest, HookContext, JobSource,
@@ -1008,6 +1008,66 @@ async fn the_media_server_is_held_and_defaults_to_none() {
         .await
         .unwrap();
     assert_eq!(j.token, "call_1:u_1:false");
+}
+
+/// An external media server that fails when it is told to end someone's media.
+#[derive(Default)]
+struct Failing {
+    removed: Mutex<Vec<(String, String)>>,
+}
+
+impl MediaServer for Failing {
+    fn enabled(&self) -> bool {
+        true
+    }
+    fn join<'a>(
+        &'a self,
+        room: &'a str,
+        user: &'a str,
+        can_publish: bool,
+    ) -> BoxFuture<'a, Result<MediaJoin, MediaError>> {
+        Box::pin(async move { Sfu.join(room, user, can_publish).await })
+    }
+    fn remove(&self, _org: &str, room: &str, user: &str) {
+        let who = (room.to_owned(), user.to_owned());
+        self.removed.lock().unwrap().push(who);
+        panic!("the media server is gone");
+    }
+}
+
+/// A removal tells an external media server, and one that fails then does not
+/// lose the call: it is read again, and the others hear of it.
+#[tokio::test]
+async fn a_media_server_that_fails_on_a_removal_does_not_lose_the_call() {
+    let media = Arc::new(Failing::default());
+    let srv = TestServer::start().await;
+    srv.state.features.use_media(media.clone());
+    let a = plain(&srv).await;
+    let b = srv.client("bob").await;
+    let g = a.conversation("general").await;
+    let r = a.call_start(&g.id, &json!({})).await;
+    r.expect(201);
+    let call = r.json()["call"]["id"].as_str().unwrap().to_owned();
+    b.call_action(&call, "join").await.expect(200);
+    let mut live = a.live().await;
+    quiet(&mut live).await;
+
+    // The failure takes this request's connection with it.
+    let path = format!("/calls/{call}/participants/{}", b.user_id);
+    let host = plain(&srv).await;
+    let _ = tokio::spawn(async move { host.wdelete(&path).await.status }).await;
+    assert_eq!(
+        *media.removed.lock().unwrap(),
+        [(call.clone(), b.user_id.clone())]
+    );
+
+    let mut heard = false;
+    while !heard {
+        let Got::Frame(f) = live.next(WAIT).await else {
+            panic!("nobody heard of the call again");
+        };
+        heard = has(&events_of(&[f]), "call_updated");
+    }
 }
 
 // --------------------------------------------------------------- JobSource

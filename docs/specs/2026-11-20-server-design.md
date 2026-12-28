@@ -360,7 +360,7 @@ Notes:
 
 | Trait | Default | Also provided |
 |---|---|---|
-| `Storage` | SQLite, WAL, one writer connection and a read pool; FTS5 | Postgres 15 or newer, `tsvector` search; every area (see below) |
+| `Storage` | SQLite, WAL (checkpoints on a thread of their own), one writer connection and a read pool; FTS5 | Postgres 15 or newer, `tsvector` search; every area (see below) |
 | `BlobStore` | Directory tree, content-addressed by SHA-256 | Any S3-compatible store. Presigned upload and download when the store does the encryption; streamed through the server when the server does (§9.3) |
 | `Bus` | In-process | A seam; no second implementation here |
 | `MediaServer` | None (no `calls` capability), the built-in relay (§8.6, not built) or a configured media server | Same |

@@ -712,8 +712,12 @@ hosts?, qa? }`: com a màxim 49 ponents i 9 amfitrions (ids d'usuari, membres
   apagades, envia `call_updated`, la trama efímera `call_role` (`call`,
   `user`, `role`, `by`) als sockets de la persona i `{ "type": "role", call,
 role }` a un convidat, i dona a l'instant els nous drets a les seves
-  sessions de mitjans. Els amfitrions també poden retirar participants i
-  convidats.
+  sessions de mitjans. Després de cadascuna d'aquestes trames, i de cada
+  trama `admitted` que rep un convidat quan un amfitrió l'admet o es reinicia
+  el grup de xifratge, el servidor compara el rol que deia amb el desat i envia el desat si no coincideixen, de manera que
+  després de canvis molt seguits l'última trama que rep un socket porta el rol
+  desat; un client es queda amb l'última, i un rol es pot repetir. Els
+  amfitrions també poden retirar participants i convidats.
 - **Mans.** El `PUT /calls/{id}/state` d'un assistent només accepta `hand`
   (`muted`, `camera` o `screen` és `403` amb `detail.role` `attendee`). La mà
   és la trama efímera `call_hand` (`call`, `user`, `hand`, `ts`) només per a
@@ -766,7 +770,11 @@ text, anonymous? }`, `{ "type": "vote", question, on }` i `{ "type":
   l'escenari i un canvi de rol concedeix o retira a l'instant publicar i
   compartir pantalla a les sessions obertes (alliberant les places de càmera i
   pantalla). Una sessió s'obre amb el rol que la persona té en connectar-se, no
-  amb el de quan es va emetre el seu tiquet. L'escenari compta per a `media.max_people` i
+  amb el de quan es va emetre el seu tiquet. Un convidat de l'escenari amb un
+  `call_guest_screen` que no es pot llegir no comparteix pantalla; el servidor
+  el torna a llegir, li retorna el dret a la sessió oberta i després comprova
+  una altra vegada l'ajust i el rol, i el retira si algun dels dos ja no ho
+  permet. L'escenari compta per a `media.max_people` i
   els assistents per a `media.webinar_attendees` (500 per defecte, com a màxim
   900); `4021` per sobre de qualsevol dels dos.
 - **Xifratge d'extrem a extrem.** Tot el seminari és un únic grup MLS. Els

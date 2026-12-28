@@ -1600,6 +1600,26 @@ fn a_role_the_socket_missed_comes_with_the_next_join(cx: &mut TestAppContext) {
     assert_eq!(rig.port.roles.borrow().len(), 1);
 }
 
+/// Two quick role changes can send the older role after the newer one; the
+/// server then says the stored role again. The buttons follow the last frame.
+#[gpui::test]
+fn a_role_corrected_by_the_server_decides_the_buttons(cx: &mut TestAppContext) {
+    use domain::CallRole::{Attendee, Panelist};
+    let (rig, cx) = in_webinar(cx, Attendee);
+    for r in [Panelist, Attendee, Panelist] {
+        give_role(&rig, cx, "u1", r);
+    }
+    assert!(cx.debug_bounds("call-bar-mute").is_some());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_some());
+    assert_eq!(media(&rig, cx), (false, false));
+    for r in [Attendee, Panelist, Attendee] {
+        give_role(&rig, cx, "u1", r);
+    }
+    assert!(cx.debug_bounds("call-bar-mute").is_none());
+    assert!(cx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert_eq!(rig.port.roles.borrow().last(), Some(&Attendee));
+}
+
 /// What the provider says after the event socket came back: the role it read
 /// from the call, with nobody named as having given it.
 fn role_read_again(rig: &Rig, cx: &mut VisualTestContext, role: domain::CallRole) {

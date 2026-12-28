@@ -24,6 +24,8 @@ impl domain::Now for Clock {
 struct Host {
     pill: Option<Entity<CallPill>>,
     controls: WindowControls,
+    /// Back and forward have somewhere to go.
+    history: bool,
 }
 
 impl gpui::Render for Host {
@@ -39,8 +41,8 @@ impl gpui::Render for Host {
             search: noop(),
             pause: noop(),
             help: noop(),
-            can_back: true,
-            can_forward: true,
+            can_back: self.history,
+            can_forward: self.history,
             paused: false,
             search_label: "Search Example Workspace".into(),
             back_label: "Back".into(),
@@ -133,12 +135,15 @@ fn check(controls: WindowControls, width: f32, what: &str, cx: &mut VisualTestCo
         "{what} at {width}: the bar ends at {from:?}"
     );
     if let Some(pill) = cx.debug_bounds("call-pill") {
-        // The call's state, Mute and Leave are always there and whole.
+        // The call's words (whole or gone: what does not fit is clipped),
+        // Mute and Leave are always inside it.
         let mut from = pill.left();
-        for id in ["call-pill-time", "call-pill-mute", "call-pill-leave"] {
+        for id in ["call-pill-words", "call-pill-mute", "call-pill-leave"] {
             let b = at(id, cx);
             assert!(
-                b.left() >= from && b.right() <= pill.right() && b.size.width > px(0.0),
+                b.left() >= from
+                    && b.right() <= pill.right()
+                    && (id == "call-pill-words" || b.size.width > px(0.0)),
                 "{what} at {width}: {id} {b:?} in {pill:?}"
             );
             from = b.right();
@@ -155,6 +160,7 @@ fn sweep(controls: WindowControls, cx: &mut TestAppContext) {
     let (host, cx) = cx.add_window_view(|_, _| Host {
         pill: None,
         controls,
+        history: true,
     });
     let calls = [
         ("no call", None),
@@ -196,6 +202,7 @@ fn the_field_and_the_pill_both_shrink(cx: &mut TestAppContext) {
     let (host, cx) = cx.add_window_view(|_, cx| Host {
         pill: Some(cx.new(|cx| CallPill::new(call(Some(372), 3), Some(person("Me")), cx))),
         controls: MAC,
+        history: true,
     });
     let widths = |width: f32, cx: &mut VisualTestContext| {
         draw(width, cx);
@@ -231,4 +238,99 @@ fn the_field_and_the_pill_both_shrink(cx: &mut TestAppContext) {
     assert_eq!(icon.0, themes::metrics::LAYOUT_TITLEBAR_BUTTON);
     assert!(cx.debug_bounds("titlebar-search-icon").is_some());
     assert!(cx.debug_bounds("titlebar-search-kbd").is_none());
+}
+
+/// The pill's time, or the words of a call that is still connecting, are whole
+/// at every width in every language.
+fn no_cut_words(locale: &str, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog()],
+            i18n::LocalePref::Code(locale.parse().unwrap()),
+        );
+        cx.set_global(components::NowGlobal(std::sync::Arc::new(Clock)));
+    });
+    let (host, cx) = cx.add_window_view(|_, _| Host {
+        pill: None,
+        controls: MAC,
+        history: true,
+    });
+    let mut bad = Vec::new();
+    for (what, model) in [
+        ("two people", call(Some(372), 1)),
+        ("hours", call(Some(3 * 3600 + 372), 14)),
+        ("connecting", call(None, 0)),
+    ] {
+        host.update(cx, |h, cx| {
+            h.pill = Some(cx.new(|cx| CallPill::new(model, Some(person("Me")), cx)));
+            cx.notify();
+        });
+        draw(1500.0, cx);
+        let whole = at("call-pill-time", cx).size.width;
+        for width in (800..=1500).step_by(12) {
+            draw(width as f32, cx);
+            let now = at("call-pill-time", cx).size.width;
+            if now + px(0.5) < whole {
+                bad.push(format!("{what} at {width}: {now:?} of {whole:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{locale}: {bad:#?}");
+}
+
+#[gpui::test]
+fn the_pill_words_are_whole_in_english(cx: &mut TestAppContext) {
+    no_cut_words("en", cx);
+}
+
+#[gpui::test]
+fn the_pill_words_are_whole_in_spanish(cx: &mut TestAppContext) {
+    no_cut_words("es", cx);
+}
+
+#[gpui::test]
+fn the_pill_words_are_whole_in_catalan(cx: &mut TestAppContext) {
+    no_cut_words("ca", cx);
+}
+
+/// Assistive technology is told that back or forward has nowhere to go.
+#[gpui::test]
+fn back_and_forward_say_when_they_are_disabled(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, cx) = cx.add_window_view(|_, _| Host {
+        pill: None,
+        controls: MAC,
+        history: false,
+    });
+    cx.simulate_accessibility_activation();
+    let disabled = |label: &str, cx: &mut VisualTestContext| {
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+        let json = cx
+            .update(|w, _| w.debug_a11y_tree_json())
+            .expect("accessibility is active");
+        let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+        tree["nodes"]
+            .as_object()
+            .expect("nodes")
+            .values()
+            .map(|n| n["aria"].clone())
+            .find(|n| n["role"] == "Button" && n["label"] == label)
+            .unwrap_or_else(|| panic!("no button {label}: {tree:#}"))["disabled"]
+            == true
+    };
+    assert!(disabled("Back", cx));
+    assert!(disabled("Forward", cx));
+    host.update(cx, |h, cx| {
+        h.history = true;
+        cx.notify();
+    });
+    assert!(!disabled("Back", cx));
+    assert!(!disabled("Forward", cx));
 }

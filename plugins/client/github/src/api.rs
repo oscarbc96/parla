@@ -345,6 +345,19 @@ pub fn api_repo(repo: &Repo, rest: &str) -> Result<Value, Failure> {
     get_json(&format!("/repos/{}/{rest}", repo.slug()))
 }
 
+/// `GET /repos/<owner>/<repo>`.
+pub fn repo_view(repo: &Repo) -> Result<Value, Failure> {
+    get_json(&format!("/repos/{}", repo.slug()))
+}
+
+/// The README's markdown, or `None` when there is none to read.
+pub fn readme(repo: &Repo) -> Option<String> {
+    let path = format!("/repos/{}/readme", repo.slug());
+    let response = send(Method::Get, &path, RAW_ACCEPT, None).ok()?;
+    check(&response).ok()?;
+    Some(String::from_utf8_lossy(&response.body).into_owned())
+}
+
 pub fn api_gist(id: &str) -> Result<Value, Failure> {
     get_json(&format!("/gists/{id}"))
 }

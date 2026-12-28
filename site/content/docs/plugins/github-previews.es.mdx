@@ -22,7 +22,7 @@ La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
 
 - **Este complemento se comunica con GitHub por ti** — `api.github.com`,
   `github.com` y `raw.githubusercontent.com`, solo por HTTPS.
-- **Muestra vistas previas de** — pull requests, issues, commits, enlaces a
+- **Muestra vistas previas de** — repositorios, pull requests, issues, commits, enlaces a
   archivos, ejecuciones de workflow y gists, un patrón por línea. Los enlaces
   blob de cualquier profundidad se muestran como `github.com/*/*/blob/*`.
 - **Abre un panel lateral** — para pull requests, con la vista de pull request, el
@@ -56,6 +56,12 @@ permiso, el panel muestra su motivo y no cambia nada.
 
 ## Enlaces que previsualiza
 
+- `github.com/<owner>/<repo>` — descripción, estrellas, forks, lenguaje, última
+  actualización, temas y el principio del README. **Mostrar más** despliega el
+  README completo en el mismo sitio y **Mostrar menos** lo vuelve a acortar. Haz
+  clic en la tarjeta para abrir el repositorio. Un repositorio que GitHub no te
+  muestra (privado, inexistente o por límite de peticiones) queda como un enlace
+  normal.
 - `github.com/<owner>/<repo>/pull/<n>` — título, estado, autor, rama base,
   comprobaciones, decisión de revisión, recuento de cambios y etiquetas.
 - `github.com/<owner>/<repo>/issues/<n>` — título, estado, quién lo abrió y
@@ -65,7 +71,7 @@ permiso, el panel muestra su motivo y no cambia nada.
   cuándo y recuento de cambios.
 - `github.com/<owner>/<repo>/blob/<ref>/<path>` — las líneas enlazadas con
   números de línea. Un fragmento como `#L40` o `#L40-L58` elige las líneas; se
-  admiten hasta diez segmentos de ruta después de la ref.
+  admiten hasta nueve segmentos de ruta después de la ref.
 - `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, número de ejecución,
   estado, rama, jobs y sus duraciones.
 - `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripción, dueño,
@@ -114,6 +120,8 @@ Las listas que GitHub pagina (commits, comentarios, cronología) se leen desde s
 última página, para mostrar lo más reciente:
 
 ```text
+GET /repos/<owner>/<repo>
+GET /repos/<owner>/<repo>/readme
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
@@ -355,7 +363,7 @@ del llavero.
 - El primer segmento de ruta de un enlace blob es la ref: en
   `blob/feature/foo/README.md` la ref es `feature`. Las refs con `/` no son
   compatibles.
-- Las rutas de archivo con más de diez segmentos después de la ref no se
+- Las rutas de archivo con más de nueve segmentos después de la ref no se
   previsualizan.
 - El client ID del complemento oficial es el de Parla y no se puede sustituir
   desde la app. Una compilación de desarrollo sin él muestra un mensaje de

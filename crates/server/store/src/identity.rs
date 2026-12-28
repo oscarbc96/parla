@@ -133,6 +133,25 @@ pub(crate) fn withdraw_app_codes(conn: &Connection, ws: Option<&str>, user: &str
     Ok(())
 }
 
+/// Why nothing may be let in for `user` now, in words for an administrator:
+/// the account is deactivated, or is not in `ws` (when one is given). Asked in
+/// the transaction that writes, or a deactivation could commit in between.
+pub(crate) fn access_ended(
+    conn: &Connection,
+    ws: Option<&str>,
+    user: &str,
+) -> Result<Option<&'static str>> {
+    if super::people::is_deactivated(conn, user)? {
+        return Ok(Some("the account is deactivated"));
+    }
+    match ws {
+        Some(ws) if ops::workspace_role(conn, ws, user)?.is_none() => {
+            Ok(Some("the person is no longer a member of the workspace"))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// The check of an app's code exchange, in the transaction that lets the app
 /// in: `user` is active, is a member of `ws`, and has been since they approved.
 pub(crate) fn require_app_approver(
@@ -146,10 +165,7 @@ pub(crate) fn require_app_approver(
         params![code_hash, CODE_WITHDRAWN],
         |r| r.get(0),
     )?;
-    if withdrawn
-        || super::people::is_deactivated(conn, user)?
-        || ops::workspace_role(conn, ws, user)?.is_none()
-    {
+    if withdrawn || access_ended(conn, Some(ws), user)?.is_some() {
         return Err(StoreError::Gone("the approval".into()));
     }
     Ok(())
@@ -180,6 +196,20 @@ pub struct SocketSession {
     pub device: Id,
     pub user: Id,
     pub workspace: Id,
+}
+
+/// What the store says at once about an open socket (see
+/// [`SqliteStorage::sessions_open`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// The session, the account and the membership stand.
+    Session,
+    /// The account and the membership stand, but the store knows no such open
+    /// session: a personal, app or development token, or a session that was
+    /// refreshed, expired or ended. The token needs a closer look.
+    Person,
+    /// All of it needs a closer look.
+    Unclear,
 }
 
 #[derive(Clone, Copy)]
@@ -895,9 +925,22 @@ impl SqliteStorage {
 
     // ---- authorisation codes ----
 
-    /// Stores a code, with the record that it was issued.
+    /// Stores a code, with the record that it was issued. `Gone` when the
+    /// account is deactivated or, for an app's code, no longer in the app's
+    /// workspace.
     pub fn put_code(&self, c: &NewCode<'_>) -> Result<Committed<()>> {
         self.write(|t| {
+            let app_ws: Option<String> = t
+                .conn
+                .query_row(
+                    "SELECT workspace FROM integration_clients WHERE id = ?1",
+                    [c.client],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if access_ended(t.conn, app_ws.as_deref(), c.user)?.is_some() {
+                return Err(StoreError::Gone("the account's access".into()));
+            }
             t.conn.execute(
                 "DELETE FROM oauth_codes WHERE expires < ?1",
                 [i(t.now.saturating_sub(CODE_KEEP))],
@@ -974,8 +1017,21 @@ impl SqliteStorage {
                 if let Some(d) = &device {
                     revoke_device_tx(t.conn, d)?;
                     // An integration code links to the token it issued.
+                    let bot: Option<(String, String)> = t
+                        .conn
+                        .query_row(
+                            "SELECT b.workspace, b.id FROM pats p JOIN bots b ON b.id = p.user
+                             WHERE p.id = ?1 AND p.revoked = 0",
+                            [d],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
                     t.conn
                         .execute("UPDATE pats SET revoked = 1 WHERE id = ?1", [d])?;
+                    if let Some((ws, bot)) = bot {
+                        let name = "token.revoked";
+                        super::automation::record_token(t, name, &code.user, &ws, &bot, d)?;
+                    }
                     // ... and so does a user token (protocol 9.13a).
                     super::app_grants::revoke_tx(t, d, &code.user)?;
                 }
@@ -1003,9 +1059,12 @@ impl SqliteStorage {
     // ---- devices and tokens ----
 
     /// Creates a device with its first access and refresh token, and the
-    /// record of the exchange.
+    /// record of the exchange. `Gone` when the account is deactivated.
     pub fn issue_session(&self, s: &NewSession<'_>) -> Result<Committed<DeviceRow>> {
         self.write(|t| {
+            if access_ended(t.conn, None, s.user)?.is_some() {
+                return Err(StoreError::Gone("the account's access".into()));
+            }
             let id = new_id(prefix::DEVICE);
             let name: String = s.device_name.chars().take(80).collect();
             let kind: String = s.device_kind.chars().take(32).collect();
@@ -1203,30 +1262,30 @@ impl SqliteStorage {
         })
     }
 
-    /// For each socket, whether its session is plainly still open: the access
-    /// token stands, for that device and person, the account is active and not
-    /// held at the enrolment of a second factor, and the membership stands.
-    /// `false` only means that it needs a closer look. One read transaction
-    /// and one statement a socket, for the regular check of idle sockets.
-    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<bool>> {
+    /// For each socket, what plainly still stands: the person (the account is
+    /// active and not held at the enrolment of a second factor, and the
+    /// membership stands), and the session (the access token stands, for that
+    /// device and person). Anything less than [`Standing::Session`] only means
+    /// that it needs a closer look. One read transaction and one statement a
+    /// socket, for the regular check of idle sockets.
+    pub fn sessions_open(&self, asked: &[SocketSession]) -> Result<Vec<Standing>> {
         let now = i(self.now_us());
         let (found, required) = self.read(|c| {
             let mut found = Vec::with_capacity(asked.len());
             for a in asked {
                 found.push(
                     c.query_row(
-                        "SELECT u.is_bot
-                         FROM tokens k JOIN devices d ON d.id = k.device
-                           JOIN users u ON u.id = d.user
-                           JOIN memberships m ON m.user = d.user
-                         WHERE k.hash = ?1 AND k.kind = 'access'
-                           AND (k.expires IS NULL OR k.expires > ?5)
-                           AND d.id = ?2 AND d.revoked = 0
-                           AND u.id = ?3 AND u.deactivated = 0
+                        "SELECT u.is_bot, EXISTS (
+                           SELECT 1 FROM tokens k JOIN devices d ON d.id = k.device
+                           WHERE k.hash = ?1 AND k.kind = 'access'
+                             AND (k.expires IS NULL OR k.expires > ?5)
+                             AND d.id = ?2 AND d.user = u.id AND d.revoked = 0)
+                         FROM users u JOIN memberships m ON m.user = u.id
+                         WHERE u.id = ?3 AND u.deactivated = 0
                            AND m.workspace = ?4
                            AND (m.expires IS NULL OR m.expires > ?5)",
                         params![a.access_hash, a.device, a.user, a.workspace, now],
-                        |r| r.get::<_, bool>(0),
+                        |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
                     )
                     .optional()?,
                 );
@@ -1237,10 +1296,19 @@ impl SqliteStorage {
         found
             .into_iter()
             .zip(asked)
-            .map(|(is_bot, a)| match is_bot {
-                None => Ok(false),
-                Some(false) if required => self.has_second_factor(&a.user),
-                Some(_) => Ok(true),
+            .map(|(found, a)| {
+                let Some((is_bot, session)) = found else {
+                    return Ok(Standing::Unclear);
+                };
+                Ok(
+                    if required && !is_bot && !self.has_second_factor(&a.user)? {
+                        Standing::Unclear
+                    } else if session {
+                        Standing::Session
+                    } else {
+                        Standing::Person
+                    },
+                )
             })
             .collect()
     }

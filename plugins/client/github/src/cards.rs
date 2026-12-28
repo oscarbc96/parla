@@ -3,13 +3,13 @@
 
 use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, CodeBlock, NodeKind, Span, Tone, avatar, badge, button, callout, caption,
-    chip, column, heading, list as view_list, node, rich, row, span, text,
+    chip, column, divider, heading, list as view_list, node, rich, row, span, text,
 };
 use serde_json::Value;
 
 use crate::api::Failure;
 use crate::target::{Repo, Target};
-use crate::{ids, strings, time};
+use crate::{ids, markdown, strings, time};
 
 /// Cache time for things that still change: open pull requests and
 /// issues, running workflows, files at a branch.
@@ -97,6 +97,12 @@ fn code_span(text: &str) -> Span {
     }
 }
 
+/// No card at all: the host draws none for an empty tree, so the message
+/// keeps its plain link.
+pub fn nothing() -> Card {
+    Card::new(column(), CACHE_FAILURE)
+}
+
 pub fn cannot_preview() -> Card {
     Card::new(
         column().child(caption(strings::t("cannot-preview"))),
@@ -107,6 +113,7 @@ pub fn cannot_preview() -> Card {
 /// The one-line card shown while previews do not expand by themselves.
 pub fn collapsed(target: &Target) -> Card {
     let (kind, reference) = match target {
+        Target::Repo { repo } => (strings::t("kind-repo"), repo.slug()),
         Target::Pull { repo, number } => {
             (strings::t("kind-pull"), format!("{}#{number}", repo.slug()))
         }
@@ -362,6 +369,104 @@ pub fn pull(pr: &Value, repo: &Repo, number: &str, url: &str) -> Card {
         CACHE_LIVE
     };
     Card::new(tree, cache)
+}
+
+// Repositories.
+
+/// Non-blank lines of the README a card shows before "Show more".
+const README_LINES: usize = 6;
+const README_SHORT: markdown::Limits = markdown::Limits {
+    nodes: 24,
+    bytes: 2 * 1024,
+};
+const README_FULL: markdown::Limits = markdown::Limits {
+    nodes: 1_200,
+    bytes: 96 * 1024,
+};
+
+/// The start of a README: the badges, pictures and HTML on top are skipped,
+/// then at most [`README_LINES`] lines, stopping before a second section.
+/// The flag says whether anything was left out.
+fn excerpt(readme: &str) -> (String, bool) {
+    let mut lines = readme
+        .lines()
+        .skip_while(|line| {
+            let line = line.trim();
+            line.is_empty()
+                || line.starts_with('<')
+                || line.starts_with("![")
+                || line.starts_with("[![")
+        })
+        .peekable();
+    let mut out = String::new();
+    let (mut taken, mut prose) = (0, false);
+    while let Some(line) = lines.peek() {
+        let blank = line.trim().is_empty();
+        let heading = line.starts_with('#');
+        if taken == README_LINES || (heading && prose) {
+            break;
+        }
+        taken += usize::from(!blank);
+        prose |= !blank && !heading;
+        out.push_str(line);
+        out.push('\n');
+        lines.next();
+    }
+    let more = lines.any(|line| !line.trim().is_empty()) || out.len() > README_SHORT.bytes / 2;
+    (out, more)
+}
+
+/// A repository: its facts as one selectable row (a click opens it), then
+/// the README, short or whole.
+pub fn repository(info: &Value, repo: &Repo, readme: Option<&str>, expanded: bool) -> Card {
+    let url = Target::Repo { repo: repo.clone() }.url();
+    let mut body = column().child(heading(or(s(info, "full_name"), &repo.slug())));
+    let description = s(info, "description");
+    if !description.trim().is_empty() {
+        body = body.child(text(description));
+    }
+    let mut facts = vec![
+        strings::stars(n(info, "stargazers_count")),
+        strings::forks(n(info, "forks_count")),
+    ];
+    let language = s(info, "language");
+    if !language.is_empty() {
+        facts.push(language.into());
+    }
+    let updated = or(s(info, "pushed_at"), s(info, "updated_at"));
+    if !updated.is_empty() {
+        facts.push(strings::updated(&time::relative(time::now(), updated)));
+    }
+    body = body.child(caption(facts.join(" · ")));
+    let topics: Vec<&str> = list(info, "topics")
+        .iter()
+        .filter_map(Value::as_str)
+        .take(MAX_LABELS)
+        .collect();
+    if !topics.is_empty() {
+        body = body.child(row().children(topics.into_iter().map(chip)));
+    }
+    let mut tree = column().child(view_list().selectable(true).id(ids::open(&url)).child(body));
+    if let Some(readme) = readme.filter(|r| !r.trim().is_empty()) {
+        let (short, more) = excerpt(readme);
+        let nodes = if expanded {
+            markdown::render(readme, README_FULL, &url)
+        } else {
+            markdown::render(&short, README_SHORT, &url)
+        };
+        tree = tree.child(divider()).children(nodes);
+        if more {
+            let label = strings::t(if expanded {
+                "repo-show-less"
+            } else {
+                "repo-show-more"
+            });
+            tree = tree.child(
+                row().child(button(ids::readme(!expanded, &url), label).look(ButtonLook::Ghost)),
+            );
+        }
+    }
+    Card::new(tree, CACHE_SETTLED)
 }
 
 // Issues.

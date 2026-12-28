@@ -1,7 +1,8 @@
 //! The question the regular check of open sockets asks for many at once: a
-//! session is "open" only when everything that could end it says so. On SQLite
-//! and on PostgreSQL (when `PARLA_TEST_POSTGRES_URL` is set).
+//! session or a person "stands" only when everything that could end it says so.
+//! On SQLite and on PostgreSQL (when `PARLA_TEST_POSTGRES_URL` is set).
 
+use server_store::Standing::{Person, Session, Unclear};
 use server_store::*;
 use test_support::new_user;
 
@@ -125,9 +126,19 @@ fn each_reason_to_end_a_session_is_seen_and_the_others_stay_open() {
             swapped,
             last,
         ];
-        let mut want = vec![false; asked.len()];
-        want[0] = true;
-        *want.last_mut().unwrap() = true;
+        let want = [
+            Session, // fine
+            Person,  // revoked
+            Person,  // marked
+            Unclear, // deactivated
+            Person,  // expired
+            Unclear, // removed
+            Unclear, // guest
+            Person,  // refresh
+            Person,  // unknown
+            Person,  // swapped
+            Session, // last
+        ];
         assert_eq!(w.s.sessions_open(&asked).unwrap(), want);
         assert!(w.s.sessions_open(&[]).unwrap().is_empty());
     }
@@ -145,10 +156,16 @@ fn a_required_second_factor_holds_people_without_one_but_not_bots() {
             "UPDATE users SET is_bot = 1 WHERE id = '{}'",
             bot.user
         ));
-        let asked = [without, with, bot];
-        assert_eq!(w.s.sessions_open(&asked).unwrap(), [true, true, true]);
+        let token = SocketSession {
+            access_hash: "a personal token".into(),
+            ..w.person("token", NEVER)
+        };
+        let asked = [without, with, bot, token];
+        let open = w.s.sessions_open(&asked).unwrap();
+        assert_eq!(open, [Session, Session, Session, Person]);
         w.run("UPDATE org SET settings_json = '{\"require_two_factor\":true}'");
-        assert_eq!(w.s.sessions_open(&asked).unwrap(), [false, true, true]);
+        let open = w.s.sessions_open(&asked).unwrap();
+        assert_eq!(open, [Unclear, Session, Session, Unclear]);
     }
 }
 

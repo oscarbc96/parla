@@ -36,6 +36,8 @@ enum Backend {
         writer: Mutex<Connection>,
         readers: Vec<Mutex<Connection>>,
         next: AtomicUsize,
+        /// Copies the write-ahead log back; stops when the store closes.
+        _checkpoints: super::checkpoint::Checkpointer,
     },
     Postgres(super::pg::PgPool),
 }
@@ -102,11 +104,13 @@ impl SqlStorage {
             }
             readers.push(Mutex::new(r));
         }
+        let checkpoints = super::checkpoint::Checkpointer::start(path, &mut w)?;
         Ok(Self {
             backend: Backend::Sqlite {
                 writer: Mutex::new(w),
                 readers,
                 next: AtomicUsize::new(0),
+                _checkpoints: checkpoints,
             },
             clock: opts.clock,
             limits: opts.limits,
@@ -282,14 +286,22 @@ impl SqlStorage {
         })
     }
 
-    /// Runs `sql` on the writer connection outside a transaction (VACUUM,
-    /// checkpoints).
+    /// Runs `sql` on the writer connection outside a transaction (VACUUM).
     pub fn exec_writer(&self, sql: &str) -> Result<()> {
         match &self.backend {
             Backend::Sqlite { writer, .. } => lock(writer).execute_batch(sql)?,
             Backend::Postgres(_) => {}
         }
         Ok(())
+    }
+
+    /// Empties SQLite's write-ahead log; an error when it is not empty at the
+    /// end.
+    pub fn empty_log(&self) -> Result<()> {
+        match &self.backend {
+            Backend::Sqlite { writer, .. } => super::checkpoint::empty_log(&lock(writer)),
+            Backend::Postgres(_) => Ok(()),
+        }
     }
 
     /// One consistent snapshot on a pooled reader.
