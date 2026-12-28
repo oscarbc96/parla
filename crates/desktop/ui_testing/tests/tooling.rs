@@ -431,6 +431,17 @@ fn github_filled(key: &str, args: &[(&str, &str)]) -> String {
         })
 }
 
+/// The `gh pr checkout <n>` button of the pull request card: the plugin
+/// formats it in `strings.rs`, outside its catalog.
+fn github_checkout_command(number: &str) -> String {
+    let format = "gh pr checkout {number}";
+    assert!(
+        read("plugins/client/github/src/strings.rs").contains(&format!("format!(\"{format}\")")),
+        "the plugin no longer builds {format:?}"
+    );
+    format.replace("{number}", number)
+}
+
 /// What the cards assemble from several messages and their data, as
 /// `cards.rs` and `strings.rs` of the plugin do.
 fn github_card_text() -> Vec<String> {
@@ -459,6 +470,7 @@ fn github_card_text() -> Vec<String> {
     vec![
         // The pull request.
         "northwind/parla \u{b7} #385".to_string(),
+        github_checkout_command("385"),
         format!("{wants} "),
         format!("{} clippy", n("n-failed-one", "1")),
         format!("+142 \u{2212}37 \u{b7} {}", n("n-files-other", "14")),
