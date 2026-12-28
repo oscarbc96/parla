@@ -4656,6 +4656,7 @@ fn repository_card() {
     let open = format!("open|{REPO_URL}");
     assert_eq!(list.id.as_deref(), Some(open.as_str()));
     assert_eq!(rendered.cache_seconds, 600);
+    assert!(!fake.fire_refresh(VIEW), "a repository card never polls");
     select_card(&fake, &open).unwrap();
     assert!(
         fake.ui_calls()
