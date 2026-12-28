@@ -88,14 +88,40 @@ fn waking_reloads_focused_conversation() {
     reduce(&mut s, Input::SetLean(true));
     let fx = reduce(&mut s, Input::SetLean(false));
     assert!(!s.lean);
-    assert!(
-        fx.iter()
-            .any(|e| matches!(e, Effect::Reload(c) if *c == cid("C1")))
-    );
-    assert!(
-        fx.iter()
-            .any(|e| matches!(e, Effect::Changed(Changed::Lean)))
-    );
+    assert_eq!(fx.len(), 2);
+    assert!(matches!(&fx[0], Effect::Reload(c) if *c == cid("C1")));
+    assert!(matches!(&fx[1], Effect::Changed(Changed::Lean)));
     // No-op when already awake.
     assert!(reduce(&mut s, Input::SetLean(false)).is_empty());
+}
+
+#[test]
+fn waking_reloads_every_conversation_held_in_a_pane_once() {
+    let mut s = state();
+    reduce(
+        &mut s,
+        Input::ShowInPanes {
+            entered: Some(cid("C1")),
+            beside: vec![cid("C2")],
+        },
+    );
+    reduce(
+        &mut s,
+        Input::Focus {
+            conversation: Some(cid("C1")),
+            at_bottom: true,
+            window_active: true,
+        },
+    );
+    reduce(&mut s, Input::SetLean(true));
+    let fx = reduce(&mut s, Input::SetLean(false));
+    let mut reloads: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Reload(c) => Some(c.clone()),
+            _ => None,
+        })
+        .collect();
+    reloads.sort();
+    assert_eq!(reloads, [cid("C1"), cid("C2")]);
 }
