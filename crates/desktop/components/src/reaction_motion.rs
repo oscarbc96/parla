@@ -66,7 +66,7 @@ struct Moving {
 /// Linear progress since `start`, `None` once `duration` has passed.
 fn running(start: Instant, now: Instant, duration: Duration) -> Option<f32> {
     let elapsed = now.saturating_duration_since(start);
-    (elapsed < duration).then(|| elapsed.as_secs_f32() / duration.as_secs_f32())
+    (elapsed < duration).then_some(elapsed.as_secs_f32() / duration.as_secs_f32())
 }
 
 fn pop_duration() -> Duration {
