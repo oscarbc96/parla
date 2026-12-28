@@ -178,6 +178,10 @@ internal class FakePort(var entries: List<WorkspaceEntry> = emptyList()) : HomeP
     }
     /** What the core keeps: it wins over [launch] while saved. */
     var preferred: String? = null
+    override fun chose(key: String) {
+        if (preferred != key) preferred = null
+    }
+
     override fun prefer(key: String) { preferred = key }
     override fun launchKey(): String? {
         launchCalls++

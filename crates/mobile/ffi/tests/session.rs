@@ -822,6 +822,33 @@ fn only_a_workspace_key_is_kept_as_preferred() {
 }
 
 #[test]
+fn a_skipped_workspace_is_no_longer_preferred() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    f.ws.prefer("fake/acme".into());
+    f.acme
+        .fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    let (_a, rec) = open(&f, "fake/acme");
+    rec.wait(is_failed);
+    f.ws.first_sync_list().skip("fake/acme".into());
+    let (_g, _) = ready(&f, "fake/globex");
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
+fn choosing_another_workspace_drops_the_preferred_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fixture_in(None, Some(dir.path()));
+    let (_g, _) = ready(&f, "fake/globex");
+    f.ws.prefer("fake/acme".into());
+    f.ws.chose("fake/acme".into());
+    assert!(dir.path().join("preferred_workspace").exists());
+    f.ws.chose("fake/globex".into());
+    assert!(!dir.path().join("preferred_workspace").exists());
+    assert_eq!(f.ws.launch_key().as_deref(), Some("fake/globex"));
+}
+
+#[test]
 fn list_sign_in_again_adds_the_saved_workspace_and_awaits() {
     let f = fixture();
     let list = f.ws.first_sync_list();

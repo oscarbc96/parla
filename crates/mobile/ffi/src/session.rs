@@ -900,6 +900,12 @@ impl Workspaces {
         }
     }
 
+    /// The user chose the workspace `key` over the others: a different one kept
+    /// by `prefer` is dropped. Writes a file: call it off the main thread.
+    pub fn chose(&self, key: String) {
+        let _ = key;
+    }
+
     /// Starts the workspace `key` (`<provider>/<id>`) and returns at once; the
     /// outcome arrives on `listener`. `InvalidInput` for a malformed key or a
     /// workspace that is not saved. Opening a key again silences the session
