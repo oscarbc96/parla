@@ -2777,6 +2777,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.previews.values().map(|row| row.uis.len()).sum()
     }
 
+    /// Places the list for a view test that checks a row's screen position.
+    #[doc(hidden)]
+    pub fn scroll_to(&self, offset: gpui::ListOffset) {
+        self.list.scroll_to(offset);
+    }
+
     /// The link preview cards of row `ix`, asked from the source as the row
     /// is drawn. A change since the row was last drawn (a card arrived, a
     /// loading one became ready) lays the rows out again on the next frame.
