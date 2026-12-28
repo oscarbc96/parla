@@ -40,13 +40,17 @@ closes with `4003` within 60 seconds of the change. Queued events wait while a
 check runs (5 seconds at most), and the check goes on while a client reads
 slowly, so not reading keeps no socket open. Sockets that fall due together ask
 the store together, up to 256 in one read; only a socket whose session is not
-plainly open there is then looked at on its own. A session or account found
-ended this way also loses its call media in that process.
+plainly open there is then looked at on its own. When that read found the
+account and the membership standing (a personal or app token, a session that was
+refreshed), only the token is looked at again. A session or account found ended
+this way also loses its call media in that process.
 
 The check goes through the server's token validator, so a custom
 `TokenValidator` (`parla_server_ext`) can end an open socket: it is asked for
 every socket, unless it says with `trusts_store_sessions` that it adds nothing
-to the store's answer. The check shares the socket's keepalive timer and does
+to the store's answer. The check shares the socket's keepalive timer (a ping
+goes out at the first of sixty ticks per `keepalive_s` after the silence, 60 to
+61 seconds by default, so that many idle sockets wake the server together) and does
 not count as use of the session. After a client refreshes its token its socket
 goes on with the replaced one: `Invalid` from a validator is then expected and
 keeps the socket, `Revoked` still ends it, and the socket closes at the old
