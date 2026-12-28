@@ -1,5 +1,83 @@
 # Changelog
 
+## [0.0.37](https://github.com/oscarbc96/parla/compare/ios-v0.0.36...ios-v0.0.37) (2026-12-28)
+
+
+### Features
+
+* **github:** colour pull request diffs by their file's language ([#923](https://github.com/oscarbc96/parla/issues/923)) ([13abe3e](https://github.com/oscarbc96/parla/commit/13abe3eaecbd24e25a9c44ea3c865bf43157b9e4))
+* **ios:** avatars, relative dates and channel in list windows; workspace names in the macOS Window menu ([#1060](https://github.com/oscarbc96/parla/issues/1060)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** join a webinar as an attendee or a panelist ([#1080](https://github.com/oscarbc96/parla/issues/1080)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** jump anywhere from the quick switcher and search on a full screen ([#915](https://github.com/oscarbc96/parla/issues/915)) ([5a981a8](https://github.com/oscarbc96/parla/commit/5a981a829dec099abde56d569a6d3560f9fb40bf))
+* **ios:** keep the open conversation on screen with a retry banner when ([3642e02](https://github.com/oscarbc96/parla/commit/3642e02d3b9121665baa2f1147fcf41a85fe7062))
+* **ios:** keep the open conversation on screen with a retry banner when the session fails ([#1109](https://github.com/oscarbc96/parla/issues/1109)) ([3642e02](https://github.com/oscarbc96/parla/commit/3642e02d3b9121665baa2f1147fcf41a85fe7062))
+* **ios:** language label, colours and copy button on code blocks ([#907](https://github.com/oscarbc96/parla/issues/907)) ([5a981a8](https://github.com/oscarbc96/parla/commit/5a981a829dec099abde56d569a6d3560f9fb40bf))
+* **ios:** load remote images, styles and fonts in an HTML preview on request ([#931](https://github.com/oscarbc96/parla/issues/931)) ([88790eb](https://github.com/oscarbc96/parla/commit/88790eb13e5c7d7ee07c0e08ec15af1e0984eb1e))
+* **ios:** offer a reload when a new version is deployed ([#1043](https://github.com/oscarbc96/parla/issues/1043)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** open a conversation and read its messages ([#859](https://github.com/oscarbc96/parla/issues/859)) ([40d71e3](https://github.com/oscarbc96/parla/commit/40d71e347c02a6818d681f9bde16ef22d81610d8))
+* **ios:** open links and mentions from messages ([#864](https://github.com/oscarbc96/parla/issues/864)) ([bf200e6](https://github.com/oscarbc96/parla/commit/bf200e6a35494280c26006ba3d01a4e0f100cbcb))
+* **ios:** open links to other signed-in workspaces ([#875](https://github.com/oscarbc96/parla/issues/875)) ([9389399](https://github.com/oscarbc96/parla/commit/9389399218a2ae98867f31bf27eb6ea312bb14eb))
+* **ios:** open links to your other workspaces ([#877](https://github.com/oscarbc96/parla/issues/877)) ([dcab144](https://github.com/oscarbc96/parla/commit/dcab144e001d18f0e7107c27ce634d6a3a1d1ec2))
+* **ios:** opt in AI per workspace and keep DMs off remote providers ([#1107](https://github.com/oscarbc96/parla/issues/1107)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** phone conversations open with the right intro, and the demo workspace has messages ([#856](https://github.com/oscarbc96/parla/issues/856)) ([d4b0f5c](https://github.com/oscarbc96/parla/commit/d4b0f5ce36eb0bfb4a1e6ff9c99b137ccdba5b30))
+* **ios:** preview HTML files in a locked-down page on macOS ([#922](https://github.com/oscarbc96/parla/issues/922)) ([5a981a8](https://github.com/oscarbc96/parla/commit/5a981a829dec099abde56d569a6d3560f9fb40bf))
+* **ios:** read a conversation's messages ([#855](https://github.com/oscarbc96/parla/issues/855)) ([75eb203](https://github.com/oscarbc96/parla/commit/75eb203b92457d6d50c96bbd5cd1ec712d4dd3bd))
+* **ios:** read and reply in threads ([#869](https://github.com/oscarbc96/parla/issues/869)) ([e5fe276](https://github.com/oscarbc96/parla/commit/e5fe2765d2d355729f9430d0f1d0c8bcb98c115a))
+* **ios:** show a person's profile ([#874](https://github.com/oscarbc96/parla/issues/874)) ([83e4437](https://github.com/oscarbc96/parla/commit/83e4437761797f8155fc600412d453049441099b))
+* **ios:** show each service's logo in the provider picker ([#949](https://github.com/oscarbc96/parla/issues/949)) ([d2fbc13](https://github.com/oscarbc96/parla/commit/d2fbc13ba26377fcf2490bb5aac4ec2c39fa088e))
+* **ios:** theme files can set fonts, text sizes, weights and line heights ([#1032](https://github.com/oscarbc96/parla/issues/1032)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** theme files can set shadows and the focus ring ([#1134](https://github.com/oscarbc96/parla/issues/1134)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** theme files can set the main layout sizes ([#1130](https://github.com/oscarbc96/parla/issues/1130)) ([c29d663](https://github.com/oscarbc96/parla/commit/c29d663e021d0820e70af9b43b14bc864bf5c8df))
+* **ios:** write and send messages ([#860](https://github.com/oscarbc96/parla/issues/860)) ([fc5b876](https://github.com/oscarbc96/parla/commit/fc5b87627a8c488316ed4f631e53bea33e5b3b34))
+* **ios:** write and send messages ([#862](https://github.com/oscarbc96/parla/issues/862)) ([aa79994](https://github.com/oscarbc96/parla/commit/aa799944726a0162c630cb819c0a8ca824b5fcc9))
+* **media:** read PDF files inside the file viewer ([#917](https://github.com/oscarbc96/parla/issues/917)) ([83eff49](https://github.com/oscarbc96/parla/commit/83eff4979b6ed0fe3cf114d4cdb543a49abc674b))
+* **mobile:** drafts and sending for the phone composer ([#858](https://github.com/oscarbc96/parla/issues/858)) ([198f753](https://github.com/oscarbc96/parla/commit/198f753e56d3bd403427cfae7d9c13773beb8ae4))
+* **mobile:** keep phone presence dots live ([#823](https://github.com/oscarbc96/parla/issues/823)) ([a777389](https://github.com/oscarbc96/parla/commit/a777389f79ad9dbaa494b034525218f52473c1e8))
+* **mobile:** open links and mentions from messages ([#861](https://github.com/oscarbc96/parla/issues/861)) ([696a61e](https://github.com/oscarbc96/parla/commit/696a61eca0c3346e825c0307c3ba3df97989cbb4))
+* **mobile:** people have the same avatar colour on phones as on desktop ([#1126](https://github.com/oscarbc96/parla/issues/1126)) ([c6c5180](https://github.com/oscarbc96/parla/commit/c6c51802e85ef85319509f9c95bd0d8afac83290))
+* **mobile:** phone apps get a ready-to-draw conversation timeline ([#853](https://github.com/oscarbc96/parla/issues/853)) ([884d9d9](https://github.com/oscarbc96/parla/commit/884d9d9945aded1de4fad0f42ea5d20eadceed3f))
+* **mobile:** phone apps open conversations, mark them read and load older history ([#850](https://github.com/oscarbc96/parla/issues/850)) ([3d6d769](https://github.com/oscarbc96/parla/commit/3d6d7691d1c5a6c3487a4bb0c9eb8285c0eb8c79))
+* **mobile:** read and reply in threads ([#866](https://github.com/oscarbc96/parla/issues/866)) ([172d48b](https://github.com/oscarbc96/parla/commit/172d48b463faa264f4c23c414a39613eb34ae142))
+* **mobile:** show a person's profile ([#871](https://github.com/oscarbc96/parla/issues/871)) ([4df053b](https://github.com/oscarbc96/parla/commit/4df053b46f011b4a6484f8f1380a3e7f59d9b9ee))
+* **mobile:** use Parla theme files on iOS and Android ([#1070](https://github.com/oscarbc96/parla/issues/1070)) ([aa7bcb0](https://github.com/oscarbc96/parla/commit/aa7bcb0668c5a795a1ce933eb0d17d2b0d187dc3))
+
+
+### Fixes
+
+* **components:** round the message box's scrollbar thumb ([#1013](https://github.com/oscarbc96/parla/issues/1013)) ([a91aa99](https://github.com/oscarbc96/parla/commit/a91aa99fa024c8fd39769e7acbf4f9a48bef2e61))
+* **ios:** add a workspace, leave the first sync early and match the design ([#1069](https://github.com/oscarbc96/parla/issues/1069)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** bring an expired workspace back after signing in again ([#946](https://github.com/oscarbc96/parla/issues/946)) ([5616a78](https://github.com/oscarbc96/parla/commit/5616a78fed9d696433430d8cf358d199aef32b7d))
+* **ios:** close the pop-outs of a channel you no longer have ([#1086](https://github.com/oscarbc96/parla/issues/1086)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** debug builds reopen their own cache; Settings shows when it is not open ([#899](https://github.com/oscarbc96/parla/issues/899)) ([d845e6d](https://github.com/oscarbc96/parla/commit/d845e6d3ebf16a8c0e54f20fc629f36e4d6368ec))
+* **ios:** drop a removed channel that was open when Parla last quit ([#1061](https://github.com/oscarbc96/parla/issues/1061)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** emoji and GIF buttons open with VoiceOver ([#885](https://github.com/oscarbc96/parla/issues/885)) ([d047ef8](https://github.com/oscarbc96/parla/commit/d047ef8ca74fbeeedb02c4b994e0e00766ed5b2b))
+* **ios:** keep a message that arrives while a workspace starts unread ([#1108](https://github.com/oscarbc96/parla/issues/1108)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** keep the New divider in pop-out windows ([#1017](https://github.com/oscarbc96/parla/issues/1017)) ([d2fbc13](https://github.com/oscarbc96/parla/commit/d2fbc13ba26377fcf2490bb5aac4ec2c39fa088e))
+* **ios:** keep the notification of a message that arrives while a workspace syncs ([#1082](https://github.com/oscarbc96/parla/issues/1082)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** keep the open workspace on its stored sign-in when you close the workspace list ([#1145](https://github.com/oscarbc96/parla/issues/1145)) ([4400c1b](https://github.com/oscarbc96/parla/commit/4400c1ba8c0770c63821602e20ae38cbe0d9839d))
+* **ios:** keep the sign-in web view inside its pane ([#998](https://github.com/oscarbc96/parla/issues/998)) ([fda615e](https://github.com/oscarbc96/parla/commit/fda615ececfc7a4f21563bdb93a81bdf48e2b266))
+* **ios:** make the loader and guest call page follow the theme ([#1046](https://github.com/oscarbc96/parla/issues/1046)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** name the identity host at sign-in when it is not the address you typed ([#1058](https://github.com/oscarbc96/parla/issues/1058)) ([ed37abb](https://github.com/oscarbc96/parla/commit/ed37abbb563afbc66b6b8dc42e4dc62734884702))
+* **ios:** nothing is cut in narrow windows ([#1081](https://github.com/oscarbc96/parla/issues/1081)) ([c29d663](https://github.com/oscarbc96/parla/commit/c29d663e021d0820e70af9b43b14bc864bf5c8df))
+* **ios:** offer sign-in again for a workspace whose session expired at start ([#1007](https://github.com/oscarbc96/parla/issues/1007)) ([d2fbc13](https://github.com/oscarbc96/parla/commit/d2fbc13ba26377fcf2490bb5aac4ec2c39fa088e))
+* **ios:** remove two end-to-end tasks that could not run ([#1045](https://github.com/oscarbc96/parla/issues/1045)) ([4ad3245](https://github.com/oscarbc96/parla/commit/4ad3245488889325eb6e0e1c5a3e5e87cc9aae0f))
+* **ios:** say messages are only kept in memory on iOS and Android ([#1102](https://github.com/oscarbc96/parla/issues/1102)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** show app pictures and clickable card titles ([#928](https://github.com/oscarbc96/parla/issues/928)) ([12d9bfa](https://github.com/oscarbc96/parla/commit/12d9bfaf7d9406e03e9c4691a7bd565532c49987))
+* **ios:** show saves added or removed on another device ([#1067](https://github.com/oscarbc96/parla/issues/1067)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **ios:** store sign-ins under the shared keychain name; sign in to Slack once more after this update ([#929](https://github.com/oscarbc96/parla/issues/929)) ([12d9bfa](https://github.com/oscarbc96/parla/commit/12d9bfaf7d9406e03e9c4691a7bd565532c49987))
+* **ios:** the phone sidebar follows your stored sidebar settings ([#837](https://github.com/oscarbc96/parla/issues/837)) ([26dcf11](https://github.com/oscarbc96/parla/commit/26dcf11b39e5d15f24ffdd975e16cfad5e2c8c1a))
+* **ios:** tidy the tour card, failed uploads, menus and unread counts ([#1054](https://github.com/oscarbc96/parla/issues/1054)) ([dc401df](https://github.com/oscarbc96/parla/commit/dc401df72912c081d412a0367bb931731aab6a54))
+* **mobile:** name the identity host before the browser opens on iOS and Android ([#1094](https://github.com/oscarbc96/parla/issues/1094)) ([645b026](https://github.com/oscarbc96/parla/commit/645b0267a4945139feb85a571536d0a0d35bc56f))
+* **mobile:** open the last used workspace on iOS and close design gaps ([#1068](https://github.com/oscarbc96/parla/issues/1068)) ([402ac10](https://github.com/oscarbc96/parla/commit/402ac10fa479bcfa83ab6e3003cdc5aec01f6d57))
+* **mobile:** open the workspace you just added after Try again or a restart ([#1144](https://github.com/oscarbc96/parla/issues/1144)) ([f54210f](https://github.com/oscarbc96/parla/commit/f54210f43510bbba51303ce2c2e5cec8fb1ab24f))
+
+
+### Performance
+
+* **ios:** stop the settings file watcher waking an idle app twice a second ([#854](https://github.com/oscarbc96/parla/issues/854)) ([d15b9de](https://github.com/oscarbc96/parla/commit/d15b9de9bc1010845b9b1325da783271761902f0))
+* **ios:** use about 19 MB less memory at idle on macOS ([#841](https://github.com/oscarbc96/parla/issues/841)) ([646570e](https://github.com/oscarbc96/parla/commit/646570e114ea9af37363b36b0a159d50529d84ec))
+* **ios:** use less memory after browsing and closing pop-outs ([#921](https://github.com/oscarbc96/parla/issues/921)) ([5a981a8](https://github.com/oscarbc96/parla/commit/5a981a829dec099abde56d569a6d3560f9fb40bf))
+
 ## [0.0.36](https://github.com/oscarbc96/parla/compare/ios-v0.0.35...ios-v0.0.36) (2026-12-19)
 
 
