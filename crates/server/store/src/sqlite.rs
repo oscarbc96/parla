@@ -36,6 +36,8 @@ enum Backend {
         writer: Mutex<Connection>,
         readers: Vec<Mutex<Connection>>,
         next: AtomicUsize,
+        /// Copies the write-ahead log back; stops when the store closes.
+        _checkpoints: super::checkpoint::Checkpointer,
     },
     Postgres(super::pg::PgPool),
 }
@@ -102,11 +104,13 @@ impl SqlStorage {
             }
             readers.push(Mutex::new(r));
         }
+        let checkpoints = super::checkpoint::Checkpointer::start(path, &mut w)?;
         Ok(Self {
             backend: Backend::Sqlite {
                 writer: Mutex::new(w),
                 readers,
                 next: AtomicUsize::new(0),
+                _checkpoints: checkpoints,
             },
             clock: opts.clock,
             limits: opts.limits,

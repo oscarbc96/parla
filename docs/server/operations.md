@@ -97,6 +97,11 @@ parla-data/                 0700
   preview-images/          link-preview images fetched by the server (a cache)
 ```
 
+SQLite's journal is copied back into `org.db` by a thread of the server, so
+requests do not wait for it. The journal is usually about 4 MB; it grows while
+the disk cannot keep up or a long read holds it, and from 32 MB on each write
+helps to copy it back.
+
 Back up the directory with `parla-server backup`, not with a file copy, unless
 the server is stopped.
 
@@ -1743,7 +1748,8 @@ These records hold personal data: the network address a person signed in from.
 builds `parla-server` with the `perf` profile, runs `apps/server/tests/perf.rs`
 against it and writes `apps/server/target/perf-summary.md`, one row per
 measurement. Every row is printed, then the run fails if any is over budget.
-It needs no other service.
+It needs no other service. `CARGO_TARGET_DIR` may be relative or absolute; the
+report stays in that place.
 
 The workflow `Server performance` (`.github/workflows/server-perf.yml`) runs it
 on a Linux runner every Monday on `main`, and by hand on any branch that has the
