@@ -35,6 +35,8 @@ pub(crate) struct GateStore {
     inner: MemoryStore,
     /// The next read of the local schedules waits for this.
     pub(crate) schedules_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    /// The next read of the drafts waits for this.
+    pub(crate) drafts_gate: Mutex<Option<oneshot::Receiver<()>>>,
     pub(crate) fail_drafts: AtomicBool,
     pub(crate) fail_schedules: AtomicBool,
     gate: Mutex<Option<oneshot::Receiver<()>>>,
@@ -46,6 +48,7 @@ impl GateStore {
         Arc::new(Self {
             inner: MemoryStore::default(),
             schedules_gate: Mutex::new(None),
+            drafts_gate: Mutex::new(None),
             fail_drafts: AtomicBool::new(false),
             fail_schedules: AtomicBool::new(false),
             gate: Mutex::new(None),
@@ -148,7 +151,14 @@ impl Store for GateStore {
         if self.fail_drafts.load(Ordering::SeqCst) {
             return Box::pin(async { Err(StoreError::Closed) });
         }
-        self.inner.drafts(ws)
+        let gate = self.drafts_gate.lock().unwrap().take();
+        let read = self.inner.drafts(ws);
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            read.await
+        })
     }
     fn draft_put(
         &self,

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use components::{BookmarksBar, Composer, ComposerEvent, ThreadPanel, ThreadPanelEvent, Timeline};
+use components::{BookmarksBar, Composer, ThreadPanel, ThreadPanelEvent, Timeline};
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global, IntoElement,
@@ -155,11 +155,7 @@ pub fn install_quit_handler(cx: &mut App) {
             .unwrap_or_default();
         let tasks: Vec<_> = handles
             .into_iter()
-            .filter_map(|h| {
-                h.update(cx, |view, _, cx| save_draft(view, false, cx))
-                    .ok()
-                    .flatten()
-            })
+            .filter_map(|h| h.update(cx, |view, _, cx| save_on_quit(view, cx)).ok())
             .collect();
         async move {
             futures::future::join_all(tasks).await;
@@ -468,21 +464,11 @@ impl PopoutView {
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
         if let PopoutKind::Conversation {
-            composer,
-            conversation,
-            timeline,
-            ..
+            composer, timeline, ..
         } = &self.kind
         {
-            let body = composer.read(cx).composed(cx);
-            let (session, c) = (self.session.clone(), conversation.clone());
             let timeline = timeline.clone();
-            crate::root_view::chat_pane::handle_composer_event(
-                &session,
-                &c,
-                &ComposerEvent::Submit { body },
-                cx,
-            );
+            composer.update(cx, |c, cx| c.send_unchecked(cx));
             timeline.update(cx, |t, cx| t.follow_latest(cx));
         }
     }
@@ -1087,9 +1073,8 @@ fn popout_opened(
         let target_for_close = target;
         let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
-            if let Some(task) = save_draft(view, true, cx) {
-                task.detach();
-            }
+            let (key, composer) = draft_composer(view, cx);
+            crate::root_view::leave_composer(&view.session, &composer, key, cx);
             view.release_thread(cx);
             crate::media::unbind_window(cx, window_id);
             let quitting = cx
@@ -1119,14 +1104,16 @@ fn popout_opened(
     }
 }
 
-/// Saves the composer text of a pop-out as its draft (blank deletes); the task
-/// resolves once the store has it. `None` while an edit is in the composer.
-/// `release`: the window is going away, so an editor still open for the
-/// composer is handed on (see `Composer::release_draft`); on quit the
-/// composer is only read, the release follows when its window closes.
-fn save_draft(view: &PopoutView, release: bool, cx: &mut App) -> Option<gpui::Task<()>> {
-    let (key, text) = draft_of(view, release, cx)?;
-    Some(view.session.update(cx, |s, cx| s.save_draft(key, text, cx)))
+/// Saves what the user changed in the pop-out's composer on quit; the task
+/// resolves once the store has it. The composer is only read: its release
+/// follows when the window closes.
+fn save_on_quit(view: &PopoutView, cx: &mut App) -> gpui::Task<()> {
+    let (key, composer) = draft_composer(view, cx);
+    let unsaved = composer.read(cx).unsaved_draft(cx);
+    view.session.update(cx, |s, cx| {
+        s.save_unsaved(key, unsaved, cx);
+        s.writes_done(cx)
+    })
 }
 
 /// The drafts the composers of `session`'s pop-outs hold.
@@ -1141,9 +1128,10 @@ pub(crate) fn composer_texts_of(
         .into_iter()
         .filter_map(|h| {
             h.update(cx, |view, _, cx| {
-                (view.session == *session)
-                    .then(|| draft_of(view, false, cx))
-                    .flatten()
+                (view.session == *session).then(|| {
+                    let (key, composer) = draft_composer(view, cx);
+                    (key, composer.read(cx).draft_text(cx))
+                })
             })
             .ok()
             .flatten()
@@ -1151,47 +1139,24 @@ pub(crate) fn composer_texts_of(
         .collect()
 }
 
-fn draft_of(
-    view: &PopoutView,
-    release: bool,
-    cx: &mut App,
-) -> Option<(DraftKey, domain::ComposedText)> {
-    let (key, text) = match &view.kind {
+/// The pop-out's composer and the draft it shows.
+fn draft_composer(view: &PopoutView, cx: &App) -> (DraftKey, Entity<Composer<WorkspaceSession>>) {
+    match &view.kind {
         PopoutKind::Conversation {
             conversation,
             composer,
             ..
-        } => {
-            if composer.read(cx).editing().is_some() {
-                return None;
-            }
-            let key = DraftKey {
+        } => (
+            DraftKey {
                 conversation: conversation.clone(),
                 thread: None,
-            };
-            let composer = composer.clone();
-            (key, composer_text(&composer, release, cx))
-        }
-        PopoutKind::Thread { root, panel, .. } => {
-            let composer = panel.read(cx).composer().clone();
-            (
-                crate::root_view::thread_key(root),
-                composer_text(&composer, release, cx),
-            )
-        }
-    };
-    Some((key, text))
-}
-
-fn composer_text(
-    composer: &Entity<Composer<WorkspaceSession>>,
-    release: bool,
-    cx: &mut App,
-) -> domain::ComposedText {
-    if release {
-        composer.update(cx, |c, cx| c.release_draft(cx))
-    } else {
-        composer.read(cx).draft_text(cx)
+            },
+            composer.clone(),
+        ),
+        PopoutKind::Thread { root, panel, .. } => (
+            crate::root_view::thread_key(root),
+            panel.read(cx).composer().clone(),
+        ),
     }
 }
 
@@ -1206,23 +1171,7 @@ impl PopoutView {
         claim: bool,
         cx: &mut Context<Self>,
     ) {
-        let (key, composer) = match &self.kind {
-            PopoutKind::Conversation {
-                conversation,
-                composer,
-                ..
-            } => (
-                DraftKey {
-                    conversation: conversation.clone(),
-                    thread: None,
-                },
-                composer.clone(),
-            ),
-            PopoutKind::Thread { root, panel, .. } => (
-                crate::root_view::thread_key(root),
-                panel.read(cx).composer().clone(),
-            ),
-        };
+        let (key, composer) = draft_composer(self, cx);
         if key != late.key {
             return;
         }
@@ -1230,7 +1179,7 @@ impl PopoutView {
             session.update(cx, |s, _| s.claim_late_draft(key));
         }
         composer.update(cx, |c, cx| {
-            // `claim` marks a late editor result; otherwise another device
+            // `claim` marks a late editor result; otherwise another window or device
             // changed the draft, which must not drop a pending editor result.
             if claim {
                 c.take_late_edit(&late.baseline, &late.text, cx);
@@ -1258,9 +1207,15 @@ fn build_view(
                     crate::session::SessionEvent::LateEditorDraft(late) => {
                         this.take_late_editor_draft(&session, late, true, cx);
                     }
-                    // Another device changed the draft: an untouched composer takes it.
+                    // Another window or device changed the draft: an untouched composer takes it.
                     crate::session::SessionEvent::DraftChanged(late) => {
                         this.take_late_editor_draft(&session, late, false, cx);
+                    }
+                    crate::session::SessionEvent::DraftDropped(d) => {
+                        let (key, composer) = draft_composer(this, cx);
+                        if key == d.key {
+                            composer.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
+                        }
                     }
                     _ => {}
                 }

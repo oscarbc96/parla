@@ -1907,6 +1907,7 @@ impl Render for Stage {
                                 drag: std::rc::Rc::new(|_, _, _| {}),
                             }),
                             width: row_w,
+                            in_call: call_pill.is_some(),
                             call: call_pill.clone().filter(|_| {
                                 components::CALL_PILL_PLACE == components::CallPillPlace::Header
                             }),

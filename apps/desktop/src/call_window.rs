@@ -34,7 +34,7 @@ use components::{
     CallBar, CallBarEvent, CallShortcut, CallShortcutKind, InviteDialog, InviteEvent,
     SharePickerModel, ThreadPanel, ThreadPanelEvent,
 };
-use domain::{ConversationId, MessageId};
+use domain::{ComposedText, ConversationId, DraftKey, MessageId};
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render,
     SharedString, Subscription, Window, div, prelude::*,
@@ -45,7 +45,8 @@ use themes::{ActiveTheme, metrics};
 use crate::call_manager::{CallManager, CallManagerHandle};
 use crate::call_video::CallVideoView;
 use crate::notifications::Notifications;
-use crate::session::WorkspaceSession;
+use crate::root_view::thread_key;
+use crate::session::{SessionEvent, WorkspaceSession};
 use crate::window_state::PopOutTarget;
 use crate::workspaces::WorkspacesHandle;
 
@@ -62,6 +63,8 @@ struct ChatPanel {
     panel: Entity<ThreadPanel<WorkspaceSession>>,
     thread: CallThread,
     _sub: Subscription,
+    /// Hears of the thread's draft changing elsewhere.
+    _drafts: Subscription,
 }
 
 /// The call's thread: the root its live call carries in the session's state.
@@ -188,9 +191,22 @@ impl CallWindow {
             // The window going away releases the thread the panel holds open.
             cx.on_release(|this: &mut Self, cx: &mut App| {
                 if let Some(c) = this.chat.take() {
-                    release_thread(&c.thread, cx);
+                    release_chat(&c, cx);
                 }
                 crate::media::unbind_window(cx, this.id);
+            })
+            .detach();
+            // Quit saves the text in the chat and waits for the store to have it.
+            cx.on_app_quit(|this: &mut Self, cx| {
+                let saved = this.chat.as_ref().map(|c| {
+                    save_chat(c, cx);
+                    c.thread.session.update(cx, |s, cx| s.writes_done(cx))
+                });
+                async move {
+                    if let Some(saved) = saved {
+                        saved.await;
+                    }
+                }
             })
             .detach();
             let manager = cx
@@ -235,6 +251,20 @@ impl CallWindow {
     /// The chat panel, while it is open (tests).
     pub fn chat_panel(&self) -> Option<Entity<ThreadPanel<WorkspaceSession>>> {
         self.chat.as_ref().map(|c| c.panel.clone())
+    }
+
+    /// The draft the chat's composer holds, when the call is one of `session`.
+    pub(crate) fn chat_text(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        cx: &App,
+    ) -> Option<(DraftKey, ComposedText)> {
+        let c = self
+            .chat
+            .as_ref()
+            .filter(|c| c.thread.session == *session)?;
+        let composer = c.panel.read(cx).composer().read(cx);
+        Some((thread_key(&c.thread.root), composer.draft_text(cx)))
     }
 
     /// The Add people picker, while it is open (tests).
@@ -337,7 +367,7 @@ impl CallWindow {
         crate::root_view::restore_draft_for(
             &thread.session,
             &composer,
-            &crate::root_view::thread_key(&thread.root),
+            &thread_key(&thread.root),
             cx,
         );
         let sub = cx.subscribe(
@@ -345,6 +375,10 @@ impl CallWindow {
             |this: &mut Self, _, ev: &ThreadPanelEvent, cx| match ev {
                 ThreadPanelEvent::Close(_) => this.close_chat(cx),
                 ThreadPanelEvent::PopOut(root) => {
+                    // Saved first: the pop-out opens with the text.
+                    if let Some(c) = &this.chat {
+                        save_chat(c, cx);
+                    }
                     if let Some(t) = &this.thread {
                         crate::popout::open(
                             PopOutTarget::thread(
@@ -360,19 +394,43 @@ impl CallWindow {
                 }
             },
         );
+        let key = thread_key(&thread.root);
+        let drafts = cx.subscribe(
+            &thread.session,
+            move |_, session, ev: &SessionEvent, cx| match ev {
+                SessionEvent::DraftChanged(d) if d.key == key => composer.update(cx, |c, cx| {
+                    c.take_remote_edit(&d.baseline, &d.text, cx);
+                }),
+                SessionEvent::DraftDropped(d) if d.key == key => {
+                    composer.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx))
+                }
+                SessionEvent::LateEditorDraft(d) if d.key == key => {
+                    session.update(cx, |s, _| s.claim_late_draft(key.clone()));
+                    composer.update(cx, |c, cx| {
+                        c.take_late_edit(&d.baseline, &d.text, cx);
+                    })
+                }
+                SessionEvent::DraftDeleted(k) if *k == key => {
+                    composer.update(cx, |c, cx| c.discard_draft(cx))
+                }
+                _ => {}
+            },
+        );
         self.chat = Some(ChatPanel {
             panel,
             thread,
             _sub: sub,
+            _drafts: drafts,
         });
         self.push_chat(cx);
         cx.notify();
     }
 
-    /// Hides the panel and lets the session drop the thread it held open.
+    /// Hides the panel, keeps its text as the thread's draft and lets the
+    /// session drop the thread it held open.
     fn close_chat(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.chat.take() {
-            release_thread(&c.thread, cx);
+            release_chat(&c, cx);
             self.push_chat(cx);
             cx.notify();
         }
@@ -467,7 +525,7 @@ impl CallWindow {
         // The call's thread: a panel open on another thread (or on none) goes.
         let root = thread.as_ref().map(|t| &t.root);
         if let Some(c) = self.chat.take_if(|c| root != Some(&c.thread.root)) {
-            release_thread(&c.thread, cx);
+            release_chat(&c, cx);
             changed = true;
         }
         if thread.as_ref().map(|t| &t.root) != self.thread.as_ref().map(|t| &t.root) {
@@ -488,10 +546,22 @@ fn bind_media(id: gpui::WindowId, ws: &WorkspaceKey, cx: &mut App) {
     }
 }
 
-/// Lets the session drop the thread the panel held open.
-fn release_thread(t: &CallThread, cx: &mut App) {
-    let root = t.root.clone();
-    t.session.update(cx, |s, cx| s.close_thread(root, cx));
+/// Saves what the user changed in the chat as the thread's draft; the panel stays.
+fn save_chat(c: &ChatPanel, cx: &mut App) {
+    let unsaved = c.panel.read(cx).composer().read(cx).unsaved_draft(cx);
+    let key = thread_key(&c.thread.root);
+    c.thread
+        .session
+        .update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
+}
+
+/// The panel is going away: its text is kept as the thread's draft and the
+/// session drops the thread the panel held open.
+fn release_chat(c: &ChatPanel, cx: &mut App) {
+    let (session, root) = (&c.thread.session, c.thread.root.clone());
+    let composer = c.panel.read(cx).composer().clone();
+    crate::root_view::leave_composer(session, &composer, thread_key(&root), cx);
+    session.update(cx, |s, cx| s.close_thread(root, cx));
 }
 
 /// The call shortcuts the keymap binds now, for the control row's hint: the

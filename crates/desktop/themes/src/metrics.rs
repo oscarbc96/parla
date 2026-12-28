@@ -809,11 +809,11 @@ pub const LAYOUT_CALL_PILL_MIN: Pixels = px(152.0);
 
 /// Token `layout.call-pill-row-narrow`.
 // design: allow geometry of one surface, not a public theme key
-pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(860.0);
+pub const LAYOUT_CALL_PILL_ROW_NARROW: Pixels = px(880.0);
 
 /// Token `layout.call-pill-tight`.
 // design: allow geometry of one surface, not a public theme key
-pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(600.0);
+pub const LAYOUT_CALL_PILL_TIGHT: Pixels = px(720.0);
 
 /// Token `layout.dialog-md`.
 // design: allow geometry of one surface, not a public theme key

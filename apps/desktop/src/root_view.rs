@@ -113,8 +113,21 @@ pub(crate) fn restore_draft_for(
     cx: &mut App,
 ) {
     if let Some(d) = session.read(cx).draft(key) {
-        composer.update(cx, |c, cx| c.set_composed(&d, cx));
+        composer.update(cx, |c, cx| c.fill_draft(&d, cx));
     }
+}
+
+/// Saves what the user changed in `composer`, which is about to close or show
+/// another draft. An editor still open for it is handed on (see
+/// `Composer::release_draft`).
+pub(crate) fn leave_composer(
+    session: &Entity<WorkspaceSession>,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    key: DraftKey,
+    cx: &mut App,
+) {
+    let unsaved = composer.update(cx, |c, cx| c.release_unsaved(cx));
+    session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
 }
 
 /// "Could not load the workspace: <why>" in the active language.
@@ -544,6 +557,8 @@ pub struct RootView {
     titlebar_cache: Option<TitlebarCache>,
     /// The header's callbacks for the shown session, built once per session.
     header_fns: std::cell::RefCell<Option<(gpui::EntityId, components::HeaderActions)>>,
+    /// What the header's row left out when it was last drawn, for More.
+    header_dropped: std::cell::Cell<components::HeaderDropped>,
     /// The workspace name and whether it was online when the icon was last read:
     /// the icon is read again when either changes (the provider refreshes the
     /// row in the background after it connects), not on every frame.
@@ -699,6 +714,7 @@ impl RootView {
             rail_actions: None,
             titlebar_cache: None,
             header_fns: Default::default(),
+            header_dropped: Default::default(),
             rail_probe: None,
             rail_subs: Vec::new(),
             rail_marks: Default::default(),
@@ -2341,6 +2357,11 @@ impl RootView {
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
                 SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DraftChanged(late) => this.apply_remote_draft_change(late, cx),
+                SessionEvent::DraftDropped(d) => {
+                    for c in this.composers_of(&d.key, cx) {
+                        c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
+                    }
+                }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::GroupOpened(_) => this.group_opened(window, cx),
@@ -2387,11 +2408,9 @@ impl RootView {
             self.save_drafts(cx).detach();
             // The chat is dropped below: an editor still open for its
             // composer is handed on, its file kept until the editor exits.
-            if let Some(composer) = self.composer(cx).cloned()
-                && composer.read(cx).editing().is_none()
-            {
+            if let Some(composer) = self.composer(cx).cloned() {
                 composer.update(cx, |c, cx| {
-                    c.release_draft(cx);
+                    c.release_unsaved(cx);
                 });
             }
             self.close_right(cx);
@@ -2550,7 +2569,12 @@ impl RootView {
         let Some(selected) = ready.session.read(cx).selected().cloned() else {
             // The open conversation went away (left, archived) with nothing
             // to show next: no composer stays on it.
-            if self.in_pane(cx, |p, _| p.chat.take()).is_some() {
+            if let Some(chat) = self.in_pane(cx, |p, _| p.chat.take()) {
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                leave_composer(&ready.session, &chat.composer, key, cx);
                 window.focus(&self.focus, cx);
             }
             return;
@@ -2559,14 +2583,11 @@ impl RootView {
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
                 // Save the draft of the conversation being left, restore the new one.
-                if chat.composer.read(cx).editing().is_none() {
-                    let key = DraftKey {
-                        conversation: chat.conversation.clone(),
-                        thread: None,
-                    };
-                    let text = chat.composer.update(cx, |c, cx| c.release_draft(cx));
-                    ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
-                }
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                leave_composer(&ready.session, &chat.composer, key, cx);
                 chat.conversation = selected.clone();
                 // The canvas belongs to the conversation left.
                 chat.canvas = None;
@@ -2725,51 +2746,52 @@ impl RootView {
         self.shown(cx).chat.as_ref().map(|c| &c.composer)
     }
 
-    /// Saves the conversation and thread composer texts as drafts (blank
-    /// deletes). The task resolves once the store has them; quit awaits it.
+    /// Saves what the user changed in the conversation and thread composers as
+    /// drafts (an emptied one deletes its draft). The task resolves once the
+    /// store has them and what other windows saved before; quit awaits it.
     pub fn save_drafts(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let Some(ready) = &self.ready else {
             return Task::ready(());
         };
         let session = ready.session.clone();
-        let pending: Vec<_> = self
-            .composer_texts(cx)
-            .into_iter()
-            .map(|(key, text)| session.update(cx, |s, cx| s.save_draft(key, text, cx)))
-            .collect();
-        cx.background_executor().spawn(async move {
-            futures::future::join_all(pending).await;
-        })
+        for (key, composer) in self.draft_composers(cx) {
+            let unsaved = composer.read(cx).unsaved_draft(cx);
+            session.update(cx, |s, cx| s.save_unsaved(key, unsaved, cx));
+        }
+        session.update(cx, |s, cx| s.writes_done(cx))
     }
 
-    /// What the conversation and thread composers on screen hold.
+    /// What the conversation and thread composers on screen hold as drafts,
+    /// one waiting behind a message edit included.
     fn composer_texts(&self, cx: &App) -> Vec<(DraftKey, domain::ComposedText)> {
+        self.draft_composers(cx)
+            .into_iter()
+            .map(|(key, c)| (key, c.read(cx).draft_text(cx)))
+            .collect()
+    }
+
+    /// The conversation and thread composers on screen, by draft.
+    fn draft_composers(&self, cx: &App) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
         if self.ready.is_none() {
             return Vec::new();
         }
-        let mut texts = Vec::new();
+        let mut open = Vec::new();
         if let Some(chat) = &self.shown(cx).chat {
-            let c = chat.composer.read(cx);
-            if c.editing().is_none() {
-                let key = DraftKey {
-                    conversation: chat.conversation.clone(),
-                    thread: None,
-                };
-                texts.push((key, c.draft_text(cx)));
-            }
+            let key = DraftKey {
+                conversation: chat.conversation.clone(),
+                thread: None,
+            };
+            open.push((key, chat.composer.clone()));
         }
         if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
             let panel = t.panel.read(cx);
-            texts.push((
-                thread_key(panel.root()),
-                panel.composer().read(cx).draft_text(cx),
-            ));
+            open.push((thread_key(panel.root()), panel.composer().clone()));
         }
-        texts
+        open
     }
 
-    /// The drafts a composer of `session` holds text for, in any main window
-    /// or pop-out. Only reads: counting must change no draft.
+    /// The drafts a composer of `session` holds text for, in any main window,
+    /// pop-out or the call window's chat. Only reads: counting must change no draft.
     fn composing_drafts(
         &self,
         session: &Entity<WorkspaceSession>,
@@ -2795,6 +2817,9 @@ impl RootView {
                     }
                 });
                 texts.extend(theirs.unwrap_or_default());
+            } else if let Some(call) = other.downcast::<crate::call_window::CallWindow>() {
+                let chat = call.update(cx, |v, _, cx| v.chat_text(session, cx));
+                texts.extend(chat.ok().flatten());
             }
         }
         texts.extend(crate::popout::composer_texts_of(session, cx));
@@ -3557,25 +3582,22 @@ impl RootView {
         cx.notify();
     }
 
+    /// The composers this window shows for the draft `key`: the chat's and the
+    /// open thread's. Pop-outs subscribe to their session themselves.
+    fn composers_of(&self, key: &DraftKey, cx: &App) -> Vec<Entity<Composer<WorkspaceSession>>> {
+        self.draft_composers(cx)
+            .into_iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, composer)| composer)
+            .collect()
+    }
+
     /// A draft deleted from the Drafts view empties every composer showing it
     /// (the main window's and pop-outs'), so leaving one does not save it back.
     /// A thread panel can sit beside the Drafts view, so the open thread's
     /// composer is emptied too when its root matches.
     fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
-            .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
+        let mut composers = self.composers_of(key, cx);
         if let Some(ws) = self.account.clone() {
             composers.extend(crate::popout::composers_for(&ws, key, cx));
         }
@@ -3596,20 +3618,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
-            .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
+        let composers = self.composers_of(key, cx);
         // Pop-outs take it themselves (they subscribe to their session).
         if composers.is_empty() {
             return;
@@ -3624,9 +3633,9 @@ impl RootView {
         }
     }
 
-    /// Another device changed a draft: the composer on screen for it (the
-    /// conversation's, the open thread's) takes the new text only while it
-    /// still holds the old draft; one typed in since wins and is saved when
+    /// Another window or device changed a draft: the composer on screen for it
+    /// (the conversation's, the open thread's) takes the new text only while
+    /// it still holds the old draft; one typed in since wins and is saved when
     /// left. Pop-outs subscribe to the session themselves.
     fn apply_remote_draft_change(
         &mut self,
@@ -3634,20 +3643,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let key = &late.key;
-        let mut composers: Vec<_> = self
-            .shown(cx)
-            .chat
-            .as_ref()
-            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
-            .map(|c| c.composer.clone())
-            .into_iter()
-            .collect();
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            if thread_key(panel.root()) == *key {
-                composers.push(panel.composer().clone());
-            }
-        }
+        let composers = self.composers_of(key, cx);
         for c in composers {
             c.update(cx, |c, cx| {
                 c.take_remote_edit(&late.baseline, &late.text, cx);
@@ -5706,6 +5702,7 @@ impl RootView {
                 }),
             });
         }
+        extra.extend(self.dropped_actions(&session, &c, cx));
         self.open_menu(
             session,
             components::MenuKind::Actions(c),
@@ -5714,6 +5711,91 @@ impl RootView {
             window,
             cx,
         );
+    }
+
+    /// More's entries for the buttons the narrow header of `c` left out.
+    fn dropped_actions(
+        &self,
+        session: &Entity<WorkspaceSession>,
+        c: &ConversationId,
+        cx: &mut Context<Self>,
+    ) -> Vec<components::MenuExtra> {
+        let dropped = self.header_dropped.get();
+        let l = i18n::gpui::localizer(cx);
+        let Some(conv) = session.read(cx).state().conversations.get(c).cloned() else {
+            return Vec::new();
+        };
+        let mut extra = Vec::new();
+        if dropped.star {
+            let starred = session.read(cx).is_starred(c);
+            let channel = components::NotifyControls::is_channel(session.read(cx), c);
+            let (id, s) = (c.clone(), session.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    match (starred, channel) {
+                        (true, true) => t!(l, "menu-unstar-channel"),
+                        (true, false) => t!(l, "menu-unstar"),
+                        (false, true) => t!(l, "menu-star-channel"),
+                        (false, false) => t!(l, "menu-star"),
+                    }
+                    .into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s.update(cx, |s, cx| s.set_starred(id.clone(), !starred, cx));
+                    }),
+                )
+                .icon(components::IconName::Star),
+            );
+        }
+        if let Some(count) = conv.member_count.filter(|_| dropped.members) {
+            let root = cx.entity().downgrade();
+            let mut args = i18n::FluentArgs::new();
+            args.set("count", count);
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-members", Some(&args))
+                        .into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.show_details(components::DetailsTab::Members, window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        if dropped.live_call {
+            let join = header_live_call(session);
+            let id = c.clone();
+            let label = if session.read(cx).state().live_calls.contains_key(c) {
+                "header-join-live-call"
+            } else {
+                "header-live-call"
+            };
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", label, None).into_owned(),
+                    std::rc::Rc::new(move |window, cx| join(&id, window, cx)),
+                )
+                .icon(components::IconName::Phone),
+            );
+        }
+        if let Some(peer) = conv.peer.filter(|_| dropped.profile) {
+            let s = session.clone();
+            extra.push(
+                components::MenuExtra::new(
+                    l.format("components", "header-profile", None).into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        let peer = peer.clone();
+                        s.update(cx, |s, cx| {
+                            components::TimelineSource::open_profile(s, peer, cx)
+                        });
+                    }),
+                )
+                .icon(components::IconName::User),
+            );
+        }
+        extra
     }
 
     /// The shared menu is open and toggling button `b` opened it.
@@ -6625,12 +6707,8 @@ impl RootView {
             ThreadPanelEvent::Close(root) => {
                 if let Some(session) = this.session().cloned() {
                     let composer = panel.read(cx).composer().clone();
-                    let text = composer.update(cx, |c, cx| c.release_draft(cx));
-                    let key = thread_key(root);
-                    session.update(cx, |s, cx| {
-                        s.set_draft(key, text, cx);
-                        s.close_thread(root.clone(), cx);
-                    });
+                    leave_composer(&session, &composer, thread_key(root), cx);
+                    session.update(cx, |s, cx| s.close_thread(root.clone(), cx));
                     if this.thread_panel(cx).is_some() {
                         this.in_pane(cx, |p, _| p.right = None);
                     }
@@ -6888,7 +6966,12 @@ impl RootView {
                                     cx,
                                 );
                                 actions.call = components::header_call_pill(window, cx);
+                                actions.call_two_marks = actions
+                                    .call
+                                    .as_ref()
+                                    .is_some_and(|p| p.read_untracked(cx).two_marks());
                                 actions.width = Some(self.pane_width(window, cx));
+                                actions.in_call = self.call_pill.is_some();
                                 actions.canvas = chat.canvas.is_some();
                                 actions.tab = if chat.files.is_some() {
                                     components::ConversationTab::Files
@@ -6922,6 +7005,8 @@ impl RootView {
                                     actions.bookmarks = Some(draw);
                                 }
                                 state.conversations.get(&chat.conversation).map(|c| {
+                                    self.header_dropped
+                                        .set(components::header_dropped(state, c, &actions));
                                     components::conversation_header(
                                         sess,
                                         state,
@@ -7010,8 +7095,9 @@ impl RootView {
     }
 
     /// The call manager changed: the pill takes the new model itself (it
-    /// repaints only when the model differs); only a pill that appears or goes
-    /// repaints the window, once, with the cached header rows in it.
+    /// repaints only when the model differs); only a pill that appears, goes or
+    /// changes how many marks its slot holds repaints the window, once, with
+    /// the cached header rows in it.
     fn call_changed(&mut self, cx: &mut Context<Self>) {
         if self.sync_call_pill(None, cx) {
             if components::CALL_PILL_PLACE == components::CallPillPlace::Header {
@@ -7022,7 +7108,7 @@ impl RootView {
     }
 
     /// Creates, updates or drops the pill from the call manager's model. True
-    /// when it appeared or went. `row` is the width of the header row it sits
+    /// when it appeared or went, or its two marks did. `row` is the width of the header row it sits
     /// in, known at render.
     fn sync_call_pill(&mut self, row: Option<gpui::Pixels>, cx: &mut Context<Self>) -> bool {
         use crate::call_manager::{CallManager, CallManagerHandle};
@@ -7032,13 +7118,14 @@ impl RootView {
         });
         match (call, &self.call_pill) {
             (Some((model, me)), Some(h)) => {
+                let two_marks = h.pill.read(cx).two_marks();
                 h.pill.update(cx, |p, cx| {
                     p.set_call(model, me, cx);
                     if let Some(row) = row {
                         p.set_row(row, cx);
                     }
                 });
-                return false;
+                return h.pill.read(cx).two_marks() != two_marks;
             }
             (None, None) => return false,
             (Some((model, me)), None) => {
@@ -7376,6 +7463,11 @@ impl Render for RootView {
                 .border_color(colors.border)
                 .child(titlebar::body(div().size_full().child(p)))
         });
+
+        let call_panel = self
+            .call_pill()
+            .is_some_and(|p| p.read_untracked(cx).is_open());
+        components::Toasts::set_call_panel(window, call_panel, cx);
 
         // The one leaf of the tree.
         let pane = div()
@@ -8151,7 +8243,9 @@ fn header_actions(
         })),
         live_call: Some(header_live_call(&session)),
         call: None,
+        call_two_marks: false,
         width: None,
+        in_call: false,
         webinar: None,
         titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {

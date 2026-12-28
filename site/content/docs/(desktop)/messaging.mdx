@@ -253,8 +253,10 @@ Unreads lists unread conversations, mentions first, each with its newest
 messages; a message that mentions you is highlighted. A conversation shows its
 first three messages and **Show N more messages** for the rest. Click the arrow
 before its name to fold it to a line naming who wrote. **Open channel** opens a
-channel, and you can mark one conversation or all of them read from there. **All
-workspaces** narrows the list to one workspace and **Mentions only** to
+channel, and you can mark one conversation or all of them read from there.
+In a narrow window the workspace name is cut first, then **Open channel**
+becomes an arrow, and only then is the channel name cut.
+**All workspaces** narrows the list to one workspace and **Mentions only** to
 conversations that mention you; with a filter on, Mark all read marks only the
 conversations shown. A conversation without mentions shows its unread message
 count in grey once Parla has loaded its messages, with a `+` when there may be
@@ -350,9 +352,10 @@ allowed to change.
 
 Parla keeps the text in a composer as a draft for each conversation and thread.
 Drafts are saved when you switch conversation, close a thread or quit. Clearing
-the composer deletes the draft. With a service that keeps drafts, they follow
-you to your other devices. **Drafts** in the sidebar lists every draft,
-newest first. Press `escape` or open a conversation to leave the list.
+the composer deletes the draft. A composer you did not touch shows the draft
+another window saved and never replaces it. With a service that keeps drafts,
+they follow you to your other devices. **Drafts** in the sidebar lists every
+draft, newest first. Press `escape` or open a conversation to leave the list.
 
 When someone else is typing, a line above the composer says who. It starts with
 three dots that pulse in turn while they type, and it fades in and out. With
