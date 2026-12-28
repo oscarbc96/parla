@@ -61,8 +61,9 @@ Los accesos rápidos de arriba también son paradas de tabulación: pulsa Intro 
 Espacio sobre uno para abrirlo.
 
 Haz clic derecho en una conversación para abrir su menú: ver detalles,
-destacarla, cambiar su nivel de notificaciones, silenciarla, marcarla como leída,
-moverla a una de tus secciones o abrirla en una ventana nueva. Los
+destacarla, cambiar su nivel de notificaciones, silenciarla, marcarla como
+leída, moverla a una de tus secciones (en **Mover a**, que también ofrece
+**Canales** y **Mensajes directos**) o abrirla en una ventana nueva. Los
 administradores de canales también pueden editarlo, añadir personas, salir o
 archivarlo desde ahí. El panel de detalles del canal repite esas acciones:
 **Editar** y una **Salir del canal** en color de peligro en la pestaña Acerca
@@ -169,13 +170,13 @@ nombra por su texto de ejemplo, **Buscar mensajes**.
 ### Cambiar el tamaño o cerrar la barra lateral
 
 Arrastra el borde derecho de la barra lateral para cambiar su ancho, entre 200 y
-480 píxeles. Haz doble clic en el borde para volver al ancho predeterminado. Con
+480 píxeles. Haz doble clic en el borde para volver al ancho del tema. Con
 el teclado, enfoca el borde con Tab y usa las flechas izquierda y derecha para
 cambiar el ancho por pasos, Inicio para el más estrecho y Fin para el más
 ancho. Si lo
 arrastras por debajo de 120 píxeles, la barra lateral se cierra (entre 120 y 200
 se queda en 200). Con la barra cerrada, haz doble clic en el borde para abrirla
-con el ancho predeterminado.
+con el ancho del tema.
 
 Para abrirla de nuevo, elige **Mostrar la barra lateral** al final del raíl, pulsa
 `cmd-shift-s` (`ctrl-shift-s` en Linux y Windows) o arrastra desde el borde del
@@ -183,7 +184,7 @@ raíl. Parla recuerda el ancho y si la barra lateral está cerrada.
 
 El panel de la derecha (un hilo, los detalles, un perfil o un plugin) se
 redimensiona igual: arrastra su borde izquierdo, entre 320 y 640 píxeles, haz
-doble clic para volver al ancho predeterminado, o enfócalo y usa las flechas,
+doble clic para volver al ancho del tema, o enfócalo y usa las flechas,
 Inicio y Fin. Parla también recuerda este ancho. En una ventana estrecha el
 panel cede, hasta 320 píxeles, para que la barra lateral se pueda seguir
 redimensionando.
@@ -283,15 +284,20 @@ espacio y también se marca como leído en el servicio. Los servicios sin feed n
 muestran la pestaña Todo.
 
 No leídos enumera las conversaciones no leídas, primero las menciones, cada una
-con sus mensajes más recientes; un mensaje que te menciona aparece resaltado. Una
-conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más** para
-el resto. Haz clic en la flecha antes de su nombre para contraerla a una línea
-que nombra a quién escribió. **Abrir canal** abre un canal, y puedes marcar como
-leída una conversación o todas desde ahí. **Todos los espacios de trabajo**
-limita la lista a un espacio y **Solo menciones** a las conversaciones que te
-mencionan; con un filtro activo, Marcar todo como leído marca solo las
-conversaciones mostradas. El contador de una conversación silenciada es gris.
-Mirar la vista no marca nada como leído.
+con sus mensajes más recientes; un mensaje que te menciona aparece resaltado.
+Una conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más**
+para el resto. Haz clic en la flecha antes de su nombre para contraerla a una
+línea que nombra a quién escribió. **Abrir canal** abre un canal, y puedes
+marcar como leída una conversación o todas desde ahí. En una ventana estrecha se
+recorta primero el nombre del espacio de trabajo, luego **Abrir canal** pasa a
+ser una flecha y solo entonces se recorta el nombre del canal. **Todos los
+espacios de trabajo** limita la lista a un espacio y **Solo menciones** a las
+conversaciones que te mencionan; con un filtro activo, Marcar todo como leído
+marca solo las conversaciones mostradas. Una conversación sin menciones muestra,
+cuando Parla ha cargado sus mensajes, en gris cuántos sin leer tiene, con `+`
+cuando puede haber más de los que Parla ha cargado; el contador de menciones de
+una conversación silenciada también es gris. Mirar la vista no marca nada como
+leído.
 
 En una ventana de al menos 1032 píxeles de ancho, un panel **Más tarde** aparece
 junto a No leídos con los elementos guardados de todos los espacios, agrupados
@@ -390,9 +396,11 @@ cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
-un temporizador. Vaciar el compositor borra el borrador. Con un servicio que
-guarda borradores, estos te siguen a tus otros dispositivos. **Borradores** en la
-barra lateral enumera todos los borradores, del más reciente al más antiguo.
+un temporizador. Vaciar el compositor borra el borrador. Un compositor que no has
+tocado muestra el borrador que guardó otra ventana y nunca lo sustituye. Con un
+servicio que guarda borradores, estos te siguen a tus otros dispositivos.
+**Borradores** en la barra lateral enumera todos los borradores, del más reciente
+al más antiguo.
 Pulsa `escape` o abre una conversación para salir de la lista.
 
 Cuando otra persona está escribiendo, una línea sobre el compositor dice quién
@@ -872,7 +880,11 @@ no muestran nada.
   la misma cabecera que la ventana principal (nombre, avatar y presencia o tema,
   estrella, notificaciones y el botón de llamada) y se arrastra por ella; el
   panel de detalles y el menú de la conversación se quedan en la ventana
-  principal.
+  principal. Cuando Parla quita un canal que [ya no tienes](/es/docs/offline/),
+  cierra sus ventanas emergentes, salvo que alguna tenga texto sin enviar, una
+  edición, archivos preparados, un editor externo abierto, un texto pegado
+  pendiente, un clip, o el diálogo de reenvío, el editor de enlaces o el
+  formulario de marcador abiertos.
 - **Ir al mensaje más reciente:** `cmd-shift-down`.
 - **Hoja de atajos:** `cmd-/`.
 

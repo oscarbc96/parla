@@ -559,10 +559,10 @@ fn tooltip_over(name: &'static str, kind: &str, y: f32) {
 
 /// The pointer on a pull request card: beside its buttons the whole card
 /// tints; on the ghost button that button still shows its own hover.
-fn card_hover(name: &str, at: (f32, f32)) {
+fn card_hover(name: &str, scenario: &str, at: (f32, f32)) {
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let s = scenario::by_name("plugin_link_preview_hover").unwrap();
+        let s = scenario::by_name(scenario).unwrap();
         let opts = StageOptions {
             pointer_at: Some(at),
             ..StageOptions::default()
@@ -574,12 +574,30 @@ fn card_hover(name: &str, at: (f32, f32)) {
 
 #[test]
 fn plugin_link_preview_hover() {
-    card_hover("plugin_link_preview_card_hover", (800.0, 430.0));
+    card_hover(
+        "plugin_link_preview_card_hover",
+        "plugin_link_preview_hover",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
 fn plugin_link_preview_button_hover() {
-    card_hover("plugin_link_preview_button_hover", (540.0, 430.0));
+    card_hover(
+        "plugin_link_preview_button_hover",
+        "plugin_link_preview_hover",
+        (540.0, 430.0),
+    );
+}
+
+/// The pointer on a repository card tints the whole card, README included.
+#[test]
+fn plugin_link_preview_repo_hover() {
+    card_hover(
+        "plugin_link_preview_repo_card_hover",
+        "plugin_link_preview_repo",
+        (800.0, 430.0),
+    );
 }
 
 #[test]
@@ -651,6 +669,8 @@ plain_tests!(
     timeline_hover_grouped,
     plugin_link_previews,
     plugin_link_preview_loading,
+    plugin_link_preview_repo,
+    plugin_link_preview_repo_expanded,
     plugin_linear_previews,
     plugin_linear_panel,
     plugin_linear_panel_confirm,
@@ -801,6 +821,7 @@ plain_tests!(
     all_unreads_confirm,
     all_unreads_previews,
     all_unreads_later,
+    all_unreads_narrow,
     all_activity,
     composer_mention_picker,
     composer_mention_groups,
@@ -1346,7 +1367,7 @@ fn notify_menu_open_en_xa() {
             StageOptions {
                 menu: Some((
                     components::MenuKind::Conversation(domain::test_support::cid("C1")),
-                    (700.0, 80.0),
+                    (500.0, 80.0),
                 )),
                 ..Default::default()
             },
@@ -1454,6 +1475,35 @@ fn conversation_menu_levels() {
         (150.0, 120.0),
         true,
     );
+}
+
+/// The row menu's "Move to": the sections in a second popover.
+#[test]
+fn conversation_menu_move() {
+    for v in Variant::defaults("conversation_menu_move") {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("sidebar_starred").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                menu: Some((
+                    components::MenuKind::Row(domain::test_support::cid("C4")),
+                    (150.0, 120.0),
+                )),
+                menu_move: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(
+            SUITE,
+            "conversation_menu_move",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
 }
 
 /// The header's title menu: the name and chevron pressed, the conversation's
@@ -2117,47 +2167,6 @@ fn confirm_write_plugin_command() {
     }
 }
 
-/// A plugin view popped out into a window of its own, at that window's
-/// size: the panel's header as the window's title bar (the plugin's tag and
-/// the workspace, clear of the window's buttons), the view, the footer.
-#[test]
-fn plugin_window() {
-    use gpui::AppContext as _;
-    for v in Variant::defaults("plugin_window") {
-        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(
-            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
-            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
-            move |_, app| {
-                app.new(|cx| {
-                    let mut panel = components::PluginPanel::new(
-                        "pull-request".into(),
-                        "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
-                        cx,
-                    );
-                    panel.set_tree(scenario::plugin_window_tree(), cx);
-                    panel.set_subtitle("northwind/parla".into(), cx);
-                    panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
-                        url.starts_with("https://github.com/")
-                    }));
-                    panel.ui().select_tab("tabs", 1);
-                    panel.set_window_chrome(
-                        Some(components::plugin_panel::WindowChrome {
-                            workspace: "Example Workspace".into(),
-                            lights: true,
-                        }),
-                        cx,
-                    );
-                    panel
-                })
-            },
-        );
-        let img = h.capture(w.into()).unwrap();
-        assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
-    }
-}
-
 /// A plugin's window (API 0.2) at `width`: the pull-request Files tab with
 /// the header actions and, when `menu`, the More menu open. Window chrome
 /// and traffic lights as a window a plugin opened.
@@ -2167,7 +2176,7 @@ fn plugin_window_scenario(
     width: gpui::Pixels,
     menu: bool,
 ) {
-    plugin_window_tab_scenario(name, tree, 1, width, menu);
+    plugin_window_tab_scenario(name, tree, 3, width, menu);
 }
 
 /// `plugin_window_scenario` with the tab shown chosen.
@@ -2190,7 +2199,7 @@ fn plugin_window_tab_scenario(
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
                         "GitHub".into(),
-                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        "Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
                     panel.set_tree(tree, cx);
@@ -2323,7 +2332,7 @@ fn plugin_panel_issue() {
     for v in Variant::defaults("plugin_panel_issue") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -2353,7 +2362,7 @@ fn jira_panel_scenario(
     for v in Variant::defaults(name) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open_sized(
-            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::layout_detail_panel().into(),
             themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
@@ -5233,6 +5242,9 @@ fn onboarding_tour() {
     for v in Variant::defaults("onboarding_tour") {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let w = h.open(|window, app| {
+            // Measured like the app, so the ring ends below the "+" tile.
+            let targets = components::tour::TourTargets::default();
+            app.set_global(targets.clone());
             let s = scenario::by_name("rail_and_header").expect("scenario");
             let st = app.new(|cx| stage::Stage::new(&s, StageOptions::default(), window, cx));
             let keys = components::tour::TourKeys {
@@ -5244,7 +5256,8 @@ fn onboarding_tour() {
             let tour = app.new(|cx| {
                 let mut t =
                     components::tour::Tour::new(components::tour::TourLayout::default(), cx)
-                        .with_keys(keys);
+                        .with_keys(keys)
+                        .with_targets(targets, cx);
                 t.next(cx);
                 t
             });

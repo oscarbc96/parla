@@ -33,6 +33,18 @@
         "url: https://github\\.com/(?<depName>[^\\s]+)\\n\\s+from: \"(?<currentValue>[^\"]+)\""
       ],
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "description": "The wasm-bindgen CLI pins of the web build and browser test tasks (mise tool header and shell variable).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^mise-tasks/web/(build|test-browser)$/"],
+      "matchStrings": [
+        "\"github:wasm-bindgen/wasm-bindgen\"=\"(?<currentValue>[^\"]+)\"",
+        "WASM_BINDGEN=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "crate",
+      "depNameTemplate": "wasm-bindgen",
+      "versioningTemplate": "semver"
     }
   ],
   "timezone": "Europe/Madrid",
@@ -62,6 +74,32 @@
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "cargo minor and patch"
+    },
+    {
+      "description": "wasm-bindgen, its CLI and the crates released with it move together, apart from the other cargo updates: they are pinned exactly, and the CLI must equal the crate.",
+      "matchPackageNames": ["wasm-bindgen", "wasm-bindgen-*", "js-sys", "web-sys"],
+      "groupName": "wasm-bindgen family",
+      "prBodyNotes": ["apps/web/call/Cargo.lock needs a manual update: `mise run web:call-prepare`, then `cargo update` in apps/web/call."]
+    },
+    {
+      "description": "Held: governor 0.10.4 does not compile on wasm32 with wasm-bindgen 0.2.131. Remove this hold when governor has a release after 0.10.4.",
+      "matchPackageNames": ["wasm-bindgen"],
+      "allowedVersions": "<0.2.131"
+    },
+    {
+      "description": "Held: governor 0.10.4 does not compile on wasm32 with wasm-bindgen 0.2.131. Remove this hold when governor has a release after 0.10.4.",
+      "matchPackageNames": ["js-sys", "web-sys"],
+      "allowedVersions": "<0.3.108"
+    },
+    {
+      "description": "Held: governor 0.10.4 does not compile on wasm32 with wasm-bindgen 0.2.131. Remove this hold when governor has a release after 0.10.4.",
+      "matchPackageNames": ["wasm-bindgen-futures"],
+      "allowedVersions": "<0.4.81"
+    },
+    {
+      "description": "Held: governor 0.10.4 does not compile on wasm32 with wasm-bindgen 0.2.131. Remove this hold when governor has a release after 0.10.4.",
+      "matchPackageNames": ["wasm-bindgen-test"],
+      "allowedVersions": "<0.3.81"
     },
     {
       "matchManagers": ["bun"],

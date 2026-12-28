@@ -190,6 +190,8 @@ impl Theme {
         Theme::new(self.name.clone(), self.appearance, c, *self.status(), parla)
             .with_kind(self.kind())
             .with_typography(self.typography().clone())
+            .with_sizes(self.sizes().clone())
+            .with_depth(*self.depth())
     }
 }
 

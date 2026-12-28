@@ -15,7 +15,7 @@ pub use sign_in::{
     ProviderLogo, RefreshOutcome, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind,
     SignInHost, SignInInsets, SignInOption, SignInResult, SignInText, WorkspaceAdder,
     WorkspaceChoice, WorkspacePickerSession, host_ready, overlay_top, picker, provider_initials,
-    ready_candidates,
+    ready_candidates, stop_steps,
 };
 
 /// Height of the browser bar kept above a provider window (lock, waiting state,

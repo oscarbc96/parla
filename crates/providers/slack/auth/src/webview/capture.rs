@@ -224,7 +224,7 @@ pub async fn run_capture_with(
     lookup: &dyn TeamLookup,
     fell_back: &mut std::collections::HashSet<String>,
 ) -> CaptureState {
-    let mut urls = Box::pin(signed_in);
+    let mut urls = std::pin::pin!(signed_in);
     let mut last = CaptureFailure::Closed;
     while let Some(url) = urls.next().await {
         match classify_url(&url) {

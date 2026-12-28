@@ -733,12 +733,16 @@ struct PickerSignIn {
     expired: Arc<AtomicBool>,
     /// Keeps the background refresh from ending while set.
     held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+    /// The refresh reports nothing itself: the test does, through `held`.
+    silent: bool,
 }
 
 struct PickerAdder {
     keys: Vec<WorkspaceKey>,
     expired: Arc<AtomicBool>,
     held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+    /// The refresh reports nothing itself: the test does, through `held`.
+    silent: bool,
 }
 
 impl components::workspace_picker::WorkspaceAdder for PickerAdder {
@@ -749,7 +753,7 @@ impl components::workspace_picker::WorkspaceAdder for PickerAdder {
         _: &dyn components::sign_in::SignInHost,
     ) -> components::sign_in::HostTask<()> {
         self.expired.store(false, Ordering::SeqCst);
-        for id in ids {
+        for id in ids.into_iter().filter(|_| !self.silent) {
             let key = self.keys.iter().find(|k| k.id.0 == id).unwrap().clone();
             let _ = progress.unbounded_send(RefreshStep {
                 id,
@@ -818,6 +822,7 @@ impl SignIn for PickerSignIn {
                     keys: self.keys.clone(),
                     expired: self.expired.clone(),
                     held: self.held.clone(),
+                    silent: self.silent,
                 }),
                 refreshed: vec![],
                 refresh: ids,
@@ -854,6 +859,14 @@ fn picker_registry(
     held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
     expired: bool,
 ) -> (ProviderRegistry, Arc<FakeProvider>, Arc<AtomicU32>) {
+    picker_registry_with(held, expired, false)
+}
+
+fn picker_registry_with(
+    held: Option<Rc<RefCell<Vec<UnboundedSender<RefreshStep>>>>>,
+    expired: bool,
+    silent: bool,
+) -> (ProviderRegistry, Arc<FakeProvider>, Arc<AtomicU32>) {
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
     provider.add_conversation(conv("C1", "general"));
     provider.add_member(member("u1", "Me"));
@@ -872,6 +885,7 @@ fn picker_registry(
         keys: vec![provider.workspace().clone()],
         expired,
         held,
+        silent,
     }));
     (registry, provider, starts)
 }
@@ -928,6 +942,40 @@ async fn closing_the_list_by_hand_revives_the_refreshed_workspace(cx: &mut TestA
     assert!(!view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
 }
 
+/// PAR-421: the refresh is saved and reported at the very moment the list
+/// closes, before the app could look at the report.
+#[gpui::test]
+async fn a_refresh_reported_as_the_list_closes_restarts_the_open_session(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let held = Rc::new(RefCell::new(Vec::new()));
+    let (registry, provider, starts) = picker_registry_with(Some(held.clone()), false, true);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    let started = starts.load(Ordering::SeqCst);
+
+    view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    let handle = sign_in_to_the_list(&view, cx);
+    let progress = held.borrow().first().cloned().expect("the refresh runs");
+    let step = RefreshStep {
+        id: provider.workspace().id.0.to_string(),
+        outcome: RefreshOutcome::Updated(provider.workspace().clone()),
+    };
+    handle
+        .update(cx, |_, window, _| {
+            progress.unbounded_send(step.clone()).unwrap();
+            window.remove_window();
+        })
+        .unwrap();
+    assert!(
+        progress.unbounded_send(step).is_err(),
+        "a step after the list closed is refused, so the provider undoes its save"
+    );
+    cx.run_until_parked();
+
+    assert!(starts.load(Ordering::SeqCst) > started, "session restarted");
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+}
+
 #[gpui::test]
 async fn adding_a_workspace_keeps_the_list_open_after_the_refresh(cx: &mut TestAppContext) {
     let _dir = init(cx);
@@ -969,6 +1017,7 @@ async fn sign_in_again_ends_on_the_expired_workspace_when_others_refresh_too(
         keys: vec![first.workspace().clone(), second.workspace().clone()],
         expired: Arc::default(),
         held: None,
+        silent: false,
     }));
     let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
     cx.run_until_parked();

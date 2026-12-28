@@ -1962,4 +1962,584 @@ mod sync {
         assert!(puts(&p).is_empty());
         assert!(!p.calls().iter().any(|c| matches!(c, Call::PutDraft { .. })));
     }
+
+    /// A send clears its draft on the provider too.
+    #[gpui::test]
+    async fn a_send_clears_its_draft_on_the_provider(cx: &mut TestAppContext) {
+        use gpui::Focusable as _;
+        let _dir = init(cx);
+        let p = syncing();
+        let (view, cx) = start_with(cx, Arc::new(MemoryStore::default()), p.clone()).await;
+        connect(&p, cx);
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("hi"), cx);
+            s.open(cid("C1"), cx);
+        });
+        cx.run_until_parked();
+        let composer = view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone());
+        assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "hi");
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::Send);
+        cx.run_until_parked();
+        assert_eq!(
+            puts(&p),
+            vec![
+                (key("C1", None), Some("hi".to_string())),
+                (key("C1", None), None),
+            ]
+        );
+    }
+}
+
+// One draft in more than one window: a composer nobody typed in never writes
+// over, or deletes, what another window stored.
+mod windows {
+    use super::*;
+    use crate::reconnect_gap::GateStore;
+    use std::time::Duration;
+
+    type ComposerHandle = Entity<components::Composer<parla::session::WorkspaceSession>>;
+
+    const THREAD: Option<&str> = Some("1.000000");
+
+    fn text(composer: &ComposerHandle, cx: &mut VisualTestContext) -> String {
+        composer.read_with(cx, |c, cx| c.text(cx).to_string())
+    }
+
+    fn type_in(composer: &ComposerHandle, text: &str, cx: &mut VisualTestContext) {
+        composer.update(cx, |c, cx| c.set_text(text.into(), cx));
+        cx.run_until_parked();
+    }
+
+    async fn show(view: &Entity<RootView>, c: &str, cx: &mut VisualTestContext) {
+        let session = session_of(view, cx).await;
+        session.update(cx, |s, cx| s.open(cid(c), cx));
+        cx.run_until_parked();
+    }
+
+    fn main_composer(view: &Entity<RootView>, cx: &mut VisualTestContext) -> ComposerHandle {
+        view.read_with(cx, |v, cx| v.composer(cx).unwrap().clone())
+    }
+
+    /// Opens the thread of `C2` in the right panel of the main window.
+    fn open_thread(view: &Entity<RootView>, cx: &mut VisualTestContext) -> ComposerHandle {
+        let root = domain::MessageId {
+            conversation: cid("C2"),
+            ts: ts("1.000000"),
+        };
+        view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+        cx.run_until_parked();
+        let panel = view.read_with(cx, |v, cx| v.thread_panel(cx).cloned().unwrap());
+        panel.read_with(cx, |p, _| p.composer().clone())
+    }
+
+    fn close_thread(composer: &ComposerHandle, cx: &mut VisualTestContext) {
+        use gpui::Focusable as _;
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::ClosePanel);
+        cx.run_until_parked();
+    }
+
+    fn open_popout(k: &DraftKey, cx: &mut VisualTestContext) -> ComposerHandle {
+        cx.update(|_, cx| match &k.thread {
+            Some(t) => {
+                parla::popout::open_thread(ws(), k.conversation.clone(), t.clone(), cx);
+            }
+            None => {
+                parla::popout::open_conversation(ws(), k.conversation.clone(), cx);
+            }
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| parla::popout::composers_for(&ws(), k, cx))
+            .pop()
+            .expect("popout composer")
+    }
+
+    fn close_popouts(cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            for window in cx.windows() {
+                if let Some(popout) = window.downcast::<parla::popout::PopoutView>() {
+                    popout
+                        .update(cx, |_, window, _| window.remove_window())
+                        .unwrap();
+                }
+            }
+        });
+        cx.run_until_parked();
+    }
+
+    /// Types `text` in a pop-out of `k` and closes it.
+    fn leave_a_popout_draft(k: &DraftKey, text: &str, cx: &mut VisualTestContext) {
+        let composer = open_popout(k, cx);
+        type_in(&composer, text, cx);
+        drop(composer);
+        close_popouts(cx);
+    }
+
+    async fn stored(store: &dyn Store, k: &DraftKey) -> Option<(String, i64)> {
+        store
+            .drafts(&ws())
+            .await
+            .unwrap()
+            .iter()
+            .find(|(key, _, _)| key == k)
+            .map(|(_, b, at)| (b.text.to_string(), *at))
+    }
+
+    async fn stored_text(store: &dyn Store, k: &DraftKey) -> Option<String> {
+        stored(store, k).await.map(|(t, _)| t)
+    }
+
+    fn quit(app: &TestAppContext) {
+        app.quit();
+        // The windows closed with the quit; their releases have run.
+        for _ in 0..50 {
+            app.executor().run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[gpui::test]
+    async fn a_popout_draft_outlives_the_blank_main_composer(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C1", cx).await;
+        let k = key("C1", None);
+        leave_a_popout_draft(&k, "typed in the pop-out", cx);
+        show(&view, "C2", cx).await;
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("typed in the pop-out"),
+            "leaving the blank composer deleted the draft"
+        );
+        show(&view, "C1", cx).await;
+        assert_eq!(text(&main_composer(&view, cx), cx), "typed in the pop-out");
+    }
+
+    #[gpui::test]
+    async fn a_popout_thread_draft_outlives_the_blank_thread_panel(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let panel = open_thread(&view, cx);
+        let k = key("C2", THREAD);
+        leave_a_popout_draft(&k, "typed in the thread pop-out", cx);
+        close_thread(&panel, cx);
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("typed in the thread pop-out"),
+            "closing the blank thread panel deleted the draft"
+        );
+        let panel = open_thread(&view, cx);
+        assert_eq!(text(&panel, cx), "typed in the thread pop-out");
+    }
+
+    #[gpui::test]
+    async fn a_popout_draft_outlives_an_older_text_in_the_main_composer(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        assert_eq!(text(&main_composer(&view, cx), cx), "hello");
+        let k = key("C2", None);
+        leave_a_popout_draft(&k, "hello and more", cx);
+        show(&view, "C1", cx).await;
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("hello and more"),
+            "the older text of the main window replaced the newer draft"
+        );
+        show(&view, "C2", cx).await;
+        assert_eq!(text(&main_composer(&view, cx), cx), "hello and more");
+    }
+
+    #[gpui::test]
+    async fn a_closed_popouts_draft_survives_quitting(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let app = cx.clone();
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        open_thread(&view, cx);
+        for k in [key("C2", None), key("C2", THREAD)] {
+            leave_a_popout_draft(&k, "typed in the pop-out", cx);
+        }
+        quit(&app);
+        for k in [key("C2", None), key("C2", THREAD)] {
+            assert_eq!(
+                stored_text(&*store, &k).await.as_deref(),
+                Some("typed in the pop-out"),
+                "quitting deleted {k:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    async fn an_open_popouts_draft_survives_quitting(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let app = cx.clone();
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let k = key("C2", None);
+        let popout = open_popout(&k, cx);
+        type_in(&popout, "newer in the pop-out", cx);
+        drop(popout);
+        quit(&app);
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("newer in the pop-out")
+        );
+    }
+
+    /// The other way round: a pop-out left as it was filled does not write
+    /// over what the main window stored.
+    #[gpui::test]
+    async fn an_untouched_popout_leaves_the_main_windows_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C1", cx).await;
+        let k = key("C1", None);
+        drop(open_popout(&k, cx));
+        type_in(&main_composer(&view, cx), "typed in the main window", cx);
+        show(&view, "C2", cx).await;
+        close_popouts(cx);
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("typed in the main window"),
+            "closing the blank pop-out deleted the draft"
+        );
+    }
+
+    #[gpui::test]
+    async fn an_untouched_composer_never_writes(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let panel = open_thread(&view, cx);
+        close_thread(&panel, cx);
+        show(&view, "C1", cx).await;
+        assert_eq!(
+            stored(&*store, &key("C2", None)).await,
+            Some(("hello".into(), 100)),
+            "the draft and its time are as they were"
+        );
+        assert_eq!(
+            stored(&*store, &key("C2", THREAD)).await,
+            Some(("in the thread".into(), 200))
+        );
+    }
+
+    #[gpui::test]
+    async fn a_composer_emptied_on_purpose_deletes_its_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        type_in(&main_composer(&view, cx), "", cx);
+        let panel = open_thread(&view, cx);
+        type_in(&panel, "", cx);
+        close_thread(&panel, cx);
+        show(&view, "C1", cx).await;
+        assert!(store.drafts(&ws()).await.unwrap().is_empty());
+    }
+
+    /// Typed and deleted again: the composer held no draft, so there is none
+    /// to delete, and another window's stays.
+    #[gpui::test]
+    async fn a_composer_typed_in_and_emptied_leaves_another_windows_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C1", cx).await;
+        let k = key("C1", None);
+        let main = main_composer(&view, cx);
+        type_in(&main, "never mind", cx);
+        leave_a_popout_draft(&k, "typed in the pop-out", cx);
+        assert_eq!(text(&main, cx), "never mind", "typed text is not replaced");
+        type_in(&main, "", cx);
+        show(&view, "C2", cx).await;
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("typed in the pop-out")
+        );
+    }
+
+    #[gpui::test]
+    async fn an_untouched_composer_shows_the_draft_another_window_stored(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let (view, cx) = start(cx, seeded_store().await).await;
+        show(&view, "C2", cx).await;
+        let panel = open_thread(&view, cx);
+        leave_a_popout_draft(&key("C2", None), "newer", cx);
+        leave_a_popout_draft(&key("C2", THREAD), "newer in the thread", cx);
+        assert_eq!(text(&main_composer(&view, cx), cx), "newer");
+        assert_eq!(text(&panel, cx), "newer in the thread");
+        // Emptied in another window: the untouched composer empties too.
+        leave_a_popout_draft(&key("C2", None), "", cx);
+        assert_eq!(text(&main_composer(&view, cx), cx), "");
+    }
+
+    #[gpui::test]
+    async fn typed_text_is_never_replaced_by_another_windows_draft(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        type_in(&main, "being typed", cx);
+        leave_a_popout_draft(&key("C2", None), "newer", cx);
+        assert_eq!(text(&main, cx), "being typed");
+    }
+
+    /// The composer was built before the store answered: it shows the draft
+    /// once it is read, and leaving it does not delete the draft.
+    #[gpui::test]
+    async fn a_draft_read_after_the_composer_opened_is_kept(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = GateStore::new();
+        let k = key("C2", None);
+        store
+            .draft_put(&ws(), k.clone(), Some(ComposedText::plain("hello")), 100)
+            .await
+            .unwrap();
+        let (open, gate) = futures::channel::oneshot::channel();
+        *store.drafts_gate.lock().unwrap() = Some(gate);
+        let mut registry = ProviderRegistry::new();
+        registry.add(FakeFactory::default().with_provider(provider()));
+        let st: Arc<dyn Store> = store.clone();
+        let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, st, window, cx));
+        cx.run_until_parked();
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        assert_eq!(text(&main, cx), "", "the drafts are not read yet");
+        open.send(()).unwrap();
+        cx.run_until_parked();
+        let shown = text(&main, cx);
+        show(&view, "C1", cx).await;
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("hello"),
+            "leaving the composer deleted a draft it never showed"
+        );
+        assert_eq!(shown, "hello");
+    }
+
+    /// A draft that waits while a message is edited is stored when the
+    /// conversation is left.
+    #[gpui::test]
+    async fn a_draft_waiting_behind_an_edit_is_kept(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        type_in(&main, "half a message", cx);
+        main.update(cx, |c, cx| {
+            c.handle_timeline_event(
+                &components::TimelineEvent::EditRequested {
+                    id: domain::MessageId {
+                        conversation: cid("C2"),
+                        ts: ts("1.000000"),
+                    },
+                    text: "root".into(),
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(text(&main, cx), "root", "the edit is open");
+        show(&view, "C1", cx).await;
+        assert_eq!(
+            stored_text(&*store, &key("C2", None)).await.as_deref(),
+            Some("half a message")
+        );
+    }
+
+    /// Presses Send in `composer`, which is in the window of `cx`.
+    fn send(composer: &ComposerHandle, cx: &mut VisualTestContext) {
+        use gpui::Focusable as _;
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::Send);
+        cx.run_until_parked();
+    }
+
+    /// Presses Send in `composer`, the composer of the only open pop-out.
+    fn send_in_popout(composer: &ComposerHandle, cx: &mut VisualTestContext) {
+        let handle = cx
+            .windows()
+            .into_iter()
+            .find(|w| w.downcast::<parla::popout::PopoutView>().is_some())
+            .expect("a pop-out is open");
+        let mut popout = VisualTestContext::from_window(handle, cx);
+        send(composer, &mut popout);
+    }
+
+    /// The texts of the messages of `c` in the session's window.
+    async fn sent(view: &Entity<RootView>, c: &str, cx: &mut VisualTestContext) -> Vec<String> {
+        let session = session_of(view, cx).await;
+        session.read_with(cx, |s, _| {
+            s.state().windows[&cid(c)]
+                .messages()
+                .iter()
+                .map(|m| m.text.to_string())
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    async fn a_sent_gif_leaves_the_draft_in_the_composer(cx: &mut TestAppContext) {
+        use components::gif_picker::{GifPickMode, GifPicked, GifSources, fake};
+        let _dir = init(cx);
+        let gif = fake::item("cat", "A cat", 4, 3);
+        let source = fake::FakeGifSource::new(vec![fake::ready_tab("gifs", "Gifs")])
+            .with_answer(Ok(fake::page(vec![gif.clone()], None)));
+        cx.update(|cx| cx.set_global(GifSources(Arc::new(source))));
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        assert_eq!(text(&main, cx), "hello");
+        main.update_in(cx, |c, window, cx| c.toggle_gif_picker(window, cx));
+        cx.run_until_parked();
+        let picker = main.read_with(cx, |c, _| c.gif_picker().cloned().expect("picker open"));
+        picker.update(cx, |_, cx| {
+            cx.emit(GifPicked {
+                item: gif.clone(),
+                mode: GifPickMode::Send,
+            })
+        });
+        cx.run_until_parked();
+        assert!(
+            sent(&view, "C2", cx)
+                .await
+                .contains(&gif.full_url.to_string()),
+            "the GIF was sent"
+        );
+        assert_eq!(text(&main, cx), "hello", "the GIF emptied the composer");
+        let k = key("C2", None);
+        assert_eq!(stored_text(&*store, &k).await.as_deref(), Some("hello"));
+        show(&view, "C1", cx).await;
+        assert_eq!(stored_text(&*store, &k).await.as_deref(), Some("hello"));
+    }
+
+    /// Both windows show the stored draft; the pop-out sends another text.
+    #[gpui::test]
+    async fn a_send_from_a_popout_leaves_the_main_windows_text(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        let k = key("C2", None);
+        let popout = open_popout(&k, cx);
+        assert_eq!(text(&popout, cx), "hello");
+        type_in(&popout, "something else", cx);
+        send_in_popout(&popout, cx);
+        assert!(
+            sent(&view, "C2", cx)
+                .await
+                .contains(&"something else".to_string())
+        );
+        assert_eq!(text(&popout, cx), "");
+        assert_eq!(text(&main, cx), "hello", "text that was not sent is gone");
+        show(&view, "C1", cx).await;
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("hello"),
+            "the text left on screen is stored when it is left"
+        );
+    }
+
+    #[gpui::test]
+    async fn a_send_from_the_main_window_leaves_a_popouts_text(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        let k = key("C2", None);
+        let popout = open_popout(&k, cx);
+        type_in(&main, "something else", cx);
+        send(&main, cx);
+        assert_eq!(text(&main, cx), "");
+        assert_eq!(text(&popout, cx), "hello", "text that was not sent is gone");
+        drop(popout);
+        close_popouts(cx);
+        assert_eq!(stored_text(&*store, &k).await.as_deref(), Some("hello"));
+    }
+
+    /// The draft another window stored since is not the sender's to clear.
+    #[gpui::test]
+    async fn a_send_leaves_a_draft_another_window_stored(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C1", cx).await;
+        let main = main_composer(&view, cx);
+        type_in(&main, "a quick answer", cx);
+        let k = key("C1", None);
+        leave_a_popout_draft(&k, "a long draft", cx);
+        send(&main, cx);
+        assert!(
+            sent(&view, "C1", cx)
+                .await
+                .contains(&"a quick answer".to_string())
+        );
+        assert_eq!(
+            stored_text(&*store, &k).await.as_deref(),
+            Some("a long draft"),
+            "the send deleted a draft that was not sent"
+        );
+        show(&view, "C2", cx).await;
+        show(&view, "C1", cx).await;
+        assert_eq!(text(&main_composer(&view, cx), cx), "a long draft");
+    }
+
+    /// The very text on screen in both windows is sent: it is nowhere after.
+    #[gpui::test]
+    async fn a_send_clears_its_own_draft_in_every_window(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        let k = key("C2", None);
+        let popout = open_popout(&k, cx);
+        send_in_popout(&popout, cx);
+        assert!(sent(&view, "C2", cx).await.contains(&"hello".to_string()));
+        assert_eq!(text(&popout, cx), "");
+        assert_eq!(text(&main, cx), "");
+        assert_eq!(stored_text(&*store, &k).await, None);
+        show(&view, "C1", cx).await;
+        assert_eq!(stored_text(&*store, &k).await, None);
+    }
+
+    /// A draft changed before the send is still the sender's own.
+    #[gpui::test]
+    async fn a_send_clears_the_draft_its_composer_was_filled_with(cx: &mut TestAppContext) {
+        let _dir = init(cx);
+        let store = seeded_store().await;
+        let (view, cx) = start(cx, store.clone()).await;
+        show(&view, "C2", cx).await;
+        let main = main_composer(&view, cx);
+        type_in(&main, "hello, all", cx);
+        send(&main, cx);
+        assert_eq!(text(&main, cx), "");
+        assert_eq!(stored_text(&*store, &key("C2", None)).await, None);
+        let panel = open_thread(&view, cx);
+        assert_eq!(text(&panel, cx), "in the thread");
+        send(&panel, cx);
+        assert_eq!(text(&panel, cx), "");
+        close_thread(&panel, cx);
+        assert_eq!(stored_text(&*store, &key("C2", THREAD)).await, None);
+    }
 }

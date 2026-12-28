@@ -167,9 +167,11 @@ fn slug(name: &str) -> String {
     }
 }
 
-/// The body of an install, inside the caller's transaction.
+/// The body of an install, inside the caller's transaction. The installation
+/// is `installer`'s; `actor` is who made it happen, which its record names.
 pub(crate) fn install_tx(
     t: &mut Tx,
+    actor: &str,
     client: &str,
     installer: &str,
     scope: &str,
@@ -277,6 +279,8 @@ pub(crate) fn install_tx(
         &c.id,
         &c.name,
     )?;
+    let ids = [("bot", &*bot), ("installation", &*installation)];
+    t.record_admin("app.installed", actor, Some(&ws), ("app", client), &ids)?;
     Ok(Installed {
         workspace: ws,
         bot,
@@ -330,7 +334,7 @@ impl SqliteStorage {
             } else {
                 pat::normalize(scopes).map_err(|m| bad(&m))?
             };
-            let id = format!("ic_{}", random_token(12));
+            let id = new_id("ic_");
             let secret = format!("ics_{}", random_token(32));
             t.conn.execute(
                 "INSERT INTO integration_clients (id, workspace, name, description, redirect_uris, scopes, secret_hash, created_by, created, user_scopes)
@@ -343,6 +347,7 @@ impl SqliteStorage {
             super::access_logs::log_integration(
                 t.conn, t.now, ws, actor, "app_created", "app", &id, name.trim(),
             )?;
+            t.record_admin("app.created", actor, Some(ws), ("app", &id), &[])?;
             Ok((client_row(t.conn, &id)?.expect("just inserted"), secret))
         })
     }
@@ -386,6 +391,9 @@ impl SqliteStorage {
                 all.revoked.extend(n.revoked);
                 all.narrowed.extend(n.narrowed);
             }
+            if left != c.scopes {
+                t.record_admin("app.scopes_narrowed", actor, Some(ws), ("app", client), &[])?;
+            }
             Ok((client_row(t.conn, client)?.expect("just updated"), all))
         })
     }
@@ -427,6 +435,7 @@ impl SqliteStorage {
                 id,
                 &name,
             )?;
+            t.record_admin("app.secret_rotated", actor, Some(ws), ("app", id), &[])?;
             Ok(secret)
         })
     }
@@ -465,6 +474,7 @@ impl SqliteStorage {
                 id,
                 &name,
             )?;
+            t.record_admin("app.deleted", actor, Some(ws), ("app", id), &[])?;
             Ok(toks)
         })
     }
@@ -519,7 +529,7 @@ impl SqliteStorage {
             let c =
                 client_row(t.conn, client)?.ok_or_else(|| StoreError::NotFound("client".into()))?;
             super::identity::require_app_approver(t.conn, &c.workspace, installer, code_hash)?;
-            install_tx(t, client, installer, scope)
+            install_tx(t, installer, client, installer, scope)
         })
     }
 
@@ -602,17 +612,17 @@ impl SqliteStorage {
                     "only the installer or an admin removes it".into(),
                 ));
             }
-            let name: String = t
-                .conn
-                .query_row(
-                    "SELECT COALESCE(c.name, '') FROM integrations i LEFT JOIN integration_clients c ON c.id = i.client WHERE i.id = ?1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .unwrap_or_default();
+            let (name, client, bot): (String, String, String) = t.conn.query_row(
+                "SELECT COALESCE(c.name, ''), i.client, i.bot FROM integrations i LEFT JOIN integration_clients c ON c.id = i.client WHERE i.id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
             super::access_logs::log_integration(
                 t.conn, t.now, ws, actor, "app_uninstalled", "app", id, &name,
             )?;
+            let ids = [("bot", &*bot), ("installation", id)];
+            let app = ("app", &*client);
+            t.record_admin("app.uninstalled", actor, Some(ws), app, &ids)?;
             uninstall_tx(t, ws, id)
         })
     }

@@ -1174,7 +1174,7 @@ pub fn spawn(opts: Options, window: Window, provider: Arc<FakeProvider>, cx: &mu
 fn refresh_ms() -> Option<f64> {
     let mtm = objc2_foundation::MainThreadMarker::new()?;
     let fps = objc2_app_kit::NSScreen::mainScreen(mtm)?.maximumFramesPerSecond();
-    (fps > 0).then(|| 1000.0 / fps as f64)
+    (fps > 0).then_some(1000.0 / fps as f64)
 }
 
 #[cfg(not(target_os = "macos"))]
