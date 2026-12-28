@@ -99,8 +99,10 @@ parla-data/                 0700
 
 SQLite's journal is copied back into `org.db` by a thread of the server, so
 requests do not wait for it. The journal is usually about 4 MB; it grows while
-the disk cannot keep up or a long read holds it, and from 32 MB on each write
-helps to copy it back.
+the disk cannot keep up or a long read holds it. From 32 MB on, each write
+copies it back itself, after waiting up to 1 second for a copy under way, so
+on a slow disk writes slow down instead of the journal growing. It grows past
+32 MB only while a long read holds it or one copy takes longer than that.
 
 Back up the directory with `parla-server backup`, not with a file copy, unless
 the server is stopped.
@@ -471,10 +473,10 @@ not encrypted by the server: use an encrypted volume for that.
    It seals the plaintext secrets, encrypts the files written before the key
    existed and vacuums the database so the old plaintext is gone from the
    file and its journal. If another program has `org.db` open and the journal
-   cannot be emptied, the command fails and says so: close that program, then
-   run the command again. Until then both kinds are read as they are (`doctor`
-   shows the mix), and password hashes are upgraded one by one at the next
-   sign-in.
+   cannot be emptied, the command does the rest, then fails and says so: close
+   that program, then run the command again. Until then both kinds are read as
+   they are (`doctor` shows the mix), and password hashes are upgraded one by
+   one at the next sign-in.
 
 Back up the key separately from backups of the data: a backup holds the
 encrypted files and the wrapped data keys, and is useless without the key.

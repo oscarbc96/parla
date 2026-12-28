@@ -11,15 +11,20 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use super::error::{Result, StoreError};
 
 /// Pages in the log that wake the thread (SQLite's own default).
 const WAKE_PAGES: c_int = 1000;
-/// Pages in the log from which a commit checkpoints itself: the thread is not
-/// keeping up, and the log must not grow without bound (32 MiB of 4 KiB pages).
+/// Pages in the log (32 MiB of 4 KiB pages) from which a commit checkpoints
+/// itself: the thread is not keeping up. The commit waits for a checkpoint
+/// under way, then copies the rest, so that the next write starts the log
+/// again. The log grows past this only while a reader holds it or a
+/// checkpoint takes longer than [`INLINE_WAIT`].
 const INLINE_PAGES: c_int = 8 * WAKE_PAGES;
+/// The longest a commit waits for a checkpoint under way.
+const INLINE_WAIT: Duration = Duration::from_secs(1);
 
 enum Wake {
     Checkpoint,
@@ -61,13 +66,25 @@ fn replace_automatic(writer: &mut Connection, wake: SyncSender<Wake>) -> rusqlit
                 Err(TrySendError::Disconnected(_))
             );
             if gone || pages >= INLINE_PAGES {
-                // As in SQLite's own hook, a failed checkpoint does not fail
-                // the commit; the next one tries again.
-                let _ = wal.checkpoint();
+                checkpoint_in_commit(wal);
             }
         }
         Ok(())
     }))
+}
+
+/// SQLite calls no busy handler while another connection runs a checkpoint, so
+/// this tries again until that one is done. As in SQLite's own hook, a failed
+/// checkpoint does not fail the commit; the next one tries again.
+fn checkpoint_in_commit(wal: &mut rusqlite::hooks::Wal) {
+    let started = Instant::now();
+    while let Err(e) = wal.checkpoint() {
+        let busy = e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy);
+        if !busy || started.elapsed() >= INLINE_WAIT {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// Runs until [`Wake::Stop`]. A passive checkpoint never waits for readers or
