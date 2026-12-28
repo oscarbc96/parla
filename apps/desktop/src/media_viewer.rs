@@ -1242,6 +1242,7 @@ impl Render for MediaViewer {
             .size_full()
             .bg(tokens.viewer_bg)
             .text_color(tokens.viewer_text)
+            .font_family(components::live_settings::ui_font(cx).0)
             .when(!bare, |d| d.child(header))
             .child(stage_el)
             .when(!bare, |d| d.child(footer))

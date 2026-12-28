@@ -550,7 +550,7 @@ async fn live(
         let deadline = if pinged {
             last_in + dead_after
         } else {
-            last_in.max(out.last_out) + keepalive
+            super::recheck::ping_at(last_in.max(out.last_out), keepalive)
         };
         // The next check shares the timer.
         let wake = out.checks.wake().map_or(deadline, |at| at.min(deadline));

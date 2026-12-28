@@ -561,6 +561,7 @@ impl Render for RegionOverlay {
             .overflow_hidden()
             .cursor_crosshair()
             .text_color(colors.text)
+            .font_family(crate::live_settings::ui_font(cx).0)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .on_mouse_down(
                 MouseButton::Left,

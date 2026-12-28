@@ -5,6 +5,7 @@
 
 use components::a11y::Named as _;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use components::controls::{ButtonKind, icon_button, small_button_with_icon};
 use components::icon::IconName;
@@ -13,7 +14,7 @@ use components::text_input::{TextInput, TextInputEvent};
 use gpui::{
     App, Context, Entity, Focusable as _, Hsla, SharedString, Subscription, Window, div, prelude::*,
 };
-use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
+use themes::{ActiveTheme as _, Appearance, Theme, ThemeKind, ThemeRegistry, metrics};
 
 use super::SettingsView;
 use super::theme_editor::{Contrast, GROUPS, GroupDef, ThemeDraft, TokenDef, parse_hex_input};
@@ -60,6 +61,38 @@ impl SettingsView {
             !tail.is_empty() && name.ends_with(tail)
         };
         let name = if forked { name } else { suffix_of(&name) };
+        self.edit_theme(base, name, cx);
+    }
+
+    /// Opens the editor on a new copy of the theme picked for `side`, under
+    /// a name no theme has.
+    pub(super) fn new_theme(&mut self, side: Appearance, cx: &mut Context<Self>) {
+        let registry = ThemeRegistry::global(cx);
+        let (light, dark) = themes::rendered_names(cx, &self.settings(cx).theme);
+        let picked = if side == Appearance::Dark {
+            dark
+        } else {
+            light
+        };
+        let Ok(base) = registry.get(&picked) else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let suffix_of =
+            |name: &str| t!(l, "theme-editor-fork-name", base = name.to_string()).into_owned();
+        let tail = suffix_of("");
+        let root = picked.strip_suffix(tail.trim_start()).unwrap_or(&picked);
+        let root = root.trim_end();
+        let mut name = suffix_of(root);
+        let mut n = 2;
+        while registry.get(&name).is_ok() {
+            name = suffix_of(&format!("{root} {n}"));
+            n += 1;
+        }
+        self.edit_theme(base, name, cx);
+    }
+
+    fn edit_theme(&mut self, base: Arc<Theme>, name: String, cx: &mut Context<Self>) {
         self.theme_editor = Some(EditorUi {
             draft: ThemeDraft::new((*base).clone(), name),
             group: GROUPS.iter().position(|g| g.id == "sidebar").unwrap_or(0),
@@ -204,7 +237,6 @@ impl SettingsView {
             return;
         };
         let name = ui.draft.name().to_string();
-        let light = ui.draft.base().appearance == Appearance::Light;
         match ui.draft.save(&dir) {
             Err(e) => {
                 crate::log::error(&format!("theme editor: cannot save {name}: {e}"));
@@ -223,6 +255,8 @@ impl SettingsView {
                 }
                 self.error = None;
                 self.refill_inputs(cx);
+                let light = (ThemeRegistry::global(cx).get(&name))
+                    .is_ok_and(|t| themes::picker_appearance(&t) == Appearance::Light);
                 self.pick_theme(&name, light, cx);
             }
         }

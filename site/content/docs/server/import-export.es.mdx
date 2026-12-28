@@ -26,6 +26,11 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
   época Unix, o una hora RFC 3339) conserva los mensajes, con sus reacciones y
   fijaciones, desde ese momento. `--no-files` deja fuera los archivos, los
   adjuntos y los emojis de imagen.
+- Un archivo que ya no está en el almacén de archivos, o está dañado, se omite
+  y se cuenta como `missing_blobs` en el manifiesto. Si el almacén rechaza un
+  archivo o no responde, la exportación termina con un error y no deja ningún
+  archivo de exportación. Con S3, la cuenta necesita `s3:ListBucket`; sin él,
+  un archivo que falta responde 403 y la exportación termina.
 - Nunca se exportan las contraseñas, los tokens, los segundos factores, las
   llaves de acceso ni las sesiones, ni tampoco los registros de inicio de
   sesión, el registro de integraciones ni las concesiones a aplicaciones.
@@ -50,6 +55,11 @@ Toda la importación es una única transacción, así que se aplica completa o n
 se aplica; `--dry-run` lo ejecuta todo, muestra el informe y deshace los
 cambios. La importación escribe en el almacenamiento que indica la
 configuración, SQLite o PostgreSQL.
+
+Si el almacén de archivos rechaza un archivo, la importación termina: no se
+guarda nada y el error indica el id del archivo y su SHA-256. Con S3, un
+archivo más grande de lo que admite una copia (5 GiB) se rechaza siempre;
+impórtalo en un almacén en disco o quítalo del archivo de exportación.
 
 - **Volver a ejecutarla es seguro.** Se registra cada identificador de origen,
   así que una segunda ejecución de la misma importación no añade nada que ya

@@ -338,9 +338,105 @@ pub fn resolve_fonts<'a>(
     }
 }
 
-/// [`resolve_fonts`] for the active theme and the settings in force.
+/// [`resolve_fonts`] for the active theme and the settings in force, with each
+/// family spelled as it loads, or replaced by the bundled one of its kind.
 pub fn fonts(cx: &App) -> Fonts<'_> {
     let theme = crate::model::has_active(cx).then(|| &**cx.theme());
     let settings = cx.try_global::<SettingsStore>().map(SettingsStore::current);
-    resolve_fonts(theme, settings, explicit_fonts(cx))
+    let mut fonts = resolve_fonts(theme, settings, explicit_fonts(cx));
+    substitute(cx, &mut fonts);
+    fonts
+}
+
+/// A name no font has, so GPUI resolves it to its fallback font.
+const PROBE_FAMILY: &str = "parla-no-such-font";
+
+/// The named families that do not load as written, as of the last apply, each
+/// with the spelling that does, or `None` for the bundled face.
+#[derive(Default)]
+struct Substitutes(Vec<(String, Option<SharedString>)>);
+
+impl Global for Substitutes {}
+
+/// Whether the text system loads `family` itself rather than a fallback.
+/// `listed` is every family name it reports.
+fn loads(cx: &App, listed: &[String], family: &str) -> bool {
+    // The web text system stands another font in for one it lacks, so only its
+    // list can tell. It loads only the fonts it was given, and lists them all.
+    if cfg!(target_family = "wasm") {
+        return listed.iter().any(|name| name == family);
+    }
+    let text = cx.text_system();
+    let id = text.resolve_font(&gpui::font(SharedString::from(family.to_string())));
+    // Another name may share the id, so compare with the fallback too. The
+    // probe only runs once a fallback is known to exist: without one GPUI panics.
+    text.get_font_for_id(id)
+        .is_some_and(|font| font.family.as_ref() == family)
+        || id != text.resolve_font(&gpui::font(PROBE_FAMILY))
+}
+
+/// Looks up which of the named families load; true when the answer changed.
+/// Bundled families are not looked up: [`substitute`] knows their spelling.
+pub(crate) fn record_substitutes(
+    cx: &mut App,
+    typography: &Typography,
+    settings: &Settings,
+) -> bool {
+    let named = [
+        Some(settings.ui_font_family.as_str()),
+        Some(settings.buffer_font_family.as_str()),
+        typography.family_ui.as_deref(),
+        typography.family_mono.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    // A leading dot is GPUI's alias for a system font.
+    .filter(|f| bundled(f).is_none() && !f.starts_with('.'));
+    let mut listed = None;
+    let mut substitutes = Vec::new();
+    for family in named {
+        let listed = listed.get_or_insert_with(|| cx.text_system().all_font_names());
+        // A text system that lists nothing cannot say what is missing.
+        if listed.is_empty() || loads(cx, listed, family) {
+            continue;
+        }
+        let spelling = listed
+            .iter()
+            .find(|name| name.eq_ignore_ascii_case(family) && loads(cx, listed, name))
+            .map(|name| SharedString::from(name.clone()));
+        substitutes.push((family.to_string(), spelling));
+    }
+    let last = cx.default_global::<Substitutes>();
+    let changed = last.0 != substitutes;
+    last.0 = substitutes;
+    changed
+}
+
+/// The bundled family `name` spells, in any case.
+fn bundled(name: &str) -> Option<&'static str> {
+    [DEFAULT_UI_FAMILY, DEFAULT_MONO_FAMILY]
+        .into_iter()
+        .find(|family| family.eq_ignore_ascii_case(name))
+}
+
+/// Spells each family as it loads, with the bundled face of the same kind in
+/// place of one that does not.
+pub(crate) fn substitute<'a>(cx: &'a App, fonts: &mut Fonts<'a>) {
+    let substitutes = cx.try_global::<Substitutes>();
+    fonts.ui = drawable(substitutes, fonts.ui, DEFAULT_UI_FAMILY);
+    fonts.mono = drawable(substitutes, fonts.mono, DEFAULT_MONO_FAMILY);
+}
+
+fn drawable<'a>(
+    substitutes: Option<&'a Substitutes>,
+    name: &'a str,
+    default: &'static str,
+) -> &'a str {
+    if let Some(family) = bundled(name) {
+        return family;
+    }
+    match substitutes.and_then(|s| s.0.iter().find(|(asked, _)| asked == name)) {
+        Some((_, spelling)) => spelling.as_deref().unwrap_or(default),
+        None => name,
+    }
 }

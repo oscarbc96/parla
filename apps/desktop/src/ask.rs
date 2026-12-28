@@ -30,7 +30,7 @@ use futures::StreamExt as _;
 use futures::future::BoxFuture;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global,
-    IntoElement, Render, Subscription, Task, Window, size,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, size,
 };
 use mcp::backend::Backend;
 use mcp::confirm::{Confirmation, Confirmer};
@@ -1243,8 +1243,11 @@ impl AskLimitsSlot {
 }
 
 impl Render for AskRoot {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.view.clone()
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .font_family(components::live_settings::ui_font(cx).0)
+            .child(self.view.clone())
     }
 }
 

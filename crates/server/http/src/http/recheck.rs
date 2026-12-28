@@ -40,7 +40,7 @@ use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use super::extract::Authed;
 use crate::auth::validator::{store_failed, without_recording};
 use crate::state::AppState;
-use crate::store::{SocketSession, Storage, StoreError, blocking, sql};
+use crate::store::{SocketSession, Standing, Storage, StoreError, blocking, sql};
 
 /// How long a check keeps the queued frames of its socket waiting. With the
 /// interval and the close it stays within the minute. A later answer still
@@ -106,7 +106,7 @@ fn seen(stood: &Stood, at: Instant) {
     *stood = at.max(*stood);
 }
 
-pub type Unread = Mutex<Option<oneshot::Receiver<bool>>>;
+pub type Unread = Mutex<Option<oneshot::Receiver<Standing>>>;
 
 /// Whose access ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +153,7 @@ impl Places {
     }
 }
 
-type Waiting = (SocketSession, oneshot::Sender<bool>);
+type Waiting = (SocketSession, oneshot::Sender<Standing>);
 
 /// The checks that fall due together, by organisation. An entry lives for
 /// [`GATHER`], so this holds nothing for an idle socket.
@@ -191,8 +191,8 @@ impl Together {
         }
     }
 
-    /// Whether the store calls the session plainly open. `false` also when it
-    /// gave no answer within [`SHARED_LIMIT`]; the socket then takes part in
+    /// What the store says stands. [`Standing::Unclear`] also when it gave no
+    /// answer within [`SHARED_LIMIT`]; the socket then takes part in
     /// no other read until that one, kept in `unread`, is over.
     async fn open(
         self: &Arc<Self>,
@@ -200,12 +200,12 @@ impl Together {
         storage: &Arc<dyn Storage>,
         s: SocketSession,
         unread: &Unread,
-    ) -> bool {
+    ) -> Standing {
         {
             let mut last = unread.lock().unwrap_or_else(PoisonError::into_inner);
-            let pending = |rx: &mut oneshot::Receiver<bool>| rx.try_recv();
+            let pending = |rx: &mut oneshot::Receiver<Standing>| rx.try_recv();
             if last.as_mut().map(pending) == Some(Err(TryRecvError::Empty)) {
-                return false;
+                return Standing::Unclear;
             }
             *last = None;
         }
@@ -224,10 +224,10 @@ impl Together {
             tokio::spawn(self.clone().read(org.to_owned(), storage.clone()));
         }
         match timeout(SHARED_LIMIT, &mut rx).await {
-            Ok(open) => open == Ok(true),
+            Ok(open) => open.unwrap_or(Standing::Unclear),
             Err(_) => {
                 *unread.lock().unwrap_or_else(PoisonError::into_inner) = Some(rx);
-                false
+                Standing::Unclear
             }
         }
     }
@@ -438,6 +438,15 @@ fn on_tick(at: Instant, tick: Duration) -> Instant {
     at - Duration::from_nanos(u64::try_from(past).unwrap_or(0))
 }
 
+/// When to ping a socket that has been silent since `silent`: `keepalive`
+/// later, at the next of sixty ticks in that time. The sockets due within a
+/// tick wake the server once, not once each.
+pub fn ping_at(silent: Instant, keepalive: Duration) -> Instant {
+    let (due, tick) = (silent + keepalive, keepalive / 60);
+    let at = on_tick(due, tick);
+    if at < due { at + tick } else { at }
+}
+
 /// Checks the access of someone let into a call now, who holds `bearer` in
 /// workspace `ws`: done, with the close code, once it has ended. It does
 /// nothing before the media connection waits for it.
@@ -509,7 +518,8 @@ impl Subject {
     }
 
     async fn access(self: &Arc<Self>) -> Access {
-        if self.plainly_open().await {
+        let standing = self.standing().await;
+        if standing == Standing::Session {
             return Access::Open;
         }
         let (alone, org) = (&self.st.rechecks.alone, &self.org.org_id);
@@ -522,7 +532,7 @@ impl Subject {
         let me = self.clone();
         let asking = tokio::spawn(async move {
             let _place = place;
-            without_recording(me.ask()).await
+            without_recording(me.ask(standing)).await
         });
         asking.await.unwrap_or(Access::Unknown)
     }
@@ -540,9 +550,9 @@ impl Subject {
 
     /// The answer shared with the sockets due at the same tick; a validator
     /// that decides more than the store does is always asked itself.
-    async fn plainly_open(&self) -> bool {
+    async fn standing(&self) -> Standing {
         if self.device.is_empty() || !self.st.tokens.trusts_store_sessions() {
-            return false;
+            return Standing::Unclear;
         }
         let s = SocketSession {
             access_hash: self.hash.clone(),
@@ -554,7 +564,9 @@ impl Subject {
         self.st.rechecks.open(org, storage, s, &self.unread).await
     }
 
-    async fn ask(&self) -> Access {
+    /// The closer look. The shared read may have answered for the person a
+    /// moment ago ([`Standing::Person`]); then only the token is left to ask.
+    async fn ask(&self, standing: Standing) -> Access {
         let first = self.validate().await;
         if self.only_expired(&first) {
             return self.signed_in().await;
@@ -571,6 +583,7 @@ impl Subject {
             v => v,
         };
         match token {
+            Ok(Ok(())) if standing == Standing::Person => Access::Open,
             Ok(Ok(())) => self.person().await,
             Ok(Err(AuthError::Expired)) => Access::Ended(CLOSE_TOKEN_EXPIRED, Whose::Socket),
             Ok(Err(AuthError::Revoked | AuthError::Invalid)) => {
@@ -691,6 +704,26 @@ mod tests {
         places.map_or(most, |p| p.available_permits())
     }
 
+    /// Never before the interval is over (P 10.5), and close to it.
+    #[test]
+    fn sockets_that_fall_silent_together_are_pinged_together() {
+        let keepalive = Duration::from_secs(60);
+        // The ticks count from their first use: later than that, on a tick.
+        let tick = Duration::from_secs(1);
+        on_tick(Instant::now(), tick);
+        let start = on_tick(Instant::now() + tick * 2, tick);
+        let silent = |ms| start + Duration::from_millis(ms);
+        let first = ping_at(silent(1), keepalive);
+        for ms in [1, 2, 500, 999] {
+            let at = ping_at(silent(ms), keepalive);
+            assert_eq!(at, first);
+            assert!(at >= silent(ms) + keepalive);
+            assert!(at <= silent(ms) + keepalive + tick);
+        }
+        assert_eq!(ping_at(start, keepalive), start + keepalive);
+        assert!(ping_at(silent(1001), keepalive) > first);
+    }
+
     /// Then the socket asks alone, well within the limit of its own check.
     #[tokio::test]
     async fn a_shared_answer_that_never_comes_holds_nobody_up() {
@@ -703,10 +736,13 @@ mod tests {
         *together.gathering.lock().unwrap() = stuck;
         let unread = Unread::default();
         let asked = together.open("org", &storage, session(), &unread);
-        assert_eq!(timeout(LIMIT / 2, asked).await, Ok(false));
+        assert_eq!(timeout(LIMIT / 2, asked).await, Ok(Standing::Unclear));
         // It takes part in no other read while that one goes on.
         let again = together.open("org", &storage, session(), &unread);
-        assert_eq!(timeout(SHARED_LIMIT / 2, again).await, Ok(false));
+        assert_eq!(
+            timeout(SHARED_LIMIT / 2, again).await,
+            Ok(Standing::Unclear)
+        );
         assert_eq!(together.gathering.lock().unwrap()["org"].len(), 2);
     }
 
@@ -745,7 +781,7 @@ mod tests {
             })
             .collect();
         for s in sockets {
-            assert!(!s.await.unwrap());
+            assert_eq!(s.await.unwrap(), Standing::Unclear);
         }
         // The reads that started go on, no other did, and nobody waits.
         assert_eq!(free(&together.reads, SHARED_AT_ONCE), 0);
