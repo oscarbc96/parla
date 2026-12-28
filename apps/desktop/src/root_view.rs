@@ -1287,6 +1287,7 @@ impl RootView {
                     forward_label: label(),
                     pause_label: label(),
                     help_label: label(),
+                    search_key: titlebar::search_key(cx),
                 },
             }
         });
@@ -1307,6 +1308,7 @@ impl RootView {
                 .into_owned()
                 .into();
             a.help_label = t!(l, "titlebar-help").into_owned().into();
+            a.search_key = titlebar::search_key(cx);
             cache.labelled = Some((l, workspace.cloned()));
         }
         let mut actions = cache.actions.clone();

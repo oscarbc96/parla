@@ -7299,7 +7299,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         // The draft in the user's own editor (the `external` icon), a group
         // of its own after the code group.
         // Left out where there is no editor to open (the browser app).
-        row.when(crate::external_editor::host(cx).is_some(), |row| {
+        row.when(crate::external_editor::available(cx), |row| {
             row.child(separator()).child(
                 button(
                     "composer-open-in-editor",
@@ -7568,7 +7568,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             }))
             .on_action(cx.listener(Self::link_action))
             .on_action(cx.listener(Self::send_later_action))
-            .when(crate::external_editor::host(cx).is_some(), |d| {
+            .when(crate::external_editor::available(cx), |d| {
                 d.on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
             })
             .relative()
