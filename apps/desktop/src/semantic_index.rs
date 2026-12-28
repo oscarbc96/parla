@@ -74,6 +74,8 @@ pub struct Report {
     pub workspace: WorkspaceKey,
     pub stats: VectorStats,
     pub state: IndexState,
+    /// A Remove index whose clear just finished: the report that ends it.
+    pub removed: bool,
 }
 
 /// What the indexer works with.
@@ -121,11 +123,12 @@ pub async fn run(
     // and when it ends, not after every batch).
     let mut cursors: HashMap<WorkspaceKey, PendingCursor> = HashMap::new();
     let mut progress: HashMap<WorkspaceKey, VectorStats> = HashMap::new();
-    let send = |ws: &WorkspaceKey, stats: VectorStats, state: IndexState| {
+    let send = |ws: &WorkspaceKey, stats: VectorStats, state: IndexState, removed: bool| {
         let _ = report.unbounded_send(Report {
             workspace: ws.clone(),
             stats,
             state,
+            removed,
         });
     };
     let clear = |ws: WorkspaceKey| {
@@ -149,7 +152,7 @@ pub async fn run(
         } else {
             IndexState::Waiting
         };
-        send(ws, stats(ws.clone()).await, state);
+        send(ws, stats(ws.clone()).await, state, false);
     }
     loop {
         // Take every wake that arrived, without waiting.
@@ -222,7 +225,7 @@ pub async fn run(
             Err(_) => {
                 // The store is closed (lean mode, a lock): the next wake.
                 dirty.remove(at);
-                send(&ws, VectorStats::default(), IndexState::Waiting);
+                send(&ws, VectorStats::default(), IndexState::Waiting, false);
                 continue;
             }
         };
@@ -240,7 +243,7 @@ pub async fn run(
             cursors.remove(&ws);
             progress.remove(&ws);
             dirty.remove(at);
-            send(&ws, stats(ws.clone()).await, IndexState::Done);
+            send(&ws, stats(ws.clone()).await, IndexState::Done, false);
             continue;
         }
         let walked = pending.last().map(|p| p.cursor.clone());
@@ -266,7 +269,7 @@ pub async fn run(
                 }
                 Err(_) => {
                     dirty.remove(at);
-                    send(&ws, VectorStats::default(), IndexState::Waiting);
+                    send(&ws, VectorStats::default(), IndexState::Waiting, false);
                     continue;
                 }
             },
@@ -291,7 +294,7 @@ pub async fn run(
             cursors.remove(&ws);
             progress.remove(&ws);
             let failed = IndexState::Failed(AiError::BadResponse);
-            send(&ws, stats(ws.clone()).await, failed);
+            send(&ws, stats(ws.clone()).await, failed, false);
             last_first = None;
             continue;
         }
@@ -306,7 +309,7 @@ pub async fn run(
                 dirty.remove(at);
                 cursors.remove(&ws);
                 progress.remove(&ws);
-                send(&ws, stats(ws.clone()).await, IndexState::Failed(e));
+                send(&ws, stats(ws.clone()).await, IndexState::Failed(e), false);
                 continue;
             }
         };
@@ -315,7 +318,7 @@ pub async fn run(
             cursors.remove(&ws);
             progress.remove(&ws);
             let failed = IndexState::Failed(AiError::BadResponse);
-            send(&ws, stats(ws.clone()).await, failed);
+            send(&ws, stats(ws.clone()).await, failed, false);
             continue;
         }
         let added: u64 = pending
@@ -336,7 +339,7 @@ pub async fn run(
                 StoreError::Closed => IndexState::Waiting,
                 _ => IndexState::Failed(AiError::BadResponse),
             };
-            send(&ws, VectorStats::default(), state);
+            send(&ws, VectorStats::default(), state, false);
             continue;
         }
         if starts_walk {
@@ -349,7 +352,7 @@ pub async fn run(
         let shown = progress.entry(ws.clone()).or_default();
         shown.indexed = (shown.indexed + count).min(shown.total);
         shown.bytes += added;
-        send(&ws, *shown, IndexState::Indexing);
+        send(&ws, *shown, IndexState::Indexing, false);
         yield_now().await;
     }
 }
@@ -361,7 +364,7 @@ async fn apply<S, F, C, G>(
     paused: &mut HashSet<WorkspaceKey>,
     dirty: &mut VecDeque<WorkspaceKey>,
     cursors: &mut HashMap<WorkspaceKey, PendingCursor>,
-    send: &impl Fn(&WorkspaceKey, VectorStats, IndexState),
+    send: &impl Fn(&WorkspaceKey, VectorStats, IndexState, bool),
     stats: &S,
     clear: &C,
 ) where
@@ -383,7 +386,7 @@ async fn apply<S, F, C, G>(
         Wake::Resume(ws) => {
             cursors.remove(&ws);
             paused.remove(&ws);
-            send(&ws, stats(ws.clone()).await, IndexState::Waiting);
+            send(&ws, stats(ws.clone()).await, IndexState::Waiting, false);
             mark(dirty, ws);
         }
         Wake::Remove(ws) => {
@@ -395,18 +398,18 @@ async fn apply<S, F, C, G>(
             } else {
                 IndexState::RemoveFailed
             };
-            send(&ws, stats(ws.clone()).await, state);
+            send(&ws, stats(ws.clone()).await, state, true);
         }
         Wake::Hold(ws, _ack) => {
             cursors.remove(&ws);
             paused.insert(ws.clone());
             dirty.retain(|d| d != &ws);
             // All zero: the sizes already known stay until they are cleared.
-            send(&ws, VectorStats::default(), IndexState::Paused);
+            send(&ws, VectorStats::default(), IndexState::Paused, false);
         }
         Wake::Pause(ws) => {
             paused.insert(ws.clone());
-            send(&ws, stats(ws.clone()).await, IndexState::Paused);
+            send(&ws, stats(ws.clone()).await, IndexState::Paused, false);
         }
         Wake::Workspaces(list) => {
             cursors.clear();
@@ -517,6 +520,8 @@ pub struct SemanticIndexer {
     progress: HashMap<WorkspaceKey, (VectorStats, IndexState)>,
     /// What is still stored for workspaces that are not opted in.
     opted_out: HashMap<WorkspaceKey, VectorStats>,
+    /// Workspaces whose Remove index is still clearing.
+    removing: HashSet<WorkspaceKey>,
     /// Workspaces whose last Remove index failed.
     remove_failed: HashSet<WorkspaceKey>,
     /// One database is opened and closed at a time (see [`with_database`]).
@@ -595,7 +600,9 @@ impl SemanticIndexer {
                 }),
         );
         for r in &mut rows {
-            if self.remove_failed.contains(&r.workspace) {
+            if self.removing.contains(&r.workspace) {
+                r.state = IndexState::Removing;
+            } else if self.remove_failed.contains(&r.workspace) {
                 r.state = IndexState::RemoveFailed;
             }
         }
@@ -681,6 +688,7 @@ pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
         return;
     }
     g.paused.retain(|k| list.iter().any(|(w, _)| w == k));
+    g.removing.retain(|k| list.iter().any(|(w, _)| w == k));
     g.remove_failed.retain(|k| list.iter().any(|(w, _)| w == k));
     g.signed_in = list;
     let changed = g.narrow();
@@ -822,6 +830,9 @@ fn start(
                 if r.state == IndexState::Done && g.complete_after(&r) {
                     g.ask_anyway = false;
                 }
+                if r.removed {
+                    g.removing.remove(&r.workspace);
+                }
                 let mut state = r.state;
                 if state == IndexState::RemoveFailed {
                     g.remove_failed.insert(r.workspace.clone());
@@ -955,6 +966,10 @@ fn refresh_opted_out(cx: &mut App) {
 /// Pause (true) or Resume (false) one workspace.
 pub fn set_paused(ws: &WorkspaceKey, pause: bool, cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
+    // Resume cannot start a new batch while Remove index is still clearing.
+    if !pause && g.removing.contains(ws) {
+        return;
+    }
     if pause {
         g.paused.insert(ws.clone());
     } else {
@@ -1002,13 +1017,19 @@ pub fn ask_anyway(cx: &mut App) {
 /// deletes its vectors. Resume builds it again.
 pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
     let g = cx.default_global::<SemanticIndexer>();
+    if g.removing.contains(ws) {
+        return;
+    }
     g.remove_failed.remove(ws);
+    g.removing.insert(ws.clone());
     if !g.opted_in.contains(&ws.to_string()) {
         // Nothing indexes it, so nothing to pause.
+        cx.refresh_windows();
         return clear_vectors(ws.clone(), None, cx);
     }
     if !g.is_running() {
         set_paused(ws, true, cx);
+        cx.refresh_windows();
         return clear_vectors(ws.clone(), None, cx);
     }
     g.paused.insert(ws.clone());
@@ -1029,6 +1050,9 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
 /// Deletes a workspace's vectors; a failure keeps the row and says so.
 fn clear_vectors(ws: WorkspaceKey, held: Option<oneshot::Receiver<()>>, cx: &mut App) {
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
+        let g = cx.default_global::<SemanticIndexer>();
+        g.removing.remove(&ws);
+        cx.refresh_windows();
         return;
     };
     cx.spawn(async move |cx| {
@@ -1039,6 +1063,7 @@ fn clear_vectors(ws: WorkspaceKey, held: Option<oneshot::Receiver<()>>, cx: &mut
         let cleared = with_database(&ws, cx, || store.index.vectors_clear(&ws)).await;
         cx.update(|cx| {
             let g = cx.global_mut::<SemanticIndexer>();
+            g.removing.remove(&ws);
             if cleared.is_ok() {
                 g.opted_out.remove(&ws);
                 if let Some((stats, _)) = g.progress.get_mut(&ws) {
@@ -1122,6 +1147,7 @@ pub fn pin_rows(rows: Vec<WorkspaceIndex>, cx: &mut App) {
         .collect();
     g.opted_in = rows.iter().map(|r| r.workspace.to_string()).collect();
     g.narrow();
+    g.removing.clear();
     g.progress = rows
         .into_iter()
         .map(|r| (r.workspace, (r.stats, r.state)))

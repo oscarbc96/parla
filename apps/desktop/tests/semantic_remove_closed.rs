@@ -446,9 +446,7 @@ impl VectorIndex for SlowClear {
 }
 
 #[gpui::test]
-fn remove_index_shows_removing_on_an_open_workspace_until_the_clear_ends(
-    cx: &mut TestAppContext,
-) {
+fn remove_index_shows_removing_on_an_open_workspace_until_the_clear_ends(cx: &mut TestAppContext) {
     let (e, _w, ws) = start(cx, RUNNING);
     let slow = SlowClear::new(e.sqlite.clone());
     let index = Arc::new(slow.clone());
@@ -472,9 +470,7 @@ fn remove_index_shows_removing_on_an_open_workspace_until_the_clear_ends(
 }
 
 #[gpui::test]
-fn remove_index_shows_removing_on_a_lean_workspace_until_the_clear_ends(
-    cx: &mut TestAppContext,
-) {
+fn remove_index_shows_removing_on_a_lean_workspace_until_the_clear_ends(cx: &mut TestAppContext) {
     let (e, w, ws) = start(cx, RUNNING);
     futures::executor::block_on(e.sqlite.apply(
         &ws,

@@ -7,19 +7,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ai::{AiClient, AiError, ChatRequest, Model, Tokens};
+use domain::MessageId;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use gpui::{
     Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
     VisualTestContext, point, px,
 };
-use domain::MessageId;
 use i18n::LocalePref;
-use store::{PendingCursor, PendingText, VectorHit, VectorIndex, VectorScope, VectorStats};
 use parla::ai_backend::AiClients;
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use parla::settings_window::{AiChange, Page, SettingChange as _, SettingsView};
 use settings::{AiProvider, ConfigPaths, SettingsStore};
+use store::{PendingCursor, PendingText, VectorHit, VectorIndex, VectorScope, VectorStats};
 
 /// A scripted model server: answers every list with `answer` and counts
 /// the calls.
@@ -878,7 +878,10 @@ fn removing_the_index_shows_removing_and_offers_no_other_button(cx: &mut TestApp
         );
     });
     let (_view, vcx) = open(cx, &paths);
-    assert!(drawn(vcx, "settings-ai-index-remove-0"), "the row starts with Remove index");
+    assert!(
+        drawn(vcx, "settings-ai-index-remove-0"),
+        "the row starts with Remove index"
+    );
     click(vcx, "settings-ai-index-remove-0");
     let state = vcx.update(|_, cx| {
         cx.global::<SemanticIndexer>()
@@ -887,7 +890,11 @@ fn removing_the_index_shows_removing_and_offers_no_other_button(cx: &mut TestApp
             .find(|r| r.workspace == ws)
             .map(|r| format!("{:?}", r.state))
     });
-    assert_eq!(state.as_deref(), Some("Removing"), "the row says it is removing");
+    assert_eq!(
+        state.as_deref(),
+        Some("Removing"),
+        "the row says it is removing"
+    );
     assert!(
         !drawn(vcx, "settings-ai-index-pause-0"),
         "no Pause or Resume while removing"
@@ -909,8 +916,9 @@ fn removing_the_index_shows_removing_and_offers_no_other_button(cx: &mut TestApp
     let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
     let nodes = tree["nodes"].as_object().expect("nodes");
     assert!(
-        nodes.values().any(|n| n["aria"]["role"] == "Status"
-            && n["aria"]["label"] == "Removing"),
+        nodes
+            .values()
+            .any(|n| n["aria"]["role"] == "Status" && n["aria"]["label"] == "Removing"),
         "no Status Removing in {tree:#?}"
     );
     slow.release();
