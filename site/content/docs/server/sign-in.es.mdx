@@ -14,9 +14,10 @@ una dirección de correo electrónico y una contraseña. Cada persona puede aña
 una aplicación de autenticación (con códigos de recuperación) o una llave de
 acceso como segundo factor.
 
-Los intentos fallidos se limitan por dirección; detrás de un proxy inverso,
-define `server.trusted_proxies` para que la limitación vea la dirección real del
-cliente (consulta
+Los intentos fallidos se limitan por dirección. Detrás de un proxy inverso, la
+limitación solo ve la dirección real del cliente cuando el proxy establece
+`X-Forwarded-For` o le añade la dirección al final y `server.trusted_proxies`
+incluye el proxy (consulta
 [Despliegue](/es/docs/server/deployment/#proxies-de-confianza)). El estado
 de la limitación se guarda en la base de datos, así que un reinicio no anula un
 bloqueo. Si no se puede escribir (un disco lleno, una base de datos de solo

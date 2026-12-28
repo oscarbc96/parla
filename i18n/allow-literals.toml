@@ -766,6 +766,16 @@ literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
+path = "crates/desktop/settings_window/src/keymap_page.rs"
+literal = "ThreadPanel && !TextInput"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/desktop/components/src/thread_panel.rs"
+literal = "Workspace ThreadPanel"
+reason = "GPUI key context of the thread panel, matched by the keymap; never shown"
+
+[[allow]]
 path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) a new binding of a timeline action is written under"

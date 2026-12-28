@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::{HeaderMap, header, request::Parts};
-use parla_server_ext::{AuthError, OrgContext, Principal};
+use parla_server_ext::{AuthError, CheckContext, OrgContext, Principal};
 use protocol::ErrorCode;
 use serde::de::DeserializeOwned;
 
@@ -95,7 +95,8 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
 pub struct Authed {
     pub org: Org,
     pub principal: Principal,
-    /// The client's address, for action records.
+    /// The client's address, for action records and the later checks of a
+    /// connection this request opens.
     pub source_ip: Option<IpAddr>,
 }
 
@@ -244,8 +245,10 @@ async fn check(
     st: &AppState,
     org_id: &str,
     token: &str,
+    ip: Option<IpAddr>,
 ) -> ApiResult<Result<Principal, AuthError>> {
-    match noting_failure(st.tokens.validate(org_id, token)).await {
+    let context = CheckContext::of_use(ip);
+    match noting_failure(st.tokens.validate_with(org_id, token, context)).await {
         (Err(_), true) => Err(try_again()),
         (answer, _) => Ok(answer),
     }
@@ -264,7 +267,7 @@ impl Authed {
         caller: Option<&Caller>,
         ip: Option<std::net::IpAddr>,
     ) -> ApiResult<Self> {
-        match check(st, &org.org_id, token).await? {
+        match check(st, &org.org_id, token, ip).await? {
             Ok(principal) => {
                 let uid = principal.user_id.clone();
                 let state = crate::store::blocking(&org.storage, move |s| {
@@ -309,7 +312,7 @@ impl Authed {
                 // above. Checking it again closes that window (a person who is
                 // simply in no workspace still passes).
                 if state.unplaced
-                    && let Err(e) = check(st, &org.org_id, token).await?
+                    && let Err(e) = check(st, &org.org_id, token, ip).await?
                 {
                     return Err(match e {
                         AuthError::Expired => {

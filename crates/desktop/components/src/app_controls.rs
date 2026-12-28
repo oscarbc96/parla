@@ -19,6 +19,7 @@ use crate::icon::{Icon, IconName};
 use crate::popover::Popover;
 use crate::rich_text::{ControlPress, OnControl, RichColors};
 use crate::settings_controls::select_option;
+use crate::text_selection::TextSelection;
 
 /// The element id of one part of the control numbered `uid` (taken from the
 /// rich text's element counter, so two actions blocks of a message differ).
@@ -49,6 +50,9 @@ pub(crate) struct AppControl {
     pub message: MessageId,
     pub on_control: OnControl,
     pub colors: RichColors,
+    /// The selection of the text around it: a drag that ends on a button does
+    /// not press it.
+    pub selection: Option<TextSelection>,
 }
 
 impl AppControl {
@@ -59,7 +63,11 @@ impl AppControl {
             control,
             input,
         });
+        let selection = self.selection.clone();
         move |window, cx| {
+            if crate::text_selection::ends_drag(selection.as_ref()) {
+                return;
+            }
             if let Some(p) = press.clone() {
                 on(p, window, cx);
             }
@@ -332,6 +340,7 @@ pub(crate) mod tests {
             message: domain::test_support::mid("C1", "1"),
             on_control: Rc::new(|_, _, _| {}),
             colors: cx.update(|cx| RichColors::from_theme(cx.theme())),
+            selection: None,
         };
         let mut frame = control.frame(div());
         let ink = frame.style().text.color.expect("text colour");

@@ -813,6 +813,18 @@ impl Toasts {
         );
     }
 
+    /// Puts the text of a message on the clipboard and says so ("Text
+    /// copied"): the Copy text entry of its menu.
+    pub fn copy_text(text: String, cx: &mut App) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        let l = i18n::gpui::localizer(cx);
+        Self::push(
+            cx,
+            Toast::new(ToastKind::Info, t!(l, "toast-text-copied").into_owned())
+                .icon(IconName::Copy),
+        );
+    }
+
     /// The stack that `window` draws (created on its first call, or adopted
     /// from a toast pushed before any window drew). Windows that closed lose
     /// theirs.

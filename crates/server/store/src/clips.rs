@@ -238,6 +238,11 @@ pub(super) fn refresh_search(conn: &Connection, file: &str) -> Result<()> {
     Ok(())
 }
 
+/// The collector deleted the bytes of a snippet before it was recorded.
+fn lost() -> StoreError {
+    StoreError::Conflict("the snippet was lost; send it again".into())
+}
+
 impl SqliteStorage {
     /// Records a snippet whose bytes are already stored.
     pub fn create_snippet(
@@ -261,7 +266,10 @@ impl SqliteStorage {
                  VALUES (?1, ?2, ?3, ?4, ?5, 'text/plain', ?6, 'snippet', 'uploaded', ?7, ?8, ?8, ?9)",
                 params![id, ws, user, name, title, i(put.size), i(t.now), put.key, preview_of(text)],
             )?;
-            t.conn.execute("DELETE FROM blob_gc WHERE key = ?1", [&put.key])?;
+            // In the write, as for an upload (`finish_upload`).
+            if !self.files.keep(t.conn, &put.key)? {
+                return Err(lost());
+            }
             t.conn.execute(
                 "INSERT INTO file_snippets (file, language) VALUES (?1, ?2)",
                 params![id, lang],
@@ -322,7 +330,9 @@ impl SqliteStorage {
                     "UPDATE files SET sha256 = ?2, blob_key = ?2, size = ?3, preview = ?4 WHERE id = ?1",
                     params![id, p.key, i(p.size), preview_of(text)],
                 )?;
-                t.conn.execute("DELETE FROM blob_gc WHERE key = ?1", [&p.key])?;
+                if !self.files.keep(t.conn, &p.key)? {
+                    return Err(lost());
+                }
                 if let Some(old) = &row.sha256
                     && *old != p.key
                 {
