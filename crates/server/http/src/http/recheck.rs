@@ -708,14 +708,17 @@ mod tests {
     #[test]
     fn sockets_that_fall_silent_together_are_pinged_together() {
         let keepalive = Duration::from_secs(60);
-        let start = on_tick(Instant::now(), Duration::from_secs(1)) + Duration::from_secs(1);
+        // The ticks count from their first use: later than that, on a tick.
+        let tick = Duration::from_secs(1);
+        on_tick(Instant::now(), tick);
+        let start = on_tick(Instant::now() + tick * 2, tick);
         let silent = |ms| start + Duration::from_millis(ms);
         let first = ping_at(silent(1), keepalive);
         for ms in [1, 2, 500, 999] {
             let at = ping_at(silent(ms), keepalive);
             assert_eq!(at, first);
             assert!(at >= silent(ms) + keepalive);
-            assert!(at <= silent(ms) + keepalive + Duration::from_secs(1));
+            assert!(at <= silent(ms) + keepalive + tick);
         }
         assert_eq!(ping_at(start, keepalive), start + keepalive);
         assert!(ping_at(silent(1001), keepalive) > first);
