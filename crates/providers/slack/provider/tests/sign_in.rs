@@ -1380,7 +1380,7 @@ async fn a_cancelled_save_keeps_an_old_sign_in_that_cannot_be_read() {
 
 // ---- PAR-450: the same rule for a sign-in that shows no list ----
 
-/// The ways a window sign-in saves without a list.
+/// The ways a sign-in saves without a list.
 #[derive(Clone, Copy, PartialEq)]
 enum NoList {
     /// Every workspace is in Parla already: all are refreshed.
@@ -1389,11 +1389,48 @@ enum NoList {
     OneNew,
     /// One new workspace, already on the page.
     OnThePage,
+    /// A pasted sign-in for a workspace that is in Parla already.
+    PastedAgain,
+    /// A pasted sign-in for a new workspace.
+    PastedNew,
+}
+
+impl NoList {
+    /// Whether the workspace has an old sign-in when the run starts.
+    fn has_old(self) -> bool {
+        matches!(self, NoList::AllAdded | NoList::PastedAgain)
+    }
 }
 
 type WindowRun = LocalBoxFuture<'static, Result<sign_in::SignInResult, SignInError>>;
 
-/// Starts a window sign-in that finds `T0000001` and shows no list.
+/// Starts the paste option with a sign-in for `T0000001`.
+fn paste_run<S: CredentialBackend + 'static>(
+    url: &str,
+    accounts: &std::path::Path,
+    store: &Arc<S>,
+    progress: UnboundedSender<sign_in::RefreshStep>,
+) -> WindowRun {
+    let backend: Arc<dyn CredentialBackend> = store.clone();
+    let localizer =
+        Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[slack::catalog()]).unwrap());
+    SlackSignIn::new(
+        tokio::runtime::Handle::current(),
+        accounts.to_path_buf(),
+        backend,
+    )
+    .run(
+        "paste",
+        vec![
+            ("cookie".to_string(), COOKIE.to_string()),
+            ("config".to_string(), config(url)),
+        ],
+        progress,
+        &IdleHost(localizer),
+    )
+}
+
+/// Starts a sign-in that finds `T0000001` and shows no list.
 fn window_run<S: CredentialBackend + 'static>(
     flow: NoList,
     url: &str,
@@ -1401,6 +1438,9 @@ fn window_run<S: CredentialBackend + 'static>(
     store: &Arc<S>,
     progress: UnboundedSender<sign_in::RefreshStep>,
 ) -> WindowRun {
+    if matches!(flow, NoList::PastedAgain | NoList::PastedNew) {
+        return paste_run(url, accounts, store, progress);
+    }
     let driver = FakeDriver::new(&config(url));
     *driver.chooser.borrow_mut() = Some(vec![listed("T0000001", "one")]);
     driver.token_after_load.set(flow != NoList::OnThePage);
@@ -1456,7 +1496,7 @@ async fn cancelled_while_it_verifies(flow: NoList) {
     let dir = tempfile::tempdir().unwrap();
     let accounts = dir.path().join("accounts.json");
     let store = HeldStore::new(None);
-    if flow == NoList::AllAdded {
+    if flow.has_old() {
         seed_old(&accounts, &store).await;
     }
     let before = (store.token().await, account_name(&accounts));
@@ -1465,9 +1505,9 @@ async fn cancelled_while_it_verifies(flow: NoList) {
     answer.send(()).unwrap();
     left_behind_work_ends(&store, 1).await;
 
-    assert_eq!(
-        (store.token().await, account_name(&accounts)),
-        before,
+    // Not `assert_eq`: a failure must not print a sign-in.
+    assert!(
+        (store.token().await, account_name(&accounts)) == before,
         "nobody was told about a new sign-in, so none is stored"
     );
 }
@@ -1494,7 +1534,7 @@ async fn cancelled_while_it_stores(flow: NoList) {
     let dir = tempfile::tempdir().unwrap();
     let accounts = dir.path().join("accounts.json");
     let store = HeldStore::new(Some(gate.clone()));
-    if flow == NoList::AllAdded {
+    if flow.has_old() {
         seed_old(&accounts, &store).await;
     }
     let before = (store.token().await, account_name(&accounts));
@@ -1503,9 +1543,8 @@ async fn cancelled_while_it_stores(flow: NoList) {
     gate.release.notify_one();
     left_behind_work_ends(&store, 1).await;
 
-    assert_eq!(
-        (store.token().await, account_name(&accounts)),
-        before,
+    assert!(
+        (store.token().await, account_name(&accounts)) == before,
         "nobody was told about the new sign-in, so it is undone"
     );
 }
@@ -1520,36 +1559,44 @@ async fn a_window_sign_in_cancelled_while_it_stores_is_undone() {
 #[tokio::test]
 async fn a_window_sign_in_without_a_list_reports_what_it_saved_once() {
     for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
-        let s = server(OK).await;
-        let dir = tempfile::tempdir().unwrap();
-        let accounts = dir.path().join("accounts.json");
-        let store = HeldStore::new(None);
-        if flow == NoList::AllAdded {
-            seed_old(&accounts, &store).await;
-        }
-        let (progress, mut steps) = futures::channel::mpsc::unbounded();
-        let result = window_run(flow, &s.uri(), &accounts, &store, progress)
-            .await
-            .unwrap();
-        let (sign_in::SignInResult::Workspaces(found) | sign_in::SignInResult::Restart(found)) =
-            result
-        else {
-            panic!("no list");
-        };
-        let key = WorkspaceKey::new("slack", "T0000001");
-        assert_eq!(found.len(), 1);
-        assert!(found[0].ready);
-        assert_eq!(found[0].key, key);
-        assert_eq!(
-            sign_in::stop_steps(&mut steps),
-            vec![sign_in::RefreshStep {
-                id: "T0000001".into(),
-                outcome: sign_in::RefreshOutcome::Updated(key),
-            }],
-            "a cancel from here on still tells the app"
-        );
-        assert_eq!(store.token().await.as_deref(), Some(TOKEN));
+        reports_what_it_saved_once(flow).await;
     }
+}
+
+/// Runs `flow` to its end: the workspace is stored, reported once and in the
+/// result.
+async fn reports_what_it_saved_once(flow: NoList) {
+    let s = server(OK).await;
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts.json");
+    let store = HeldStore::new(None);
+    if flow.has_old() {
+        seed_old(&accounts, &store).await;
+    }
+    let (progress, mut steps) = futures::channel::mpsc::unbounded();
+    let result = window_run(flow, &s.uri(), &accounts, &store, progress)
+        .await
+        .unwrap();
+    let (sign_in::SignInResult::Workspaces(found) | sign_in::SignInResult::Restart(found)) = result
+    else {
+        panic!("no list");
+    };
+    let key = WorkspaceKey::new("slack", "T0000001");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].ready);
+    assert_eq!(found[0].key, key);
+    assert_eq!(
+        sign_in::stop_steps(&mut steps),
+        vec![sign_in::RefreshStep {
+            id: "T0000001".into(),
+            outcome: sign_in::RefreshOutcome::Updated(key),
+        }],
+        "a cancel from here on still tells the app"
+    );
+    assert!(
+        store.token().await.as_deref() == Some(TOKEN),
+        "the new sign-in is stored"
+    );
 }
 
 /// Runs `flow` over an old sign-in that cannot be read, cancelled or not.
@@ -1560,7 +1607,7 @@ async fn unreadable_is_kept(flow: NoList, cancel: bool) {
     let accounts = dir.path().join("accounts.json");
     let old = HeldStore::new(None);
     seed_old(&accounts, &old).await;
-    if flow != NoList::AllAdded {
+    if !flow.has_old() {
         // The account list lost it, the store did not.
         AccountIndex::update(&accounts, |index| {
             index.remove(&WorkspaceKey::new("slack", "T0000001"));
@@ -1584,9 +1631,8 @@ async fn unreadable_is_kept(flow: NoList, cancel: bool) {
     }
     left_behind_work_ends(&store, 1).await;
 
-    assert_eq!(
-        old.token().await.as_deref(),
-        Some("xoxc-old"),
+    assert!(
+        old.token().await.as_deref() == Some("xoxc-old"),
         "a sign-in that cannot be put back is not replaced"
     );
     assert_eq!(account_name(&accounts), listed);
@@ -1602,6 +1648,46 @@ async fn a_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
 #[tokio::test]
 async fn a_cancelled_window_sign_in_keeps_an_old_one_that_cannot_be_read() {
     for flow in [NoList::AllAdded, NoList::OneNew, NoList::OnThePage] {
+        unreadable_is_kept(flow, true).await;
+    }
+}
+
+// ---- PAR-505: the same rule for a pasted sign-in ----
+
+#[tokio::test]
+async fn a_pasted_sign_in_cancelled_while_it_verifies_stores_nothing() {
+    for flow in [NoList::PastedAgain, NoList::PastedNew] {
+        cancelled_while_it_verifies(flow).await;
+    }
+}
+
+#[tokio::test]
+async fn a_pasted_sign_in_cancelled_while_it_stores_puts_the_old_one_back() {
+    cancelled_while_it_stores(NoList::PastedAgain).await;
+}
+
+#[tokio::test]
+async fn a_new_pasted_sign_in_cancelled_while_it_stores_is_removed_again() {
+    cancelled_while_it_stores(NoList::PastedNew).await;
+}
+
+#[tokio::test]
+async fn a_pasted_sign_in_reports_what_it_saved_once() {
+    for flow in [NoList::PastedAgain, NoList::PastedNew] {
+        reports_what_it_saved_once(flow).await;
+    }
+}
+
+#[tokio::test]
+async fn a_pasted_sign_in_keeps_an_old_one_that_cannot_be_read() {
+    for flow in [NoList::PastedAgain, NoList::PastedNew] {
+        unreadable_is_kept(flow, false).await;
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_pasted_sign_in_keeps_an_old_one_that_cannot_be_read() {
+    for flow in [NoList::PastedAgain, NoList::PastedNew] {
         unreadable_is_kept(flow, true).await;
     }
 }
