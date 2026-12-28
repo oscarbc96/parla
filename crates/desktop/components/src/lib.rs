@@ -105,6 +105,7 @@ pub mod rich_text;
 pub mod ring_banner;
 pub mod saved_view;
 pub mod scheduled_view;
+pub(crate) mod search_field;
 pub mod search_panel;
 mod search_pills;
 pub mod send_later;

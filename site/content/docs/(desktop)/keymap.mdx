@@ -141,6 +141,14 @@ Escape cancels, and Tab moves to the Save and Cancel buttons, so neither can be
 recorded. A key that types text needs a modifier for a global action or in the
 composer, text fields and pickers.
 
+Search fields inside a picker or a menu (the emoji picker, the quick switcher,
+the command palette and a code block's language list) take a text field's
+editing keys while their search has the keyboard: Backspace removes one
+character, `alt-backspace` (`ctrl-backspace` on Linux and Windows) removes a
+word, and `cmd-backspace` (`ctrl-shift-backspace` on Linux and Windows) clears
+the search. Typing there never runs a shortcut of the timeline, including one
+you added to its context.
+
 Your bindings live in `keymap.json`, an array of context and binding objects:
 
 ```json
