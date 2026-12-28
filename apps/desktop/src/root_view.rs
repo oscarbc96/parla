@@ -5,6 +5,7 @@ mod channel_admin;
 pub(crate) mod chat_pane;
 mod destinations;
 mod interact;
+mod split_view;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -47,8 +48,8 @@ use crate::providers::ProviderRegistry;
 use crate::session::WorkspaceSession;
 use crate::session::{SessionEvent, StoreHealth};
 use crate::split::pane::{
-    Chat, CollectionKind, CollectionPane, DetailsPane, GroupPane, PaneView, PinsPane, PluginPane,
-    ProfilePane, RightPanel, ThreadPane, replace_collection,
+    Chat, CollectionKind, CollectionPane, DetailsPane, GroupPane, PaneContent, PaneView, PinsPane,
+    PluginPane, ProfilePane, RightPanel, ThreadPane, replace_collection,
 };
 use crate::split::{PaneId, Tree};
 use crate::store_banner::store_banner;
@@ -598,6 +599,7 @@ pub fn register_actions(cx: &mut gpui::App) {
     cx.on_action(|_: &PrevUnread, cx| root(cx, |this, cx| this.prev_unread(cx)));
     cx.on_action(|_: &NextConversation, cx| root(cx, |this, cx| this.step_conversation(true, cx)));
     cx.on_action(|_: &PrevConversation, cx| root(cx, |this, cx| this.step_conversation(false, cx)));
+    split_view::register_actions(cx);
 }
 
 impl RootView {
@@ -765,9 +767,17 @@ impl RootView {
         let (visible, handle) = (window.is_visible(), window.window_handle());
         this.workspaces
             .update(cx, |w, cx| w.add_window(handle, workspace, visible, cx));
-        // Closed: its workspace is no longer looked at here.
+        // Closed: its workspace is no longer looked at here. Main windows are
+        // unique per workspace, so no other main window owns these pane holds.
         let id = this.window_id;
         cx.on_release(move |this, cx| {
+            let session = this.workspaces.read(cx).session_in(id);
+            if let Some(session) = session {
+                session.update(cx, |s, cx| {
+                    s.set_selected_beside(false);
+                    s.show_in_panes(None, Vec::new(), cx);
+                });
+            }
             this.workspaces.update(cx, |w, cx| w.remove_window(id, cx));
         })
         .detach();
@@ -1110,6 +1120,7 @@ impl RootView {
         match (active, session) {
             (None, _) => {
                 if self.ready.is_some() || self.phase != Phase::NoAccounts {
+                    self.collapse_panes(cx);
                     self.ready = None;
                     self.in_pane(cx, |p, _| p.clear());
                     self.account = None;
@@ -1130,6 +1141,7 @@ impl RootView {
                 let failed = failed.map(start_error_phase);
                 let switched = self.account.as_ref() != Some(&key);
                 self.account = Some(key);
+                self.collapse_panes(cx);
                 let left = self.ready.take().is_some();
                 self.in_pane(cx, |p, _| p.clear());
                 if let Some(phase) = failed {
@@ -2345,6 +2357,9 @@ impl RootView {
                 SessionEvent::ShowScheduled => this.open_scheduled(window, cx),
                 SessionEvent::ShowReminders => this.open_reminders(window, cx),
                 SessionEvent::Picked(_) => {
+                    // First, as it may be on screen in another pane: this one
+                    // keeps its view then.
+                    this.sync_chat(window, cx);
                     // Picking a conversation leaves Threads, Later and the pins.
                     this.set_collection(None, cx);
                     this.in_pane(cx, |p, _| p.pins = None);
@@ -2363,6 +2378,9 @@ impl RootView {
                     for c in this.composers_of(&d.key, cx) {
                         c.update(cx, |c, cx| c.draft_dropped(d.sent.as_ref(), cx));
                     }
+                }
+                SessionEvent::ConversationsClosed(gone) => {
+                    this.conversations_closed(gone, window, cx)
                 }
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
@@ -2406,6 +2424,7 @@ impl RootView {
             },
         );
         // Unsent text and the old thread viewer go with the old workspace.
+        self.collapse_panes(cx);
         if self.ready.is_some() {
             self.save_drafts(cx).detach();
             // The chat is dropped below: an editor still open for its
@@ -2533,19 +2552,27 @@ impl RootView {
     }
 
     /// Takes the answer of [`Self::ask_canvas`] for `c`. A late `None` while
-    /// the Canvas tab is shown drops the tab and its view for Messages.
+    /// the Canvas tab is shown drops the tab and its view for Messages. The
+    /// pane that asked may have lost the focus meanwhile.
     pub fn set_canvas(
         &mut self,
         c: ConversationId,
         id: Option<domain::FileId>,
         cx: &mut Context<Self>,
     ) {
-        let changed = self.in_pane(cx, |p, _| {
+        // None shows it: the user moved on while the answer was on its way.
+        let shows = |p: &&Entity<PaneView>| {
+            let chat = p.read(cx).chat.as_ref();
+            chat.is_some_and(|chat| chat.conversation == c)
+        };
+        let Some(pane) = self.panes.values().find(shows).cloned() else {
+            return;
+        };
+        let changed = pane.update(cx, |p, _| {
             let Some(chat) = p.chat.as_mut() else {
                 return false;
             };
-            // The user moved on while the answer was on its way.
-            if chat.conversation != c || chat.canvas == id {
+            if chat.canvas == id {
                 return false;
             }
             chat.canvas = id;
@@ -2568,6 +2595,24 @@ impl RootView {
         let Some(ready) = self.ready.as_ref() else {
             return;
         };
+        // A split pane with nothing in it takes only what is opened in it.
+        if let PaneContent::Empty { opens, .. } = &self.shown(cx).content {
+            if ready.session.read(cx).opens() == *opens {
+                return;
+            }
+            // Already on screen: its pane takes the focus, this one stays empty.
+            if let Some(selected) = ready.session.read(cx).selected()
+                && let Some(other) = self.pane_showing(selected, cx)
+            {
+                self.focus_opened(other, window, cx);
+                return;
+            }
+            self.in_pane(cx, |p, _| p.content = PaneContent::Filled);
+            self.note_selection(ready.session.clone(), false, cx);
+        }
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
         let Some(selected) = ready.session.read(cx).selected().cloned() else {
             // The open conversation went away (left, archived) with nothing
             // to show next: no composer stays on it.
@@ -2578,9 +2623,18 @@ impl RootView {
                 };
                 leave_composer(&ready.session, &chat.composer, key, cx);
                 window.focus(&self.focus, cx);
+                self.empty_when_split(window, cx);
             }
             return;
         };
+        // One conversation is on screen once, whatever opened it.
+        if self.is_split()
+            && self.shown_conversation(cx) != Some(&selected)
+            && let Some(other) = self.pane_showing(&selected, cx)
+        {
+            self.focus_opened(other, window, cx);
+            return;
+        }
         // Out of the pane while it changes, back in at the end.
         if let Some(mut chat) = self.in_pane(cx, |p, _| p.chat.take()) {
             if chat.conversation != selected {
@@ -2772,22 +2826,26 @@ impl RootView {
             .collect()
     }
 
-    /// The conversation and thread composers on screen, by draft.
+    /// The conversation and thread composers on screen, by draft: those of
+    /// every pane, so a change reaches the ones without the focus too.
     fn draft_composers(&self, cx: &App) -> Vec<(DraftKey, Entity<Composer<WorkspaceSession>>)> {
         if self.ready.is_none() {
             return Vec::new();
         }
         let mut open = Vec::new();
-        if let Some(chat) = &self.shown(cx).chat {
-            let key = DraftKey {
-                conversation: chat.conversation.clone(),
-                thread: None,
-            };
-            open.push((key, chat.composer.clone()));
-        }
-        if let Some(RightPanel::Thread(t)) = &self.shown(cx).right {
-            let panel = t.panel.read(cx);
-            open.push((thread_key(panel.root()), panel.composer().clone()));
+        for pane in self.panes.values() {
+            let pane = pane.read(cx);
+            if let Some(chat) = &pane.chat {
+                let key = DraftKey {
+                    conversation: chat.conversation.clone(),
+                    thread: None,
+                };
+                open.push((key, chat.composer.clone()));
+            }
+            if let Some(RightPanel::Thread(t)) = &pane.right {
+                let panel = t.panel.read(cx);
+                open.push((thread_key(panel.root()), panel.composer().clone()));
+            }
         }
         open
     }
@@ -3789,6 +3847,7 @@ impl RootView {
             |this, _, ev: &CollectionEvent, window, cx| match ev {
                 CollectionEvent::Close => {
                     this.in_pane(cx, |p, _| p.pins = None);
+                    this.sync_chat(window, cx);
                     this.focus_composer(window, cx);
                     cx.notify();
                 }
@@ -4573,6 +4632,11 @@ impl RootView {
                 this.show_thread(root, reply, window, cx)
             });
         } else {
+            // The thread opens beside its conversation, which may be in
+            // another pane. An empty pane keeps it (`keep_thread_here`).
+            if self.is_split() && matches!(self.shown(cx).content, PaneContent::Filled) {
+                self.sync_chat(window, cx);
+            }
             self.show_thread(root, reply, window, cx);
         }
         cx.notify();
@@ -4587,7 +4651,9 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         // Opening the thread panel reuses the existing open-thread path.
+        let conversation = root.conversation.clone();
         self.open_thread_panel(root, window, cx);
+        self.keep_thread_here(&conversation, cx);
         if let Some(reply) = reply
             && let Some(panel) = self.thread_panel(cx).cloned()
         {
@@ -4654,7 +4720,8 @@ impl RootView {
 
     /// The side panel takes the panel width, which the user sets.
     fn has_sized_panel(&self, cx: &App) -> bool {
-        self.aggregate.is_none() && self.shown(cx).right.is_some()
+        // A split window draws each panel inside its pane.
+        !self.is_split() && self.aggregate.is_none() && self.shown(cx).right.is_some()
     }
 
     /// What [`SidebarWidth::shown`] keeps free besides the conversation's
@@ -4692,6 +4759,11 @@ impl RootView {
         } else {
             themes::metrics::SPACE_0
         };
+        if self.is_split()
+            && let Some(rect) = self.pane_rects(window, cx).get(&self.tree.focused())
+        {
+            return px(rect.width);
+        }
         viewport - themes::metrics::layout_rail() - sidebar - panel
     }
 
@@ -5161,6 +5233,10 @@ impl RootView {
             match self.shown(cx).chat.as_ref() {
                 Some(chat) => {
                     let focus = chat.composer.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                }
+                None if matches!(self.shown(cx).content, PaneContent::Empty { .. }) => {
+                    let focus = self.shown(cx).focus.clone();
                     window.focus(&focus, cx);
                 }
                 None => window.focus(&self.focus, cx),
@@ -6925,147 +7001,169 @@ impl RootView {
                         col = col.child(strip);
                     }
                 }
-                let pane = self.shown(cx);
-                if let Some(c) = &pane.collection {
-                    let view = c.kind.element();
+                if self.is_split() {
                     return col
-                        .child(div().flex_1().min_h_0().child(view))
+                        .child(self.pane_grid(offline, window, cx))
                         .into_any_element();
                 }
-                match &pane.chat {
-                    Some(chat) => {
-                        // Taken out of the pane first: the toast dock below
-                        // needs the context for itself.
-                        let (timeline, composer) = (chat.timeline.clone(), chat.composer.clone());
-                        let live_call = chat.live_call.clone();
-                        let (files, canvas_view) = (chat.files.clone(), chat.canvas_view.clone());
-                        let pins = pane.pins.as_ref().map(|p| {
-                            let top = r
-                                .session
-                                .read(cx)
-                                .state()
-                                .conversations
-                                .get(&chat.conversation)
-                                .map(components::header::total_height)
-                                .unwrap_or(components::header::TOTAL_HEIGHT);
-                            div()
-                                .absolute()
-                                .top(top + themes::metrics::SPACE_2)
-                                .right(px(12.0))
-                                .child(p.popover.clone())
-                        });
-                        col.relative()
-                            .children({
-                                let sess = r.session.read(cx);
-                                let state = sess.state();
-                                let mut actions = header_actions_for(
-                                    &self.header_fns,
-                                    &r.session,
-                                    &chat.conversation,
-                                    cx.entity().downgrade(),
-                                    matches!(pane.right, Some(RightPanel::Details(_))),
-                                    self.menu_opened_by(MenuButton::Title),
-                                    cx,
-                                );
-                                actions.call = components::header_call_pill(window, cx);
-                                actions.call_two_marks = actions
-                                    .call
-                                    .as_ref()
-                                    .is_some_and(|p| p.read_untracked(cx).two_marks());
-                                actions.width = Some(self.pane_width(window, cx));
-                                actions.in_call = self.call_pill.is_some();
-                                actions.canvas = chat.canvas.is_some();
-                                actions.tab = if chat.files.is_some() {
-                                    components::ConversationTab::Files
-                                } else if chat.canvas_view.is_some() {
-                                    components::ConversationTab::Canvas
-                                } else {
-                                    components::ConversationTab::Messages
-                                };
-                                let tab_root = cx.entity().downgrade();
-                                actions.switch_tab =
-                                    Some(std::rc::Rc::new(move |tab, window, cx| {
-                                        tab_root
-                                            .update(cx, |this, cx| this.show_tab(tab, window, cx))
-                                            .ok();
-                                    }));
-                                if state.caps.pins {
-                                    let root = cx.entity().downgrade();
-                                    actions.pins = Some(std::rc::Rc::new(move |id, window, cx| {
-                                        root.update(cx, |this, cx| {
-                                            this.toggle_pins(id.clone(), window, cx)
-                                        })
-                                        .ok();
-                                    }));
-                                }
-                                // The conversation's bookmarks sit in the tab row,
-                                // past a rule (the Main board), not in a bar of chips.
-                                if let Some(bar) = &chat.bookmarks {
-                                    let bar = bar.clone();
-                                    let draw: std::rc::Rc<dyn Fn() -> gpui::AnyElement> =
-                                        std::rc::Rc::new(move || bar.clone().into_any_element());
-                                    actions.bookmarks = Some(draw);
-                                }
-                                state.conversations.get(&chat.conversation).map(|c| {
-                                    self.header_dropped
-                                        .set(components::header_dropped(state, c, &actions));
-                                    components::conversation_header(
-                                        sess,
-                                        state,
-                                        c,
-                                        cx.theme(),
-                                        &actions,
-                                        cx,
-                                    )
-                                })
-                            })
-                            .children(live_call)
-                            .map(|col| match (files, canvas_view) {
-                                (Some(files), _) => {
-                                    col.child(div().flex_1().min_h_0().child(files))
-                                }
-                                (None, Some(canvas)) => {
-                                    col.child(div().flex_1().min_h_0().child(canvas))
-                                }
-                                (None, None) => col
-                                    .child(
-                                        div().flex_1().min_h_0().child(
-                                            timeline.cached(
-                                                gpui::StyleRefinement::default().size_full(),
-                                            ),
-                                        ),
-                                    )
-                                    .child(components::Toasts::dock(window, cx))
-                                    .children(offline)
-                                    .child(composer),
-                            })
-                            .children(pins)
-                            .into_any_element()
-                    }
-                    // No conversation open yet (the first run, behind the
-                    // tour): the board's "You're all set".
-                    None => {
-                        let (name, channels, direct) = {
-                            let s = r.session.read(cx).state();
-                            let (mut channels, mut direct) = (0, 0);
-                            for c in s.conversations.values() {
-                                match c.kind {
-                                    domain::ConversationKind::Direct
-                                    | domain::ConversationKind::Group => direct += 1,
-                                    _ if c.is_member => channels += 1,
-                                    _ => {}
-                                }
-                            }
-                            (s.name.to_string(), channels, direct)
-                        };
-                        col.child(components::onboarding::welcome_pane(
-                            &name, channels, direct, cx,
-                        ))
-                        .into_any_element()
-                    }
-                }
+                let width = self.pane_width(window, cx);
+                self.pane_body(col, self.tree.focused(), width, offline, window, cx)
             }
             (Phase::Ready, None) => message(&t!(cx, "shell-connecting")),
+        }
+    }
+
+    /// What pane `id` shows, added to `col`; `width` is what it has.
+    fn pane_body(
+        &self,
+        col: gpui::Div,
+        id: PaneId,
+        width: gpui::Pixels,
+        offline: Option<gpui::Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(r) = &self.ready else {
+            return col.into_any_element();
+        };
+        let focused = id == self.tree.focused();
+        let pane = self.panes[&id].read(cx);
+        if let Some(c) = &pane.collection {
+            let view = c.kind.element();
+            return col
+                .child(div().flex_1().min_h_0().child(view))
+                .into_any_element();
+        }
+        match &pane.chat {
+            Some(chat) => {
+                // Taken out of the pane first: the toast dock below
+                // needs the context for itself.
+                let (timeline, composer) = (chat.timeline.clone(), chat.composer.clone());
+                let live_call = chat.live_call.clone();
+                let (files, canvas_view) = (chat.files.clone(), chat.canvas_view.clone());
+                let pins = pane.pins.as_ref().map(|p| {
+                    let top = r
+                        .session
+                        .read(cx)
+                        .state()
+                        .conversations
+                        .get(&chat.conversation)
+                        .map(components::header::total_height)
+                        .unwrap_or(components::header::TOTAL_HEIGHT);
+                    div()
+                        .absolute()
+                        .top(top + themes::metrics::SPACE_2)
+                        .right(px(12.0))
+                        .child(p.popover.clone())
+                });
+                col.relative()
+                    .children({
+                        let sess = r.session.read(cx);
+                        let state = sess.state();
+                        let mut actions = header_actions_for(
+                            &self.header_fns,
+                            &r.session,
+                            &chat.conversation,
+                            cx.entity().downgrade(),
+                            matches!(pane.right, Some(RightPanel::Details(_))),
+                            focused && self.menu_opened_by(MenuButton::Title),
+                            cx,
+                        );
+                        actions.call = focused
+                            .then(|| components::header_call_pill(window, cx))
+                            .flatten();
+                        actions.call_two_marks = actions
+                            .call
+                            .as_ref()
+                            .is_some_and(|p| p.read_untracked(cx).two_marks());
+                        actions.width = Some(width);
+                        actions.in_call = self.call_pill.is_some();
+                        actions.canvas = chat.canvas.is_some();
+                        actions.tab = if chat.files.is_some() {
+                            components::ConversationTab::Files
+                        } else if chat.canvas_view.is_some() {
+                            components::ConversationTab::Canvas
+                        } else {
+                            components::ConversationTab::Messages
+                        };
+                        let tab_root = cx.entity().downgrade();
+                        actions.switch_tab = Some(std::rc::Rc::new(move |tab, window, cx| {
+                            tab_root
+                                .update(cx, |this, cx| this.show_tab(tab, window, cx))
+                                .ok();
+                        }));
+                        if state.caps.pins {
+                            let root = cx.entity().downgrade();
+                            actions.pins = Some(std::rc::Rc::new(move |id, window, cx| {
+                                root.update(cx, |this, cx| {
+                                    this.toggle_pins(id.clone(), window, cx)
+                                })
+                                .ok();
+                            }));
+                        }
+                        // The conversation's bookmarks sit in the tab row,
+                        // past a rule (the Main board), not in a bar of chips.
+                        if let Some(bar) = &chat.bookmarks {
+                            let bar = bar.clone();
+                            let draw: std::rc::Rc<dyn Fn() -> gpui::AnyElement> =
+                                std::rc::Rc::new(move || bar.clone().into_any_element());
+                            actions.bookmarks = Some(draw);
+                        }
+                        state.conversations.get(&chat.conversation).map(|c| {
+                            if focused {
+                                self.header_dropped
+                                    .set(components::header_dropped(state, c, &actions));
+                            }
+                            components::conversation_header(
+                                sess,
+                                state,
+                                c,
+                                cx.theme(),
+                                &actions,
+                                cx,
+                            )
+                        })
+                    })
+                    .children(live_call)
+                    .map(|col| match (files, canvas_view) {
+                        (Some(files), _) => col.child(div().flex_1().min_h_0().child(files)),
+                        (None, Some(canvas)) => col.child(div().flex_1().min_h_0().child(canvas)),
+                        (None, None) => col
+                            .child(div().flex_1().min_h_0().child(
+                                timeline.cached(gpui::StyleRefinement::default().size_full()),
+                            ))
+                            .children(focused.then(|| components::Toasts::dock(window, cx)))
+                            .children(offline)
+                            .child(composer),
+                    })
+                    .children(pins)
+                    .into_any_element()
+            }
+            None if matches!(pane.content, PaneContent::Empty { .. }) => {
+                col.child(self.empty_pane(id, cx)).into_any_element()
+            }
+            // No conversation open yet (the first run, behind the
+            // tour): the board's "You're all set".
+            None => {
+                let (name, channels, direct) = {
+                    let s = r.session.read(cx).state();
+                    let (mut channels, mut direct) = (0, 0);
+                    for c in s.conversations.values() {
+                        match c.kind {
+                            domain::ConversationKind::Direct | domain::ConversationKind::Group => {
+                                direct += 1
+                            }
+                            _ if c.is_member => channels += 1,
+                            _ => {}
+                        }
+                    }
+                    (s.name.to_string(), channels, direct)
+                };
+                col.child(components::onboarding::welcome_pane(
+                    &name, channels, direct, cx,
+                ))
+                .into_any_element()
+            }
         }
     }
 }
@@ -7427,7 +7525,7 @@ impl Render for RootView {
             let width = components::search_context_width(self.pane_width(window, cx));
             panel.update(cx, |p, _| p.set_context_width(width));
         }
-        let side: Option<AnyElement> = if self.aggregate.is_some() {
+        let side: Option<AnyElement> = if self.aggregate.is_some() || self.is_split() {
             None
         } else {
             self.shown(cx).right.as_ref().map(|p| match p {
@@ -7471,13 +7569,15 @@ impl Render for RootView {
             .is_some_and(|p| p.read_untracked(cx).is_open());
         components::Toasts::set_call_panel(window, call_panel, cx);
 
-        // The one leaf of the tree.
+        // One pane is drawn as before the split: the tree's only leaf. A split
+        // window draws its panes, each with its own focus, inside the centre.
         let pane = div()
             .flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .track_focus(&self.shown(cx).focus)
+            .when(!self.is_split(), |d| d.track_focus(&self.shown(cx).focus))
+            .children(self.pane_announcement(cx))
             .child(center)
             .children(panel);
 
@@ -8009,6 +8109,37 @@ impl RootView {
             .collect()
     }
 
+    /// What each split pane shows, in reading order; for tests. A
+    /// conversation is its id, then `screen:<view>` and `thread:<id>/<ts>`
+    /// for what is open with it; a pane with nothing is `empty`.
+    #[doc(hidden)]
+    pub fn split_contents(&self, cx: &App) -> Vec<String> {
+        self.tree
+            .leaves()
+            .map(|id| {
+                let pane = self.panes[&id].read(cx);
+                let mut shown = Vec::new();
+                if let Some(chat) = &pane.chat {
+                    shown.push(chat.conversation.0.to_string());
+                }
+                if let Some(c) = &pane.collection {
+                    shown.push(match c.kind.sidebar_view() {
+                        Some(view) => format!("screen:{view:?}"),
+                        None => "screen".to_string(),
+                    });
+                }
+                if let Some(RightPanel::Thread(t)) = &pane.right {
+                    let root = t.panel.read(cx).root();
+                    shown.push(format!("thread:{}/{}", root.conversation.0, root.ts.0));
+                }
+                if shown.is_empty() {
+                    shown.push("empty".to_string());
+                }
+                shown.join(" ")
+            })
+            .collect()
+    }
+
     /// The focused major pane.
     pub fn focused_pane(&self, window: &Window, cx: &App) -> Option<Pane> {
         for pane in [
@@ -8052,7 +8183,8 @@ impl RootView {
                 if let Some(c) = self.shown(cx).collection.as_ref() {
                     return Some(c.kind.focus_handle(cx));
                 }
-                self.timeline(cx).map(|t| t.focus_handle(cx))
+                let empty = self.is_split().then(|| self.shown(cx).focus.clone());
+                self.timeline(cx).map(|t| t.focus_handle(cx)).or(empty)
             }
             Pane::Composer => {
                 if self.aggregate.is_some() || self.shown(cx).collection.is_some() {
@@ -8064,49 +8196,30 @@ impl RootView {
         }
     }
 
-    fn focus_cycle(&self, cx: &App) -> Vec<Pane> {
-        let mut panes = vec![Pane::Rail];
-        if self.ready.is_some() {
-            panes.push(Pane::Sidebar);
-        }
-        let collection = self.shown(cx).collection.is_some();
-        if self.aggregate.is_some() || collection {
-            panes.push(Pane::Timeline);
-        } else if self.shown(cx).chat.is_some() {
-            panes.push(Pane::Timeline);
-            panes.push(Pane::Composer);
-        }
-        if self.right_panel_focus(cx).is_some() {
-            panes.push(Pane::RightPanel);
-        }
-        panes
-    }
-
     fn cycle_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let cycle = self.focus_cycle(cx);
+        let cycle = self.focus_stops(cx);
         if cycle.is_empty() {
             return;
         }
-        let current = self.focused_pane(window, cx);
-        match current {
-            None => {
-                let target = if forward {
-                    cycle[0]
-                } else {
-                    cycle[cycle.len() - 1]
-                };
-                self.focus_pane(target, window, cx);
-            }
-            Some(p) => {
-                let idx = cycle.iter().position(|c| *c == p).unwrap_or(0);
-                let next = if forward {
-                    (idx + 1) % cycle.len()
-                } else {
-                    (idx + cycle.len().saturating_sub(1)) % cycle.len()
-                };
-                self.focus_pane(cycle[next], window, cx);
-            }
+        let focused = self.tree.focused();
+        let current = self.focused_pane(window, cx).map(|p| {
+            cycle
+                .iter()
+                .position(|(id, c)| *c == p && *id == focused)
+                .unwrap_or(0)
+        });
+        let next = match current {
+            None if forward => 0,
+            None => cycle.len() - 1,
+            Some(i) if forward => (i + 1) % cycle.len(),
+            Some(i) => (i + cycle.len() - 1) % cycle.len(),
+        };
+        let (id, part) = cycle[next];
+        // The rail and the sidebar are the window's: no pane changes for them.
+        if !matches!(part, Pane::Rail | Pane::Sidebar) {
+            self.focus_split(id, window, cx);
         }
+        self.focus_pane(part, window, cx);
     }
 }
 

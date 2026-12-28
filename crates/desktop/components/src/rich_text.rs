@@ -47,6 +47,12 @@ pub struct RichColors {
     pub success: Hsla,
     /// Readable text on a `success` fill (`ParlaTokens::on_success`).
     pub on_success: Hsla,
+    /// Hover colours of the call card's Join, when the theme chose them.
+    pub success_hover: Option<Hsla>,
+    pub link_hover: Option<Hsla>,
+    /// The theme's strengths for a pending row and a disabled control.
+    pub pending: Option<f32>,
+    pub disabled: Option<f32>,
     /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
     pub success_soft: Hsla,
@@ -92,6 +98,10 @@ impl RichColors {
             raised: c.surface_background,
             success: theme.status().success,
             on_success: t.on_success,
+            success_hover: t.custom_success_hover(),
+            link_hover: t.custom_link_hover(),
+            pending: c.opacity.pending,
+            disabled: c.opacity.disabled,
             subtle: t.text_subtle,
             code_keyword: t.code_keyword,
             code_string: t.code_string,
@@ -106,7 +116,7 @@ impl RichColors {
             on_accent: c.text_on_accent,
             danger: theme.status().error,
             on_danger: t.danger_text,
-            selection: crate::text_input::selection_background(c),
+            selection: t.selection_background,
         }
     }
 
@@ -129,6 +139,10 @@ impl RichColors {
             raised: fade(self.raised),
             success: fade(self.success),
             on_success: fade(self.on_success),
+            success_hover: self.success_hover.map(fade),
+            link_hover: self.link_hover.map(fade),
+            pending: self.pending,
+            disabled: self.disabled,
             success_soft: fade(self.success_soft),
             subtle: fade(self.subtle),
             code_keyword: fade(self.code_keyword),
@@ -1226,7 +1240,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                     .font_weight(themes::metrics::font_weight_medium())
                     // The board draws a control that cannot be pressed here at
                     // .55: it opens in the provider.
-                    .opacity(0.55)
+                    .opacity(c.disabled.unwrap_or(0.55))
                     .tooltip(crate::reactions::tooltip_shared(hint.clone()))
                     .child(SharedString::from(ctl.label.clone()));
                 row = row.child(match kind {
@@ -1272,7 +1286,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Walk) -> AnyElement {
                         .into_any_element()
                 }
                 None => link
-                    .opacity(0.5)
+                    .opacity(c.disabled.unwrap_or(0.5))
                     .child(open_label.clone())
                     .into_any_element(),
             })

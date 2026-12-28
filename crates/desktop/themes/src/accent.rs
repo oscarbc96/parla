@@ -67,7 +67,7 @@ fn legible(fill: Hsla, want: f32, default: f32, text: Hsla, grounds: &[Hsla]) ->
 }
 
 /// `top` over an opaque `under`.
-fn over(top: Hsla, under: Hsla) -> Hsla {
+pub fn over(top: Hsla, under: Hsla) -> Hsla {
     let (t, u) = (hsla_to_rgba(top), hsla_to_rgba(under));
     let mix = |a: f32, b: f32| a * t.a + b * (1.0 - t.a);
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;

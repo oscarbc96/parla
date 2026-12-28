@@ -433,7 +433,11 @@ fn text_button_hover(
 /// element opacity: GPUI Fast multiplies opacity into each paint.
 fn live_call_join_fill(theme: &Theme) -> (gpui::Hsla, gpui::Hsla) {
     let success = theme.status().success;
-    let hover = themes::color::faded(success, theme.colors().surface_background, 0.9);
+    let hover = themes::color::faded(
+        parla_tokens(theme).success_hover,
+        theme.colors().surface_background,
+        1.0,
+    );
     (success, hover)
 }
 

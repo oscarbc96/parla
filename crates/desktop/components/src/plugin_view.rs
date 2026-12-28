@@ -2332,7 +2332,7 @@ impl Renderer<'_> {
                         .text_color(if enabled {
                             self.colors.text_muted
                         } else {
-                            controls::dimmed(self.colors.text_muted)
+                            controls::dimmed(self.colors.text_muted, self.colors.opacity)
                         })
                         .when(active, |d| d.hover(move |d| d.bg(hover))),
                     self.colors.text_muted,
@@ -2454,7 +2454,7 @@ impl Renderer<'_> {
                 controls::field_frame(
                     false,
                     &self.colors,
-                    controls::dimmed(self.tokens.border_control),
+                    controls::dimmed(self.tokens.border_control, self.colors.opacity),
                 )
                 .id(("pv-picker", ix))
                 .role(Role::ComboBox)

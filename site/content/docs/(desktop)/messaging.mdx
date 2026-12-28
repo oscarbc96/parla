@@ -656,6 +656,26 @@ message among the ones around it. **Jump to message** opens it, the link button
 copies the message's link when the service has one, and the **x** hides the pane
 until you choose another result.
 
+## Split view
+
+Press `cmd-d` to split the window to the right, or `cmd-shift-d` to split it
+downwards (`ctrl-alt-d` and `ctrl-alt-shift-d` on Linux and Windows). The new
+pane is empty and opens the quick switcher: pick a conversation, a thread or a
+screen to fill it. Press Escape to leave it empty; it lists recent
+conversations to click.
+
+Up to four panes fit in a window, and a split is refused when the panes would
+be too small. Move between them with `cmd-alt` and an arrow key (`ctrl-alt` on
+Linux and Windows), with a click, or with F6. `cmd-w` (`ctrl-w`) closes the
+focused pane; with one pane left it closes the window. Only the focused pane
+marks messages as read, and a conversation you marked as unread stays unread
+while you move between panes, until you open it again. Changing workspace goes
+back to one pane.
+
+A conversation is in one pane at a time: opening one that is already on screen
+moves the focus to its pane. When a conversation in another pane is archived or
+deleted, or you leave it, that pane becomes empty.
+
 ## Send later, scheduled messages and reminders
 
 Choose **Send later** under the composer, or press `cmd-shift-enter`, to send

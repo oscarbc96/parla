@@ -3,15 +3,38 @@
 //! clicks from outside (notifications, the tray) go to the window that shows
 //! the workspace.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::support::*;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle};
+use domain::notify::Notification;
+use domain::test_support::{cid, conv, msg};
+use domain::{ConversationId, ConversationMeta, ProviderEvent};
+use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowHandle};
+use parla::notifications::{Notifications, Notifier};
 use parla::root_view::RootView;
 use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::{ConfigPaths, WorkspaceKey};
 
 const TEN_MIN: &str = r#"{ "performance": { "lean_after_minutes": 10 } }"#;
+
+#[derive(Clone, Default)]
+struct Shown(Rc<RefCell<Vec<Notification>>>);
+
+impl Notifier for Shown {
+    fn show(&self, n: &Notification, _: &mut App) {
+        self.0.borrow_mut().push(n.clone());
+    }
+    fn dismiss_conversation(&self, _: &WorkspaceKey, _: &ConversationId, _: &mut App) {}
+    fn set_badge(&self, _: Option<u32>, _: &mut App) {}
+}
+
+impl Shown {
+    fn count(&self) -> usize {
+        self.0.borrow().len()
+    }
+}
 
 fn init(cx: &mut TestAppContext, dir: &tempfile::TempDir, w: &Entity<Workspaces>) {
     let config = dir.path().join("config");
@@ -195,6 +218,77 @@ async fn a_closed_window_stops_keeping_its_workspace_awake(cx: &mut TestAppConte
     cx.executor().advance_clock(Duration::from_secs(10 * 60));
     settle(cx);
     wait_lean(cx, &w, "w2", true);
+}
+
+#[gpui::test]
+async fn closing_a_split_window_releases_its_panes(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let p = e.providers[1].clone();
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(conv("C2", "random"));
+    let dir = tempfile::tempdir().unwrap();
+    let w = workspaces(cx, &e);
+    init(cx, &dir, &w);
+    let shown = Shown::default();
+    cx.update(|cx| Notifications::new(Rc::new(shown.clone())).install(cx));
+    let one = main_window(cx, &e, None);
+    let two = main_window(cx, &e, Some(key("w2")));
+    let session = two
+        .update(cx, |v, _, _| v.session().cloned())
+        .unwrap()
+        .expect("a session is shown");
+    session.update(cx, |s, cx| s.open(cid("D1"), cx));
+    settle(cx);
+    {
+        let vcx = &mut VisualTestContext::from_window(two.into(), cx);
+        // The pane keys go to the active window.
+        vcx.update(|window, _| window.activate_window());
+        vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-d"
+        } else {
+            "ctrl-alt-d"
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+    }
+    assert!(session.read_with(cx, |s, _| s.state().is_in_pane(&cid("D1"))));
+    drop(session);
+
+    two.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    settle(cx);
+    // Another window comes forward, as on a desktop. The test platform holds
+    // the removed window, and so its root, while it is still the active one.
+    one.update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    settle(cx);
+    w.read_with(cx, |w, _| assert_eq!(w.main_windows(), 1));
+    let session = w
+        .read_with(cx, |w, _| w.session(&key("w2")))
+        .expect("the session survives its window");
+    assert_eq!(
+        session.read_with(cx, |s, _| s.state().in_panes().count()),
+        0
+    );
+
+    w.update(cx, |w, cx| {
+        w.activate_in(Some(one.window_id()), &key("w2"), cx)
+    });
+    settle(cx);
+    p.push_event(ProviderEvent::MessagePosted(msg("D1", "2.000000", "hello")));
+    settle(cx);
+    assert_eq!(shown.count(), 0, "the conversation on screen stays read");
+
+    let mut meta = ConversationMeta::new(cid("D1"));
+    meta.is_archived = Some(true);
+    p.push_event(ProviderEvent::ConversationMetaChanged(meta));
+    settle(cx);
+    assert_eq!(
+        session.read_with(cx, |s, _| s.selected().cloned()),
+        Some(cid("C2")),
+        "archiving the conversation on screen opens the next one"
+    );
 }
 
 #[gpui::test]

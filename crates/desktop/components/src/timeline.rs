@@ -662,6 +662,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     focus: FocusHandle,
     /// Last `(conversation, at_bottom, window_active)` sent to the source.
     reported: Option<(ConversationId, bool, bool)>,
+    /// In a split pane without the focus ([`Self::set_pane_focused`]).
+    pane_unfocused: bool,
     window_active: bool,
     activation: Option<gpui::Subscription>,
     /// Where the open menu was right-clicked, in window coordinates. `None`
@@ -887,6 +889,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             status_scans: 0,
             focus: cx.focus_handle(),
             reported: None,
+            pane_unfocused: false,
             window_active: true,
             activation: None,
             menu: None,
@@ -930,9 +933,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         });
     }
 
+    /// Whether the timeline's split pane has the focus. Only the focused one
+    /// reports what is being read; one that loses it says so once, as when the
+    /// window goes to the back, so nothing new there is read by itself.
+    pub fn set_pane_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        self.pane_unfocused = !focused;
+        let reported = self.reported.take();
+        if focused {
+            self.report_focus(cx);
+        } else if let Some((conversation, at_bottom, _)) = reported {
+            self.session
+                .update(cx, |s, cx| s.focus(conversation, at_bottom, false, cx));
+        }
+    }
+
     /// Tells the source about a change of conversation, scroll position
     /// (bottom or not) or window activation; unchanged state is not repeated.
     fn report_focus(&mut self, cx: &mut Context<Self>) {
+        if self.pane_unfocused {
+            return;
+        }
         let now = (
             self.conversation.clone(),
             self.list.is_following_tail(),
@@ -3148,7 +3168,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
         let queued = session.offline();
-        let strength = crate::message_row::row_opacity(&m.state, queued);
+        let strength =
+            crate::message_row::row_strength(&m.state, queued, theme.colors().opacity.pending);
         // A notice reads quieter than a person's message.
         let system_line = crate::message_row::headerless(m);
         let mut base_colors = RichColors::from_theme(&theme);

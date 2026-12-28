@@ -69,13 +69,25 @@ pub(crate) fn counts_as_mention(
 
 impl WorkspaceState {
     /// The new-messages marker the main view took when it arrived at `c`, or a
-    /// pop-out's when the main view shows another one: `Some(None)` when `c`
-    /// had nothing unread, `None` when neither holds it.
+    /// pop-out's or a split pane's when the main view shows another one:
+    /// `Some(None)` when `c` had nothing unread, `None` when none holds it.
     pub fn opened_marker(&self, c: &ConversationId) -> Option<Option<MessageTs>> {
         match &self.main_marker {
             Some((held, marker)) if held == c => Some(marker.clone()),
-            _ => self.popout_marker(c),
+            _ => self
+                .popout_marker(c)
+                .or_else(|| self.pane_markers.get(c).cloned()),
         }
+    }
+
+    /// Whether a split pane without the focus shows `c`.
+    pub fn is_in_pane(&self, c: &ConversationId) -> bool {
+        self.pane_markers.contains_key(c)
+    }
+
+    /// What the split panes without the focus show.
+    pub fn in_panes(&self) -> impl Iterator<Item = &ConversationId> {
+        self.pane_markers.keys()
     }
 
     /// The new-messages marker of the pop-out showing `c`, `None` without one.
@@ -128,13 +140,18 @@ pub(crate) struct HeldPost {
 }
 
 /// The posts from before the first bootstrap that wait for the provider's
-/// mutes, levels and do-not-disturb. Empty from their answers on, also when
-/// they fail; bounded like `conversation_pending`, where the posts come from.
+/// mutes, levels, keywords, user groups and do-not-disturb. Empty from their
+/// answers on, also when they fail; bounded like `conversation_pending`, where
+/// the posts come from.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HeldNews {
     posts: Vec<HeldPost>,
     /// The notification preferences have not answered.
     prefs: bool,
+    /// The provider's keyword snapshot has not arrived.
+    keywords: bool,
+    /// The provider's user groups have not answered.
+    groups: bool,
     /// The do-not-disturb state has not answered.
     dnd: bool,
     /// The preferences could not be read: any conversation may be muted.
@@ -446,7 +463,11 @@ fn is_news(state: &WorkspaceState, p: &HeldPost, unknown: bool) -> bool {
 /// Notifies the held posts, oldest first, once nothing they are judged by is
 /// still loading.
 fn notify_held(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    if state.held_news.prefs || state.held_news.dnd {
+    if state.held_news.prefs
+        || state.held_news.keywords
+        || state.held_news.groups
+        || state.held_news.dnd
+    {
         return;
     }
     let mut held = std::mem::take(&mut state.held_news);
@@ -460,8 +481,9 @@ fn notify_held(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     );
 }
 
-/// The first bootstrap answered: its held posts wait for the mutes, levels and
-/// do-not-disturb it asks for next, when the provider keeps them.
+/// The first bootstrap answered: its held posts wait for the mutes, levels,
+/// keywords, user groups and do-not-disturb it asks for next, when the provider
+/// keeps them.
 pub(crate) fn judge_early_posts(
     state: &mut WorkspaceState,
     posts: Vec<HeldPost>,
@@ -473,6 +495,8 @@ pub(crate) fn judge_early_posts(
     state.held_news = HeldNews {
         posts,
         prefs: state.caps.notify_prefs,
+        keywords: state.caps.notify_prefs && state.caps.notify_keywords,
+        groups: state.caps.user_groups,
         dnd: state.caps.dnd,
         unknown: false,
     };
@@ -481,7 +505,8 @@ pub(crate) fn judge_early_posts(
 
 /// An answer the held posts may wait for, already applied. A failed one is not
 /// waited for either: without the preferences only a direct mention is news,
-/// without do-not-disturb the posts are judged as live ones are.
+/// without do-not-disturb the posts are judged as live ones are. A preference
+/// failure also settles the keyword snapshot it would have supplied.
 pub(crate) fn held_answer(
     state: &mut WorkspaceState,
     r: &Result<Loaded, (Load, ProviderError)>,
@@ -499,11 +524,32 @@ pub(crate) fn held_answer(
         }
         Err((Load::NotifyPrefs, _)) if held.prefs => {
             held.prefs = false;
+            held.keywords = false;
             held.unknown = true;
         }
         Ok(Loaded::Dnd(_)) | Err((Load::Dnd, _)) => held.dnd = false,
         _ => return,
     }
+    notify_held(state, fx);
+}
+
+/// The provider's keyword snapshot arrived, after the preferences if their
+/// events crossed. An identical or empty snapshot is still an answer.
+pub(crate) fn held_keywords(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.held_news.posts.is_empty() || !state.held_news.keywords {
+        return;
+    }
+    state.held_news.keywords = false;
+    notify_held(state, fx);
+}
+
+/// The provider's user groups answered or failed, already applied when they
+/// arrived. A failure judges with the cached groups, if any.
+pub(crate) fn held_groups(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    if state.held_news.posts.is_empty() || !state.held_news.groups {
+        return;
+    }
+    state.held_news.groups = false;
     notify_held(state, fx);
 }
 
@@ -724,10 +770,18 @@ pub(crate) fn focus(
     window_active: bool,
     fx: &mut Vec<Effect>,
 ) {
-    // Moving focus elsewhere lifts the "mark unread" hold on other conversations.
-    state
-        .unread_hold
-        .retain(|c| conversation.as_ref() == Some(c));
+    // Moving focus elsewhere lifts the "mark unread" hold on other
+    // conversations, but not while a split pane still shows them. That includes
+    // the pane just entered: the one that was left may report after the move.
+    let panes = &state.pane_markers;
+    let entered = state
+        .main_marker
+        .as_ref()
+        .filter(|_| !panes.is_empty())
+        .map(|(c, _)| c);
+    state.unread_hold.retain(|c| {
+        conversation.as_ref() == Some(c) || entered == Some(c) || panes.contains_key(c)
+    });
     match conversation {
         Some(c) => {
             state.focus = Some(Focus {
@@ -944,6 +998,41 @@ pub(crate) fn capture_popout_marker(state: &mut WorkspaceState, c: &Conversation
     }
 }
 
+/// The panes without the focus show `beside`: each keeps the marker it had,
+/// or starts from the one its conversation had elsewhere. Returns the marker of
+/// `entered`, whose pane has the focus now.
+pub(crate) fn hold_pane_markers(
+    state: &mut WorkspaceState,
+    beside: Vec<ConversationId>,
+    entered: Option<&ConversationId>,
+) -> Option<MessageTs> {
+    let mut before = std::mem::take(&mut state.pane_markers);
+    let left = entered.and_then(|c| before.remove(c)).flatten();
+    state.pane_markers = beside
+        .into_iter()
+        .map(|c| {
+            let marker = before
+                .remove(&c)
+                .or_else(|| state.opened_marker(&c))
+                .unwrap_or_else(|| read_to(state, &c));
+            (c, marker)
+        })
+        .collect();
+    left
+}
+
+/// The focus went into the pane showing `c`: what is unread there gets a fresh
+/// marker, otherwise the one its pane had (`left`) stays.
+pub(crate) fn capture_entered_marker(
+    state: &mut WorkspaceState,
+    c: &ConversationId,
+    left: Option<MessageTs>,
+) {
+    if state.main_marker.as_ref().is_none_or(|(held, _)| held != c) {
+        state.main_marker = Some((c.clone(), read_to(state, c).or(left)));
+    }
+}
+
 pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
     let c = id.conversation.clone();
     // The "New" divider moves to the marked message: the row before it.
@@ -958,6 +1047,9 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             .map(|m| m.id.ts.clone())
             .or_else(|| Some(id.ts.just_before()));
         if let Some((_, m)) = state.main_marker.as_mut().filter(|(held, _)| *held == c) {
+            m.clone_from(&before);
+        }
+        if let Some(m) = state.pane_markers.get_mut(&c) {
             m.clone_from(&before);
         }
         if let Some(m) = state.popout_markers.get_mut(&c) {

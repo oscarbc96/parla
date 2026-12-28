@@ -8,7 +8,7 @@ use domain::test_support::{cid, conv, mid, msg, ts, uid};
 use domain::{
     Bootstrap, Broadcast, Conversation, ConversationCounts, ConversationId, ConversationKind,
     ConversationMeta, ConversationPrefs, DndStatus, Effect, Input, Load, Loaded, Mention, Message,
-    ProviderError, ProviderEvent, WorkspaceState, reduce,
+    ProviderError, ProviderEvent, UserGroup, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -80,6 +80,23 @@ fn mention(c: &str, at: &str) -> Message {
     let mut m = msg(c, at, "yo");
     m.mentions = Arc::from([Mention::User(uid("me"))]);
     m
+}
+
+fn group_mention(c: &str, at: &str) -> Message {
+    let mut m = msg(c, at, "team");
+    m.mentions = Arc::from([Mention::Group("g1".into())]);
+    m
+}
+
+fn my_group() -> UserGroup {
+    UserGroup {
+        id: "g1".into(),
+        handle: "team".into(),
+        name: "Team".into(),
+        member_count: 1,
+        is_member: true,
+        description: "".into(),
+    }
 }
 
 /// The held messages the effects ask the shell to notify about. The
@@ -196,6 +213,23 @@ fn a_post_read_elsewhere_does_not_notify() {
 fn a_chat_reopened_by_a_post_stays_open_after_an_older_bootstrap() {
     let mut s = painted(vec![dm(false)]);
     post(&mut s, msg("d1", "9.000000", "hi"));
+    boot(&mut s, vec![dm(false)]);
+    assert!(s.conversations[&cid("d1")].is_open);
+}
+
+#[test]
+fn a_post_before_a_closed_cached_row_stays_open_after_an_older_bootstrap() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    post(&mut s, msg("d1", "9.000000", "hi"));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![dm(false)],
+            members: vec![],
+            conversation: None,
+            messages: vec![],
+        },
+    );
     boot(&mut s, vec![dm(false)]);
     assert!(s.conversations[&cid("d1")].is_open);
 }
@@ -359,6 +393,56 @@ fn a_preferences_event_also_settles_the_held_posts() {
     let fx = event(&mut s, ProviderEvent::NotifyPrefsChanged(HashMap::new()));
     assert_eq!(notified(&fx), ["9.000000"]);
     assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+}
+
+#[test]
+fn a_provider_keyword_that_arrives_after_the_preferences_notifies_once() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    s.caps.notify_keywords = true;
+    post(&mut s, msg("c1", "9.000000", "deploy"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+    let keywords = || ProviderEvent::NotifyKeywordsChanged(vec!["deploy".into()]);
+    assert_eq!(notified(&event(&mut s, keywords())), ["9.000000"]);
+    assert!(notified(&event(&mut s, keywords())).is_empty());
+}
+
+#[test]
+fn a_failed_keyword_read_does_not_hold_a_direct_mention() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    s.caps.notify_keywords = true;
+    post(&mut s, mention("c1", "9.000000"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    assert_eq!(notified(&failed(&mut s, Load::NotifyPrefs)), ["9.000000"]);
+    assert!(notified(&event(&mut s, ProviderEvent::NotifyKeywordsChanged(vec![]))).is_empty());
+}
+
+#[test]
+fn a_user_group_that_arrives_after_the_preferences_notifies_once() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    s.caps.user_groups = true;
+    post(&mut s, group_mention("c1", "9.000000"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+    let fx = reduce(&mut s, Input::UserGroupsLoaded(vec![my_group()]));
+    assert_eq!(notified(&fx), ["9.000000"]);
+    let fx = reduce(&mut s, Input::UserGroupsLoaded(vec![my_group()]));
+    assert!(notified(&fx).is_empty());
+}
+
+#[test]
+fn a_failed_group_read_does_not_hold_a_post_for_ever() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    s.caps.user_groups = true;
+    post(&mut s, group_mention("c1", "9.000000"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+    assert_eq!(
+        notified(&reduce(&mut s, Input::UserGroupsFailed)),
+        ["9.000000"]
+    );
+    let fx = reduce(&mut s, Input::UserGroupsLoaded(vec![my_group()]));
+    assert!(notified(&fx).is_empty());
 }
 
 #[test]

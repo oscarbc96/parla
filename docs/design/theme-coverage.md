@@ -2,14 +2,16 @@
 
 A theme file sets **colours**, the font style and weight of syntax classes (the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
-`parla` and `syntax`), **typography** ([Typography keys](#typography-keys)),
+`parla` and `syntax`), the **strengths of faded states** (`style.opacity`:
+`disabled`, `pending`, `done`, `receded`, `inactive`, `elsewhere`,
+`typing-rest`), **typography** ([Typography keys](#typography-keys)),
 **corner radii** ([Radius keys](#radius-keys)), **shadows and rings**
 ([Shadow and ring keys](#shadow-and-ring-keys)) and **motion**
 ([Motion keys](#motion-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
 (`accents.*`) and the avatar fill (`parla.avatar_saturation`,
-`parla.avatar_lightness`). Sizes of spacing and chrome
-and opacities are fixed when the app is compiled.
+`parla.avatar_lightness`). Sizes of spacing and chrome are fixed when the app
+is compiled.
 
 This page lists the values the check below counts, and under
 [Seen by hand](#seen-by-hand) the ones a manual sweep found past it, with the
@@ -177,14 +179,14 @@ is dropped, and a saved copy keeps the keys the theme set.
 | Group | Gaps | Counted as |
 | --- | --- | --- |
 | [Colours](#colours) | 6 | `colour` |
-| [Opacities and derived colours](#opacities-and-derived-colours) | 40 | `alpha` |
+| [Opacities and derived colours](#opacities-and-derived-colours) | 0 | `alpha` |
 | [Shadows and rings](#shadows-and-rings) | 0 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 121 | `helper` |
 | [Metrics constants](#metrics-constants) | 20 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
 | Animations with a length or easing that does not come from the theme | 0 | `motion` |
-| **Total** | **211** | |
+| **Total** | **171** | |
 
 By surface:
 
@@ -193,10 +195,10 @@ By surface:
 | Plugin views | Colours follow the theme: a plugin names a tone (accent, success, warning, danger, info, muted), never a colour. Sizes and weights are the shared ones below. |
 | Web views | A child web view shows its own page. The browser app's loader and the guest call page have their own styles: [Web pages](#web-pages). |
 | Icons | Every icon in `assets/icons/ui` uses `currentColor`. Brand marks, the app icon and the menu bar glyph are fixed: [Icons](#icons). |
-| Scrollbars | Colour follows `text`, at a fixed strength; no key of its own: [Seen by hand](#seen-by-hand). |
+| Scrollbars | A pill thumb; thumb, hovered thumb and track have keys (`parla.scrollbar_*`). Width and inset are fixed: [Seen by hand](#seen-by-hand). |
 | Focus rings | Colour is `border.focused`; width and offset are `ring.width` and `ring.offset`: [Shadow and ring keys](#shadow-and-ring-keys). |
-| Selection | List rows use `element.selected`. Selected text, in a field or a message, is the accent at a fixed 30%: `components/text_input/element.rs:27`. |
-| Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
+| Selection | List rows use `element.selected`, selected text `parla.selection_background`. |
+| Call UI | Colours, hovers and the rings of an incoming call follow the theme; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | Colours of an imported theme file only: [Mobile](#mobile). |
 
 Paths are shortened: `components/` is `crates/desktop/components/src/`,
@@ -213,52 +215,9 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 
 ## Opacities and derived colours
 
-| Where | Value | What it controls | Proposed token |
-| --- | --- | --- | --- |
-| `app/media_viewer.rs:115` | `0.6` | thumbnails of the strip that are not shown | `opacity.receded` |
-| `app_core/titlebar.rs:184` | `0.08` | ground of the title bar buttons | `parla.titlebar_control_background` |
-| `app_core/titlebar.rs:201` | `0.45` | disabled title bar button | `opacity.disabled` |
-| `components/aggregate_views/later.rs:281` | `0.6` | a saved item marked done | `opacity.done` |
-| `components/call_bar.rs:522` | `0.24` | hover of the soft red controls: Leave, and the call pill's | `parla.danger_soft_hover` |
-| `components/call_bar.rs:509` | `0.16` | ground of the call bar's mark and of the call pill | `parla.call_mark_background` |
-| `components/call_bar.rs:528` | `0.9` | hover of the solid Leave button, the call pill's too | `parla.danger_hover` |
-| `components/call_mini.rs:182` | `0.24` | hover of the soft Leave button, mini window | `parla.danger_soft_hover` |
-| `components/call_mini.rs:340` | `0.9` | hover of the solid Leave button, mini window | `parla.danger_hover` |
-| `components/catch_up.rs:264` | `0.5` | Regenerate while busy | `opacity.disabled` |
-| `components/catch_up_all.rs:309` | `0.5` | Regenerate while busy, all channels | `opacity.disabled` |
-| `components/clip.rs:1981` | `0.4` | glow of the recorder's level thumb | `parla.clip_thumb_glow` |
-| `components/composer.rs:7753` | `0.22` | divider inside the Send button | `parla.on_accent_divider` |
-| `components/controls.rs:119` | `0.5` | fill and border of every disabled control | `opacity.disabled` |
-| `components/files_tab.rs:613` | `0.5` | text of a deleted file's row | `opacity.disabled` |
-| `components/files_tab.rs:626` | `0.5` | thumbnail of a deleted file | `opacity.disabled` |
-| `components/header.rs:842` | `0.9` | hover of the Join button in the header | `parla.success_hover` |
-| `components/live_call_bar.rs:326` | `0.9` | hover of Join on the live call bar | `parla.success_hover` |
-| `components/profile_panel.rs:834` | `0.5` | blocked item of the picture menu | `opacity.disabled` |
-| `components/rail.rs:295` | `0.45` | workspace shown by another main window | `opacity.elsewhere` |
-| `components/rail.rs:326` | `0.7` | workspace that is not loaded | `opacity.inactive` |
-| `components/rich_text.rs:1198` | `0.55` | message button that cannot be pressed here | `opacity.disabled` |
-| `components/rich_text.rs:1241` | `0.5` | card link without a target | `opacity.disabled` |
-| `components/ring_banner.rs:131` | `0.9` | hover of Decline | `parla.danger_hover` |
-| `components/ring_banner.rs:154` | `0.9` | hover of Accept | `parla.success_hover` |
-| `components/saved_view.rs:819` | `0.6` | a saved item marked done | `opacity.done` |
-| `components/search_panel.rs:1953` | `0.65` | messages around the hit in the preview | `opacity.receded` |
-| `components/settings_controls.rs:1754` | `0.4` | unavailable settings control | `opacity.disabled` |
-| `components/sidebar.rs:2102` | `0.75` | notification level tag of a row | `opacity.receded` |
-| `components/status_dialog.rs:746` | `0.5` | pause option that needs an expiry | `opacity.disabled` |
-| `components/text_input/element.rs:27` | `0.3` | **text selection** in every field, the composer and message text | `parla.selection_background` |
-| `components/typing_dots.rs:19` | `0.3` | typing dot at rest | `opacity.typing-rest` |
-| `components/workspace_picker.rs:334` | `0.62` | workspace already added | `opacity.inactive` |
-| `settings_window/ai_page.rs:775` | `0.5` | Refresh while AI is off | `opacity.disabled` |
-| `settings_window/ai_page.rs:1001` | `0.6` | connection card while AI is off | `opacity.disabled` |
-| `settings_window/ai_page.rs:1012` | `0.6` | semantic search card while AI is off | `opacity.disabled` |
-| `settings_window/ai_page.rs:1146` | `0.5` | semantic search switch while AI is off | `opacity.disabled` |
-| `settings_window/gif_page.rs:801` | `0.5` | switch of a plugin that is not installed | `opacity.disabled` |
-| `settings_window/gif_page.rs:2188` | `0.5` | switch of the GitHub plugin when not installed | `opacity.disabled` |
-| `settings_window/lib.rs:1696` | `0.5` | marker square on the General page | `parla.marker` |
-
-`opacity.dimmed` (0.5) is in `parla.tokens.json` already and no Rust constant
-reads it, so disabled controls use 0.4, 0.45, 0.5, 0.55 and 0.6.
-`opacity.disabled` above should be that token.
+None left. Each `style.opacity` key replaces the strength of every place it covers; unset,
+each keeps its own (`disabled` is 0.4 to 0.6 across controls). `opacity.dimmed`
+(0.5) in `parla.tokens.json` is still read by no Rust constant.
 
 ## Shadows and rings
 
@@ -328,10 +287,6 @@ nothing else is fixed.
 
 | Where | Value | What it controls | Proposed token |
 | --- | --- | --- | --- |
-| `components/message_row.rs:565` | 0.5 | a message that is still being sent | `opacity.pending` |
-| `components/call_card.rs:358` | 0.9 | hover of Join on the call card: fill and label of the solid button, border and label of the outline one | `parla.success_hover`, `parla.link_hover` |
-| `components/ring_banner.rs:56`, `:57` | 0.55, 0.22 | inner and outer presence ring around the caller | `parla.call_ring_inner`, `parla.call_ring_outer` |
-| `components/typing_dots.rs:81`, `:83` | 1.0, 0.6, 0.3 | the three typing dots when still (reduced motion) and in the first frame | `opacity.typing-rest` for the last; the middle one is derived from it |
 | `components/settings_controls.rs:1555` | 0.55 | sidebar bars of the theme card preview | none: see below |
 | `components/audit_log.rs:446` to `:449`, `:452`, `:453` | 150, 110, 130, 110, 80 and 60 px | column widths of the audit log | `layout.audit-column-*` |
 | `components/rich_text.rs:923` | 16 px a level | indent of a list in a message | `space.6` |
@@ -341,21 +296,15 @@ nothing else is fixed.
 | `components/load_state.rs:64` to `:66`, `components/plugin_view.rs:2860` to `:2862`, `components/settings_controls.rs` | 22% to 90% | lengths of placeholder and preview bars | none: they stand for text of any length |
 | `components/plugin_panel.rs:643`, `components/settings_controls.rs:1300`, `components/share_picker.rs:615`, `components/shortcuts_sheet.rs:271` | 2/5, 2/5, 1/2, 1/5 | share of the row an item may take | none: a proportion of the layout |
 | `components/people_directory.rs:664`, `components/text_input/mod.rs:195`, `components/timeline.rs:3380` | 4.5 rows, 10 rows, a third of `layout.popover-md` | most height of the groups list and of a growing field, most width of a plugin's tag | none: follows the token it multiplies |
-| `gpui-base` 1.0.0, `src/scrollbar.rs:1119` onwards | 0.35, 0.55 hovered or dragged, of the text colour | scrollbar thumb | `parla.scrollbar_thumb`, `parla.scrollbar_thumb_hover` |
-| the same | transparent | scrollbar track | `parla.scrollbar_track` |
-| `gpui-base` 1.0.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, square, 48 px at least | scrollbar thumb shape | `scrollbar.width`, `.active-width`, `.inset`, `radius.scrollbar`, `scrollbar.min-length` |
+| `gpui-base` 1.0.0, `src/scrollbar.rs:22` to `:31` | 6 px, 8 px active, 4 px inset, 48 px at least | scrollbar width, inset and shortest thumb | `scrollbar.width`, `.active-width`, `.inset`, `scrollbar.min-length` |
 | `app_core/titlebar.rs:20`, `:22` | platform values | room for the macOS window buttons | none: set by the system |
 
 The theme card preview is a small drawing of a theme. Its colours are already
 those of the theme it shows; the strength only makes bars read as sidebar
 text, so a key would change the drawing and nothing in the app.
 
-`themes/parla_tokens.rs:173` onwards derives a colour at a fixed strength when a
-theme leaves its key out. Those are defaults: the theme can set each key.
-
-`base_theme.rs` gives the Base widgets every palette colour, but no
-`ScrollbarTheme`, which is where the scrollbar keys would go
-(`components/text_input/mod.rs:1537` draws it).
+`themes/parla_tokens.rs` derives a colour at a fixed strength when a theme
+leaves its key out. Those are defaults: the theme can set each key.
 
 ## Icons
 
@@ -479,6 +428,7 @@ numbers are not kept up to date.
 | 287 | `LAYOUT_GROUP_HEADER` | 44 px | Token `layout.group-header`. |
 | 290 | `LAYOUT_SELECTION_RING` | 3 px | Token `layout.selection-ring`. |
 | 293 | `LAYOUT_TIMELINE_MIN` | 320 px | Token `layout.timeline-min`. |
+| 448 | `LAYOUT_SPLIT_MIN_HEIGHT` | 240 px | Token `layout.split-min-height`. |
 | 296 | `LAYOUT_CONTEXT_PANE_MIN` | 280 px | Token `layout.context-pane-min`. |
 | 299 | `LAYOUT_PANE_DEFAULT` | 220 px | Token `layout.pane-default`. |
 | 302 | `LAYOUT_PANE_MAIN_MIN` | 280 px | Token `layout.pane-main-min`. |

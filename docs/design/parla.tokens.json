@@ -162,6 +162,7 @@
     "group-header": { "$value": "44px", "$description": "Height of a conversation group header in Activity (board `.grp-h`)." },
     "selection-ring": { "$value": "3px", "$description": "Width of the soft ring around a selected search result and of the bar marking the hit in context." },
     "timeline-min": { "$value": "320px", "$description": "Narrowest the timeline gets for a second right-column pane (search in context)." },
+    "split-min-height": { "$value": "240px", "$description": "Shortest a split pane gets: a split that would go under it is refused." },
     "context-pane-min": { "$value": "280px", "$description": "Narrowest search in-context pane; below it the pane hides." },
     "pane-default": { "$value": "220px", "$description": "Width a resizable side pane of a plugin split starts at and returns to." },
     "pane-main-min": { "$value": "280px", "$description": "Narrowest the main pane of a plugin split gets before the side pane wraps under it." },

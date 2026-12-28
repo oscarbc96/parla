@@ -25,9 +25,8 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 use crate::badge::initials_shared;
 use crate::call_bar::{
     CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson, DeviceMenuView,
-    DevicePanel, DeviceRow, MuteControl, VideoButton, VideoControl, call_bar_layout,
-    call_mark_ground, danger_hover, danger_soft_hover, device_row, device_row_height, muted_ground,
-    speaking_ring, split_button, until_next_second,
+    DevicePanel, DeviceRow, MuteControl, VideoButton, VideoControl, call_bar_layout, device_row,
+    device_row_height, muted_ground, speaking_ring, split_button, until_next_second,
 };
 use crate::call_card::live_pill;
 use crate::controls::{floating, focus_style, on_activate};
@@ -227,10 +226,9 @@ fn control_grounds(
     alert: bool,
     colors: &themes::ThemeColors,
     tokens: &themes::ParlaTokens,
-    error: gpui::Hsla,
 ) -> (gpui::Hsla, gpui::Hsla) {
     if alert {
-        (muted_ground(tokens), danger_soft_hover(error))
+        (muted_ground(tokens), tokens.danger_soft_hover)
     } else if on == Some(true) {
         (colors.element_selected, colors.element_selected)
     } else {
@@ -786,7 +784,7 @@ impl CallPill {
                        alert: bool,
                        event: CallBarEvent,
                        closes: bool| {
-            let (bg, over) = control_grounds(on, alert, &colors, &tokens, error);
+            let (bg, over) = control_grounds(on, alert, &colors, &tokens);
             let fg = if alert { error } else { colors.text };
             on_activate(
                 div()
@@ -829,7 +827,7 @@ impl CallPill {
         let open_panel = v.devices.as_ref().and_then(|d| d.open);
         let chevron = |id: &'static str, label: String, panel: DevicePanel| {
             let open = open_panel == Some(panel);
-            let (bg, over) = control_grounds(Some(open), false, &colors, &tokens, error);
+            let (bg, over) = control_grounds(Some(open), false, &colors, &tokens);
             on_activate(
                 div()
                     .id(id)
@@ -1074,7 +1072,7 @@ impl CallPill {
                     ))
                     .rounded(metrics::radius_floating())
                     .bg(error)
-                    .hover(move |s| s.bg(danger_hover(error)))
+                    .hover(move |s| s.bg(tokens.danger_hover))
                     .text_color(tokens.danger_text)
                     .text_size(metrics::font_size_sm())
                     .font_weight(metrics::font_weight_semibold())
@@ -1386,7 +1384,7 @@ impl Render for CallPill {
                     t!(l, "call-bar-leave").into_owned(),
                     error,
                     tokens.danger_text,
-                    danger_hover(error),
+                    tokens.danger_hover,
                     gpui::transparent_black(),
                 ),
                 cx,
@@ -1408,8 +1406,8 @@ impl Render for CallPill {
             .px(metrics::SPACE_1)
             .rounded(metrics::radius_full())
             .border_1()
-            .border_color(call_mark_ground(mark))
-            .bg(call_mark_ground(mark))
+            .border_color(tokens.call_mark(mark))
+            .bg(tokens.call_mark(mark))
             .text_size(metrics::font_size_xs())
             .font_weight(metrics::font_weight_semibold())
             .text_color(text)
@@ -1466,8 +1464,7 @@ mod tests {
             themes::init_default(cx);
             let theme = cx.theme();
             let (colors, tokens) = (theme.colors(), parla_tokens(theme));
-            let error = theme.status().error;
-            let grounds = |on, alert| control_grounds(on, alert, colors, &tokens, error);
+            let grounds = |on, alert| control_grounds(on, alert, colors, &tokens);
             let (rest, over) = grounds(Some(true), false);
             assert_eq!(
                 (rest, over),
@@ -1475,7 +1472,7 @@ mod tests {
             );
             let (rest, over) = grounds(Some(false), false);
             assert_eq!((rest, over), (tokens.bg_sunken, colors.element_hover));
-            assert_eq!(grounds(None, true).1, danger_soft_hover(error));
+            assert_eq!(grounds(None, true).1, tokens.danger_soft_hover);
         });
     }
 

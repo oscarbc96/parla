@@ -137,6 +137,21 @@ impl WebSession {
                 })
                 .detach();
             }
+            Effect::FetchUserGroups => {
+                let p = self.provider.clone();
+                cx.spawn(async move |this, cx| {
+                    let r = ::effects::user_groups(&*p).await;
+                    this.update(cx, |s, cx| match r {
+                        Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
+                        Err(e) => {
+                            log::warn!("user groups load failed: {e}");
+                            s.apply(Input::UserGroupsFailed, cx);
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
             Effect::FetchCustomEmoji if self.caps.custom_emoji => self.fetch_custom_emoji(cx),
             Effect::OpenLiveCall { conversation } => self.open_call(conversation, false, cx),
             Effect::CallEdit { .. }

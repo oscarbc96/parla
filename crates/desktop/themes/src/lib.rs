@@ -26,21 +26,24 @@ use std::sync::Arc;
 use gpui::{App, Global, WindowAppearance};
 use settings::{Settings, ThemeMode, ThemeSelection};
 
-pub use accent::accent_swatch;
+pub use accent::{accent_swatch, over};
 pub use depth::{
     DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
 };
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
-    ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
+    ActiveTheme, Appearance, Opacities, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,
 };
 pub use motion::ThemeMotion;
-pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use parla_tokens::{HOVER_FADE, LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
 pub use radius::Radii;
 pub use sizes::Sizes;
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
-pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
+pub use theme_json::{
+    color_entries, contrast, drafted_entries, follows_base, parse_color, readable_on,
+    to_family_json, to_hex,
+};
 pub use typography::{
     DEFAULT_MONO_FAMILY, DEFAULT_UI_FAMILY, DEFAULT_UI_SIZE, ExplicitFonts, FontSize, Fonts,
     Typography, explicit_fonts, fonts, generation as typography_generation, resolve_fonts,

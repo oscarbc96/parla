@@ -97,7 +97,9 @@ sets a conversation's `desktop` level and `muted` flag. Its reply lists only con
 with overrides, so Parla does not emit it; the echoed `pref_change` refetches the full prefs.
 An entry's own `muted` flag wins over `muted_channels`, which these writes do not update. The provider runs one write at a time. The `notify_prefs`
 capability is on. Highlight keywords come from `global.global_keywords` and the
-`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read.
+`highlight_words` pref and are emitted as `NotifyKeywordsChanged` after each read,
+including an empty snapshot. Held early notifications wait for that snapshot when
+it crosses the preference answer; a failed preference read releases them instead.
 
 The `pref_change` frame (`name`, `value`) for `all_notifications_prefs` or
 `muted_channels` queues one coalesced `users.prefs.get` and a `NotifyPrefsChanged`
