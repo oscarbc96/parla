@@ -15,9 +15,13 @@ const dist = join(root, "target/web-demo");
 const out = join(root, "target/web-demo-shots");
 const chrome =
   process.env.CHROME ??
-  ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", Bun.which("google-chrome") ?? ""].find(existsSync) ??
+  [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    Bun.which("google-chrome") ?? "",
+  ].find(existsSync) ??
   "";
-if (!existsSync(join(dist, "index.html"))) throw new Error("run `mise run web:demo` first");
+if (!existsSync(join(dist, "index.html")))
+  throw new Error("run `mise run web:demo` first");
 if (!chrome) throw new Error("Chrome not found; set CHROME");
 mkdirSync(out, { recursive: true });
 
@@ -29,11 +33,24 @@ const server = Bun.serve({
     if (!path.startsWith("/demo/")) return new Response("no", { status: 404 });
     const file = distPath(path.replace(/^\/demo/, "/app"));
     if (!file) return new Response("no", { status: 404 });
-    return new Response(Bun.file(join(dist, file)), { headers: { "content-type": contentType(file) } });
+    return new Response(Bun.file(join(dist, file)), {
+      headers: { "content-type": contentType(file) },
+    });
   },
 });
 const base = `http://127.0.0.1:${server.port}/demo/`;
 
+// A Linux runner has no GPU, and its headless Chrome then shows a blank canvas
+// unless the whole of it (WebGPU and the compositor) runs on SwiftShader.
+const gpu = ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader"];
+if (process.platform === "linux") {
+  gpu.push(
+    "--enable-features=Vulkan",
+    "--use-vulkan=swiftshader",
+    "--use-angle=swiftshader",
+    "--use-webgpu-adapter=swiftshader",
+  );
+}
 const profile = mkdtempSync(join(tmpdir(), "parla-demo-chrome-"));
 const proc = Bun.spawn(
   [
@@ -44,7 +61,7 @@ const proc = Bun.spawn(
     "--accept-lang=en-US",
     "--remote-debugging-port=0",
     "--user-data-dir=" + profile,
-    ...(process.env.CHROME_FLAGS?.split(" ") ?? ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader"]),
+    ...(process.env.CHROME_FLAGS?.split(" ") ?? gpu),
     "about:blank",
   ],
   { stdout: "ignore", stderr: "pipe" },
@@ -75,7 +92,10 @@ async function endpoint(): Promise<string> {
 const ws = new WebSocket(await endpoint());
 await new Promise((ok, bad) => ((ws.onopen = ok), (ws.onerror = bad)));
 let nextId = 1;
-const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+const waiting = new Map<
+  number,
+  { resolve: (v: any) => void; reject: (e: Error) => void }
+>();
 const requests: string[] = [];
 const errors: string[] = [];
 ws.onmessage = (e) => {
@@ -85,9 +105,11 @@ ws.onmessage = (e) => {
     waiting.delete(m.id);
     if (m.error) p?.reject(new Error(m.error.message));
     else p?.resolve(m.result);
-  } else if (m.method === "Network.requestWillBeSent") requests.push(m.params.request.url);
+  } else if (m.method === "Network.requestWillBeSent")
+    requests.push(m.params.request.url);
   else if (m.method === "Network.webSocketCreated") requests.push(m.params.url);
-  else if (m.method === "Log.entryAdded" && m.params.entry.level === "error") errors.push(m.params.entry.text);
+  else if (m.method === "Log.entryAdded" && m.params.entry.level === "error")
+    errors.push(m.params.entry.text);
 };
 const send = (method: string, params: object = {}, sessionId?: string) =>
   new Promise<any>((resolve, reject) => {
@@ -97,12 +119,24 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
   });
 
 const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+const { sessionId } = await send("Target.attachToTarget", {
+  targetId,
+  flatten: true,
+});
 const at = (m: string, p: object = {}) => send(m, p, sessionId);
-await at("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await at("Emulation.setDeviceMetricsOverride", {
+  width: 1280,
+  height: 800,
+  deviceScaleFactor: 1,
+  mobile: false,
+});
 await at("Page.enable");
 if (process.env.DEMO_SCHEME) {
-  await at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: process.env.DEMO_SCHEME }] });
+  await at("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-color-scheme", value: process.env.DEMO_SCHEME },
+    ],
+  });
 }
 // GPUI draws and takes keys only in a focused page.
 await at("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -115,7 +149,8 @@ await at("Page.addScriptToEvaluateOnNewDocument", {
 await at("Page.navigate", { url: base });
 
 const evaluate = async (expression: string) =>
-  (await at("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+  (await at("Runtime.evaluate", { expression, returnByValue: true })).result
+    .value;
 
 async function until(what: string, expression: string) {
   const deadline = Date.now() + 90_000;
@@ -138,7 +173,8 @@ async function shot(name: string) {
   let data = "";
   for (;;) {
     await Bun.sleep(1000);
-    const next: string = (await at("Page.captureScreenshot", { format: "png" })).data;
+    const next: string = (await at("Page.captureScreenshot", { format: "png" }))
+      .data;
     if (next === data || Date.now() > deadline) break;
     data = next;
   }
@@ -159,7 +195,14 @@ async function key(k: string, code: string, keyCode: number, modifiers = 0) {
 }
 
 /** The mirror does not say what is painted: a blank box makes a tiny PNG. */
-async function painted(what: string, x: number, y: number, width: number, height: number, floor: number) {
+async function painted(
+  what: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  floor: number,
+) {
   const clip = { x, y, width, height, scale: 1 };
   const { data } = await at("Page.captureScreenshot", { format: "png", clip });
   if (data.length < floor) {
@@ -169,7 +212,10 @@ async function painted(what: string, x: number, y: number, width: number, height
 }
 
 try {
-  await until("the demo note", `document.getElementById("boot") === null && ${present("This is a demo")}`);
+  await until(
+    "the demo note",
+    `document.getElementById("boot") === null && ${present("This is a demo")}`,
+  );
   await until("the Download link", present("^Download Parla$"));
   await shot("conversation");
   await painted("the composer", 290, 675, 960, 100, 4000);
@@ -185,9 +231,14 @@ try {
   await shot("switcher");
   await painted("the switcher", 0, 190, 400, 420, 8000);
   const foreign = foreignRequests(requests, base);
-  if (foreign.length > 0) throw new Error(`requests for other files: ${foreign.join(", ")}`);
+  if (foreign.length > 0)
+    throw new Error(`requests for other files: ${foreign.join(", ")}`);
   // What a first visit downloads; Pages compresses with gzip.
-  const files = new Set(requests.filter((u) => u.startsWith(base)).map((u) => distPath(new URL(u).pathname.replace(/^\/demo/, "/app"))!));
+  const files = new Set(
+    requests
+      .filter((u) => u.startsWith(base))
+      .map((u) => distPath(new URL(u).pathname.replace(/^\/demo/, "/app"))!),
+  );
   let raw = 0;
   let gzip = 0;
   for (const f of files) {
@@ -195,8 +246,12 @@ try {
     raw += bytes.length;
     gzip += Bun.gzipSync(bytes).length;
   }
-  console.log(`web-demo-test: download ${files.size} files, ${raw} bytes, ${gzip} bytes gzip`);
-  console.log(`web-demo-test: ok (${requests.length} requests, all for the page's own files)`);
+  console.log(
+    `web-demo-test: download ${files.size} files, ${raw} bytes, ${gzip} bytes gzip`,
+  );
+  console.log(
+    `web-demo-test: ok (${requests.length} requests, all for the page's own files)`,
+  );
 } finally {
   clearTimeout(give);
   cleanup();
