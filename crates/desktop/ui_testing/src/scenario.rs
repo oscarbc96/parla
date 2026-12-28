@@ -4846,24 +4846,24 @@ fn timeline_report() -> Scenario {
     let b = |s: &str| text(s, true, false, false);
     let weeks: Vec<String> = (1..=12).map(|w| format!("Week {w}")).collect();
     let weeks: Vec<&str> = weeks.iter().map(String::as_str).collect();
-    let opened = [
-        12.0, 18.0, 15.0, 22.0, 30.0, 27.0, 24.0, 33.0, 38.0, 35.0, 41.0, 44.0,
+    let visitors = [
+        21.0, 16.5, 19.0, 14.0, 25.5, 22.0, 17.0, 28.5, 20.0, 26.0, 18.5, 23.0,
     ]
     .map(Some);
-    let mut closed = [
-        8.0, 9.0, 14.0, 13.0, 16.0, 21.0, 25.0, 0.0, 0.0, 28.0, 30.0, 36.0,
+    let mut returns = [
+        6.0, 11.0, 8.5, 13.0, 9.0, 15.0, 12.0, 0.0, 0.0, 17.0, 10.0, 14.0,
     ]
     .map(Some);
-    closed[7] = None;
-    closed[8] = None;
+    returns[7] = None;
+    returns[8] = None;
     let mut lines = chart(
-        "Tasks opened and closed",
+        "Library visits and returns",
         domain::ChartKind::Line,
         &weeks,
-        &[("Opened", &opened), ("Closed", &closed)],
+        &[("Visitors", &visitors), ("Returns", &returns)],
     );
     lines.x_label = Some("Week".into());
-    lines.y_label = Some("Tasks".into());
+    lines.y_label = Some("Count".into());
     report(
         "timeline_report",
         vec![
@@ -4875,15 +4875,15 @@ fn timeline_report() -> Scenario {
                     column(
                         1,
                         vec![
-                            Block::Paragraph(vec![b("Most overdue")]),
-                            Block::Paragraph(vec![t("Rotate the staging keys, 12 days")]),
-                            Block::Paragraph(vec![t("Renew the test domain, 9 days")]),
+                            Block::Paragraph(vec![b("Collection notes")]),
+                            Block::Paragraph(vec![t("Poetry circle, Friday at 18:30")]),
+                            Block::Paragraph(vec![t("Children's hour, Saturday at 10:00")]),
                         ],
                     ),
                 ]],
             }),
             Block::Unsupported {
-                fallback: "Quarterly forecast".into(),
+                fallback: "Summer reading preview".into(),
             },
         ],
     )
@@ -4931,17 +4931,17 @@ fn timeline_report_tiles() -> Scenario {
         body: vec![Block::Paragraph(vec![t(body)])],
     };
     let pie = chart(
-        "Tasks by state",
+        "Loans by collection",
         domain::ChartKind::Pie,
-        &["Done", "In progress", "Waiting", "Dropped"],
-        &[("Tasks", &[42.0, 17.0, 9.0, 4.0].map(Some))],
+        &["Fiction", "History", "Science", "Poetry"],
+        &[("Loans", &[31.0, 24.0, 13.0, 6.0].map(Some))],
     );
     report(
         "timeline_report_tiles",
         vec![
             Block::Tiles(vec![
-                tile("Design", "4 open", "Two reviews are waiting."),
-                tile("Search", "7 open", "Index rebuild runs on Monday."),
+                tile("Fiction", "31 loans", "Book club meets on Thursday."),
+                tile("History", "24 loans", "Local archives open on Sunday."),
             ]),
             Block::Chart(Arc::new(pie)),
         ],

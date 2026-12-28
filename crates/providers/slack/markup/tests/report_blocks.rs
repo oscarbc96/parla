@@ -94,19 +94,20 @@ fn a_line_chart_keeps_its_series_axes_and_gaps() {
         panic!()
     };
     assert_eq!(chart.kind, ChartKind::Line);
-    assert_eq!(&*chart.title, "Open items");
+    assert_eq!(&*chart.title, "Library activity");
     assert_eq!(chart.x_label.as_deref(), Some("Week"));
-    assert_eq!(chart.y_label.as_deref(), Some("Items"));
+    assert_eq!(chart.y_label.as_deref(), Some("Count"));
     assert_eq!(chart.categories.len(), 4);
-    assert_eq!(&*chart.series[0].name, "Open");
+    assert_eq!(&*chart.series[0].name, "Visitors");
     assert_eq!(
         chart.series[0].values,
-        [Some(2.0), Some(3.5), Some(4.0), Some(7.0)]
+        [Some(9.0), Some(6.25), Some(11.0), Some(5.0)]
     );
+    assert_eq!(&*chart.series[1].name, "Returns");
     // A label a series does not have is a gap, not a zero.
     assert_eq!(
         chart.series[1].values,
-        [Some(0.0), Some(0.0), None, Some(1.0)]
+        [Some(3.0), Some(8.0), None, Some(6.0)]
     );
 }
 
@@ -162,15 +163,15 @@ fn a_carousel_is_tiles_with_text_and_controls() {
         panic!("{:?}", blocks[4])
     };
     assert_eq!(tiles.len(), 2);
-    assert_eq!(tiles[0].title, [bold("First item")]);
-    assert_eq!(tiles[0].subtitle, [text("High, 12 days late")]);
+    assert_eq!(tiles[0].title, [bold("Reading circle")]);
+    assert_eq!(tiles[0].subtitle, [text("Friday, 6 places left")]);
     let [Block::Actions(c)] = &tiles[0].body[..] else {
         panic!("{:?}", tiles[0].body)
     };
-    assert_eq!(&*c[0].label, "Open");
+    assert_eq!(&*c[0].label, "Details");
     assert_eq!(&*c[0].action.as_ref().unwrap().block_id, "b9");
     assert!(
-        matches!(&tiles[1].body[..], [Block::Paragraph(p), Block::Context(_)] if p[..] == [text("Owned by nobody")])
+        matches!(&tiles[1].body[..], [Block::Paragraph(p), Block::Context(_)] if p[..] == [text("Chosen by the librarians")])
     );
 }
 
@@ -190,17 +191,17 @@ fn a_card_alone_is_one_tile_with_its_picture_first() {
 #[test]
 fn a_data_table_has_a_caption_a_header_and_numbers() {
     let blocks = report();
-    assert_eq!(blocks[5], Block::Paragraph(vec![bold("Projects")]));
+    assert_eq!(blocks[5], Block::Paragraph(vec![bold("Branches")]));
     let Block::Table { header, rows } = &blocks[6] else {
         panic!("{:?}", blocks[6])
     };
     assert!(header, "the first row of a data table is its header");
     assert_eq!(rows.len(), 3);
     assert!(
-        matches!(&rows[1][0][..], [Inline::Link { url, .. }] if &**url == "https://example.test/p/1")
+        matches!(&rows[1][0][..], [Inline::Link { url, .. }] if &**url == "https://example.test/b/north")
     );
-    assert_eq!(rows[1][1], [text("3")]);
-    assert_eq!(rows[2][1], [text("1.5")], "a number without its text");
+    assert_eq!(rows[1][1], [text("8")]);
+    assert_eq!(rows[2][1], [text("6.25")], "a number without its text");
 }
 
 #[test]
