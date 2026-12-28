@@ -46,6 +46,7 @@ describe("theme coverage rules", () => {
     ["font", "const LINE_HEIGHT_BODY: f32 = 1.5;"],
     ["motion", "Animation::new(Duration::from_millis(150))"],
     ["motion", "x.with_easing(ease_in_out)"],
+    ["motion", "Animation::new(metrics::DURATION_BASE)"],
   ])("%s is counted once: %s", (rule, src) => {
     expect(rules(src)).toEqual([rule]);
   });

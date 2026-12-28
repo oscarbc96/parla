@@ -103,7 +103,7 @@ crates/desktop/components/src/timeline.rs shadow 4
 crates/desktop/components/src/toast_stack.rs shadow 1
 crates/desktop/components/src/tour.rs helper 4
 crates/desktop/components/src/tour.rs shadow 2
-crates/desktop/components/src/typing_dots.rs alpha 2
+crates/desktop/components/src/typing_dots.rs alpha 1
 crates/desktop/components/src/typing_dots.rs helper 1
 crates/desktop/components/src/video_stage.rs helper 4
 crates/desktop/components/src/video_stage.rs shadow 2
@@ -117,4 +117,4 @@ crates/desktop/settings_window/src/keymap_page.rs helper 1
 crates/desktop/settings_window/src/lib.rs alpha 1
 crates/desktop/settings_window/src/lib.rs shadow 1
 crates/desktop/settings_window/src/theme_editor_page.rs shadow 1
-crates/desktop/themes/src/metrics.rs token 340
+crates/desktop/themes/src/metrics.rs token 330

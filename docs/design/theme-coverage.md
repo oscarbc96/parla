@@ -2,10 +2,11 @@
 
 A theme file sets **colours**, the font style and weight of syntax classes (the
 keys of `color_entries` in `crates/desktop/themes/src/theme_json.rs`: `style`,
-`parla` and `syntax`) and **typography** ([Typography keys](#typography-keys)).
+`parla` and `syntax`), **typography** ([Typography keys](#typography-keys))
+and **motion** ([Motion keys](#motion-keys)).
 Every colour of the theme model has a key. It can also set the accent presets
 (`accents.*`) and the avatar fill (`parla.avatar_saturation`,
-`parla.avatar_lightness`). Sizes of spacing and chrome, radii, shadows, motion
+`parla.avatar_lightness`). Sizes of spacing and chrome, radii, shadows
 and opacities are fixed when the app is compiled.
 
 This page lists the values the check below counts, and under
@@ -66,6 +67,31 @@ Reset to defaults, removes those keys. `themes::resolve_fonts` is the one place
 that orders families and the interface size; sizes, weights and line heights are
 read through `themes::metrics`.
 
+## Motion keys
+
+Flat, dotted keys in the theme's `style`. All are optional; the default and
+the use of each are in [`motion.md`](motion.md#tokens).
+
+| Key | Value | Default | Range |
+| --- | --- | --- | --- |
+| `motion.duration.fast` | ms | 120 | 16 to 240 |
+| `motion.duration.base` | ms | 180 | 16 to 240 |
+| `motion.duration.slow` | ms | 260 | 16 to 400 |
+| `motion.duration.feedback` | ms | 1500 | 500 to 4000 |
+| `motion.duration.spinner-delay` | ms | 150 | 0 to 1000 |
+| `motion.duration.spinner-turn` | ms | 1000 | 800 to 3000 |
+| `motion.duration.typing-pulse` | ms | 1200 | 800 to 3000 |
+| `motion.easing.standard`, `.exit` | `[x1, y1, x2, y2]` | the token | each 0 to 1 |
+| `motion.easing.pop` | `[x1, y1, x2, y2]` | the token | x 0 to 1, y 0 to 2 |
+| `motion.typing-fade` | number | 0.6 | 0.1 to 1 |
+
+A value of the wrong type or out of range is dropped, and a saved copy keeps
+the keys the theme set. The caps keep a transition from making anyone wait, and
+the floor of the two loops bounds how often they repaint. Reduced motion and
+screenshots hold everything still whatever the theme says
+(`components::motion::still`). The browser app's loader spinner and the mobile
+apps do not read these keys.
+
 ## The check
 
 `mise run lint:design` (part of `mise run lint`) scans the whole UI source and
@@ -102,14 +128,14 @@ The web pages and the mobile apps are outside the scan.
 | Group | Gaps | Counted as |
 | --- | --- | --- |
 | [Colours](#colours) | 6 | `colour` |
-| [Opacities and derived colours](#opacities-and-derived-colours) | 41 | `alpha` |
+| [Opacities and derived colours](#opacities-and-derived-colours) | 40 | `alpha` |
 | [Shadows and rings](#shadows-and-rings) | 83 | `shadow` |
 | [Sizes written in place](#sizes-written-in-place) | 24 | `size` |
 | [GPUI size helpers](#gpui-size-helpers) | 181 | `helper` |
-| [Metrics constants](#metrics-constants) | 340 | `token` |
+| [Metrics constants](#metrics-constants) | 330 | `token` |
 | Colours of the model without a theme key | 0 | `unkeyed` |
-| Animations with a length or easing that is not a constant | 0 | `motion` |
-| **Total** | **675** | |
+| Animations with a length or easing that does not come from the theme | 0 | `motion` |
+| **Total** | **664** | |
 
 By surface:
 
@@ -172,7 +198,6 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/status_dialog.rs:746` | `0.5` | pause option that needs an expiry | `opacity.disabled` |
 | `components/text_input/element.rs:1480` | `0.3` | **text selection** in every field and the composer | `parla.selection_background` |
 | `components/typing_dots.rs:19` | `0.3` | typing dot at rest | `opacity.typing-rest` |
-| `components/typing_dots.rs:21` | `0.6` | share of the pulse a dot fades for (motion, not opacity) | `motion.typing-fade` |
 | `components/workspace_picker.rs:334` | `0.62` | workspace already added | `opacity.inactive` |
 | `settings_window/ai_page.rs:775` | `0.5` | Refresh while AI is off | `opacity.disabled` |
 | `settings_window/ai_page.rs:1001` | `0.6` | connection card while AI is off | `opacity.disabled` |
@@ -610,16 +635,6 @@ crates apps` lists them.
 | 819 | `LAYOUT_COACH_PAD_BOTTOM` | 14 px | Token `layout.coach-pad-bottom`. |
 | 822 | `LAYOUT_COACH_WIDTH` | 340 px | Token `layout.coach-width`. |
 | 825 | `LAYOUT_COACH_HEIGHT` | 200 px | Token `layout.coach-height`. |
-| 828 | `EASING_STANDARD` | [0.2, 0.0, 0.0, 1.0] | Token `motion.easing.standard`: the control points of a cubic Bezier. |
-| 831 | `EASING_EXIT` | [0.4, 0.0, 1.0, 1.0] | Token `motion.easing.exit`: the control points of a cubic Bezier. |
-| 834 | `EASING_POP` | [0.34, 1.56, 0.64, 1.0] | Token `motion.easing.pop`: ease out with a small overshoot, for scale only. |
-| 858 | `DURATION_FAST` | 120 ms | Token `motion.duration.fast`. |
-| 861 | `DURATION_BASE` | 180 ms | Token `motion.duration.base`. |
-| 864 | `DURATION_SLOW` | 260 ms | Token `motion.duration.slow`. |
-| 867 | `DURATION_FEEDBACK` | 1500 ms | Token `motion.duration.feedback`. |
-| 870 | `DURATION_SPINNER_DELAY` | 150 ms | Token `motion.duration.spinner-delay`. |
-| 873 | `DURATION_SPINNER_TURN` | 1000 ms | Token `motion.duration.spinner-turn`. |
-| 876 | `DURATION_TYPING_PULSE` | 1200 ms | Token `motion.duration.typing-pulse`. |
 | 879 | `LAYOUT_SWITCHER_WIDTH` | 640 px | Token `layout.switcher-width`. |
 | 882 | `LAYOUT_SHEET_WIDTH` | 960 px | Token `layout.sheet-width`. |
 | 885 | `LAYOUT_SHEET_SEARCH` | 260 px | Token `layout.sheet-search`. |
