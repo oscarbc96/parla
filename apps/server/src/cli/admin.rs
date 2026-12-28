@@ -366,16 +366,24 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
     let provider = Arc::new(provider);
     st.configure_sealer(Arc::new(Sealer::new(provider.clone(), org.id.clone())));
     let sealed = st.seal_existing().map_err(err)?;
-    if sealed > 0 {
+    // A failure here is reported at the end: the rest does not depend on it.
+    let scrubbed = if sealed > 0 {
         // Old plaintext lingers in free pages and the log until rewritten.
-        st.scrub().map_err(err)?;
+        st.scrub()
+    } else {
+        // An earlier run may have sealed them and then failed to empty it.
+        st.empty_log()
     }
-    let blobs = DiskBlobStore::open_encrypted(
+    .map_err(err);
+    let encrypted = DiskBlobStore::open_encrypted(
         cfg.data_dir.join("files"),
         BlobCrypto::new(provider, org.id),
     )
-    .map_err(|e| e.to_string())?;
-    let encrypted = blobs.encrypt_plain().map_err(|e| e.to_string())?;
+    .and_then(|blobs| blobs.encrypt_plain())
+    .map_err(|e| match &scrubbed {
+        Ok(()) => e.to_string(),
+        Err(s) => format!("{e}; {s}"),
+    })?;
     println!("data keys re-wrapped under the current master key: {rewrapped}");
     if let Some(g) = generation {
         println!("new data key generation: {g}");
@@ -385,5 +393,5 @@ fn rotate_key(cfg: &Config, new_data_key: bool) -> Result<(), String> {
     if rewrapped > 0 {
         println!("you can now remove the previous master keys from the configuration");
     }
-    Ok(())
+    scrubbed
 }

@@ -59,6 +59,7 @@ mod bookmark_folders;
 mod call_guests;
 mod call_notes;
 mod calls;
+mod checkpoint;
 mod clips;
 mod clock;
 mod content;

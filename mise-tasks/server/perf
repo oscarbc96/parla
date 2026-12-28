@@ -9,10 +9,12 @@
 set -u
 cd "$(dirname "$0")/../../apps/server" || exit
 target=${CARGO_TARGET_DIR:-target}
+case $target in /*) ;; *) target=$(pwd)/$target ;; esac
 cargo build --profile perf -p parla_server --bin parla-server || exit $?
-PARLA_PERF_BIN="$(pwd)/$target/perf/parla-server" \
+PARLA_PERF_BIN="$target/perf/parla-server" \
   cargo test -p parla_server --test it -- perf::server_performance_budgets --exact --ignored --nocapture
 status=$?
-if [ -f "$target/perf/summary.md" ]; then cp "$target/perf/summary.md" "$target/perf-summary.md"; fi
-if [ -z "${PARLA_PERF_KEEP:-}" ]; then rm -rf "$target/perf"; fi
+# The test writes its report under apps/server, whatever the target folder is.
+if [ -f target/perf/summary.md ]; then cp target/perf/summary.md target/perf-summary.md; fi
+if [ -z "${PARLA_PERF_KEEP:-}" ]; then rm -rf "$target/perf" target/perf; fi
 exit $status

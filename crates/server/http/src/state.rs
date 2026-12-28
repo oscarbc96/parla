@@ -30,6 +30,8 @@ pub struct AppState {
     pub auth: Arc<crate::auth::Auth>,
     /// Token-bucket rate limits.
     pub limiter: crate::ratelimit::RateLimiter,
+    /// Tokens of outside OIDC issuers, and the issuers' keys.
+    pub oidc: crate::auth::oidc::Verifier,
     /// Link previews.
     pub previews: Arc<crate::previews::Previews>,
     /// Logs, metrics, health.
@@ -336,6 +338,7 @@ impl AppState {
             jobs,
             auth,
             limiter,
+            oidc: Default::default(),
             previews,
             ops,
             reads,

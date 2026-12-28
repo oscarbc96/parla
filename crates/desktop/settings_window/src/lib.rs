@@ -2378,7 +2378,7 @@ impl SettingsView {
                 self.code_font_open,
                 &colors,
             )
-            .font_family(code_family.clone())
+            .font_family(gpui::SharedString::from(themes::fonts(cx).mono.to_string()))
             .a11y_select(
                 self.a11y,
                 || t!(l, "settings-font-code").into_owned(),

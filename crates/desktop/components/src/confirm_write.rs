@@ -1219,6 +1219,7 @@ impl Render for ConfirmWriteView {
             .size_full()
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
+            .font_family(crate::live_settings::ui_font(cx).0)
             .child(signature)
             .child(
                 div()

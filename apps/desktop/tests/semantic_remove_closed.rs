@@ -1,12 +1,14 @@
 //! Remove index with a workspace database that is closed: lean, or not open
 //! yet after a restart. A closed database is unknown, not empty.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 
 use ai::{AiClient, AiError, ChatRequest, Model, Tokens};
-use domain::PersistOp;
 use domain::test_support::{cid, msg};
+use domain::{MessageId, PersistOp};
 use futures::FutureExt as _;
+use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use gpui::{BorrowAppContext as _, Entity, TestAppContext};
 use parla::ai_backend::AiClients;
@@ -14,7 +16,11 @@ use parla::secret_store::{AppSecrets, MemoryKeychain};
 use parla::semantic_index::{self, SemanticIndexer, SemanticStore};
 use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::{ConfigPaths, SettingsStore, WorkspaceKey};
-use store::{Store as _, StoreError, VectorIndex as _, VectorScope};
+use store::{
+    PendingCursor, PendingText, Store as _, StoreError, VectorHit, VectorIndex, VectorScope,
+    VectorStats,
+};
+use store_sqlite::SqliteStore;
 
 use crate::support::{Env, env, key, settle, settle_until, workspaces};
 
@@ -208,4 +214,189 @@ fn a_failed_removal_keeps_the_row_and_says_so(cx: &mut TestAppContext) {
             .map(|r| (r.stats.bytes > 0, format!("{:?}", r.state)))
     });
     assert_eq!(state, Some((true, "RemoveFailed".into())));
+}
+
+fn state(cx: &mut TestAppContext, ws: &WorkspaceKey) -> Option<String> {
+    cx.update(|cx| {
+        cx.global::<SemanticIndexer>()
+            .table_rows()
+            .into_iter()
+            .find(|r| &r.workspace == ws)
+            .map(|r| format!("{:?}", r.state))
+    })
+}
+
+/// The store, with its next `vectors_put` held until released. A clear that
+/// starts while the batch is held releases it and waits for it, so the batch
+/// lands while the database is still open for the removal.
+#[derive(Clone)]
+struct Held {
+    inner: SqliteStore,
+    held: Arc<AtomicBool>,
+    hold: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+    release: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    stored: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+    done: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+}
+
+impl Held {
+    fn new(inner: SqliteStore) -> Self {
+        let (release, hold) = oneshot::channel();
+        let (done, stored) = oneshot::channel();
+        Self {
+            inner,
+            held: Arc::default(),
+            hold: Arc::new(Mutex::new(Some(hold))),
+            release: Arc::new(Mutex::new(Some(release))),
+            stored: Arc::new(Mutex::new(Some(stored))),
+            done: Arc::new(Mutex::new(Some(done))),
+        }
+    }
+
+    fn release(&self) {
+        if let Some(release) = self.release.lock().unwrap().take() {
+            let _ = release.send(());
+        }
+    }
+}
+
+impl VectorIndex for Held {
+    fn vectors_pending_after(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        limit: usize,
+        after: Option<&PendingCursor>,
+    ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>> {
+        self.inner.vectors_pending_after(ws, scope, limit, after)
+    }
+    fn vectors_put(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        rows: Vec<(MessageId, Vec<f32>)>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let (ws, scope) = (ws.clone(), scope.clone());
+        async move {
+            let hold = self.hold.lock().unwrap().take();
+            if let Some(hold) = hold {
+                self.held.store(true, SeqCst);
+                let _ = hold.await;
+            }
+            let put = self.inner.vectors_put(&ws, &scope, rows).await;
+            if let Some(done) = self.done.lock().unwrap().take() {
+                let _ = done.send(());
+            }
+            put
+        }
+        .boxed()
+    }
+    fn vectors_stats(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+    ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.inner.vectors_stats(ws, scope)
+    }
+    fn vectors_stored(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.inner.vectors_stored(ws)
+    }
+    fn vectors_nearest(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        query: Vec<f32>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<VectorHit>, StoreError>> {
+        self.inner.vectors_nearest(ws, scope, query, limit)
+    }
+    fn vectors_clear(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let ws = ws.clone();
+        async move {
+            self.inner.vectors_clear(&ws).await?;
+            let unreleased = self.release.lock().unwrap().is_some();
+            let stored = self.stored.lock().unwrap().take();
+            if let Some(stored) = stored
+                && unreleased
+            {
+                self.release();
+                let _ = stored.await;
+            }
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
+#[gpui::test]
+fn a_batch_still_being_stored_does_not_outlive_remove_index(cx: &mut TestAppContext) {
+    let (e, w, ws) = start(cx, RUNNING);
+    futures::executor::block_on(e.sqlite.apply(
+        &ws,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "2.000000", "world")],
+        },
+    ))
+    .unwrap();
+    let held = Held::new(e.sqlite.clone());
+    let index = Arc::new(held.clone());
+    let store = Arc::new(e.sqlite.clone());
+    cx.update(|cx| cx.set_global(SemanticStore { index, store }));
+    install(cx);
+    settle_until(cx, |_| held.held.load(SeqCst));
+    offers(cx, &ws);
+    lean(cx, &w, &e, &ws);
+
+    cx.update(|cx| semantic_index::remove_index(&ws, cx));
+    settle(cx);
+    held.release();
+    settle_until(cx, |cx| row(cx, &ws).is_none_or(|b| b == 0));
+    settle(cx);
+    assert_eq!(left(&e, &ws), 0, "vectors left behind a removal showing 0");
+}
+
+#[gpui::test]
+fn an_old_removal_error_goes_when_the_workspace_is_opted_in_or_added_again(
+    cx: &mut TestAppContext,
+) {
+    let (e, _w, ws) = start(cx, IN);
+    install(cx);
+    cx.update(semantic_index::refresh_stats);
+    offers(cx, &ws);
+    e.sqlite.shutdown();
+    let fail = |cx: &mut TestAppContext| {
+        cx.update(|cx| semantic_index::remove_index(&ws, cx));
+        settle(cx);
+        assert_eq!(state(cx, &ws).as_deref(), Some("RemoveFailed"));
+    };
+
+    fail(cx);
+    save(cx, &e, OUT);
+    save(cx, &e, IN);
+    assert_ne!(state(cx, &ws).as_deref(), Some("RemoveFailed"), "opted in");
+
+    fail(cx);
+    cx.update(|cx| semantic_index::set_workspaces(Vec::new(), cx));
+    let list = vec![(ws.clone(), "Northwind".to_owned())];
+    cx.update(|cx| semantic_index::set_workspaces(list, cx));
+    settle(cx);
+    assert_ne!(
+        state(cx, &ws).as_deref(),
+        Some("RemoveFailed"),
+        "added again"
+    );
+}
+
+#[gpui::test]
+fn a_lean_workspace_shows_its_size_after_an_indexer_restart(cx: &mut TestAppContext) {
+    let (e, w, ws) = start(cx, RUNNING);
+    install(cx);
+    offers(cx, &ws);
+    lean(cx, &w, &e, &ws);
+    cx.update(semantic_index::restart);
+    settle(cx);
+    offers(cx, &ws);
+    settle(cx);
+    assert!(closed(&e, &ws), "closed again after the read");
 }

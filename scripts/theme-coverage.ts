@@ -6,8 +6,8 @@
  *   bun scripts/theme-coverage.ts --list     print every gap as file:line
  *   bun scripts/theme-coverage.ts --update   lower the ratchet after a fix
  *
- * A theme file sets colours only (`color_entries` in
- * crates/desktop/themes/src/theme_json.rs). This scans the whole UI source, not
+ * A theme file sets colours, typography, layout sizes, shadows, rings and
+ * motion (crates/desktop/themes/src/theme_json.rs). This scans the whole UI source, not
  * a diff, and counts per file and rule:
  *
  *   colour   a colour literal
@@ -93,6 +93,8 @@ const RULES: [Exclude<Rule, "colour" | "token" | "unkeyed">, RegExp][] = [
   ["font", /\bconst [A-Z_]*LINE_HEIGHT[A-Z_]*: f32/g],
   ["motion", /\bAnimation::new\(\s*(?:[a-z_]+::)*Duration::/g],
   ["motion", /\b(?:ease_in_out|ease_out_quint|bounce|pulsating_between)\b/g],
+  // The default, which ignores the theme: call `metrics::duration_*()`.
+  ["motion", /\bmetrics::(?:DURATION|EASING)_[A-Z_]+\b/g],
 ];
 
 /** An alpha of 0 or 1 hides or shows; a size of 0 or 1 is nothing or a hairline. */

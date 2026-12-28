@@ -146,6 +146,7 @@ mod updates_flow;
 mod updates_install;
 mod updates_package;
 mod visible_banners;
+mod window_fonts;
 mod window_layout;
 mod window_visibility;
 mod workspace_actions;
