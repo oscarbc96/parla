@@ -968,7 +968,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
             // and the medium shadow.
             .border(LAYOUT_EDIT_BORDER)
             .border_color(colors.border_focused)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .bg(colors.surface_background)
             .child(
                 div()
@@ -1172,7 +1172,7 @@ fn snooze_menu<S: RemindersSource + 'static>(
         .border_1()
         .border_color(colors.border)
         .bg(colors.elevated_surface_background)
-        .shadow_md()
+        .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
         .text_size(themes::metrics::font_size_sm())
         .text_color(colors.text)
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -1515,13 +1515,11 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 // Overdue: the border plus an inset danger line
                                 // (board `.rm.over`, 2px in all).
                                 .when(r.overdue, |d| {
-                                    d.shadow(vec![gpui::BoxShadow {
-                                        color: danger,
-                                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                                        blur_radius: gpui::px(0.0),
-                                        spread_radius: gpui::px(1.0),
-                                        inset: true,
-                                    }])
+                                    d.shadow(vec![crate::controls::ring_band(
+                                        danger,
+                                        gpui::px(1.0),
+                                        true,
+                                    )])
                                 })
                                 .when(!done, |d| d.bg(colors.surface_background))
                                 .child(
@@ -1687,7 +1685,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .shadow_sm()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
             // The field has no frame of its own: the card shows its focus.
             .when(what_focused, |d| {
                 d.border_color(gpui::transparent_black())

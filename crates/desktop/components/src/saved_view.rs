@@ -1095,7 +1095,7 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .occlude()
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                 // Kept until the clock button's click: the view root clears

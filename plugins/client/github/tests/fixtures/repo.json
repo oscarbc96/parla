@@ -1,0 +1,11 @@
+{
+  "full_name": "northwind/parla",
+  "description": "A light desktop chat client",
+  "stargazers_count": 1234,
+  "forks_count": 1,
+  "language": "Rust",
+  "topics": ["chat", "gpui", "desktop"],
+  "pushed_at": "2026-11-28T07:14:00Z",
+  "updated_at": "2026-11-27T07:14:00Z",
+  "private": false
+}

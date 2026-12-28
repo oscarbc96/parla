@@ -1187,6 +1187,10 @@ fn blob_pass(
         let key: String = r.get(0).map_err(e)?;
         let read = match handle.block_on(store.get(&key, None)) {
             Ok(r) => r,
+            // The store does not answer: that says nothing about the file.
+            Err(crate::blob::BlobError::Io(x)) if x.kind() == std::io::ErrorKind::TimedOut => {
+                return Err(format!("blob {key}: {x}"));
+            }
             Err(_) => {
                 buf_missing += 1;
                 continue;

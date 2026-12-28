@@ -46,6 +46,8 @@ pub struct AppState {
     pub e2ee: Arc<crate::e2ee::Groups>,
     /// The throttled frames of webinars (P 9.5.5).
     pub webinars: Arc<crate::webinars::Webinars>,
+    /// Guests whose screen policy is read again after a failed read.
+    pub screen_retries: Arc<crate::media::ScreenRetries>,
     /// The records of refused administrative requests being written.
     pub refused: crate::http::refused::Writes,
     /// The checks of open sockets that fall due together.
@@ -340,6 +342,7 @@ impl AppState {
             guests: Arc::new(crate::guests::GuestHub::default()),
             e2ee,
             webinars: Arc::new(crate::webinars::Webinars::default()),
+            screen_retries: Default::default(),
             refused: Default::default(),
             rechecks: Default::default(),
             started: std::sync::Once::new(),

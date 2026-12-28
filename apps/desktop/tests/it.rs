@@ -131,6 +131,7 @@ mod store_usage;
 mod store_wiring;
 mod switcher_destinations;
 mod theme_editor;
+mod theme_sizes;
 mod theme_typography;
 mod timeline_repaints;
 mod title_menu;

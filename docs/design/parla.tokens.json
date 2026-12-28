@@ -79,6 +79,11 @@
     "dimmed": { "$value": 0.5, "$description": "A disabled or not-yet-available control: its fill, border and label at half strength (desktop controls and the mobile planned services and disabled buttons)." },
     "planned": { "$value": 0.72, "$description": "A planned service on the phone's service list: quieter than an available one, still readable." }
   },
+  "focus-ring": {
+    "$type": "dimension",
+    "width": { "$value": "{space.1}", "$description": "Default of the theme key ring.width; a theme may set 2 to 6 px." },
+    "offset": { "$value": "{space.0}", "$description": "Default of the theme key ring.offset; a theme may set 0 to 4 px." }
+  },
   "share": {
     "$type": "number",
     "popup-height": { "$value": 0.4, "$description": "Largest share of the window a composer popup is tall; its list scrolls inside." }
@@ -114,6 +119,7 @@
     "2xl": { "$value": "26px", "$description": "Icon inside an empty channel's intro tile." }
   },
   "layout": {
+    "$description": "A theme file can set titlebar, rail, sidebar, detail-panel, row-compact and row-cozy; the rest are fixed.",
     "$type": "dimension",
     "titlebar": { "$value": "44px" }, "rail": { "$value": "68px" }, "sidebar": { "$value": "264px" },
     "sidebar-min": { "$value": "200px", "$description": "Narrowest width of the open sidebar." },
@@ -263,8 +269,8 @@
     "call-pill-few": { "$value": "246px", "$description": "Room in the title bar under which the call pill hides its avatars; under call-pill-max it shows two." },
     "call-pill-compact": { "$value": "176px", "$description": "Room in the title bar for the call pill without avatars; with less it hides its chevron too." },
     "call-pill-min": { "$value": "152px", "$description": "Least room the title bar gives the call pill (the call's state, mute and leave) before the search pill is its icon button." },
-    "call-pill-row-narrow": { "$value": "860px", "$description": "Width of a pane's header row under which the call pill in it hides its avatars, the row hides the live call badge and All unreads puts its actions on a line of their own, so mute and leave always fit." },
-    "call-pill-tight": { "$value": "600px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too." },
+    "call-pill-row-narrow": { "$value": "880px", "$description": "Width of a pane's header row under which the call pill in it hides its avatars, the row hides the live call badge (and, with another call to join, what call-pill-tight hides) and All unreads puts its actions on a line of their own, so mute and leave always fit." },
+    "call-pill-tight": { "$value": "720px", "$description": "Width of the conversation header row under which, beside the call pill, it hides the people, the star, another call's button and a direct message's avatar and profile button too." },
     "dialog-md": { "$value": "520px", "$description": "Width of a medium dialog or palette." },
     "dialog-status": { "$value": "500px", "$description": "Width of the set-status dialog (board Profile)." },
     "dialog-lg": { "$value": "560px", "$description": "Width of a large dialog: create a channel (board CreateChannel)." },

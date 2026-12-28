@@ -582,7 +582,12 @@ async fn a_shutdown_waits_for_the_records_of_refusals() {
 
 #[tokio::test]
 async fn a_drain_that_ends_first_warns_once_how_many_refusals_were_not_recorded() {
-    let mut srv = start_with(|c| c.ops.drain_seconds = 1).await;
+    // Token use off as in `start_to_hold`, and a short drain.
+    let mut srv = start_with(|c| {
+        c.actions.token_use = false;
+        c.ops.drain_seconds = 1;
+    })
+    .await;
     let a = srv.client("alice").await;
     let (token, _) = pat_client(&srv, &a, &["users_read"]).await;
     let token = token.on(&a.ws);

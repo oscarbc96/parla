@@ -447,7 +447,7 @@ impl StatusDialog {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_size(themes::metrics::font_size_md())
             .text_color(colors.text)
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
@@ -476,7 +476,7 @@ impl StatusDialog {
                     .items_center()
                     .gap(themes::metrics::SPACE_4)
                     .h(themes::metrics::text_rows(
-                        themes::metrics::LAYOUT_ROW_COMPACT,
+                        themes::metrics::layout_row_compact(),
                         &[themes::metrics::font_size_md()],
                     ))
                     .px(themes::metrics::SPACE_4)
@@ -823,7 +823,7 @@ impl Render for StatusDialog {
             .border_1()
             .border_color(colors.border)
             .rounded(themes::metrics::radius_lg())
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .text_color(colors.text)
             .child(
                 div()

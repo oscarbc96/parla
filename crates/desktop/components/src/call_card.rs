@@ -279,13 +279,11 @@ pub(crate) fn render_call(
         .border_color(if live_call { c.success } else { c.border })
         .bg(c.raised)
         .when(live_call, |d| {
-            d.shadow(vec![gpui::BoxShadow {
-                color: c.success_soft,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::SPACE_1,
-                inset: false,
-            }])
+            d.shadow(vec![crate::controls::ring_band(
+                c.success_soft,
+                metrics::SPACE_1,
+                false,
+            )])
         });
     if n.live_call {
         row = row.child(

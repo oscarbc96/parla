@@ -62,6 +62,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -75,10 +76,39 @@ a proxy every request comes from the proxy, so list the proxy's addresses in
 `X-Forwarded-For` header they send. With the list empty (the default) the
 header is ignored.
 
+The proxy must set `X-Forwarded-For`, or append the address it sees to it. A
+proxy that passes the header on as it came lets a client write its own address.
+Caddy sets it without configuration; nginx does so only with the
+`proxy_set_header X-Forwarded-For` line of the example above.
+
 ```toml
 [server]
 trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
 ```
+
+List only the proxies themselves, not a network your clients are in. An IPv4
+proxy needs an IPv4 range, also when the server listens on `[::]`. When a trusted
+proxy sends no plain IP address for the client, the client is unknown: its
+records have no address, and the unknown clients of one proxy are throttled
+together.
+
+To check it, send a header of your own through the proxy, then read the newest
+record in the server's database:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+It must be the address you called from. `192.0.2.1` means that the proxy passes
+the client's header on, the proxy's own address that `server.trusted_proxies`
+does not name it, and no address that the proxy sends no usable header.
 
 ## Run under a service manager
 

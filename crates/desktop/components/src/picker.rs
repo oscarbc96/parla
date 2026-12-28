@@ -364,7 +364,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .border_1()
             .border_color(colors.border)
             .rounded(radius_lg())
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(
                 div()

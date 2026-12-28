@@ -293,7 +293,7 @@ impl Render for ShortcutsSheet {
                                 .items_center()
                                 .justify_between()
                                 .gap_x(metrics::SPACE_5)
-                                .min_h(metrics::LAYOUT_ROW_COMPACT)
+                                .min_h(metrics::layout_row_compact())
                                 .text_size(metrics::font_size_sm())
                                 // No `min_w_0`: the label never shrinks
                                 // below its longest word, so it wraps between
@@ -369,7 +369,7 @@ impl Render for ShortcutsSheet {
             .border_1()
             .border_color(colors.border)
             .rounded(metrics::radius_xl())
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .overflow_hidden()
             .child(header)
             .child(

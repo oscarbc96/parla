@@ -685,13 +685,11 @@ fn grid_cell(
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .when(selected, |d| {
-            d.bg(soft).shadow(vec![gpui::BoxShadow {
-                color: ring,
-                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                blur_radius: gpui::px(0.0),
-                spread_radius: metrics::LAYOUT_CELL_RING,
-                inset: true,
-            }])
+            d.bg(soft).shadow(vec![crate::controls::ring_band(
+                ring,
+                metrics::LAYOUT_CELL_RING,
+                true,
+            )])
         })
 }
 
@@ -929,20 +927,12 @@ impl Render for EmojiPicker {
                     .focusable()
                     .bg(tone_swatch(self.skin_tone))
                     .shadow(vec![
-                        gpui::BoxShadow {
-                            color: raised,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1,
-                            inset: false,
-                        },
-                        gpui::BoxShadow {
-                            color: swatch_ring,
-                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                            blur_radius: gpui::px(0.0),
-                            spread_radius: metrics::SPACE_1 + gpui::px(1.0),
-                            inset: false,
-                        },
+                        crate::controls::ring_band(raised, metrics::SPACE_1, false),
+                        crate::controls::ring_band(
+                            swatch_ring,
+                            metrics::SPACE_1 + gpui::px(1.0),
+                            false,
+                        ),
                     ])
                     .focus_visible(crate::controls::focus_style(&colors))
                     .tooltip(crate::reactions::tooltip_view(tone_label)),
@@ -975,7 +965,7 @@ impl Render for EmojiPicker {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .shadow_lg()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
             .text_color(colors.text)
             .child(search)
             .child(tabs);

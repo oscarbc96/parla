@@ -4,9 +4,9 @@
 
 use gpui::{Pixels, px};
 use themes::metrics::{
-    LAYOUT_CENTER_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN,
-    LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN,
-    LAYOUT_TIMELINE_MIN, SPACE_6,
+    LAYOUT_CENTER_MIN, LAYOUT_DETAIL_PANEL_MAX, LAYOUT_DETAIL_PANEL_MIN, LAYOUT_SIDEBAR_COLLAPSE,
+    LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, LAYOUT_TIMELINE_MIN, SPACE_6, layout_detail_panel,
+    layout_sidebar,
 };
 
 /// Width change of one keyboard step.
@@ -23,19 +23,11 @@ pub enum DragPreview {
 
 /// The width the user chose and whether the sidebar is closed. Closing keeps
 /// the chosen width so reopening restores it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct SidebarWidth {
-    chosen: Pixels,
+    /// `None` until the user sizes it: the theme's `layout.sidebar`.
+    chosen: Option<Pixels>,
     collapsed: bool,
-}
-
-impl Default for SidebarWidth {
-    fn default() -> Self {
-        Self {
-            chosen: LAYOUT_SIDEBAR,
-            collapsed: false,
-        }
-    }
 }
 
 fn clamp(w: Pixels) -> Pixels {
@@ -45,15 +37,16 @@ fn clamp(w: Pixels) -> Pixels {
 impl SidebarWidth {
     /// From a saved width (any value: clamped, non-finite gives the default).
     pub fn restore(width: f32, collapsed: bool) -> Self {
-        let chosen = if width.is_finite() {
-            clamp(px(width))
-        } else {
-            LAYOUT_SIDEBAR
-        };
+        let chosen = width.is_finite().then(|| clamp(px(width)));
         Self { chosen, collapsed }
     }
 
     pub fn chosen(&self) -> Pixels {
+        self.chosen.unwrap_or_else(layout_sidebar)
+    }
+
+    /// The width the user set, to save.
+    pub fn user_width(&self) -> Option<Pixels> {
         self.chosen
     }
 
@@ -71,14 +64,14 @@ impl SidebarWidth {
             return px(0.0);
         }
         let room = (viewport - reserved - LAYOUT_CENTER_MIN).max(LAYOUT_SIDEBAR_MIN);
-        clamp(self.chosen).min(room)
+        clamp(self.chosen()).min(room)
     }
 
     /// The width on screen becomes the chosen one, so a step starts from what
     /// the user sees when the window limits it. Nothing changes while closed.
     pub fn commit_shown(&mut self, shown: Pixels) {
         if !self.collapsed {
-            self.chosen = clamp(shown);
+            self.chosen = Some(clamp(shown));
         }
     }
 
@@ -94,21 +87,21 @@ impl SidebarWidth {
     pub fn end_drag(&mut self, preview: DragPreview) {
         match preview {
             DragPreview::Width(w) => {
-                self.chosen = clamp(w);
+                self.chosen = Some(clamp(w));
                 self.collapsed = false;
             }
             DragPreview::Collapsing => self.collapsed = true,
         }
     }
 
-    /// Back to the default width (double click).
+    /// Back to the theme's width (double click).
     pub fn reset(&mut self) {
-        self.chosen = LAYOUT_SIDEBAR;
+        self.chosen = None;
     }
 
     /// Widens (positive) or narrows by `delta_steps` times [`STEP`].
     pub fn step(&mut self, delta_steps: i32) {
-        self.chosen = clamp(self.chosen + STEP * delta_steps as f32);
+        self.chosen = Some(clamp(self.chosen() + STEP * delta_steps as f32));
     }
 
     pub fn collapse(&mut self) {
@@ -125,17 +118,10 @@ impl SidebarWidth {
 }
 
 /// The width the user chose for the side panel on the right.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PanelWidth {
-    chosen: Pixels,
-}
-
-impl Default for PanelWidth {
-    fn default() -> Self {
-        Self {
-            chosen: LAYOUT_DETAIL_PANEL,
-        }
-    }
+    /// `None` until the user sizes it: the theme's `layout.detail-panel`.
+    chosen: Option<Pixels>,
 }
 
 fn clamp_panel(w: Pixels) -> Pixels {
@@ -147,7 +133,7 @@ impl PanelWidth {
     pub fn restore(width: f32) -> Self {
         if width.is_finite() {
             Self {
-                chosen: clamp_panel(px(width)),
+                chosen: Some(clamp_panel(px(width))),
             }
         } else {
             Self::default()
@@ -155,6 +141,11 @@ impl PanelWidth {
     }
 
     pub fn chosen(&self) -> Pixels {
+        self.chosen.unwrap_or_else(layout_detail_panel)
+    }
+
+    /// The width the user set, to save.
+    pub fn user_width(&self) -> Option<Pixels> {
         self.chosen
     }
 
@@ -163,20 +154,20 @@ impl PanelWidth {
     /// its minimum, but never under the panel minimum.
     pub fn shown(&self, viewport: Pixels, taken: Pixels) -> Pixels {
         let room = (viewport - taken - LAYOUT_TIMELINE_MIN).max(LAYOUT_DETAIL_PANEL_MIN);
-        self.chosen.min(room)
+        self.chosen().min(room)
     }
 
     pub fn set(&mut self, width: Pixels) {
-        self.chosen = clamp_panel(width);
+        self.chosen = Some(clamp_panel(width));
     }
 
-    /// Back to the default width (double click).
+    /// Back to the theme's width (double click).
     pub fn reset(&mut self) {
-        self.chosen = LAYOUT_DETAIL_PANEL;
+        self.chosen = None;
     }
 
     /// Widens (positive) or narrows by `delta_steps` times [`STEP`].
     pub fn step(&mut self, delta_steps: i32) {
-        self.set(self.chosen + STEP * delta_steps as f32);
+        self.set(self.chosen() + STEP * delta_steps as f32);
     }
 }

@@ -585,8 +585,9 @@ pub(crate) trait FileHost: Sized + 'static {
         cx.notify();
     }
 
-    /// The row of tiles of message `id`, with arrows while it overflows.
-    /// Only the tiles near its viewport load their picture.
+    /// The row of tiles of message `id`, with arrows while it overflows; a
+    /// narrow column wraps them. Only the tiles near its viewport load their
+    /// picture.
     #[allow(clippy::too_many_arguments)]
     fn attachment_strip(
         &mut self,
@@ -598,7 +599,7 @@ pub(crate) trait FileHost: Sized + 'static {
         delivered: bool,
         window: &Window,
         cx: &Context<Self>,
-    ) -> gpui::Div {
+    ) -> strip::Fit {
         use themes::metrics::*;
         if self.files_mut().strips.len() >= ATTACHMENT_STATE_MAX
             && !self.files_mut().strips.contains_key(id)
@@ -642,7 +643,13 @@ pub(crate) trait FileHost: Sized + 'static {
             }
         }
         let content = strip::content_width(tiles.len());
-        let near = strip::visible(x, viewport, tiles.len());
+        let narrow = strip::is_narrow(viewport);
+        let near = if narrow {
+            // Wrapped: every tile is in view.
+            0..tiles.len()
+        } else {
+            strip::visible(x, viewport, tiles.len())
+        };
         let mut row = div()
             .id(("attachment-strip", row_key))
             .flex()
@@ -668,6 +675,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 .relative()
                 .flex_none()
                 .w(LAYOUT_ATTACHMENT_TILE_WIDTH)
+                .max_w_full()
                 .h(LAYOUT_ATTACHMENT_TILE_HEIGHT);
             if card == files::Card::Tombstone {
                 row = row.child(wrap.child(surface));
@@ -745,12 +753,6 @@ pub(crate) trait FileHost: Sized + 'static {
             let wrap = wrap.child(surface).child(actions);
             row = row.child(wrap);
         }
-        let mut strip_box = div()
-            .group("attachment-strip")
-            .relative()
-            .w_full()
-            .py(SPACE_2)
-            .child(row);
         let arrows = [
             (false, x < -0.5, "attachments-prev", IconName::ChevLeft),
             (
@@ -760,6 +762,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 IconName::ChevRight,
             ),
         ];
+        let mut sides = [None, None];
         for (forward, show, name, icon) in arrows {
             if !show {
                 continue;
@@ -797,13 +800,13 @@ pub(crate) trait FileHost: Sized + 'static {
                 .flex()
                 .items_center()
                 .child(arrow);
-            strip_box = strip_box.child(if forward {
+            sides[usize::from(forward)] = Some(if forward {
                 side.right(SPACE_2)
             } else {
                 side.left(SPACE_2)
             });
         }
-        strip_box
+        strip::Fit::new(tiles.len(), row, sides, !narrow)
     }
 
     /// The viewer gallery a click on `f` opens: the images of the loaded window.

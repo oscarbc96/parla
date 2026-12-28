@@ -28,8 +28,13 @@ Never copy code from GPL-licensed projects such as Zed.
    and writes a before/after table with each side's min to max and both binary
    checksums to `target/perf/ab.md` (flags more than 10% worse, past a
    per-metric absolute floor, or over budget; medians from noisy runs only are
-   not judged). It stops with an error when both binaries are the same although
-   the sources differ. `mise run test:affected` runs nextest
+   not judged). Metrics and scenarios only one side has are listed as not
+   compared, and one only your checkout has is still flagged over budget (a
+   scenario one side does not know is measured on the other only). It
+   stops with an error when both binaries are the same although the sources
+   differ, when nothing could be compared, when a scenario reports no metrics,
+   when neither side knows a scenario, or when `--runs` is not a positive whole
+   number. `mise run test:affected` runs nextest
    for only the changed crates and their dependents. Set `PARLA_SCCACHE=1`
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
@@ -405,6 +410,32 @@ Each environment admits only its own tag pattern. The SDK and the examples
 under `plugins/client/` are not released: a change there releases nothing. A plugin
 has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
 version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
+
+A commit counts for a component when it touches one of these paths. release-please
+reads only paths under the component's folder, so code outside it counts through a
+stamp file there (see "Release input stamps" below).
+
+| Component | Paths that count |
+| --- | --- |
+| `desktop` | every path outside the `exclude-paths` of `.` in `release-please-config.json` (among them `plugins/`, `apps/server`, `apps/web`, `apps/ios`, `apps/android`, `crates/server` and `crates/mobile`) |
+| `client-plugin-giphy` | `plugins/client/giphy` |
+| `client-plugin-klipy` | `plugins/client/klipy` |
+| `client-plugin-github` | `plugins/client/github` |
+| `client-plugin-linear` | `plugins/client/linear` |
+| `client-plugin-jira` | `plugins/client/jira` |
+| `client-plugin-excalidraw` | `plugins/client/excalidraw` |
+| `client-plugin-notion` | `plugins/client/notion` |
+| `server` | `apps/server`; `crates/server/*`, `crates/core/protocol` and `crates/core/call_crypto` through `apps/server/inputs.sha256` |
+| `web` | `apps/web`; what the browser app builds from outside it through `apps/web/inputs.sha256` |
+| `ios` | `apps/ios`; the mobile bridge (`crates/mobile/ffi`, its path dependencies and the files they include) through `apps/ios/bridge.sha256` |
+| `android` | `apps/android`; the mobile bridge (`crates/mobile/ffi`, its path dependencies and the files they include) through `apps/android/bridge.sha256` |
+
+The stamps are written twice a day, so a release PR can lag behind `main`: run
+`Stamps` (`gh workflow run stamps.yml`) and wait for its commit before merging a
+release PR of `server`, `web`, `ios` or `android`, then let release-please update
+the release PR. `docs`, `revert`, `chore` and `refactor` changes add no stamp
+commit on their own. If `main` moves during a run, the run stays green but its
+summary lists commits that did not land: run it again.
 
 Every release is a patch release (`"versioning": "always-bump-patch"` in
 `release-please-config.json`): a `feat` or a breaking `!` commit bumps

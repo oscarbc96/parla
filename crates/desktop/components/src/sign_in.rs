@@ -145,11 +145,12 @@ impl SignInScreen {
     }
 
     /// Takes the workspaces saved so far, by the running sign-in or by the open
-    /// workspace list, for a host that ends the flow without an event.
-    pub fn take_reported_refresh(&mut self, cx: &App) -> Vec<WorkspaceKey> {
+    /// workspace list, for a host that ends the flow without an event. The
+    /// list's work ends too.
+    pub fn take_reported_refresh(&mut self, cx: &mut App) -> Vec<WorkspaceKey> {
         let mut keys = std::mem::take(&mut self.reported_refresh);
         if let Step::PickWorkspaces(picker) = &self.step {
-            for key in picker.read(cx).saved() {
+            for key in picker.update(cx, |picker, _| picker.saved()) {
                 if !keys.contains(&key) {
                     keys.push(key);
                 }

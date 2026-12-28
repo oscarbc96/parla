@@ -303,6 +303,7 @@ internal class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** A sign-in finished: the core's list takes it. [done] gets false when it gives nothing to set up. */
     fun signedIn(added: List<CandidateView>, refreshed: List<String>, done: (Boolean) -> Unit) {
+        added.firstOrNull { it.ready }?.let { home.added(it.key) }
         syncThread.execute {
             val l = list ?: workspacesOnce.get()?.firstSyncList()?.also { list = it }
             val took = l != null && try { l.add(added, refreshed) } catch (_: Throwable) { false }

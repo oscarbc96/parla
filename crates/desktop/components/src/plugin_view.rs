@@ -1826,7 +1826,7 @@ impl Renderer<'_> {
                     .items_center()
                     .gap(metrics::SPACE_4)
                     .h(metrics::text_rows(
-                        metrics::LAYOUT_ROW_COMPACT,
+                        metrics::layout_row_compact(),
                         &[metrics::font_size_xs()],
                     ))
                     .debug_selector(move || format!("pv-tree-row-{i}"))
@@ -2665,6 +2665,14 @@ fn card_row(tree: &ViewTree) -> Option<(usize, &NodeId, String)> {
     let mut text = Vec::new();
     row_text(tree, &kids, row, 0, &mut text);
     Some((list, id, text.join(", ")))
+}
+
+/// A plugin with nothing to show for a link answers a lone empty column:
+/// no card is drawn for it.
+pub(crate) fn draws_nothing(state: &crate::timeline::LinkPreviewState) -> bool {
+    matches!(state, crate::timeline::LinkPreviewState::Ready(tree)
+        if tree.header.is_none()
+            && matches!(tree.nodes.as_slice(), [node] if node.kind == NodeKind::Column))
 }
 
 /// A link preview under a message: the frame with the link and the

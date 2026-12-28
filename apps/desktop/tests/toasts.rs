@@ -27,6 +27,19 @@ fn window_in<'a>(
     cx: &'a mut TestAppContext,
     dir: &std::path::Path,
 ) -> (gpui::Entity<RootView>, &'a mut VisualTestContext) {
+    let (view, vcx, _) = window_with(cx, dir);
+    (view, vcx)
+}
+
+/// [`window_in`] with the provider, to see what it was asked.
+fn window_with<'a>(
+    cx: &'a mut TestAppContext,
+    dir: &std::path::Path,
+) -> (
+    gpui::Entity<RootView>,
+    &'a mut VisualTestContext,
+    Arc<FakeProvider>,
+) {
     let paths = ConfigPaths::at(dir);
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
@@ -41,14 +54,14 @@ fn window_in<'a>(
         b"pdf".to_vec(),
     );
     let mut registry = ProviderRegistry::new();
-    registry.add(FakeFactory::default().with_provider(provider));
+    registry.add(FakeFactory::default().with_provider(provider.clone()));
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
     vcx.run_until_parked();
     let session = view.read_with(vcx, |v, _| v.session().unwrap().clone());
     session.update(vcx, |s, cx| s.open(cid("C1"), cx));
     vcx.run_until_parked();
-    (view, vcx)
+    (view, vcx, provider)
 }
 
 fn draw(cx: &mut VisualTestContext) {
@@ -390,4 +403,67 @@ async fn with_no_composer_a_toast_keeps_a_gap_above_the_bottom_edge(cx: &mut Tes
     let b = cx.debug_bounds("toast-0").expect("toast painted");
     assert_eq!(size.height - b.bottom(), themes::metrics::SPACE_6);
     assert_eq!(size.width - b.right(), themes::metrics::SPACE_6);
+}
+
+fn push_tall_toasts(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        for n in ["one", "two", "three"] {
+            Toasts::push(
+                cx,
+                Toast::new(ToastKind::Error, n).detail("long ".repeat(30)),
+            );
+        }
+    });
+    draw(cx);
+}
+
+#[gpui::test]
+async fn the_reaction_picker_is_over_the_toasts(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx, provider) = window_with(cx, dir.path());
+    let timeline = view.read_with(cx, |v, cx| v.timeline(cx).unwrap().clone());
+    let id = domain::MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("1.000000".into()),
+    };
+    push_tall_toasts(cx);
+    cx.update(|window, cx| timeline.update(cx, |t, cx| t.open_picker(id, window, cx)));
+    draw(cx);
+    let toasts: Vec<_> = ["toast-0", "toast-1", "toast-2"]
+        .into_iter()
+        .filter_map(|t| cx.debug_bounds(t))
+        .collect();
+    let cell = (0..200)
+        .filter_map(|i| cx.debug_bounds(Box::leak(format!("picker-cell-{i}").into_boxed_str())))
+        .find(|c| toasts.iter().any(|t| t.contains(&c.center())))
+        .expect("a picker cell under a toast");
+    cx.simulate_click(cell.center(), gpui::Modifiers::none());
+    draw(cx);
+    assert!(
+        provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::React { .. })),
+        "the click picked the emoji"
+    );
+}
+
+#[gpui::test]
+async fn a_dialog_is_over_the_toasts(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = window_in(cx, dir.path());
+    cx.update(|_, cx| {
+        Toasts::push(cx, Toast::new(ToastKind::Error, "one"));
+    });
+    draw(cx);
+    let dismiss = cx.debug_bounds("toast-dismiss-0").expect("the toast");
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_quick_switcher(window, cx)));
+    draw(cx);
+    assert!(cx.debug_bounds("quick-switcher").is_some(), "the switcher");
+    cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    draw(cx);
+    assert!(
+        cx.debug_bounds("toast-0").is_some(),
+        "the scrim took the click"
+    );
 }

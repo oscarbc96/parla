@@ -401,6 +401,9 @@ struct Room {
     /// Keyframe requests of the whole audience per named sender and stream
     /// (`true` for the screen), the last two times.
     audience_keyframes: HashMap<(String, bool), [u64; AUDIENCE_KEYFRAMES_PER_SECOND]>,
+    /// Who is waited for to leave ([`Relay::until_gone`]): the end of the
+    /// sender, with the person or the room, tells the waiting side.
+    stays: HashMap<String, watch::Sender<()>>,
 }
 
 impl Room {
@@ -427,6 +430,7 @@ impl Room {
     /// budget for them go.
     fn forget(&mut self, user: &str) {
         self.rights.remove(user);
+        self.stays.remove(user);
         self.audience_keyframes.retain(|(u, _), _| u != user);
     }
 
@@ -719,6 +723,53 @@ impl Relay {
         }
     }
 
+    /// Ends when the person is no longer in the room: they left, were removed,
+    /// the call ended or the server stops. `None` when they are not there now.
+    pub fn until_gone(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        let key: RoomKey = (org.to_owned(), room.to_owned());
+        let r = read(&self.state).rooms.get(&key).cloned()?;
+        let mut r = lock(&r);
+        if !r.rights.contains_key(user) {
+            return None;
+        }
+        let mut gone = r
+            .stays
+            .entry(user.to_owned())
+            .or_insert_with(|| watch::channel(()).0)
+            .subscribe();
+        Some(async move { while gone.changed().await.is_ok() {} })
+    }
+
+    /// Gives the person's live sessions the screen back, when the signalling
+    /// side now allows it to someone it refused it to because it could not
+    /// tell. It never cuts a session or changes a role: an answer that says
+    /// anything else, or rights that changed while it was on its way, belong
+    /// to a role change, which settles them itself. The setting has no such
+    /// change behind it, so it is asked once more after the screen is given,
+    /// and the screen is taken back unless the answer still allows it.
+    pub async fn restore_screen(&self, org: &str, room: &str, user: &str) {
+        let Some(held) = self.live_rights(org, room, user) else {
+            return;
+        };
+        let whole = MediaRights {
+            screen: true,
+            ..held
+        };
+        if self.current_rights(org, room, user, held).await != Some(whole)
+            || !self.change_rights(org, room, user, Some(held), whole)
+        {
+            return;
+        }
+        if self.current_rights(org, room, user, whole).await != Some(whole) {
+            self.change_rights(org, room, user, Some(whole), held);
+        }
+    }
+
     // ------------------------------------------------------------ tickets
 
     /// Issues a ticket: opaque, random, single use, sixty seconds. One
@@ -840,6 +891,7 @@ impl Relay {
                     sframe_checked_us: now,
                     rights: HashMap::new(),
                     audience_keyframes: HashMap::new(),
+                    stays: HashMap::new(),
                 }))
             })
             .clone();
@@ -1210,12 +1262,28 @@ impl Relay {
     /// announces them to everyone; moving to the audience frees their camera
     /// and screen slots and tells everyone they left the stage. False when they have no session here.
     pub fn set_rights(&self, org: &str, room: &str, user: &str, rights: MediaRights) -> bool {
+        self.change_rights(org, room, user, None, rights)
+    }
+
+    /// [`set_rights`](Self::set_rights), only while the person still has the
+    /// rights `from`, when given.
+    fn change_rights(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+        from: Option<MediaRights>,
+        rights: MediaRights,
+    ) -> bool {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let Some(r) = read(&self.state).rooms.get(&key).cloned() else {
             return false;
         };
         let mut r = lock(&r);
         if !r.people().contains(user) {
+            return false;
+        }
+        if from.is_some_and(|f| r.rights.get(user) != Some(&f)) {
             return false;
         }
         let was = r.is_audience(user);
