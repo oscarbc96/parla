@@ -159,6 +159,7 @@ message-action-save = Desa per a més tard
 message-action-unsave = Treu dels desats
 message-action-pin = Fixa a la conversa
 message-action-unpin = Deixa de fixar
+message-action-copy-text = Copia el text
 message-action-copy-link = Copia l'enllaç
 message-action-forward = Reenvia
 message-action-mark-unread = Marca com a no llegit

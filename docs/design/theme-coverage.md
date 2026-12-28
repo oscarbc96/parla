@@ -180,7 +180,7 @@ By surface:
 | Icons | Every icon in `assets/icons/ui` uses `currentColor`. Brand marks, the app icon and the menu bar glyph are fixed: [Icons](#icons). |
 | Scrollbars | Colour follows `text`, at a fixed strength; no key of its own: [Seen by hand](#seen-by-hand). |
 | Focus rings | Colour is `border.focused`; width and offset are `ring.width` and `ring.offset`: [Shadow and ring keys](#shadow-and-ring-keys). |
-| Selection | List rows use `element.selected`. Selected text is the accent at a fixed 30%: `components/text_input/element.rs:1480`. |
+| Selection | List rows use `element.selected`. Selected text, in a field or a message, is the accent at a fixed 30%: `components/text_input/element.rs:27`. |
 | Call UI | Colours follow the theme, apart from the hover strengths of the Leave, Join, Accept and Decline buttons and the rings of an incoming call, below; sizes are `LAYOUT_CALL_*` and `LAYOUT_VIDEO_*`. |
 | Mobile | Colours of an imported theme file only: [Mobile](#mobile). |
 
@@ -221,8 +221,8 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/profile_panel.rs:834` | `0.5` | blocked item of the picture menu | `opacity.disabled` |
 | `components/rail.rs:295` | `0.45` | workspace shown by another main window | `opacity.elsewhere` |
 | `components/rail.rs:326` | `0.7` | workspace that is not loaded | `opacity.inactive` |
-| `components/rich_text.rs:1078` | `0.55` | message button that cannot be pressed here | `opacity.disabled` |
-| `components/rich_text.rs:1121` | `0.5` | card link without a target | `opacity.disabled` |
+| `components/rich_text.rs:1198` | `0.55` | message button that cannot be pressed here | `opacity.disabled` |
+| `components/rich_text.rs:1241` | `0.5` | card link without a target | `opacity.disabled` |
 | `components/ring_banner.rs:131` | `0.9` | hover of Decline | `parla.danger_hover` |
 | `components/ring_banner.rs:154` | `0.9` | hover of Accept | `parla.success_hover` |
 | `components/saved_view.rs:819` | `0.6` | a saved item marked done | `opacity.done` |
@@ -230,7 +230,7 @@ Paths are shortened: `components/` is `crates/desktop/components/src/`,
 | `components/settings_controls.rs:1754` | `0.4` | unavailable settings control | `opacity.disabled` |
 | `components/sidebar.rs:2102` | `0.75` | notification level tag of a row | `opacity.receded` |
 | `components/status_dialog.rs:746` | `0.5` | pause option that needs an expiry | `opacity.disabled` |
-| `components/text_input/element.rs:1480` | `0.3` | **text selection** in every field and the composer | `parla.selection_background` |
+| `components/text_input/element.rs:27` | `0.3` | **text selection** in every field, the composer and message text | `parla.selection_background` |
 | `components/typing_dots.rs:19` | `0.3` | typing dot at rest | `opacity.typing-rest` |
 | `components/workspace_picker.rs:334` | `0.62` | workspace already added | `opacity.inactive` |
 | `settings_window/ai_page.rs:775` | `0.5` | Refresh while AI is off | `opacity.disabled` |

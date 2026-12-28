@@ -111,6 +111,45 @@ fn above(has_more_after: bool) -> Above {
     }
 }
 
+/// A jump's page is about to replace the window of `c`. With newer messages
+/// past the page, the rows stored on top lead up to the newest messages only
+/// if the window followed them until now; a window detached before keeps what
+/// was known when it left.
+fn note_top(state: &mut WorkspaceState, c: &ConversationId, has_more_after: bool) {
+    if !has_more_after {
+        state.open_tops.remove(c);
+        return;
+    }
+    let known = state.windows.get(c).is_some_and(|w| {
+        !w.is_painted() && (!w.is_live() || (w.is_loaded() && !w.may_have_hole()))
+    });
+    if !known {
+        state.open_tops.insert(c.clone());
+    }
+}
+
+/// Stores a message that has just been posted. The first one over rows that
+/// may end short of it (`open_tops`) is stored as a page of one, which records
+/// the hole down to the nearest stored row; any other is one plain write.
+pub(crate) fn persist_posted(state: &mut WorkspaceState, m: Message, fx: &mut Vec<Effect>) {
+    let conversation = m.id.conversation.clone();
+    let in_channel = m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts);
+    let op = if in_channel && state.open_tops.remove(&conversation) {
+        PersistOp::Page {
+            conversation,
+            messages: vec![m],
+            more_before: true,
+            above: Above::Live,
+        }
+    } else {
+        PersistOp::Messages {
+            conversation,
+            messages: vec![m],
+        }
+    };
+    fx.push(Effect::Persist(op));
+}
+
 pub(crate) fn around_loaded(
     state: &mut WorkspaceState,
     target: MessageId,
@@ -126,6 +165,7 @@ pub(crate) fn around_loaded(
     }
     if state.date_jump.as_ref() == Some(&target) {
         state.date_jump = None;
+        note_top(state, &c, page.has_more_after);
         let chosen = page
             .messages
             .iter()
@@ -162,6 +202,7 @@ pub(crate) fn around_loaded(
         open_reply(state, m.clone(), r, fx);
         return;
     }
+    note_top(state, &c, page.has_more_after);
     window(state, &c).replace(
         page.messages.clone(),
         Some(&target),
@@ -228,6 +269,7 @@ pub(crate) fn newer_loaded(
     }
     fx.push(Effect::Changed(Changed::Timeline(c.clone())));
     if !more {
+        state.open_tops.remove(&c);
         crate::unread::maybe_mark_read(state, &c, fx);
     }
 }

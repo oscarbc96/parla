@@ -159,6 +159,7 @@ message-action-save = Guardar para más tarde
 message-action-unsave = Quitar de guardados
 message-action-pin = Fijar en la conversación
 message-action-unpin = Desfijar
+message-action-copy-text = Copiar texto
 message-action-copy-link = Copiar enlace
 message-action-forward = Reenviar
 message-action-mark-unread = Marcar como no leído

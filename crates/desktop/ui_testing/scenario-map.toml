@@ -349,3 +349,7 @@ scenarios = ["*"]
 [[map]]
 glob = "crates/desktop/components/src/external.rs"
 scenarios = ["shared_channel"]
+
+[[map]]
+glob = "crates/desktop/components/src/text_selection.rs"
+scenarios = ["message_selection"]

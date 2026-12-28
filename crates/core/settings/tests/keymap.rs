@@ -120,6 +120,9 @@ fn shipped_defaults_are_valid() {
         // Both include the line and word deletes, shift-backspace and paste; macOS adds
         // the Cocoa control keys, the others the insert-key clipboard keys.
         let text_input = if os == "macos" { 45 } else { 36 };
+        // Copy the text selected in a message, in the timeline and in the thread
+        // panel; the insert-key copy doubles them outside macOS.
+        let copy_message = if os == "macos" { 2 } else { 4 };
         assert_eq!(
             bindings.len(),
             5 + 1
@@ -156,6 +159,7 @@ fn shipped_defaults_are_valid() {
                 + 7 // split, close and focus panes
                 + window_keys
                 + text_input
+                + copy_message
         );
     }
 }

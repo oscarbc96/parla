@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { classify } from "./changes";
 
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
@@ -179,6 +180,22 @@ describe("web build of the call module", () => {
     const mise = toml("mise.toml");
     expect(mise.tasks["web:call-prepare"].run).toBe("mise run web:build -- --call-prepare");
     expect(read("mise-tasks/web/build")).toContain("aqua:WebAssembly/binaryen");
+  });
+
+  test("web:call-clippy lints the module for wasm32 with warnings denied, after preparing upstream", () => {
+    const task = read("mise-tasks/web/call-clippy");
+    expect(task).toContain('#MISE depends=["web:call-prepare"]');
+    expect(task).toContain("cd apps/web/call");
+    expect(task).toContain("cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings");
+    expect(lstatSync(join(root, "mise-tasks/web/call-clippy")).mode & 0o111).not.toBe(0);
+  });
+
+  test("ci.yml runs web:call-clippy in web-check, which a change to the module turns on", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    expect(ci.jobs["web-check"].steps.some((s: any) => s.run === "mise run web:call-clippy")).toBe(true);
+    for (const f of ["apps/web/call/src/web/mod.rs", "apps/web/call/Cargo.lock", "apps/web/call/patches/x.patch"]) {
+      expect(classify([f]).rust, f).toBe(true);
+    }
   });
 });
 

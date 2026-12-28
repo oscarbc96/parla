@@ -4751,6 +4751,46 @@ fn timeline_markup() -> Scenario {
     s
 }
 
+/// A message with styled text, inline code, a mention, a link and an
+/// emoji: the message whose text the `message_selection` shot drags over.
+fn message_selection() -> Scenario {
+    let t = |s: &str| text(s, false, false, false);
+    let p = base();
+    p.add_conversation(conv("C1", "general"));
+    let body = "Release notes: run `mise run build` first";
+    let m = formatted(
+        "C1",
+        &at(T0, 1),
+        "u2",
+        body,
+        vec![
+            text("Release notes", true, false, false),
+            t(": run "),
+            Inline::Code(Arc::from("mise run build")),
+            t(" before you tag, then ask "),
+            Inline::User {
+                id: uid("u3"),
+                label: None,
+            },
+            t(" to check the "),
+            Inline::Link {
+                url: Arc::from("https://example.com/checklist"),
+                label: Some(Arc::from("release checklist")),
+                style: Style::default(),
+            },
+            t(". The update goes out on Monday morning, so finish it by Friday "),
+            Inline::Emoji(emoji("tada", "\u{1F389}")),
+            Inline::LineBreak,
+            t("The next one is in two weeks."),
+        ],
+    );
+    let next = from("C1", &at(T0 + 60, 1), "u3", "On it.");
+    p.add_messages(&cid("C1"), vec![m, next]);
+    let mut s = scenario("message_selection", p);
+    s.open = Some(cid("C1"));
+    s
+}
+
 /// A bot alert as the provider parser yields it: a pretext line, then an
 /// attachment card with a colour bar, paragraphs separated by one blank line
 /// and compact fields.
@@ -8473,6 +8513,7 @@ fn list() -> Vec<Scenario> {
         timeline_unread_divider(),
         timeline_date_menu(),
         timeline_markup(),
+        message_selection(),
         timeline_bot_alert(),
         timeline_app_card(),
         timeline_previews_collapsed(),

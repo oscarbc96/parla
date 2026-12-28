@@ -124,6 +124,7 @@ pub mod status_dialog;
 pub mod status_mark;
 pub mod submenu;
 pub mod text_input;
+pub mod text_selection;
 pub mod thread_panel;
 pub mod thread_summary;
 pub mod threads_view;
