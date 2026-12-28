@@ -2083,7 +2083,7 @@ impl Render for Stage {
                 if let Some(v) = attendees {
                     root = root.child(
                         div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                            .w(themes::metrics::layout_detail_panel())
                             .h_full()
                             .bg(colors.panel_background)
                             .border_l_1()
