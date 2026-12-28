@@ -386,4 +386,23 @@ mod tests {
         );
         assert!(h.register("org_a", "ws", "call", "one_more").is_some());
     }
+
+    #[test]
+    fn asking_which_calls_live_holds_no_lock() {
+        let h = std::sync::Arc::new(GuestHub::default());
+        let mut sock = h.register("org", "ws", "call", "g").expect("a socket");
+        let free = std::cell::Cell::new(false);
+        h.retain_live("org", |_| {
+            let (h, (tx, rx)) = (h.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                h.send("org", "call", "g", serde_json::json!({}));
+                let _ = tx.send(());
+            });
+            free.set(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+            false
+        });
+        assert!(free.get(), "the sockets were locked during the read");
+        assert!(sock.frames.try_recv().is_ok());
+        assert_eq!(*sock.close.borrow(), Some(4023));
+    }
 }

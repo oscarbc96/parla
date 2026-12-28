@@ -464,6 +464,24 @@ pub struct GuestPackage {
     pub devices: Vec<(String, String)>,
 }
 
+/// Who is in a call, as one read of the store finds it.
+#[derive(Clone, Debug, Default)]
+struct Seen {
+    people: Vec<String>,
+    guests: Vec<String>,
+    /// The stage of a webinar, `None` for a meeting.
+    stage: Option<Vec<String>>,
+}
+
+fn read_call(s: &dyn Storage, call: &str) -> crate::store::Result<Seen> {
+    let s = store_of(s);
+    Ok(Seen {
+        people: s.call_participants(call)?,
+        guests: s.call_guest_ids(call)?,
+        stage: s.call_stage(call)?,
+    })
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -1079,6 +1097,22 @@ impl Groups {
         }
     }
 
+    /// Brings the group of `call` to what `read` finds in the store. False
+    /// when the read failed.
+    fn follow(
+        &self,
+        org: &str,
+        call: &str,
+        read: impl FnOnce() -> crate::store::Result<Seen>,
+    ) -> bool {
+        let seen = read();
+        let read = seen.is_ok();
+        let seen = seen.unwrap_or_default();
+        self.prune(org, call, &seen.people, &seen.guests);
+        self.set_stage(org, call, seen.stage);
+        read
+    }
+
     /// Follows a committed batch of events: a call's roster is the people in
     /// it, a guest that left comes off, a call that ended takes its group.
     pub fn sync(&self, org: &str, s: &dyn Storage, rows: &[EventRow]) {
@@ -1086,16 +1120,8 @@ impl Groups {
             let call = row.payload["call"].as_str().unwrap_or_default();
             match row.kind.as_str() {
                 "call_ended" => self.end(org, call),
-                "call_started" => {
-                    let stage = store_of(s).call_stage(call).unwrap_or_default();
-                    self.set_stage(org, call, stage);
-                }
-                "call_updated" => {
-                    let live = store_of(s);
-                    let active = live.call_participants(call).unwrap_or_default();
-                    let guests = live.call_guest_ids(call).unwrap_or_default();
-                    self.prune(org, call, &active, &guests);
-                    self.set_stage(org, call, live.call_stage(call).unwrap_or_default());
+                "call_started" | "call_updated" => {
+                    self.follow(org, call, || read_call(s, call));
                 }
                 "call_guest_left" => {
                     let guest = row.payload["guest"].as_str().unwrap_or_default();
@@ -2525,5 +2551,128 @@ mod tests {
             commit(&g, "u_a", "d_a", next, private(&group, next, 3), None, &[]),
             Err(Error::RateLimited)
         );
+    }
+
+    // ------------------------------------------------ reads that fail or race
+
+    fn seen(people: &[&str], stage: Option<&[&str]>) -> Seen {
+        let own = |l: &[&str]| l.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
+        Seen {
+            people: own(people),
+            guests: vec![],
+            stage: stage.map(own),
+        }
+    }
+
+    fn commits(g: &Groups, user: &str, device: &str, group: &CallE2ee) -> Result<Accepted, Error> {
+        let id = unb64(&group.group_id).unwrap();
+        commit(
+            g,
+            user,
+            device,
+            group.epoch,
+            private(&id, group.epoch, 3),
+            None,
+            &[],
+        )
+    }
+
+    fn broken() -> crate::store::Result<Seen> {
+        Err(crate::store::StoreError::NotFound("the table".into()))
+    }
+
+    /// Two commits close together: the first reads, the second reads and
+    /// writes, then the first writes what it read before.
+    #[test]
+    fn a_stage_read_before_a_change_never_lands_on_top_of_it() {
+        const BOTH: &[&str] = &["u_a", "u_b"];
+        for (old, new) in [(BOTH, &["u_a"][..]), (&["u_a"][..], BOTH)] {
+            let (g, _) = groups();
+            member(&g, "u_a", "d_a");
+            let e2ee = member(&g, "u_b", "d_b");
+            g.follow("org", "call", || {
+                g.follow("org", "call", || Ok(seen(BOTH, Some(new))));
+                Ok(seen(BOTH, Some(old)))
+            });
+            let on_stage = new.contains(&"u_b");
+            assert_eq!(g.is_attendee("org", "call", "u_b"), !on_stage);
+            assert_eq!(commits(&g, "u_b", "d_b", &e2ee).is_ok(), on_stage);
+        }
+    }
+
+    /// The same for who is in the call: a device that joined meanwhile stays.
+    #[test]
+    fn a_roster_read_before_a_join_does_not_take_the_new_device_off() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        g.follow("org", "call", || {
+            g.follow("org", "call", || Ok(seen(&["u_a", "u_b"], None)));
+            member(&g, "u_b", "d_b");
+            Ok(seen(&["u_a"], None))
+        });
+        assert!(g.member("org", "call", "u_b", "d_b"));
+    }
+
+    /// A read that started before the call ended leaves nothing behind.
+    #[test]
+    fn a_stage_read_before_the_end_does_not_outlive_the_call() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        g.follow("org", "call", || {
+            g.end("org", "call");
+            Ok(seen(&["u_a"], Some(&["u_a"])))
+        });
+        assert!(!g.is_attendee("org", "call", "u_b"), "a stage was kept");
+        assert!(lock(&g.state).stages.is_empty());
+    }
+
+    #[test]
+    fn a_failed_read_makes_no_presenter_and_takes_no_device_off() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        let e2ee = member(&g, "u_b", "d_b");
+        let both = &["u_a", "u_b"][..];
+        assert!(g.follow("org", "call", || Ok(seen(both, Some(&["u_a"])))));
+        assert!(!g.follow("org", "call", broken));
+        assert!(g.is_attendee("org", "call", "u_b"));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_err());
+        assert!(g.member("org", "call", "u_a", "d_a"));
+        assert!(g.member("org", "call", "u_b", "d_b"));
+        // The next read that works settles it.
+        assert!(g.follow("org", "call", || Ok(seen(both, Some(both)))));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_ok());
+    }
+
+    /// Nothing was known of the call yet: it is not taken for a meeting.
+    #[test]
+    fn a_first_read_that_fails_is_not_a_meeting() {
+        let (g, _) = groups();
+        assert!(!g.follow("org", "call", broken));
+        let e2ee = member(&g, "u_b", "d_b");
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_err());
+        // A meeting it was known to be stays one.
+        let (g, _) = groups();
+        assert!(g.follow("org", "call", || Ok(seen(&["u_b"], None))));
+        let e2ee = member(&g, "u_b", "d_b");
+        assert!(!g.follow("org", "call", broken));
+        assert!(commits(&g, "u_b", "d_b", &e2ee).is_ok());
+    }
+
+    #[test]
+    fn asking_which_calls_live_holds_no_lock() {
+        let (g, _) = groups();
+        member(&g, "u_a", "d_a");
+        let free = std::cell::Cell::new(false);
+        g.retain_live("org", |_| {
+            let (g, (tx, rx)) = (g.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                g.on("org", "call");
+                let _ = tx.send(());
+            });
+            free.set(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+            true
+        });
+        assert!(free.get(), "the groups were locked during the read");
+        assert!(g.on("org", "call"));
     }
 }
