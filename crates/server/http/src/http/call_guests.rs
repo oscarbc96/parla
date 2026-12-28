@@ -25,7 +25,7 @@ use super::extract::{Authed, OptJson, OrgOnly, P};
 use super::pages::ClientAddr;
 use crate::ratelimit::{Class, LocalBucket, Tier};
 use crate::state::AppState;
-use crate::store::{self, CreatedLink, GuestName, sql};
+use crate::store::{self, CreatedLink, GuestName, RoleChange, sql};
 
 /// How long a guest socket has to send its secret.
 const HELLO_WAIT: Duration = Duration::from_secs(10);
@@ -206,9 +206,13 @@ pub async fn admit(
     // Tickets for the guest's media, as for a member join but for
     // `guest:<id>`; the screen right follows the workspace setting.
     let screen = super::webinars::guest_screen(&st, &auth.org, &w).await;
+    let mut told = None;
     if let Some(frame) = tickets(&st, &auth.org, &id, &guest, screen).await {
         st.guests
             .admitted(&auth.org.org_id, &id, &guest, crate::guests::frame(&frame));
+        if let CallGuestFrame::Admitted { role, .. } = frame {
+            told = role;
+        }
     }
     // The guest joins the call's MLS group with its waiting key package, and
     // the members are told the roster grew (design D 6.3).
@@ -246,6 +250,18 @@ pub async fn admit(
     let list = people(&st, &auth.org, &id).await;
     st.guests
         .send_to_call(&auth.org.org_id, &id, participants_frame(&id, list));
+    // The role may have changed after it was read for the admitted frame.
+    if let Some(role) = told {
+        let told = RoleChange {
+            workspace: w,
+            conversation: String::new(),
+            call: id,
+            user: format!("guest:{guest}"),
+            role,
+            by: auth.user().to_owned(),
+        };
+        super::webinars::follow_role(&st, &auth.org, told).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

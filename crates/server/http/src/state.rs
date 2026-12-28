@@ -356,7 +356,7 @@ impl AppState {
             r.set_e2ee(st.e2ee.clone());
             parla_server_ext::MediaServer::attach(
                 &*r,
-                Arc::new(crate::media::Reports(Arc::downgrade(&st))),
+                Arc::new(crate::media::Reports::new(Arc::downgrade(&st))),
             );
         }
         st.fanout.set_rosters(st.e2ee.clone());

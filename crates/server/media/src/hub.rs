@@ -719,6 +719,24 @@ impl Relay {
         }
     }
 
+    /// Gives the person's live sessions the screen back, when the signalling
+    /// side now allows it to someone it refused it to because it could not
+    /// tell. It never cuts a session or changes a role: an answer that says
+    /// anything else, or rights that changed while it was on its way, belong
+    /// to a role change, which settles them itself.
+    pub async fn restore_screen(&self, org: &str, room: &str, user: &str) {
+        let Some(held) = self.live_rights(org, room, user) else {
+            return;
+        };
+        let whole = MediaRights {
+            screen: true,
+            ..held
+        };
+        if self.current_rights(org, room, user, held).await == Some(whole) {
+            self.change_rights(org, room, user, Some(held), whole);
+        }
+    }
+
     // ------------------------------------------------------------ tickets
 
     /// Issues a ticket: opaque, random, single use, sixty seconds. One
@@ -1210,12 +1228,28 @@ impl Relay {
     /// announces them to everyone; moving to the audience frees their camera
     /// and screen slots and tells everyone they left the stage. False when they have no session here.
     pub fn set_rights(&self, org: &str, room: &str, user: &str, rights: MediaRights) -> bool {
+        self.change_rights(org, room, user, None, rights)
+    }
+
+    /// [`set_rights`](Self::set_rights), only while the person still has the
+    /// rights `from`, when given.
+    fn change_rights(
+        &self,
+        org: &str,
+        room: &str,
+        user: &str,
+        from: Option<MediaRights>,
+        rights: MediaRights,
+    ) -> bool {
         let key: RoomKey = (org.to_owned(), room.to_owned());
         let Some(r) = read(&self.state).rooms.get(&key).cloned() else {
             return false;
         };
         let mut r = lock(&r);
         if !r.people().contains(user) {
+            return false;
+        }
+        if from.is_some_and(|f| r.rights.get(user) != Some(&f)) {
             return false;
         }
         let was = r.is_audience(user);

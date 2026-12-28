@@ -10,7 +10,9 @@ pub use server_media::{
 
 pub mod ws;
 
-use std::sync::Weak;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use parla_server_ext::{BoxFuture, MediaRights, MediaSink};
 
@@ -19,11 +21,74 @@ use crate::store::{Result, Storage, blocking, sql};
 
 /// Where the relay reports back: the one entry point of the server for
 /// `media_left` and `media_empty` (spec 8.6.3).
-pub struct Reports(pub Weak<AppState>);
+pub struct Reports {
+    st: Weak<AppState>,
+    /// Guests on a webinar's stage without the screen because the policy that
+    /// allows it could not be read: `(org, call, user)`, and whether it failed
+    /// again since the last try. Each has one task, [`screen_again`].
+    unread: Unread,
+}
+
+type Unread = Arc<Mutex<HashMap<(String, String, String), bool>>>;
+
+/// The wait before a guest screen policy that could not be read is read
+/// again; it doubles to the longest.
+const SCREEN_RETRY: Duration = Duration::from_secs(1);
+const SCREEN_RETRY_MAX: Duration = Duration::from_secs(60);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Reads the policy again until it can be read or the guest is gone, and
+/// gives the screen back when it allows it. Runs only after a failed read.
+async fn screen_again(st: Weak<AppState>, unread: Unread, key: (String, String, String)) {
+    let mut wait = SCREEN_RETRY;
+    loop {
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(SCREEN_RETRY_MAX);
+        lock(&unread).insert(key.clone(), false);
+        // Asks `Reports::rights`, which marks the guest when it fails again;
+        // without a live session it asks nothing.
+        if let Some(relay) = st.upgrade().and_then(|st| st.features.relay()) {
+            relay.restore_screen(&key.0, &key.1, &key.2).await;
+        }
+        let mut map = lock(&unread);
+        if map.get(&key) != Some(&true) {
+            map.remove(&key);
+            return;
+        }
+    }
+}
+
+impl Reports {
+    pub fn new(st: Weak<AppState>) -> Self {
+        Self {
+            st,
+            unread: Unread::default(),
+        }
+    }
+
+    /// The guest is on stage without the screen because of a failed read.
+    fn screen_unread(&self, org: &str, room: &str, user: &str) {
+        let key = (org.to_owned(), room.to_owned(), user.to_owned());
+        if lock(&self.unread).insert(key.clone(), true).is_none() {
+            tokio::spawn(screen_again(self.st.clone(), self.unread.clone(), key));
+        }
+    }
+
+    /// Nothing could be read: a guest who waits for the screen waits on.
+    fn still_unread(&self, org: &str, room: &str, user: &str) {
+        let key = (org.to_owned(), room.to_owned(), user.to_owned());
+        if let Some(failed) = lock(&self.unread).get_mut(&key) {
+            *failed = true;
+        }
+    }
+}
 
 impl MediaSink for Reports {
     fn media_left(&self, org: &str, room: &str, user: &str) {
-        let Some(st) = self.0.upgrade() else { return };
+        let Some(st) = self.st.upgrade() else { return };
         let (org, room, user) = (org.to_owned(), room.to_owned(), user.to_owned());
         tokio::spawn(async move {
             let Some(ctx) = st.org_by_id(&org) else {
@@ -77,7 +142,7 @@ impl MediaSink for Reports {
     }
 
     fn media_empty(&self, org: &str, room: &str) {
-        let Some(st) = self.0.upgrade() else { return };
+        let Some(st) = self.st.upgrade() else { return };
         let (org, room) = (org.to_owned(), room.to_owned());
         tokio::spawn(async move {
             let Some(ctx) = st.org_by_id(&org) else {
@@ -94,7 +159,7 @@ impl MediaSink for Reports {
         user: &'a str,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            let Some(st) = self.0.upgrade() else {
+            let Some(st) = self.st.upgrade() else {
                 return false;
             };
             let Some(ctx) = st.org_by_id(org) else {
@@ -115,25 +180,41 @@ impl MediaSink for Reports {
         held: MediaRights,
     ) -> BoxFuture<'a, Option<MediaRights>> {
         Box::pin(async move {
-            let st = self.0.upgrade()?;
+            let st = self.st.upgrade()?;
             let ctx = st.org_by_id(org)?;
             let (call, u) = (room.to_owned(), user.to_owned());
             // A read that fails gives no rights: the ticket is refused, the
             // session cut. A guest policy that cannot be read only refuses
-            // the screen.
-            let read = move |s: &(dyn Storage + 'static)| -> Result<Option<MediaRights>> {
+            // the screen, until it can be read (the second answer).
+            let read = move |s: &(dyn Storage + 'static)| -> Result<(Option<MediaRights>, bool)> {
                 let s = sql(s);
                 if !s.is_call_participant(&u, &call)? {
-                    return Ok(None);
+                    return Ok((None, false));
                 }
                 let Some((role, ws)) = s.call_webinar_role(&call, &u)? else {
-                    return Ok(Some(held));
+                    return Ok((Some(held), false));
                 };
-                let screen =
-                    !u.starts_with("guest:") || s.call_guest_policy(&ws).is_ok_and(|p| p.screen);
-                Ok(Some(crate::http::webinars::rights(&role, screen)))
+                let policy = if u.starts_with("guest:") {
+                    s.call_guest_policy(&ws).map(|p| p.screen)
+                } else {
+                    Ok(true)
+                };
+                let unread = policy.is_err() && role != protocol::ROLE_ATTENDEE;
+                let rights = crate::http::webinars::rights(&role, policy.unwrap_or(false));
+                Ok((Some(rights), unread))
             };
-            blocking(&ctx.storage, read).await.unwrap_or_default()
+            match blocking(&ctx.storage, read).await {
+                Ok((rights, unread)) => {
+                    if unread {
+                        self.screen_unread(org, room, user);
+                    }
+                    rights
+                }
+                Err(_) => {
+                    self.still_unread(org, room, user);
+                    None
+                }
+            }
         })
     }
 }
