@@ -4,6 +4,7 @@
 //!
 //! Every name, address and text these tests type holds the word `hush`.
 
+use parla_server_ext::Actor;
 use serde_json::{Value, json};
 use server_http::store::sql;
 use test_support as common;
@@ -306,7 +307,7 @@ async fn apps_their_installs_and_their_grants_are_recorded() {
             "app_request.denied ok alice -> app_request:ask @ws app=app",
         ]
     );
-    assert!(got[2].starts_with("app.installed ok bob -> app:app @ws bot="));
+    assert!(got[2].starts_with("app.installed ok alice -> app:app @ws bot="));
     assert_eq!(
         got[3],
         "app_request.approved ok alice -> app_request:ask @ws app=app"
@@ -430,16 +431,23 @@ async fn webhooks_and_subscriptions_are_recorded_without_their_urls() {
 
 #[tokio::test]
 async fn the_records_of_requests_carry_the_clients_address_behind_a_proxy() {
-    let srv = start_with(behind_proxy).await;
+    let rx = start_receiver(|_| Answer::ok()).await;
+    let allow = allow_receiver(&rx);
+    let srv = start_with(|c| {
+        behind_proxy(c);
+        allow(c);
+    })
+    .await;
     let a = srv.client("alice").await;
     let mut log = Log::open(&srv, &a);
-    let send = |path: String, body: Value| {
+    let send_as = |token: String, path: String, body: Value| {
         let post = reqwest::Client::new().post(a.url(&path));
-        let post = post.bearer_auth(&a.token).body(body.to_string());
+        let post = post.bearer_auth(token).body(body.to_string());
         post.header("content-type", "application/json")
             .header("x-forwarded-for", "203.0.113.9")
             .send()
     };
+    let send = |path: String, body: Value| send_as(a.token.clone(), path, body);
     let created = send(a.wpath("/admin/invites"), json!({ "role": "member" }));
     assert_eq!(created.await.unwrap().status(), 201);
     let bob = format!("/v1/admin/accounts/{}/deactivate", uid(&srv, "bob"));
@@ -452,12 +460,17 @@ async fn the_records_of_requests_carry_the_clients_address_behind_a_proxy() {
     assert_eq!(r.status(), 201);
     let bot: Value = serde_json::from_str(&r.text().await.unwrap()).unwrap();
     let tokens = format!("/bots/{}/tokens", bot["id"].as_str().unwrap());
-    let body = json!({ "name": "hush", "scopes": ["users_read"] });
+    let body = json!({ "name": "hush", "scopes": ["subscriptions", "history_read"] });
     let r = send(a.wpath(&tokens), body).await.unwrap();
     assert_eq!(r.status(), 201);
+    let token: Value = serde_json::from_str(&r.text().await.unwrap()).unwrap();
     let hook = json!({ "conversation": a.conversation("general").await.id, "name": "hush" });
     let r = send(a.wpath("/webhooks"), hook).await.unwrap();
     assert_eq!(r.status(), 201);
+    let sub = json!({ "url": rx.url("/hush"), "events": ["message_posted"] });
+    let token = token["token"].as_str().unwrap().to_owned();
+    let r = send_as(token, a.wpath("/subscriptions"), sub);
+    assert_eq!(r.await.unwrap().status(), 201);
     let records = log.records();
     let names: Vec<_> = records.iter().map(|r| r.action.action.as_str()).collect();
     assert_eq!(
@@ -469,11 +482,108 @@ async fn the_records_of_requests_carry_the_clients_address_behind_a_proxy() {
             "bot.created",
             "token.created",
             "webhook.created",
+            "subscription.created",
         ]
     );
     for r in records {
         let ip = r.action.source_ip.map(|ip| ip.to_string());
         assert_eq!(ip.as_deref(), Some("203.0.113.9"), "{}", r.action.action);
+    }
+}
+
+#[tokio::test]
+async fn an_approved_request_records_the_install_by_the_approver_with_their_device_and_address() {
+    let srv = start_with(behind_proxy).await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let app = register(&a, &["users_read"]).await["id"].clone();
+    let ask = json!({ "client": app, "reason": "hush" });
+    let ask = id_of(&b.wpost("/integrations/requests", &ask).await, 201);
+    let mut log = Log::open(&srv, &a);
+    let path = a.wpath(&format!("/integrations/requests/{ask}/approve"));
+    let r = reqwest::Client::new()
+        .post(a.url(&path))
+        .bearer_auth(&a.token)
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", CLIENT)
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let records = log.records();
+    let names: Vec<_> = records.iter().map(|r| r.action.action.as_str()).collect();
+    assert_eq!(names, ["app.installed", "app_request.approved"]);
+    let device = records[1].action.device.clone();
+    assert!(device.is_some(), "{:?}", records[1]);
+    for r in &records {
+        let r = &r.action;
+        let ip = r.source_ip.map(|ip| ip.to_string());
+        assert_eq!(
+            (&r.actor, &r.device, ip.as_deref()),
+            (&Actor::User(uid(&srv, "alice")), &device, Some(CLIENT)),
+            "{}",
+            r.action
+        );
+    }
+    // The installation is still the requester's.
+    let list = a.wget("/integrations").await.expect(200).json();
+    assert_eq!(list["items"][0]["installed_by"], uid(&srv, "bob"));
+}
+
+#[tokio::test]
+async fn a_direct_install_is_recorded_by_the_installer_with_the_address_of_the_app() {
+    let srv = start_with(behind_proxy).await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let a = srv.client("alice").await;
+    let fields = install_code(&srv, "alice", &["users_read"], &[]).await;
+    let mut log = Log::open(&srv, &a);
+    // The app's server sends the code, so there is no device of a person.
+    let r = reqwest::Client::new()
+        .post(a.url("/oauth/token"))
+        .header("x-forwarded-for", CLIENT)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(serde_urlencoded::to_string(fields).unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let records = log.records();
+    let made = records.iter().find(|r| r.action.action == "app.installed");
+    let made = &made.expect("the install is recorded").action;
+    let ip = made.source_ip.map(|ip| ip.to_string());
+    assert_eq!(
+        (&made.actor, &made.device, ip.as_deref()),
+        (&Actor::User(uid(&srv, "alice")), &None, Some(CLIENT))
+    );
+}
+
+#[tokio::test]
+async fn what_ends_with_an_expired_guest_has_nothing_of_the_admin_who_looked() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let bob = uid(&srv, "bob");
+    grant_for(&srv, &a, &bob).await;
+    let mut log = Log::open(&srv, &a);
+    // An end date with no job: the next look at the members acts on it.
+    sql(&*srv.storage())
+        .write(move |t| {
+            let sql = "UPDATE memberships SET role = 'guest', expires = 1 WHERE user = ?1";
+            t.conn.execute(sql, [bob.as_str()])?;
+            Ok(())
+        })
+        .unwrap();
+    a.wget("/admin/members").await.expect(200);
+    let records = log.records();
+    let names: Vec<_> = records.iter().map(|r| r.action.action.as_str()).collect();
+    assert_eq!(names, ["member.expired", "app.access_revoked"]);
+    for r in &records {
+        let r = &r.action;
+        assert_eq!(
+            (&r.actor, &r.device, r.source_ip),
+            (&Actor::System, &None, None),
+            "{}",
+            r.action
+        );
     }
 }
 
@@ -959,4 +1069,30 @@ async fn an_app_access_that_ends_with_a_sign_out_has_the_address() {
         .iter()
         .filter(|l| l.starts_with("app.access_revoked ok bob"));
     assert_eq!(hits.count(), 1, "{got:?}");
+}
+
+#[tokio::test]
+async fn a_refused_change_of_a_bots_scopes_is_recorded_when_it_would_change() {
+    let srv = start().await;
+    let a = srv.client("alice").await;
+    let bot = make_bot(&a, "hushbot").await;
+    bot_client(&srv, &a, &bot, &["users_read", "chat_write"]).await;
+    bot_client(&srv, &a, &bot, &["users_read", "history_read"]).await;
+    let (weak, _) = pat_client(&srv, &a, &["users_read"]).await;
+    let mut log = Log::open(&srv, &a);
+    log.name(&bot, "bot");
+    let path = format!("/bots/{bot}");
+    // Together its tokens hold these three, in whatever order they are asked.
+    let all = json!({ "scopes": ["history_read", "chat_write", "users_read", "users_read"] });
+    log.refused(weak.wpatch(&path, &all).await).await;
+    assert_eq!(lines(&mut log), Vec::<String>::new());
+    let narrower = json!({ "scopes": ["users_read", "chat_write"] });
+    log.refused(weak.wpatch(&path, &narrower).await).await;
+    let narrowed = "bot.scopes_narrowed denied alice -> bot:bot @ws";
+    assert_eq!(lines(&mut log), [narrowed]);
+    // One request can ask for both changes: each has its record.
+    let both = json!({ "scopes": ["users_read"], "description": "hush" });
+    log.refused(weak.wpatch(&path, &both).await).await;
+    let updated = "bot.updated denied alice -> bot:bot @ws";
+    assert_eq!(lines(&mut log), [narrowed, updated]);
 }
