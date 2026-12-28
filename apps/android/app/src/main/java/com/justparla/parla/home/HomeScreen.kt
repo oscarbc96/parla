@@ -66,6 +66,7 @@ import com.justparla.parla.core.WorkspaceEntry
 import com.justparla.parla.core.WorkspaceStatus
 import com.justparla.parla.theme.ParlaThemeTokens
 import com.justparla.parla.theme.ParlaTokens
+import com.justparla.parla.theme.personFill
 
 /** A stable id for a section, for list keys. */
 internal fun sectionId(key: SidebarSectionKey): String = when (key) {
@@ -247,16 +248,16 @@ private fun Loading(label: String) {
 }
 
 @Composable
-internal fun WorkspaceTile(initials: String, size: androidx.compose.ui.unit.Dp = ParlaTokens.mobileProviderTile) {
+internal fun WorkspaceTile(name: String, initials: String, size: androidx.compose.ui.unit.Dp = ParlaTokens.mobileProviderTile) {
     val colors = ParlaThemeTokens.colors
     Box(
         modifier = Modifier
             .size(size)
-            .background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusTile))
+            .background(personFill(name), RoundedCornerShape(ParlaTokens.radiusTile))
             .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = initials, color = colors.accentSoftText, fontSize = ParlaTokens.fontSizeLg, fontWeight = FontWeight.SemiBold)
+        Text(text = initials, color = colors.avatarText, fontSize = ParlaTokens.fontSizeLg, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -275,7 +276,7 @@ private fun WorkspaceHeader(strings: Strings, current: WorkspaceEntry, onOpen: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ParlaTokens.space5),
     ) {
-        WorkspaceTile(current.initials)
+        WorkspaceTile(current.name, current.initials)
         Text(
             text = current.name,
             color = colors.textDefault,
@@ -415,10 +416,10 @@ private fun KindGlyph(row: SidebarRowView) {
             SidebarKind.PRIVATE_CHANNEL -> Glyph(LockGlyph)
             SidebarKind.DIRECT -> if (avatar) {
                 Box(
-                    Modifier.fillMaxSize().background(colors.accentSoft, RoundedCornerShape(ParlaTokens.radiusAvatar)),
+                    Modifier.fillMaxSize().background(personFill(row.label), RoundedCornerShape(ParlaTokens.radiusAvatar)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(row.initials, color = colors.accentSoftText, fontSize = ParlaTokens.fontSizeXs, fontWeight = FontWeight.SemiBold)
+                    Text(row.initials, color = colors.avatarText, fontSize = ParlaTokens.fontSizeXs, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Glyph(PersonGlyph)

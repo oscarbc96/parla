@@ -873,7 +873,7 @@ fn removing_a_person_or_ending_a_room_cuts_the_sessions_at_once() {
 fn the_relay_has_no_polling_and_one_armed_deadline() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let dirs = [root.join("src/media"), root.join("../media/src")];
-    let mut sleeps = 0;
+    let mut sleeps = Vec::new();
     for dir in dirs {
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
@@ -881,10 +881,24 @@ fn the_relay_has_no_polling_and_one_armed_deadline() {
             for banned in ["interval(", "Interval", "spin_loop", "yield_now"] {
                 assert!(!text.contains(banned), "{} uses {banned}", p.display());
             }
-            sleeps += text.matches("sleep(").count();
+            for line in text.lines().filter(|l| l.contains("sleep(")) {
+                let file = p.file_name().unwrap().to_string_lossy();
+                sleeps.push(format!("{file}: {}", line.trim()));
+            }
         }
     }
-    assert_eq!(sleeps, 1, "the departure deadline is the only sleep");
+    sleeps.sort();
+    assert_eq!(
+        sleeps,
+        [
+            // The departure deadline, armed only while someone is leaving.
+            "hub.rs: () = tokio::time::sleep(d) => {}",
+            // The screen retry of a guest, only after a failed policy read
+            // (`calls_webinars::only_a_failed_policy_read_arms_a_retry`).
+            "mod.rs: tokio::time::sleep(wait).await;",
+        ],
+        "the relay has no other sleep"
+    );
 }
 
 // ------------------------------------------------------ the whole server

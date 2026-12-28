@@ -10,6 +10,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 const toml = (f: string) => Bun.TOML.parse(read(f)) as any;
+const app = toml("apps/web/Cargo.toml").target['cfg(target_arch = "wasm32")'].dependencies;
 const pinned = (script: string, name: string) => new RegExp(`^${name}=(\\S+)`, "m").exec(script)?.[1];
 
 describe("apps/web/call", () => {
@@ -37,8 +38,8 @@ describe("apps/web/call", () => {
   test("depends on the shared guest logic by path and pins the wasm family", () => {
     expect(m.dependencies.native_call_guest.path).toBe("../../../crates/providers/native/call_guest");
     const wasm = m.target['cfg(target_arch = "wasm32")'].dependencies;
-    expect(wasm["wasm-bindgen"]).toBe("=0.2.130");
-    expect(wasm["web-sys"].version).toBe("=0.3.107");
+    expect(wasm["wasm-bindgen"]).toBe(app["wasm-bindgen"]);
+    expect(wasm["web-sys"].version).toBe(app["web-sys"].version);
     expect(wasm["videocall-client"].version).toBe("=7.0.0");
     expect(m.patch["crates-io"]["videocall-client"].path).toBe(".upstream/videocall-client");
   });
@@ -120,7 +121,7 @@ describe("web build of the call module", () => {
     const pins: Record<string, string> = {
       REV: "19a0c87da044b5b25614f79726694d2e57427607",
       UPSTREAM: "https://github.com/security-union/videocall-rs.git",
-      WASM_BINDGEN: "0.2.130",
+      WASM_BINDGEN: app["wasm-bindgen"].slice(1),
       BINARYEN: "133",
       CLIENT_CRATE: "https://static.crates.io/crates/videocall-client/videocall-client-7.0.0.crate",
       CLIENT_SHA256: "08d8ef1d264977cf01d46c54cfae8dfe36d0d72caae58a5b4a53eb847d918b64",

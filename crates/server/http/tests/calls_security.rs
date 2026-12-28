@@ -541,6 +541,136 @@ async fn an_older_answer_that_arrives_last_is_corrected() {
     }
 }
 
+/// The signalling side's answers, in turn, a refusal or a failed read among
+/// them; the last one stays.
+struct Answers {
+    answers: Vec<Option<MediaRights>>,
+    asked: AtomicUsize,
+}
+
+impl MediaSink for Answers {
+    fn media_left(&self, _: &str, _: &str, _: &str) {}
+    fn media_empty(&self, _: &str, _: &str) {}
+    fn is_participant<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+    fn rights<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: MediaRights,
+    ) -> BoxFuture<'a, Option<MediaRights>> {
+        let n = self.asked.fetch_add(1, Ordering::SeqCst);
+        let answer = self.answers[n.min(self.answers.len() - 1)];
+        Box::pin(async move { answer })
+    }
+}
+
+/// Giving the screen back gives only the screen: an answer that failed cuts
+/// nobody, and an answer with another role changes nothing. Once given, it
+/// stays only if the next answer says so too.
+#[tokio::test]
+async fn giving_the_screen_back_neither_cuts_nor_changes_the_role() {
+    use parla_server_ext::MediaServer as _;
+    let whole = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let held = MediaRights {
+        screen: false,
+        ..whole
+    };
+    let audience = MediaRights {
+        publish: false,
+        screen: false,
+        audience: true,
+    };
+    for (answers, screens) in [
+        (vec![None], 0),
+        (vec![Some(held)], 0),
+        (vec![Some(audience)], 0),
+        (vec![Some(whole)], 1),
+        (vec![Some(whole), None], 0),
+        (vec![Some(whole), Some(held)], 0),
+        (vec![Some(whole), Some(audience)], 0),
+    ] {
+        let (r, _) = relay_with(|_| {});
+        let mut b = open_ok(&r, "u_bob");
+        let a = open_ok(&r, "u_alice");
+        r.set_rights(ORG, ROOM, "u_alice", held);
+        r.attach(Arc::new(Answers {
+            answers: answers.clone(),
+            asked: AtomicUsize::new(0),
+        }));
+        r.restore_screen(ORG, ROOM, "u_alice").await;
+        queued(&mut b);
+        r.ingest(ORG, ROOM, a.session, &media(MediaType::AUDIO, b"hello"));
+        let heard = queued(&mut b).iter().filter(|w| is_media(w)).count();
+        assert_eq!(heard, 1, "still on stage after {answers:?}");
+        r.ingest(ORG, ROOM, a.session, &media(MediaType::SCREEN, b"slides"));
+        let seen = queued(&mut b).iter().filter(|w| is_media(w)).count();
+        assert_eq!(seen, screens, "{answers:?}");
+    }
+}
+
+/// A person moved to the audience while the screen policy is being read
+/// stays there.
+#[tokio::test]
+async fn giving_the_screen_back_does_not_undo_a_newer_role() {
+    use parla_server_ext::MediaServer as _;
+    let whole = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let (r, _) = relay_with(|_| {});
+    let mut b = open_ok(&r, "u_bob");
+    let a = open_ok(&r, "u_alice");
+    let held = MediaRights {
+        screen: false,
+        ..whole
+    };
+    r.set_rights(ORG, ROOM, "u_alice", held);
+    r.attach(Arc::new(ChangedWhileAsked {
+        relay: Arc::downgrade(&r),
+        stored: std::sync::Mutex::new(whole),
+        newer: MediaRights {
+            publish: false,
+            screen: false,
+            audience: true,
+        },
+        asked: AtomicUsize::new(0),
+    }));
+    r.restore_screen(ORG, ROOM, "u_alice").await;
+    queued(&mut b);
+    r.ingest(ORG, ROOM, a.session, &media(MediaType::AUDIO, b"hello"));
+    r.ingest(ORG, ROOM, a.session, &media(MediaType::SCREEN, b"slides"));
+    assert_eq!(queued(&mut b).iter().filter(|w| is_media(w)).count(), 0);
+}
+
+/// The policy is turned off, and the person moved off the stage and back on
+/// it, while the older policy is on its way: the rights look unchanged, and
+/// still there is no screen.
+#[tokio::test]
+async fn giving_the_screen_back_does_not_undo_a_newer_policy() {
+    use parla_server_ext::MediaServer as _;
+    let whole = request(ORG, ROOM, "u_alice", "dev_a").rights;
+    let held = MediaRights {
+        screen: false,
+        ..whole
+    };
+    let (r, _) = relay_with(|_| {});
+    let mut b = open_ok(&r, "u_bob");
+    let a = open_ok(&r, "u_alice");
+    r.set_rights(ORG, ROOM, "u_alice", held);
+    r.attach(Arc::new(ChangedWhileAsked {
+        relay: Arc::downgrade(&r),
+        stored: std::sync::Mutex::new(whole),
+        newer: held,
+        asked: AtomicUsize::new(0),
+    }));
+    r.restore_screen(ORG, ROOM, "u_alice").await;
+    queued(&mut b);
+    r.ingest(ORG, ROOM, a.session, &media(MediaType::AUDIO, b"hello"));
+    r.ingest(ORG, ROOM, a.session, &media(MediaType::SCREEN, b"slides"));
+    let heard = queued(&mut b).iter().filter(|w| is_media(w)).count();
+    assert_eq!(heard, 1, "the voice, not the screen");
+}
+
 // ------------------------------------------------------ the whole server
 
 struct Certs {

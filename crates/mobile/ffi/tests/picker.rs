@@ -38,6 +38,8 @@ enum AddMode {
     Hang,
     /// A refresh step arrives in the very poll that ends the add.
     LateRefresh,
+    /// The refresh and the add run until the end; the test reports their steps.
+    Held,
     /// `add()` itself panics, before it returns a future.
     PanicCall,
     /// The add future panics.
@@ -54,8 +56,48 @@ fn candidate(id: &str) -> Candidate {
     }
 }
 
+/// The progress senders of a run, for a test that reports a step itself.
+#[derive(Clone, Default)]
+struct Held {
+    refresh: Arc<Mutex<Option<futures::channel::mpsc::UnboundedSender<RefreshStep>>>>,
+    add: Arc<Mutex<Option<futures::channel::mpsc::UnboundedSender<AddStep>>>>,
+}
+
+impl Held {
+    /// Reports that T2 was refreshed. `false` when nobody listens any more.
+    fn refreshed_t2(&self) -> bool {
+        let sent = self
+            .refresh
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("the refresh runs")
+            .unbounded_send(RefreshStep {
+                id: "T2".into(),
+                outcome: RefreshOutcome::Updated(WorkspaceKey::new("fake", "T2")),
+            });
+        sent.is_ok()
+    }
+
+    /// Reports that the add stored T2. `false` when nobody listens any more.
+    fn added_t2(&self) -> bool {
+        let sent = self
+            .add
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("the add runs")
+            .unbounded_send(AddStep {
+                id: "T2".into(),
+                state: AddState::Done,
+                saved: Some(WorkspaceKey::new("fake", "T2")),
+            });
+        sent.is_ok()
+    }
+}
+
 struct ScriptAdder {
-    late: Rc<std::cell::RefCell<Option<futures::channel::mpsc::UnboundedSender<RefreshStep>>>>,
+    held: Held,
     mode: AddMode,
     skipped: Rc<tokio::sync::Notify>,
 }
@@ -71,8 +113,8 @@ impl WorkspaceAdder for ScriptAdder {
         progress: futures::channel::mpsc::UnboundedSender<RefreshStep>,
         _host: &dyn SignInHost,
     ) -> HostTask<()> {
-        if matches!(self.mode, AddMode::LateRefresh) {
-            *self.late.borrow_mut() = Some(progress);
+        if matches!(self.mode, AddMode::LateRefresh | AddMode::Held) {
+            *self.held.refresh.lock().unwrap() = Some(progress);
             return Box::pin(std::future::pending());
         }
         Box::pin(async move {
@@ -95,12 +137,13 @@ impl WorkspaceAdder for ScriptAdder {
             panic!("add broke");
         }
         let skipped = self.skipped.clone();
-        let late = self.late.clone();
+        let held = self.held.clone();
         Box::pin(async move {
             let step = |id: &str, state| {
                 let _ = progress.unbounded_send(AddStep {
                     id: id.to_string(),
                     state,
+                    saved: (state == AddState::Done).then(|| WorkspaceKey::new("fake", id)),
                 });
             };
             match mode {
@@ -108,13 +151,13 @@ impl WorkspaceAdder for ScriptAdder {
                     for id in &ids {
                         step(id, AddState::Done);
                     }
-                    if let Some(tx) = late.borrow().as_ref() {
-                        let _ = tx.unbounded_send(RefreshStep {
-                            id: "T2".into(),
-                            outcome: RefreshOutcome::Updated(WorkspaceKey::new("fake", "T2")),
-                        });
-                    }
+                    held.refreshed_t2();
                     Ok(ids.iter().map(|i| candidate(i)).collect())
+                }
+                AddMode::Held => {
+                    step(&ids[0], AddState::SigningIn);
+                    *held.add.lock().unwrap() = Some(progress.clone());
+                    std::future::pending().await
                 }
                 AddMode::PanicCall => unreachable!(),
                 AddMode::Panic => panic!("the adder broke"),
@@ -177,7 +220,7 @@ fn choice(id: &str, added: bool) -> WorkspaceChoice {
     }
 }
 
-struct Fake(AddMode);
+struct Fake(AddMode, Held);
 
 impl SignIn for Fake {
     fn provider_name(&self) -> String {
@@ -203,11 +246,12 @@ impl SignIn for Fake {
         _host: &dyn SignInHost,
     ) -> HostTask<Result<SignInResult, SignInError>> {
         let mode = self.0;
+        let held = self.1.clone();
         Box::pin(async move {
             Ok(SignInResult::Pick(WorkspacePickerSession {
                 choices: vec![choice("T1", false), choice("T2", true), choice("T3", false)],
                 adder: Rc::new(ScriptAdder {
-                    late: Rc::default(),
+                    held,
                     mode,
                     skipped: Rc::new(tokio::sync::Notify::new()),
                 }),
@@ -284,7 +328,13 @@ fn open_with(mode: AddMode, locale: &str) -> Open {
         locale.clone(),
         Arc::new(NoHost),
         Box::new(move |_rt| {
-            vec![("fake".to_string(), Rc::new(Fake(mode)) as Rc<dyn SignIn>).into()]
+            vec![
+                (
+                    "fake".to_string(),
+                    Rc::new(Fake(mode, Held::default())) as Rc<dyn SignIn>,
+                )
+                    .into(),
+            ]
         }),
     )
     .expect("service");
@@ -586,7 +636,7 @@ fn callbacks_may_call_back_into_the_picker() {
             vec![
                 (
                     "fake".to_string(),
-                    Rc::new(Fake(AddMode::All)) as Rc<dyn SignIn>,
+                    Rc::new(Fake(AddMode::All, Held::default())) as Rc<dyn SignIn>,
                 )
                     .into(),
             ]
@@ -627,12 +677,27 @@ fn open_with_listener<L: PickerListener + 'static>(
     mode: AddMode,
     make: impl FnOnce(Arc<WorkspacePicker>) -> L,
 ) -> (Arc<WorkspacePicker>, Arc<SignInService>) {
+    open_held(mode, Held::default(), make)
+}
+
+/// The same, with the senders of the run in `held`.
+fn open_held<L: PickerListener + 'static>(
+    mode: AddMode,
+    held: Held,
+    make: impl FnOnce(Arc<WorkspacePicker>) -> L,
+) -> (Arc<WorkspacePicker>, Arc<SignInService>) {
     let locale = Arc::new(Mutex::new("en".to_string()));
     let service = SignInService::with_providers(
         locale,
         Arc::new(NoHost),
         Box::new(move |_rt| {
-            vec![("fake".to_string(), Rc::new(Fake(mode)) as Rc<dyn SignIn>).into()]
+            vec![
+                (
+                    "fake".to_string(),
+                    Rc::new(Fake(mode, held.clone())) as Rc<dyn SignIn>,
+                )
+                    .into(),
+            ]
         }),
     )
     .expect("service");
@@ -784,7 +849,13 @@ fn open_weak(
         locale,
         Arc::new(NoHost),
         Box::new(move |_rt| {
-            vec![("fake".to_string(), Rc::new(Fake(mode)) as Rc<dyn SignIn>).into()]
+            vec![
+                (
+                    "fake".to_string(),
+                    Rc::new(Fake(mode, Held::default())) as Rc<dyn SignIn>,
+                )
+                    .into(),
+            ]
         }),
     )
     .expect("service");
@@ -891,7 +962,7 @@ fn a_bridge_that_ends_with_pickers_that_call_back_does_not_panic() {
             vec![
                 (
                     "fake".to_string(),
-                    Rc::new(Fake(AddMode::All)) as Rc<dyn SignIn>,
+                    Rc::new(Fake(AddMode::All, Held::default())) as Rc<dyn SignIn>,
                 )
                     .into(),
             ]
@@ -957,7 +1028,7 @@ fn start_then_cancel_inside_on_pick_releases_the_listener_and_stays_silent() {
             vec![
                 (
                     "fake".to_string(),
-                    Rc::new(Fake(AddMode::All)) as Rc<dyn SignIn>,
+                    Rc::new(Fake(AddMode::All, Held::default())) as Rc<dyn SignIn>,
                 )
                     .into(),
             ]
@@ -980,4 +1051,89 @@ fn start_then_cancel_inside_on_pick_releases_the_listener_and_stays_silent() {
     erx.recv_timeout(Duration::from_secs(5)).expect("on_pick");
     assert!(released(&weak), "the listener came back after cancel");
     assert!(prx.recv_timeout(Duration::from_millis(400)).is_err());
+}
+
+/// Runs `act` inside the first `on_rows` for which `when` holds, so the bridge
+/// thread is busy and cannot apply a step before `act` ends, and returns what
+/// `act` returned.
+fn on_the_busy_bridge<T: Send + 'static>(
+    held: Held,
+    confirm: bool,
+    when: impl Fn(&WorkspacePicker) -> bool + Send + Sync + 'static,
+    act: impl Fn(&WorkspacePicker) -> T + Send + Sync + 'static,
+) -> T {
+    let (etx, _erx) = channel();
+    let (out, result) = channel();
+    let out = Mutex::new(out);
+    let (picker, _svc) = open_held(AddMode::Held, held, |picker| InCallback {
+        picker,
+        when: Box::new(when),
+        act: Box::new(move |p| {
+            let _ = out.lock().unwrap().send(act(p));
+        }),
+        acted: Mutex::new(false),
+        events: etx,
+    });
+    if confirm {
+        picker.confirm();
+    }
+    result
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the callback ran")
+}
+
+#[test]
+fn a_refresh_reported_just_before_cancel_is_in_refreshed() {
+    let held = Held::default();
+    let run = held.clone();
+    let (accepted, refreshed) = on_the_busy_bridge(
+        held,
+        false,
+        |_| true,
+        move |p| {
+            let accepted = run.refreshed_t2();
+            p.cancel();
+            (accepted, p.refreshed())
+        },
+    );
+    assert!(accepted, "the step was sent before the cancel");
+    assert_eq!(refreshed, ["fake/T9", "fake/T2"]);
+}
+
+#[test]
+fn nothing_can_be_reported_once_cancel_returned() {
+    let held = Held::default();
+    let run = held.clone();
+    let accepted = on_the_busy_bridge(
+        held,
+        false,
+        |_| true,
+        move |p| {
+            p.cancel();
+            run.refreshed_t2()
+        },
+    );
+    assert!(
+        !accepted,
+        "a step after the cancel is refused, so the provider undoes its save"
+    );
+}
+
+#[test]
+fn a_workspace_signed_in_again_by_the_add_before_cancel_is_in_refreshed() {
+    let held = Held::default();
+    let run = held.clone();
+    let (accepted, refreshed, late) = on_the_busy_bridge(
+        held.clone(),
+        true,
+        move |_| held.add.lock().unwrap().is_some(),
+        move |p| {
+            let accepted = run.added_t2();
+            p.cancel();
+            (accepted, p.refreshed(), run.added_t2())
+        },
+    );
+    assert!(accepted, "the step was sent before the cancel");
+    assert_eq!(refreshed, ["fake/T9", "fake/T2"]);
+    assert!(!late, "a step after the cancel is refused");
 }

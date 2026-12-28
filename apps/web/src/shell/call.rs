@@ -3,6 +3,13 @@
 use super::*;
 
 impl Shell {
+    pub(super) fn focus_call_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((bar, _)) = &self.call_bar {
+            let handle = bar.read(cx).focus_handle().clone();
+            window.focus(&handle, cx);
+        }
+    }
+
     /// Keeps the call bar in step with the session's call: made when a call
     /// starts, updated while it runs, dropped when it ends.
     pub(super) fn sync_call_bar(&mut self, cx: &mut Context<Self>) {

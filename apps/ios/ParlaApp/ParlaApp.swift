@@ -230,6 +230,7 @@ struct RootView: View {
             path = RootView.perform(step, path: path, openURL: { openURL($0) })
             return
         }
+        sessions.chose(key: entry.key)
         let model = sessions.model(for: entry)
         path = [.session(model)]
         Task { @MainActor in

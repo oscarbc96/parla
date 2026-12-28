@@ -69,6 +69,8 @@ ends. Presence is a filled dot for active and a ring for away. VoiceOver reads
 each row as the core words it. Tapping a row opens its conversation (see below). When the app goes to the background the connection is suspended, and
 it catches up when you come back.
 
+A workspace you just added stays the one the app opens until it has opened once, also after Try again or a restart. Opening a link to another workspace ends that.
+
 If something goes wrong after the sidebar is showing, a banner appears with the
 reason and a "Retry now" button, and the sidebar keeps updating. An open
 conversation, thread or profile stays on screen with the messages already loaded
@@ -121,6 +123,8 @@ The palette button in the Home header opens **Appearance**: a Light theme and a 
 
 Only colours apply; other keys in the file are ignored, and colours it does not set stay Parla's. A picked theme also wins over increased contrast, as on the desktop. A file larger than 256 KB, or one that is not a theme file, is refused with a message and changes nothing. Importing a theme with the name of one you already have replaces that file. The launch screen keeps Parla's colours.
 
+The initials of a person or a workspace sit on a colour taken from its name, the same colour the desktop app shows for that name.
+
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core
@@ -144,5 +148,4 @@ Only colours apply; other keys in the file are ignored, and colours it does not 
 - No App Store listing. A maintainer can upload a build to TestFlight by
   dispatching the **iOS release** workflow with the store option on an `ios-v*`
   tag; the first build also needs its App Store listing before it can be
-  submitted. Automatic TestFlight betas are skipped until the store secrets are
-  set up.
+  submitted. Automatic TestFlight betas are off until the store accounts exist.

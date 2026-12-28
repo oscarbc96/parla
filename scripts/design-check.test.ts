@@ -16,7 +16,7 @@ const rules = (l: string, prev = "") =>
 describe("design-check", () => {
   test("scale comes from the token file and includes layout", () => {
     expect(scale.get(8)).toContain("SPACE_4");
-    expect(scale.get(264)).toContain("LAYOUT_SIDEBAR");
+    expect(scale.get(264)).toContain("layout_sidebar()");
     expect(scale.get(13)).toContain("font_size_sm()");
   });
   test("colour literals are errors", () => {
@@ -57,7 +57,7 @@ describe("design-check", () => {
   test("a bare literal equal to a layout value must use the const", () => {
     const r = checkLine(".w(px(264.))", "", scale);
     expect(r).toHaveLength(1);
-    expect(r[0].message).toContain("LAYOUT_SIDEBAR");
+    expect(r[0].message).toContain("layout_sidebar()");
     expect(rules(".w(px(-264.))")).toEqual(["px"]);
     expect(rules(".w(themes::metrics::LAYOUT_SIDEBAR)")).toEqual([]);
   });

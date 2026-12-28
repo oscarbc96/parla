@@ -48,6 +48,11 @@ pub enum MessageChange {
 /// Every method has a pass-through default.
 pub trait MessageHook: Send + Sync + 'static {
     /// Before a post commits. Return the (possibly changed) post.
+    ///
+    /// Be quick. For an automatic reply this runs inside the write
+    /// transaction, so every other write of the organisation waits for it. On
+    /// PostgreSQL a hook slower than the idle-in-transaction limit (2 minutes
+    /// by default) loses the connection and fails that write.
     fn before_post<'a>(
         &'a self,
         _ctx: &'a HookContext,

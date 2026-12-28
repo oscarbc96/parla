@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: the rows of a reset list do not linger.
 //! The path of keys from the root of the element tree that matches an element to the layout node it had last frame.
 
 use crate::{
@@ -179,6 +180,12 @@ impl Window {
 #[inline(always)]
 pub(crate) fn layout_key(window: &Window) -> Option<u64> {
     window.fast_layout.key_stack.last().map(|frame| frame.key)
+}
+
+/// The layout key of the element being prepainted, which what it lays out is
+/// keyed under.
+pub(crate) fn prepaint_scope(window: &Window) -> u64 {
+    window.fast_layout.prepaint_scope
 }
 
 /// Begins an element, deriving the key its layout node is matched by across

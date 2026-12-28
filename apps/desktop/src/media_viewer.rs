@@ -30,7 +30,7 @@ use domain::{FileKind, FileRef, MessageId};
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, BoxShadow, Context, FocusHandle, Global, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
-    SharedString, Subscription, Window, WindowHandle, div, img, point, prelude::*, px, size,
+    SharedString, Subscription, Window, WindowHandle, div, img, prelude::*, px, size,
 };
 use themes::metrics as m;
 use themes::{ActiveTheme as _, ParlaTokens, ThemeColors};
@@ -151,13 +151,7 @@ fn pair(s: gpui::Size<Pixels>) -> (f32, f32) {
 
 /// The focus ring on the dark surface.
 fn ring(t: &ParlaTokens) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: t.viewer_focus,
-        offset: point(px(0.0), px(0.0)),
-        blur_radius: px(0.0),
-        spread_radius: m::SPACE_1,
-        inset: true,
-    }]
+    components::controls::focus_ring(t.viewer_focus, t.viewer_bg)
 }
 
 impl MediaViewer {
@@ -1035,7 +1029,9 @@ impl Render for MediaViewer {
                         .w(px(w))
                         .h(px(h))
                         .rounded(m::RADIUS_SM)
-                        .shadow_2xl()
+                        .shadow(components::controls::shadow(
+                            components::controls::Shadow::Xl2,
+                        ))
                         .child(picture)
                         .into_any_element()
                 }

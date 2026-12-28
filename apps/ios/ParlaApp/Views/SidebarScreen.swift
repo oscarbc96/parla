@@ -35,7 +35,7 @@ struct SidebarScreen: View {
             switch model.phase {
             case .opening:
                 SkeletonRows(label: strings("mobile-home-loading"))
-            case .firstSync(let view): FirstSyncScreen(view: view, initials: model.initials)
+            case .firstSync(let view): FirstSyncScreen(view: view, initials: model.initials, name: model.title)
             case .failed(let failure):
                 FailureScreen(
                     strings: strings, failure: failure, retry: model.retry, signInAgain: signInAgain)
@@ -262,12 +262,13 @@ struct FailureActions: View {
 struct FirstSyncScreen: View {
     let view: FirstSyncView
     let initials: String
+    let name: String
     @ScaledMetric private var mark = ParlaTokens.mobileFirstSyncStepMark
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: ParlaTokens.space6) {
-                InitialsTile(initials: initials, side: ParlaTokens.mobileFirstSyncTile)
+                InitialsTile(initials: initials, side: ParlaTokens.mobileFirstSyncTile, name: name)
                 Text(view.title)
                     .parlaFont(ParlaTokens.mobileFontFirstSyncTitle, .bold, relativeTo: .title)
                     .foregroundStyle(ParlaTokens.textDefault)
