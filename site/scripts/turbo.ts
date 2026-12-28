@@ -45,7 +45,9 @@ export async function runThrough(cmd: string[], cwd?: string): Promise<number> {
   for (const s of signals) process.on(s, forward);
   try {
     const code = await child.exited;
-    return child.signalCode ? 128 + constants.signals[child.signalCode] : code;
+    return child.signalCode
+      ? 128 + constants.signals[child.signalCode as NodeJS.Signals]
+      : code;
   } finally {
     for (const s of signals) process.off(s, forward);
   }
