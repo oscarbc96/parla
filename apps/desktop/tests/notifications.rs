@@ -1262,3 +1262,49 @@ async fn a_mention_before_the_first_bootstrap_notifies_once(cx: &mut TestAppCont
     assert_eq!(fake.shows(), 1);
     drop(session);
 }
+
+/// Starts on a filled cache with the direct chat `D1` muted at the provider,
+/// takes a post there before the first bootstrap, then lets it answer.
+async fn early_post_in_a_muted_chat(cx: &mut TestAppContext, prefs_fail: bool) -> usize {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let first = setup_with(cx, caps(true, true), Some(store.clone()));
+    drop(first);
+    cx.run_until_parked();
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps(true, true)));
+    let mut dm = conv("D1", "dm");
+    dm.kind = ConversationKind::Direct;
+    provider.add_conversation(dm);
+    let muted = domain::ConversationPrefs {
+        muted: true,
+        ..Default::default()
+    };
+    provider.set_notify_prefs(&cid("D1"), muted).await.unwrap();
+    if prefs_fail {
+        provider.fail_next(
+            Op::NotifyPrefs,
+            domain::ProviderError::Network("down".into()),
+        );
+    }
+    provider.hold(Op::Bootstrap);
+    let fake = FakeNotifier::default();
+    cx.update(|cx| Notifications::new(Rc::new(fake.clone())).install(cx));
+    let p: Arc<dyn ChatProvider> = provider.clone();
+    let session = cx.new(|cx| WorkspaceSession::new(p, store, cx));
+    cx.run_until_parked();
+    provider.push(ProviderEvent::MessagePosted(msg("D1", "2.000000", "early")));
+    cx.run_until_parked();
+    provider.release();
+    cx.run_until_parked();
+    drop(session);
+    fake.shows()
+}
+
+#[gpui::test]
+async fn an_early_post_in_a_chat_the_provider_mutes_stays_quiet(cx: &mut TestAppContext) {
+    assert_eq!(early_post_in_a_muted_chat(cx, false).await, 0);
+}
+
+#[gpui::test]
+async fn an_early_post_stays_quiet_when_the_mutes_cannot_be_read(cx: &mut TestAppContext) {
+    assert_eq!(early_post_in_a_muted_chat(cx, true).await, 0);
+}

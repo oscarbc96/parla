@@ -1,12 +1,14 @@
 //! Live events that reach a workspace before its first bootstrap answers:
 //! notifications, reopened chats and counts.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use domain::test_support::{cid, conv, mid, msg, ts, uid};
 use domain::{
-    Bootstrap, Conversation, ConversationKind, ConversationMeta, Effect, Input, Mention, Message,
-    ProviderEvent, WorkspaceState, reduce,
+    Bootstrap, Broadcast, Conversation, ConversationCounts, ConversationId, ConversationKind,
+    ConversationMeta, ConversationPrefs, DndStatus, Effect, Input, Load, Loaded, Mention, Message,
+    ProviderError, ProviderEvent, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -280,4 +282,344 @@ fn a_post_in_an_uncached_conversation_is_counted_by_the_bootstrap() {
     boot(&mut s, vec![read_to_five("c1")]);
     assert_eq!(counts(&s, "c1"), (true, 1));
     assert_eq!(s.conversations[&cid("c1")].latest, Some(ts("9.000000")));
+}
+
+// Mutes, levels and do-not-disturb the provider keeps: known only after the
+// bootstrap.
+
+fn here(c: &str, at: &str) -> Message {
+    let mut m = msg(c, at, "all");
+    m.mentions = Arc::from([Mention::Broadcast(Broadcast::Here)]);
+    m
+}
+
+/// Painted, for a provider that keeps notification preferences.
+fn painted_with_prefs(convs: Vec<Conversation>) -> WorkspaceState {
+    let mut s = painted(convs);
+    s.caps.notify_prefs = true;
+    s
+}
+
+fn muted(c: &str) -> HashMap<ConversationId, ConversationPrefs> {
+    let prefs = ConversationPrefs {
+        muted: true,
+        ..Default::default()
+    };
+    HashMap::from([(cid(c), prefs)])
+}
+
+fn prefs(s: &mut WorkspaceState, all: HashMap<ConversationId, ConversationPrefs>) -> Vec<Effect> {
+    reduce(s, Input::Loaded(Ok(Loaded::NotifyPrefs(all))))
+}
+
+fn failed(s: &mut WorkspaceState, l: Load) -> Vec<Effect> {
+    let e = ProviderError::Network("down".into());
+    reduce(s, Input::Loaded(Err((l, e))))
+}
+
+#[test]
+fn a_here_in_a_conversation_the_provider_mutes_neither_notifies_nor_counts() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    post(&mut s, here("c1", "9.000000"));
+    let fx = boot(&mut s, vec![read_to_five("c1")]);
+    assert!(notified(&fx).is_empty(), "the mutes are not known yet");
+    assert!(notified(&prefs(&mut s, muted("c1"))).is_empty());
+    assert_eq!(counts(&s, "c1"), (true, 0));
+}
+
+#[test]
+fn a_post_in_a_direct_chat_the_provider_mutes_does_not_notify() {
+    let mut s = painted_with_prefs(vec![dm(true)]);
+    post(&mut s, msg("d1", "9.000000", "hi"));
+    assert!(notified(&boot(&mut s, vec![dm(true)])).is_empty());
+    assert!(notified(&prefs(&mut s, muted("d1"))).is_empty());
+}
+
+#[test]
+fn held_posts_notify_once_when_the_preferences_arrive() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1"), read_to_five("c2")]);
+    post(&mut s, mention("c1", "8.000000"));
+    post(&mut s, here("c2", "9.000000"));
+    let fx = boot(&mut s, vec![read_to_five("c1"), read_to_five("c2")]);
+    assert!(notified(&fx).is_empty(), "the mutes are not known yet");
+    // A direct mention gets through a mute, as a live post does.
+    assert_eq!(
+        notified(&prefs(&mut s, muted("c1"))),
+        ["8.000000", "9.000000"]
+    );
+    assert_eq!(counts(&s, "c2"), (true, 1));
+    assert!(notified(&prefs(&mut s, muted("c1"))).is_empty());
+}
+
+#[test]
+fn a_preferences_event_also_settles_the_held_posts() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    post(&mut s, here("c1", "9.000000"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    let fx = event(&mut s, ProviderEvent::NotifyPrefsChanged(HashMap::new()));
+    assert_eq!(notified(&fx), ["9.000000"]);
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+}
+
+#[test]
+fn unknown_preferences_let_only_a_direct_mention_through() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1"), dm(true)]);
+    post(&mut s, here("c1", "7.000000"));
+    post(&mut s, msg("d1", "8.000000", "hi"));
+    post(&mut s, mention("c1", "9.000000"));
+    assert!(notified(&boot(&mut s, vec![read_to_five("c1"), dm(true)])).is_empty());
+    assert_eq!(notified(&failed(&mut s, Load::NotifyPrefs)), ["9.000000"]);
+    // Nothing stays held for a later answer.
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+}
+
+#[test]
+fn held_posts_wait_for_do_not_disturb_too() {
+    let start = || {
+        let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+        s.caps.dnd = true;
+        post(&mut s, mention("c1", "9.000000"));
+        assert!(notified(&boot(&mut s, vec![read_to_five("c1")])).is_empty());
+        assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+        s
+    };
+    // The shell's decision reads the status, held by then.
+    let mut s = start();
+    let paused = DndStatus {
+        snooze_until: Some(60),
+        ..Default::default()
+    };
+    let fx = reduce(&mut s, Input::Loaded(Ok(Loaded::Dnd(paused.clone()))));
+    assert_eq!(notified(&fx), ["9.000000"]);
+    assert_eq!(s.dnd.get(&uid("me")), Some(&paused));
+    // Unknown: judged without it, as live posts are.
+    let mut s = start();
+    assert_eq!(notified(&failed(&mut s, Load::Dnd)), ["9.000000"]);
+}
+
+#[test]
+fn a_post_read_or_deleted_while_the_preferences_load_does_not_notify() {
+    let start = || {
+        let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+        post(&mut s, mention("c1", "9.000000"));
+        boot(&mut s, vec![read_to_five("c1")]);
+        s
+    };
+    let mut s = start();
+    marker(&mut s, "c1", "9.000000");
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+    let mut s = start();
+    delete(&mut s, "c1", "9.000000");
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+    // Delivered again, it notifies as the live post it is now.
+    let mut s = start();
+    let fx = post(&mut s, mention("c1", "9.000000"));
+    assert!(fx.iter().any(|e| matches!(e, Effect::MaybeNotify { .. })));
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+}
+
+#[test]
+fn counts_that_answer_before_the_preferences_stand() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    post(&mut s, here("c1", "9.000000"));
+    boot(&mut s, vec![read_to_five("c1")]);
+    let provider = ConversationCounts {
+        conversation: cid("c1"),
+        latest: Some(ts("9.000000")),
+        last_read: Some(ts("5.000000")),
+        unread: true,
+        mentions: 1,
+        thread_mentions: 0,
+    };
+    reduce(&mut s, Input::CountsLoaded(vec![provider]));
+    prefs(&mut s, muted("c1"));
+    assert_eq!(counts(&s, "c1"), (true, 1));
+}
+
+// Threads read elsewhere.
+
+fn reply(at: &str, broadcast: bool) -> Message {
+    let mut m = mention("c1", at);
+    m.thread_root = Some(ts("4.000000"));
+    m.broadcast = broadcast;
+    m
+}
+
+fn thread_marker(s: &mut WorkspaceState, at: &str) {
+    event(
+        s,
+        ProviderEvent::ThreadReadMarker {
+            root: mid("c1", "4.000000"),
+            ts: ts(at),
+        },
+    );
+}
+
+#[test]
+fn a_reply_read_elsewhere_before_the_bootstrap_does_not_notify() {
+    for broadcast in [false, true] {
+        let mut s = painted(vec![read_to_five("c1")]);
+        post(&mut s, reply("8.000000", broadcast));
+        post(&mut s, reply("9.000000", broadcast));
+        thread_marker(&mut s, "8.000000");
+        let fx = boot(&mut s, vec![read_to_five("c1")]);
+        assert_eq!(notified(&fx), ["9.000000"], "broadcast: {broadcast}");
+        // The thread was read, not the channel.
+        let unread = if broadcast { (true, 2) } else { (false, 0) };
+        assert_eq!(counts(&s, "c1"), unread);
+    }
+}
+
+#[test]
+fn a_reply_read_elsewhere_while_the_preferences_load_does_not_notify() {
+    let mut s = painted_with_prefs(vec![read_to_five("c1")]);
+    post(&mut s, reply("9.000000", false));
+    boot(&mut s, vec![read_to_five("c1")]);
+    thread_marker(&mut s, "9.000000");
+    assert!(notified(&prefs(&mut s, HashMap::new())).is_empty());
+}
+
+// A conversation lookup that answers before the bootstrap.
+
+/// Nothing cached, a held mention, and a lookup of its conversation started.
+fn looking_up() -> WorkspaceState {
+    let mut s = painted(vec![]);
+    s.caps.conversation_lookup = true;
+    post(&mut s, mention("c1", "9.000000"));
+    let fx = event(
+        &mut s,
+        ProviderEvent::ConversationMetaChanged(ConversationMeta {
+            topic: Some("new".into()),
+            ..ConversationMeta::new(cid("c1"))
+        }),
+    );
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Load(Load::Conversation(_))))
+    );
+    s
+}
+
+#[test]
+fn a_lookup_that_answers_before_the_bootstrap_keeps_the_held_post() {
+    // An answer that says nothing of the post, and one that counts it.
+    let mut counted = read_to_five("c1");
+    counted.latest = Some(ts("9.000000"));
+    counted.unread = true;
+    counted.mentions = 1;
+    for row in [read_to_five("c1"), counted] {
+        let mut s = looking_up();
+        reduce(&mut s, Input::Loaded(Ok(Loaded::Conversation(row))));
+        let fx = boot(&mut s, vec![read_to_five("c1")]);
+        assert_eq!(notified(&fx), ["9.000000"]);
+        assert_eq!(counts(&s, "c1"), (true, 1));
+    }
+}
+
+#[test]
+fn a_lookup_that_fails_before_the_bootstrap_keeps_the_held_post() {
+    let mut s = looking_up();
+    failed(&mut s, Load::Conversation(cid("c1")));
+    let fx = boot(&mut s, vec![read_to_five("c1")]);
+    assert_eq!(notified(&fx), ["9.000000"]);
+    assert_eq!(counts(&s, "c1"), (true, 1));
+}
+
+#[test]
+fn a_chat_looked_up_as_closed_stays_reopened_by_its_post() {
+    let mut s = painted(vec![]);
+    s.caps.conversation_lookup = true;
+    post(&mut s, msg("d1", "9.000000", "hi"));
+    event(
+        &mut s,
+        ProviderEvent::ConversationMetaChanged(ConversationMeta::new(cid("d1"))),
+    );
+    reduce(&mut s, Input::Loaded(Ok(Loaded::Conversation(dm(false)))));
+    boot(&mut s, vec![dm(false)]);
+    assert!(s.conversations[&cid("d1")].is_open);
+}
+
+// A close the answer may not know of.
+
+fn covering(open: bool) -> Conversation {
+    let mut row = dm(open);
+    row.latest = Some(ts("9.000000"));
+    row.unread = true;
+    row.mentions = 1;
+    row
+}
+
+fn meta_open(s: &mut WorkspaceState, open: bool) {
+    event(
+        s,
+        ProviderEvent::ConversationMetaChanged(ConversationMeta {
+            is_open: Some(open),
+            ..ConversationMeta::new(cid("d1"))
+        }),
+    );
+}
+
+#[test]
+fn a_chat_closed_after_the_answer_was_built_stays_closed() {
+    // Closed here.
+    let mut s = painted(vec![dm(false)]);
+    s.caps.close_direct = true;
+    post(&mut s, msg("d1", "9.000000", "hi"));
+    reduce(&mut s, Input::CloseConversation(cid("d1")));
+    boot(&mut s, vec![covering(true)]);
+    assert!(!s.conversations[&cid("d1")].is_open);
+    // Closed elsewhere, cached or not.
+    for cached in [vec![dm(false)], vec![]] {
+        let mut s = painted(cached);
+        post(&mut s, msg("d1", "9.000000", "hi"));
+        meta_open(&mut s, false);
+        boot(&mut s, vec![covering(true)]);
+        assert!(!s.conversations[&cid("d1")].is_open);
+    }
+}
+
+#[test]
+fn a_chat_reopened_after_its_close_stays_open() {
+    // By a newer post, by the user elsewhere, or by a message only the answer
+    // knows of.
+    for cached in [vec![dm(false)], vec![]] {
+        let start = || {
+            let mut s = painted(cached.clone());
+            post(&mut s, msg("d1", "8.000000", "hi"));
+            meta_open(&mut s, false);
+            s
+        };
+        let mut s = start();
+        post(&mut s, msg("d1", "9.000000", "again"));
+        boot(&mut s, vec![dm(false)]);
+        assert!(s.conversations[&cid("d1")].is_open);
+        let mut s = start();
+        meta_open(&mut s, true);
+        boot(&mut s, vec![dm(true)]);
+        assert!(s.conversations[&cid("d1")].is_open);
+        let mut s = start();
+        boot(&mut s, vec![covering(true)]);
+        assert!(s.conversations[&cid("d1")].is_open);
+    }
+}
+
+#[test]
+fn an_edit_before_the_bootstrap_shows_in_the_notification() {
+    let mut s = painted(vec![read_to_five("c1")]);
+    post(&mut s, mention("c1", "9.000000"));
+    event(
+        &mut s,
+        ProviderEvent::MessageEdited {
+            id: mid("c1", "9.000000"),
+            text: "new".into(),
+            plain: "new".into(),
+            edited: ts("9.500000"),
+        },
+    );
+    let fx = boot(&mut s, vec![read_to_five("c1")]);
+    let text = fx.iter().find_map(|e| match e {
+        Effect::NotifyHeld(m) => Some(m.plain.to_string()),
+        _ => None,
+    });
+    assert_eq!(text.as_deref(), Some("new"));
 }
