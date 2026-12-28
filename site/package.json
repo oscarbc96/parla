@@ -33,7 +33,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
     "cn": "^0.5.2",
-    "fumadocs-core": "16.20.6",
+    "fumadocs-core": "17.0.6",
     "fumadocs-ui": "16.20.6",
     "lucide-react": "^1.80.0",
     "react": "^19.3.1",
