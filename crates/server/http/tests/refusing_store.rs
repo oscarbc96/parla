@@ -278,7 +278,10 @@ async fn a_sealed_file_just_under_the_copy_limit_is_refused_with_the_limit() {
         other => panic!("{:?}", other.map(|p| p.size)),
     };
     assert!(e.contains("200050 bytes"), "the limit is not named: {e}");
-    assert!(e.contains(&sealed.to_string()), "the stored size is not named: {e}");
+    assert!(
+        e.contains(&sealed.to_string()),
+        "the stored size is not named: {e}"
+    );
     assert!(fake.object_keys().is_empty(), "{:?}", fake.object_keys());
     assert_eq!(fake.open_uploads(), 0);
 }
