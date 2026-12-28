@@ -314,7 +314,8 @@ final class ConversationModelTests: XCTestCase {
         await until("the first wait") { self.sleeper.waits.count == 1 }
         model.changed([.members])
         await model.idle()
-        await until("the second wait") { self.sleeper.waits.count == 2 }
+        // The fake records a wait before it holds it: wait for both.
+        await until("the second wait") { self.sleeper.waits.count == 2 && self.sleeper.stillPending == 1 }
         XCTAssertEqual(sleeper.waits, [.seconds(60), .seconds(120)])
         XCTAssertEqual(sleeper.cancelled, 1)
         XCTAssertEqual(sleeper.stillPending, 1)
