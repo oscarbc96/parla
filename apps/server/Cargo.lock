@@ -313,6 +313,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -686,6 +687,7 @@ dependencies = [
  "hybrid-array",
  "num-traits",
  "rand_core 0.10.1",
+ "serdect",
  "subtle",
  "zeroize",
 ]
@@ -708,6 +710,16 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "getrandom 0.4.4",
  "hybrid-array",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "crypto-primes"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
+dependencies = [
+ "crypto-bigint",
  "rand_core 0.10.1",
 ]
 
@@ -838,6 +850,7 @@ dependencies = [
  "const-oid 0.10.3",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -881,6 +894,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
 dependencies = [
+ "pkcs8",
  "signature",
 ]
 
@@ -1847,6 +1861,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonwebtoken"
+version = "12.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f347a975eb5fa8f5c4eadce6c1152c11c326cf32cf839fb64ff12d5cb8f4ce8b"
+dependencies = [
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hmac",
+ "js-sys",
+ "p256",
+ "p384",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signature",
+ "zeroize",
+]
+
+[[package]]
 name = "k256"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1887,9 +1922,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libcrux-aead"
@@ -2556,9 +2591,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openmls"
-version = "0.10.0-rc.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10c13c64238215febc0655af0b8145a427da65fe6bb163490910ba3ef32f3b15"
+checksum = "36162dca903ac9162dd359d6683b343373028bdc16a2fff2701ab4b614b207b7"
 dependencies = [
  "getrandom 0.4.4",
  "log",
@@ -2575,9 +2610,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_basic_credential"
-version = "0.7.0-rc.3"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3ee37802fc143b3aea6060a5fd6492dacd6fa83f937d78d0c5276a51cf0f0b1"
+checksum = "be447e7659659971f879830a3f1eb6b3537b308f658dc2d27b54e76961373041"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -2592,9 +2627,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_memory_storage"
-version = "0.7.0-rc.3"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4aa4a64fcbf010b12053b2941b280da02cef1e91b90aa47b2dce00973808665"
+checksum = "ee9949127e387f0d9e890421606a55086aac1c78adbd3d4eaec7fa5127f296cc"
 dependencies = [
  "log",
  "openmls_traits",
@@ -2605,9 +2640,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_rust_crypto"
-version = "0.7.0-rc.3"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b6198bde6f2746fe595c65e41230b054a33c5406ec6a4559cad7727910cf55f"
+checksum = "2de8d769a3eaf9f67dc3dd06f087a39ec2de6ec942894e20a1d3dcbbcd8b3e3c"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -2631,9 +2666,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_serialization_helpers"
-version = "0.1.1-rc.3"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c93dbb1f174d010030dff20e9599d16a595887b01063a2479c29c092848b5ac"
+checksum = "cc41d8dfd435b9215fd5adb9dd6c424b220f0c3a5e1166fef52949530d3e22f4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2643,9 +2678,9 @@ dependencies = [
 
 [[package]]
 name = "openmls_traits"
-version = "0.7.0-rc.3"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de82498bf48138dde3d90f13c71b35f0a075135c3777648000196cdeee7a1cac"
+checksum = "dde5fa55156feb1164629d3026842e09904dd23d59015d0656788611893a3206"
 dependencies = [
  "maybe-async",
  "serde",
@@ -2710,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2744,7 +2779,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server_ext"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "futures-util",
@@ -2828,6 +2863,16 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pkcs1"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6250dd7321adbe93d12b750aee0ced159fd13e77f625edcdf1cb6f83cd99f650"
+dependencies = [
+ "der 0.8.3",
+ "spki 0.8.1",
+]
 
 [[package]]
 name = "pkcs8"
@@ -3430,6 +3475,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsa"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
+dependencies = [
+ "const-oid 0.10.3",
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "crypto-primes",
+ "digest 0.11.3",
+ "hmac",
+ "pkcs1",
+ "pkcs8",
+ "rand_core 0.10.1",
+ "sha2",
+ "signature",
+ "spki 0.8.1",
+ "zeroize",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3478,9 +3544,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
@@ -3743,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "server_base"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "chacha20poly1305",
@@ -3774,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "server_conformance"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "futures-util",
  "protocol",
@@ -3786,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "server_extract"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "flate2",
  "futures-util",
@@ -3801,7 +3867,7 @@ dependencies = [
 
 [[package]]
 name = "server_http"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "argon2",
  "axum",
@@ -3819,6 +3885,7 @@ dependencies = [
  "image",
  "infer",
  "jiff",
+ "jsonwebtoken",
  "lopdf",
  "mail-parser",
  "p256",
@@ -3857,7 +3924,7 @@ dependencies = [
 
 [[package]]
 name = "server_media"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3877,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "server_realtime"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "parla_server_ext",
@@ -3890,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "server_store"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3914,6 +3981,7 @@ dependencies = [
  "test_support",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-postgres",
  "tokio-postgres-rustls",
  "url",
  "uuid",
@@ -4185,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "test_support"
-version = "0.0.10"
+version = "0.0.11"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4195,6 +4263,7 @@ dependencies = [
  "jiff",
  "protocol",
  "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -4348,9 +4417,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
@@ -4359,7 +4428,7 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -5071,6 +5140,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-result"
 version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5370,9 +5445,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.10.0"
+version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

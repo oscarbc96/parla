@@ -80,6 +80,11 @@ abans de l'actualització. Per als desplegaments que executen les migracions
 com a pas separat, `parla-server migrate` les aplica i `serve --no-migrate` es
 nega a iniciar-se mentre n'hi hagi cap de pendent.
 
+Si vas configurar nginx amb una versió anterior de la pàgina
+[Desplegament](/ca/docs/server/deployment/), afegeix-hi la línia
+`proxy_set_header X-Forwarded-For` i torna a carregar nginx. Sense aquesta línia,
+un servidor que confia en aquell nginx creu l'adreça que escriu un client.
+
 ## Doctor
 
 `parla-server doctor` comprova la configuració, el directori de dades i els

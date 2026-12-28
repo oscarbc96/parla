@@ -482,6 +482,7 @@ impl Render for About {
             .size_full()
             .bg(colors.surface_background)
             .text_color(colors.text)
+            .font_family(components::live_settings::ui_font(cx).0)
             .child(crate::titlebar::strip())
             .child(
                 div()

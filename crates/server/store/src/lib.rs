@@ -59,6 +59,7 @@ mod bookmark_folders;
 mod call_guests;
 mod call_notes;
 mod calls;
+mod checkpoint;
 mod clips;
 mod clock;
 mod content;
@@ -175,7 +176,9 @@ pub use push::{
     ACTIVE_GRAIN_US, HOLD_LIMIT_US, IDLE_AWAY_US, KIND_IDLE_AWAY, KIND_PUSH, PushGate, PushPlan,
     bump_hold_epoch, hold_epoch,
 };
-pub use refused::{AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing};
+pub use refused::{
+    AdminRequest, AskedConversation, AskedSettings, RefusedCaller, Thing, digest as refused_digest,
+};
 pub use search::{SearchStore, search_of};
 pub use seed::seed_demo;
 pub use sign_in_records::{
@@ -190,7 +193,7 @@ pub use ws_delete::{
 };
 
 pub use admin::KIND_GUEST_EXPIRE;
-pub use auth_state::ThrottleLimits;
+pub use auth_state::{ThrottleHold, ThrottleLimits};
 pub use call_guests::{
     CreatedLink, GuestJoin, GuestLinks, GuestName, GuestNotice, GuestPolicy, GuestRow, KIND_WAIT,
     LINK_MAX_USES, LINK_TTL_US, LOCKOUT_US, LinkOptions, MAX_GUESTS_PER_CALL, MAX_LINKS_PER_CALL,

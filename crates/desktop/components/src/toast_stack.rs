@@ -739,7 +739,7 @@ impl Render for ToastStack {
                     .bg(colors.elevated_surface_background)
                     .border_1()
                     .border_color(tokens.border_subtle)
-                    .shadow_lg()
+                    .shadow(crate::controls::shadow(crate::controls::Shadow::Lg))
                     .text_size(metrics::font_size_sm())
                     .text_color(colors.text)
                     .child(
@@ -753,11 +753,18 @@ impl Render for ToastStack {
                     .into_any_element(),
             });
         }
-        Floor {
+        let stack = Floor {
             at: floor,
             child: col.into_any_element(),
+        };
+        // The call panel is deferred and drawn earlier in the window, so a
+        // deferred stack paints over it. A press outside closes the panel, so
+        // no picker or dialog opens under the toasts that way.
+        if Toasts::call_panel(window, cx) {
+            gpui::deferred(stack).into_any_element()
+        } else {
+            stack.into_any_element()
         }
-        .into_any_element()
     }
 }
 
@@ -866,12 +873,13 @@ impl Element for Glide {
         let duration = if crate::motion::still(cx) {
             Duration::ZERO
         } else {
-            metrics::DURATION_BASE
+            metrics::duration_base()
         };
         let at = transition(
             ElementId::from(("toast-glide", self.n as usize)),
             height,
-            Transition::new(duration).ease(|t| metrics::cubic_bezier(metrics::EASING_STANDARD, t)),
+            Transition::new(duration)
+                .ease(|t| metrics::cubic_bezier(metrics::easing_standard(), t)),
             window,
             cx,
         );
@@ -903,6 +911,8 @@ struct Registry {
     /// Where each window's floating card was last drawn (the update-ready
     /// card): that window's toasts stack above it.
     cards: Vec<(WindowId, Bounds<Pixels>)>,
+    /// The windows whose call panel is open: their toasts paint over it.
+    call_panels: Vec<WindowId>,
 }
 
 impl Global for Registry {}
@@ -1032,6 +1042,7 @@ impl Toasts {
             let reg = registry(cx);
             reg.stacks.retain(|(k, _)| *k != Some(wid));
             reg.cards.retain(|(k, _)| *k != wid);
+            reg.call_panels.retain(|k| *k != wid);
         }
     }
 
@@ -1047,6 +1058,26 @@ impl Toasts {
         cards.retain(|(k, _)| *k != wid);
         cards.extend(card.map(|c| (wid, c)));
         cx.defer(|cx| cx.refresh_windows());
+    }
+
+    /// Whether `window`'s call panel is open, told on every frame. While it
+    /// is, the toasts are deferred so they paint over it; otherwise they are
+    /// not, and pickers, menus and dialogs paint over them.
+    pub fn set_call_panel(window: &Window, open: bool, cx: &mut App) {
+        if open == Self::call_panel(window, cx) {
+            return;
+        }
+        let wid = window.window_handle().window_id();
+        let panels = &mut registry(cx).call_panels;
+        panels.retain(|k| *k != wid);
+        panels.extend(open.then_some(wid));
+        cx.defer(|cx| cx.refresh_windows());
+    }
+
+    fn call_panel(window: &Window, cx: &App) -> bool {
+        let wid = window.window_handle().window_id();
+        cx.try_global::<Registry>()
+            .is_some_and(|r| r.call_panels.contains(&wid))
     }
 
     fn floating_card(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {

@@ -86,6 +86,8 @@ fn open_link(url: &str, cx: &mut App) {
 
 /// The window's root: a titlebar strip over the canvas.
 pub struct CanvasViewer {
+    /// Keeps the window buttons centred in the header.
+    lights: crate::titlebar::Lights,
     view: Entity<CanvasView<WorkspaceSession>>,
     /// The "Canvas" fallback, until the canvas is read.
     title: gpui::SharedString,
@@ -116,6 +118,7 @@ impl CanvasViewer {
         let on_view = cx.observe(&view, |_, _, cx| cx.notify());
         Self {
             view,
+            lights: Default::default(),
             title: window_title(cx),
             shown: gpui::SharedString::default(),
             focus: cx.focus_handle(),
@@ -134,6 +137,7 @@ impl CanvasViewer {
 
 impl Render for CanvasViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.lights.follow(window);
         let title = self
             .view
             .read(cx)
@@ -158,7 +162,7 @@ impl Render for CanvasViewer {
                 .flex_none()
                 .items_center()
                 .gap(m::SPACE_5)
-                .h(m::LAYOUT_TITLEBAR)
+                .h(m::layout_titlebar())
                 .pl(left)
                 .pr(m::SPACE_5)
                 .bg(colors.background)

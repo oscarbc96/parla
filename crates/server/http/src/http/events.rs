@@ -332,6 +332,7 @@ async fn run(
         hash: crate::auth::tokens::sha256_hex(&bearer),
         bearer,
         unread: Default::default(),
+        call: None,
     });
     let checks = Checks::new(
         subject.clone(),
@@ -549,7 +550,7 @@ async fn live(
         let deadline = if pinged {
             last_in + dead_after
         } else {
-            last_in.max(out.last_out) + keepalive
+            super::recheck::ping_at(last_in.max(out.last_out), keepalive)
         };
         // The next check shares the timer.
         let wake = out.checks.wake().map_or(deadline, |at| at.min(deadline));

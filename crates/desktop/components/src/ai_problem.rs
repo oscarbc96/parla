@@ -46,6 +46,8 @@ pub enum AiProblem {
     InvalidEndpoint,
     /// AI features are switched off in Settings › AI.
     Off,
+    /// AI is on but the workspace has not opted in.
+    NotOptedIn,
     /// AI is on but no chat model is chosen.
     NoModel,
 }
@@ -181,6 +183,13 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             true,
             t!(l, "ai-problem-off-title"),
             t!(l, "ai-problem-off-body"),
+        ),
+        AiProblem::NotOptedIn => (
+            "not-opted-in",
+            IconName::Zap,
+            true,
+            t!(l, "ai-problem-not-opted-in-title"),
+            t!(l, "ai-problem-not-opted-in-body"),
         ),
         AiProblem::NoModel => (
             "no-model",

@@ -26,6 +26,11 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
   l'època Unix, o una hora RFC 3339) conserva els missatges, amb les reaccions
   i els fixats, a partir d'aquell moment. `--no-files` deixa fora els fitxers,
   els adjunts i els emojis d'imatge.
+- Un fitxer que ja no és al magatzem de fitxers, o està malmès, s'omet i es
+  compta com a `missing_blobs` al manifest. Si el magatzem rebutja un fitxer o
+  no respon, l'exportació acaba amb un error i no deixa cap arxiu. Amb S3, el
+  compte necessita `s3:ListBucket`; sense això, un fitxer que falta respon 403
+  i l'exportació acaba.
 - Les contrasenyes, els testimonis, els segons factors, les claus d'accés i les
   sessions no s'exporten mai, ni tampoc els registres d'inici de sessió, el
   registre d'integracions o les concessions a aplicacions.
@@ -49,6 +54,11 @@ Atura primer el servidor: la importació agafa el bloqueig del directori de
 dades. Tota la importació és una sola transacció, així que s'aplica sencera o
 gens; `--dry-run` ho executa tot, imprimeix l'informe i ho desfà. La importació
 escriu a l'emmagatzematge que indica la configuració, SQLite o PostgreSQL.
+
+Si el magatzem de fitxers rebutja un fitxer, la importació acaba: no es desa
+res i l'error indica l'id del fitxer i el seu SHA-256. Amb S3, un fitxer més
+gran del que admet una còpia (5 GiB) es rebutja sempre; importeu-lo en un
+magatzem en disc o traieu-lo de l'arxiu.
 
 - **Tornar-la a executar és segur.** Es registra cada identificador d'origen,
   així que una segona execució de la mateixa importació no afegeix res que ja

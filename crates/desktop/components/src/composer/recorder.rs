@@ -7,8 +7,7 @@ use std::path::PathBuf;
 
 use futures::StreamExt as _;
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Entity, Focusable as _, SharedString, Task, Window, div,
-    point, prelude::*,
+    AnyElement, App, Context, Entity, Focusable as _, SharedString, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics};
 
@@ -360,7 +359,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border_strong)
             .bg(colors.surface_background)
-            .shadow_sm()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
     }
 
     fn render_recording(&mut self, cx: &mut Context<Self>) -> gpui::Div {
@@ -393,13 +392,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .size(metrics::LAYOUT_REC_DOT)
             .rounded_full()
             .bg(danger)
-            .shadow(vec![BoxShadow {
-                color: tokens.danger_soft,
-                offset: point(metrics::SPACE_0, metrics::SPACE_0),
-                blur_radius: metrics::SPACE_0,
-                spread_radius: metrics::SPACE_2,
-                inset: false,
-            }]);
+            .shadow(vec![crate::controls::ring_band(
+                tokens.danger_soft,
+                metrics::SPACE_2,
+                false,
+            )]);
         let top = div()
             .flex()
             .items_center()
@@ -493,7 +490,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .child(label);
                     let chip = if on {
                         chip.bg(colors.surface_background)
-                            .shadow_sm()
+                            .shadow(crate::controls::shadow(crate::controls::Shadow::Sm))
                             .text_color(colors.text)
                     } else {
                         chip.text_color(tokens.text_subtle)

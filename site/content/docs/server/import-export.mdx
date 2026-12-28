@@ -25,6 +25,11 @@ parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z 
 - `--workspace` exports one workspace. `--since` (microseconds since the Unix
   epoch, or an RFC 3339 time) keeps messages, with their reactions and pins,
   from then on. `--no-files` leaves out files, attachments and image emoji.
+- A file that is gone from the file store, or damaged, is left out and counted
+  as `missing_blobs` in the manifest. A file store that refuses a file or does
+  not answer ends the export with an error and leaves no archive. With S3, the
+  account needs `s3:ListBucket`, or a missing file answers 403 and ends the
+  export.
 - Passwords, tokens, second factors, passkeys and sessions are never exported,
   nor are sign-in records, the integration log or app grants.
 
@@ -45,6 +50,11 @@ Stop the server first: import takes the data directory's lock. The whole
 import is one transaction, so it lands completely or not at all; `--dry-run`
 runs everything, prints the report and rolls back. Import writes to the
 storage the configuration names, SQLite or PostgreSQL.
+
+A file the file store refuses ends the import: nothing is saved, and the error
+names the file id and its SHA-256. With S3, a file larger than one copy takes
+(5 GiB) is always refused; import it into a disk store or remove it from the
+archive.
 
 - **Running it again is safe.** Every source id is recorded, so a second run of
   the same import adds nothing that already exists. `--source LABEL` names the

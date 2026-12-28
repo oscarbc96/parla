@@ -109,6 +109,7 @@ impl Plugin for GithubPreviewer {
             return Err(Error::NotFound);
         }
         let card = match target::parse(&url) {
+            None if target::is_two_segments(&url) => cards::nothing(),
             None => cards::cannot_preview(),
             Some(target) if !toggle("auto_expand") => cards::collapsed(&target),
             Some(target) => {
@@ -236,6 +237,7 @@ fn act(view: &str, action: Action) -> Result<(), Error> {
         Action::Open(target) => ui::open_url(&target.url()),
         Action::Load(target) => show(view, &target, max_lines()),
         Action::More(limit, target) => show(view, &target, limit),
+        Action::Readme(expanded, target) => show_readme(view, &target, expanded),
         Action::OpenWindow(repo, number) => open_window(&repo, &number),
         Action::File(repo, number, index) => show_file(view, &repo, &number, |_| index),
         Action::FileStep(repo, number, index, next) => show_file(view, &repo, &number, |count| {
@@ -1354,6 +1356,12 @@ fn load(target: &Target, limit: usize) -> Card {
     let url = target.url();
     let step = max_lines();
     let result = match target {
+        Target::Repo { repo } => match load_repo(repo, false) {
+            Ok(card) => Ok(card),
+            Err(failure @ api::Failure::NotSignedIn) => Err(failure),
+            // Private, gone or over the rate limit: the plain link stays.
+            Err(_) => Ok(cards::nothing()),
+        },
         Target::Pull { repo, number } => {
             api::pr_view(repo, number, false).map(|pr| cards::pull(&pr, repo, number, &url))
         }
@@ -1383,6 +1391,24 @@ fn load(target: &Target, limit: usize) -> Card {
             .map(|gist| cards::gist(&gist, target, toggle("show_code"), limit, step)),
     };
     result.unwrap_or_else(|failure| cards::failure(&failure, ids::retry(&url)))
+}
+
+fn load_repo(repo: &Repo, expanded: bool) -> Result<Card, api::Failure> {
+    let info = api::repo_view(repo)?;
+    let readme = api::readme(repo);
+    Ok(cards::repository(&info, repo, readme.as_deref(), expanded))
+}
+
+/// Draws a repository card again with its README whole or short. When GitHub
+/// does not answer now, the card stays as it is.
+fn show_readme(view: &str, target: &Target, expanded: bool) -> Result<(), Error> {
+    let Target::Repo { repo } = target else {
+        return Ok(());
+    };
+    match load_repo(repo, expanded) {
+        Ok(card) => update(view, &finish(card).0),
+        Err(_) => Ok(()),
+    }
 }
 
 /// The card's tree, or a small note when it breaks the view rules (a

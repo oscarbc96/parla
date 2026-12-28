@@ -287,6 +287,7 @@ export const DESKTOP_CRATES = [
   "crates/providers/slack/provider",
   "crates/providers/slack/realtime",
   "crates/providers/slack/redact",
+  "third_party/gpui-base/gpui-base",
   "third_party/gpui/gpui-fast",
   "third_party/gpui/gpui-fast-macos",
   "third_party/gpui/gpui-fast-web",

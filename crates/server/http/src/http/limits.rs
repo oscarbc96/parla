@@ -2,11 +2,10 @@
 //! its credential and its address, and answered `429 rate_limited` with
 //! `Retry-After` when over a limit.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -14,6 +13,7 @@ use protocol::ErrorCode;
 use serde_json::json;
 
 use super::error::ApiError;
+use crate::client::ClientAddress;
 use crate::ratelimit::{Class, Limited};
 use crate::state::AppState;
 
@@ -61,14 +61,7 @@ pub async fn limit(State(st): State<Arc<AppState>>, req: Request<Body>, next: Ne
         .filter(|(s, _)| s.eq_ignore_ascii_case("bearer"))
         .map(|(_, t)| t.trim().to_owned())
         .filter(|t| !t.is_empty());
-    let addr = st.config.client_addr(
-        req.extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip()),
-        req.headers()
-            .get("x-forwarded-for")
-            .and_then(|h| h.to_str().ok()),
-    );
+    let addr = ClientAddress::of(&st.config, req.extensions(), req.headers()).throttle_key();
     let hook = (class == Class::Webhook)
         .then(|| {
             let p = path

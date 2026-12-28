@@ -220,6 +220,16 @@ pub struct CandidateView {
     pub ready: bool,
 }
 
+/// The sign-in page is on another host than the address the user typed. The app
+/// names `host` whole (never shortened) and offers Continue and Cancel.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HostConfirmView {
+    /// The host the user typed.
+    pub typed: String,
+    /// The host the browser opens after [`SignInSession::accept_host`].
+    pub host: String,
+}
+
 /// Receives the outcome of [`SignInSession::run`].
 ///
 /// Callbacks arrive on a bridge thread, never the main thread, so apps hop to
@@ -227,12 +237,12 @@ pub struct CandidateView {
 /// `run()` (a web session runs once): its `on_failed` arrives on the thread
 /// that called `run()`, which may be the main thread. A callback must not block on
 /// the thread that calls `cancel()`. A run ends with exactly one terminal
-/// callback (`on_done`, `on_pick`, `on_switch` or `on_failed`); `on_progress` may come
-/// before it. After `cancel()` returns, no callback fires and none is running;
+/// callback (`on_done`, `on_pick`, `on_switch` or `on_failed`); `on_progress` and
+/// `on_confirm_host` may come before it. After `cancel()` returns, no callback fires and none is running;
 /// a `cancel()` from inside a callback silences the callbacks after it.
 /// Dropping the service mid-run ends its runs with no callback. A callback may
 /// call back into the service (`start`, `form`, `field_status`, `run`,
-/// `cancel`); those calls are handled inline. A callback that panics is
+/// `accept_host`, `cancel`); those calls are handled inline. A callback that panics is
 /// contained and never retried. Strings are resolved at call time (`form()`,
 /// `field_status()`) or when the callback fires, so call `form()` again after
 /// `ParlaCore::set_locale`.
@@ -242,6 +252,11 @@ pub trait SignInListener: Send + Sync {
     /// (`RefreshOutcome::Updated`) reports nothing here: the workspace picker
     /// (`on_pick`) shows refreshes as row text and in `refreshed`.
     fn on_progress(&self, text: String);
+    /// The sign-in page is on another host than the typed address. Nothing has
+    /// opened and the run waits: name `confirm.host`, then call
+    /// `accept_host(confirm.host)` when the user continues or `cancel()` when
+    /// they do not. Nothing opens without that call.
+    fn on_confirm_host(&self, confirm: HostConfirmView);
     /// Terminal: the sign-in found these workspaces.
     fn on_done(&self, candidates: Vec<CandidateView>);
     /// Terminal: the sign-in found several workspaces to choose from. The
@@ -304,6 +319,9 @@ pub type ProviderFactory = Box<dyn FnOnce(tokio::runtime::Handle) -> Providers +
 pub(crate) struct RunGate {
     lock: Mutex<()>,
     cancelled: AtomicBool,
+    /// The host the run asked about and waits for. Not under `lock`, so a
+    /// callback may answer it.
+    host: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
 }
 
 impl RunGate {
@@ -311,7 +329,32 @@ impl RunGate {
         Arc::new(Self {
             lock: Mutex::new(()),
             cancelled: AtomicBool::new(false),
+            host: Mutex::new(None),
         })
+    }
+
+    /// Starts waiting for [`accept_host`](Self::accept_host) on `host`. The
+    /// receiver fails when the answer can no longer come.
+    fn ask_host(&self, host: &str) -> tokio::sync::oneshot::Receiver<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        *self.host.lock().unwrap_or_else(|p| p.into_inner()) = Some((host.to_string(), tx));
+        rx
+    }
+
+    /// Continues the run when it waits on exactly `host`; else does nothing.
+    fn accept_host(&self, host: &str) {
+        let waiting = self
+            .host
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take_if(|(asked, _)| asked == host);
+        if let Some((_, answer)) = waiting {
+            let _ = answer.send(());
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     /// Calls `f` unless cancelled, with the lock held. A panic in `f` is
@@ -882,6 +925,21 @@ impl SignInSession {
         if !sent {
             let text = SignInText::interrupted().resolve(&localizer_for("en"));
             gate.deliver(|| listener.on_failed(text));
+        }
+    }
+
+    /// The user agreed to sign in on `host`, the one `on_confirm_host` named:
+    /// the run goes on and opens the browser. Does nothing unless the run waits
+    /// on exactly that host, so a late or repeated tap accepts nothing else.
+    pub fn accept_host(&self, host: String) {
+        let gate = self
+            .current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(|(_, gate)| gate.clone());
+        if let Some(gate) = gate {
+            gate.accept_host(&host);
         }
     }
 
@@ -1500,9 +1558,23 @@ impl Bridge {
             tokio::select! {
                 biased;
                 result = &mut task => match result {
-                    // The app has no screen that names the other host yet: it
-                    // opens the browser as before.
-                    Ok(SignInResult::ConfirmHost(confirm)) => task = (confirm.proceed)(),
+                    // Nothing opens until the app accepts this host: only
+                    // `proceed` opens the browser, and dropping it ends the run.
+                    Ok(SignInResult::ConfirmHost(confirm)) => {
+                        while let Ok(step) = progress_rx.try_recv() {
+                            report(step);
+                        }
+                        let answer = gate.ask_host(&confirm.host);
+                        let view = HostConfirmView {
+                            typed: confirm.typed,
+                            host: confirm.host,
+                        };
+                        gate.deliver(|| listener.on_confirm_host(view));
+                        if answer.await.is_err() || gate.is_cancelled() {
+                            break Err(SignInError::Failed(SignInText::interrupted()));
+                        }
+                        task = (confirm.proceed)();
+                    }
                     result => break result,
                 },
                 Some(step) = futures::StreamExt::next(&mut progress_rx) => report(step),

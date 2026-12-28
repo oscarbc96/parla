@@ -8,11 +8,14 @@ mod accent;
 pub mod base_theme;
 mod builtin;
 pub mod color;
+mod depth;
 pub mod fonts;
 mod load;
 pub mod metrics;
 mod model;
+mod motion;
 mod parla_tokens;
+mod sizes;
 mod syntax;
 mod theme_json;
 mod typography;
@@ -23,12 +26,17 @@ use gpui::{App, Global, WindowAppearance};
 use settings::{Settings, ThemeMode, ThemeSelection};
 
 pub use accent::accent_swatch;
+pub use depth::{
+    DEFAULT_RING_WIDTH, Depth, Shadow, ShadowSpec, ring_offset, ring_width, theme_shadow,
+};
 pub use load::{ThemeLoadError, load_user_themes};
 pub use model::{
     ActiveTheme, Appearance, StatusColors, Theme, ThemeColors, ThemeKind, ThemeNotFound,
     ThemeRegistry, observe_theme,
 };
+pub use motion::ThemeMotion;
 pub use parla_tokens::{LogoTokens, ParlaTokens, parla_tokens, viewer_colors};
+pub use sizes::Sizes;
 pub use syntax::{ClassStyle, Syntax, SyntaxClass};
 pub use theme_json::{color_entries, contrast, parse_color, readable_on, to_family_json, to_hex};
 pub use typography::{
@@ -207,8 +215,14 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
         Arc::new(active.with_accent(settings.accent_preset))
     };
     let explicit = explicit_fonts(cx);
-    let changed = typography::record(cx, active.typography(), explicit);
+    let substitutes_moved = typography::record_substitutes(cx, active.typography(), settings);
+    let resized = sizes::install(cx, active.sizes());
+    let changed =
+        typography::record(cx, active.typography(), explicit) || substitutes_moved || resized;
     typography::install(active.typography(), explicit.ui_size);
+    motion::install(active.motion());
+    // A change of shadows or the ring alone must repaint retained views too.
+    let changed = depth::install(cx, active.depth()) || changed;
     model::set_active(cx, active);
     if changed {
         typography::bump_generation();
@@ -220,6 +234,17 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     // gpui-base reads one global theme; keep it in step with every apply.
     base_theme::install(cx);
     warning
+}
+
+/// What was wrong with the active theme's size keys, for the config banner.
+pub fn value_warnings(cx: &App) -> Vec<String> {
+    let theme = cx.theme();
+    let name = &theme.name;
+    let warnings = theme.sizes().warnings();
+    warnings
+        .iter()
+        .map(|w| format!("theme {name}: {w}"))
+        .collect()
 }
 
 /// Picks the theme for `sel`, following `system` when the mode is `System`.

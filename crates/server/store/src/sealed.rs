@@ -96,9 +96,11 @@ impl SqliteStorage {
 
     /// Rewrites the database file without free pages and empties the write
     /// ahead log, so old plaintext of values that were just sealed is gone
-    /// from the files. Needs the server stopped (VACUUM takes the database).
+    /// from the files; an error when the log could not be emptied. Needs the
+    /// server stopped (VACUUM takes the database).
     pub fn scrub(&self) -> Result<()> {
-        self.exec_writer("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+        self.exec_writer("VACUUM")?;
+        self.empty_log()
     }
 
     /// `(sealed, plaintext)` counts of the secrets that should be sealed.

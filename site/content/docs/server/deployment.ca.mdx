@@ -70,6 +70,7 @@ location /parla/ {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 3600s;
     client_max_body_size 100m;
 }
@@ -84,10 +85,41 @@ les peticions vénen del servidor intermediari, així que posa'n les adreces a
 `X-Forwarded-For` que envien. Amb la llista buida (el valor per defecte),
 s'ignora la capçalera.
 
+El servidor intermediari ha d'establir `X-Forwarded-For` o afegir-hi al final
+l'adreça que veu. Si passa la capçalera tal com ha arribat, un client pot
+escriure la seva pròpia adreça. Caddy l'estableix sense configuració; nginx només
+ho fa amb la línia `proxy_set_header X-Forwarded-For` de l'exemple anterior.
+
 ```toml
 [server]
 trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
 ```
+
+Posa-hi només els servidors intermediaris, no una xarxa on hi hagi els teus
+clients. Un servidor intermediari IPv4 necessita un rang IPv4, també quan el
+servidor escolta a `[::]`. Quan un servidor intermediari de confiança no envia
+una adreça IP simple per al client, el client és desconegut: els seus registres
+no tenen adreça i els clients desconeguts d'un mateix servidor intermediari es
+limiten junts.
+
+Per comprovar-ho, envia una capçalera teva a través del servidor intermediari i
+llegeix després el registre més recent a la base de dades del servidor:
+
+```sh
+curl -H 'X-Forwarded-For: 192.0.2.1' -d grant_type=refresh_token \
+  -d client_id=parla-desktop -d refresh_token=check \
+  https://chat.example.org/parla/oauth/token
+```
+
+```sql
+SELECT source_ip FROM actions
+WHERE action = 'token_exchange.failed' ORDER BY seq DESC LIMIT 1;
+```
+
+Ha de ser l'adreça des d'on has fet la crida. `192.0.2.1` vol dir que el servidor
+intermediari passa la capçalera del client; l'adreça del mateix servidor
+intermediari, que `server.trusted_proxies` no l'inclou; i cap adreça, que no
+envia una capçalera utilitzable.
 
 ## Executar sota un gestor de serveis
 

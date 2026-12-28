@@ -290,11 +290,19 @@ impl Onboarding {
     }
 
     /// One screen back: the sign-in's first screen to the picker, the picker
-    /// to Welcome, Welcome out of the flow. A running sign-in and the first sync have no way back.
+    /// to Welcome, Welcome out of the flow, and the step that names another host
+    /// to its form. A running sign-in and the first sync have no way back.
     pub fn back(&mut self, cx: &mut Context<Self>) {
         match self.step {
             OnboardingStep::Welcome => return cx.emit(OnboardingEvent::Dismissed),
             OnboardingStep::Provider => self.step = OnboardingStep::Welcome,
+            OnboardingStep::SignIn
+                if self
+                    .sign_in
+                    .update(cx, |screen, cx| screen.back_to_form(cx)) =>
+            {
+                return cx.notify();
+            }
             OnboardingStep::SignIn if matches!(self.sign_in.read(cx).step(), Step::Options) => {
                 self.step = OnboardingStep::Provider
             }
@@ -642,7 +650,7 @@ impl Render for WelcomePage {
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .shadow_md()
+            .shadow(crate::controls::shadow(crate::controls::Shadow::Md))
             .child(prop(
                 IconName::Zap,
                 t!(cx, "onboarding-value-light-title").into_owned(),
@@ -2117,7 +2125,7 @@ fn header(step: usize, total: usize, language: Option<AnyElement>, cx: &App) -> 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::LAYOUT_TITLEBAR)
+        .h(metrics::layout_titlebar())
         .px(metrics::SPACE_6)
         .child(div().flex_1())
         .child(stepper(step, total, cx))
