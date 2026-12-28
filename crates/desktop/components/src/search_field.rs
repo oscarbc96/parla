@@ -96,7 +96,7 @@ pub(crate) fn apply(query: &mut String, edit: Edit) {
 fn word_left(s: &str) -> usize {
     s.split_word_bound_indices()
         .filter(|(_, w)| w.chars().any(char::is_alphanumeric))
-        .last()
+        .next_back()
         .map_or(0, |(at, _)| at)
 }
 
