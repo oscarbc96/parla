@@ -848,6 +848,55 @@ fn a_horizontal_wheel_scrolls_a_theme_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_scroll_over_a_theme_row_moves_only_its_own_axis(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    user_themes(
+        cx,
+        &["Aa", "Bb", "Cc", "Dd", "Ee"].map(|n| (n, "light", "#ffffff")),
+    );
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    // Shorter than the page, so the page can scroll too.
+    let width = vcx.update(|w, _| w.viewport_size()).width;
+    vcx.simulate_resize(gpui::size(width, px(600.0)));
+    vcx.run_until_parked();
+    let card = "settings-theme-parla-light";
+    let start = vcx.debug_bounds(card).unwrap();
+    let wheel = |vcx: &mut VisualTestContext, x: f32, y: f32| {
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: start.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(x), px(y))),
+            ..Default::default()
+        });
+        vcx.run_until_parked();
+        vcx.debug_bounds(card).unwrap()
+    };
+    let sideways = wheel(vcx, -100.0, 0.0);
+    assert_eq!(sideways.left(), start.left() - px(100.0));
+    assert_eq!(sideways.top(), start.top(), "the page stayed");
+    let down = wheel(vcx, 0.0, -100.0);
+    assert_eq!(down.top(), sideways.top() - px(100.0), "the page scrolled");
+    assert_eq!(down.left(), sideways.left(), "the row stayed");
+}
+
+#[gpui::test]
+fn a_theme_picked_for_the_other_side_also_shows_in_that_row(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    // A light background chosen for dark mode (by hand in settings.json).
+    user_themes(cx, &[("Paper", "light", "#fafafa")]);
+    std::fs::write(&paths.settings, r#"{"theme":{"dark":"Paper"}}"#).unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    // The dark row is drawn last, so its copy is the one found.
+    assert!(inside(
+        vcx,
+        "settings-theme-paper",
+        "settings-theme-section-dark"
+    ));
+}
+
+#[gpui::test]
 fn new_in_a_row_edits_a_copy_of_that_rows_theme(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (view, vcx) = open_on(cx, &paths, Page::Appearance);
