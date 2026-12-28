@@ -269,7 +269,10 @@ async fn a_plain_file_survives_a_404_that_has_no_code() {
     let (out, done) = exported(&srv, dir.path()).await;
     let m = done.expect("the export goes on");
     assert_eq!(m.blobs, 1);
-    assert_eq!(std::fs::read(out.join("blobs").join(sha())).unwrap(), CONTENT);
+    assert_eq!(
+        std::fs::read(out.join("blobs").join(sha())).unwrap(),
+        CONTENT
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
