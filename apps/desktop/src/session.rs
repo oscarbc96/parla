@@ -6580,130 +6580,6 @@ fn gif_extension(url: &str) -> &'static str {
 /// Channels per page of the channel browser.
 const BROWSE_PAGE: u32 = 50;
 
-#[cfg(test)]
-mod gif_upload_tests {
-    use super::*;
-
-    #[test]
-    fn the_file_name_uses_the_title_and_the_rendition_extension() {
-        assert_eq!(
-            gif_file_name(
-                "Excited cat GIF!",
-                "https://media.giphy.com/media/x/giphy.gif"
-            ),
-            "Excited cat GIF.gif"
-        );
-        assert_eq!(
-            gif_file_name("dancing   dog", "https://static.klipy.com/x/clip.mp4?x=1"),
-            "dancing dog.mp4"
-        );
-        // A title that already names the extension is not doubled.
-        assert_eq!(
-            gif_file_name("party.gif", "https://media.giphy.com/x/giphy.gif"),
-            "party.gif"
-        );
-        // No usable title, no usable extension.
-        assert_eq!(
-            gif_file_name("///", "https://media.giphy.com/x/no-ext"),
-            "gif.gif"
-        );
-        assert_eq!(
-            gif_file_name(&"a".repeat(200), "https://media.giphy.com/x/giphy.gif"),
-            format!("{}.gif", "a".repeat(80))
-        );
-    }
-
-    #[test]
-    fn only_https_urls_on_a_provider_host_are_allowed() {
-        let hosts = vec![
-            "media.giphy.com".to_string(),
-            "static.klipy.com".to_string(),
-        ];
-        assert!(gif_url_allowed(
-            "https://media.giphy.com/media/x/giphy.gif",
-            &hosts
-        ));
-        assert!(gif_url_allowed(
-            "https://MEDIA.GIPHY.COM/media/x/giphy.gif",
-            &hosts
-        ));
-        assert!(!gif_url_allowed(
-            "http://media.giphy.com/media/x/giphy.gif",
-            &hosts
-        ));
-        assert!(!gif_url_allowed("https://evil.example/media/x.gif", &hosts));
-        assert!(!gif_url_allowed(
-            "https://media.giphy.com.evil.example/x.gif",
-            &hosts
-        ));
-        assert!(!gif_url_allowed(
-            "https://media.giphy.com@evil.example/x.gif",
-            &hosts
-        ));
-        assert!(!gif_url_allowed("not a url", &hosts));
-        assert!(gif_url_allowed(
-            "https://media.giphy.com./media/x/giphy.gif",
-            &hosts
-        ));
-        let wild = vec!["*.example.org".to_string()];
-        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
-        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
-    }
-
-    #[test]
-    fn the_upload_cap_is_twenty_megabytes() {
-        assert_eq!(GIF_UPLOAD_MAX_BYTES, 20 * 1024 * 1024);
-    }
-}
-
-#[cfg(test)]
-mod conversations_digest_tests {
-    use super::*;
-    use domain::test_support::{cid, conv, uid};
-
-    fn state() -> domain::WorkspaceState {
-        let mut s = domain::WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 100);
-        for (id, name) in [("C1", "general"), ("G1", "group")] {
-            s.conversations.insert(cid(id), conv(id, name));
-        }
-        s.conversations.get_mut(&cid("G1")).unwrap().kind = domain::ConversationKind::Group;
-        s
-    }
-
-    #[test]
-    fn only_what_a_timeline_reads_moves_the_digest() {
-        let mut s = state();
-        let base = conversations_digest(&s);
-        // The people of a channel are not read by a timeline.
-        s.conversations.get_mut(&cid("C1")).unwrap().member_ids = Arc::from(vec![uid("u2")]);
-        assert_eq!(conversations_digest(&s), base);
-        // The people of a group are (its intro lists them), in order.
-        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
-            Arc::from(vec![uid("u2"), uid("u3")]);
-        let ab = conversations_digest(&s);
-        assert_ne!(ab, base);
-        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
-            Arc::from(vec![uid("u3"), uid("u2")]);
-        assert_ne!(conversations_digest(&s), ab, "the sequence counts");
-        // A name is read for every conversation.
-        s.conversations.get_mut(&cid("C1")).unwrap().name = Arc::from("renamed");
-        assert_ne!(conversations_digest(&s), ab);
-    }
-}
-
-#[cfg(test)]
-mod client_id_tests {
-    #[test]
-    fn client_ids_are_lowercase_uuid_v4_and_distinct() {
-        let (a, b) = (super::new_uuid(), super::new_uuid());
-        assert_ne!(a, b);
-        let p = uuid::Uuid::parse_str(&a).expect("a uuid");
-        assert_eq!(p.get_version_num(), 4);
-        assert_eq!(a, a.to_lowercase());
-        assert_eq!(a.len(), 36);
-    }
-}
-
 /// Reads what `sqlite` holds of the kinds in `loaded`. A kind that was not
 /// loaded, or fails to read, is `None`: an unread kind is never treated as
 /// empty.
@@ -6856,5 +6732,129 @@ impl StoreWrite {
                 .boxed()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod gif_upload_tests {
+    use super::*;
+
+    #[test]
+    fn the_file_name_uses_the_title_and_the_rendition_extension() {
+        assert_eq!(
+            gif_file_name(
+                "Excited cat GIF!",
+                "https://media.giphy.com/media/x/giphy.gif"
+            ),
+            "Excited cat GIF.gif"
+        );
+        assert_eq!(
+            gif_file_name("dancing   dog", "https://static.klipy.com/x/clip.mp4?x=1"),
+            "dancing dog.mp4"
+        );
+        // A title that already names the extension is not doubled.
+        assert_eq!(
+            gif_file_name("party.gif", "https://media.giphy.com/x/giphy.gif"),
+            "party.gif"
+        );
+        // No usable title, no usable extension.
+        assert_eq!(
+            gif_file_name("///", "https://media.giphy.com/x/no-ext"),
+            "gif.gif"
+        );
+        assert_eq!(
+            gif_file_name(&"a".repeat(200), "https://media.giphy.com/x/giphy.gif"),
+            format!("{}.gif", "a".repeat(80))
+        );
+    }
+
+    #[test]
+    fn only_https_urls_on_a_provider_host_are_allowed() {
+        let hosts = vec![
+            "media.giphy.com".to_string(),
+            "static.klipy.com".to_string(),
+        ];
+        assert!(gif_url_allowed(
+            "https://media.giphy.com/media/x/giphy.gif",
+            &hosts
+        ));
+        assert!(gif_url_allowed(
+            "https://MEDIA.GIPHY.COM/media/x/giphy.gif",
+            &hosts
+        ));
+        assert!(!gif_url_allowed(
+            "http://media.giphy.com/media/x/giphy.gif",
+            &hosts
+        ));
+        assert!(!gif_url_allowed("https://evil.example/media/x.gif", &hosts));
+        assert!(!gif_url_allowed(
+            "https://media.giphy.com.evil.example/x.gif",
+            &hosts
+        ));
+        assert!(!gif_url_allowed(
+            "https://media.giphy.com@evil.example/x.gif",
+            &hosts
+        ));
+        assert!(!gif_url_allowed("not a url", &hosts));
+        assert!(gif_url_allowed(
+            "https://media.giphy.com./media/x/giphy.gif",
+            &hosts
+        ));
+        let wild = vec!["*.example.org".to_string()];
+        assert!(gif_url_allowed("https://a.example.org/x.gif", &wild));
+        assert!(!gif_url_allowed("https://example.org/x.gif", &wild));
+    }
+
+    #[test]
+    fn the_upload_cap_is_twenty_megabytes() {
+        assert_eq!(GIF_UPLOAD_MAX_BYTES, 20 * 1024 * 1024);
+    }
+}
+
+#[cfg(test)]
+mod conversations_digest_tests {
+    use super::*;
+    use domain::test_support::{cid, conv, uid};
+
+    fn state() -> domain::WorkspaceState {
+        let mut s = domain::WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 100);
+        for (id, name) in [("C1", "general"), ("G1", "group")] {
+            s.conversations.insert(cid(id), conv(id, name));
+        }
+        s.conversations.get_mut(&cid("G1")).unwrap().kind = domain::ConversationKind::Group;
+        s
+    }
+
+    #[test]
+    fn only_what_a_timeline_reads_moves_the_digest() {
+        let mut s = state();
+        let base = conversations_digest(&s);
+        // The people of a channel are not read by a timeline.
+        s.conversations.get_mut(&cid("C1")).unwrap().member_ids = Arc::from(vec![uid("u2")]);
+        assert_eq!(conversations_digest(&s), base);
+        // The people of a group are (its intro lists them), in order.
+        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
+            Arc::from(vec![uid("u2"), uid("u3")]);
+        let ab = conversations_digest(&s);
+        assert_ne!(ab, base);
+        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
+            Arc::from(vec![uid("u3"), uid("u2")]);
+        assert_ne!(conversations_digest(&s), ab, "the sequence counts");
+        // A name is read for every conversation.
+        s.conversations.get_mut(&cid("C1")).unwrap().name = Arc::from("renamed");
+        assert_ne!(conversations_digest(&s), ab);
+    }
+}
+
+#[cfg(test)]
+mod client_id_tests {
+    #[test]
+    fn client_ids_are_lowercase_uuid_v4_and_distinct() {
+        let (a, b) = (super::new_uuid(), super::new_uuid());
+        assert_ne!(a, b);
+        let p = uuid::Uuid::parse_str(&a).expect("a uuid");
+        assert_eq!(p.get_version_num(), 4);
+        assert_eq!(a, a.to_lowercase());
+        assert_eq!(a.len(), 36);
     }
 }

@@ -145,38 +145,6 @@ impl crate::link_handler::SchemeHandlers for MacSchemeHandlers {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use objc2_user_notifications::UNAuthorizationStatus;
-
-    use super::*;
-    use crate::platform::NotificationPermission;
-
-    #[test]
-    fn authorization_statuses_map_to_the_three_way_permission() {
-        assert_eq!(
-            permission_from_status(UNAuthorizationStatus::Authorized),
-            NotificationPermission::Allowed
-        );
-        assert_eq!(
-            permission_from_status(UNAuthorizationStatus::Provisional),
-            NotificationPermission::Allowed
-        );
-        assert_eq!(
-            permission_from_status(UNAuthorizationStatus::Ephemeral),
-            NotificationPermission::Allowed
-        );
-        assert_eq!(
-            permission_from_status(UNAuthorizationStatus::Denied),
-            NotificationPermission::Denied
-        );
-        assert_eq!(
-            permission_from_status(UNAuthorizationStatus::NotDetermined),
-            NotificationPermission::Undetermined
-        );
-    }
-}
-
 pub fn set_badge(count: Option<u32>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -638,5 +606,37 @@ pub fn watch_sleep_wake(tx: futures::channel::mpsc::UnboundedSender<bool>) {
             )
         };
         std::mem::forget(observer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_user_notifications::UNAuthorizationStatus;
+
+    use super::*;
+    use crate::platform::NotificationPermission;
+
+    #[test]
+    fn authorization_statuses_map_to_the_three_way_permission() {
+        assert_eq!(
+            permission_from_status(UNAuthorizationStatus::Authorized),
+            NotificationPermission::Allowed
+        );
+        assert_eq!(
+            permission_from_status(UNAuthorizationStatus::Provisional),
+            NotificationPermission::Allowed
+        );
+        assert_eq!(
+            permission_from_status(UNAuthorizationStatus::Ephemeral),
+            NotificationPermission::Allowed
+        );
+        assert_eq!(
+            permission_from_status(UNAuthorizationStatus::Denied),
+            NotificationPermission::Denied
+        );
+        assert_eq!(
+            permission_from_status(UNAuthorizationStatus::NotDetermined),
+            NotificationPermission::Undetermined
+        );
     }
 }
