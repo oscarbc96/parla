@@ -46,14 +46,22 @@ pub(crate) struct Fit {
     count: usize,
     row: Option<Stateful<Div>>,
     arrows: [Option<Div>; 2],
+    /// Only the tiles near a wide viewport were told to load their picture.
+    lazy: bool,
 }
 
 impl Fit {
-    pub(crate) fn new(count: usize, row: Stateful<Div>, arrows: [Option<Div>; 2]) -> Self {
+    pub(crate) fn new(
+        count: usize,
+        row: Stateful<Div>,
+        arrows: [Option<Div>; 2],
+        lazy: bool,
+    ) -> Self {
         Self {
             count,
             row: Some(row),
             arrows,
+            lazy,
         }
     }
 }
@@ -101,7 +109,15 @@ impl Element for Fit {
         cx: &mut App,
     ) -> Option<AnyElement> {
         let row = self.row.take()?;
-        let narrow = is_narrow(bounds.size.width.as_f32());
+        let width = bounds.size.width.as_f32();
+        let narrow = is_narrow(width);
+        // The tiles were built for the last painted width. A column that just
+        // turned narrow stacks them all in view, so draw once more to load the
+        // rest (by then the scroll handle holds this width).
+        if self.lazy && narrow && width > 0.0 {
+            let view = window.current_view();
+            window.defer(cx, move |_, cx| cx.notify(view));
+        }
         let arrows = std::mem::take(&mut self.arrows);
         let mut child = div()
             .debug_selector(|| "attachment-strip".into())

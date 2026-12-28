@@ -643,7 +643,8 @@ pub(crate) trait FileHost: Sized + 'static {
             }
         }
         let content = strip::content_width(tiles.len());
-        let near = if strip::is_narrow(viewport) {
+        let narrow = strip::is_narrow(viewport);
+        let near = if narrow {
             // Wrapped: every tile is in view.
             0..tiles.len()
         } else {
@@ -805,7 +806,7 @@ pub(crate) trait FileHost: Sized + 'static {
                 side.left(SPACE_2)
             });
         }
-        strip::Fit::new(tiles.len(), row, sides)
+        strip::Fit::new(tiles.len(), row, sides, !narrow)
     }
 
     /// The viewer gallery a click on `f` opens: the images of the loaded window.
