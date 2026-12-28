@@ -401,7 +401,7 @@ impl Kind {
                 .collect(),
             Self::Patch(action, kind, fields) => {
                 // The scopes of a bot are a change of their own.
-                let scopes = body["scopes"].as_array().filter(|_| *kind == "bot");
+                let scopes = body["scopes"].as_array().filter(|_| kind == "bot");
                 let scopes = scopes.map(|s| {
                     AdminRequest::Thing(Thing {
                         asked: vec![("scopes", asked_scopes(s))],
