@@ -393,6 +393,37 @@ fn a_camera_is_picked_from_its_own_list(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn switching_arrows_replaces_the_list_and_moves_focus(cx: &mut TestAppContext) {
+    let mut m = model();
+    let mut devices = DeviceMenu {
+        open: Some(DevicePanel::Audio),
+        inputs: vec!["Desk mic".into()],
+        outputs: vec!["Desk speakers".into()],
+        cameras: vec!["Desk camera".into()],
+        ..Default::default()
+    };
+    m.devices = Some(devices.clone());
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let mut r = rig(cx, m.clone());
+    r.click("call-pill-main");
+    assert!(r.shown("call-pill-input-0"));
+    assert!(!r.shown("call-pill-video-input-0"));
+    devices.open = Some(DevicePanel::Camera);
+    m.devices = Some(devices);
+    r.pill.update(r.cx, |p, cx| p.set_call(m, None, cx));
+    r.cx.run_until_parked();
+    assert!(!r.shown("call-pill-input-0"));
+    assert!(!r.shown("call-pill-output-0"));
+    assert!(r.shown("call-pill-video-input-0"));
+    r.cx.simulate_keystrokes("enter");
+    assert_eq!(r.calls(), [CallBarEvent::PickCamera(None)]);
+}
+
+#[gpui::test]
 fn escape_in_the_camera_picker_goes_back_to_its_arrow(cx: &mut TestAppContext) {
     let mut m = model();
     let mut devices = DeviceMenu {
@@ -692,11 +723,7 @@ fn the_focused_device_stays_in_view_at_text_size_20(cx: &mut TestAppContext) {
     );
 }
 
-fn walks_the_devices_in_view(
-    mut r: Rig<'_>,
-    rows: &[&'static str],
-    before_last: CallBarEvent,
-) {
+fn walks_the_devices_in_view(mut r: Rig<'_>, rows: &[&'static str], before_last: CallBarEvent) {
     // The keyboard is in use (this window binds no Tab key).
     r.cx.simulate_keystrokes("up");
     for row in &rows[1..] {
